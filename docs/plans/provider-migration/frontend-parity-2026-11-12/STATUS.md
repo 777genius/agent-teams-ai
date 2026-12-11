@@ -1,6 +1,6 @@
 # Завершение Host / frontend parity
 
-Обновлено: **22 ноября 2026**. Единственный текущий рабочий план.
+Исторический checkpoint от **22 ноября 2026**. Не текущий рабочий план #982. Актуальные scope и приёмка — [Stage 1 §0](../stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026) и [recovery ledger](../e2e-recovery-2026-12-04.md). [Архивные evidence и манифесты](ARCHIVED-CONTINUATION-EVIDENCE.md) доступны на неизменяемом ref; [оригинальный STATUS](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/STATUS.md) сохранён без изменений.
 
 ## Original E2E на `06842c53`, 22 ноября
 
@@ -29,10 +29,10 @@ Darwin x64, ARM64 и Linux завершены SUCCESS; все пять original 
 
 Исходные ZIP/logs, отдельные scoped analyses, локальные проверки кандидата и
 ограничения observer ledger включены в
-[manifest публикации](evidence/continuation-06842-20261122.json).
+[manifest публикации](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-06842-20261122.json).
 Архив собирается побайтно из перечисленных там ordered parts; original failures
 и unqualified scopes сохраняются. Exact final assembly review опубликовано
-[отдельно](evidence/continuation-06842-20261122-review.json).
+[отдельно](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-06842-20261122-review.json).
 
 Packaged Windows x64 original artifact `14761234443` квалифицирован: exact
 2041 source pins и 632 Host blobs совпали с H через исходный CRLF transform.
@@ -536,7 +536,7 @@ preflight остаётся UNKNOWN; следующие original logs должн�
 ## Доставка архива после восстановления сессии
 
 Архив `continuation-a0eb-20261121.tar.gz` доставлен семью последовательными
-частями из-за ограничения размера запроса публикации. [Manifest частей](evidence/continuation-a0eb-20261121.parts.json) задаёт
+частями из-за ограничения размера запроса публикации. [Manifest частей](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-a0eb-20261121.parts.json) задаёт
 порядок, размеры и хеши; конкатенация частей восстанавливает исходные
 19 563 877 байт и SHA256 `1012766999eec5e7bc3b9163d9faf3cf4fecf60189ef64d5ef9e5e1438e9f857`.
 Исходные index и независимое review сохранены без изменений. Их pin STATUS
@@ -741,7 +741,7 @@ terminal metadata после проверки неизменных jobs/upload s
 structural closure, native custody и natural-exit ограничения каждого platform
 receipt остаются отдельными; отсутствие байтов не стало local rehash.
 
-[Архив продолжения a0eb](evidence/continuation-a0eb-20261121.json) связывает
+[Архив продолжения a0eb](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-a0eb-20261121.json) связывает
 все шесть terminal original runs, raw UTF8 evidence, точные source/preimages,
 два compiled outputs, scoped checks и independent reviews. Binary/PNG/ZIP/cache
 omissions перечислены с исходными sizes/hashes. Его sibling review проверяет
@@ -836,9 +836,9 @@ test pins заменены ровно проверенными style pins; дв�
 Явный финальный scoped TS7 7.0.2 receipt имеет exit0; предыдущий пустой log с
 непрочитанным tool exit не засчитывается отдельным PASS.
 
-Переносимый [index](evidence/continuation-4ec8-20261121.json),
-[архив evidence](evidence/continuation-4ec8-20261121.tar.gz) и
-[независимый archive review](evidence/continuation-4ec8-20261121-review.json)
+Переносимый [index](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-4ec8-20261121.json),
+[архив evidence](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-4ec8-20261121.tar.gz) и
+[независимый archive review](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-4ec8-20261121-review.json)
 сохраняют исходные failures, rejected attempts, superseded pins, final readbacks
 и точные source before/after. ZIP, screenshots и native binaries не дублируются;
 их исходные digests и границы локального readback указаны явно. После публикации
@@ -1191,8 +1191,8 @@ Stop/cold Resume не достигнуты. Packaged trace не содержит
 новая причина или самостоятельное performance исправление из него не выводятся.
 
 Доказательства собираются в
-[continuation-a0f451-20261121.json](evidence/continuation-a0f451-20261121.json) и
-[continuation-a0f451-20261121.tar.gz](evidence/continuation-a0f451-20261121.tar.gz).
+[continuation-a0f451-20261121.json](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-a0f451-20261121.json) и
+[continuation-a0f451-20261121.tar.gz](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-a0f451-20261121.tar.gz).
 Ни один original FAIL не переименован в PASS; exact new-head E2E ещё требуется.
 
 ## Предыдущий план: изменения поверх `fab40811`
@@ -1291,8 +1291,8 @@ files), Team architecture и diff check PASS. Source-manifest audit подтве
 В workflow добавлен только finite TEST snapshot check в существующий retained-original
 job; новый raw directory upload отсутствует.
 
-[Evidence index](evidence/continuation-fab408-20261120.json) и
-[архив доказательств](evidence/continuation-fab408-20261120.tar.gz) содержат exact source
+[Evidence index](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-fab408-20261120.json) и
+[архив доказательств](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-fab408-20261120.tar.gz) содержат exact source
 pins, original artifacts, RED/GREEN и независимые review receipts. Сборщик сверяет
 каждый hash и побайтно читает весь созданный архив обратно. Index явно сохраняет
 `newHeadE2EQualified: false`: локальные проверки не подменяют original CI.
@@ -1363,8 +1363,8 @@ TS7.0.2 запускался напрямую корректным Node. Root о
 использовали pinned pnpm11.22, без install и изменения lockfile.
 
 Полный index source pins, независимых review receipts, исходных CI artifacts
-и RED/GREEN logs: [continuation-661](evidence/continuation-661-20261120.json).
-Архив [continuation-661 evidence](evidence/continuation-661-20261120.tar.gz)
+и RED/GREEN logs: [continuation-661](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-661-20261120.json).
+Архив [continuation-661 evidence](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/continuation-661-20261120.tar.gz)
 проверяется побайтно после сборки; он не объявляет новый source E2E-qualified.
 
 Ближайшие шаги:
