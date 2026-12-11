@@ -76,3 +76,43 @@ test('Windows TEST ACL diagnostics retain the existing killed-process timeout ca
     `${prefix}reason=timeout; phase=startup; errno=none; exit=none; detail=none`
   );
 });
+
+test('Windows TEST ACL owner diagnostics distinguish the observing token without printing SIDs', () => {
+  for (const ownerKind of ['user', 'system', 'administrators', 'other', 'unknown']) {
+    for (const match of ['true', 'false', 'unknown']) {
+      const error = WindowsTestAclError.fromProcessFailure({
+        code: 1,
+        stdout: `phase:verify_acl\ndetail:leaf-owner\nleaf-owner-kind:${ownerKind}\nleaf-observer-token-owner-match:${match}\nS-1-5-21-TEST-private\n`,
+        stderr: 'TEST-private-key',
+      });
+      assert.equal(
+        error.message,
+        `${prefix}reason=process_exit; phase=verify_acl; errno=none; exit=1; detail=leaf-owner; owner_kind=${ownerKind}; observer_token_owner_match=${match}`
+      );
+    }
+  }
+});
+
+test('Windows TEST ACL owner diagnostics keep unobserved and malformed relations unknown', () => {
+  for (const stdout of [
+    '',
+    'leaf-owner-kind:S-1-5-21-TEST-private\nleaf-observer-token-owner-match:TEST-private-key\n',
+  ]) {
+    const error = WindowsTestAclError.fromProcessFailure({
+      code: 1,
+      stdout: `phase:verify_acl\ndetail:leaf-owner\n${stdout}`,
+    });
+    assert.equal(
+      error.message,
+      `${prefix}reason=process_exit; phase=verify_acl; errno=none; exit=1; detail=leaf-owner; owner_kind=unknown; observer_token_owner_match=unknown`
+    );
+  }
+  const nonOwner = WindowsTestAclError.fromProcessFailure({
+    code: 1,
+    stdout: 'detail:leaf-dacl\nleaf-owner-kind:administrators\nleaf-observer-token-owner-match:true\n',
+  });
+  assert.equal(
+    nonOwner.message,
+    `${prefix}reason=process_exit; phase=startup; errno=none; exit=1; detail=leaf-dacl`
+  );
+});

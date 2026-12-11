@@ -1,4 +1,4 @@
-import { parseReviewFlowSettings } from '@features/review-flow';
+import { parseReviewFlowSettings } from '../../../features/review-flow/settings.ts';
 
 type Row = Record<string, unknown>;
 const nativeKey =

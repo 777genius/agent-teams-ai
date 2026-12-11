@@ -147,8 +147,8 @@ export async function prepareStoppedLegacyImport(
             sourceId: child.request.sourceId,
             snapshotDigest: child.request.snapshotDigest,
             teamName: child.request.teamName,
-            workContextId: family!.entries[index]!.workContextId,
-            projectPath: family!.entries[index]!.projectPath,
+            workContextId: family!.entries[index].workContextId,
+            projectPath: family!.entries[index].projectPath,
           })),
         }
       : {}),

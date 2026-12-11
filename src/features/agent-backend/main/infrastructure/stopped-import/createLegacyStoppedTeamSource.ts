@@ -250,7 +250,10 @@ export function createLegacyStoppedTeamSource(
           })),
         });
         let reviewFlowSettings: SnapshotHeader['reviewFlowSettings'];
-        if (meta.projectContextMode === 'per_project' && Object.hasOwn(meta, 'reviewFlowSettings')) {
+        if (
+          meta.projectContextMode === 'per_project' &&
+          Object.hasOwn(meta, 'reviewFlowSettings')
+        ) {
           if (meta.reviewFlowSettings === null) reviewFlowSettings = null;
           else {
             const parsed = parseReviewFlowSettings(meta.reviewFlowSettings);

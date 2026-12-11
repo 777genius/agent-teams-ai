@@ -14,6 +14,8 @@ export class WindowsTestAclError extends Error {
     let exit = 'none';
     let detail = 'none';
     let leafCheck: string | undefined;
+    let ownerKind = 'unknown';
+    let observerTokenOwnerMatch = 'unknown';
     if (typeof error === 'object' && error !== null) {
       if ('stdout' in error && typeof error.stdout === 'string') {
         for (const line of error.stdout.split(/\r?\n/)) {
@@ -24,6 +26,10 @@ export class WindowsTestAclError extends Error {
             /^check:(leaf_dacl_missing|leaf_raw_ace_count|leaf_rule_count|leaf_owner_mismatch|leaf_principal_count|leaf_access_type|leaf_rights|leaf_propagation)$/.test(line)
           )
             leafCheck = line.slice(6);
+          if (/^leaf-owner-kind:(user|system|administrators|other|unknown)$/.test(line))
+            ownerKind = line.slice('leaf-owner-kind:'.length);
+          if (/^leaf-observer-token-owner-match:(true|false|unknown)$/.test(line))
+            observerTokenOwnerMatch = line.slice('leaf-observer-token-owner-match:'.length);
         }
       }
       if ('code' in error) {
@@ -51,8 +57,12 @@ export class WindowsTestAclError extends Error {
       )
         reason = 'timeout';
     }
+    const owner =
+      detail === 'leaf-owner'
+        ? `; owner_kind=${ownerKind}; observer_token_owner_match=${observerTokenOwnerMatch}`
+        : '';
     return new WindowsTestAclError(
-      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${leafCheck === undefined ? '' : `; check=${leafCheck}`}`
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${leafCheck === undefined ? '' : `; check=${leafCheck}`}${owner}`
     );
   }
 }
@@ -142,7 +152,27 @@ $rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.Sec
 if ($null -eq $raw.DiscretionaryAcl) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_dacl_missing'); throw 'Private TEST file ACL missing' }
 if ($raw.DiscretionaryAcl.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_raw_ace_count'); throw 'Private TEST file ACL missing' }
 if ($rules.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_rule_count'); throw 'Private TEST file ACL missing' }
-if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { [Console]::Out.WriteLine('detail:leaf-owner'); [Console]::Out.WriteLine('check:leaf_owner_mismatch'); throw 'Private TEST file ACL missing' }
+if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) {
+  [Console]::Out.WriteLine('detail:leaf-owner')
+  [Console]::Out.WriteLine('check:leaf_owner_mismatch')
+  $leafOwnerKind = 'unknown'
+  $observerTokenOwnerMatch = 'unknown'
+  try {
+    $leafOwner = $raw.Owner.Value
+    if ($leafOwner -eq $sid.Value) { $leafOwnerKind = 'user' }
+    elseif ($leafOwner -eq $system.Value) { $leafOwnerKind = 'system' }
+    elseif ($leafOwner -eq 'S-1-5-32-544') { $leafOwnerKind = 'administrators' }
+    elseif ($null -ne $leafOwner) { $leafOwnerKind = 'other' }
+    # This is the observing PowerShell token, not the original Node creator.
+    $observerTokenOwner = [System.Security.Principal.WindowsIdentity]::GetCurrent().Owner
+    if ($null -ne $observerTokenOwner -and $null -ne $leafOwner) {
+      $observerTokenOwnerMatch = ($observerTokenOwner.Value -eq $leafOwner).ToString().ToLowerInvariant()
+    }
+  } catch { }
+  [Console]::Out.WriteLine('leaf-owner-kind:' + $leafOwnerKind)
+  [Console]::Out.WriteLine('leaf-observer-token-owner-match:' + $observerTokenOwnerMatch)
+  throw 'Private TEST file ACL missing'
+}
 foreach ($principal in @($sid, $system)) {
   $selected = @($rules | Where-Object { $_.IdentityReference.Value -eq $principal.Value })
   if ($selected.Count -ne 1) { [Console]::Out.WriteLine('detail:leaf-principal'); [Console]::Out.WriteLine('check:leaf_principal_count'); throw 'Unexpected TEST file access rule' }

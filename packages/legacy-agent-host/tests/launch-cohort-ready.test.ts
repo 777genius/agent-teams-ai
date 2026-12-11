@@ -4,6 +4,7 @@ import { fixture } from './native-member-actions-fixture.ts';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { retainLaunchCohortReady, validateLaunchCohortReady } from '../dist/team-launch/launchCohortReady.js';
+import { validateRestoreJournal } from '../dist/team-launch/validateRestoreJournal.js';
 import { readHostProjectBoardReadiness } from '../dist/composition/readHostProjectBoardReadiness.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/teamHostProfile.js';
@@ -95,4 +96,68 @@ test('one qualified original cohort survives failed member restart, later additi
   assert.ok(cold); assert.notEqual(cold.read().status, 'ready'); cold.refresh();
   assert.deepEqual(record(f).cohortReady, original);
   assert.equal(board(f)(), true);
+});
+
+test('a retained ready cohort survives checkpoint restore publication, replay and cold reads', async t => {
+  const f = await fixture(t, true, { now: () => 1000, ready: new Set(['L', 'A', 'B']) });
+  await start(f);
+  const before = record(f), witness = structuredClone(before.cohortReady);
+  assert.ok(witness);
+  const source = before.definition.members.find(member => member.memberId === 'A');
+  assert.ok(source?.binding);
+  const sourceBinding = structuredClone(source.binding);
+  const stopped = await f.runtime.stopSession(sourceBinding);
+  assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+  const commandId = 'TEST-cohort-checkpoint-restore', reference = `cp1-${'7'.repeat(64)}`;
+  const input = { commandId, member: { ...source,
+    binding: { ...sourceBinding, generation: 'TEST-cohort-restored' }, runtimeGeneration: 2,
+    restore: { commandId, reference, sourceBinding } } };
+  let sourceChecks = 0;
+  const verifySource = () => {
+    const observed = f.runtime.readSession(sourceBinding);
+    assert.equal(observed.record?.phase, 'closed');
+    assert.equal(observed.record?.custody, 'released');
+    assert.equal(observed.attached, false);
+    sourceChecks++;
+  };
+  const selected = f.launch.selectRestore(input, verifySource);
+  assert.equal(sourceChecks, 1);
+  assert.notDeepEqual(selected.binding, sourceBinding);
+  assert.deepEqual(record(f).cohortReady, witness);
+  assert.deepEqual(f.launch.readRestorations().restorations[0]!.member.restore?.sourceBinding, sourceBinding);
+  assert.equal(board(f)(), true);
+  const saved = record(f), bytes = JSON.stringify(saved);
+  const reopen = () => TeamLaunchOwner.reopenOriginal({
+    launchId: 'TEST-run', hostIncarnation: 'TEST-cold-checkpoint', store: f.store,
+    assertOriginal() {},
+    authorized: (action, operation) => f.owner.withLaunchAuthority('profile-admin', action, operation),
+    runtime: { read: () => ({ attached: false, nativeReady: false }),
+      async open() { assert.fail('cold read must not allocate'); } },
+  });
+  const cold = reopen(); assert.ok(cold);
+  assert.deepEqual(cold.restoreSelection(commandId, 'A', reference), selected);
+  assert.deepEqual(f.launch.selectRestore(input, verifySource), selected);
+  assert.equal(sourceChecks, 1, 'exact replay must not revalidate or allocate a new source');
+  assert.equal(JSON.stringify(record(f)), bytes, 'cold reads and replay retain the original bytes');
+
+  const corruptSource = structuredClone(saved);
+  const target = corruptSource.definition.members.find(member => member.memberId === 'A')!;
+  target.restore!.sourceBinding.generation = 'TEST-foreign-source';
+  corruptSource.restorations![0]!.member.restore!.sourceBinding.generation = 'TEST-foreign-source';
+  corruptSource.definition.rosterRevision = digest({
+    scope: corruptSource.definition.rosterScope ?? corruptSource.definition.launchId,
+    members: corruptSource.definition.members,
+  });
+  corruptSource.fingerprint = digest(corruptSource.definition);
+  assert.doesNotThrow(() => validateRestoreJournal(corruptSource));
+  f.store.write(path, corruptSource);
+  assert.throws(() => reopen(), { code: 'hold' });
+  f.store.write(path, saved);
+  const corruptWitness = structuredClone(saved);
+  corruptWitness.cohortReady!.members.find(member => member.memberId === 'A')!.bindingDigest = 'f'.repeat(64);
+  f.store.write(path, corruptWitness);
+  assert.throws(() => reopen(), { code: 'hold' });
+  f.store.write(path, saved);
+  assert.equal(board(f)(), true);
+  assert.deepEqual(record(f).cohortReady, witness);
 });

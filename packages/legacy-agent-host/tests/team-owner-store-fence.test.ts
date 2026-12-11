@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
@@ -210,6 +210,104 @@ test('a stable namespace census is revalidated without repeating recursive enume
   } finally {
     mock.mock.restore();
     syncBuiltinESMExports();
+  }
+});
+
+for (const stage of ['after-preflight', 'during-owner-rescan'] as const) {
+  test(`foreign sibling changes preserve fresh ancestor observations without rescanning owned trees: ${stage}`, (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-sibling-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = new TeamOwnerStore(root, 'test-fence');
+    const team = join(root, 'teams', 'test-fence');
+    const tasks = join(root, 'tasks', 'test-fence');
+    mkdirSync(join(team, 'nested'), { recursive: true });
+    mkdirSync(join(tasks, 'nested'), { recursive: true });
+    const parents = [root, join(root, 'teams'), join(root, 'tasks')];
+    for (const parent of parents) backdate(parent);
+    const watched = new Set(parents);
+    for (let ancestor = dirname(root); dirname(ancestor) !== ancestor; ancestor = dirname(ancestor))
+      watched.add(ancestor);
+    const lock = join(store.directory, 'authority.lock');
+    const reads = new Map<string, number>();
+    let changed = false, teamScans = 0, taskScans = 0;
+    const change = () => {
+      changed = true;
+      for (const parent of parents) mkdirSync(join(parent, 'TEST-foreign-sibling'));
+    };
+    const seam = store as unknown as {
+      validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+    };
+    const validate = seam.validateNamespace.bind(store);
+    const readdir = fs.readdirSync, lstat = fs.lstatSync;
+    const mocks = [
+      t.mock.method(seam, 'validateNamespace', (snapshot?: unknown, lockHeld?: boolean) => {
+        const result = validate(snapshot, lockHeld);
+        if (stage === 'after-preflight' && !snapshot && !changed) change();
+        return result;
+      }),
+      t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+        if (stage === 'during-owner-rescan' && args[0] === store.directory &&
+            existsSync(lock) && !changed) change();
+        if (args[0] === team) teamScans++;
+        if (args[0] === tasks) taskScans++;
+        return readdir(...args);
+      }),
+      t.mock.method(fs, 'lstatSync', (...args: Parameters<typeof fs.lstatSync>) => {
+        const target = args[0];
+        if (typeof target === 'string' && watched.has(target))
+          reads.set(target, (reads.get(target) ?? 0) + 1);
+        return lstat(...args);
+      }),
+    ];
+    syncBuiltinESMExports();
+    try {
+      store.fenced(() => {
+        const before = new Map(reads);
+        store.fenced(() => true);
+        for (const ancestor of watched)
+          assert.ok((reads.get(ancestor) ?? 0) > (before.get(ancestor) ?? 0),
+            'every captured ancestor is freshly observed by the nested guard');
+      });
+      assert.equal(changed, true);
+      assert.equal(teamScans, 1, 'only the original Team preflight enumerates the owned subtree');
+      assert.equal(taskScans, 1, 'only the original Tasks preflight enumerates the owned subtree');
+      assert.equal(existsSync(lock), false);
+      for (const parent of parents) assert.equal(existsSync(join(parent, 'TEST-foreign-sibling')), true);
+    } finally {
+      for (const mock of mocks) mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+}
+
+test('a replaced ancestor cannot alias the original contained authority root', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-ancestor-alias-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const teams = join(root, 'teams'), retired = join(root, 'TEST-retired-teams');
+  const original = fs.lstatSync(store.directory, { bigint: true });
+  const seam = store as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = seam.validateNamespace.bind(store);
+  let replaced = false, entered = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot, lockHeld);
+    if (!snapshot && !replaced) {
+      replaced = true;
+      renameSync(teams, retired);
+      symlinkSync(retired, teams, process.platform === 'win32' ? 'junction' : 'dir');
+      const aliased = fs.lstatSync(store.directory, { bigint: true });
+      assert.equal(aliased.dev, original.dev); assert.equal(aliased.ino, original.ino);
+    }
+    return result;
+  };
+  try {
+    assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+    assert.equal(replaced, true); assert.equal(entered, false);
+    assert.equal(existsSync(join(retired, 'test-fence', '.host-owner', 'authority.lock')), false);
+  } finally {
+    if (replaced) { rmSync(teams, { recursive: true, force: true }); renameSync(retired, teams); }
   }
 });
 

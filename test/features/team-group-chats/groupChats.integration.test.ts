@@ -7,6 +7,8 @@ import { DEFAULT_TEAM_GROUP_CHAT_ID, GROUP_CHAT_CHANNELS } from '@features/team-
 import { GroupChatStorage } from '@features/team-group-chats/main/infrastructure/GroupChatStorage';
 import { createDesktopTeamGroupChats, registerTeamGroupChatsIpc } from '@features/team-group-chats/main';
 import { createGroupChatRuntimePorts, createOpenCodeGroupChatRunGetter, registerTeamGroupChatsHttp } from '@features/team-group-chats/main';
+import { TeamProjectContextRegistry } from '@features/team-project-context/main';
+import { registerProjectBoardRoute } from '@main/http/teams/projectBoardRoute';
 import * as groupAtomicWrite from '@main/services/team/atomicWrite';
 import { createOpenCodeBridgeHandshakeIdentityHash, type OpenCodeBridgeHandshake } from '@main/services/team/opencode/bridge/OpenCodeBridgeCommandContract';
 import { createOpenCodeBridgeClientIdentity } from '@main/services/team/opencode/bridge/OpenCodeBridgeHandshakeClient';
@@ -1186,11 +1188,21 @@ describe('group chat main authority and durable identity', () => {
     registerTeamGroupChatsHttp(app, feature);
     const id = randomUUID();
     const context = { appInstanceId: 'synthetic-transport', dataRootFingerprint: claudeDir, connectionGeneration: 1 };
+    registerProjectBoardRoute(app, {
+      projectContext: {
+        registry: new TeamProjectContextRegistry({
+          teamsBasePath: state.root,
+          tasksBasePath: join(claudeDir, 'tasks'),
+          profileScope: context.dataRootFingerprint,
+        }),
+      },
+    });
     // Reuse the existing stdio fixture against the actual production MCP server.
     // Each new child captures its bound context and negotiates tools over JSON-RPC.
     const mcp = async (tool: string, input: object) => {
       const client = new McpStdIoClient(resolve('mcp-server/dist/index.js'), resolve('.'),
         ['--transport', 'stdio'], {
+          AGENT_TEAMS_MCP_BACKEND_OWNER: 'legacy',
           AGENT_TEAMS_MCP_CLAUDE_DIR: claudeDir,
           AGENT_TEAMS_BOUND_CONTROL_URL: app.listeningOrigin,
           AGENT_TEAMS_BOUND_CONTEXT_JSON: JSON.stringify(context),

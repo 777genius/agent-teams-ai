@@ -4044,6 +4044,239 @@ allowlist, loader and native test owners are unchanged. Independent source
 review is in progress; actual candidate custody, business/native acceptance
 and current full CI remain pending.
 
+### M18 HTTP, P8: retain the HTTP project mode without changing persisted TeamConfig
+
+At current `462e3c06` against main `314f7aff`, PR Monitor run `48665549712`,
+job `149577588108`, fails its original feature type gate with the sole TS2353
+at `createHostTeamHttp.ts:234`: `projectContextMode` is assigned to a
+`TeamConfig` literal. The original job log SHA256 is
+`310bafc81f5eb559dc6fc758f8827b72f423d7f033dfd794ca6765d3b007afdb`.
+Both baseline and current persisted `TeamConfig` omit that field; project mode
+belongs to the existing metadata/saved-configuration owner. The current HTTP
+read projection already exposes its captured saved mode, and the original
+adapted history scenario checks both the logical `per_project` team and its
+`shared` copy. Removing the response field would lose this applicable contract.
+
+Keep the same captured configuration and before/after guards, but construct the
+HTTP-only enriched config in the returned read projection instead of assigning
+it back to the narrower `TeamViewSnapshot.config`. Do not add a persisted field,
+cast, selector, new policy or write. Scope is only `createHostTeamHttp.ts`, the
+existing GET control in `hostTeamsCompatibility.test.ts`, and this record:
+approximately eight production lines changed plus the two finite mode assertions.
+Complexity 1/10, reliability 9/10, confidence 9/10 from the original compiler
+diagnostic and source/caller contract. Verify the original unchanged PR Monitor
+TypeScript configuration and nearest HTTP owner controls using direct Node,
+then independent review. Full/current native qualification remains pending.
+
+The minimal return projection is implemented without changing `TeamConfig`,
+response fields, captured source, await order or currentness guards. All 25
+existing HTTP owner-file cases pass, including the two added shared/per-project
+GET cases: the mode remains in config, saved request and roster, the original
+roster is unchanged, only reads occur and legacy data is not consulted. The
+direct Node 26.12.1 worker exits 0 in 11.421 seconds; scoped two-file lint and
+diff check pass (3.461 seconds), with source hashes unchanged during validation.
+
+The unchanged canonical PR Monitor compiler command on the corrected source,
+using pinned TypeScript 7.0.2 with bounded Go resources, terminates with SIGKILL
+after 113.767 seconds and no diagnostics. It is INCOMPLETE, not GREEN. The
+earlier redundant local RED invocation was cancelled through its original exec
+session without a result; the exact-head CI TS2353 remains the authoritative
+RED. Do not repeat the full compiler in the same constrained environment.
+Receipts and logs are in `evidence/http-project-mode-462/`. Root's preliminary
+source review accepts the narrow HTTP-only projection; final immutable-source
+review and the next original CI type gate remain required before qualification.
+
+The same exact `462e3c06` candidate also fails the original root typecheck in
+Windows official-installer run `48665549635`, job `149577590723`, and the
+matching Linux prerequisite job `149577587740` (tested merge `90b3cd45`). Both
+logs contain the known production TS2353 and 40 diagnostics in the existing
+`hostTeamsCompatibility.test.ts`: its unknown POST payload selects no valid
+Fastify overload, two wire payload casts bypass the roster input type, and
+facade mocks inspect an input whose public type is deliberately unknown.
+The response-method errors cascade from the POST helper. Native installation
+and OTA jobs are skipped; these results establish a TEST typing defect, not an
+installer/runtime failure. The Windows log SHA256 is
+`380592e7af7fdbe675fb417aae8d28c531ea55072a457ca1053ebc82ad905b24`.
+
+Before further edits, extend this same unpublished M18/P8 batch only in the
+existing HTTP test: use Fastify's actual payload type, the existing exported
+roster parser with ordinary object narrowing, and the facade's existing input
+validator. Keep all 25 scenarios/assertions and the frozen production
+projection intact; no unknown-to-target casts, new decoder or compiler-option
+changes. Estimated 15–25 changed TEST lines; complexity 1/10, reliability 9/10,
+confidence 9/10 from both original CI logs and the called API contracts.
+Validate the affected strict type closure, existing HTTP file and scoped lint;
+do not repeat the full compiler that was already SIGKILLed locally. Canonical
+full types and original native acceptance remain current-CI gates.
+
+The existing fixture now uses those API/validator types without adding a cast,
+changing an assertion or modifying the production projection (SHA256 remains
+`fc47071c36183d483aef03b0dc00422eb0068ef71317fa71feccbc48dd5981c1`).
+All 25 existing HTTP cases pass again with zero skips on direct Node 26.12.1
+(10.469 seconds overall, 444 ms test execution); one-file fast lint and diff
+check pass in 2.991 seconds. The single temporary TypeScript 7.0.2 closure
+inherits the original root compiler options, includes this test and the
+existing ambient declarations, and terminates with SIGKILL after 82.109
+seconds without diagnostics. It is INCOMPLETE, not a typecheck PASS, and is
+not retried; its temporary config is removed. Validated source/config hashes
+are unchanged. Scoped logs and receipts were saved in
+`evidence/http-fixture-typing-462/` before the executor went offline. The planned
+local combined snapshot was not created. The previous immutable `final/`
+snapshot and scoped root review remain historical evidence; the SHA-verified
+Git tree and subsequent combined commit preserve the final byte identity.
+The checked HTTP test SHA256 is
+`685c5c921a08be7736a9e342b3a25874981d169e6d8726e14c7c0c5e9747bca4`.
+Final independent review and the original CI type gates remain required;
+native installer/OTA qualification did not run in either failed prerequisite
+job.
+
+
+### M14, M16, P8: retain the successful Notification E2E and apply its exact formatter correction
+
+At exact `462e3c06` against main `314f7aff`, Notification run `48665550262`,
+job `149577591173`, passes real Electron local delivery, standalone Node HTTP
+and secure-vault checks, and the final requirement for both E2E outcomes.
+The workflow fails only its subsequent production-formatting step. Its single
+Prettier warning identifies the imported review-policy condition in
+`createLegacyStoppedTeamSource.ts`; the original CI prints the exact four-line
+formatting replacement (blob `c480066c67` to `0671b6d6db`). The Notification
+Desktop harness itself is byte-identical to main (blob
+`965d03047f8b380cfcc954df0b6db24aa111a463`). This is not a Notification runtime
+regression, nor a reason to change its assertions, waits or delivery behavior.
+
+Before editing, authorize only that emitted whitespace hunk in the existing
+source file and this ledger addition: four lines replace one, with no changed
+expression, literal, branch body, guard or ordering. Complexity 1/10,
+reliability 9/10, confidence 10/10 on the original formatter diagnostic and
+exact source match. The reviewed candidate has identical non-whitespace
+source. No local formatter/test rerun is possible while the executor is offline;
+the next unchanged CI formatting gate remains required. Preserve the already
+validated HTTP test and projection byte-for-byte. The original Notification
+artifact is `16471824079`, SHA256
+`ba21891696705a4078078e4372c95f97805ad0c1ccfd1aef7081863d6ac36f53`.
+The successful delivery scopes do not turn this formatting-failed workflow
+into a whole-workflow PASS or qualify unrelated native acceptance.
+
+### M15, M17, P8: repair the original OpenCode contract fixtures on Windows
+
+At `462e3c06` (tested merge `90b3cd45`) against main `314f7aff`, Windows
+Node 26.12.1 contract jobs `149577586640`/run `48665549636` and
+`149577591924`/run `48665550361` each report 181 tests, 176 PASS and five
+FAIL before native qualification. Four existing V1 source-witness cases
+stop in their shared fixture before their intended assertions: installer
+status uses the path joined from `mkdtemp(os.tmpdir())`, while the retained
+fingerprint uses `realpath` of that same file. The original exact-path
+assertion rejects this mismatch. The unchanged main/current fingerprint
+contract and the later descriptor/profile currentness checks both require
+canonical fixture paths. The fifth existing seed-to-start case fails module
+linking because its platform mock lacks the newly imported pure build
+projection helpers.
+
+Before editing, authorize only three line replacements in the existing
+`packaged.test.mjs`: import `realpath`, canonicalize the newly created owned
+fixture root before deriving its files, and re-export
+`windowsBuildEnvironmentPresence` plus `projectWindowsBuildResult` from the
+mock's existing real platform module. Preserve all samePath, original-file,
+owner/currentness, source-publication, identical-byte replacement, seed/start
+and cleanup assertions, production witnesses, deadlines and native gates.
+No new fallback or simulated readiness is introduced. Complexity 1/10,
+reliability 9/10, confidence 9/10 on the exact failures and source assignments.
+The three replacement targets are unique in source blob
+`de3c622f2ba0451206c572f9b1a6d2ae42daddc8`; no assertion is added or removed.
+Local test/lint execution is unavailable while the executor is offline.
+The next original Windows contract runs must validate the corrections and
+reach the original witness/cleanup cases; no GREEN or native PASS is claimed.
+
+
+### M16, M18, P8: preserve the pure review-settings parser in the original NodeNext tooling closure
+
+At current `462e3c06` against main `314f7aff`, the original standalone
+NodeNext script gate reports TS2307 after its saved-team donor fixture reaches
+`LegacySavedTeamNativeIdentity.ts`. The helper imports the existing parser via
+`@features/review-flow`; this script profile intentionally has no application
+aliases. The public barrel also has extensionless exports, and its shared
+settings types reside beside an alias-dependent application overview type.
+Changing only the import spelling cannot make this closure NodeNext-safe.
+
+Before editing, authorize the independently reviewed mechanical scope: move
+only the four unchanged review-settings types into feature contracts/settings,
+retain every original type re-export, point the existing pure policy's type
+import at that explicit `.ts` leaf, expose the same parser through a documented
+public `review-flow/settings.ts` entry, and use that relative public entry from
+the existing Main helper. Five production files plus the feature README; no
+parser, type-shape, constants or policy-body changes. Contracts remain the
+owner of the definitions, with no duplicate decoder or runtime adapter.
+The existing NodeNext profile already permits `.ts` imports and is unchanged,
+as are aliases, stubs, lint boundaries and acceptance gates. Complexity 2/10,
+reliability 9/10, confidence 9/10 from the exact import trace and independent
+public-entry review. Executor offline prevents local compiler/test execution;
+mechanical byte comparison and the next original CI gates remain required.
+No runtime or whole-workflow PASS is claimed.
+
+
+### M15, M18, P8: constrain the existing PR Monitor restart diagnostic to its preference key
+
+On main314 / current Stage1 462e3c0, the existing restartStorageDiagnostic accepts a JavaScript-expression parameter; current callers already construct that expression from the JSON-encoded original expectedPrefsKey. The corresponding db8 CodeQL703 finding identifies this general expression boundary; exploitation is not established. Narrow only this private diagnostic to accept the original preference key as data and build its fixed localStorage.getItem expression with the existing desktopJsLiteral encoder, preserving the current Stage1 nonzero anchor, geometry, readViewPrefsEntries and 30-second guards. Remove the now-unused expression variable and pass expectedPrefsKey at both calls. No API, state write, request, timer, admission or suppression changes. The same correction enters from the separately reviewed #1330 successor through normal two-parent integration. Cloud V8 comparisons cover eight original-key/Unicode cases and the one-read/result shape only; Node, Electron and current CodeQL qualification remain pending while the executor is offline.
+
+### M01, M15, P8: retain the already bounded Windows Create failure facts in the original stdout artifact
+
+Exact462 Windows normal Create run48665550637/job149577595429 again times out while reading the original Create action, before clicking it. Existing retainWindowsCreateFailure already records a single passive, owner-guarded closed projection in uiSteps/result.json, but its ZIP cannot currently be inspected with the executor offline. Add only a best-effort stdout emission of the last existing create-action-unavailable row under the fixed TEST_WINDOWS_CREATE_FAILURE prefix in the original finally path before save. The row contains fixed enums/action keys and bounded counts; unavailable observation remains unavailable. No additional DOM/CDP read, mutation, retry, wait, selector, oracle or timeout is introduced, and the original error/retention remains authoritative. This is failure visibility only, not a demonstrated Create fix or native PASS; no local validation is claimed.
+
+### M15, M17, P8: preserve physical Host identity checks through the platform realpath implementation
+
+Exact462 Windows x64 native evidence attributes 66.383 seconds of the 265.843-second profile to the nearest header.directory method category; this is sampled ancestry attribution, not exclusive self time or an invocation count. The original post-ACK input remains nonterminal at its unchanged 120-second deadline after eight model calls. After independent Node24.21/26.12 and bundled libuv source review, change only FileHostFingerprintIdentity.ts to select realpathSync.native on win32 and the existing realpathSync elsewhere, replacing its two physical realpath calls. Preserve every fresh writer/lstat, device/inode, path normalization and sticky-loss check; introduce no cache, fallback or deadline change. Extend the existing test file with an ancestor-junction control: move the original parent, link its former path to the retained parent, retain the same non-symlink physical root directory inode, refuse both the old capture and a fresh alias, verify unchanged bytes, then restore the parent and prove the old capture stays poisoned while a fresh original read succeeds. Keep the original 18 controls and do not skip this control on Windows. Scope: one production file, one existing test file and this ledger; complexity2/10, reliability9/10, confidence8/10. This is an approved minimal implementation proposal; new control execution and native performance GREEN remain pending while the executor is offline.
+
+
+### M15, M17, M18, P8: retain the original ready-cohort binding through checkpoint Restore
+
+The unchanged original V2 native test passed cold Host Resume without replay on exact40ec Linux run48635716461/job149471508203 (one test PASS104236.961ms; its later model probe is a separate failure). Current462 run48665549583 fails the same test at runtime.restore on Linux149577592430, Darwin arm64 149577591953 and Darwin x64 149577592300 after successful model/tool/media work, checkpoint and first Host cleanup. The new cohort-ready validator omits a legitimate historical edge: restore publication replaces definition.members with the new binding and retains the original only in restoration.member.restore.sourceBinding, while the validator considers only the restored member's new binding. Its next read therefore rejects an otherwise retained original witness as cohort-ready-record; the publication has already been written, so later cleanup may also fail. Independent source review confirms this deterministic gap; identical69-byte diagnostic counts alone are not used as cause evidence.
+
+Extend only the existing restoration candidate projection in launchCohortReady.ts with its original sourceBinding from the already validated restore journal, retaining memberId/skipped and every original sourceDigest, cohort census, attempt, everReady and Host-incarnation guard. Add one nearest existing launch-cohort-ready.test.ts regression through actual ready-cohort publication, source Stop, restore selection, current/board/cold reads and exact replay, with foreign-source and changed-witness refusal controls. Do not remove or republish the original witness, widen authority, add storage or change native deadlines/oracles. Scope: one production file and one existing test file; approximately4–6 production lines and60–85 test lines; complexity2/10, reliability9/10, confidence9/10 on the source cause. Executor offline: new Node/type/native execution remains pending and current full native acceptance is not claimed.
+
+### M01, M15, P8: align the existing Alice/Bob startup witness with the original V1 management contract
+
+Exact462 Linux Counts job149577608662 reaches the original Alice/Bob prerequisite and fails `undefined !== 1.19.4` inside readPeerInstalledSelection. The production V1 management profile intentionally has no protocolRevision field; its strict schema permits the field only for V2, while the actual V1 runtime template retains the exact1.19.4 protocol pin. The TEST helper incorrectly required that pin on both records and its fixture invented a forbidden V1 management field. Change only opencode-native-desktop-environment.ts and opencode-peer-host-fixture.test.mjs: require exact1.19.4 on the template and absence on V1 management, preserving both executable/nativeGeneration pins, original Main/Host, current source, binary/manifest hashes and physical identity guards. Remove the fixture's invented management field and add two meaningful negatives that recompute the legitimate profile hash before asserting the exact wrong-template-pin and forbidden-management-field refusals. No production selection, admission, startup, waits or native assertions change. Scope approximately18 added/3 removed TEST lines across two existing files; source/design independently reviewed, executor offline, no new local or native PASS claimed.
+
+
+### M15, M17, P8: keep namespace freshness checks scoped to the owned Team and Tasks trees
+
+On main314 / current462, Windows native CPU evidence identifies concrete Team namespace/census cost. Separately, Linux Host job149577754027 observes three full censuses where the existing control expects two, despite the same four namespace and two physical-fence observations; the exact ancestor whose volatile metadata changed was not retained, so global ancestor churn is a possible mechanism rather than a proved cause of that individual CI failure. The owning source compares full volatile directory stamps even for ancestors outside the exact owned Team/Tasks subtrees.
+
+In existing TeamOwnerStore.ts, retain the full comparison for the owned Team/Tasks trees and use the existing stable sameDirectoryRoot identity for their outside ancestors, at both initial reuse and the outsideCurrent check after the owner rescan. Every captured ancestor still receives a fresh lstat, with unchanged permissions, physical identity, missing-path checks, reliable/unreliable behavior, preflight and original owner-lock boundaries. Introduce no cached result, flag, timeout, fallback or source-size exception. Scope: net seven production lines (480→487) and approximately98 test lines plus dirname import in existing team-owner-store-fence.test.ts. Three deterministic controls cover foreign-sibling changes after preflight and during owner rescan while proving every captured ancestor remains freshly observed, and rejection of an ancestor junction/symlink retaining the same contained owner inode before callback or lock admission. Preserve the existing strict count assertions. Complexity3/10, reliability9/10, confidence8/10; independent source review approved the bounded proposal, local execution is unavailable while the executor is offline, and native performance/full CI PASS remains pending.
+
+
+### M15/M17/P8: keep logical readiness replay clocks independent of real KDF duration
+
+On main314 baseline/current462, Darwin arm64 Host process run48665549785/job149577754079 reported protected-replay `held` after112748.997ms and child-drift refusal before the real KDF barrier after111667.708ms in the existing saved-team-model-probe.test.ts loop. Source proves clock coupling: the V1 mechanism retains180000ms, the retained action is deliberately admitted70000ms earlier, and its live cutoff is therefore now+110000, before the unchanged child120000/anchor150000/parent170000 deadlines. The failing currentness guard also checks original source/receipt identities; the log contains no inner captured-time/expiry reason, so the particular failing conjunct and a production performance cause remain unproved. Restrict correction to this one existing TEST file (net+10lines): freeze only Date at its already captured now, assert the exact110000ms live cutoff, and add one action-expiry variant that waits for the actual scrypt completion barrier, advances Date exactly to that unchanged cutoff, and requires held with identical original management bytes and zero adapter factories/native runs. Real scrypt, real timers, original replay/drift assertions, stored tuples and all production deadlines/guards remain unchanged. Root and pr1330 approve this scoped test design; no local tests/types/native run are available while the executor is offline, so current CI qualification remains pending. No production performance or individual-expiry PASS is claimed.
+
+### M18/P8: close the exact462 typed-lint blockers without changing admission
+
+Full CI run48665550331 tested synthetic90b3cd45186bb8928bb48371f22f1bcd089b64c0 (462 against main314). Feature lint job149637310327 failed only on two unnecessary outer array-element non-null assertions in prepareStoppedLegacyImport.ts150–151. Main/MCP job149637310451 passed Main lint with0errors, then failed MCP lint solely because createServer cognitive complexity was18 against the existing15 limit. Restrict correction to these two existing production files: remove only the two erased `!` after entries[index], retaining the necessary family assertion; mechanically move the existing management-bound-context guard into one private same-file helper called at the original position. Its short-circuit environment reads and original error remain unchanged, as do every later loopback, backend-owner, registration and request-authorization gate. Scope net+4production lines; no new exports, policies, dependencies, test framework, lint/config exception or deadline change. Validate job149637310397 repeats the same41HTTP/fixture type diagnostics already covered by the prepared HTTP correction; no additional validate path is implicated. Original logs and exact source were inspected; executor offline means new canonical lint/type/runtime results remain pending. Complexity1/10, reliability9/10, confidence9/10 for source equivalence; no new execution PASS.
+
+M15/M18, P5/P8 — exact462 Host Emulated run48665549917/job149577597514 emitted the existing `preferences-save` phase at40043ms and timed out at60013ms. That interval includes two fixture writes, VIEW, CLEAR_PROJECT_DEFAULT, global SET_DEFAULT, project SET_DEFAULT, MODELS and two reads; the evidence does not identify a single failed operation or production cause. In the same capturedManagement.safe-e2e.test.ts (original blob933ca159aa689fb89c1787ef027c76c74fc80a0a), redistribute four already completed OAuth phase markers to immediately before CLEAR/global SET/project SET/MODELS. Keep exactly16fixed labels and the same885lines, with all non-phase bytes, original requests/assertions, timers, cleanup and native operations unchanged. This is bounded diagnostic refinement only; offline execution provides no new runtime/native PASS or cause-fix claim. Root applies after this note; no new diagnostic collector or observation is introduced.
+
+### M18 / P5, P8: restore the existing bound group-tool test route
+
+On main baseline `314f7aff` and candidate `462e3c06`, frontend3 job `149577597514` reports an MCP `isError` at the existing `group_chat_create` assertion in `groupChats.integration.test.ts:1239`. The bound group-tool wrapper now obtains its project board through the existing `/api/teams/sandbox/board-target` route, while this isolated Fastify fixture registers only group routes; its 404 is correctly propagated before group execution. The bounded correction is TEST-only in `test/features/team-group-chats/groupChats.integration.test.ts` (original blob `e02508eefdeaca48535579628d68c0d4095d4b82`): register the real project-board route against the fixture’s temporary teams/tasks registry and mark the dedicated child’s selected backend explicitly as `legacy` (approximately 12 added lines). Preserve all eight existing stdio calls, synthetic-processor scope, group/DM/provenance/archive/refusal assertions, and original 20s/90s limits. No fabricated board response, Host credential, production routing or new authentication path is introduced. Source review and current CI remain required; the offline executor permits no local execution or native PASS claim.
+
+### M01/M02 / P5, P8: retain the original Windows console failure phase in CI stdout
+
+At baseline main `314f7aff` and candidate `462e3c06`, Windows teammate native-console run `48665549861`, job `149635704525`, fails its actual product-teammate step with no stdout failure envelope. Its existing artifact `16476100874` (2,072 bytes) is unavailable for inspection while the executor is offline, so the failing application phase remains unknown. This job runs `scripts/e2e/windows-product-teammate-console.mjs` (original blob `074c483d1bbdafc53a1d32c0ef3b68ed6baf0778`), independently of the already amended restart script. Add only a fixed `TEST_WINDOWS_CONSOLE_FAILURE` stdout/stderr envelope after the existing failure-receipt write, projecting the already retained finite `phase`, `realProductTeammateLaunch`, and `appManagedRosterAttachConfirmed` values (approximately four TEST lines). No raw error, log, path, PID, key, new observation, UI/native call, timer, assertion, receipt, or cleanup behavior changes. This improves recoverability of the original failure; it does not establish a cause or native PASS. Source-only review is available; current CI execution remains required.
+
+### M15/M17 / P8: pass the existing Darwin candidate build into packaged preparation
+
+On main baseline `314f7aff` and candidate `462e3c06`, packaged run `48665550561`, Darwin ARM job `149634053422`, reaches `prepare-opencode-v2-native.ts` on macOS 15.8.3/build `24H241` (runner image `20261207.0585.1`) but refuses at the unchanged build guard: actual `24H241`, expected `undefined`. The packaged workflow omitted the existing TEST candidate input already wired into the native preflight lane. In `.github/workflows/electron-packaged-ci.yml` (original blob `c767cf737e1742359926d143f702d1029025c90d`), add only `candidate-build: 24H241` to the existing Darwin ARM row and forward `OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: ${{ matrix.candidate-build || '' }}` to the existing prepare step (two TEST configuration lines). Keep every platform/version pin, build/launch/cleanup condition, product allowlist, and final product-admission assertion unchanged. This permits collection of existing candidate evidence while retaining `PRODUCT_ADMITTED=0`; it is not product promotion or native custody/business qualification. Current integrated execution remains pending. The unchanged #1330 workflow is outside this Stage1-only correction.
+
+### M15/M18 / P8: classify the existing Windows credential-leaf owner refusal
+
+At main baseline `314f7aff` and candidate `462e3c06`, Full CI run `48665550331`, Windows job `149637310353`, reaches the actual Main credential publication oracle and refuses at `leaf-owner` after the two-entry DACL cardinality check. The observed owner SID and the original creator’s token are not retained, so the failure does not establish a Node-version, async-I/O, link-versus-rename, or production ACL cause. The existing Host publication/rotation writer also sets no explicit Windows leaf owner; Microsoft’s documented new-object owner comes from the creating token, independently of parent DACL inheritance. Extend only `packages/legacy-agent-host/tests/fixtures/windows-test-acl.ts` and its existing `windows-test-acl-diagnostics.test.ts` (+29/+40 TEST lines): classify the already observed leaf owner into a fixed enum and compare it with the observing PowerShell token’s default owner. Emit no SID or secret; unknown observations remain unknown. Preserve the exact current-user owner assertion and every existing private-access/negative oracle, native call, timeout, output bound, file identity check, and cleanup. Existing formatter controls retain non-owner messages and add finite-category/privacy/malformed-input coverage. This is failure evidence, not a production correction or native PASS; local execution remains unavailable. Complexity 1/10, reliability 9/10, confidence 9/10 for the bounded projection, with current Windows validation pending.
+
+### M18 / P8: retain bounded local CodeQL finding metadata without changing analysis or admission
+
+At main baseline `314f7aff` and candidate `462e3c06`, security check `149642919693` reports one new HIGH finding, but its rule and source coordinate are unavailable through the currently supported API/browser surface. Existing artifact `16474630035` is the password-hash-only partial projection (219 results visited, 36 flows, 510 locations and 5 omissions); it cannot identify an unrelated rule and is not a clean-analysis receipt. Extend only `scripts/ci/codeql-password-hash-locations.mjs` and its existing `codeql-password-hash-locations.test.mjs` (approximately 50–65 implementation lines plus one focused control). An optional observer at the existing validated rule-resolution boundary projects only primary result locations through the current tracked-file/relative-path/positive-line checks. The same local SARIF read emits a separately capped nested finding-metadata summary in the existing single-JSON stdout envelope (256 rows/60 KiB), with fixed provenance/status, rule ID/path/line, numeric security severity only from validated descriptor metadata, and explicit unknown-severity, omission and truncation counts. Mark the baseline `not-compared`; do not infer severity from SARIF warning/error levels or call a finding new/resolved from this summary. Preserve the original password artifact/schema/counts, metadata/input/privacy limits and analysis result. No message, code, snippet, flow text, arbitrary properties, workflow, API permission, second collector or extra analysis run is added. The existing control must prove original report equality, unrelated-rule projection, privacy and cap/refusal behavior. This is JavaScript/TypeScript diagnostic evidence only; local execution is unavailable and current analysis/security acceptance remains pending.
+
+The actual reviewed extension is 76 net producer lines and 60 net existing-control lines, including the mechanical extraction of the original location validator. Its byte budget reserves the existing metadata header plus 1,024 bytes for remaining fixed counters/envelope fields before accepting rows, so the 60 KiB limit includes bounded overhead. Independent source comparison retains all original password-artifact and single-JSON CLI contracts. Source-only review is approved; controls, native analysis and the unresolved HIGH finding remain for current CI. No local execution PASS is claimed.
+
 ### 2026-12-10 — dependent GetTok live Add: original roster fence
 
 M01/P8 on child `367e23c2`: native run `48601961668`, job `149350738990`, failed

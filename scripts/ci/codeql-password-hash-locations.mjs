@@ -85,7 +85,7 @@ function createRuleResolver(tool, visit) {
     visit
   );
   const rules = new Map();
-  return (result) => {
+  return (result, observeRule) => {
     try {
       const reference = result.rule === undefined ? {} : result.rule;
       if (!row(reference)) rejectRule('malformedRuleReference');
@@ -116,8 +116,10 @@ function createRuleResolver(tool, visit) {
       )
         rejectRule('malformedRuleReference');
       // Bare legacy IDs do not claim a metadata lookup. Supplied rule objects do.
-      if (result.rule === undefined && ruleIndex === undefined && id !== undefined)
+      if (result.rule === undefined && ruleIndex === undefined && id !== undefined) {
+        observeRule?.(id);
         return id === ruleId ? 'selected' : 'unrelated';
+      }
       if (ruleIndex === undefined && reference.guid === undefined)
         rejectRule('unresolvedRuleReference');
       let componentIndex =
@@ -163,6 +165,7 @@ function createRuleResolver(tool, visit) {
         )
       )
         rejectRule('conflictingRuleReference');
+      observeRule?.(descriptor.id, descriptor.properties?.['security-severity']);
       return descriptor.id === ruleId ? 'selected' : 'unrelated';
     } catch (error) {
       return ruleFailure(error);
@@ -171,7 +174,10 @@ function createRuleResolver(tool, visit) {
 }
 
 /** Deliberately excludes every SARIF message, snippet, property and unrelated rule. */
-export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, provenance }) {
+export function collectPasswordHashLocations(
+  sarif,
+  { trackedPaths, workspace, provenance, observePrimary }
+) {
   const report = {
     schemaVersion: 1,
     ruleId,
@@ -307,6 +313,32 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
       }
       return resolveLocation(reference);
     };
+    const projectLocation = (location) => {
+      const physical = location?.physicalLocation,
+        region = physical?.region;
+      const path = artifact(physical?.artifactLocation);
+      if (
+        !path ||
+        !row(region) ||
+        !integer(region.startLine) ||
+        (region.startColumn !== undefined && !integer(region.startColumn)) ||
+        (region.endLine !== undefined &&
+          (!integer(region.endLine) || region.endLine < region.startLine)) ||
+        (region.endColumn !== undefined &&
+          (!integer(region.endColumn) ||
+            ((region.endLine ?? region.startLine) === region.startLine &&
+              region.startColumn !== undefined &&
+              region.endColumn < region.startColumn)))
+      )
+        return undefined;
+      return {
+        path,
+        startLine: region.startLine,
+        ...(region.startColumn === undefined ? {} : { startColumn: region.startColumn }),
+        ...(region.endLine === undefined ? {} : { endLine: region.endLine }),
+        ...(region.endColumn === undefined ? {} : { endColumn: region.endColumn }),
+      };
+    };
     for (const [resultIndex, result] of run.results.entries()) {
       if (report.counts.results >= 10_000) {
         incomplete('limitReached');
@@ -317,7 +349,39 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
         incomplete('invalidResult');
         continue;
       }
-      const resolution = resolveRule(result);
+      const resolution = resolveRule(
+        result,
+        observePrimary &&
+          ((id, rawSeverity) => {
+            const locations = Array.isArray(result.locations) ? result.locations : [];
+            if (!/^js\/[a-z][a-z0-9-]{0,127}$/.test(id) || !locations.length) {
+              observePrimary(null, locations.length || 1);
+              return;
+            }
+            const score =
+              typeof rawSeverity === 'number' ||
+              (typeof rawSeverity === 'string' &&
+                /^(?:\d(?:\.\d{1,6})?|10(?:\.0{1,6})?)$/.test(rawSeverity))
+                ? Number(rawSeverity)
+                : NaN;
+            for (const location of locations.slice(0, 256)) {
+              const projected = projectLocation(location);
+              if (!projected) {
+                observePrimary(null);
+                continue;
+              }
+              observePrimary({
+                ruleId: id,
+                path: projected.path,
+                line: projected.startLine,
+                ...(Number.isFinite(score) && score >= 0 && score <= 10
+                  ? { securitySeverity: score }
+                  : {}),
+              });
+            }
+            if (locations.length > 256) observePrimary(null, locations.length - 256, true);
+          })
+      );
       if (resolution === 'unrelated') continue;
       if (resolution !== 'selected') {
         incomplete(resolution);
@@ -335,33 +399,12 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
           return false;
         }
         report.counts.locations++;
-        const physical = location?.physicalLocation,
-          region = physical?.region;
-        const path = artifact(physical?.artifactLocation);
-        if (
-          !path ||
-          !row(region) ||
-          !integer(region.startLine) ||
-          (region.startColumn !== undefined && !integer(region.startColumn)) ||
-          (region.endLine !== undefined &&
-            (!integer(region.endLine) || region.endLine < region.startLine)) ||
-          (region.endColumn !== undefined &&
-            (!integer(region.endColumn) ||
-              ((region.endLine ?? region.startLine) === region.startLine &&
-                region.startColumn !== undefined &&
-                region.endColumn < region.startColumn)))
-        ) {
+        const projected = projectLocation(location);
+        if (!projected) {
           incomplete('invalidLocation');
           return true;
         }
-        selected.locations.push({
-          ...identity,
-          path,
-          startLine: region.startLine,
-          ...(region.startColumn === undefined ? {} : { startColumn: region.startColumn }),
-          ...(region.endLine === undefined ? {} : { endLine: region.endLine }),
-          ...(region.endColumn === undefined ? {} : { endColumn: region.endColumn }),
-        });
+        selected.locations.push({ ...identity, ...projected });
         return true;
       };
       for (const kind of ['locations', 'relatedLocations']) {
@@ -492,11 +535,43 @@ function main() {
       const match = /^(?:100644|100755) blob [a-f0-9]{40}\t([\s\S]+)$/.exec(entry);
       return match ? [match[1]] : [];
     });
-  const options = { trackedPaths, workspace, provenance };
+  const findingMetadata = {
+    provenance,
+    baseline: 'not-compared',
+    rows: [],
+    omitted: 0,
+    truncated: 0,
+    unknownSeverity: 0,
+  };
+  let metadataBytes = Buffer.byteLength(JSON.stringify(findingMetadata)) + 1024;
+  const options = {
+    trackedPaths,
+    workspace,
+    provenance,
+    observePrimary(entry, count = 1, truncated = false) {
+      if (!entry) {
+        findingMetadata[truncated ? 'truncated' : 'omitted'] += count;
+        return;
+      }
+      const bytes = Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (findingMetadata.rows.length >= 256 || metadataBytes + bytes > 60 * 1024) {
+        findingMetadata.truncated++;
+        return;
+      }
+      metadataBytes += bytes;
+      findingMetadata.rows.push(entry);
+      if (entry.securitySeverity === undefined) findingMetadata.unknownSeverity++;
+    },
+  };
   const report = readPasswordHashLocations(
     directory ? resolve(directory, 'javascript.sarif') : '',
     options
   );
+  findingMetadata.status = report.status;
+  if (report.status !== 'unavailable' && (findingMetadata.omitted || findingMetadata.truncated))
+    findingMetadata.status = 'partial';
+  findingMetadata.sourceOmissions = report.counts?.omitted ?? null;
+  findingMetadata.emitted = findingMetadata.rows.length;
   const bytes = JSON.stringify(report, null, 2) + '\n';
   if (Buffer.byteLength(bytes) > 1024 * 1024) throw new Error('Diagnostic size limit');
   const output = process.env.CODEQL_FLOW_OUTPUT;
@@ -514,6 +589,7 @@ function main() {
       status: report.status,
       counts: report.counts ?? null,
       omissionReasons: report.omissionReasons ?? null,
+      findingMetadata,
     })
   );
 }

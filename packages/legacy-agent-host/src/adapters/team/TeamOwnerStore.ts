@@ -145,9 +145,9 @@ export class TeamOwnerStore implements TeamStore {
       this.validateCurrentNamespace();
       return action();
     }
-    // The full preflight remains before lock publication. After acquisition, only
-    // the lock-owned directory is rescanned; every other directory is compared by
-    // exact identity/change stamps. Any outside change triggers a complete census.
+    // Full preflight remains before lock publication. Lock-owned changes rescan
+    // only the owner directory; other Team/Tasks changes trigger a full census.
+    // Outside ancestors keep fresh identity checks without treating sibling churn as an owned-tree change.
     const preflight = this.validateNamespace();
     return withTeamFileFence(
       join(this.directory, 'authority'),
@@ -176,6 +176,15 @@ export class TeamOwnerStore implements TeamStore {
   private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {
     const timing = beginModelReadinessNamespaceTiming();
     try {
+      const team = join(this.root, 'teams', this.teamName);
+      const tasks = join(this.root, 'tasks', this.teamName);
+      // Ancestors retain their original identity; unrelated sibling entries do not
+      // change this Team's recursively observed product namespace.
+      const sameObservedDirectory = (stat: BigIntStats, expected: DirectoryIdentity): boolean => {
+        const owned = expected.path === team || expected.path.startsWith(team + sep) ||
+          expected.path === tasks || expected.path.startsWith(tasks + sep);
+        return owned ? sameDirectory(stat, expected) : sameDirectoryRoot(stat, expected);
+      };
       // A changed ancestor must not let a full census adopt a replacement lock root.
       const originalOwner = lockHeld && previous
         ? previous.directories.find(row => row.path === this.directory)
@@ -223,7 +232,7 @@ export class TeamOwnerStore implements TeamStore {
               if (stat.isSymbolicLink()) throw new TeamOwnerError('hold');
               if (!sameDirectory(stat, expected)) ownerCensusRequired = true;
             }
-          } else if (!sameDirectory(stat, expected)) {
+          } else if (!sameObservedDirectory(stat, expected)) {
             fullCensusRequired = true;
             break;
           }
@@ -253,7 +262,7 @@ export class TeamOwnerStore implements TeamStore {
           // Close that observation before reusing the pre-scan outside census.
           const outsideCurrent = outsideDirectories.every((row) => {
             try {
-              return sameDirectory(lstatSync(row.path, { bigint: true }), row);
+              return sameObservedDirectory(lstatSync(row.path, { bigint: true }), row);
             } catch (error) {
               if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
               throw new TeamOwnerError('hold');
@@ -305,8 +314,6 @@ export class TeamOwnerStore implements TeamStore {
           }
         }
       };
-      const team = join(this.root, 'teams', this.teamName);
-      const tasks = join(this.root, 'tasks', this.teamName);
       directoryPath(this.directory, true);
       directoryPath(tasks);
       timing?.tree();

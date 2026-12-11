@@ -710,6 +710,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         })
       ).view
     ).toMatchObject({ defaultModel: 'TEST-api/TEST-model', defaultModelSource: 'project' });
+    reportPhase('preferences-clear-project');
     expect(
       (
         await invoke<Dto.RuntimeProviderManagementViewResponse>(
@@ -722,6 +723,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       defaultModel: 'TEST-api/TEST-blocked',
       defaultModelSource: 'all_projects',
     });
+    reportPhase('preferences-global-default');
     const globalSaved = await invoke<Dto.RuntimeProviderManagementViewResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_SET_DEFAULT_MODEL,
       {
@@ -738,6 +740,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       defaultModel: 'TEST-api/TEST-model',
       allProjectsDefaultModel: 'TEST-api/TEST-model',
     });
+    reportPhase('preferences-project-default');
     expect(
       (
         await invoke<Dto.RuntimeProviderManagementViewResponse>(
@@ -759,6 +762,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(JSON.parse(await readFile(projectPreferencePath, 'utf8'))).toMatchObject({
       custom: 'TEST-project-preserved',
     });
+    reportPhase('preferences-models-read');
     const preferenceModels = await invoke<Dto.RuntimeProviderManagementModelsResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_MODELS,
       { runtimeId: 'opencode', providerId: 'TEST-api', projectPath: join(root, 'workspace') }
