@@ -1899,7 +1899,7 @@ async function initializeServices(): Promise<void> {
     hasLiveRuntimeConsumers: () => teamProvisioningService.hasLiveOpenCodeMcpConsumers(),
     cdp: nativeRendererCdp,
     getMainContents: () => mainWindow?.webContents ?? null,
-    getRendererUrl: () => prMonitorRendererUrl,
+    getRendererUrl: () => desktopRendererUrl,
     isLocalContext: () =>
       contextRegistry.getActiveContextId() === 'local' &&
       !['connecting', 'connected'].includes(sshConnectionManager.getStatus().state),
