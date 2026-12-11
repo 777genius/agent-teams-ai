@@ -2,6 +2,8 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 
+import { recentRealpathSync } from '../fs/recentRealpath.js';
+
 const require = createRequire(import.meta.url);
 const locks = require('agent-teams-controller/src/internal/fileLock.js') as {
   acquireFileLockSync(path: string, options: { acquireTimeoutMs: number }): () => void;
@@ -97,7 +99,7 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         current.isSymbolicLink() ||
         current.dev !== identity.dev ||
         current.ino !== identity.ino ||
-        realpathSync.native(root) !== root
+        recentRealpathSync(root) !== root
       )
         throw new ProfileWriterUnavailable();
     };

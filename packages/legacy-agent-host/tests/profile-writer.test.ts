@@ -21,7 +21,7 @@ import {
   acquireProfileWriterLease,
   assertAcquiredProfileWriterLease,
   ProfileWriterUnavailable,
-} from '../src/adapters/profile/ProfileWriterLease.ts';
+} from '../dist/adapters/profile/ProfileWriterLease.js';
 
 function acquiredFixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-acquired-writer-')));
@@ -65,7 +65,7 @@ for (const boundary of ['acquired-check', 'current', 'release'] as const) {
             throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
           return root + '-TEST-other';
         };
-      // The current-writer fence resolves natively; the acquisition proofs resolve in JavaScript.
+      // Current fences preserve the Windows JS path; other platforms resolve natively.
       // Mock the native resolver first: mocking realpathSync wraps the same function object.
       t.mock.method(
         fs.realpathSync,

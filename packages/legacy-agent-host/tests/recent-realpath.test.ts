@@ -14,14 +14,20 @@ test('canonical path reads observe each result and failure without a freshness w
   const other = join(root, 'other');
   mkdirSync(real);
   mkdirSync(other);
-  const original = fs.realpathSync.native;
+  const original = fs.realpathSync;
+  const originalNative = fs.realpathSync.native;
   let observation: string | undefined = real;
-  t.mock.method(fs.realpathSync, 'native', (...args: Parameters<typeof original>) => {
-    if (args[0] !== real) return original(...args);
-    if (observation === undefined)
-      throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
-    return observation;
-  });
+  const observed =
+    (resolve: typeof originalNative) =>
+    (...args: Parameters<typeof originalNative>) => {
+      if (args[0] !== real) return resolve(...args);
+      if (observation === undefined)
+        throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
+      return observation;
+    };
+  // Mock native first: mocking realpathSync wraps the same function object.
+  t.mock.method(fs.realpathSync, 'native', observed(originalNative));
+  t.mock.method(fs, 'realpathSync', observed(original));
   t.mock.method(process.hrtime, 'bigint', () => 1_000_000_000n);
   syncBuiltinESMExports();
   try {

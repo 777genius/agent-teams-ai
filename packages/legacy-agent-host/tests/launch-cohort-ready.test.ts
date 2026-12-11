@@ -149,7 +149,7 @@ test('a retained ready cohort survives checkpoint restore publication, replay an
     members: corruptSource.definition.members,
   });
   corruptSource.fingerprint = digest(corruptSource.definition);
-  assert.doesNotThrow(() => validateRestoreJournal(corruptSource));
+  assert.throws(() => validateRestoreJournal(corruptSource), { code: 'hold', reason: 'restore-journal-corrupt' });
   f.store.write(path, corruptSource);
   assert.throws(() => reopen(), { code: 'hold' });
   f.store.write(path, saved);

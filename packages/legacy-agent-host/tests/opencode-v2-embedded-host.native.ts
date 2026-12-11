@@ -304,7 +304,7 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
         ...(passive ? { testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch),
           ...(epoch === 1 ? { testCpuProfile: true as const,
-            ...(process.platform === 'win32' && process.arch === 'x64'
+            ...(process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)
               ? { testCpuProfileIntervalUs: 50_000 as const } : {}) } : {}) } : {}) });
       if (passive && epoch === 1) originalProfiledHost = child;
       return child;
