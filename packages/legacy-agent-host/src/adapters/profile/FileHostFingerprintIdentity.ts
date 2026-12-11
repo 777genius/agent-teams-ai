@@ -7,9 +7,9 @@ import {
   lstatSync,
   openSync,
   readSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { recentRealpathSync } from '../fs/recentRealpath.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -125,7 +125,7 @@ export class FileHostFingerprintIdentity {
       if (
         !isAbsolute(root) ||
         !samePathIdentity(resolve(root), root) ||
-        !samePathIdentity(recentRealpathSync(root), root)
+        !samePathIdentity(realpathSync(root), root)
       )
         throw new HostFingerprintIdentityUnavailable();
       this.directoryIdentity = lstatSync(root, { bigint: true });
@@ -318,7 +318,7 @@ export class FileHostFingerprintIdentity {
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        !samePathIdentity(recentRealpathSync(this.root), this.root)
+        !samePathIdentity(realpathSync(this.root), this.root)
       )
         this.fail();
     } catch {

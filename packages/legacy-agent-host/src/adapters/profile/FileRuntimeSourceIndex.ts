@@ -28,6 +28,7 @@ import {
   renameSync,
   unlinkSync,
   writeFileSync,
+  realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -254,7 +255,7 @@ export class FileRuntimeSourceIndex {
     private readonly readOnly = false
   ) {
     assertWriter();
-    if (!isAbsolute(root) || resolve(root) !== root || recentRealpathSync(root) !== root) held();
+    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root) held();
     this.directory = join(root, 'runtime-sources');
     if (!readOnly)
       try {
@@ -266,7 +267,7 @@ export class FileRuntimeSourceIndex {
     if (
       !stat.isDirectory() ||
       stat.isSymbolicLink() ||
-      recentRealpathSync(this.directory) !== this.directory
+      realpathSync(this.directory) !== this.directory
     )
       held();
     this.identity = { dev: stat.dev, ino: stat.ino };
@@ -587,7 +588,8 @@ export function createRuntimeSourceHistoryValidator() {
             checks.validateProtectedRelation
           );
         else validateLegacyRuntimeSourceHistory(index, commands, checks.validatePublication);
-        if (memoKey !== undefined) {
+        // Remember the pair only if the files still match the key that was taken before validating.
+        if (memoKey !== undefined && historyMemoKey(index, commands) === memoKey) {
           if (validatedHistories.size >= 16) validatedHistories.clear();
           validatedHistories.add(memoKey);
         }

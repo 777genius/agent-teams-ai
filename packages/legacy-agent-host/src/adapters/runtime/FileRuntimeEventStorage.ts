@@ -1,5 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
-import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -28,7 +27,7 @@ export class FileRuntimeEventStorage implements RuntimeEventStorage {
     if (
       !isAbsolute(root) ||
       resolve(root) !== root ||
-      recentRealpathSync(root) !== root ||
+      realpathSync(root) !== root ||
       !Number.isSafeInteger(value.maxBytes) ||
       value.maxBytes < 1024 ||
       value.maxBytes > 16 * 1024 * 1024 ||

@@ -1,5 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
-import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 import { RuntimeOwnerError } from '../../runtime/contracts.js';
@@ -28,7 +27,7 @@ export class FileCheckpointStorage implements CheckpointStorage {
     if (
       !isAbsolute(root) ||
       resolve(root) !== root ||
-      recentRealpathSync(root) !== root ||
+      realpathSync(root) !== root ||
       !Number.isSafeInteger(maxBytes) ||
       maxBytes < 1024
     )
@@ -66,7 +65,7 @@ export class FileCheckpointStorage implements CheckpointStorage {
 
   /** Same strict payload reader without constructing or creating an absent namespace. */
   static readExistingCheckpointPayload(root: string, reference: string): CheckpointPayload {
-    if (!isAbsolute(root) || resolve(root) !== root || recentRealpathSync(root) !== root)
+    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
       throw new RuntimeOwnerError('hold');
     const directory = join(root, 'runtime-checkpoints'), stat = lstatSync(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new RuntimeOwnerError('hold');

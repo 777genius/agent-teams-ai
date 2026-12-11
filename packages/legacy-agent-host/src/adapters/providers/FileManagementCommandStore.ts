@@ -9,8 +9,9 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readSync,
   readdirSync,
+  readSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -88,7 +89,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     root: string,
     private readonly readOnly = false
   ) {
-    if (!isAbsolute(root) || resolve(root) !== root || recentRealpathSync(root) !== root)
+    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
       throw new ManagementCommandError('invalid');
     this.directory = join(root, 'management-commands');
     if (!readOnly)
@@ -101,7 +102,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     if (
       !stat.isDirectory() ||
       stat.isSymbolicLink() ||
-      recentRealpathSync(this.directory) !== this.directory
+      realpathSync(this.directory) !== this.directory
     )
       throw new ManagementCommandError('held');
     this.identity = { dev: stat.dev, ino: stat.ino };
@@ -377,7 +378,15 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       const entry = this.verified.get(path);
       if (!entry) return undefined;
       const stat = lstatSync(path, { bigint: true });
-      if (!stat.isFile() || stat.isSymbolicLink() || !this.matchesVerified(entry, stat))
+      if (
+        !stat.isFile() ||
+        stat.isSymbolicLink() ||
+        entry.dev !== stat.dev ||
+        entry.ino !== stat.ino ||
+        entry.size !== stat.size ||
+        entry.mtimeNs !== stat.mtimeNs ||
+        entry.ctimeNs !== stat.ctimeNs
+      )
         return undefined;
       this.checkDirectory();
       return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;

@@ -501,6 +501,9 @@ function immutableSourceCommand(row: StoredRuntimeSourceCommand) {
   return original;
 }
 
+/** Not performance.now: fences must not depend on a clock that diagnostics may replace or freeze. */
+const monotonicMs = (): number => Number(process.hrtime.bigint() / 1_000_000n);
+
 /** How long an unchanged file-state signature keeps a validated history snapshot reusable. */
 const HISTORY_MEMO_WINDOW_MS = 2000;
 
@@ -539,7 +542,7 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       before !== undefined &&
       memo?.value !== undefined &&
       memo.signature === before &&
-      performance.now() - (memo.at ?? 0) < HISTORY_MEMO_WINDOW_MS
+      monotonicMs() - (memo.at ?? 0) < HISTORY_MEMO_WINDOW_MS
     ) {
       ports.assertOriginal();
       return memo.value;
@@ -566,7 +569,7 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       const result = { index, rows };
       if (before !== undefined && memo !== undefined && ports.stateSignature?.() === before) {
         memo.signature = before;
-        memo.at = performance.now();
+        memo.at = monotonicMs();
         memo.value = result;
       }
       return result;
