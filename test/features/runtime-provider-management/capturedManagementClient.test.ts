@@ -411,6 +411,236 @@ it('cancels only the original model-load subscribers and hides their late catalo
   ).toHaveLength(1);
 });
 
+type DirectoryInput = Parameters<ReturnType<typeof fixture>['port']['loadProviderDirectory']>[0];
+const directoryRefreshInput: DirectoryInput = {
+  runtimeId: 'opencode', projectPath: null, summary: true, filter: 'all',
+  query: null, limit: 100, cursor: null, refresh: true,
+};
+function holdDirectoryCatalog(f: ReturnType<typeof fixture>): () => void {
+  let release!: () => void;
+  f.setBarrier(new Promise<void>((resolve) => { release = resolve; }));
+  return () => release();
+}
+
+it.each(['dashboard', 'nullish defaults'] as const)(
+  'joins one original directory response for %s without observing unused caller fields',
+  async (shape) => {
+    const f = fixture(), release = holdDirectoryCatalog(f);
+    const input: DirectoryInput = shape === 'dashboard'
+      ? { ...directoryRefreshInput } : { runtimeId: 'opencode' };
+    // These two literal orders match the existing catalog and quick-connect UI callers.
+    const joinedInput: DirectoryInput = shape === 'dashboard'
+      ? { runtimeId: 'opencode', summary: true, projectPath: null, query: null,
+          filter: 'all', limit: 100, cursor: null, refresh: true }
+      : { runtimeId: 'opencode', summary: null, projectPath: null, query: null,
+          filter: null, limit: null, cursor: null, refresh: null };
+    const toJSON = vi.fn(() => { throw new Error('TEST-unused-private-value'); });
+    Object.assign(joinedInput, { unused: { toJSON } });
+    const first = f.port.loadProviderDirectory(input);
+    input.filter = 'connected'; // Original DTO was captured before the first await.
+    const joined = f.port.loadProviderDirectory(joinedInput);
+    try {
+      await vi.waitFor(() => expect(f.capture).toHaveBeenCalledTimes(2));
+      expect(f.calls).toEqual([{ operation: 'catalog', payload: {} }]);
+      expect(toJSON).not.toHaveBeenCalled();
+      release();
+      const [left, right] = await Promise.all([first, joined]);
+      expect(left).toEqual(right);
+      expect(left.directory).toMatchObject({ filter: 'all', query: null, limit: 100, cursor: null });
+      expect(typeof left.directory?.fetchedAt).toBe('string');
+      expect((await f.port.loadProviderDirectory(joinedInput)).directory).toBeDefined();
+      expect(f.calls).toHaveLength(2);
+      expect(toJSON).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await Promise.allSettled([first, joined]);
+    }
+  }
+);
+
+const directorySeparations: [
+  string, Partial<Pick<CapturedProviderManagement, 'targetId' | 'profileId' | 'configRevision'>>,
+  Partial<DirectoryInput>,
+][] = [
+  ['targetId', { targetId: 'b'.repeat(64) }, {}],
+  ['profileId', { profileId: 'TEST-other-profile' }, {}],
+  ['configRevision', { configRevision: 'TEST-other-revision' }, {}],
+  ['projectPath', {}, { projectPath: '/TEST-other-project' }],
+  ['connectionContextToken', {}, { connectionContextToken: 'TEST-other-context' }],
+  ['summary', {}, { summary: false }],
+  ['filter', {}, { filter: 'connected' }],
+  ['query', {}, { query: ' ' }],
+  ['limit', {}, { limit: 1 }],
+  ['cursor', {}, { cursor: '' }],
+  ['refresh', {}, { refresh: false }],
+];
+it.each(directorySeparations)('does not join directory calls across changed %s', async (name, owner, options) => {
+  const f = fixture(), release = holdDirectoryCatalog(f);
+  const changed: CapturedProviderManagement = { ...f.target, ...owner };
+  const capture = vi.fn().mockResolvedValueOnce(f.target).mockResolvedValueOnce(changed);
+  const port = createCapturedRuntimeProviderManagementClient({ capture });
+  const first = port.loadProviderDirectory(directoryRefreshInput);
+  const second = port.loadProviderDirectory({ ...directoryRefreshInput, ...options });
+  try {
+    await vi.waitFor(() => expect(f.calls).toHaveLength(2));
+    release();
+    const [left, right] = await Promise.all([first, second]);
+    expect(left.directory).toBeDefined();
+    if (name === 'profileId' || name === 'configRevision') {
+      expect(right.directory).toBeUndefined();
+      assertExpectedNativeCatalogReports([{ operation: 'provider_directory', sourceProviderId: null,
+        error: right.error }]);
+    } else {
+      expect(right.directory).toBeDefined();
+      if (name === 'query') expect(right.directory?.query).toBe(' ');
+      if (name === 'cursor') expect(right.directory?.cursor).toBe('');
+    }
+  } finally {
+    release();
+    await Promise.allSettled([first, second]);
+  }
+});
+
+it('does not join a noncanonical raw cursor to an accepted original cursor', async () => {
+  const f = fixture(), release = holdDirectoryCatalog(f);
+  const first = f.port.loadProviderDirectory({ ...directoryRefreshInput, cursor: '0' });
+  const second = f.port.loadProviderDirectory({ ...directoryRefreshInput, cursor: ' 0 ' });
+  try {
+    await vi.waitFor(() => expect(f.calls).toHaveLength(2));
+    release();
+    expect((await first).directory?.cursor).toBe('0');
+    const refused = await second;
+    expect(refused.directory).toBeUndefined();
+    assertExpectedNativeCatalogReports([{ operation: 'provider_directory', sourceProviderId: null,
+      error: refused.error }]);
+  } finally {
+    release();
+    await Promise.allSettled([first, second]);
+  }
+});
+
+it.each(['subscriber-before', 'subscriber-after', 'origin-after'] as const)(
+  'keeps original directory currentness when %s changes',
+  async (when) => {
+    const f = fixture(), release = holdDirectoryCatalog(f);
+    let originalCurrent = true, subscriberCurrent = when !== 'subscriber-before';
+    f.target.isCurrent = () => originalCurrent;
+    const subscriber = { ...f.target, isCurrent: () => subscriberCurrent };
+    const capture = vi.fn().mockResolvedValueOnce(f.target).mockResolvedValueOnce(subscriber);
+    const port = createCapturedRuntimeProviderManagementClient({ capture });
+    const first = port.loadProviderDirectory(directoryRefreshInput);
+    const joined = port.loadProviderDirectory(directoryRefreshInput);
+    try {
+      await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
+      expect(f.calls).toHaveLength(1);
+      if (when === 'origin-after') originalCurrent = false;
+      else subscriberCurrent = false;
+      release();
+      const results = await Promise.all([first, joined]);
+      if (when !== 'origin-after') expect(results[0].directory).toBeDefined();
+      else expect(results[0].directory).toBeUndefined();
+      expect(results[1].directory).toBeUndefined();
+      assertExpectedNativeCatalogReports(results.filter((result) => result.error).map((result) => ({
+        operation: 'provider_directory' as const, sourceProviderId: null, error: result.error,
+      })));
+    } finally {
+      release();
+      await Promise.allSettled([first, joined]);
+    }
+  }
+);
+
+it('retires a rejected directory read before the next original request without exposing private errors', async () => {
+  const f = fixture(), release = holdDirectoryCatalog(f);
+  const request = f.target.request;
+  let reject = true;
+  f.target.request = async (...args) => {
+    const value = await request(...args);
+    if (reject) throw new Error('TEST-private-directory-error');
+    return value;
+  };
+  const first = f.port.loadProviderDirectory(directoryRefreshInput);
+  const joined = f.port.loadProviderDirectory(directoryRefreshInput);
+  try {
+    await vi.waitFor(() => expect(f.capture).toHaveBeenCalledTimes(2));
+    expect(f.calls).toHaveLength(1);
+    release();
+    const results = await Promise.all([first, joined]);
+    for (const result of results) expect(result.error?.code).toBe('runtime-unhealthy');
+    expect(JSON.stringify(results)).not.toContain('TEST-private-directory-error');
+    assertExpectedNativeCatalogReports(results.map((result) => ({
+      operation: 'provider_directory' as const, sourceProviderId: null, error: result.error,
+    })));
+    reject = false;
+    expect((await f.port.loadProviderDirectory(directoryRefreshInput)).directory).toBeDefined();
+    expect(f.calls).toHaveLength(2);
+  } finally {
+    release();
+    await Promise.allSettled([first, joined]);
+  }
+});
+
+it.each(['retired', 'current'] as const)(
+  'retains only pending directory responses after A-B-A with the %s request settling first',
+  async (settlesFirst) => {
+    const f = fixture();
+    let selection = {}, draining = false;
+    const releases: (() => void)[] = [];
+    const request = vi.fn(async (method: string, payload?: JsonValue): Promise<JsonValue> => {
+      expect(method).toBe('management.catalog');
+      expect(payload).toEqual(binding);
+      if (!draining) await new Promise<void>((resolve) => releases.push(resolve));
+      return f.target.request('catalog', {});
+    });
+    const capture = vi.fn(async () => {
+      const original = selection;
+      return captureProviderManagement({
+        ...binding, targetId: f.target.targetId, client: { request },
+        start: async () => undefined, ownerAvailable: () => true,
+        foregroundCurrent: () => original === selection,
+      });
+    });
+    const port = createCapturedRuntimeProviderManagementClient({ capture });
+    const retired = port.loadProviderDirectory(directoryRefreshInput);
+    const pending = [retired];
+    try {
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      selection = {};
+      const current = port.loadProviderDirectory(directoryRefreshInput);
+      pending.push(current);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      releases[settlesFirst === 'retired' ? 0 : 1]();
+      if (settlesFirst === 'retired') expect((await retired).directory).toBeUndefined();
+      else expect((await current).directory).toBeDefined();
+      const next = port.loadProviderDirectory(directoryRefreshInput);
+      pending.push(next);
+      await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(3));
+      if (settlesFirst === 'retired') {
+        expect(request).toHaveBeenCalledTimes(2);
+        releases[1]();
+        expect((await current).directory).toBeDefined();
+      } else {
+        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+        releases[0]();
+        expect((await retired).directory).toBeUndefined();
+        const joining = port.loadProviderDirectory(directoryRefreshInput);
+        pending.push(joining);
+        await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(4));
+        expect(request).toHaveBeenCalledTimes(3);
+        releases[2]();
+        expect((await joining).directory).toBeDefined();
+      }
+      expect((await next).directory).toBeDefined();
+      assertExpectedNativeCatalogReports([{ operation: 'provider_directory', sourceProviderId: null,
+        error: (await retired).error }]);
+    } finally {
+      draining = true;
+      for (const release of releases) release();
+      await Promise.allSettled(pending);
+    }
+  }
+);
+
 it('shares only an in-flight captured model catalog while keeping each subscriber cancellation independent', async () => {
   const f = fixture();
   const unused = async () => {

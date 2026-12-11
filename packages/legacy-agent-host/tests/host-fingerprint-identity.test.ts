@@ -34,7 +34,32 @@ function fixture(t: TestContext, identity = { ownerId: 'TEST-owner', profileId: 
 }
 
 test('absent reads and refused initial eligibility leave the actual root unchanged', t => {
-  const f = fixture(t), store = f.open();
+  const f = fixture(t);
+  if (process.platform === 'win32') {
+    try {
+      const nativeApi = typeof realpathSync.native === 'function';
+      let nativeRead: 'unavailable' | 'ok' | 'error' = 'unavailable';
+      let nativeEquivalent: boolean | null = null;
+      let errorCode: 'ENOENT' | 'EACCES' | 'EPERM' | 'EINVAL' | 'other' | null = null;
+      const normalize = (value: string): string =>
+        value.replace(/^\\\\\?\\UNC\\/, '\\\\').replace(/^\\\\\?\\/, '').toLowerCase();
+      try {
+        if (nativeApi) {
+          nativeRead = 'error';
+          const nativeRoot = realpathSync.native(f.root);
+          nativeRead = 'ok';
+          nativeEquivalent = normalize(nativeRoot) === normalize(f.root);
+        }
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        errorCode = code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'EINVAL'
+          ? code : 'other';
+      }
+      console.info('TEST_HOST_FINGERPRINT_NATIVE_PATH ' +
+        JSON.stringify({ nativeApi, nativeRead, nativeEquivalent, errorCode }));
+    } catch { /* Observation never replaces the original Header test result. */ }
+  }
+  const store = f.open();
   assert.equal(store.readExisting(), undefined);
   assert.equal(store.readExisting(), undefined);
   assert.deepEqual(readdirSync(f.root), []);
