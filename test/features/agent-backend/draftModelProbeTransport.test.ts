@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { resolve } from 'node:path';
+
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 
@@ -7,6 +9,10 @@ import {
   registerAgentBackendHttp,
   registerAgentBackendIpc,
 } from '../../../src/features/agent-backend/main';
+import {
+  parseBackendTeamOperation,
+  parseLaunchModelPreparation,
+} from '../../../src/features/agent-backend/main/adapters/input/teamOperationValues';
 import { createAgentBackendBridge } from '../../../src/features/agent-backend/preload';
 import { createAgentBackendHttpClient } from '../../../src/features/agent-backend/renderer';
 
@@ -31,7 +37,7 @@ const request: BackendOperationRequest = {
     draft: {
       providerId: 'codex',
       target: { kind: 'member', name: 'new-worker' },
-      workspace: '/TEST/desired-member-project',
+      workspace: resolve('TEST/desired-member-project'),
     },
   },
 };
@@ -96,6 +102,8 @@ it('preserves desired provider/workspace and the original model intent through a
         target: { kind: 'member', name: 'new-worker', memberId: 'foreign' },
       },
       { ...request.payload.draft, workspace: 'relative/project' },
+      { ...request.payload.draft, workspace: 'C:relative' },
+      { ...request.payload.draft, workspace: '/TEST/project\rspoofed' },
       { ...request.payload.draft, workspace: '/TEST/project\nspoofed' },
     ]) {
       const malformed = { ...request, payload: { ...request.payload, draft } };
@@ -171,3 +179,37 @@ it('preserves desired provider/workspace and the original model intent through a
     await app.close();
   }
 });
+
+it.each(
+  process.platform === 'win32'
+    ? ['C:\\TEST\\desired-member-project', 'C:/TEST/desired-member-project', '\\\\server\\share\\project']
+    : ['/TEST/desired-member-project']
+)('preserves the native absolute draft workspace in every model probe operation (%#)', (workspace) => {
+  const selection = {
+    ...request.payload,
+    draft: { ...request.payload.draft, workspace },
+  };
+  for (const operation of [
+    'team.launch.probe.start',
+    'team.launch.probe.read',
+    'team.launch.probe.cancel',
+  ]) {
+    expect(parseBackendTeamOperation(operation, selection)).toEqual(selection);
+  }
+  const preparation = { preparationId: 'TEST-preparation', selections: [selection] };
+  expect(parseLaunchModelPreparation(preparation)).toEqual(preparation);
+});
+
+it.each(['', 'relative/project', 'C:relative', '/TEST/a\rspoof', '/TEST/a\nspoof', '/TEST/a\0spoof'])(
+  'still refuses malformed draft workspaces (%#)',
+  (workspace) => {
+    const selection = {
+      ...request.payload,
+      draft: { ...request.payload.draft, workspace },
+    };
+    expect(() => parseBackendTeamOperation('team.launch.probe.start', selection)).toThrow();
+    expect(() =>
+      parseLaunchModelPreparation({ preparationId: 'TEST-preparation', selections: [selection] })
+    ).toThrow();
+  }
+);
