@@ -96,6 +96,16 @@ const nativeInstallRefusals = [
   ['Native runtime status could not be confirmed', 'status-unconfirmed'],
   ['Native runtime selection changed', 'selection-changed'],
   ['Provider management outcome unavailable', 'management-outcome-unavailable'],
+  ['Another OpenCode selection is still in progress.', 'selection-in-progress'],
+  ['OpenCode installation could not be confirmed.', 'installation-unconfirmed'],
+  ['OpenCode selection could not be confirmed.', 'selection-unconfirmed'],
+  ['OpenCode selection changed. Refresh before repeating this action.', 'selection-fence-changed'],
+  ['The installed OpenCode selection changed during verification.', 'installed-selection-changed'],
+  ['The original OpenCode selection could not be confirmed.', 'original-selection-unconfirmed'],
+  [
+    'OpenCode verification has not completed. Retry to check the original operation.',
+    'original-verification-incomplete',
+  ],
 ] as const;
 
 function nativeInstallRefusal(value: unknown) {
@@ -120,6 +130,7 @@ function nativeInstallErrorClass(value: unknown) {
   )
     return code;
   const message = nativeInstallField(value, 'message');
+  if (message === 'Timed out: openCodeRuntime.invalidateStatus') return 'refresh-deadline';
   // Electron may prefix the fixed producer refusal with its IPC channel context.
   if (typeof message === 'string' && message.length <= 1024)
     for (const [expected, classification] of nativeInstallRefusals)
@@ -178,6 +189,7 @@ function nativeInstallSelection(value: unknown) {
 
 interface NativeInstallDiagnostic {
   step: NativeInstallStep;
+  refreshElapsedMs: number | null;
   installationRead: 'first' | 'repeat' | null;
   lastStatus: {
     read: 'initial' | 'install' | 'post-restart' | 'selected-install';
@@ -587,6 +599,7 @@ export async function captureActualOpenCodeRuntime(
 export async function installActualOpenCode(desktop: DesktopFixture, repository = repo) {
   const diagnostic: NativeInstallDiagnostic = {
     step: 'initial-status',
+    refreshElapsedMs: null,
     installationRead: null,
     lastStatus: null,
     lastSelection: null,
@@ -638,11 +651,16 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
       // A cold V1 catalog confirms readiness without inventing a CLI version.
       // The ordinary Refresh action publishes the verified installed selection.
       diagnostic.step = 'select-installed';
-      await withDeadline(
-        'openCodeRuntime.invalidateStatus',
-        () => invoke<void>(desktop.page, 'openCodeRuntime', 'invalidateStatus'),
-        30_000
-      );
+      const refreshStarted = performance.now();
+      try {
+        await withDeadline(
+          'openCodeRuntime.invalidateStatus',
+          () => invoke<void>(desktop.page, 'openCodeRuntime', 'invalidateStatus'),
+          30_000
+        );
+      } finally {
+        diagnostic.refreshElapsedMs = Math.round(performance.now() - refreshStarted);
+      }
       diagnostic.step = 'selected-install-status';
       status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
       diagnostic.lastStatus = { read: 'selected-install', value: nativeInstallStatus(status) };

@@ -1828,6 +1828,7 @@ await test('cold V1 Refresh preserves its original refusal without reinstalling 
     );
     assert.equal(failure.step, 'select-installed');
     assert.equal(failure.errorClass, 'EACCES');
+    assert(Number.isSafeInteger(failure.refreshElapsedMs) && failure.refreshElapsedMs >= 0);
     assert.equal(failure.lastStatus.read, 'post-restart');
     await assert.rejects(
       readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json')),
@@ -1835,6 +1836,57 @@ await test('cold V1 Refresh preserves its original refusal without reinstalling 
     );
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('cold V1 Refresh evidence distinguishes fixed refusals from private failures', async () => {
+  const cases = [
+    ['Timed out: openCodeRuntime.invalidateStatus', 'refresh-deadline'],
+    ['OpenCode selection could not be confirmed.', 'selection-unconfirmed'],
+    ['Another OpenCode selection is still in progress.', 'selection-in-progress'],
+    [
+      'Error invoking remote method: OpenCode verification has not completed. Retry to check the original operation.',
+      'original-verification-incomplete',
+    ],
+    ['TEST_PRIVATE_REFRESH_FAILURE', 'other'],
+  ] as const;
+  for (const [message, classification] of cases) {
+    const fixture = await nativeHostPinFixture();
+    try {
+      fixture.state.installed = false;
+      delete fixture.state.runtime.version;
+      const original = new Error(message);
+      fixture.state.onSelectInstalled = () => {
+        throw original;
+      };
+      await assert.rejects(
+        installActualOpenCode(fixture.desktop, fixture.repository),
+        (error) => error === original
+      );
+      assert.deepEqual(fixture.trace, [
+        'status',
+        'install',
+        'stop',
+        'start',
+        'status',
+        'select-installed',
+      ]);
+      const raw = await readFile(
+        path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+        'utf8'
+      );
+      const failure = JSON.parse(raw);
+      assert.equal(failure.step, 'select-installed');
+      assert.equal(failure.errorClass, classification);
+      assert(Number.isSafeInteger(failure.refreshElapsedMs) && failure.refreshElapsedMs >= 0);
+      assert(!raw.includes(message));
+      await assert.rejects(
+        readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json')),
+        { code: 'ENOENT' }
+      );
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
   }
 });
 
