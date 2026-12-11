@@ -94,6 +94,14 @@ remotion/*
 !/docs/plans/provider-migration/evidence/*/FINAL.md
 /docs/plans/provider-migration/evidence/*.tar.gz
 /docs/plans/provider-migration/evidence/*.tgz
+/docs/plans/provider-migration/evidence/*.zip
+/docs/plans/provider-migration/evidence/*.tar.gz.part*
+
+# New large raw frontend-parity archives stay local; tracked historical evidence is unaffected.
+/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/**/*.zip
+/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/**/*.tar.gz
+/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/**/*.tar.gz.part*
+/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/**/*.tgz
 
 # Reproducible local progress measurement scratch; reports and their data remain reviewable.
 /docs/plans/provider-migration/progress/measure-progress.py
