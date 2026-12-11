@@ -61,8 +61,8 @@ export interface HostSelectionInputs {
   opencodeSupportMissing?: boolean;
   /** Protocol revision of that Codex CLI; defaults to the first supported one. */
   codexProtocolRevision?: '0.162.0' | '0.169.0';
-  /** The Codex account's live catalog default; used when the user's Codex config names no model. */
-  codexDefaultModel?: string;
+  /** Live catalog default for this canonical account home, when its config names no model. */
+  codexDefaultModel?: { model: string; codexHome: string };
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
   homeDir?: string;
   model?: string;
@@ -476,7 +476,9 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
             // resolution only decides the first capture of the Codex account.
             model:
               readUserCodexModel(codexHome) ??
-              input.codexDefaultModel ??
+              (input.codexDefaultModel?.codexHome === codexHome
+                ? input.codexDefaultModel.model
+                : undefined) ??
               staticCodexDefaultLaunchModel(),
             accountBinding: 'desktop-codex-account',
           },

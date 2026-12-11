@@ -5,14 +5,15 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { staticCodexDefaultLaunchModel } from '@features/codex-model-catalog/main';
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
-import { prepareHostSelection } from '@main/composition/prepareHostSelection';
 import {
   captureManagedProviderRuntimePreferences,
 } from '@features/runtime-provider-management/main/readiness';
@@ -20,6 +21,7 @@ import {
   loadPreviousHostSelection,
   writeCurrentHostSelection,
 } from '@main/composition/loadPreviousHostSelection';
+import { prepareHostSelection } from '@main/composition/prepareHostSelection';
 import {
   resolveDefaultHostSelection,
   retainedManagedOpenCodeProviderDefinitions,
@@ -788,6 +790,64 @@ describe('resolveDefaultHostSelection', () => {
     expect(prepare.mock.calls[0]?.[0]).not.toHaveProperty('codexPath');
   });
 
+  it.each(['during live read', 'before locked prepare'] as const)(
+    'discards a first Codex default when the account alias changes %s',
+    async (timing) => {
+      const { selection } = stageLocalOpenCode();
+      const accountA = join(root, 'TEST-codex-account-A');
+      const accountB = join(root, 'TEST-codex-account-B');
+      const alias = join(root, 'TEST-codex-account-alias');
+      mkdirSync(accountA);
+      mkdirSync(accountB);
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      symlinkSync(accountA, alias, linkType);
+      vi.stubEnv('CODEX_HOME', alias);
+      const modelA = 'TEST-live-account-A';
+      writeFileSync(join(accountA, 'TEST-catalog-default.txt'), modelA);
+      const binary = join(root, 'native', 'codex');
+      writeFileSync(binary, 'TEST-codex');
+      const entered = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      let observedHome: string | undefined;
+      const readCodexDefaultModel = vi.fn(async ({ env }: { env: Record<string, string> }) => {
+        observedHome = realpathSync(env.CODEX_HOME);
+        const model = readFileSync(join(observedHome, 'TEST-catalog-default.txt'), 'utf8');
+        entered.resolve();
+        await released.promise;
+        return model;
+      });
+      const retarget = () => {
+        unlinkSync(alias);
+        symlinkSync(accountB, alias, linkType);
+      };
+      const assertCurrent = vi.fn(() => {
+        if (timing === 'before locked prepare') retarget();
+      });
+      const codexSelection: DefaultHostSelectionInput = {
+        ...selection,
+        resolveOpenCode: async () => null,
+        resolveCodex: async () => binary,
+        codexVersion: async () => '0.162.0',
+        readCodexDefaultModel,
+        assertCurrent,
+      };
+      const pending = resolveDefaultHostSelection(codexSelection);
+      await entered.promise;
+      if (timing === 'during live read') retarget();
+      released.resolve();
+      expect((await pending).selected).not.toBeNull();
+      const template = retainedSelection(codexSelection).profile.runtime?.providerTemplates?.find(
+        (row) => row.provider === 'codex'
+      );
+      expect(template?.environment.CODEX_HOME).toBe(realpathSync(accountB));
+      expect(template?.model).toBe(staticCodexDefaultLaunchModel());
+      expect(template?.model).not.toBe(modelA);
+      expect(observedHome).toBe(realpathSync(accountA));
+      expect(readCodexDefaultModel).toHaveBeenCalledTimes(1);
+      expect(assertCurrent).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('captures the Codex account live default only once and never over the configured model', async () => {
     const { selection } = stageLocalOpenCode();
     const codexHome = join(root, 'TEST-codex-home');
@@ -812,7 +872,7 @@ describe('resolveDefaultHostSelection', () => {
     expect((await resolveDefaultHostSelection(codexSelection)).selected).not.toBeNull();
     expect(readCodexDefaultModel).toHaveBeenCalledWith({
       binaryPath: binary,
-      env: expect.objectContaining({ CODEX_HOME: codexHome }),
+      env: expect.objectContaining({ CODEX_HOME: realpathSync(codexHome) }),
     });
     expect(templateModel(codexSelection.userDataPath)).toBe('TEST-live-default');
 

@@ -118,7 +118,7 @@ async function firstCaptureCodexDefaultModel(
   input: DefaultHostSelectionInput,
   codexPath: string,
   nodePath: string
-): Promise<string | undefined> {
+): Promise<HostSelectionInputs['codexDefaultModel']> {
   if (!input.readCodexDefaultModel) return undefined;
   try {
     const root = join(input.userDataPath, 'agent-backend', 'host');
@@ -127,14 +127,15 @@ async function firstCaptureCodexDefaultModel(
     if (previous?.profile.runtime?.providerTemplates?.some((row) => row.provider === 'codex'))
       return undefined;
     const home = realpathSync(homedir());
-    const codexHome = hostCodexHome(home);
+    const codexHome = realpathSync(hostCodexHome(home));
     if (readUserCodexModel(codexHome)) return undefined;
     // The same account environment the Host's Codex runs with.
     const env = {
       ...claudeHostEnvironment({ home, tmp: tmpdir(), path: hostProcessPath(nodePath) }),
       CODEX_HOME: codexHome,
     };
-    return (await input.readCodexDefaultModel({ binaryPath: codexPath, env })) ?? undefined;
+    const model = await input.readCodexDefaultModel({ binaryPath: codexPath, env });
+    return model ? { model, codexHome } : undefined;
   } catch {
     return undefined;
   }
