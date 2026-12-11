@@ -98,7 +98,9 @@ export function createHostGatewaySavedModelReader(deps: {
       ownershipSelection?: string;
       observeCommittedRoster?: boolean;
     } = {}
-  ): Promise<{ saved: boolean; model?: string; providerId?: string } | undefined> => {
+  ): Promise<
+    { saved: boolean; model?: string; providerId?: string; ownershipSelection?: string } | undefined
+  > => {
     const { ownershipSelection } = options;
     if (ownershipSelection !== undefined && !isHostTeamSelectionKey(ownershipSelection))
       return undefined;
@@ -129,6 +131,8 @@ export function createHostGatewaySavedModelReader(deps: {
       saved: true,
       ...(member.model ? { model: member.model } : {}),
       ...(member.provider ? { providerId: member.provider } : {}),
+      // Only the explicitly requested owner is provenance, never a catalog name match.
+      ...(ownershipSelection ? { ownershipSelection } : {}),
     };
   };
 }

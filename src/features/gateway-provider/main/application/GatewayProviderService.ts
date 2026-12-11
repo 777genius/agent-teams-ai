@@ -101,7 +101,13 @@ export interface GatewayProviderServiceDeps {
         ownershipSelection?: string;
         observeCommittedRoster?: boolean;
       }
-    ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
+    ): Promise<{
+      saved: boolean;
+      model?: string;
+      providerId?: string;
+      /** Set only for evidence read from the explicitly requested owner's saved roster. */
+      ownershipSelection?: string;
+    }>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
     configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;

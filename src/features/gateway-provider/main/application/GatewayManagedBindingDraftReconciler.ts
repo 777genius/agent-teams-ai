@@ -19,7 +19,13 @@ interface GatewayManagedDraftRecoveryPort {
       ownershipSelection?: string;
       observeCommittedRoster?: boolean;
     }
-  ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
+  ): Promise<{
+    saved: boolean;
+    model?: string;
+    providerId?: string;
+    /** The explicitly requested owner whose saved roster produced this evidence. */
+    ownershipSelection?: string;
+  }>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
 }
 
@@ -182,6 +188,12 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       }
     };
     if (keepCurrent) {
+      // The exact route saved by the requested owner is this binding's saved-roster
+      // provenance, e.g. a save-only Host Create of a draft authored by team name.
+      if (saved.ownershipSelection) {
+        state.bindings[index].ownershipSelection = saved.ownershipSelection;
+        if (currentStoredSource) currentStoredSource.ownershipSelection = saved.ownershipSelection;
+      }
       delete state.bindings[index].draftOwner;
       delete state.bindings[index].legacyDraftObservation;
       delete state.bindings[index].draftChange;

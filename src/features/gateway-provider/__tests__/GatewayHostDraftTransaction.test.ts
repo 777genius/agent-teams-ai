@@ -25,7 +25,12 @@ afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose();
 });
 
-async function fixture(memberName: 'team-lead' | 'alice', rosterCommands?: CapturedRosterCommands) {
+async function fixture(
+  memberName: 'team-lead' | 'alice',
+  rosterCommands?: CapturedRosterCommands,
+  /** Creation binds under the authored name before its Host selection exists. */
+  authoredSelection?: string
+) {
   const host = capturedHostTeamReadsFixture(rosterCommands);
   cleanup.push(host.dispose);
   const team = host.addTeam({
@@ -49,6 +54,8 @@ async function fixture(memberName: 'team-lead' | 'alice', rosterCommands?: Captu
   const ownership = createHostGatewayTeamOwnership(host.capture, async () => false);
   const selected = await ownership.resolveTeamName(team.key);
   const legacyModel = vi.fn(async (): Promise<{ saved: boolean; model?: string }> => {
+    // A Host team has no legacy roster; production reports that as unsaved.
+    if (authoredSelection) return { saved: false };
     throw new Error('A Host-owned transaction must never read a legacy roster.');
   });
   const getMemberModel = createGatewaySavedModelReader(ownership, legacyModel);
@@ -103,7 +110,8 @@ async function fixture(memberName: 'team-lead' | 'alice', rosterCommands?: Captu
     service: GatewayProviderService,
     id: string,
     previous: GatewayMemberBindingDto | null,
-    owner: string
+    owner: string,
+    ownershipSelection = selected.ownershipSelection
   ) =>
     service.bindMember(
       {
@@ -126,7 +134,7 @@ async function fixture(memberName: 'team-lead' | 'alice', rosterCommands?: Captu
       previous,
       selected.assertCurrent,
       profile.baseUrl,
-      selected.ownershipSelection
+      ownershipSelection
     );
   let rosterSequence = 0;
   const persistModel = (model: string, removeMember = false) => {
@@ -150,7 +158,13 @@ async function fixture(memberName: 'team-lead' | 'alice', rosterCommands?: Captu
             })),
     });
   };
-  const original = await bind(current.service, 'a', null, `${process.pid}-TEST-initial`);
+  const original = await bind(
+    current.service,
+    'a',
+    null,
+    `${process.pid}-TEST-initial`,
+    authoredSelection
+  );
   persistModel(original.managedModelRoute!);
   await current.service.reconcileGatewayDraftBindings(
     'sandbox',
@@ -379,6 +393,63 @@ describe('Host saved roster and Gateway funding transaction', () => {
       ).toMatchObject({
         apiKey: publishB ? 'TEST-secret-b' : 'TEST-secret-a',
       });
+    }
+  );
+
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ] as const)(
+    'keeps a Host-saved route authored before creation after an interrupted detach (restart=%s, earlier provenance=%s)',
+    async (restart, earlierProvenance) => {
+      const f = await fixture('alice', undefined, 'sandbox');
+      const logical = f.selected.ownershipSelection;
+      if (earlierProvenance) {
+        // Receipts committed by an earlier build kept the authored creation name.
+        await f.store.mutate((state) => {
+          state.bindings[0].ownershipSelection = 'sandbox';
+          state.sources[0].ownershipSelection = 'sandbox';
+        });
+      } else {
+        // The Host save itself commits the exact saved route under its logical owner.
+        expect(await f.store.read()).toMatchObject({
+          bindings: [{ ownershipSelection: logical }],
+          sources: [{ ownershipSelection: logical }],
+        });
+      }
+      f.legacyModel.mockClear();
+      const owner = restart ? '2147483647-TEST-crashed' : `${process.pid}-TEST-editor`;
+      // The Host editor stages an ordinary provider choice for the saved member.
+      await f.service.unbindMember(
+        { teamName: 'sandbox', memberName: 'alice', expectedBinding: f.savedA },
+        f.selected.assertCurrent,
+        logical,
+        owner
+      );
+      expect((await f.store.read()).bindings[0]).toMatchObject({
+        draftOwner: owner,
+        draftChange: { kind: 'detach' },
+      });
+      // The editor is lost before saving; its detach is abandoned, not the saved route.
+      const recovering = restart ? f.create() : f;
+      await recovering.service.recoverDraftBindings(restart ? undefined : owner);
+      const bindings = await recovering.service.listBindings('sandbox');
+      expect(bindings).toEqual([
+        expect.objectContaining({
+          gatewayUsageRef: f.savedA.gatewayUsageRef,
+          managedModelRoute: f.savedA.managedModelRoute,
+          managedSaved: true,
+        }),
+      ]);
+      expect(bindings[0].managedDraftChange).toBeUndefined();
+      expect(await recovering.store.read()).toMatchObject({
+        bindings: [{ ownershipSelection: logical }],
+        sources: [{ hasActiveBinding: true, ownershipSelection: logical }],
+      });
+      expect(f.secrets.size).toBe(1);
+      expect(f.legacyModel).not.toHaveBeenCalled();
     }
   );
 

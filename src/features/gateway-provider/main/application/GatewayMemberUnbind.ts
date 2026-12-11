@@ -2,6 +2,7 @@ import { gatewayBindingKey, GatewayValidationError } from '../../core/domain/ind
 
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import {
+  getManagedModelRoute,
   removeUnreferencedGatewayCredentials,
   retainGatewayCredentialCleanup,
   retireGatewayUsageSource,
@@ -21,7 +22,7 @@ interface GatewayUnbindDraftPort {
     teamName: string,
     memberName: string,
     options?: { requireModel?: boolean; ownershipSelection?: string }
-  ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
+  ): Promise<{ saved: boolean; model?: string; providerId?: string; ownershipSelection?: string }>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
   configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
 }
@@ -190,16 +191,30 @@ export async function unbindGatewayMember(input: {
           );
           if (index === -1) return;
           const binding = state.bindings[index];
+          const stored = state.sources.find(
+            (entry) => entry.gatewayUsageRef === binding.gatewayUsageRef
+          );
+          const route = getManagedModelRoute(stored);
+          // As in draft reconciliation, only the requested owner's exact saved route
+          // replaces provenance that a save-only Host Create kept from its authored name.
+          const savedOwner =
+            route &&
+            savedModel.saved &&
+            savedModel.model === route &&
+            (savedModel.providerId ?? 'opencode') === 'opencode'
+              ? savedModel.ownershipSelection
+              : undefined;
+          if (savedOwner) binding.ownershipSelection = savedOwner;
+          else binding.ownershipSelection ??= ownershipSelection;
           const previous = binding.draftChange?.previous ?? {
             profileId: binding.profileId,
             apiKeyRef: binding.apiKeyRef,
             gatewayUsageRef: binding.gatewayUsageRef,
             boundAt: binding.boundAt,
             ...(savedModel.model ? { model: savedModel.model } : {}),
-            ownershipSelection: binding.ownershipSelection ?? ownershipSelection,
+            ownershipSelection: binding.ownershipSelection,
           };
-          binding.ownershipSelection ??= ownershipSelection;
-          if (source) source.ownershipSelection ??= binding.ownershipSelection;
+          if (stored && savedOwner) stored.ownershipSelection = savedOwner;
           binding.draftOwner = draftOwner;
           binding.draftChange = { kind: 'detach', previous };
         }, assertCurrent);
