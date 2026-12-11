@@ -687,7 +687,18 @@ export async function launchOwnedTeam(
       return (await submit.count()) > 0 && !(await submit.isDisabled());
     },
     240_000
-  );
+  ).catch(async (error: unknown) => {
+    // Diagnostic only: visible dialog text (UI labels, no credentials) when the roster never prepares.
+    try {
+      await desktop.evidence('launch-dialog-prepare-timeout.json', {
+        text: (await dialog.innerText({ timeout: 5_000 })).replace(/\s+/g, ' ').slice(0, 1800),
+        submitDisabled: await submit.isDisabled({ timeout: 2_000 }).catch(() => 'unknown'),
+      });
+    } catch {
+      /* Preserve the original timeout. */
+    }
+    throw error;
+  });
   // The existing dialog supplies the roster command, project owner and model
   // preparation. This harness never manufactures a second launch authority.
   reportStage('submit-launch');
