@@ -29,7 +29,7 @@ import {
   FileProviderOAuthIntentStore,
 } from '@features/runtime-provider-management/main';
 import { providerConnectionService } from '@main/services/runtime/ProviderConnectionService';
-import { getClaudeBasePath } from '@main/utils/pathDecoder';
+import { getClaudeBasePath, getTeamsBasePath } from '@main/utils/pathDecoder';
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { createLogger } from '@shared/utils/logger';
 import { shell } from 'electron';
@@ -62,7 +62,6 @@ import { CapturedSkills } from '../services/extensions/skills/CapturedSkills';
 import { CapturedSkillsCache } from '../services/extensions/skills/CapturedSkillsCache';
 import { CapturedSkillsCollection } from '../services/extensions/skills/CapturedSkillsCollection';
 import { initializeLinuxChildLaunch } from '../utils/linuxChildLaunchSelection';
-import { getTeamsBasePath } from '../utils/pathDecoder';
 import { getDevRendererLocation } from '../utils/rendererLocation';
 
 import { registerDesktopStoppedTeamIpc } from './registerDesktopStoppedTeamIpc';

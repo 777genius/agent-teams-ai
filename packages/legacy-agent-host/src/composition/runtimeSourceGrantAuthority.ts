@@ -26,6 +26,7 @@ export {
   protectedRuntimeSourceRevision,
 } from './runtimeSourceContracts.js';
 export {
+  captureRuntimeSourceStructuralHistory,
   readStoredRuntimeSourcePublication,
   createStoredRuntimeSourcePublicationReader,
   createStoredRuntimeSourcePublicationValidator,
@@ -34,6 +35,7 @@ export {
   assertProtectedRuntimeSourcePredecessorRelation,
   runtimeSourcePublicationRecord,
 } from '../adapters/profile/FileRuntimeSourceIndex.js';
+export type { RuntimeSourceHistoryMemo } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import type {
@@ -487,130 +489,6 @@ export function selectCurrentRuntimeSourceRecord(
     : available.filter((record) => record.grant.projectPath === null);
   if (selected.length > 1) return newestLegacyRevision(selected) ?? held();
   return selected[0];
-}
-
-function immutableSourceCommand(row: StoredRuntimeSourceCommand) {
-  const {
-    phase: _phase,
-    resourceHeld: _held,
-    nativeVersion: _native,
-    seedNativeVersion: _seedNative,
-    reason: _reason,
-    ...original
-  } = row;
-  return original;
-}
-
-/** Not performance.now: fences must not depend on a clock that diagnostics may replace or freeze. */
-const monotonicMs = (): number => Number(process.hrtime.bigint() / 1_000_000n);
-
-/** How long an unchanged file-state signature keeps a validated history snapshot reusable. */
-const HISTORY_MEMO_WINDOW_MS = 2000;
-
-/** Last fully validated history and the file-state signature it was read under. Consumers treat it as immutable. */
-export interface RuntimeSourceHistoryMemo {
-  signature?: string | undefined;
-  at?: number | undefined;
-  value?:
-    | { index: ReturnType<FileRuntimeSourceIndex['read']>; rows: StoredRuntimeSourceCommand[] }
-    | undefined;
-}
-
-/** The actual owner retains structural custody even before any Header/material preparation. */
-export function captureRuntimeSourceStructuralHistory(ports: {
-  commands: {
-    list(): Iterable<import('../management/commandRecords.js').StoredManagementCommand>;
-    read(
-      commandId: string
-    ): import('../management/commandRecords.js').StoredManagementCommand | undefined;
-  };
-  read(): ReturnType<FileRuntimeSourceIndex['read']>;
-  stateSignature?(): string | undefined;
-  memo?: RuntimeSourceHistoryMemo;
-  validatePublication(saved: StoredRuntimeSourceCommand): void;
-  assertOriginal(): void;
-  loseOriginal(): void;
-}) {
-  const read = () => {
-    ports.assertOriginal();
-    // An identical, just re-proven file state needs no second listing, decode and validation.
-    // The signature is taken before and after the full read, so a snapshot is only kept when
-    // the files did not change while it was being built.
-    const before = ports.stateSignature?.();
-    const memo = ports.memo;
-    if (
-      before !== undefined &&
-      memo?.value !== undefined &&
-      memo.signature === before &&
-      monotonicMs() - (memo.at ?? 0) < HISTORY_MEMO_WINDOW_MS
-    ) {
-      ports.assertOriginal();
-      return memo.value;
-    }
-    try {
-      const rows = [...ports.commands.list()].filter(
-        (row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source'
-      );
-      const index = ports.read();
-      for (const row of rows) {
-        if (!isDeepStrictEqual(ports.commands.read(row.commandId), row)) held();
-        if (row.selectionFingerprintKdf !== undefined) ports.validatePublication(row);
-        if (
-          row.phase === 'published' &&
-          !index.records.some(
-            (record) => record.commandId === row.commandId && record.revision === row.revision
-          )
-        )
-          held();
-      }
-      for (const record of index.records)
-        if (!rows.some((row) => row.commandId === record.commandId)) held();
-      ports.assertOriginal();
-      const result = { index, rows };
-      if (before !== undefined && memo !== undefined && ports.stateSignature?.() === before) {
-        memo.signature = before;
-        memo.at = monotonicMs();
-        memo.value = result;
-      }
-      return result;
-    } catch (error) {
-      if (ports.memo) ports.memo.value = undefined;
-      ports.loseOriginal();
-      throw error;
-    }
-  };
-  const frame = read();
-  const assertCurrent = () => {
-    const next = read();
-    try {
-      for (const record of frame.index.records)
-        if (
-          !isDeepStrictEqual(
-            next.index.records.find((row) => row.commandId === record.commandId),
-            record
-          )
-        )
-          held();
-      for (const row of frame.rows) {
-        const current = next.rows.find((value) => value.commandId === row.commandId);
-        if (
-          !current ||
-          !isDeepStrictEqual(immutableSourceCommand(current), immutableSourceCommand(row))
-        )
-          held();
-        if (
-          frame.index.records.some((record) => record.commandId === row.commandId) &&
-          !isDeepStrictEqual(current, row)
-        )
-          held();
-      }
-      return next.index;
-    } catch (error) {
-      ports.loseOriginal();
-      throw error;
-    }
-  };
-  return { ...frame, assertCurrent };
 }
 
 /** Actual installed provenance plus the finite current authority relation, without material derivation. */
