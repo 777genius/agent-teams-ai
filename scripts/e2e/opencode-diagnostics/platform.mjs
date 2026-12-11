@@ -6,6 +6,9 @@ import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData } from 'node:worker_threads';
+import {
+  projectWindowsBuildExceptions, storedWindowsBuildExceptions,
+} from './windows-build-exceptions.mjs';
 
 /** Only a closed location from the captured failed verifier; no underlying cause is inferred. */
 export function projectDiagnosticVerificationFailure(scenario, stderr) {
@@ -83,6 +86,7 @@ function storedWindowsConfigureDetails(value) {
     exceptionKinds: Array.isArray(value.exceptionKinds) && value.exceptionKinds.length > 0 &&
       value.exceptionKinds.length <= 4 && value.exceptionKinds.every(kind => configureExceptionKinds.includes(kind)) &&
       new Set(value.exceptionKinds).size === value.exceptionKinds.length ? [...value.exceptionKinds] : null,
+    ...storedWindowsBuildExceptions(value),
     diagnosticCodes: value.diagnosticCodes.map(row => ({ family: row.family, code: row.code })),
     diagnosticOverflow: value.diagnosticOverflow, diagnosticUnknown: value.diagnosticUnknown };
 }
@@ -105,11 +109,11 @@ export function projectWindowsConfigureDetails(cache, configureLog, log) {
   const compilerVersion = compilers.length === 1 && compilerVersionPattern.test(compilers[0][1])
     ? compilers[0][1] : null;
   const documents = configureText.split(/^---\r?$/m);
-  const messages = (documents.length > 1 ? documents.at(-1) : '').split(/^  -\r?$/m)
-    .filter(event => /^    kind: "message-v1"\r?$/m.test(event) &&
-      /^      Compiling the CXX compiler identification source file "CMakeCXXCompilerId\.cpp" (failed|succeeded)\.\r?$/m.test(event));
+  const messages = (documents.length > 1 ? documents.at(-1) : '').split(/^ {2}-\r?$/m)
+    .filter(event => /^ {4}kind: "message-v1"\r?$/m.test(event) &&
+      /^ {6}Compiling the CXX compiler identification source file "CMakeCXXCompilerId\.cpp" (failed|succeeded)\.\r?$/m.test(event));
   const outcomes = new Set(messages.flatMap(event => [...event.matchAll(
-    /^      Compiling the CXX compiler identification source file "CMakeCXXCompilerId\.cpp" (failed|succeeded)\.\r?$/gm
+    /^ {6}Compiling the CXX compiler identification source file "CMakeCXXCompilerId\.cpp" (failed|succeeded)\.\r?$/gm
   )].map(match => match[1])));
   const compilerIdOutcome = outcomes.size === 1 ? [...outcomes][0]
     : outcomes.size > 1 ? 'ambiguous' : 'unobserved';
@@ -124,6 +128,7 @@ export function projectWindowsConfigureDetails(cache, configureLog, log) {
     diagnosticCodes.push({ family, code });
   }
   const failures = messages.filter(event => /\berror MSB4018:/.test(event)).join('\n');
+  const { overflow, ...exceptionDetails } = projectWindowsBuildExceptions(failures);
   const tasks = new Set([...failures.matchAll(/\berror MSB4018: The "([^"\r\n]{1,64})" task failed unexpectedly\./g)].map(match => match[1]));
   const exceptionKinds = configureExceptionKinds.filter(kind =>
     new RegExp('(?:^|\\s)' + kind.replaceAll('.', '\\.') + '(?=[:\\s(])').test(failures)).slice(0, 4);
@@ -131,7 +136,8 @@ export function projectWindowsConfigureDetails(cache, configureLog, log) {
     generator: generator(observed.length === 1 ? observed[0][1] : observed.length > 1 ? null : undefined),
     cacheGenerator: generator(field('CMAKE_GENERATOR')), cmakeVersion: version, compilerVersion,
     compilerIdOutcome, compilerIdTask: tasks.size === 1 && tasks.has('CL') ? 'CL' : 'unknown',
-    exceptionKinds: exceptionKinds.length ? exceptionKinds : null, diagnosticCodes, diagnosticOverflow,
+    ...exceptionDetails, exceptionKinds: exceptionKinds.length ? exceptionKinds : null, diagnosticCodes,
+    diagnosticOverflow: diagnosticOverflow || overflow,
     diagnosticUnknown: compilerIdOutcome === 'unobserved' || compilerIdOutcome === 'ambiguous' ||
       compilerIdOutcome === 'failed' && diagnosticCodes.length === 0 };
 }

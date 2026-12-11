@@ -167,25 +167,120 @@ export function catalogRefreshEvidence(records, calls, { scenario = 'ready' } = 
   return { directory, models, group };
 }
 
-/** An independent filtered completion must explain the count before the full walk does. */
-export function connectedCountEvidence(records, transition, completedCatalog) {
-  if (!transition || !completedCatalog || completedCatalog.directory.length !== 2) return null;
-  const [first, second] = completedCatalog.directory;
-  const connected = records.find((record) => directoryPage(record) &&
+/** Import only the already loaded dev module, preserving its actual ESM URL and query. */
+export function connectedCountModuleUrl(tree) {
+  const frame = tree?.frameTree;
+  const page = new URL(frame?.frame?.url);
+  assert(['http:', 'https:'].includes(page.protocol) &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(page.hostname), 'Expected the owned dev renderer');
+  assert(Array.isArray(frame.resources), 'Renderer resources unavailable');
+  const matches = frame.resources.filter((resource) => {
+    if (resource.type !== 'Script' || typeof resource.url !== 'string' || resource.url.length > 8192)
+      return false;
+    try {
+      return decodeURIComponent(new URL(resource.url).pathname)
+        .endsWith('/src/features/runtime-provider-management/renderer/runtimeProviderDirectoryCache.ts');
+    } catch { return false; }
+  });
+  assert.equal(matches.length, 1, 'Expected one already loaded provider directory cache module');
+  const selected = new URL(matches[0].url);
+  assert(selected.origin === page.origin && !selected.username && !selected.password && !selected.hash,
+    'Provider directory cache module is outside the original renderer');
+  return matches[0].url;
+}
+
+/** One synchronous projection after import; getters do not start reads or change cache state. */
+export function readConnectedCountSnapshot(document, cache) {
+  const pages = [...document.querySelectorAll('[data-testid="provider-settings-page"]')]
+    .filter((page) => page.getClientRects().length);
+  if (pages.length !== 1) return null;
+  const labels = [...pages[0].querySelectorAll('[data-testid="dashboard-opencode-provider-count"]')]
+    .filter((node) => node.getClientRects().length);
+  if (labels.length !== 1) return null;
+  const text = (value, maximum) => typeof value === 'string' && value.length <= maximum ? value : null;
+  const label = text(labels[0].textContent?.trim(), 512);
+  const directory = cache.getRuntimeProviderDirectoryCacheSnapshot(null);
+  const evidence = cache.getRuntimeProviderConnectedCountEvidence(null);
+  const readToken = cache.getRuntimeProviderDirectoryReadToken(null);
+  if (label === null || !directory || !Array.isArray(directory.entries) || directory.entries.length > 256 ||
+      typeof directory.authoritative !== 'boolean' || typeof evidence?.invalidated !== 'boolean' ||
+      typeof readToken !== 'string' || !/^\d{1,20}:\d{1,20}$/u.test(readToken)) return null;
+  const observed = evidence.observation;
+  return {
+    at: Date.now(), scope: null, label, pending: Boolean(labels[0].querySelector('[role="status"]')), readToken,
+    directory: {
+      authoritative: directory.authoritative, fetchedAt: text(directory.fetchedAt, 64),
+      runtimeRevision: text(directory.runtimeRevision, 16384),
+      entries: directory.entries.map((entry) => [text(entry.providerId, 256), text(entry.state, 64)]),
+    },
+    evidence: {
+      invalidated: evidence.invalidated, checking: evidence.checking === true,
+      observation: observed ? {
+        connected: Number.isSafeInteger(observed.connected) ? observed.connected : null,
+        source: ['summary-all', 'summary-connected'].includes(observed.source) ? observed.source : null,
+        fetchedAt: text(observed.fetchedAt, 64), runtimeRevision: text(observed.runtimeRevision, 16384),
+      } : null,
+    },
+  };
+}
+
+/** Retain the actual count publication immediately, even while the model catalog is pending. */
+export function connectedCountPublication(records, transition) {
+  if (!transition) return null;
+  const first = records.find((record) => directoryPage(record) &&
+    record.input.filter === 'all' && record.input.summary === true && record.input.cursor == null &&
+    record.response.directory.nextCursor === '100' &&
+    record.response.directory.fetchedAt === transition.before?.directory?.fetchedAt);
+  if (!first) return null;
+  const matches = records.filter((record) => directoryPage(record) &&
     record.input.filter === 'connected' && record.input.summary === true &&
-    record.input.cursor == null && record.completedAt === transition.connectedCompletedAt);
+    record.input.cursor == null && record.input.query == null && record.input.limit === 100 &&
+    record.input.refresh === false && record.completedAt === transition.connectedCompletedAt);
+  if (matches.length !== 1) return null;
+  const connected = matches[0], { before, after } = transition;
   const page = connected?.response.directory;
+  const partial = first.response.directory;
+  const revision = before?.directory?.runtimeRevision;
+  const retainedPartial = (snapshot) => snapshot?.scope === null && Number.isFinite(snapshot.at) &&
+    typeof snapshot.label === 'string' && snapshot.label.length > 0 && typeof snapshot.pending === 'boolean' &&
+    typeof snapshot.readToken === 'string' && /^\d{1,20}:\d{1,20}$/u.test(snapshot.readToken) &&
+    snapshot.evidence?.invalidated === false && snapshot.directory?.authoritative === false &&
+    typeof partial.fetchedAt === 'string' && Number.isFinite(Date.parse(partial.fetchedAt)) &&
+    snapshot.directory.fetchedAt === partial.fetchedAt && typeof revision === 'string' && revision.length > 0 &&
+    snapshot.directory.runtimeRevision === revision &&
+    JSON.stringify(snapshot.directory.entries) ===
+      JSON.stringify(partial.entries.map((entry) => [entry.providerId, entry.state]));
+  const published = after?.evidence?.observation;
   if (!page || page.totalCount !== 5 || page.returnedCount !== 5 || page.nextCursor !== null ||
       page.entries.some((entry) => entry.state !== 'connected') ||
-      first.response.directory.returnedCount !== 100 ||
-      first.response.directory.entries.some((entry) => entry.state === 'connected') ||
+      new Set(page.entries.map((entry) => entry.providerId)).size !== 5 ||
+      JSON.stringify(page.entries.map((entry) => entry.providerId).sort()) !==
+        JSON.stringify([...sources, 'fixture-connected'].sort()) ||
+      partial.totalCount !== 105 || partial.returnedCount !== 100 ||
+      partial.entries.some((entry) => entry.state !== 'not-connected') ||
+      !retainedPartial(before) || !retainedPartial(after) || before.readToken !== after.readToken ||
+      connected.startedAt < first.completedAt || before.at < first.completedAt || before.at >= connected.completedAt ||
+      after.at < connected.completedAt || after.pending || after.evidence.checking ||
+      /^\D*4\D*$/u.test(before.label.trim()) ||
+      !/^OpenCode\s*·\s*[^0-9·]*4[^0-9·]*$/u.test(after.label.trim()) ||
+      published?.connected !== 4 || published.source !== 'summary-connected' ||
+      published.runtimeRevision !== revision || typeof page.fetchedAt !== 'string' ||
+      !Number.isFinite(Date.parse(page.fetchedAt)) || published.fetchedAt !== page.fetchedAt) return null;
+  return { first, connected, transition };
+}
+
+/** Final qualification still requires the complete original native provider/model catalog. */
+export function connectedCountEvidence(records, transition, completedCatalog) {
+  const publication = connectedCountPublication(records, transition);
+  if (!publication || !completedCatalog || completedCatalog.directory.length !== 2) return null;
+  const [first, second] = completedCatalog.directory;
+  if (transition.before.at < first.completedAt ||
+      JSON.stringify(first.response.directory) !== JSON.stringify(publication.first.response.directory) ||
       second.input.cursor !== '100' || second.response.directory.returnedCount !== 5 ||
       second.response.directory.entries.some((entry) => entry.state !== 'connected') ||
-      transition.before.at < first.completedAt || transition.before.at >= connected.completedAt ||
-      transition.after.at < connected.completedAt || transition.after.at >= second.completedAt ||
-      /^\D*4\D*$/u.test(transition.before.label.trim()) ||
-      !/^\D*4\D*$/u.test(transition.after.label.trim())) return null;
-  return { first, second, connected, transition };
+      JSON.stringify(publication.connected.response.directory.entries.map((entry) => entry.providerId).sort()) !==
+        JSON.stringify(second.response.directory.entries.map((entry) => entry.providerId).sort())) return null;
+  return { ...publication, first, second };
 }
 
 export function nativeFailureEvidence(record, calls, scenario) {
@@ -319,6 +414,11 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
   const timeoutOwners = new Map();
   const started = Date.now();
   try {
+    const cacheModuleUrl = scenario === 'connected-summary'
+      ? connectedCountModuleUrl(await send('Page.getResourceTree')) : null;
+    const readCount = () => evaluate('(async () => { const cache = await import(' +
+      JSON.stringify(cacheModuleUrl) + '); return (' + readConnectedCountSnapshot.toString() +
+      ')(document, cache); })()');
     await observation(observe);
     await observe(`${observationExpression}.records = []; ${observationExpression}.active = true`);
     // Existing actual UI action. Observation does not replace calls, responses or clipboard.
@@ -354,18 +454,14 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
           record.response.directory.nextCursor === '100');
         const connected = records.find((record) => record.method === 'loadProviderDirectory' &&
           record.input.filter === 'connected' && record.input.summary === true);
-        const second = records.find((record) => record.method === 'loadProviderDirectory' &&
-          record.input.filter === 'all' && record.input.cursor === '100');
-        const label = await evaluate(
-          `document.querySelector('[data-testid="provider-settings-page"] [data-testid="dashboard-opencode-provider-count"]')?.textContent || ''`
-        );
-        if (first && !settled(connected ?? {}) && !settled(second ?? {}) &&
-            !/^\D*4\D*$/u.test(label.trim()))
-          beforeFilteredCount = { label, at: Date.now() };
-        if (beforeFilteredCount && directoryPage(connected ?? {}) && !settled(second ?? {}) &&
-            /^\D*4\D*$/u.test(label.trim()))
-          transition = { before: beforeFilteredCount, after: { label, at: Date.now() },
-            connectedCompletedAt: connected.completedAt };
+        const snapshot = await readCount();
+        if (first && snapshot && !settled(connected ?? {}) &&
+            !/^\D*4\D*$/u.test(snapshot.label.trim())) beforeFilteredCount = snapshot;
+        if (beforeFilteredCount && snapshot && directoryPage(connected ?? {})) {
+          const candidate = { before: beforeFilteredCount, after: snapshot,
+            connectedCompletedAt: connected.completedAt, cacheModuleUrl };
+          if (connectedCountPublication(records, candidate)) transition = candidate;
+        }
       }
       text = await evaluate('document.body.innerText');
       const visible = await evaluate(`${alert}?.innerText || ''`);
@@ -393,6 +489,7 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
           break;
         }
       } else if (!expectedFailures && !visible && completedCatalog &&
+          (scenario !== 'connected-summary' || transition) &&
           /fixture-model|Fixture .* model/u.test(text)) {
         settledOutcome = true;
         break;
@@ -442,7 +539,7 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
           if (Buffer.byteLength(marker + '\n', 'utf8') <= 4096) console.error(marker);
         } catch { /* Preserve the original proof failure. */ }
       }
-      assert(proof, 'Actual filtered completion did not update count 4 before page two completed');
+      assert(proof, 'Actual filtered count publication did not explain visible count 4 beside the original partial cache');
       await save('connected-count-proof.json', JSON.stringify(proof, null, 2));
     }
     const logs = await readPendingArtifact(path.join(root, 'user-data/logs/app-errors.ndjson'));

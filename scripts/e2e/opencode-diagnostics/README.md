@@ -106,9 +106,25 @@ Main owns filtering and pagination over full native snapshots. The fixture's
 `connected-summary` snapshot contains 100 unconnected rows followed by five
 connected sources. Actual UI completions must show all pages 100 + 5 and a
 filtered connected page of five; the visible Settings count must change from
-three to four external sources after that filtered completion and before the
-second all-provider page completes. A uniform native response delay exposes the
-real ordering. No request/response is reordered to obtain the expected result.
+its prior non-four value to four external sources after that filtered completion.
+The native endpoint has no filter/page selector, so its uniform delay cannot
+preserve the old CLI fixture's three-second filtered / nine-second page-two order.
+No request/response is reordered to obtain the expected result.
+
+The verifier reads the existing dev renderer's passive cache getters from its
+unique already-loaded same-origin module URL, preserving that exact URL/query.
+One synchronous snapshot after import joins the visible label, global read token,
+runtime revision, count evidence and directory cache. The actual publication must
+be valid, settled, sourced from summary-connected, and have the filtered DTO's
+exact fetchedAt and count four. Before and after, the cache must retain the
+original non-authoritative first 100 rows with zero connected entries and the
+first page's fetchedAt; its scope, read token and runtime revision cannot change.
+Thus a completed full-page walk cannot explain the count through cache fallback,
+regardless of which native response finishes first. All 105 provider rows, the
+exact five connected IDs, and five actual fresh model completions remain required.
+The observer neither publishes cache values nor invokes provider APIs, and uses
+the unchanged polling budget. Old artifacts lacking this publication evidence
+are not promoted to a successful result.
 The native DTO uses `not-connected` and qualified `provider/model` model IDs.
 
 `catalog.mjs` follows Dashboard → Settings → Providers, drives the existing

@@ -64,6 +64,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Initialize CodeQL
+        id: init
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
@@ -93,5 +94,98 @@ jobs:
         with:
           name: codeql-password-hash-locations-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/codeql-password-hash-locations.json
+          if-no-files-found: warn
+          retention-days: 3
+
+      - name: Interpret more existing password-hash paths (diagnostic)
+        id: flow_paths24
+        if: ${{ always() && !cancelled() && matrix.language == 'javascript-typescript' && steps.analyze.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          CODEQL_DIAGNOSTIC_CLI: ${{ steps.init.outputs.codeql-path }}
+          CODEQL_DIAGNOSTIC_VERSION: ${{ steps.init.outputs.codeql-version }}
+          CODEQL_DIAGNOSTIC_DATABASES: ${{ steps.analyze.outputs.db-locations }}
+          CODEQL_ANALYSIS_OUTCOME: ${{ steps.analyze.outcome }}
+          CODEQL_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+          import { isAbsolute, join } from 'node:path';
+          function main() {
+            const env = process.env, sha = /^[a-f0-9]{40}$/;
+            const absolute = value => typeof value === 'string' && isAbsolute(value) && !/[\0\r\n]/u.test(value);
+            if (!absolute(env.RUNNER_TEMP)) throw new Error('Diagnostic temporary directory unavailable');
+            const directory = mkdtempSync(join(realpathSync(env.RUNNER_TEMP), 'codeql-paths24-'));
+            const raw = join(directory, 'raw'), filename = 'codeql-password-hash-locations.json';
+            mkdirSync(raw, { mode: 0o700 });
+            appendFileSync(env.GITHUB_OUTPUT, `directory=${directory}\n`);
+            const metadata = { schemaVersion: 1, kind: 'reinterpret-existing-results', maxPaths: 24,
+              status: 'unavailable', cliVersion: null, provenance: null, originalStatus: 'unavailable',
+              originalOmitted: null, projectionStatus: null, projectionOmitted: null, rawCleanup: 'unconfirmed' };
+            function readReport(file) {
+              const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+              try {
+                if (!fstatSync(fd).isFile()) throw new Error();
+                const bytes = Buffer.alloc(1024 * 1024 + 1); let length = 0, count;
+                while (length < bytes.length && (count = readSync(fd, bytes, length, bytes.length - length, null))) length += count;
+                if (length === bytes.length) throw new Error();
+                return JSON.parse(bytes.subarray(0, length).toString('utf8'));
+              } finally { closeSync(fd); }
+            }
+            try {
+              const original = readReport(join(env.RUNNER_TEMP, filename)), p = original.provenance, omitted = original.counts?.omitted;
+              if (original.schemaVersion !== 1 || original.ruleId !== 'js/insufficient-password-hash' ||
+                  !p || !sha.test(p.checkoutSha) || p.checkoutSha !== env.GITHUB_SHA || typeof p.treeSha !== 'string' || !sha.test(p.treeSha) ||
+                  p.language !== 'javascript-typescript' || p.analysisOutcome !== 'success' ||
+                  !/^[1-9][0-9]{0,19}$/.test(p.GITHUB_RUN_ID) || p.GITHUB_RUN_ID !== env.GITHUB_RUN_ID ||
+                  !/^[1-9][0-9]{0,19}$/.test(p.GITHUB_RUN_ATTEMPT) || p.GITHUB_RUN_ATTEMPT !== env.GITHUB_RUN_ATTEMPT ||
+                  !/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(p.job) || p.job !== env.GITHUB_JOB ||
+                  !['complete', 'partial', 'unavailable'].includes(original.status) ||
+                  (!(original.status === 'unavailable' && omitted === undefined) && (!Number.isSafeInteger(omitted) || omitted < 0))) throw new Error();
+              metadata.provenance = { checkoutSha: p.checkoutSha, treeSha: p.treeSha, language: p.language,
+                analysisOutcome: p.analysisOutcome, runId: p.GITHUB_RUN_ID, attempt: p.GITHUB_RUN_ATTEMPT,
+                job: p.job, prHeadSha: sha.test(env.CODEQL_PR_HEAD_SHA ?? '') ? env.CODEQL_PR_HEAD_SHA : null };
+              metadata.originalStatus = original.status; metadata.originalOmitted = omitted ?? null;
+              const cli = env.CODEQL_DIAGNOSTIC_CLI, version = env.CODEQL_DIAGNOSTIC_VERSION;
+              const databases = JSON.parse(env.CODEQL_DIAGNOSTIC_DATABASES ?? 'null');
+              if (!absolute(cli) || !statSync(cli).isFile() || !/^[0-9][0-9A-Za-z.+_-]{0,79}$/.test(version ?? '') ||
+                  !databases || Array.isArray(databases) || Object.keys(databases).join() !== 'javascript' ||
+                  !absolute(databases.javascript) || !statSync(databases.javascript).isDirectory()) throw new Error();
+              metadata.cliVersion = version;
+              execFileSync(cli, ['database', 'interpret-results', '--format=sarifv2.1.0', '--threads=1', '--max-paths=24',
+                '--no-sarif-add-file-contents', '--no-sarif-add-snippets', '--sarif-include-query-help=never',
+                `--output=${join(raw, 'javascript.sarif')}`, '--', databases.javascript],
+                { timeout: 120000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, stdio: 'pipe' });
+              execFileSync(process.execPath, ['scripts/ci/codeql-password-hash-locations.mjs'],
+                { env: { ...env, RUNNER_TEMP: directory, CODEQL_SARIF_DIRECTORY: raw, CODEQL_FLOW_OUTPUT: join(directory, filename) },
+                  timeout: 30000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, stdio: 'pipe' });
+              const projected = readReport(join(directory, filename));
+              if (projected.schemaVersion !== 1 || projected.ruleId !== original.ruleId ||
+                  projected.provenance?.checkoutSha !== p.checkoutSha || projected.provenance?.treeSha !== p.treeSha ||
+                  !['complete', 'partial'].includes(projected.status) ||
+                  !Number.isSafeInteger(projected.counts?.omitted) || projected.counts.omitted < 0) throw new Error();
+              metadata.projectionStatus = projected.status; metadata.projectionOmitted = projected.counts.omitted;
+              metadata.status = 'collected';
+            } catch { process.exitCode = 1; console.log('CodeQL paths24 diagnostic unavailable'); }
+            finally {
+              try { rmSync(raw, { recursive: true, force: true }); metadata.rawCleanup = 'removed'; }
+              catch { process.exitCode = 1; metadata.status = 'unavailable'; }
+              writeFileSync(join(directory, 'interpretation-metadata.json'), JSON.stringify(metadata, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+            }
+          }
+          try { main(); }
+          catch { process.exitCode = 1; console.log('CodeQL paths24 diagnostic unavailable'); }
+          NODE
+
+      - name: Retain additional password-hash paths (diagnostic)
+        if: ${{ always() && matrix.language == 'javascript-typescript' && steps.flow_paths24.outputs.directory != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-password-hash-locations-paths24-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.flow_paths24.outputs.directory }}/codeql-password-hash-locations.json
+            ${{ steps.flow_paths24.outputs.directory }}/interpretation-metadata.json
           if-no-files-found: warn
           retention-days: 3

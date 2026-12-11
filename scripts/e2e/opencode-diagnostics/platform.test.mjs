@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
 import { mkdtemp, copyFile, writeFile, rm, mkdir, utimes, link } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { MessageChannel, Worker } from 'node:worker_threads';
@@ -471,6 +472,102 @@ test('MSB4018 context retains only known task and exception types from the final
     '\n      System.IO.FileNotFoundException: x System.UnauthorizedAccessException: x ' +
     'System.ArgumentNullException: x System.ArgumentException: x'), '');
   assert.equal(overflow.exceptionKinds.length, 4);
+});
+
+test('MSB4018 context retains bounded header hashes and explicitly observed HRESULTs', () => {
+  const secret = 'PRIVATE_NOT_FOR_DIAGNOSTICS', outer = 'System.TypeLoadException';
+  const inner = 'Private.' + secret + 'Exception';
+  const digest = type => createHash('sha256').update(type).digest('hex');
+  const failure = 'error MSB4018: The "CL" task failed unexpectedly.\n' +
+    '      C:\\private\\' + secret + '.proj(1): error MSB4018: ' + outer +
+    ': private message (Exception from HRESULT: 0x8007007E)\n' +
+    '      error MSB4018: ---> ' + inner + ' (0x80131621): ' + secret;
+  const value = projectWindowsConfigureDetails(cmakeDiagnosticCache, cmakeDiagnosticLog(failure), '');
+  assert.equal(value.exceptionKinds, null);
+  assert.deepEqual(value.exceptionTypeHashes, [digest(outer), digest(inner)]);
+  assert.deepEqual(value.exceptionHResults, [0x8007007e, 0x80131621]);
+  const stored = projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true, details: value });
+  assert.deepEqual(stored.details, value);
+  for (const text of [secret, outer, inner, 'private message', 'C:\\private'])
+    assert(!JSON.stringify(stored).includes(text));
+  const nested = projectWindowsConfigureDetails('', cmakeDiagnosticLog(
+    'error MSB4018: System.Exception: outer ---> ' + outer + ': inner'), '');
+  assert.deepEqual(nested.exceptionTypeHashes, [digest('System.Exception'), digest(outer)]);
+  assert.deepEqual(nested.exceptionHResults, []);
+});
+
+test('MSB4018 context excludes type references, arbitrary hex and other compiler events', () => {
+  const type = 'System.TypeLoadException', digest = createHash('sha256').update(type).digest('hex');
+  const header = 'error MSB4018: ' + type + ': message';
+  const references = 'error MSB4018: message mentions ' + type + ': HRESULT: 0x8007007E\n' +
+    '      error MSB4018:    at Private.Method(' + type + ') HRESULT: 0x8007007E\n' +
+    '      error MSB4018: "' + type + ': HRESULT: 0x8007007E"';
+  const overlong = Array(5).fill('A'.repeat(64)).join('.') + '.PrivateException';
+  for (const log of [cmakeDiagnosticLog(references), cmakeDiagnosticLog(header, 'message-v2'),
+    cmakeDiagnosticLog(header).replace('CMakeCXXCompilerId.cpp', 'CMakeCCompilerId.c'),
+    cmakeDiagnosticLog(header) + cmakeDiagnosticLog('error MSB4019: later'),
+    cmakeDiagnosticLog(header.replace('MSB4018', 'MSB4019')),
+    cmakeDiagnosticLog('error MSB4018: ' + overlong + ': HRESULT: 0x8007007E')]) {
+    const value = projectWindowsConfigureDetails('', log, '');
+    assert.deepEqual(value.exceptionTypeHashes, []); assert.deepEqual(value.exceptionHResults, []);
+  }
+  const value = projectWindowsConfigureDetails('', cmakeDiagnosticLog(header +
+    ' mentions Private.OtherException: C:\\private\\0x8007007E; raw 0x8007007E\n' +
+    '      error MSB4018:    at Private.Method() HRESULT: 0x8007007E'), '');
+  assert.deepEqual(value.exceptionTypeHashes, [digest]); assert.deepEqual(value.exceptionHResults, []);
+  for (const code of ['0x8007007', '0x8007007EE', '0x8007007Eg', '-2147024770']) {
+    assert.deepEqual(projectWindowsConfigureDetails('', cmakeDiagnosticLog(header +
+      ' HRESULT: ' + code), '').exceptionHResults, []);
+  }
+});
+
+test('MSB4018 context deduplicates each four-item limit and marks a fifth observation', () => {
+  const row = index => 'error MSB4018: Private.Type' + index +
+    'Exception (0x' + (0x80070000 + index).toString(16) + '): private';
+  const firstFour = Array.from({ length: 4 }, (_, index) => row(index));
+  const project = rows => projectWindowsConfigureDetails('', cmakeDiagnosticLog(rows.join('\n      ')), '');
+  const value = project([...firstFour, ...firstFour]);
+  assert.equal(value.exceptionTypeHashes.length, 4); assert.equal(value.exceptionHResults.length, 4);
+  assert.equal(value.diagnosticOverflow, false);
+  const overflow = project([...firstFour, row(4)]);
+  assert.deepEqual(overflow.exceptionTypeHashes, value.exceptionTypeHashes);
+  assert.deepEqual(overflow.exceptionHResults, value.exceptionHResults);
+  assert.equal(overflow.diagnosticOverflow, true);
+  const typesOnly = project([...firstFour, row(4)].map(line => line.replace(/ \(0x[\da-f]{8}\)/, '')));
+  assert.equal(typesOnly.exceptionTypeHashes.length, 4); assert.deepEqual(typesOnly.exceptionHResults, []);
+  assert.equal(typesOnly.diagnosticOverflow, true);
+  const codesOnly = project(['error MSB4018: System.Exception: ' +
+    Array.from({ length: 5 }, (_, index) => 'HRESULT: 0x' + (0x80070000 + index).toString(16)).join(' ')]);
+  assert.equal(codesOnly.exceptionTypeHashes.length, 1); assert.equal(codesOnly.exceptionHResults.length, 4);
+  assert.equal(codesOnly.diagnosticOverflow, true);
+});
+
+test('MSB4018 context reprojects legacy, empty and malformed exception fields distinctly', () => {
+  const value = projectWindowsConfigureDetails('', cmakeDiagnosticLog('error MSB4018: private'), '');
+  assert.deepEqual(value.exceptionTypeHashes, []); assert.deepEqual(value.exceptionHResults, []);
+  const project = fields => projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true,
+    details: { ...value, ...fields } }).details;
+  const old = { ...value }; delete old.exceptionTypeHashes; delete old.exceptionHResults;
+  const legacy = projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true, details: old }).details;
+  assert.equal(legacy.exceptionTypeHashes, null); assert.equal(legacy.exceptionHResults, null);
+  assert.deepEqual(project({}).exceptionTypeHashes, []); assert.deepEqual(project({}).exceptionHResults, []);
+  const hash = 'a'.repeat(64);
+  for (const invalid of [null, {}, hash, [hash.toUpperCase()], ['a'.repeat(63)], [hash, hash],
+    [hash, 'private'], Array(5).fill(hash), Array(1)]) {
+    const result = project({ exceptionTypeHashes: invalid });
+    assert.equal(result.exceptionTypeHashes, null); assert.deepEqual(result.exceptionHResults, []);
+  }
+  for (const invalid of [null, {}, 1, [-1], [2 ** 32], [0.5], [NaN], [Infinity], ['2147942526'],
+    [1, 1], [0, 1, 2, 3, 4], Array(1)]) {
+    const result = project({ exceptionHResults: invalid });
+    assert.equal(result.exceptionHResults, null); assert.deepEqual(result.exceptionTypeHashes, []);
+  }
+  const fields = { exceptionTypeHashes: [hash], exceptionHResults: [0, 0xffffffff] };
+  const retained = project(fields);
+  assert.deepEqual(retained.exceptionTypeHashes, fields.exceptionTypeHashes);
+  assert.deepEqual(retained.exceptionHResults, fields.exceptionHResults);
+  retained.exceptionTypeHashes.push(hash); retained.exceptionHResults.push(1);
+  assert.equal(fields.exceptionTypeHashes.length, 1); assert.equal(fields.exceptionHResults.length, 2);
 });
 
 test('Windows generated file reads retain fresh original bounds and refuse stale or linked evidence', async () => {

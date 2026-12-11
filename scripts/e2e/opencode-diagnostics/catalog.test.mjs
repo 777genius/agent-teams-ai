@@ -13,6 +13,9 @@ import { projectCountsFailure } from './real-runtime.mjs';
 import {
   catalogRefreshEvidence,
   connectedCountEvidence,
+  connectedCountPublication,
+  connectedCountModuleUrl,
+  readConnectedCountSnapshot,
   nativeCatalogRequests,
   nativeFailureEvidence,
   qualifyNativeTimeoutOwner,
@@ -282,7 +285,7 @@ test('hanging native endpoint records client abort and retains its service for r
   assert.equal((await f.calls()).filter((event) => event.event === 'native-listening').length, 1);
 });
 
-function refreshTimeline({ scenario = 'ready', base = 100, group = 1 } = {}) {
+function refreshTimeline({ scenario = 'ready', base = 100, group = 1, connectedAfterSecond = false } = {}) {
   const expected = scenario === 'connected-summary' ? [...catalogSources, 'fixture-connected'] : catalogSources;
   const available = scenario === 'connected-summary' ? Array.from({ length: 100 }, (_, index) =>
     `fixture-available-${String(index).padStart(3, '0')}`) : [];
@@ -309,14 +312,19 @@ function refreshTimeline({ scenario = 'ready', base = 100, group = 1 } = {}) {
   const directory = (cursor = null, filter = 'all') => {
     const selected = filter === 'connected' ? entries.filter((entry) => entry.state === 'connected') : entries;
     const offset = Number(cursor), page = selected.slice(offset, offset + 100);
-    return add('loadProviderDirectory', { summary: true, filter, cursor, limit: 100 },
+    return add('loadProviderDirectory', { summary: true, filter, cursor, limit: 100, refresh: filter === 'all' },
       { directory: { runtimeId: 'opencode', entries: page, totalCount: selected.length,
         returnedCount: page.length, limit: 100, cursor, filter, query: null,
+        fetchedAt: new Date(at + 3).toISOString(),
         nextCursor: offset + 100 < selected.length ? String(offset + 100) : null, diagnostics: [] } });
   };
   directory();
   let connected;
-  if (available.length) { connected = directory(null, 'connected'); directory('100'); }
+  if (available.length) {
+    if (connectedAfterSecond) directory('100');
+    connected = directory(null, 'connected');
+    if (!connectedAfterSecond) directory('100');
+  }
   for (const source of expected) add('loadModels', {
     providerId: source, requestGroupId: `dashboard-connected-catalog:${group}:${source}`,
   }, { models: { runtimeId: 'opencode', providerId: source, catalogState: 'fresh',
@@ -372,29 +380,160 @@ test('native pairing requires original service/request/context even when a numer
   ]) assert.throws(() => nativeCatalogRequests(events));
 });
 
-test('connected count requires actual full pages and a filtered completion before page two settles', () => {
-  const fixture = refreshTimeline({ scenario: 'connected-summary' });
-  const complete = catalogRefreshEvidence(fixture.records, fixture.calls, { scenario: 'connected-summary' });
-  assert(complete);
-  const transition = { before: { label: 'OpenCode · 3 connected', at: 104 },
-    after: { label: 'OpenCode · 4 connected', at: 110 }, connectedCompletedAt: 109 };
-  assert(connectedCountEvidence(fixture.records, transition, complete));
+const countModule = 'http://localhost:5173/@fs/TEST%20repo/src/features/runtime-provider-management/renderer/runtimeProviderDirectoryCache.ts?t=1796994930';
+const resourceTree = () => ({ frameTree: {
+  frame: { url: 'http://localhost:5173/' }, resources: [{ type: 'Script', url: countModule }],
+} });
+
+test('connected count imports only the exact already loaded root-frame module URL', () => {
+  assert.equal(connectedCountModuleUrl(resourceTree()), countModule);
   for (const change of [
-    (value) => { value.before.label = 'OpenCode · 4 connected'; },
-    (value) => { value.after.label = 'OpenCode · Unknown'; },
-    (value) => { value.after.at = 114; },
-    (value) => { value.before.at = 109; },
-    (value) => { value.connectedCompletedAt = 108; },
-  ]) {
-    const invalid = structuredClone(transition); change(invalid);
-    assert.equal(connectedCountEvidence(fixture.records, invalid, complete), null);
-  }
-  const changed = structuredClone(fixture);
-  changed.records[0].response.directory.entries[0].state = 'available';
-  assert.equal(catalogRefreshEvidence(changed.records, changed.calls, { scenario: 'connected-summary' }), null,
-    'Legacy available state cannot qualify the actual Main DTO');
-  assert.equal(connectedCountEvidence(fixture.records.filter((record) => record !== fixture.connected),
-    transition, complete), null);
+    (tree) => { tree.frameTree.frame.url = 'file:///TEST/index.html'; },
+    (tree) => { tree.frameTree.resources = []; },
+    (tree) => { tree.frameTree.resources.push({ ...tree.frameTree.resources[0] }); },
+    (tree) => { tree.frameTree.resources[0].type = 'Fetch'; },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace(':5173', ':5174'); },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace('localhost', 'example.com'); },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace('/src/features/', '/other/'); },
+    (tree) => { tree.frameTree.resources[0].url += '#foreign'; },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace('localhost', 'user@localhost'); },
+    (tree) => { tree.frameTree.childFrames = [structuredClone(tree.frameTree)]; tree.frameTree.resources = []; },
+  ]) { const tree = resourceTree(); change(tree); assert.throws(() => connectedCountModuleUrl(tree)); }
+});
+
+function countTransition(fixture) {
+  const first = fixture.records[0].response.directory;
+  const revision = JSON.stringify(['ready', '1.19.4', '/TEST/opencode', 'a'.repeat(64), 'v1']);
+  const before = { at: fixture.records[0].completedAt, scope: null,
+    label: 'OpenCode · 3 connected', pending: true, readToken: '0:1',
+    directory: { authoritative: false, fetchedAt: first.fetchedAt, runtimeRevision: revision,
+      entries: first.entries.map((entry) => [entry.providerId, entry.state]) },
+    evidence: { invalidated: false, checking: true, observation: null } };
+  const after = { ...structuredClone(before), at: fixture.connected.completedAt + 1,
+    label: 'OpenCode · 4 connected', pending: false,
+    evidence: { invalidated: false, checking: false, observation: {
+      connected: 4, source: 'summary-connected', runtimeRevision: revision,
+      fetchedAt: fixture.connected.response.directory.fetchedAt,
+    } } };
+  return { before, after, connectedCompletedAt: fixture.connected.completedAt, cacheModuleUrl: countModule };
+}
+
+test('connected count snapshot reads only passive global getters and visible Settings state', () => {
+  const fixture = refreshTimeline({ scenario: 'connected-summary' });
+  const expected = countTransition(fixture).after, calls = [];
+  const directory = { ...expected.directory, privateConfiguration: 'DO_NOT_RETAIN',
+    entries: fixture.records[0].response.directory.entries.map((entry) => ({ ...entry, secret: 'DO_NOT_RETAIN' })) };
+  const evidence = { ...expected.evidence, privateData: 'DO_NOT_RETAIN' };
+  const cache = Object.fromEntries([
+    ['getRuntimeProviderDirectoryCacheSnapshot', directory],
+    ['getRuntimeProviderConnectedCountEvidence', evidence],
+    ['getRuntimeProviderDirectoryReadToken', expected.readToken],
+  ].map(([name, value]) => [name, (scope) => { assert.equal(scope, null); calls.push(name); return value; }]));
+  cache.publishRuntimeProviderConnectedCount = () => assert.fail('A snapshot cannot publish a result');
+  const label = { textContent: expected.label, getClientRects: () => [{}], querySelector: () => null };
+  const page = { getClientRects: () => [{}], querySelectorAll: () => [label] };
+  const document = { querySelectorAll: () => [page] };
+  const before = Date.now(), snapshot = readConnectedCountSnapshot(document, cache);
+  assert(snapshot.at >= before && snapshot.at <= Date.now());
+  assert.deepEqual({ ...snapshot, at: expected.at }, expected);
+  assert.deepEqual(calls, ['getRuntimeProviderDirectoryCacheSnapshot',
+    'getRuntimeProviderConnectedCountEvidence', 'getRuntimeProviderDirectoryReadToken']);
+  assert(!JSON.stringify(snapshot).includes('DO_NOT_RETAIN'));
+  assert.equal(readConnectedCountSnapshot({ querySelectorAll: () => [] }, cache), null);
+  assert.equal(readConnectedCountSnapshot({ querySelectorAll: () => [page, page] }, cache), null);
+  page.getClientRects = () => [];
+  assert.equal(readConnectedCountSnapshot(document, cache), null);
+  page.getClientRects = () => [{}]; label.getClientRects = () => [];
+  assert.equal(readConnectedCountSnapshot(document, cache), null);
+  label.getClientRects = () => [{}]; page.querySelectorAll = () => [label, label];
+  assert.equal(readConnectedCountSnapshot(document, cache), null);
+});
+
+for (const connectedAfterSecond of [false, true])
+  test('connected count requires its actual publication with filtered completion ' +
+    (connectedAfterSecond ? 'after' : 'before') + ' page two', () => {
+    const fixture = refreshTimeline({ scenario: 'connected-summary', connectedAfterSecond });
+    const complete = catalogRefreshEvidence(fixture.records, fixture.calls, { scenario: 'connected-summary' });
+    assert(complete);
+    const transition = countTransition(fixture);
+    assert(connectedCountEvidence(fixture.records, transition, complete));
+    for (const change of [
+      (value) => { value.before.label = 'OpenCode · 4 connected'; },
+      (value) => { value.before.label = ''; },
+      (value) => { value.after.label = 'OpenCode · Unknown'; },
+      (value) => { value.after.label = 'OpenCode · 4 connected · Unknown'; },
+      (value) => { value.before.at = fixture.records[0].completedAt - 1; },
+      (value) => { value.before.at = fixture.connected.completedAt; },
+      (value) => { value.after.at = fixture.connected.completedAt - 1; },
+      (value) => { value.connectedCompletedAt--; },
+      (value) => { value.after.pending = true; },
+      (value) => { value.after.evidence.checking = true; },
+      (value) => { value.after.evidence.observation = null; },
+      (value) => { value.after.evidence.observation.connected = 5; },
+      (value) => { value.after.evidence.observation.source = 'summary-all'; },
+      (value) => { value.after.evidence.observation.fetchedAt = value.before.directory.fetchedAt; },
+      (value) => { value.after.evidence.observation.runtimeRevision = 'foreign'; },
+      (value) => { value.after.readToken = '0:2'; },
+      (value) => { value.before.readToken = null; },
+      ...['before', 'after'].flatMap((phase) => [
+        (value) => { value[phase].scope = '/foreign'; },
+        (value) => { value[phase].evidence.invalidated = true; },
+        (value) => { value[phase].directory.authoritative = true; },
+        (value) => { value[phase].directory.fetchedAt = 'previous'; },
+        (value) => { value[phase].directory.runtimeRevision = 'foreign'; },
+        (value) => { value[phase].directory.entries[0][0] = 'foreign'; },
+        (value) => { value[phase].directory.entries[0][1] = 'connected'; },
+        (value) => { value[phase].directory.entries.push(['fixture-connected', 'connected']); },
+      ]),
+    ]) {
+      const invalid = structuredClone(transition); change(invalid);
+      assert.equal(connectedCountEvidence(fixture.records, invalid, complete), null);
+    }
+    for (const change of [
+      (record) => { record.input.refresh = true; },
+      (record) => { record.input.projectPath = '/foreign'; },
+      (record) => { record.input.query = 'foreign'; },
+      (record) => { record.response.directory.entries[0].providerId = 'foreign'; },
+      (record) => { record.response.directory.entries[0].providerId = record.response.directory.entries[1].providerId; },
+      (record) => { record.response.directory.entries[0].state = 'not-connected'; },
+      (record) => { record.response.directory.fetchedAt = 'previous'; },
+      (record) => { record.startedAt = fixture.records[0].completedAt - 1; },
+    ]) {
+      const records = structuredClone(fixture.records), connected = records.find((record) => record.input.filter === 'connected');
+      change(connected);
+      assert.equal(connectedCountEvidence(records, transition, complete), null);
+    }
+    assert.equal(connectedCountEvidence([...fixture.records, structuredClone(fixture.connected)], transition, complete), null);
+    assert.equal(connectedCountEvidence(fixture.records.filter((record) => record !== fixture.connected), transition, complete), null);
+    assert.equal(connectedCountEvidence(fixture.records, transition, null), null);
+    for (const change of [
+      (f) => { f.records[0].response.directory.entries[0].state = 'available'; },
+      (f) => { f.records.find((record) => record.input.cursor === '100').response.directory.entries.pop(); },
+      (f) => { f.records.pop(); },
+    ]) {
+      const changed = structuredClone(fixture); change(changed);
+      assert.equal(catalogRefreshEvidence(changed.records, changed.calls, { scenario: 'connected-summary' }), null,
+        'Count attribution cannot replace the unchanged full provider/model proof');
+    }
+  });
+
+test('connected count publication is retained before pending models and later count invalidation', () => {
+  const fixture = refreshTimeline({ scenario: 'connected-summary', connectedAfterSecond: true });
+  const pending = structuredClone(fixture.records), transition = countTransition(fixture);
+  delete pending.at(-1).completedAt;
+  assert.equal(catalogRefreshEvidence(pending, fixture.calls, { scenario: 'connected-summary' }), null);
+  const captured = connectedCountPublication(pending, transition);
+  assert(captured, 'Do not wait for model completion to observe the actual filtered publication');
+  assert.equal(connectedCountEvidence(pending, captured.transition, null), null,
+    'A count event cannot qualify an unfinished full model catalog');
+  const later = structuredClone(transition);
+  later.after.evidence.invalidated = true;
+  later.after.evidence.observation = null;
+  later.after.label = 'OpenCode · Unknown';
+  assert.equal(connectedCountPublication(fixture.records, later), null);
+  const complete = catalogRefreshEvidence(fixture.records, fixture.calls, { scenario: 'connected-summary' });
+  assert(connectedCountEvidence(fixture.records, captured.transition, complete),
+    'Later count invalidation cannot erase the already observed original transition');
 });
 
 function failedModelTimeline() {
