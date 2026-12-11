@@ -83,6 +83,12 @@ export function createLiveClaudeOracle() {
       assert(observations.filter((entry) => entry.kind === 'probe').length < 8);
       kind = 'probe';
       reply = 'OK';
+    } else if (prompt.startsWith('[SUGGESTION MODE:')) {
+      // The native CLI asks for a next-prompt suggestion after each turn. It is neither a business
+      // turn nor a model admission; an empty answer means no suggestion.
+      assert(observations.filter((entry) => entry.kind === 'suggestion').length < 64);
+      kind = 'suggestion';
+      reply = '';
     } else {
       assert.equal(body.model, liveClaudeModel, 'Business turns use the selected ordinary model');
       const token = [...prompt.matchAll(/Output only this exact token: ([A-Z0-9_]+)/g)].at(-1)?.[1];

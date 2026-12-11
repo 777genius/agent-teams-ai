@@ -61,7 +61,7 @@ const actionSchema = z.discriminatedUnion('method', [
           initialPrompt: z
             .string()
             .min(1)
-            .max(100000)
+            .max(170000)
             .refine((value) => Boolean(value.trim()) && !value.includes('\0'))
             .nullable()
             .optional(),

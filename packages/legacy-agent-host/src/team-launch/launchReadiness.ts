@@ -82,7 +82,7 @@ export type LaunchReadiness = z.infer<typeof launchReadinessSchema>;
 
 export const localModelReadinessCaptureViewSchema = z.object({
   preparationId: id, captureCommandId: id, launchId: id, rosterRevision: id, captureDigest: hash,
-  remainingMs: z.number().int().min(0).max(100000),
+  remainingMs: z.number().int().min(0).max(170000),
   targets: z.array(captureTargetSchema.omit({ originalContext: true, retired: true })).max(256),
 }).strict();
 export type LocalModelReadinessCaptureView = z.infer<typeof localModelReadinessCaptureViewSchema>;
@@ -267,7 +267,7 @@ export function readReadinessCapture(record: TeamLaunchRecord, expected: LocalMo
     preparationId: capture.preparationId, captureCommandId: capture.commandId,
     launchId: expected.launchId, rosterRevision: expected.rosterRevision,
     captureDigest: runtimeDigest(record.definition.capture),
-    remainingMs: capture.phase === 'retired' ? 0 : Math.max(0, Math.min(100000, Math.floor(capture.cutoff - now))),
+    remainingMs: capture.phase === 'retired' ? 0 : Math.max(0, Math.min(170000, Math.floor(capture.cutoff - now))),
     targets: capture.targets.filter(target => capture.phase === 'captured' && !target.retired && record.definition.members.some(member =>
       member.memberId === target.memberId && !member.skipped) && record.members.some(member =>
       member.memberId === target.memberId && member.attempts.some(attempt =>

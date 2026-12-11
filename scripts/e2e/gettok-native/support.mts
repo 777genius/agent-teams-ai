@@ -270,7 +270,8 @@ export async function withDeadline<T>(
 export async function poll<T>(
   label: string,
   read: () => Promise<T | false | null | undefined>,
-  timeout = 120_000
+  // A cold OpenCode server installs its plugin cache first (the Host allows it 60 s to start).
+  timeout = 300_000
 ): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {

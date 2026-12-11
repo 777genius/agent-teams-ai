@@ -322,7 +322,7 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
           return false;
         }
         if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
-            intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 100000 ||
+            intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
             (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||
             record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)) ||
             !same(record.definition.members.find(member => member.memberId === intent.memberId), intent.source))

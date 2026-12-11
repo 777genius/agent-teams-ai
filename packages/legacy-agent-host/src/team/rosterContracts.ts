@@ -170,7 +170,7 @@ const id = z
   .refine((value) => !value.includes('\0'));
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const memberId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
-const remainingMs = z.number().int().min(1).max(100_000);
+const remainingMs = z.number().int().min(1).max(170_000);
 
 /** Private Main/Host conversation; never a Renderer operation or a new command. */
 export const liveRosterPrivateInputSchema = z.discriminatedUnion('phase', [

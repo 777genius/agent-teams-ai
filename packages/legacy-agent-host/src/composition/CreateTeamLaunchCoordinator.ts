@@ -467,7 +467,7 @@ export class CreateTeamLaunchCoordinator {
     raw: unknown,
     remainingMs: number
   ): Promise<CreateTeamLaunchCaptureResult> {
-    if (!Number.isSafeInteger(remainingMs) || remainingMs < 1 || remainingMs > 100000)
+    if (!Number.isSafeInteger(remainingMs) || remainingMs < 1 || remainingMs > 170000)
       throw new TeamLaunchError('invalid', 'creation-readiness-budget');
     const cutoff = Date.now() + remainingMs;
     const prior = this.readOriginal(commandId, raw, true),

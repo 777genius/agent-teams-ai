@@ -1023,7 +1023,7 @@ export async function addManagedMemberThroughUi(
         : dialog.locator('[data-testid="add-members-submit"]')
     ).click();
     onStage?.('wait-dialog-close');
-    if (cancel) await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+    if (cancel) await dialog.waitFor({ state: 'hidden', timeout: 200_000 });
     else await waitForNativeAddDialogResult(observe, cleanBeforeSubmit);
   } catch (error) {
     await captureNativeAddFailure(desktop, cancel ? 'cancel' : 'submit', state, baseline);
@@ -1148,7 +1148,7 @@ export async function addSavedManagedMemberThroughUi(
   onStage?.(cancel ? 'click-cancel' : 'click-save');
   await dialog.getByRole('button', { name: cancel ? 'Cancel' : 'Save', exact: true }).click();
   onStage?.('wait-dialog-close');
-  await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+  await dialog.waitFor({ state: 'hidden', timeout: 200_000 });
   return receipt;
 }
 
@@ -1192,7 +1192,7 @@ export async function removeManagedMemberThroughUi(
   await detail.getByRole('button', { name: 'Remove', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Remove member', exact: true });
   await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
-  await confirm.waitFor({ state: 'hidden', timeout: 120_000 });
+  await confirm.waitFor({ state: 'hidden', timeout: 200_000 });
 }
 
 /**

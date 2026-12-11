@@ -84,7 +84,7 @@ export function captureRequestReadinessBudget(
   if (!Number.isSafeInteger(requestTimeoutMs) || !requestTimeoutMs || requestTimeoutMs <= 0)
     return held();
   const admitted = performance.now(),
-    duration = Math.min(100000, requestTimeoutMs);
+    duration = Math.min(170000, requestTimeoutMs);
   return { remainingMs: () => duration - (performance.now() - admitted) };
 }
 

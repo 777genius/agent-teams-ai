@@ -489,7 +489,7 @@ export class TeamLiveRosterMembership {
       if (!delta) throw new TeamOwnerError('invalid');
       if (delta.kind !== 'remove') assertTeamExecutionAllowed(state, this.options.store);
       const remaining = source.cutoff - Date.now();
-      if (!Number.isSafeInteger(source.cutoff) || remaining <= 0 || remaining > 100_000)
+      if (!Number.isSafeInteger(source.cutoff) || remaining <= 0 || remaining > 170_000)
         throw new TeamOwnerError('hold');
       const record: LiveRosterReceipt = {
         commandId: input.commandId,

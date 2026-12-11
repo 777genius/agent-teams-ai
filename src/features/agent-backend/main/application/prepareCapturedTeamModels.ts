@@ -422,7 +422,7 @@ export async function prepareCapturedTeamModels(options: {
       const connected = selection.draft
         ? selection.draft.providerId === 'opencode'
         : member?.selected?.provider === 'opencode';
-      const preparationDeadline = connected ? Date.now() + 100000 : undefined;
+      const preparationDeadline = connected ? Date.now() + 170000 : undefined;
       if (result.value === null) {
         // Current Host durable absence proves this exact intent has not been admitted.
         result = await invoke(
@@ -434,7 +434,7 @@ export async function prepareCapturedTeamModels(options: {
             : { view, remainingMs: () => preparationDeadline - Date.now() }
         );
       }
-      const deadline = preparationDeadline ?? Date.now() + 100000;
+      const deadline = preparationDeadline ?? Date.now() + 170000;
       for (;;) {
         if (!alive()) throw new Error('Team context changed.');
         if (!result.ok && result.code === 'budget-blocked' && result.outcome === 'not-dispatched')
