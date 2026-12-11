@@ -59,3 +59,23 @@ test('a receipt signature needs a verified, settled file and changes with its co
   assert.equal(store.receiptSignature('TEST-missing'), undefined);
   void path;
 });
+
+test('a receipt directory signature needs settled files and changes with its content', async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-receipt-state-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new FileManagementCommandStore(root);
+  assert.equal(store.stateSignature(), '');
+  write(root, command('TEST-one', 'prepared'));
+  // A receipt written moments ago could still change inside one timestamp tick.
+  assert.equal(store.stateSignature(), undefined);
+
+  await delay(1200);
+  const first = store.stateSignature();
+  assert.ok(first);
+  assert.equal(store.stateSignature(), first);
+
+  write(root, command('TEST-two', 'prepared'));
+  assert.equal(store.stateSignature(), undefined);
+  await delay(1200);
+  assert.notEqual(store.stateSignature(), first);
+});

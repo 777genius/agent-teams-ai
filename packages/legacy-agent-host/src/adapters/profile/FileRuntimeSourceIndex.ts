@@ -234,6 +234,9 @@ function validateMixedHistoryWith(
   });
 }
 
+/** A file changed this recently could change again inside one timestamp tick. */
+const SIGNATURE_RACY_WINDOW_MS = 1000;
+
 /** Digest of the exact file bytes a read result was decoded from; never carried by caller-built values. */
 const indexDigests = new WeakMap<object, string>();
 
@@ -267,6 +270,21 @@ export class FileRuntimeSourceIndex {
     )
       held();
     this.identity = { dev: stat.dev, ino: stat.ino };
+  }
+
+  /** Identity of the index file as it is now, or undefined when it was touched within the racy window. */
+  stateSignature(): string | undefined {
+    try {
+      this.check();
+      const stat = lstatSync(join(this.directory, 'index.json'), { bigint: true });
+      if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
+      if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < SIGNATURE_RACY_WINDOW_MS)
+        return undefined;
+      this.check();
+      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : undefined;
+    }
   }
 
   read(): SourceIndex {

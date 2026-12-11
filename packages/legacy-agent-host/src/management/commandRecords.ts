@@ -114,6 +114,8 @@ export interface ManagementCommandStore {
    * undefined when that cannot be shown cheaply. Equal signatures mean identical receipt content.
    */
   receiptSignature?(commandId: string): string | undefined;
+  /** Combined identity of every receipt file, or undefined when it cannot be proven cheaply. */
+  stateSignature?(): string | undefined;
 }
 
 export function readModelProbeCancellation(

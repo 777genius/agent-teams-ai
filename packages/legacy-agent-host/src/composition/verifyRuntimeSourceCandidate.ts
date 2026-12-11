@@ -291,6 +291,8 @@ export interface RuntimeSourcePreparationOptions {
   commands: ManagementCommandStore;
   read(): Index;
   readOriginal(): Index;
+  /** Identity of the index and every receipt file now, or undefined when it cannot be proven cheaply. */
+  stateSignature?(): string | undefined;
   validatePublication(saved: StoredRuntimeSourceCommand): void;
   assertCurrent(): void;
   assertOriginal(): void;

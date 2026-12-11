@@ -501,6 +501,18 @@ function immutableSourceCommand(row: StoredRuntimeSourceCommand) {
   return original;
 }
 
+/** How long an unchanged file-state signature keeps a validated history snapshot reusable. */
+const HISTORY_MEMO_WINDOW_MS = 2000;
+
+/** Last fully validated history and the file-state signature it was read under. Consumers treat it as immutable. */
+export interface RuntimeSourceHistoryMemo {
+  signature?: string | undefined;
+  at?: number | undefined;
+  value?:
+    | { index: ReturnType<FileRuntimeSourceIndex['read']>; rows: StoredRuntimeSourceCommand[] }
+    | undefined;
+}
+
 /** The actual owner retains structural custody even before any Header/material preparation. */
 export function captureRuntimeSourceStructuralHistory(ports: {
   commands: {
@@ -510,12 +522,28 @@ export function captureRuntimeSourceStructuralHistory(ports: {
     ): import('../management/commandRecords.js').StoredManagementCommand | undefined;
   };
   read(): ReturnType<FileRuntimeSourceIndex['read']>;
+  stateSignature?(): string | undefined;
+  memo?: RuntimeSourceHistoryMemo;
   validatePublication(saved: StoredRuntimeSourceCommand): void;
   assertOriginal(): void;
   loseOriginal(): void;
 }) {
   const read = () => {
     ports.assertOriginal();
+    // An identical, just re-proven file state needs no second listing, decode and validation.
+    // The signature is taken before and after the full read, so a snapshot is only kept when
+    // the files did not change while it was being built.
+    const before = ports.stateSignature?.();
+    const memo = ports.memo;
+    if (
+      before !== undefined &&
+      memo?.value !== undefined &&
+      memo.signature === before &&
+      performance.now() - (memo.at ?? 0) < HISTORY_MEMO_WINDOW_MS
+    ) {
+      ports.assertOriginal();
+      return memo.value;
+    }
     try {
       const rows = [...ports.commands.list()].filter(
         (row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source'
@@ -535,8 +563,15 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       for (const record of index.records)
         if (!rows.some((row) => row.commandId === record.commandId)) held();
       ports.assertOriginal();
-      return { index, rows };
+      const result = { index, rows };
+      if (before !== undefined && memo !== undefined && ports.stateSignature?.() === before) {
+        memo.signature = before;
+        memo.at = performance.now();
+        memo.value = result;
+      }
+      return result;
     } catch (error) {
+      if (ports.memo) ports.memo.value = undefined;
       ports.loseOriginal();
       throw error;
     }

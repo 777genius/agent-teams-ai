@@ -14,6 +14,7 @@ export { selectCurrentRuntimeSourceRecord } from './runtimeSourceGrantAuthority.
 import {
   captureRuntimeSourceRecipeOriginalInput,
   captureRuntimeSourceStructuralHistory,
+  type RuntimeSourceHistoryMemo,
   originalRuntimeSourceSelectionDigest,
   RuntimeSourceUnavailable,
 } from './runtimeSourceGrantAuthority.js';
@@ -407,6 +408,7 @@ export class RuntimeSourcePreparation {
   private readonly operations = new Set<Promise<void>>();
   private sealed = false;
   private originalsLost = false;
+  private readonly historyMemo: RuntimeSourceHistoryMemo = {};
   private readonly seedCurrentGuards = new Map<
     string,
     {
@@ -476,6 +478,8 @@ export class RuntimeSourcePreparation {
     return captureRuntimeSourceStructuralHistory({
       commands: this.options.commands,
       read: this.options.readOriginal,
+      ...(this.options.stateSignature ? { stateSignature: this.options.stateSignature } : {}),
+      memo: this.historyMemo,
       validatePublication: this.options.validatePublication,
       assertOriginal: () => this.assertParentOriginal(),
       loseOriginal: () => {

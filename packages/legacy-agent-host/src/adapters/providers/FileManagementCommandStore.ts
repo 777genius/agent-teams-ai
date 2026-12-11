@@ -349,6 +349,28 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       this.decoded = completed;
     }
   }
+  /**
+   * Identity of every receipt file currently in the store, or undefined when any file was touched
+   * within the racy window or the directory cannot be proven original. Equal signatures mean the
+   * same files with the same content; it costs one directory read and one lstat per file.
+   */
+  stateSignature(): string | undefined {
+    try {
+      this.checkDirectory();
+      const parts: string[] = [];
+      for (const name of readdirSync(this.directory).sort()) {
+        const stat = lstatSync(join(this.directory, name), { bigint: true });
+        if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
+        if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) return undefined;
+        parts.push(`${name}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`);
+      }
+      this.checkDirectory();
+      return parts.join('|');
+    } catch {
+      return undefined;
+    }
+  }
+
   receiptSignature(commandId: string): string | undefined {
     try {
       const path = this.path(commandId);
