@@ -585,8 +585,16 @@ it('requires an exact original command and exact no-effect marker at Main and re
     ok: true,
     value: { taskSubmissionNoEffect: true },
   });
+  expect(
+    projectBackendResult(request, {
+      ok: true,
+      value: { ...receipt, result: { rejected: true, reason: 'policy', message: 'TEST why' } },
+    })
+  ).toMatchObject({ ok: true, value: { taskSubmissionNoEffect: true } });
   for (const result of [
     { rejected: true, reason: 'policy', extra: true },
+    { rejected: true, reason: 'policy', message: 1 },
+    { rejected: true, reason: 'policy', message: 'x'.repeat(513) },
     { rejected: true },
     { rejected: false, reason: 'policy' },
     { rejected: true, reason: 'other' },

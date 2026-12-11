@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { TaskEffectPlan } from '../dist/adapters/team/TaskEffectPlan.js';
@@ -251,7 +251,13 @@ test('notification collision, unresolved dependencies and non-human admission ne
   assert.equal(f.human.lookup('agent-start'), undefined);
   const blocker = f.human.execute(f.create('blocker'));
   const blocked = f.human.execute(f.create('blocked', 'alice', [blocker.effects.taskId]));
-  assert.equal(f.human.execute(start(blocked.effects.taskId, 'start-blocked')).phase, 'rejected');
+  const blockedStart = f.human.execute(start(blocked.effects.taskId, 'start-blocked'));
+  assert.equal(blockedStart.phase, 'rejected');
+  // The caller learns why the policy refused, never a private storage path.
+  const refusal = blockedStart.result as { reason?: unknown; message?: unknown };
+  assert.equal(refusal.reason, 'policy');
+  assert.equal(typeof refusal.message, 'string');
+  assert.ok(!String(refusal.message).includes(dirname(f.taskPath(blocked.effects.taskId))));
   assert.equal(
     JSON.parse(readFileSync(f.taskPath(blocked.effects.taskId), 'utf8')).status,
     'pending'

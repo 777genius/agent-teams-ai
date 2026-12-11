@@ -11,6 +11,7 @@ const { buildCommentNotificationMessage, buildDependencyStartInstructions } = re
 const { buildTaskRef, mergeTaskRefs } = require('./taskReferences.js');
 const { findRecentDuplicateTask } = require('./taskCreationDeduplication.js');
 const { isTaskOpen } = require('./taskLifecycle.js');
+const { TaskPolicyRefusal } = require('./taskPolicyRefusal.js');
 const {
   createMemberMessagingProtocol,
   isCodexMember,
@@ -142,7 +143,7 @@ function assertDependenciesResolved(context, task, status) {
     const labels = blockers.map(
       (blocker) => `#${blocker.displayId || blocker.id} (${blocker.status})`
     );
-    throw new Error(
+    throw new TaskPolicyRefusal(
       `Cannot set task #${task.displayId || task.id} to ${status}: unresolved dependencies ${labels.join(', ')}. ` +
         `Wait or work on another task, then retry once dependencies are resolved. Ask the lead if a dependency is incorrect.`
     );
@@ -308,7 +309,7 @@ function getTaskComment(context, taskId, commentId) {
     comments.find((c) => c && c.id === normalizedCommentId) ||
     comments.find((c) => c && typeof c.id === 'string' && c.id.startsWith(normalizedCommentId));
   if (!comment) {
-    throw new Error(
+    throw new TaskPolicyRefusal(
       `Comment ${normalizedCommentId} not found on task #${task.displayId || task.id}`
     );
   }
@@ -344,7 +345,7 @@ function setTaskStatus(context, taskId, status, actor, options = {}) {
     const before = taskStore.readTask(context.paths, taskId, { includeDeleted: true });
     const normalizedStatus = String(status || '').trim();
     if (before.status === 'deleted' && normalizedStatus !== 'deleted') {
-      throw new Error(
+      throw new TaskPolicyRefusal(
         `Task #${before.displayId || before.id} is deleted; use task_restore before changing status`
       );
     }
@@ -615,7 +616,7 @@ function restoreTask(context, taskId, actor) {
   return withTeamBoardLock(context.paths, () => {
     const before = taskStore.readTask(context.paths, taskId, { includeDeleted: true });
     if (before.status !== 'deleted') {
-      throw new Error(
+      throw new TaskPolicyRefusal(
         `Task #${before.displayId || before.id} is not deleted; task_restore only restores deleted tasks`
       );
     }
@@ -686,7 +687,7 @@ function addTaskCommentWithOptions(context, taskId, flags, options = {}) {
     fromRequiredForAgentTool &&
     !(typeof commentFlags.from === 'string' && commentFlags.from.trim())
   ) {
-    throw new Error('task_add_comment requires from to be your configured teammate name.');
+    throw new TaskPolicyRefusal('task_add_comment requires from to be your configured teammate name.');
   }
   const author = runtimeHelpers.resolveTaskCommentAuthorName(
     context.paths,
@@ -700,7 +701,7 @@ function addTaskCommentWithOptions(context, taskId, flags, options = {}) {
   );
   if (commentFlags.answerClarificationRequestId !== undefined &&
       (fromRequiredForAgentTool || author !== 'user')) {
-    throw new Error('Only the user may answer a task clarification');
+    throw new TaskPolicyRefusal('Only the user may answer a task clarification');
   }
   const result = withTeamBoardLock(context.paths, () => {
     readMutableTask(context, taskId, 'adding a comment');

@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { stableJson } from '@agent-teams/legacy-agent-host/team/command-proof';
+import {
+  isTaskPolicyRejection,
+  stableJson,
+} from '@agent-teams/legacy-agent-host/team/command-proof';
 
 import type { BackendCommandReceipt, BackendOperationRequest } from '../../../contracts/operations';
 import type { TaskSubmissionProof } from '@agent-teams/legacy-agent-host/team/command-proof';
@@ -75,9 +78,7 @@ export function projectCompactTaskSubmission(
   const applied = row(source.result);
   if (source.phase === 'rejected') {
     if (
-      Object.keys(applied).length !== 2 ||
-      applied.rejected !== true ||
-      applied.reason !== 'policy' ||
+      !isTaskPolicyRejection(applied) ||
       proof.taskSubjectSha256 !== undefined ||
       proof.commentTextSha256 !== undefined
     )

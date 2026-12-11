@@ -80,6 +80,18 @@ const messageStore = require('agent-teams-controller/src/internal/messageStore.j
   ): { messageId: string; message: JsonValue };
 };
 
+const refusal = require('agent-teams-controller/src/internal/taskPolicyRefusal.js') as {
+  TASK_POLICY_REFUSAL_CODE: string;
+};
+/** Only the controller's deliberate caller-facing refusals; any other failure stays opaque. */
+const CALLER_FACING_TASK_ERROR_CODES = new Set([refusal.TASK_POLICY_REFUSAL_CODE, 'TASK_NOT_FOUND']);
+export function isCallerFacingTaskRefusal(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    CALLER_FACING_TASK_ERROR_CODES.has(String((error as { code?: unknown }).code))
+  );
+}
+
 export const withTeamFileFence = lock.withFileLockSync;
 export const writeTeamJson = atomic.writeJsonFileSync;
 

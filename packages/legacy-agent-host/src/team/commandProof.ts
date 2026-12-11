@@ -16,6 +16,25 @@ export function stableJson(value: unknown): string {
   throw new TeamOwnerError('invalid');
 }
 
+/** Bounded, path-free policy explanation persisted on a rejected Task receipt. */
+export const MAX_TASK_REJECTION_MESSAGE_LENGTH = 512;
+
+/** The exact no-effect marker of a policy-rejected Task command, with its optional explanation. */
+export function isTaskPolicyRejection(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const marker = value as Record<string, unknown>;
+  const keys = Object.keys(marker);
+  return (
+    marker.rejected === true &&
+    marker.reason === 'policy' &&
+    (keys.length === 2 ||
+      (keys.length === 3 &&
+        typeof marker.message === 'string' &&
+        marker.message.length > 0 &&
+        marker.message.length <= MAX_TASK_REJECTION_MESSAGE_LENGTH))
+  );
+}
+
 /** Proof of original canonical input, used only when its echoed receipt is too large. */
 export interface TaskSubmissionProof {
   schemaVersion: 1;

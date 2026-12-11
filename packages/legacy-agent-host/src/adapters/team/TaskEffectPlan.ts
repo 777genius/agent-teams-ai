@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -12,7 +13,8 @@ import { dirname, isAbsolute, join } from 'node:path';
 
 import { TeamOwnerError } from '../../team/contracts.js';
 import { digest, safeSegment } from '../../team/identity.js';
-import { createTeamPolicy } from './ControllerAdapter.js';
+import { createTeamPolicy, isCallerFacingTaskRefusal } from './ControllerAdapter.js';
+import { MAX_TASK_REJECTION_MESSAGE_LENGTH } from '../../team/commandProof.js';
 import { TaskPolicyRejected, TaskPreparationCleanupUnconfirmed } from '../../team/ports.js';
 import { prepareTaskClarificationAnswerNotification } from './TaskClarificationAnswerNotifier.js';
 import { prepareTaskEditNotification } from './TaskEditNotifier.js';
@@ -72,6 +74,30 @@ interface TaskCapture {
 
 const MAX_FILES = 10_000;
 const MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Allowlist: only the controller's deliberate caller-facing refusal text. Every other failure
+ * (Host faults, native IO, parser/type errors) stays opaque; a refusal that still mentions a
+ * private root, in its given or real path form, is withheld too.
+ */
+export function taskRejectionMessage(
+  error: unknown,
+  privateRoots: readonly string[]
+): string | undefined {
+  if (!isCallerFacingTaskRefusal(error)) return undefined;
+  const message = error.message.replace(/\s+/g, ' ').trim();
+  const roots = privateRoots.flatMap((root) => {
+    try {
+      return [root, realpathSync(root)];
+    } catch {
+      return [root];
+    }
+  });
+  if (!message || roots.some((root) => message.includes(root))) return undefined;
+  return message.length <= MAX_TASK_REJECTION_MESSAGE_LENGTH
+    ? message
+    : `${message.slice(0, MAX_TASK_REJECTION_MESSAGE_LENGTH - 3)}...`;
+}
 
 /** Only the JSON closure used by the exposed Task commands, never host/runtime state. */
 export class TaskEffectPlan implements TaskMutationPort {
@@ -258,16 +284,19 @@ export class TaskEffectPlan implements TaskMutationPort {
       }
       if (defaults) writeFileSync(join(work, 'review-flow-defaults.json'), defaults.bytes, { flag: 'wx' });
       const board = createTeamPolicy(work, this.teamName).taskBoard(actor);
-      let result: JsonValue | undefined, rejected = false;
+      let result: JsonValue | undefined, rejected = false, message: string | undefined;
       try {
         if (receipt.command.operation !== 'task.board.review-flow') board.getKanbanState({ strict: true });
         result = apply(board);
         prepareTaskEditNotification(work, this.teamName, receipt, actor, result, this.reviewFlowDefaultsDirectory);
         prepareTaskClarificationAnswerNotification(work, this.teamName, receipt, actor, result, this.reviewFlowDefaultsDirectory);
         board.getKanbanState({ strict: true });
-      } catch { rejected = true; }
+      } catch (error) {
+        rejected = true;
+        message = taskRejectionMessage(error, [this.root, this.reviewFlowDefaultsDirectory]);
+      }
       const target = this.scan(work);
-      let outcome: ProvisionalTaskResult = { rejected: true };
+      let outcome: ProvisionalTaskResult = { rejected: true, ...(message ? { message } : {}) };
       if (!rejected) {
         if (result === undefined) throw new TeamOwnerError('hold');
         const taskId = receipt.command.operation === 'task.create' ? receipt.effects.taskId
@@ -343,7 +372,7 @@ export class TaskEffectPlan implements TaskMutationPort {
     const state = this.assertCapture(receipt, capture);
     if (this.readPlan(receipt)) throw new TeamOwnerError('hold');
     state.consumed = true;
-    if (state.outcome.rejected) throw new TaskPolicyRejected();
+    if (state.outcome.rejected) throw new TaskPolicyRejected(state.outcome.message);
     try {
       const mutation = structuredClone(state.outcome.mutation);
       validateNotifications?.(structuredClone(mutation.notifications));

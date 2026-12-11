@@ -1,3 +1,4 @@
+const { TaskPolicyRefusal } = require('./taskPolicyRefusal.js');
 const kanbanStore = require('./kanbanStore.js');
 const reviewFlow = require('./reviewFlow.js');
 const tasks = require('./tasks.js');
@@ -16,22 +17,22 @@ function assertKanbanColumnAllowed(context, task, column, options = {}) {
   const label = `#${task.displayId || task.id}`;
 
   if (task.status === 'deleted') {
-    throw new Error(`Task ${label} is deleted`);
+    throw new TaskPolicyRefusal(`Task ${label} is deleted`);
   }
   if (task.status !== 'completed') {
-    throw new Error(`Task ${label} must be completed before moving to ${String(column).toUpperCase()} column`);
+    throw new TaskPolicyRefusal(`Task ${label} must be completed before moving to ${String(column).toUpperCase()} column`);
   }
 
   const reviewState = getEffectiveReviewState(context, task);
   if (column === 'review') {
     if (transition === 'request_review') {
       if (reviewState === 'approved') {
-        throw new Error(`Task ${label} is already approved; reopen work before requesting another review`);
+        throw new TaskPolicyRefusal(`Task ${label} is already approved; reopen work before requesting another review`);
       }
       return;
     }
     if (reviewState !== 'review') {
-      throw new Error(`Task ${label} must be in review before moving to REVIEW column; use review_request first`);
+      throw new TaskPolicyRefusal(`Task ${label} must be in review before moving to REVIEW column; use review_request first`);
     }
     return;
   }
@@ -39,11 +40,11 @@ function assertKanbanColumnAllowed(context, task, column, options = {}) {
   if (column === 'approved') {
     if (isHumanApprovalFlow(context) &&
         (transition === 'manual_approve' || transition === 'approve_review')) {
-      throw new Error('Human approval required: use review_complete for AI review; only the app user may approve');
+      throw new TaskPolicyRefusal('Human approval required: use review_complete for AI review; only the app user may approve');
     }
     if (transition === 'manual_approve') {
       if (reviewState !== 'none') {
-        throw new Error(
+        throw new TaskPolicyRefusal(
           `Task ${label} is already in reviewState=${reviewState}; use review_approve instead`
         );
       }
@@ -51,12 +52,12 @@ function assertKanbanColumnAllowed(context, task, column, options = {}) {
     }
     if (transition === 'approve_review') {
       if (reviewState !== 'review' && reviewState !== 'approved') {
-        throw new Error(`Task ${label} must be in review before approval`);
+        throw new TaskPolicyRefusal(`Task ${label} must be in review before approval`);
       }
       return;
     }
     if (reviewState !== 'approved') {
-      throw new Error(`Task ${label} must already be approved before repairing APPROVED column; use review_approve first`);
+      throw new TaskPolicyRefusal(`Task ${label} must already be approved before repairing APPROVED column; use review_approve first`);
     }
   }
 }
@@ -96,7 +97,7 @@ function clearKanban(context, taskId, options) {
     const allowedInternalTransitions = new Set(['request_changes', 'review_complete', 'rollback', 'status_reset', 'delete', 'restore']);
     const reviewState = getEffectiveReviewState(context, task);
     if (transition === 'direct' && reviewState !== 'none') {
-      throw new Error(
+      throw new TaskPolicyRefusal(
         `Task #${task.displayId || task.id} is in reviewState=${reviewState}; use review tools or task status transitions instead of kanban_clear`
       );
     }

@@ -1,3 +1,5 @@
+import { isTaskPolicyRejection } from '@agent-teams/legacy-agent-host/team/command-proof';
+
 import { parseBackendOperation } from '../input/validateBackendOperation';
 
 import { projectCompactTaskSubmission } from './projectCompactTaskSubmission';
@@ -53,11 +55,8 @@ export function projectTaskSubmission(
         throw new Error('Wrong comment task');
     }
   }
-  if (source.phase === 'rejected') {
-    const marker = row(source.result);
-    if (Object.keys(marker).length !== 2 || marker.rejected !== true || marker.reason !== 'policy')
-      throw new Error('Invalid task refusal proof');
-  }
+  if (source.phase === 'rejected' && !isTaskPolicyRejection(source.result))
+    throw new Error('Invalid task refusal proof');
   return {
     taskSubmission: {
       commandId: original.commandId,

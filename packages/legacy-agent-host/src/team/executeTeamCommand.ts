@@ -294,7 +294,11 @@ function commitCapturedCommand(options: TeamCommandExecution, captured: CommandC
       !receipt.result
     ) {
       receipt.phase = 'rejected';
-      receipt.result = { rejected: true, reason: 'policy' };
+      receipt.result = {
+        rejected: true,
+        reason: 'policy',
+        ...(error.detail ? { message: error.detail } : {}),
+      };
       options.store.write(location, receipt);
       return receipt;
     }

@@ -166,7 +166,13 @@ export interface PreparedTaskMutation {
   reassignedTaskId?: string;
 }
 
-export class TaskPolicyRejected extends Error {}
+/** `detail` reaches the rejected receipt so the caller can correct its command. */
+export class TaskPolicyRejected extends Error {
+  constructor(readonly detail?: string) {
+    super('Task policy rejected the command');
+    this.name = 'TaskPolicyRejected';
+  }
+}
 /** Private work may survive a failed capture even when no nominal handle could be issued. */
 export class TaskPreparationCleanupUnconfirmed extends Error {}
 
@@ -176,7 +182,7 @@ export interface ProvisionalTaskMutation {
   readonly [provisionalTaskMutation]: true;
 }
 export type ProvisionalTaskResult =
-  | { rejected: true }
+  | { rejected: true; message?: string }
   | { rejected: false; mutation: PreparedTaskMutation };
 export interface TaskMutationPreparation {
   capture(receipt: CommandReceipt, actor: string,
