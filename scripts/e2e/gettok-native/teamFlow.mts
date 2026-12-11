@@ -6,8 +6,12 @@ import {
   assertNativeGatewayDetachRetained,
   assertNativeGatewayReceiptRestored,
   captureNativeGatewayReceipt,
+  captureNativeAddIntentBaseline,
+  observeNativeAddIntent,
   observeNativeGatewayDetachCommit,
   readNativeGatewayStore,
+  type NativeAddIntentBaseline,
+  type NativeAddOwner,
   type NativeGatewayDetach,
 } from './gatewayDraftProof.mts';
 import {
@@ -695,7 +699,9 @@ export async function launchOwnedTeam(
     );
     return isHostTeamRunId(value) && value !== previous.runId ? value : false;
   }).catch(async (error: unknown) => {
-    await captureNativeLaunchAcceptanceFailure(desktop, team, previous.runId).catch(() => undefined);
+    await captureNativeLaunchAcceptanceFailure(desktop, team, previous.runId).catch(
+      () => undefined
+    );
     throw error;
   });
   const launched = { runId };
@@ -870,6 +876,81 @@ export function observeNativeAddDialog(root: Document = document) {
   };
 }
 
+export async function waitForNativeAddDialogResult(
+  read: () => Promise<ReturnType<typeof observeNativeAddDialog>>,
+  cleanBeforeSubmit: boolean,
+  timeout = 120_000
+): Promise<void> {
+  await poll(
+    'original native Add dialog result',
+    async () => {
+      const state = await read();
+      if (state.visible === false) return true;
+      if (
+        cleanBeforeSubmit &&
+        state.visible === true &&
+        state.spinner === false &&
+        state.submitDisabled === false &&
+        state.cancelDisabled === false &&
+        state.fieldError === 'backend' &&
+        state.backendOutcome === 'rejected' &&
+        /^(invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down)$/.test(
+          state.backendCode
+        )
+      )
+        throw new Error(`Native Add refused: ${state.backendCode} (rejected)`);
+      return false;
+    },
+    timeout
+  );
+}
+
+/** Preserve the finite UI refusal even when the optional original-owner read is unavailable. */
+export async function captureNativeAddFailure(
+  desktop: DesktopFixture,
+  action: 'cancel' | 'submit',
+  state: ReturnType<typeof observeNativeAddDialog> | undefined,
+  baseline?: NativeAddIntentBaseline,
+  timeout = 2_000
+): Promise<void> {
+  let observing = true;
+  try {
+    await withDeadline(
+      'observe failed native Add dialog',
+      async () => {
+        const observed = state ?? (await desktop.page.evaluate(observeNativeAddDialog));
+        if (!observing) return;
+        const failure = {
+          diagnosticOnly: true,
+          action,
+          state: observed,
+          stateSource: 'last-observed',
+          originalIntent: { intent: 'unavailable' } as Record<string, unknown>,
+        };
+        await desktop.evidence('managed-add-dialog-failure.json', failure);
+        if (!baseline || !observing) return;
+        const catalog = await invokeBounded<BackendConnectionSnapshot>(
+          desktop.page,
+          'agentBackend',
+          'getConnections'
+        );
+        if (!observing) return;
+        const intent = await observeNativeAddIntent(baseline, catalog);
+        if (observing)
+          await desktop.evidence('managed-add-dialog-failure.json', {
+            ...failure,
+            originalIntent: intent,
+          });
+      },
+      timeout
+    );
+  } catch {
+    // Observation failure cannot replace the original rejected UI operation.
+  } finally {
+    observing = false;
+  }
+}
+
 /** Use the existing rendered add dialog; canceled enrollment must remain a draft. */
 export async function addManagedMemberThroughUi(
   desktop: DesktopFixture,
@@ -877,7 +958,8 @@ export async function addManagedMemberThroughUi(
   team: string,
   member: string,
   cancel = false,
-  onStage?: (stage: string) => void
+  onStage?: (stage: string) => void,
+  owner?: NativeAddOwner
 ): Promise<GatewayMemberBindingDto> {
   const page = desktop.page;
   onStage?.('open-team-tab');
@@ -896,6 +978,43 @@ export async function addManagedMemberThroughUi(
   onStage?.('fill-member-name');
   await row.getByRole('textbox').first().fill(member);
   const receipt = await chooseGetTok(page, row, fixture, team, member, onStage);
+  let baseline: NativeAddIntentBaseline | undefined;
+  let state: ReturnType<typeof observeNativeAddDialog> | undefined;
+  const observe = async () => (state = await page.evaluate(observeNativeAddDialog));
+  let cleanBeforeSubmit = false;
+  let preparing = true;
+  try {
+    await withDeadline(
+      'capture original native Add intent baseline',
+      async () => {
+        const before = await page.evaluate(observeNativeAddDialog);
+        if (!preparing) return;
+        state = before;
+        cleanBeforeSubmit = before.visible === true && before.fieldError === 'none';
+        if (!owner || cancel || !preparing) return;
+        assert.equal(owner.selection, team);
+        const catalog = await invokeBounded<BackendConnectionSnapshot>(
+          page,
+          'agentBackend',
+          'getConnections'
+        );
+        if (!preparing) return;
+        const captured = await captureNativeAddIntentBaseline(
+          desktop.dirs['user-data'],
+          owner,
+          receipt,
+          catalog
+        );
+        if (preparing) baseline = captured;
+        else captured.database.close();
+      },
+      2_000
+    );
+  } catch {
+    /* Missing or unavailable observations never become an empty baseline. */
+  } finally {
+    preparing = false;
+  }
   try {
     onStage?.(cancel ? 'click-cancel' : 'click-add');
     await (
@@ -904,25 +1023,17 @@ export async function addManagedMemberThroughUi(
         : dialog.locator('[data-testid="add-members-submit"]')
     ).click();
     onStage?.('wait-dialog-close');
-    await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+    if (cancel) await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+    else await waitForNativeAddDialogResult(observe, cleanBeforeSubmit);
   } catch (error) {
-    try {
-      await withDeadline(
-        'observe failed native Add dialog',
-        async () => {
-          const state = await page.evaluate(observeNativeAddDialog);
-          await desktop.evidence('managed-add-dialog-failure.json', {
-            diagnosticOnly: true,
-            action: cancel ? 'cancel' : 'submit',
-            state,
-          });
-        },
-        2_000
-      );
-    } catch {
-      // Observation failure cannot replace the original rejected UI operation.
-    }
+    await captureNativeAddFailure(desktop, cancel ? 'cancel' : 'submit', state, baseline);
     throw error;
+  } finally {
+    try {
+      baseline?.database.close();
+    } catch {
+      /* Preserve the original UI result. */
+    }
   }
   return receipt;
 }

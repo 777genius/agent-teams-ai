@@ -464,7 +464,13 @@ export async function exerciseLiveMembership(
       owner.selection,
       liveManagedMember,
       false,
-      (stage) => reportStage(`add-managed-member-${stage}`)
+      (stage) => reportStage(`add-managed-member-${stage}`),
+      {
+        ...owner,
+        executionTeam: team,
+        runId: before.runId!,
+        roster: originalRoster,
+      }
     );
     reportStage('add-managed-member-verify-receipt');
     assert(added.managed && added.managedModelRoute);

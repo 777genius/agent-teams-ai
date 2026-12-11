@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { devNull } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { startGroupChatModelServer } from '../../scripts/e2e/group-chat-model-server.ts';
 
@@ -15,7 +19,17 @@ import {
   liveOrdinaryPeer,
   observeLiveClaudeModelOption,
 } from '../../scripts/e2e/gettok-native/liveMembership.mts';
-import { observeNativeAddDialog } from '../../scripts/e2e/gettok-native/teamFlow.mts';
+import {
+  captureNativeAddFailure,
+  observeNativeAddDialog,
+  waitForNativeAddDialogResult,
+} from '../../scripts/e2e/gettok-native/teamFlow.mts';
+import {
+  captureNativeAddIntentBaseline,
+  observeNativeAddIntent,
+} from '../../scripts/e2e/gettok-native/gatewayDraftProof.mts';
+import { stableJsonStringify } from '../../src/features/application-command-ledger/core/domain/stableJson.ts';
+import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { assertFinalNativeUpstreamObservation } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import { assertNativeClaudeCapturedPins } from '../../scripts/e2e/gettok-native/support.mts';
 import { hasHostRuntimeOutput as hasLiveClaudeOutput } from '../../scripts/e2e/gettok-native/hostOutputProof.mts';
@@ -29,6 +43,10 @@ import type {
 } from '../../src/features/agent-backend/contracts/operations.ts';
 import type { TeamAgentRuntimeSnapshot } from '../../src/shared/types/team.ts';
 import type { DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
+import type { NativeAddOwner } from '../../scripts/e2e/gettok-native/gatewayDraftProof.mts';
+import type { GatewayMemberBindingDto } from '../../src/features/gateway-provider/contracts/index.ts';
+import type { GatewayProviderState } from '../../src/features/gateway-provider/core/domain/index.ts';
+import type { BackendConnectionSnapshot } from '../../src/features/agent-backend/contracts/connections.ts';
 
 const request = (prompt: string): Json => ({
   model: liveClaudeModel,
@@ -470,6 +488,423 @@ await test('native Add dialog evidence projects only finite state and exact Host
     assert.equal(value.backendCode, 'unknown');
     assert.equal(value.backendOutcome, 'unknown');
     assert(!JSON.stringify(value).includes(privateValue));
+  }
+});
+
+await test('native Add reports settled refusal once, preserves pending uncertainty and bounds stalled reads', async () => {
+  const refused = {
+    visible: true,
+    submitDisabled: false,
+    cancelDisabled: false,
+    spinner: false,
+    fieldError: 'backend',
+    backendCode: 'hold',
+    backendOutcome: 'rejected',
+  };
+  let reads = 0;
+  await assert.rejects(
+    waitForNativeAddDialogResult(async () => {
+      reads++;
+      return refused;
+    }, true),
+    /^Error: Native Add refused: hold \(rejected\)$/
+  );
+  assert.equal(reads, 1);
+  reads = 0;
+  await assert.rejects(
+    waitForNativeAddDialogResult(
+      async () =>
+        ++reads === 1
+          ? {
+              ...refused,
+              fieldError: 'none',
+              spinner: true,
+              submitDisabled: true,
+              cancelDisabled: true,
+            }
+          : refused,
+      true
+    ),
+    /Native Add refused/
+  );
+  assert.equal(reads, 2);
+  await waitForNativeAddDialogResult(async () => ({ ...refused, visible: false }), true);
+  for (const change of [
+    { spinner: true },
+    { submitDisabled: true },
+    { cancelDisabled: true },
+    { visible: 'unknown' as const },
+    { fieldError: 'unknown' },
+    { backendOutcome: 'unknown' },
+    { backendCode: 'PRIVATE_REFUSAL_SENTINEL' },
+  ])
+    await assert.rejects(
+      waitForNativeAddDialogResult(async () => ({ ...refused, ...change }), true, 5),
+      /Timed out/
+    );
+  await assert.rejects(
+    waitForNativeAddDialogResult(async () => refused, false, 5),
+    /Timed out/
+  );
+  await assert.rejects(
+    waitForNativeAddDialogResult(() => new Promise(() => undefined), true, 5),
+    /Timed out/
+  );
+});
+
+await test('native Add passively joins the unique original logical intent in a live WAL with finite evidence', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'native-add-ledger-'));
+  const gateway = path.join(directory, 'data', 'gateway-provider');
+  await mkdir(gateway, { recursive: true });
+  await mkdir(path.join(directory, 'storage'));
+  const file = path.join(directory, 'storage', 'app.db');
+  const writer = new DatabaseSync(file);
+  writer.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE application_command_ledger(namespace TEXT, scope_key TEXT, operation TEXT,
+    command_id TEXT, idempotency_key TEXT, payload_hash TEXT, metadata_json TEXT, status TEXT,
+    result_hash TEXT, result_json TEXT, PRIMARY KEY(namespace,scope_key,command_id));`);
+  const peer = {
+    memberId: 'child-peer-id',
+    name: 'live-peer',
+    role: 'member' as const,
+    settings: { providerId: 'anthropic' as const, model: liveClaudeModel },
+  };
+  const owner: NativeAddOwner = {
+    authoredName: 'original-authored-team',
+    selection: 'host-team:logical',
+    executionTeam: 'host-team:child',
+    runId: hostTeamRunId('child', 'original-launch', 'b'.repeat(64)),
+    roster: {
+      revision: 'b'.repeat(64),
+      members: [{ ...peer, memberId: 'child-lead-id', name: 'team-lead', role: 'lead' }, peer],
+      removedMembers: [],
+    },
+  };
+  const catalog: BackendConnectionSnapshot = {
+    state: 'ready',
+    bindings: [
+      {
+        handle: { handleId: 'logical' },
+        label: 'original',
+        ownerResourceRef: 'original-owner',
+        teamResourceRef: 'logical-team-id',
+        members: [],
+      },
+      {
+        handle: { handleId: 'child' },
+        label: 'original child',
+        ownerResourceRef: 'original-owner',
+        teamResourceRef: 'child-team-id',
+        projectContext: {
+          logicalHandleId: 'logical',
+          projectPath: '/PRIVATE_PROJECT_SENTINEL',
+          workContextId: 'project-context-not-backend-context',
+        },
+        members: [],
+      },
+    ],
+  };
+  const receipt: GatewayMemberBindingDto = {
+    teamName: owner.selection,
+    memberName: 'live-managed',
+    profileId: 'profile',
+    profileDisplayName: 'GetTok',
+    gatewayUsageRef: 'original-source',
+    boundAt: '2026-12-11T00:00:00.000Z',
+    credentialStatus: 'ready',
+    managedModelRoute: 'gateway-original/model',
+    managed: {
+      kind: 'gettok',
+      accountId: 'account',
+      grantId: 'grant',
+      bindingId: 'binding',
+      keyId: 'key',
+      revision: 1,
+      runtimeId: 'opencode',
+      modelId: 'model',
+    },
+  };
+  const state: GatewayProviderState = {
+    schemaVersion: 2,
+    profiles: [],
+    bindings: [
+      {
+        teamName: owner.authoredName,
+        memberName: receipt.memberName,
+        ownershipSelection: owner.selection,
+        profileId: receipt.profileId,
+        apiKeyRef: 'PRIVATE_CUSTODY_SENTINEL',
+        gatewayUsageRef: receipt.gatewayUsageRef,
+        boundAt: receipt.boundAt,
+      },
+    ],
+    sources: [
+      {
+        teamName: owner.authoredName,
+        memberName: receipt.memberName,
+        ownershipSelection: owner.selection,
+        gatewayUsageRef: receipt.gatewayUsageRef,
+        managed: receipt.managed,
+        canonicalEndpoint: 'https://gettok.test',
+        allowPrivateNetwork: false,
+        keyFingerprint: 'PRIVATE_CUSTODY_SENTINEL',
+        secretStorageRef: 'PRIVATE_CUSTODY_SENTINEL',
+        firstUsageDay: '2026-12-11',
+        createdAt: receipt.boundAt,
+        lastBoundAt: receipt.boundAt,
+        hasActiveBinding: true,
+        hasRuntimeArtifact: false,
+      },
+    ],
+  };
+  const saveState = () => writeFile(path.join(gateway, 'store.json'), JSON.stringify(state));
+  await saveState();
+  const baseline = await captureNativeAddIntentBaseline(directory, owner, receipt, catalog);
+  const hash = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
+  const commandId = randomUUID();
+  const request = {
+    handle: { handleId: 'logical' },
+    commandId,
+    operation: 'team.roster.replace',
+    payload: {
+      expectedRevision: 'a'.repeat(64),
+      members: [
+        { ...peer.settings, name: peer.name },
+        {
+          name: receipt.memberName,
+          providerId: 'opencode',
+          model: receipt.managedModelRoute,
+          role: 'PRIVATE_ROLE_SENTINEL',
+        },
+      ],
+    },
+  };
+  const envelope = JSON.stringify(
+    {
+      __applicationCommandResultVersion: 1,
+      kind: 'json',
+      value: { rejected: { ok: false, code: 'hold', outcome: 'rejected' } },
+    },
+    null,
+    2
+  );
+  const original = {
+    namespace: 'captured-team-roster',
+    scope_key: 'logical',
+    operation: request.operation,
+    command_id: commandId,
+    idempotency_key: commandId,
+    payload_hash: hash(stableJsonStringify(request)),
+    metadata_json: JSON.stringify(request),
+    status: 'completed',
+    result_hash: hash(envelope),
+    result_json: envelope,
+  };
+  const insert = (row = original) =>
+    writer
+      .prepare('INSERT INTO application_command_ledger VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(...Object.values(row));
+  const observe = (connection = catalog) => observeNativeAddIntent(baseline, connection);
+  try {
+    assert.throws(
+      () => baseline.database.exec('DELETE FROM application_command_ledger'),
+      /readonly/i
+    );
+    assert.deepEqual(await observe(), { intent: 'unavailable' });
+    insert();
+    assert((await stat(file + '-wal')).size > 0);
+    const result = await observe();
+    assert.equal(result.intent, 'unique');
+    assert.equal(result.commandId, commandId);
+    assert.equal(result.logicalHandle, 'logical');
+    assert.equal(result.executionHandle, 'child');
+    assert.equal(result.launchId, 'original-launch');
+    assert.deepEqual(result.result, { outcome: 'rejected', code: 'hold' });
+    assert.deepEqual(result.gateway, { state: 'unavailable' });
+    assert(!JSON.stringify(result).includes('PRIVATE_'));
+    let releaseCatalog!: (value: BackendConnectionSnapshot) => void;
+    const delayedCatalog = new Promise<BackendConnectionSnapshot>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    const failures: unknown[] = [];
+    const desktop = {
+      page: { evaluate: () => delayedCatalog },
+      evidence: async (_name: string, value: unknown) => {
+        failures.push(value);
+      },
+    } as unknown as DesktopFixture;
+    const refusal = {
+      visible: true,
+      submitDisabled: false,
+      cancelDisabled: false,
+      spinner: false,
+      fieldError: 'backend',
+      backendCode: 'hold',
+      backendOutcome: 'rejected',
+    };
+    await captureNativeAddFailure(desktop, 'submit', refusal, baseline, 5);
+    assert.equal(failures.length, 1);
+    assert.deepEqual((failures[0] as Record<string, unknown>).state, refusal);
+    releaseCatalog(catalog);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(failures.length, 1, 'A late catalog read must not write after diagnostic timeout');
+    desktop.evidence = async () => {
+      throw new Error('PRIVATE_EVIDENCE_FAILURE');
+    };
+    await assert.doesNotReject(captureNativeAddFailure(desktop, 'submit', refusal, baseline, 5));
+    const old = await captureNativeAddIntentBaseline(directory, owner, receipt, catalog);
+    assert.deepEqual(await observeNativeAddIntent(old, catalog), { intent: 'unavailable' });
+    old.database.close();
+    for (const change of [
+      (row: typeof original) => {
+        row.result_hash = hash(stableJsonStringify(JSON.parse(envelope)));
+      },
+      (row: typeof original) => {
+        row.idempotency_key = randomUUID();
+      },
+      (row: typeof original) => {
+        row.payload_hash = hash('foreign');
+      },
+      (row: typeof original) => {
+        row.metadata_json = 'PRIVATE_INVALID_JSON';
+      },
+      (row: typeof original) => {
+        row.metadata_json = 'x'.repeat(65537);
+      },
+      (row: typeof original) => {
+        row.result_json = 'x'.repeat(16385);
+      },
+      ...['member', 'model', 'provider', 'peer', 'scope', 'operation'].map(
+        (field) => (row: typeof original) => {
+          const changed = structuredClone(request);
+          if (field === 'member') changed.payload.members[1]!.name = 'another-member';
+          if (field === 'model') changed.payload.members[1]!.model = 'another-route';
+          if (field === 'provider') changed.payload.members[1]!.providerId = 'anthropic';
+          if (field === 'peer') changed.payload.members[0]!.name = 'another-peer';
+          if (field === 'scope') changed.handle.handleId = 'child';
+          if (field === 'operation') changed.operation = 'team.roster.lookup';
+          row.metadata_json = JSON.stringify(changed);
+          row.payload_hash = hash(stableJsonStringify(changed));
+        }
+      ),
+    ]) {
+      writer.exec('DELETE FROM application_command_ledger');
+      const changed = { ...original };
+      change(changed);
+      insert(changed);
+      assert.deepEqual(await observe(), { intent: 'unavailable' });
+    }
+    writer.exec('DELETE FROM application_command_ledger');
+    insert();
+    const secondId = randomUUID(),
+      secondRequest = { ...request, commandId: secondId };
+    insert({
+      ...original,
+      command_id: secondId,
+      idempotency_key: secondId,
+      metadata_json: JSON.stringify(secondRequest),
+      payload_hash: hash(stableJsonStringify(secondRequest)),
+    });
+    assert.deepEqual(await observe(), { intent: 'ambiguous' });
+    writer.exec('DELETE FROM application_command_ledger');
+    insert();
+    const foreign = structuredClone(catalog);
+    foreign.bindings[1]!.ownerResourceRef = 'other-owner';
+    assert.deepEqual(await observe(foreign), { intent: 'unavailable' });
+    const snapshot = {
+      teamName: owner.authoredName,
+      memberName: receipt.memberName,
+      providerId: 'opencode',
+      gatewayUsageRef: receipt.gatewayUsageRef,
+      runs: [],
+      host: {
+        ownerResourceRef: 'original-owner',
+        contextId: 'local',
+        commandId,
+        operation: 'launch',
+        original: {
+          ownerResourceRef: 'original-owner',
+          contextId: 'local',
+          commandId,
+          handle: request.handle,
+          method: request.operation,
+          payload: request.payload,
+        },
+      },
+      hostHandleId: 'child',
+      hostCapturedBinding: {
+        backendId: 'backend',
+        teamId: 'child-team-id',
+        runId: 'original-launch',
+        memberId: 'new-member-id',
+        generation: 'captured-generation',
+      },
+    };
+    const saveRuns = (value: unknown) =>
+      writeFile(path.join(gateway, 'runs.json'), JSON.stringify(value));
+    await saveRuns({ schemaVersion: 1, snapshots: [snapshot] });
+    assert.deepEqual((await observe()).gateway, {
+      state: 'matched',
+      dispatchRecorded: false,
+      captureRecorded: true,
+      metadataRunRowsPresent: false,
+      endedRecorded: false,
+      noAllocationRecorded: false,
+    });
+    const previousCommand = randomUUID();
+    const previous = {
+      ...snapshot,
+      host: {
+        ...snapshot.host,
+        commandId: previousCommand,
+        original: { ...snapshot.host.original, commandId: previousCommand },
+      },
+    };
+    await saveRuns({ schemaVersion: 1, snapshots: [previous, snapshot] });
+    assert.equal(((await observe()).gateway as Record<string, unknown>).state, 'matched');
+    await saveRuns({ schemaVersion: 1, snapshots: [previous] });
+    assert.deepEqual((await observe()).gateway, { state: 'unavailable' });
+    await saveRuns({ schemaVersion: 1, snapshots: [snapshot, snapshot] });
+    assert.deepEqual((await observe()).gateway, { state: 'unavailable' });
+    for (const changed of [
+      { ...snapshot, host: { ...snapshot.host, commandId: randomUUID() } },
+      { ...snapshot, gatewayUsageRef: 'foreign-source' },
+      {
+        ...snapshot,
+        hostCapturedBinding: { ...snapshot.hostCapturedBinding, runId: 'foreign-launch' },
+      },
+      {
+        ...snapshot,
+        hostCapturedBinding: { ...snapshot.hostCapturedBinding, teamId: 'foreign-team' },
+      },
+      {
+        ...snapshot,
+        host: {
+          ...snapshot.host,
+          contextId: 'foreign',
+          original: { ...snapshot.host.original, contextId: 'foreign' },
+        },
+      },
+    ]) {
+      await saveRuns({ schemaVersion: 1, snapshots: [changed] });
+      const observed = await observe();
+      assert.equal(observed.intent, 'unique');
+      assert.deepEqual(observed.gateway, { state: 'unavailable' });
+    }
+    const withoutCapture = { ...snapshot, hostCapturedBinding: undefined };
+    await saveRuns({ schemaVersion: 1, snapshots: [withoutCapture] });
+    assert.equal(((await observe()).gateway as Record<string, unknown>).captureRecorded, false);
+    state.bindings[0]!.gatewayUsageRef = 'replacement-source';
+    await saveState();
+    const drifted = await observe();
+    assert.equal(drifted.intent, 'unique');
+    assert.equal(drifted.fundingCurrentness, 'changed');
+    assert.deepEqual(drifted.gateway, { state: 'unavailable' });
+    assert(!JSON.stringify(drifted).includes('PRIVATE_'));
+  } finally {
+    baseline.database.close();
+    writer.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
