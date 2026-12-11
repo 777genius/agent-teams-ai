@@ -449,6 +449,22 @@ export function captureRuntimeSourceRecipeOriginalInput(
   return original;
 }
 
+/**
+ * A legacy target id also hashes the owner profile, so a changed Host profile publishes a new
+ * target for the same slot while the previous pointer stays current. When every candidate is a
+ * legacy record of one identical slot, the most recently published pointer is the current one.
+ */
+function newestLegacyRevision(records: RuntimeSourceRecord[]): RuntimeSourceRecord | undefined {
+  const slot = ({ targetId: _targetId, ...grant }: RuntimeSourceGrant) => grant;
+  const first = records[0]!;
+  const same = records.every(
+    (record) =>
+      !('sourceAuthority' in record.grant) &&
+      isDeepStrictEqual(slot(record.grant), slot(first.grant))
+  );
+  return same ? records[records.length - 1] : undefined;
+}
+
 /** Pure pointer selection; the real owner separately checks scope, history and material. */
 export function selectCurrentRuntimeSourceRecord(
   index: ReturnType<FileRuntimeSourceIndex['read']>,
@@ -469,7 +485,7 @@ export function selectCurrentRuntimeSourceRecord(
   const selected = project.length
     ? project
     : available.filter((record) => record.grant.projectPath === null);
-  if (selected.length > 1) held();
+  if (selected.length > 1) return newestLegacyRevision(selected) ?? held();
   return selected[0];
 }
 
