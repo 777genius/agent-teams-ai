@@ -34,6 +34,7 @@ import { publishPreparedInitialMembers } from '../dist/composition/TeamLaunchCom
 import { registerRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { readRuntimeCaptureRecord } from '../dist/composition/retainedRuntimeCapture.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
+import { RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { initialContextDigest } from '../dist/team-launch/context.js';
@@ -75,9 +76,12 @@ for (const asynchronous of [false, true]) {
     assert.deepEqual((await capture({ ...badUtf8, role: 'host-profile' })).value, { v: '\ufffd' });
     await assert.rejects(async () => capture({ ...badUtf8, role: 'desktop-descriptor' }));
     for (const role of ['host-profile', 'desktop-descriptor'] as const) {
-      const boundary = write('"' + 'x'.repeat(256 * 1024 - 2) + '"');
-      assert.equal((await capture({ ...boundary, role })).value, 'x'.repeat(256 * 1024 - 2));
-      const oversized = write('"' + 'x'.repeat(256 * 1024 - 1) + '"');
+      const maximumBytes = role === 'host-profile' ? 64 * 1024 * 1024 : 256 * 1024;
+      const boundary = write('"' + 'x'.repeat(maximumBytes - 2) + '"');
+      assert.equal(fs.statSync(path).size, maximumBytes);
+      assert.equal((await capture({ ...boundary, role })).value, 'x'.repeat(maximumBytes - 2));
+      const oversized = write('"' + 'x'.repeat(maximumBytes - 1) + '"');
+      assert.equal(fs.statSync(path).size, maximumBytes + 1);
       await assert.rejects(async () => capture({ ...oversized, role }));
     }
   });
@@ -520,6 +524,41 @@ test('initial members qualify separately through the actual warm Host',
 test('initial members resume selected qualification from a real cold no-allocation checkpoint',
   { concurrency: false, timeout: 30000 }, async t => {
     const kdf = t.mock.method(crypto, 'scrypt'); syncBuiltinESMExports();
+    const preparationFailures: Array<Record<string, string | number | null>> = [];
+    const deadlines = new WeakMap<RuntimeSessionPreparation, number>();
+    const preparationEntered = Promise.withResolvers<void>();
+    let originalDeadline: number | undefined, clockStarted = false;
+    const failure = (phase: string, deadline: number | undefined) => (error: unknown) => {
+      try {
+        if (preparationFailures.length < 4) preparationFailures.push({
+          phase, at: Date.now(), deadline: deadline ?? null,
+          code: error instanceof RuntimeOwnerError || error instanceof TeamLaunchError ? error.code : null,
+          reason: error instanceof TeamLaunchError ? error.reason : null,
+          site: error instanceof Error ? error.stack?.match(/\/dist\/[\w/.-]+:\d+:\d+/u)?.[0] ?? null : null,
+        });
+      } catch { /* Observe the same rejection without changing its original flight. */ }
+    };
+    const prepareSession = RuntimeOwner.prototype.prepareSession;
+    t.mock.method(RuntimeOwner.prototype, 'prepareSession', function (
+      this: RuntimeOwner, ...args: Parameters<typeof prepareSession>
+    ) {
+      const flight = prepareSession.apply(this, args);
+      void flight.result.then(prepared => {
+        if (args[2]) deadlines.set(prepared, args[2].deadlineMs);
+      }, failure('prepare', args[2]?.deadlineMs));
+      originalDeadline = args[2]?.deadlineMs;
+      preparationEntered.resolve();
+      return flight;
+    });
+    const open = RuntimeSessionPreparation.prototype.open;
+    t.mock.method(RuntimeSessionPreparation.prototype, 'open', function (
+      this: RuntimeSessionPreparation, ...args: Parameters<typeof open>
+    ) {
+      const refused = failure('consume', deadlines.get(this));
+      try {
+        const work = open.apply(this, args); void work.catch(refused); return work;
+      } catch (error) { refused(error); throw error; }
+    });
     const f = initialMemberFixture(t);
     let host: ReturnType<typeof createTeamHost> | undefined;
     const input = new PassThrough(), output = new PassThrough(), lines = createInterface({ input: output });
@@ -569,14 +608,25 @@ test('initial members resume selected qualification from a real cold no-allocati
       success(await rpc('runtime.read', { memberId: 'worker' }));
       assert.equal(kdf.mock.callCount(), 1, 'cold metadata cannot rederive the retained lead');
       assert.equal(opens, 0);
-      const opened = success(await rpc('runtime.open', { memberId: 'worker' }));
+      const openingAt = Date.now();
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: openingAt }); clockStarted = true;
+      const opening = rpc('runtime.open', { memberId: 'worker' });
+      await preparationEntered.promise;
+      t.mock.timers.tick(17);
+      const opened = success(await opening);
       const after = readRuntimeCaptureRecord(f.store, f.selected.teams[0]!.scope.runId);
       assert.ok(after);
       assert.deepEqual(after.definition.members[0], before.definition.members[0]);
       assert.ok(after.definition.members[1]!.configurationIdentity);
       assert.equal(kdf.mock.callCount(), 2);
-      assert.equal(opens, 1, JSON.stringify({ opened, attempts: after.members }));
+      assert.equal(opens, 1, JSON.stringify({ opened, attempts: after.members, preparationFailures }));
+      const attempt = after.members.find(row => row.memberId === 'worker')!.attempts.at(-1)!;
+      assert.equal(attempt.startedAtMs, openingAt);
+      assert.equal(attempt.deadlineMs, openingAt + 1000, 'cold Open keeps the original member budget');
+      assert.equal(originalDeadline, attempt.deadlineMs, 'the real preparation receives that same cutoff');
+      t.mock.timers.tick(983);
     } finally {
+      if (clockStarted) t.mock.timers.reset();
       if (host) assert.equal((await host.dispose()).cleanup, 'completed');
       lines.close(); input.destroy(); output.destroy();
       kdf.mock.restore(); syncBuiltinESMExports();

@@ -905,7 +905,14 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
     reference: checkpoint.value.reference }, { commandId: 'TEST-original-checkpoint-restore' }) as { ok: boolean; value: { generation: string } };
   assert.equal(resumed.ok, true, JSON.stringify(resumed));
   await settleLaunch();
-  assert.equal(initial.opens(), 2, 'the existing validated checkpoint continuation needs no fresh model preparation');
+  const restoreAttempt = launchStore.read<TeamLaunchRecord>(launchPath)?.members
+    .find(row => row.memberId === target.memberId)?.attempts.at(-1);
+  assert.equal(initial.opens(), 2, 'the existing validated checkpoint continuation needs no fresh model preparation: ' +
+    JSON.stringify({ observedAt: Date.now(), readiness: readiness(), attempt: restoreAttempt && {
+      status: restoreAttempt.status, reason: restoreAttempt.reason,
+      claimed: restoreAttempt.claimed, noAllocation: restoreAttempt.noAllocation,
+      startedAt: restoreAttempt.startedAtMs, deadline: restoreAttempt.deadlineMs,
+    } }));
   const restoredContext = initial.contexts[1]!;
   assert.notEqual(restoredContext.request.generation, initial.contexts[0]!.request.generation);
   assert.deepEqual(restoredContext.preparedOpenCodeAccount?.fingerprintKdf, account.fingerprintKdf);
@@ -1059,7 +1066,7 @@ test('a synchronous OpenCode observation keeps physical profile proof reads at i
     assert.equal(opened.ok, true, JSON.stringify(opened));
     const context = f.contexts[0]!, observe = context.observePreparedOpenCode, account = context.preparedOpenCodeAccount;
     assert.ok(observe && account);
-    const reads = t.mock.method(PreparedRuntimeProfileIdentity.prototype, 'digest');
+    const reads = t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs');
     const inspect = (count: number) => {
       const before = reads.mock.callCount();
       assert.equal(observe(() => {
@@ -2314,8 +2321,11 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   assert.equal(readFileSync(originalLaunchPath, 'utf8'), capturedBytes);
   assert.equal(live.opens(), initialOpens, 'captured metadata reads confer no factory authority');
   const pending = await command(addId, addPayload, { phase: 'capture', remainingMs: 100_000 });
-  assert.ok(pending.ok && 'liveRosterPending' in pending);
+  assert.deepEqual(pending, captured, 'same capture replay returns the exact original continuation view');
   assert.deepEqual(await command(addId, addPayload, { phase: 'continue', captureDigest: 'f'.repeat(64), remainingMs: 100_000 }), pending);
+  assert.equal(readFileSync(originalLaunchPath, 'utf8'), capturedBytes);
+  assert.deepEqual(await roster(), first);
+  assert.equal(live.opens(), initialOpens, 'neither replay nor a foreign capture admits native work');
   const accepted = await command(addId, addPayload, { phase: 'continue',
     captureDigest: captured.liveRosterCapture.captureDigest, remainingMs: 100_000 });
   if (!(accepted.ok && 'value' in accepted)) {
@@ -2704,10 +2714,16 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   assert.equal(view.launchId, captured.value.launch.launchId);
   assert.equal(view.target.workspace, live.root);
   assert.equal(preparations, 0); assert.equal(live.opens(), 2);
+  const capturedLaunchFile = join(new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName).directory,
+    'launches', runtimeDigest(view.launchId) + '.json');
+  const capturedLaunchBytes = readFileSync(capturedLaunchFile, 'utf8');
   const pending = await live.rpc('team.roster.replace', payload, { commandId,
     liveRoster: { phase: 'continue', captureDigest: 'f'.repeat(64), remainingMs: deadline - Date.now() } });
-  assert.ok((pending as { liveRosterPending?: unknown }).liveRosterPending);
+  assert.deepEqual(pending, target, 'a foreign digest only returns the same original capture');
+  assert.equal(readFileSync(capturedLaunchFile, 'utf8'), capturedLaunchBytes);
+  assert.deepEqual(await roster(), originalRoster);
   assert.equal(preparations, 0, 'a foreign capture cannot invoke the model boundary');
+  assert.equal(live.opens(), 2, 'a foreign capture cannot allocate the new native member');
   const reference = (path: string): ReadinessSourceReference => {
     const directories: unknown[] = [];
     let directory = parsePath(path).root;
@@ -2748,7 +2764,7 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   assert.equal(preparations, 1, 'the original captured run must reach the closed model-probe boundary');
   assert.equal(runs, 1); assert.equal(closes, 1);
   const probes = [...new FileManagementCommandStore(live.root).list()];
-  assert.deepEqual(rejected, { ok: false, code: 'hold', outcome: 'rejected' }, JSON.stringify(probes));
+  assert.deepEqual(rejected, { ok: false, code: 'hold', outcome: 'rejected', uncontinuedCapture: view }, JSON.stringify(probes));
   assert.equal(probes.length, 1);
   const probe = probes[0]!;
   assert.equal(probe.kind, 'model.probe');

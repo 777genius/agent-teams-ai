@@ -473,7 +473,9 @@ interface PhysicalObservation {
   readonly bytes: Buffer;
 }
 
-const maximumProfileBytes = 64 * 1024 * 1024;
+function maximumProfileBytes(role: CapturedProfileSelection['role']): number {
+  return role === 'host-profile' ? 64 * 1024 * 1024 : 256 * 1024;
+}
 const originalToken = Symbol('captured-profile-original');
 const openFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 
@@ -493,7 +495,7 @@ function captureSelection(input: CapturedProfileSelection): CapturedProfileSelec
 function assertFile(stats: BigIntStats, selection: CapturedProfileSelection): void {
   if (
     !stats.isFile() ||
-    stats.size > BigInt(maximumProfileBytes) ||
+    stats.size > BigInt(maximumProfileBytes(selection.role)) ||
     (selection.role === 'desktop-descriptor' &&
       process.platform !== 'win32' &&
       (stats.mode & 0o077n) !== 0n)
@@ -534,7 +536,7 @@ function assertObservation(
     !sameFile(before.file, fileAfter) ||
     !sameFile(before.file, namedAfter) ||
     !sameParent(before.parent, parentAfter) ||
-    before.bytes.length > maximumProfileBytes ||
+    before.bytes.length > maximumProfileBytes(selection.role) ||
     createHash('sha256').update(before.bytes).digest('hex') !== selection.sha256
   )
     throw new CapturedProfileError();
@@ -593,7 +595,7 @@ async function observeAsync(selection: CapturedProfileSelection): Promise<Physic
     const file = await fd.stat({ bigint: true });
     assertFile(file, selection);
     if (!sameFile(named, file)) throw new CapturedProfileError();
-    const buffer = Buffer.alloc(maximumProfileBytes + 1);
+    const buffer = Buffer.alloc(maximumProfileBytes(selection.role) + 1);
     let length = 0;
     while (length < buffer.length) {
       const { bytesRead } = await fd.read(buffer, length, buffer.length - length, null);
