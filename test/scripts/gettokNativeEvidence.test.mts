@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -1094,6 +1094,86 @@ async function nativeHostPinFixture() {
     installedAt: '2026-01-01T00:00:00.000Z',
   };
   await put(manifestPath, JSON.stringify(manifest));
+  // These are selection-file fixtures only, never a live Host or process receipt.
+  const selectionRoot = path.join(userData, 'agent-backend/host');
+  const storageRoot = path.join(selectionRoot, 'store');
+  const profilePath = path.join(selectionRoot, 'profile.json');
+  const descriptorPath = path.join(selectionRoot, 'descriptor.json');
+  const selectionPath = path.join(selectionRoot, 'current-selection.json');
+  const ownerRef = { ownerId: 'TEST-owner', revision: 'TEST-owner-revision' };
+  const profileId = 'TEST-profile';
+  const executable = {
+    path: nativeBinary,
+    sha256: hash('TEST installed OpenCode bytes; not executable'),
+  };
+  const profile = {
+    owner: {
+      ...ownerRef,
+      storageRoot,
+      profileId,
+      nodeSha256: hash('TEST staged Node bytes; not executable'),
+      hostEntrySha256: hash('TEST built Host bytes; not executable'),
+    },
+    runtime: {
+      providerTemplates: [
+        { provider: 'opencode', protocolRevision: '1.19.4', executable: { ...executable } },
+      ],
+    },
+    management: [
+      {
+        provider: 'opencode',
+        profileId: 'TEST-management',
+        configRevision: 'TEST-config',
+        executable: { ...executable },
+      },
+    ],
+  };
+  const descriptor = {
+    defaultOwner: ownerRef,
+    owners: [
+      {
+        ...ownerRef,
+        storageRoot,
+        profile: {
+          profileId,
+          nodeExecutable: nodeBinary,
+          nodeSha256: profile.owner.nodeSha256,
+          hostEntry,
+          hostEntrySha256: profile.owner.hostEntrySha256,
+          env: {
+            LEGACY_AGENT_HOST_PROFILE_PATH: profilePath,
+            LEGACY_AGENT_HOST_PROFILE_SHA256: '',
+          },
+        },
+      },
+    ],
+    management: [
+      {
+        owner: ownerRef,
+        runtimeId: 'opencode',
+        contextId: 'local',
+        projectPath: null,
+        profileId: 'TEST-management',
+        configRevision: 'TEST-config',
+      },
+    ],
+  };
+  const publishSelection = async () => {
+    const profileBytes = JSON.stringify(profile);
+    await put(profilePath, profileBytes);
+    descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256 = hash(profileBytes);
+    const descriptorBytes = JSON.stringify(descriptor);
+    await put(descriptorPath, descriptorBytes);
+    await put(
+      selectionPath,
+      JSON.stringify({
+        version: 1,
+        descriptor: { path: descriptorPath, sha256: hash(descriptorBytes) },
+      })
+    );
+  };
+  await publishSelection();
+  const sourceRevision = hash('TEST selected source');
   const trace: string[] = [];
   const state: {
     installed: boolean;
@@ -1110,10 +1190,9 @@ async function nativeHostPinFixture() {
     runtime: {
       installed: true,
       state: 'ready',
-      version: '1.19.4',
       nativeGeneration: 'v1',
       source: 'captured-host',
-      sourceRevision: 'TEST-source-1',
+      sourceRevision,
     },
   };
   const restartRequired = {
@@ -1199,6 +1278,11 @@ async function nativeHostPinFixture() {
     nativeBinary,
     manifestPath,
     manifest,
+    profile,
+    descriptor,
+    selectionPath,
+    publishSelection,
+    sourceRevision,
   };
 }
 
@@ -1220,9 +1304,11 @@ await test('normal Host native installation restarts once and observes pathless 
       'host-status',
       'status',
     ]);
-    assert.equal(observed.version, '1.19.4');
+    assert.equal(observed.version, undefined, 'Raw captured status must remain versionless');
+    assert.equal(Object.hasOwn(observed, 'version'), false);
+    assert.equal(observed.qualifiedVersion, '1.19.4');
     assert.equal(observed.nativeGeneration, 'v1');
-    assert.equal(observed.sourceRevision, 'TEST-source-1');
+    assert.equal(observed.sourceRevision, fixture.sourceRevision);
     assert.equal(
       observed.binarySha256,
       createHash('sha256')
@@ -1244,6 +1330,46 @@ await test('normal Host native installation restarts once and observes pathless 
     await rm(fixture.root, { recursive: true, force: true });
   }
 });
+
+for (const mismatch of [
+  'public-version',
+  'template-version',
+  'selected-binary',
+  'selected-owner',
+  'selected-node-path',
+] as const) {
+  await test(`versionless Host native qualification still refuses ${mismatch}`, async () => {
+    const fixture = await nativeHostPinFixture();
+    try {
+      if (mismatch === 'public-version') fixture.state.runtime.version = '1.19.5';
+      if (mismatch === 'template-version')
+        fixture.profile.runtime.providerTemplates[0].protocolRevision = '1.19.5';
+      if (mismatch === 'selected-binary')
+        fixture.profile.management[0].executable.sha256 = 'f'.repeat(64);
+      if (mismatch === 'selected-owner') fixture.profile.owner.ownerId = 'TEST-foreign-owner';
+      if (mismatch === 'selected-node-path') {
+        const differentPath = fixture.nodeBinary + '.foreign';
+        await writeFile(differentPath, await readFile(fixture.nodeBinary));
+        fixture.descriptor.owners[0].profile.nodeExecutable = differentPath;
+      }
+      await fixture.publishSelection();
+      const expected = {
+        'public-version': /real installer manifest must match/,
+        'template-version': /Original installed V1 protocol changed/,
+        'selected-binary': /Original installed native pin changed/,
+        'selected-owner': /Original Host owner changed/,
+        'selected-node-path': /Selected original Host must use the staged Node/,
+      };
+      await assert.rejects(
+        captureActualOpenCodeRuntime(fixture.desktop, fixture.repository),
+        expected[mismatch]
+      );
+      assert(!fixture.trace.some((call) => ['install', 'stop', 'start'].includes(call)));
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+}
 
 await test('unrelated failed native status does not trigger an install or a restart', async () => {
   const fixture = await nativeHostPinFixture();
@@ -1413,11 +1539,11 @@ for (const failure of [
       if (failure === 'manifest-schema')
         await writeFile(
           fixture.manifestPath,
-          JSON.stringify({ ...fixture.manifest, version: '1.19.5' })
+          JSON.stringify({ ...fixture.manifest, schemaVersion: 2 })
         );
       fixture.state.onStatus = async (read) => {
         if (read !== 3) return;
-        if (failure === 'selection-match') fixture.state.runtime.sourceRevision = 'TEST-source-2';
+        if (failure === 'selection-match') fixture.state.runtime.sourceRevision = 'f'.repeat(64);
         if (failure === 'installation-match')
           await writeFile(fixture.nativeBinary, 'TEST changed native');
       };
@@ -1468,6 +1594,7 @@ for (const changed of [
   'status-after-await',
   'native-after-await',
   'host-after-await',
+  'descriptor-after-await',
 ] as const) {
   await test(`ordinary native pins reject ${changed} without altering source metadata`, async () => {
     const fixture = await nativeHostPinFixture();
@@ -1493,18 +1620,25 @@ for (const changed of [
         );
       fixture.state.onStatus = async (read) => {
         if (read !== 2) return;
-        if (changed === 'status-after-await')
-          fixture.state.runtime.sourceRevision = 'TEST-source-2';
+        if (changed === 'status-after-await') fixture.state.runtime.sourceRevision = 'f'.repeat(64);
         if (changed === 'native-after-await')
           await writeFile(fixture.nativeBinary, 'TEST replaced native');
         if (changed === 'host-after-await')
           await writeFile(fixture.hostEntry, 'TEST replaced Host');
+        if (changed === 'descriptor-after-await') {
+          const replacement = fixture.selectionPath + '.replacement';
+          await writeFile(replacement, await readFile(fixture.selectionPath));
+          await rename(replacement, fixture.selectionPath);
+        }
       };
       const originalPins = await readFile(
         path.join(fixture.desktop.dirs.evidence, 'source-pins.json')
       );
       const originalManifest = await readFile(fixture.manifestPath);
-      await assert.rejects(captureActualOpenCodeRuntime(fixture.desktop, fixture.repository));
+      const observation = captureActualOpenCodeRuntime(fixture.desktop, fixture.repository);
+      if (changed === 'descriptor-after-await')
+        await assert.rejects(observation, /Original Host file identity changed/);
+      else await assert.rejects(observation);
       assert.deepEqual(
         await readFile(path.join(fixture.desktop.dirs.evidence, 'source-pins.json')),
         originalPins

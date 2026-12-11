@@ -152,7 +152,7 @@ async function run(): Promise<void> {
     assertQualifiedRequests(ordinaryRequests, { outputTokens: 8_192 });
     assert(ordinaryRequests.every((call) => call.authFingerprint === ordinaryFingerprint));
     await desktop.evidence('qualified-request-profile.json', {
-      runtimeVersion: nativeRuntime.version,
+      runtimeVersion: nativeRuntime.qualifiedVersion,
       nativeGeneration: nativeRuntime.nativeGeneration,
       runtimeEvidence: 'opencode-runtime.json',
       sourcePins: 'source-pins.json',
@@ -252,14 +252,14 @@ async function run(): Promise<void> {
     const restartedRuntime = await captureActualOpenCodeRuntime(desktop);
     assert.deepEqual(
       {
-        version: restartedRuntime.version,
+        version: restartedRuntime.qualifiedVersion,
         nativeGeneration: restartedRuntime.nativeGeneration,
         binarySha256: restartedRuntime.binarySha256,
         manifestSha256: restartedRuntime.manifestSha256,
         host: restartedRuntime.host,
       },
       {
-        version: nativeRuntime.version,
+        version: nativeRuntime.qualifiedVersion,
         nativeGeneration: nativeRuntime.nativeGeneration,
         binarySha256: nativeRuntime.binarySha256,
         manifestSha256: nativeRuntime.manifestSha256,

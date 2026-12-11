@@ -4,6 +4,8 @@ import { createReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { captureV1InstalledFiles } from '../opencode-diagnostics/packaged-installation.mjs';
+import { readPeerInstalledSelection } from '../opencode-native-desktop-environment.ts';
 import {
   captureNativeHostInputs,
   invoke,
@@ -52,6 +54,10 @@ type NativeInstallStep =
   | 'binary-original'
   | 'binary-owned'
   | 'binary-hash'
+  | 'installed-file-pins'
+  | 'captured-native-selection'
+  | 'captured-host-inputs'
+  | 'captured-selection-current'
   | 'selection-after'
   | 'selection-match'
   | 'installation-match'
@@ -280,11 +286,9 @@ export async function captureActualOpenCodeRuntime(
     before.runtime.installed &&
       before.runtime.state === 'ready' &&
       before.runtime.nativeGeneration === 'v1' &&
-      typeof before.runtime.version === 'string' &&
-      /^1\.\d+\.\d+$/.test(before.runtime.version) &&
       ['captured-host', 'app-managed'].includes(before.runtime.source) &&
       typeof before.runtime.sourceRevision === 'string' &&
-      before.runtime.sourceRevision.length > 0,
+      /^[a-f0-9]{64}$/.test(before.runtime.sourceRevision),
     'A fresh selected Host OpenCode V1 runtime is required'
   );
   if (diagnostic) diagnostic.step = 'native-profile-root';
@@ -321,7 +325,8 @@ export async function captureActualOpenCodeRuntime(
     if (diagnostic) diagnostic.step = 'manifest-schema';
     assert(
       manifest?.schemaVersion === 1 &&
-        manifest.version === before.runtime.version &&
+        manifest.version === '1.19.4' &&
+        (before.runtime.version === undefined || manifest.version === before.runtime.version) &&
         typeof manifest.platformPackage === 'string' &&
         manifest.platformPackage.length > 0 &&
         typeof manifest.binaryPath === 'string' &&
@@ -344,15 +349,59 @@ export async function captureActualOpenCodeRuntime(
     if (diagnostic) diagnostic.step = 'binary-hash';
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(binary)) hash.update(chunk);
+    const manifestSha256 = createHash('sha256').update(raw).digest('hex');
+    const binarySha256 = hash.digest('hex');
+    if (diagnostic) diagnostic.step = 'installed-file-pins';
+    const files = await captureV1InstalledFiles(
+      { path: binary, sha256: binarySha256 },
+      { path: manifestPath, sha256: manifestSha256 }
+    );
     return {
-      manifestSha256: createHash('sha256').update(raw).digest('hex'),
-      binarySha256: hash.digest('hex'),
+      qualifiedVersion: manifest.version,
+      manifestSha256,
+      binarySha256,
       platformPackage: manifest.platformPackage,
       integrity: manifest.integrity,
+      files,
     };
   };
   if (diagnostic) diagnostic.installationRead = 'first';
   const installed = await readInstallation();
+  if (diagnostic) diagnostic.step = 'captured-native-selection';
+  const { version: publicVersion, ...selectionStatus } = before.runtime;
+  const selected = await readPeerInstalledSelection(
+    desktop.dirs['user-data'],
+    installed.files.native,
+    {
+      ...selectionStatus,
+      ...(publicVersion === undefined ? {} : { version: publicVersion }),
+    }
+  );
+  if (diagnostic) diagnostic.step = 'captured-host-inputs';
+  const profile = selected.owner.profile;
+  const checkout = await realpath(repository);
+  assert.deepEqual(
+    { path: profile.nodeExecutable, sha256: profile.nodeSha256 },
+    {
+      path: path.join(
+        checkout,
+        'resources/legacy-agent-host/node',
+        `v${hostBefore.node.version}`,
+        hostBefore.node.platform,
+        process.platform === 'win32' ? 'node.exe' : 'node'
+      ),
+      sha256: hostBefore.node.binarySha256,
+    },
+    'Selected original Host must use the staged Node'
+  );
+  assert.deepEqual(
+    { path: profile.hostEntry, sha256: profile.hostEntrySha256 },
+    {
+      path: path.join(checkout, 'packages/legacy-agent-host/dist/cli.js'),
+      sha256: hostBefore.host.entrySha256,
+    },
+    'Selected original Host must use the staged entry'
+  );
   if (diagnostic) diagnostic.step = 'selection-after';
   const after = await readSelection();
   if (diagnostic) {
@@ -375,14 +424,25 @@ export async function captureActualOpenCodeRuntime(
   if (diagnostic) diagnostic.step = 'host-inputs-match';
   assert.deepEqual(hostAfter, hostBefore, 'Host inputs changed during pin observation');
   if (diagnostic) diagnostic.hostInputsMatched = true;
+  if (diagnostic) diagnostic.step = 'captured-selection-current';
+  await selected.assertCurrent();
+  const { files: _files, ...installationEvidence } = installed;
   return {
     installed: true,
     state: 'ready',
     nativeGeneration: before.runtime.nativeGeneration,
-    version: before.runtime.version,
+    ...(publicVersion === undefined ? {} : { version: publicVersion }),
     source: before.runtime.source,
     sourceRevision: before.runtime.sourceRevision,
-    ...installed,
+    ...installationEvidence,
+    selectedHost: {
+      ownerId: selected.owner.ownerId,
+      ownerRevision: selected.owner.revision,
+      descriptorSha256: selected.descriptorSha256,
+      profileSha256: profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256,
+      sourceRevision: selected.sourceRevision,
+      publication: selected.publication,
+    },
     host: { buildId: before.host.buildId, inputs: hostBefore },
   };
 }
