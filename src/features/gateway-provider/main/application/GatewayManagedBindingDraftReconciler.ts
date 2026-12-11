@@ -1,3 +1,5 @@
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+
 import { gatewayHostCreationForSources } from './GatewayHostCreation';
 import {
   getManagedModelRoute,
@@ -23,6 +25,26 @@ interface GatewayManagedDraftRecoveryPort {
     options?: GatewaySavedModelReadOptions
   ): Promise<GatewaySavedMemberModel>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
+}
+
+/** An authored draft may acquire its Host owner; an existing Host owner cannot be replaced. */
+export function assertGatewayHostOwnership(
+  state: GatewayProviderState,
+  binding: GatewayProviderState['bindings'][number],
+  selection: string | undefined,
+  previous = binding.draftChange?.previous
+): void {
+  if (!selection) return;
+  const refs = [binding.gatewayUsageRef, previous?.gatewayUsageRef];
+  const owners = [
+    binding.ownershipSelection,
+    previous?.ownershipSelection,
+    ...state.sources
+      .filter((source) => refs.includes(source.gatewayUsageRef))
+      .map((source) => source.ownershipSelection),
+  ];
+  if (owners.some((owner) => isHostTeamSelectionKey(owner) && owner !== selection))
+    throw new Error('Original Host gateway ownership changed. Refresh and retry.');
 }
 
 export async function reconcileManagedGatewayBindingDraft(input: {
@@ -164,6 +186,12 @@ export async function reconcileManagedGatewayBindingDraft(input: {
     );
     if (index === -1 || (input.shouldRecover && !input.shouldRecover(state.bindings[index])))
       return removedStorageRefs;
+    assertGatewayHostOwnership(
+      state,
+      state.bindings[index],
+      saved.ownershipSelection ?? ownershipSelection,
+      previous
+    );
     const currentStoredSource = state.sources.find(
       (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
     );

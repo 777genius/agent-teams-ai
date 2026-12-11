@@ -179,7 +179,11 @@ async function fixture() {
     feature = createFeature();
     return feature;
   };
-  const replaceFunding = (ownershipSelection: string, previous: typeof binding) =>
+  const replaceFunding = (
+    ownershipSelection: string,
+    previous: typeof binding,
+    editor = 'TEST-editor'
+  ) =>
     feature.bindManagedGetTokMember(
       {
         teamName: 'sandbox',
@@ -197,7 +201,7 @@ async function fixture() {
         runtimeId: 'opencode',
         modelId: 'TEST-other',
       },
-      'TEST-editor',
+      editor,
       previous,
       undefined,
       profile.baseUrl,
@@ -291,6 +295,143 @@ describe('funding across an interrupted save-only Host creation', () => {
     expect(f.client.lookup).toHaveBeenCalledTimes(recoveryLookups);
     expect(f.host().registry.list(f.payload.contextId).teams).toHaveLength(1);
   });
+
+  it.each(['draft', 'direct', 'retained'] as const)(
+    'rejects a foreign Host %s detach before the original save acknowledgement',
+    async (mode) => {
+      const f = await fixture();
+      await f.create();
+      const original = f.host().registry.lookup('TEST-create', f.payload.contextId, f.payload)!;
+      const foreign = f.host().registry.create('TEST-foreign-create', {
+        ...f.payload,
+        teamName: 'TEST-foreign-team',
+      });
+      const selection = hostTeamSelectionKey(foreign.record.binding.handleId);
+      expect(selection).not.toBe(hostTeamSelectionKey(original.record.binding.handleId));
+      const funding =
+        mode === 'retained' ? await f.replaceFunding('sandbox', f.binding, f.owner) : f.binding;
+      const before = await f.state();
+      const secrets = [...f.secrets];
+      expect(before.bindings[0].ownershipSelection).toBe('sandbox');
+      expect(before.sources.every((source) => source.ownershipSelection === 'sandbox')).toBe(true);
+      expect(
+        before.sources.some((source) => source.hostCreation?.commandId === 'TEST-create')
+      ).toBe(true);
+      await expect(
+        f
+          .feature()
+          .unbindGatewayMember(
+            { teamName: 'sandbox', memberName: 'team-lead', expectedBinding: funding },
+            undefined,
+            selection,
+            mode === 'direct' ? undefined : f.owner
+          )
+      ).rejects.toThrow('original Host creation owner changed');
+      expect(await f.state()).toEqual(before);
+      expect([...f.secrets]).toEqual(secrets);
+    }
+  );
+
+  it('holds pending detach while the original Host creation remains unpublished', async () => {
+    const f = await fixture();
+    f.client.create.mockRejectedValue(new BackendRoutingError('unavailable', 'unknown'));
+    await expect(f.create()).rejects.toThrow('unavailable');
+    const before = await f.state();
+    const secrets = [...f.secrets];
+    await expect(
+      f
+        .feature()
+        .unbindGatewayMember(
+          { teamName: 'sandbox', memberName: 'team-lead', expectedBinding: f.binding },
+          undefined,
+          'sandbox',
+          f.owner
+        )
+    ).rejects.toThrow();
+    expect(await f.state()).toEqual(before);
+    expect([...f.secrets]).toEqual(secrets);
+  });
+
+  it('allows the original pending Host detach and its cancellation without losing the marker', async () => {
+    const f = await fixture();
+    await f.create();
+    const published = f.host().registry.lookup('TEST-create', f.payload.contextId, f.payload)!;
+    const selection = hostTeamSelectionKey(published.record.binding.handleId);
+    const before = await f.state();
+    const secrets = [...f.secrets];
+    await f
+      .feature()
+      .unbindGatewayMember(
+        { teamName: 'sandbox', memberName: 'team-lead', expectedBinding: f.binding },
+        undefined,
+        selection,
+        f.owner
+      );
+    const detached = await f.state();
+    expect(detached.bindings[0]).toMatchObject({
+      gatewayUsageRef: f.binding.gatewayUsageRef,
+      boundAt: f.binding.boundAt,
+      ownershipSelection: 'sandbox',
+      draftChange: { kind: 'detach' },
+    });
+    expect(detached.sources).toEqual(before.sources);
+    expect([...f.secrets]).toEqual(secrets);
+    await f.feature().unbindGatewayMember(
+      {
+        teamName: 'sandbox',
+        memberName: 'team-lead',
+        expectedBinding: f.binding,
+        discardDraft: true,
+      },
+      undefined,
+      selection,
+      f.owner
+    );
+    const saved = await f.state();
+    expect(saved.bindings[0]).toMatchObject({
+      gatewayUsageRef: f.binding.gatewayUsageRef,
+      ownershipSelection: selection,
+    });
+    expect(saved.bindings[0].draftChange).toBeUndefined();
+    expect(saved.sources[0].hostCreation).toBeUndefined();
+    expect([...f.secrets]).toEqual(secrets);
+  });
+
+  it.each(['marker', 'draft'] as const)(
+    'does not change a pending binding after its %s changes during the original read',
+    async (changed) => {
+      const f = await fixture();
+      await f.create();
+      const published = f.host().registry.lookup('TEST-create', f.payload.contextId, f.payload)!;
+      const selection = hostTeamSelectionKey(published.record.binding.handleId);
+      const originalRead = f.readOperation.getMockImplementation()!;
+      let intervened: Awaited<ReturnType<typeof f.state>> | undefined;
+      f.readOperation.mockImplementationOnce(async (...args) => {
+        const receipt = await originalRead(...args);
+        await new JsonGatewayProviderStore(f.storePath).mutate((state) => {
+          if (changed === 'marker')
+            state.sources[0].hostCreation!.commandId = 'TEST-replaced-create';
+          else state.bindings[0].draftChange = { kind: 'detach' };
+        });
+        intervened = await f.state();
+        return receipt;
+      });
+      const secrets = [...f.secrets];
+      await expect(
+        f
+          .feature()
+          .unbindGatewayMember(
+            { teamName: 'sandbox', memberName: 'team-lead', expectedBinding: f.binding },
+            undefined,
+            selection,
+            f.owner
+          )
+      ).rejects.toThrow('pending Host funding changed');
+      expect(intervened).toBeDefined();
+      expect(await f.state()).toEqual(intervened);
+      expect([...f.secrets]).toEqual(secrets);
+    }
+  );
 
   it('retains custody for an uncertain original with no receipt and rejects a changed creation intent', async () => {
     const f = await fixture();

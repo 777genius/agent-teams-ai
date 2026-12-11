@@ -808,6 +808,43 @@ test('V2 retains strict version, descriptor, target uniqueness and exact 256 KiB
   assert.equal(runtimeProfileSchema.safeParse({ ...f.profile.runtime, initialModelAdmissions: [seal(padded)] }).success, false);
 });
 
+test(
+  'initial model admission retains the original prompt limit below its byte budget',
+  options,
+  async (t) => {
+    const f = fixture(t, 'v1'),
+      { value } = await v2Admission(f);
+    const { captureDigest: _capture, ...body } = structuredClone(value);
+    for (const length of [100_000, 100_001]) {
+      const candidate = {
+        ...body,
+        action: {
+          method: 'team.launch.start' as const,
+          teamId: f.member.teamId,
+          commandId: 'TEST-prompt-bound',
+          payload: { initialPrompt: 'x'.repeat(length) },
+        },
+      };
+      const sealed = { ...candidate, captureDigest: managementDigest(candidate) };
+      assert.ok(
+        Buffer.byteLength(JSON.stringify(sealed)) < 256 * 1024,
+        'the original prompt contract, not the aggregate record budget, owns this boundary'
+      );
+      const parsed = initialRuntimeModelAdmissionSchema.safeParse(sealed);
+      assert.equal(parsed.success, length === 100_000);
+      if (!parsed.success)
+        assert.ok(
+          parsed.error.issues.some(
+            (issue) =>
+              issue.code === 'too_big' &&
+              issue.maximum === 100_000 &&
+              issue.path.join('.') === 'action.payload.initialPrompt'
+          )
+        );
+    }
+  }
+);
+
 test('V2 scoped readiness verifies its actual parent and keeps the pre-captured cutoff across crypto', options, async t => {
   const f = fixture(t, 'v1');
   const management = { ...teamModelProbeMechanism(f.member),

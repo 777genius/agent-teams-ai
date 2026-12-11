@@ -12,7 +12,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { launchPreparationFingerprint } from '../dist/team-launch/launchPreparation.js';
 import { hasUnopenedLaunchQueue } from '../dist/team-launch/launchRetry.js';
-import { executeTeamLaunch } from '../dist/composition/executeTeamLaunch.js';
+import { executeTeamLaunch, parseTeamLaunchStart } from '../dist/composition/executeTeamLaunch.js';
 import { prepareReadinessCapture } from '../dist/team-launch/launchReadiness.js';
 import { prepareWorktreeLaunch } from '../dist/team-launch/worktreePreparation.js';
 import type { TeamLaunchDefinition, TeamLaunchRecord, NativeContextEvidence } from '../dist/team-launch/contracts.js';
@@ -963,6 +963,57 @@ test('initial prompt belongs to the original launch intent across a lost reply a
       recovered.launch.seal();
     });
   }
+});
+
+test('initial prompt parser retains the owner limit before publishing or opening a runtime', async (t) => {
+  const f = await setup(t, ['A']),
+    { launch } = f.make();
+  const prompt = 'x'.repeat(100_000);
+  const payload = {
+    launchId: f.definition.launchId,
+    rosterRevision: f.definition.rosterRevision,
+    initialPrompt: prompt,
+  };
+  const accepted = parseTeamLaunchStart(payload);
+  assert.equal(accepted.initialPrompt, prompt);
+  const path = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+  const before = f.store.read(path);
+  let callbacks = 0;
+  assert.throws(
+    () => parseTeamLaunchStart({ ...payload, initialPrompt: prompt + 'x' }),
+    /initialPrompt/
+  );
+  assert.throws(
+    () =>
+      launch.start(
+        'TEST-prompt-bound',
+        undefined,
+        () => {
+          callbacks++;
+        },
+        prompt + 'x'
+      ),
+    (error) => error instanceof TeamLaunchError && error.code === 'invalid'
+  );
+  assert.deepEqual(
+    f.store.read(path),
+    before,
+    'oversized prompt cannot publish an original intent'
+  );
+  assert.equal(callbacks, 0);
+  assert.equal(f.opens.size, 0);
+  launch.start(
+    'TEST-prompt-bound',
+    undefined,
+    () => {
+      callbacks++;
+    },
+    accepted.initialPrompt
+  );
+  await settle(launch);
+  assert.equal(callbacks, 1);
+  assert.equal(f.opens.get('A'), 1);
+  launch.seal();
 });
 
 test('ready launch retains policy-skipped members without waiting for their native allocation', async (t) => {

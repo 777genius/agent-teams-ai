@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { captureRuntimeSourceStructuralHistory } from '../dist/composition/runtimeSourceGrantAuthority.js';
+import {
+  captureRuntimeSourceStructuralHistory,
+  type RuntimeSourceHistoryMemo,
+} from '../dist/composition/runtimeSourceGrantAuthority.js';
 
 function ports(signature: () => string | undefined) {
   const calls = { list: 0, read: 0, lost: 0 };
+  const memo: RuntimeSourceHistoryMemo = {};
   return {
     calls,
     value: {
@@ -20,7 +24,7 @@ function ports(signature: () => string | undefined) {
         return { schemaVersion: 1 as const, records: [], current: [] };
       },
       stateSignature: signature,
-      memo: {},
+      memo,
       validatePublication: () => undefined,
       assertOriginal: () => undefined,
       loseOriginal: () => {

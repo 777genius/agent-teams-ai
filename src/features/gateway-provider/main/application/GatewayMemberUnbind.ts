@@ -1,6 +1,14 @@
+import { isDeepStrictEqual } from 'node:util';
+
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+
 import { gatewayBindingKey, GatewayValidationError } from '../../core/domain/index';
 
-import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
+import { gatewayHostCreationForSources } from './GatewayHostCreation';
+import {
+  assertGatewayHostOwnership,
+  reconcileManagedGatewayBindingDraft,
+} from './GatewayManagedBindingDraftReconciler';
 import {
   getManagedModelRoute,
   removeUnreferencedGatewayCredentials,
@@ -15,6 +23,7 @@ import type {
   GatewaySavedMemberModel,
   GatewaySavedModelReadOptions,
 } from '../../core/application/ports';
+import type { GatewayProviderState } from '../../core/domain';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
 interface GatewayUnbindDraftPort {
@@ -74,18 +83,53 @@ export async function unbindGatewayMember(input: {
     throw new GatewayValidationError('Invalid expected gateway binding.');
   const remove = async (): Promise<void> => {
     assertCurrent?.();
-    if (expected) {
-      const snapshot = await store.read();
-      const current = snapshot.bindings.find(
-        (binding) => binding.teamName === teamName && binding.memberName === memberName
-      );
-      if (
-        !current ||
+    const snapshot = await store.read();
+    const current = snapshot.bindings.find(
+      (binding) => binding.teamName === teamName && binding.memberName === memberName
+    );
+    if (
+      expected &&
+      (!current ||
         current.gatewayUsageRef !== expected.gatewayUsageRef ||
-        current.boundAt !== expected.boundAt
-      )
-        return;
-      const source = snapshot.sources.find(
+        current.boundAt !== expected.boundAt)
+    )
+      return;
+    const refs = [current?.gatewayUsageRef, current?.draftChange?.previous?.gatewayUsageRef];
+    const originalSources = snapshot.sources.filter((entry) =>
+      refs.includes(entry.gatewayUsageRef)
+    );
+    const hostCreation = gatewayHostCreationForSources(...originalSources);
+    const pendingWitness = (state: GatewayProviderState) => ({
+      binding: state.bindings.find(
+        (binding) => binding.teamName === teamName && binding.memberName === memberName
+      ),
+      sources: state.sources
+        .filter((entry) => refs.includes(entry.gatewayUsageRef))
+        .map((source) => ({
+          gatewayUsageRef: source.gatewayUsageRef,
+          ownershipSelection: source.ownershipSelection,
+          hostCreation: source.hostCreation,
+          model: getManagedModelRoute(source),
+        })),
+    });
+    const before = structuredClone(pendingWitness(snapshot));
+    const pending = hostCreation
+      ? await drafts?.getMemberModel?.(teamName, memberName, {
+          hostCreation,
+          requireModel: false,
+          ownershipSelection: ownershipSelection ?? current?.ownershipSelection,
+        })
+      : undefined;
+    if (hostCreation && !isHostTeamSelectionKey(pending?.ownershipSelection ?? ''))
+      throw new Error('The original Host creation ownership is unavailable.');
+    assertCurrent?.();
+    const qualifiedSelection = pending?.ownershipSelection ?? ownershipSelection;
+    const assertPendingCurrent = (state: GatewayProviderState) => {
+      if (hostCreation && !isDeepStrictEqual(pendingWitness(state), before))
+        throw new Error('The pending Host funding changed. Refresh and retry.');
+    };
+    if (expected && current) {
+      const source = originalSources.find(
         (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
       );
       if (request.retireSaved) {
@@ -93,7 +137,7 @@ export async function unbindGatewayMember(input: {
           throw new GatewayValidationError(
             'A committed managed binding is required for roster retirement.'
           );
-        if (await drafts.isMemberSaved(teamName, memberName, ownershipSelection))
+        if (await drafts.isMemberSaved(teamName, memberName, qualifiedSelection))
           throw new GatewayValidationError('The participant is still present in the saved roster.');
         const refs = [current.gatewayUsageRef];
         const history = new Map<string, boolean>();
@@ -108,6 +152,8 @@ export async function unbindGatewayMember(input: {
               binding.boundAt === expected.boundAt
           );
           if (index === -1) return;
+          assertPendingCurrent(state);
+          assertGatewayHostOwnership(state, state.bindings[index], qualifiedSelection);
           const [removed] = state.bindings.splice(index, 1);
           const sourceRefs = [
             ...new Set([
@@ -169,6 +215,8 @@ export async function unbindGatewayMember(input: {
           );
           if (index === -1) return;
           const binding = state.bindings[index];
+          assertPendingCurrent(state);
+          assertGatewayHostOwnership(state, binding, qualifiedSelection);
           binding.draftChange = {
             kind: 'detach',
             ...(binding.draftChange?.previous ? { previous: binding.draftChange.previous } : {}),
@@ -197,6 +245,12 @@ export async function unbindGatewayMember(input: {
           );
           if (index === -1) return;
           const binding = state.bindings[index];
+          assertPendingCurrent(state);
+          assertGatewayHostOwnership(
+            state,
+            binding,
+            savedModel.ownershipSelection ?? qualifiedSelection
+          );
           const stored = state.sources.find(
             (entry) => entry.gatewayUsageRef === binding.gatewayUsageRef
           );
@@ -230,7 +284,7 @@ export async function unbindGatewayMember(input: {
     }
     const saved =
       expected && drafts
-        ? await drafts.isMemberSaved(teamName, memberName, ownershipSelection)
+        ? await drafts.isMemberSaved(teamName, memberName, qualifiedSelection)
         : true;
     const used =
       expected && drafts ? await drafts.hasSourceHistory(expected.gatewayUsageRef) : true;
@@ -248,6 +302,8 @@ export async function unbindGatewayMember(input: {
           current.boundAt !== expected.boundAt)
       )
         return;
+      assertPendingCurrent(state);
+      assertGatewayHostOwnership(state, current, qualifiedSelection);
       const managedSource = state.sources.find(
         (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
       );

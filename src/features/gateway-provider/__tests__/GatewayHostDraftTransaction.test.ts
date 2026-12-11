@@ -51,7 +51,11 @@ async function fixture(
       },
     ],
   });
-  const ownership = createHostGatewayTeamOwnership(host.capture, async () => false);
+  let captureHost = host.capture;
+  const ownership = createHostGatewayTeamOwnership(
+    () => captureHost(),
+    async () => false
+  );
   const selected = await ownership.resolveTeamName(team.key);
   const legacyModel = vi.fn(async (): Promise<{ saved: boolean; model?: string }> => {
     // A Host team has no legacy roster; production reports that as unsaved.
@@ -188,6 +192,9 @@ async function fixture(
     persistModel,
     savedA,
     memberName,
+    selectHostReads: (capture: typeof host.capture) => {
+      captureHost = capture;
+    },
   };
 }
 
@@ -449,6 +456,95 @@ describe('Host saved roster and Gateway funding transaction', () => {
         sources: [{ hasActiveBinding: true, ownershipSelection: logical }],
       });
       expect(f.secrets.size).toBe(1);
+      expect(f.legacyModel).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['reconcile', 'binding'],
+    ['reconcile', 'source'],
+    ['reconcile', 'previous'],
+    ['reconcile', 'previous-source'],
+    ['detach', 'binding'],
+    ['detach', 'source'],
+    ['detach', 'previous'],
+    ['detach', 'previous-source'],
+  ] as const)(
+    'holds %s for a different original Host in %s provenance',
+    async (operation, foreign) => {
+      const f = await fixture('alice');
+      const owner = `${process.pid}-TEST-foreign-owner-editor`;
+      const needsDraft = operation === 'reconcile' || foreign.startsWith('previous');
+      const candidate = needsDraft ? await f.bind(f.service, 'b', f.savedA, owner) : f.savedA;
+      if (needsDraft) f.persistModel(candidate.managedModelRoute!);
+      const originalSelection = f.selected.ownershipSelection;
+      const destination = capturedHostTeamReadsFixture();
+      cleanup.push(destination.dispose);
+      const roster = f.team.human.readRoster();
+      const other = destination.addTeam({
+        name: 'sandbox',
+        handleId: 'TEST-destination-handle',
+        ownerResourceRef: 'TEST-destination-owner',
+        savedSettings: { ...roster.savedSettings!, cwd: destination.root },
+        members: roster.members.map(({ memberId, name, role, settings }) => ({
+          memberId,
+          name,
+          role,
+          settings,
+        })),
+      });
+      f.selectHostReads(destination.capture);
+      const selected = await createHostGatewayTeamOwnership(
+        destination.capture,
+        async () => false
+      ).resolveTeamName(other.key);
+      expect(selected.ownershipSelection).not.toBe(originalSelection);
+      expect(
+        await f.getMemberModel('sandbox', 'alice', {
+          ownershipSelection: selected.ownershipSelection,
+        })
+      ).toMatchObject({
+        saved: true,
+        model: candidate.managedModelRoute,
+        ownershipSelection: selected.ownershipSelection,
+      });
+      await f.store.mutate((state) => {
+        const binding = state.bindings[0];
+        const previous = binding.draftChange?.previous;
+        const source = state.sources.find(
+          (row) => row.gatewayUsageRef === candidate.gatewayUsageRef
+        )!;
+        const previousSource =
+          previous && state.sources.find((row) => row.gatewayUsageRef === previous.gatewayUsageRef);
+        // Isolate each retained explicit owner among the authored names accepted by Create.
+        binding.ownershipSelection = 'sandbox';
+        source.ownershipSelection = 'sandbox';
+        if (previous) previous.ownershipSelection = 'sandbox';
+        if (previousSource) previousSource.ownershipSelection = 'sandbox';
+        ({ binding, source, previous, 'previous-source': previousSource })[
+          foreign
+        ]!.ownershipSelection = originalSelection;
+      });
+      const before = await f.store.read();
+      const secrets = [...f.secrets];
+      await expect(
+        operation === 'reconcile'
+          ? f.service.reconcileGatewayDraftBindings(
+              'sandbox',
+              ['alice'],
+              owner,
+              selected.assertCurrent,
+              selected.ownershipSelection
+            )
+          : f.service.unbindMember(
+              { teamName: 'sandbox', memberName: 'alice', expectedBinding: candidate },
+              selected.assertCurrent,
+              selected.ownershipSelection,
+              owner
+            )
+      ).rejects.toThrow('Original Host gateway ownership changed');
+      expect(await f.store.read()).toEqual(before);
+      expect([...f.secrets]).toEqual(secrets);
       expect(f.legacyModel).not.toHaveBeenCalled();
     }
   );
