@@ -155,10 +155,10 @@ export async function readPeerInstalledSelection(userData: string, pin: Installe
 }
 
 /** Join the private selection to the actual existing Main/Host; no resolver, launch or repair is invoked. */
-export async function capturePeerInstalledHost(userData: string, launcherPid: number, pin: InstalledPeerPin, status: CapturedPeerStatus) {
+export async function capturePeerInstalledHost(userData: string, launcherPid: number, pin: InstalledPeerPin, status: CapturedPeerStatus, expectedVersion: string) {
   const { readDesktopNativeHostProcesses } = await import('../legacy-agent-host/desktop-native-stop-fixture.ts');
   const { linuxProcessIdentity } = await import('../legacy-agent-host/desktop-retained-opencode-app.ts');
-  const selected = await readPeerInstalledSelection(userData, pin, status), profile = selected.owner.profile;
+  const selected = await readPeerInstalledSelection(userData, pin, status, expectedVersion), profile = selected.owner.profile;
   const inputs = { node: profile.nodeExecutable, hostEntry: profile.hostEntry };
   const host = readDesktopNativeHostProcesses(inputs, launcherPid).host;
   const identity = (pid: number) => { const { state, ...value } = linuxProcessIdentity(pid); assert.notEqual(state, 'Z'); return value; };

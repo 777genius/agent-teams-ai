@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { capturePeerInstalledHost, prepareNativeDesktopEnvironment, removeDisposablePeerRoot } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
@@ -276,7 +277,7 @@ async function run() {
     if (result.error) throw Error('OpenCode installation failed: ' + result.error); installed = result.value;
   }
   assert.ok(installed.installed && installed.binaryPath?.startsWith(root), 'Actual OpenCode is installed in the disposable profile');
-  assert.equal(installed.version, '1.19.4', 'Original workflow-pinned OpenCode V1 is required');
+  assert.equal(installed.version, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION, 'Original workflow-pinned OpenCode V1 is required');
   if (installed.state === 'failed' && installed.error === 'OpenCode is installed locally. Restart the app to make it available for teams.') {
     phase = 'native-installation-restart-prerequisite';
     const connections = await api('window.electronAPI.agentBackend.getConnections()');
@@ -302,7 +303,7 @@ async function run() {
     const originalVersion = installed.version, originalBinaryPath = installed.binaryPath;
     port = await startDesktop();
     installed = await api('window.electronAPI.openCodeRuntime.getStatus()');
-    const capturedHost = await capturePeerInstalledHost(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, app.pid, before, installed);
+    const capturedHost = await capturePeerInstalledHost(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, app.pid, before, installed, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION);
     assert.deepEqual(await pinInstalled(originalBinaryPath), before, 'New normal Host captures the same installed native bytes');
     setupRestart = { reason: 'normal installation requires first Host restart', originalPid: original.pid,
       originalExitCode: original.exitCode, originalSignal: original.signalCode, originalGroupRetired: true,

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { readPeerInstalledSelection } from './opencode-native-desktop-environment.ts';
 const nonce='57d2b81b-c0c0-4921-be92-968a2d0b7739', teamName='test-host-peer', seed='TEST-seed';
 function fixture() {
@@ -144,6 +145,15 @@ test('peer source file witness preserves the exact installed pin when captured s
   assert.equal(proof.owner.ownerId,'TEST-owner');assert.equal(proof.publication,null);await proof.assertCurrent();
   await f.json(f.pointerPath,{version:1,descriptor:{path:f.profilePath,sha256:'f'.repeat(64)}});
   await assert.rejects(proof.assertCurrent(),/digest changed/);
+});
+test('peer source file witness admits only the expected default Host V1 pin',async t=>{
+  const f=await selectedHostFiles(t),expected=DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
+  await assert.rejects(readPeerInstalledSelection(f.root,f.pin,f.status,expected),/Original installed V1 protocol changed/);
+  f.profile.runtime.providerTemplates[0].protocolRevision=expected;
+  await f.publish();
+  const proof=await readPeerInstalledSelection(f.root,f.pin,f.status,expected);
+  assert.equal(proof.version,expected);await proof.assertCurrent();
+  await assert.rejects(readPeerInstalledSelection(f.root,f.pin,{...f.status,version:'1.19.4'},expected));
 });
 test('peer source file witness keeps the V1 template pin and refuses management protocol metadata',async t=>{
   for(const target of ['template','management']) {
