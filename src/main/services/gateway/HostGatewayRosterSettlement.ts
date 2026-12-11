@@ -53,23 +53,24 @@ export async function settleUncontinuedHostRoster(
     project
       ? project.logicalCommandId !== operation.commandId ||
         project.logicalHandleId !== operation.handle.handleId ||
-        project.logicalTeamId !== original.teamResourceRef ||
+        !reads.matchesNativeTeam(original, project.logicalTeamId) ||
         project.logicalExpectedRevision !== payload.expectedRevision ||
         project.logicalRequestDigest !== requestDigest
       : capture.commandId !== operation.commandId ||
-        capture.teamId !== original.teamResourceRef ||
+        !reads.matchesNativeTeam(original, capture.teamId) ||
         capture.expectedRevision !== payload.expectedRevision ||
         capture.requestDigest !== requestDigest
   )
     return false;
-  const execution = reads.bindings.find(
+  const executions = reads.bindings.filter(
     (entry) =>
-      entry.teamResourceRef === capture.teamId &&
       entry.ownerResourceRef === original.ownerResourceRef &&
       reads.logicalConnection(entry).handle.handleId ===
-        reads.logicalConnection(original).handle.handleId
+        reads.logicalConnection(original).handle.handleId &&
+      reads.matchesNativeTeam(entry, capture.teamId)
   );
-  if (!execution) return false;
+  if (executions.length !== 1) return false;
+  const execution = executions[0]!;
   for (const row of rows) {
     if (
       row.memberName !== capture.target.name ||

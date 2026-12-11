@@ -16,7 +16,12 @@ export interface CapturedHostReadScope {
   feature: Pick<
     DesktopBackendFeature,
     'initialize' | 'discoverBindings' | 'listBindings' | 'authorizeHandle' | 'facade'
-  >;
+  > & {
+    originalTeamOperations: Pick<
+      DesktopBackendFeature['originalTeamOperations'],
+      'matchesNativeTeam'
+    >;
+  };
   contextId: string;
   isCurrent(): boolean;
 }
@@ -74,6 +79,19 @@ export class CapturedHostTeamReads {
     if (!binding?.ownerResourceRef || !binding.teamResourceRef)
       throw new Error('Original Host owner unavailable');
     return binding;
+  }
+
+  matchesNativeTeam(binding: Connection, nativeTeamId: string): boolean {
+    const selected = this.connection(hostTeamSelectionKey(binding.handle.handleId));
+    const matches = this.scope.feature.originalTeamOperations.matchesNativeTeam({
+      contextId: this.contextId,
+      handle: selected.handle,
+      ownerResourceRef: selected.ownerResourceRef!,
+      teamResourceRef: selected.teamResourceRef!,
+      nativeTeamId,
+    });
+    this.assertCurrent();
+    return matches;
   }
 
   logicalConnection(binding: Connection): Connection {

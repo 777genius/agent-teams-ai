@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { pageGroupCatalog } from '../../../../packages/legacy-agent-host/src/group-chats/pageGroupCatalog';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createFilesystemTeamOwner } from '@agent-teams/legacy-agent-host/team/filesystem';
 import { vi } from 'vitest';
 
+import { pageGroupCatalog } from '../../../../packages/legacy-agent-host/src/group-chats/pageGroupCatalog';
 import { hostTeamSelectionKey } from '../../../../src/features/agent-backend/contracts/teamSelection';
 import { BackendOperationsFacade } from '../../../../src/features/agent-backend/main/adapters/input/BackendOperationsFacade';
+import { ownerKey } from '../../../../src/features/agent-backend/main/application/backendBinding';
 import { captureHostTeamReads } from '../../../../src/features/agent-backend/main/application/CapturedHostTeamReads';
+import { matchesOriginalHostNativeTeam } from '../../../../src/features/agent-backend/main/composition/createOriginalHostTeamOperations';
 
 import type { BackendConnectionSnapshot } from '../../../../src/features/agent-backend/contracts/connections';
+import type { BackendScope } from '../../../../src/features/agent-backend/main/application/backendBinding';
 import type { BackendOwnerRouter } from '../../../../src/features/agent-backend/main/application/BackendOwnerRouter';
 import type { CapturedHostReadScope } from '../../../../src/features/agent-backend/main/application/CapturedHostTeamReads';
 import type { CapturedRosterCommands } from '../../../../src/features/agent-backend/main/infrastructure/CapturedRosterCommands';
@@ -24,11 +27,17 @@ type OwnerOptions = Parameters<typeof createFilesystemTeamOwner>[0];
 export function capturedHostTeamReadsFixture(rosterCommands?: CapturedRosterCommands) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-captured-host-reads-')));
   const teams = new Map<string, ReturnType<typeof addTeam>>();
+  const ownerResources = new Map<string, string>();
   let current = true;
   let snapshot: BackendConnectionSnapshot = { state: 'ready', bindings: [] };
   let afterRead: ((method: string) => void) | undefined;
   const groupPageKey = randomUUID();
   const router = {
+    ownerDisplayRef: vi.fn<BackendOwnerRouter['ownerDisplayRef']>((owner) => {
+      const resource = ownerResources.get(ownerKey(owner));
+      if (!resource) throw new Error('Uncaptured TEST owner identity');
+      return resource;
+    }),
     lookup: vi.fn<BackendOwnerRouter['lookup']>(),
     request: vi.fn<BackendOwnerRouter['request']>(async (handle, request) => {
       const team = teams.get(handle.handleId);
@@ -68,6 +77,13 @@ export function capturedHostTeamReadsFixture(rosterCommands?: CapturedRosterComm
     }),
   };
   const facade = new BackendOperationsFacade(router, rosterCommands);
+  const nativeContext: Parameters<typeof matchesOriginalHostNativeTeam>[0] = {
+    get sealed() { return !current; },
+    get state() { return snapshot.state; },
+    router,
+    definitions: () => [...teams.values()].map(team => team.definition),
+    authorizeHandle: (contextId, handle) => feature.authorizeHandle(contextId, handle),
+  };
   const feature: CapturedHostReadScope['feature'] = {
     initialize: vi.fn(async () => undefined),
     discoverBindings: vi.fn(async () => structuredClone(snapshot)),
@@ -75,6 +91,9 @@ export function capturedHostTeamReadsFixture(rosterCommands?: CapturedRosterComm
     authorizeHandle: vi.fn((_contextId, handle) => current &&
       snapshot.bindings.some(row => row.handle.handleId === handle.handleId)),
     facade,
+    originalTeamOperations: {
+      matchesNativeTeam: identity => matchesOriginalHostNativeTeam(nativeContext, identity),
+    },
   };
   const scope: CapturedHostReadScope = {
     feature, contextId: 'TEST-original-context', isCurrent: () => current,
@@ -111,7 +130,20 @@ export function capturedHostTeamReadsFixture(rosterCommands?: CapturedRosterComm
         memberId: member.memberId, label: member.name,
       })),
     };
-    const result = { owner, human: owner.connect('human'), binding, connection,
+    const nativeOwner = { ownerId: 'TEST-owner-' + connection.ownerResourceRef, revision: 'TEST-revision' };
+    ownerResources.set(ownerKey(nativeOwner), connection.ownerResourceRef!);
+    const nativeScope: BackendScope = {
+      projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: binding.teamId,
+      runId: 'TEST-scope-run-' + name, memberId: null, generation: null,
+    };
+    const definition = {
+      handleId: connection.handle.handleId, owner: nativeOwner, contextId: scope.contextId,
+      label: name, members: connection.members,
+      scope: nativeScope,
+      ...(options.projectContextMode ? { projectContextMode: options.projectContextMode } : {}),
+      ...(options.projectContext ? { projectContext: options.projectContext } : {}),
+    };
+    const result = { owner, human: owner.connect('human'), binding, connection, definition,
       key: hostTeamSelectionKey(connection.handle.handleId) };
     teams.set(connection.handle.handleId, result);
     snapshot.bindings.push(connection);

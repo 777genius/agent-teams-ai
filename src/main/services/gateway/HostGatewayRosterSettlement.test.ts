@@ -2,9 +2,10 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
+import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
 import { stableJson } from '@agent-teams/legacy-agent-host/team/command-proof';
 import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-backend/fixtures/capturedHostTeamReadsFixture';
 
@@ -21,10 +22,21 @@ afterEach(() => {
 });
 const digest = (value: unknown) => createHash('sha256').update(stableJson(value)).digest('hex');
 
+function publishOpaqueCatalog(host: ReturnType<typeof capturedHostTeamReadsFixture>) {
+  host.setSnapshot({
+    state: 'ready',
+    bindings: [...host.teams.values()].map(({ connection, definition }) => ({
+      ...connection,
+      teamResourceRef: crossTeamTeamResourceRef(connection.ownerResourceRef!, definition.scope),
+    })),
+  });
+}
+
 async function fixture() {
   const host = capturedHostTeamReadsFixture();
   cleanups.push(host.dispose);
   const team = host.addTeam({ name: 'sandbox', projectContextMode: 'per_project' });
+  publishOpaqueCatalog(host);
   const source = { teamName: 'sandbox', memberName: 'bob', gatewayUsageRef: 'TEST-roster-source' };
   const provider = toOpenCodeGatewayProviderId(source),
     model = `${provider}/gpt-5`;
@@ -105,6 +117,7 @@ async function fixture() {
 describe('original uncontinued Host roster settlement', () => {
   it('settles a durable preparation whose first capture association was never published', async () => {
     const f = await fixture();
+    expect(f.host.snapshot().bindings[0]!.teamResourceRef).not.toBe(f.capture.teamId);
     expect(
       await settleUncontinuedHostRoster(
         f.operation,
@@ -116,6 +129,96 @@ describe('original uncontinued Host roster settlement', () => {
     expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
     expect((await f.readRows())[0].runs).toEqual([]);
   });
+  it.each(['projectId', 'workspaceId', 'teamId', 'runId', 'memberId', 'generation'] as const)(
+    'retains custody when the private native scope changes (%s)',
+    async (field) => {
+      const f = await fixture();
+      f.team.definition.scope = { ...f.team.definition.scope, [field]: `TEST-other-${field}` };
+      expect(
+        await settleUncontinuedHostRoster(
+          f.operation,
+          { ok: false, code: 'hold', outcome: 'rejected', uncontinuedCapture: f.capture },
+          await f.readRows(),
+          f.deps
+        )
+      ).toBe(false);
+      expect(await f.metadata.readPendingHostLaunches()).toHaveLength(1);
+      expect(f.host.router.request).not.toHaveBeenCalled();
+    }
+  );
+  it.each(['native-team', 'context', 'private-owner'] as const)(
+    'retains custody without the original native authority (%s)',
+    async (change) => {
+      const f = await fixture(),
+        capture = structuredClone(f.capture);
+      if (change === 'native-team') {
+        capture.teamId = 'TEST-foreign-native-team';
+        capture.runtimeBinding!.teamId = capture.teamId;
+      } else if (change === 'context') {
+        f.team.definition.contextId = 'TEST-other-context';
+      } else {
+        const foreign = f.host.addTeam({ name: 'foreign', ownerResourceRef: 'TEST-foreign-owner' });
+        f.team.definition.owner = foreign.definition.owner;
+        publishOpaqueCatalog(f.host);
+      }
+      expect(
+        await settleUncontinuedHostRoster(
+          f.operation,
+          { ok: false, code: 'hold', outcome: 'rejected', uncontinuedCapture: capture },
+          await f.readRows(),
+          f.deps
+        )
+      ).toBe(false);
+      expect(await f.metadata.readPendingHostLaunches()).toHaveLength(1);
+      expect(f.host.router.request).not.toHaveBeenCalled();
+    }
+  );
+  it('retains custody when another child in the original family matches the same native team', async () => {
+    const f = await fixture();
+    const child = f.host.addTeam({
+      name: 'ambiguous-child',
+      projectContext: {
+        logicalHandleId: f.team.connection.handle.handleId,
+        projectPath: join(f.host.root, 'TEST-child'),
+        workContextId: 'TEST-child-context',
+      },
+    });
+    child.definition.scope = { ...child.definition.scope, teamId: f.capture.teamId };
+    publishOpaqueCatalog(f.host);
+    expect(
+      await settleUncontinuedHostRoster(
+        f.operation,
+        { ok: false, code: 'hold', outcome: 'rejected', uncontinuedCapture: f.capture },
+        await f.readRows(),
+        f.deps
+      )
+    ).toBe(false);
+    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(1);
+    expect(f.host.router.request).not.toHaveBeenCalled();
+  });
+  it.each(['context', 'catalog', 'authorization'] as const)(
+    'retains custody when the captured read loses current authority (%s)',
+    async (change) => {
+      const f = await fixture(),
+        reads = await f.host.capture();
+      if (change === 'context') f.host.revokeContext();
+      else if (change === 'authorization')
+        vi.mocked(f.host.feature.authorizeHandle).mockReturnValue(false);
+      else f.host.setSnapshot({ state: 'ready', bindings: [] });
+      await expect(
+        settleUncontinuedHostRoster(
+          f.operation,
+          { ok: false, code: 'hold', outcome: 'rejected', uncontinuedCapture: f.capture },
+          await f.readRows(),
+          { ...f.deps, captureHost: async () => reads }
+        )
+      ).rejects.toThrow(
+        change === 'authorization' ? 'Host source binding revoked' : 'Host source context changed'
+      );
+      expect(await f.metadata.readPendingHostLaunches()).toHaveLength(1);
+      expect(f.host.router.request).not.toHaveBeenCalled();
+    }
+  );
   it('fences a stale uncaptured snapshot when another exact binding was published meanwhile', async () => {
     const f = await fixture(),
       stale = await f.readRows();
@@ -177,6 +280,7 @@ describe('original uncontinued Host roster settlement', () => {
           },
         })
       );
+      publishOpaqueCatalog(f.host);
       const captures = children.map(
         (child, i): LiveRosterCaptureView => ({
           ...f.capture,
@@ -212,31 +316,35 @@ describe('original uncontinued Host roster settlement', () => {
         }),
         selectionDigest: 'a'.repeat(64),
       };
-      await settleUncontinuedHostRoster(
-        f.operation,
-        {
-          ok: false,
-          code: 'hold',
-          outcome: 'rejected',
-          uncontinuedCapture: captures[1],
-          projectDefinition: { ...projectDefinition, logicalCommandId: 'TEST-later-command' },
-        },
-        before,
-        f.deps
-      );
+      expect(
+        await settleUncontinuedHostRoster(
+          f.operation,
+          {
+            ok: false,
+            code: 'hold',
+            outcome: 'rejected',
+            uncontinuedCapture: captures[1],
+            projectDefinition: { ...projectDefinition, logicalCommandId: 'TEST-later-command' },
+          },
+          before,
+          f.deps
+        )
+      ).toBe(false);
       expect(await f.metadata.readPendingHostLaunches()).toHaveLength(before.length);
-      await settleUncontinuedHostRoster(
-        f.operation,
-        {
-          ok: false,
-          code: 'hold',
-          outcome: 'rejected',
-          uncontinuedCapture: captures[1],
-          projectDefinition,
-        },
-        await f.readRows(),
-        f.deps
-      );
+      expect(
+        await settleUncontinuedHostRoster(
+          f.operation,
+          {
+            ok: false,
+            code: 'hold',
+            outcome: 'rejected',
+            uncontinuedCapture: captures[1],
+            projectDefinition,
+          },
+          await f.readRows(),
+          f.deps
+        )
+      ).toBe(true);
       expect(await f.metadata.readPendingHostLaunches()).toEqual([
         expect.objectContaining({
           id: before[0].id,

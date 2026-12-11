@@ -202,6 +202,11 @@ function fixture() {
     authorizeHandle: (contextId, handle) =>
       contextId === 'local' && bindings.some((row) => row.handle.handleId === handle.handleId),
     facade,
+    originalTeamOperations: {
+      matchesNativeTeam: () => {
+        throw new Error('Unexpected native-team qualification in BudgetStop');
+      },
+    },
   };
   let active: { feature: typeof feature; selected: boolean } | undefined = {
     feature,
