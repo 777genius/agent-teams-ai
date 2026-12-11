@@ -2098,7 +2098,7 @@ test('explicit candidate evidence survives real seed-to-start manifest handoff',
   await writeFile(
     platform,
     `
-    export { sameIdentity, ownedTree, windowsBuildEnvironmentPresence, projectWindowsBuildResult } from ${JSON.stringify(platformHelper.href)};
+    export { sameIdentity, ownedTree, windowsBuildEnvironmentPresence, projectWindowsBuildResult, readWindowsConfigureDetails } from ${JSON.stringify(platformHelper.href)};
     export const assertPortAvailable = () => { throw new Error('TEST_HANDOFF_VERIFIED_BEFORE_LAUNCH'); };
     export const powershell = () => { throw new Error('TEST_HANDOFF_UNEXPECTED_POWERSHELL'); };
     // This packaged-only mock must expose the dev E2E port helper, but never use it.

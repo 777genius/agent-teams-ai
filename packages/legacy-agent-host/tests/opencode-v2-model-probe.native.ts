@@ -57,7 +57,8 @@ test(
     const nativePids: number[] = [];
     const steps: string[] = [];
     const hosts: ReturnType<ReturnType<typeof startHost>['facts']>[] = [];
-    const passive = createPassiveNativeDiagnosticCapture();
+    const passive = createPassiveNativeDiagnosticCapture(
+      createHash('sha256').update(JSON.stringify('TEST-original')).digest('hex'));
     let hostEpoch = 0;
     let host: ReturnType<typeof startHost> | undefined;
     let originalProfiledHost: ReturnType<typeof startHost> | undefined;
@@ -544,6 +545,7 @@ test(
               configurationCapture,
               originalHostCpu,
               passiveNativeDiagnostics: passive.entries,
+              lastObservedOriginalProbe: passive.lastObservedOriginalProbe,
               vendorAuthQualified: false,
               desktopQualified: false,
               releaseQualified: false,
@@ -564,6 +566,7 @@ test(
             configurationCapture, cpuStatus: originalHostCpu.status, cpu: projectOriginalHostCpuFailure(originalHostCpu),
             unknownProbeCancelled, catalogAttempted, catalogCompleted, catalogPhase, catalogReply,
             modelRequests: requests.length, cleanup, traceLimited: passive.limited,
+            lastObservedOriginalProbe: passive.lastObservedOriginalProbe,
             metadataFailure: failure ? { epoch: failure.epoch, stage: failure.stage, code: failure.code,
               elapsedMs: failure.durationMs, deadlineExpired: failure.deadlineExpired, aborted: failure.aborted } : null });
           if (Buffer.byteLength(line) <= 2048) console.log(line);

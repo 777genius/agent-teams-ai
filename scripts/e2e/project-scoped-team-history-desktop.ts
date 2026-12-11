@@ -24,6 +24,7 @@ import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from 
 import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHostSelection } from './windows-product-native-identity.mjs';
 import { projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from '../legacy-agent-host/desktop-backend-failures.ts';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
+import { readHistoryImportDiagnostic, type HistoryImportDiagnosticWindow } from '../legacy-agent-host/desktop-retained-open-diagnostics.ts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import type { BackendActivitySnapshot, BackendCommandReceipt, BackendLaunchSnapshot, BackendRosterConfiguration,
@@ -2740,6 +2741,7 @@ async function run() {
   let success = false;
   let successReceipt: Record<string, unknown> | undefined;
   let cleanupError: unknown;
+  let importFailureWindow: HistoryImportDiagnosticWindow | undefined;
   try {
     model = await startGroupChatModelServer(path.join(f.screenshots, 'native-model.ndjson'),
       body => observeNativeModel(f, body));
@@ -2820,6 +2822,11 @@ async function run() {
     };
   } catch (error) {
     const diagnostics = failureDiagnostics();
+    if (diagnostics.stage === 'schedules') importFailureWindow = {
+      startedAtMs: diagnosticStage.startedAtMs,
+      failedAtMs: diagnosticStage.startedAtMs + diagnostics.stageElapsedMs,
+      platform: process.platform,
+    };
     console.error('TEST_PROJECT_HISTORY_FAILURE ' + JSON.stringify(diagnostics));
     await cdp?.screenshot(path.join(f.screenshots, 'failure.png')).catch(() => undefined);
     const failure = {
@@ -2858,6 +2865,15 @@ async function run() {
     app?.unref();
     if (success && !keep && process.env.PROJECT_TEAM_E2E_REMOVE_FIXTURE === '1') {
       await rm(f.root, { recursive: true, force: true });
+    }
+    if (importFailureWindow) {
+      try {
+        const observation = await readHistoryImportDiagnostic({ root: f.root, window: importFailureWindow });
+        console.error('TEST_PROJECT_HISTORY_IMPORT_GUARD ' + JSON.stringify({
+          schemaVersion: 1, source: 'original-post-cleanup-app-log', atomicWithFailedWait: false,
+          establishesCustodyOrCause: false, ...observation,
+        }));
+      } catch { /* Diagnostic file IO or output cannot replace the original failure or cleanup. */ }
     }
     teardownFinished = true;
     // Unref only after cleanup: failures cannot silently exit before reporting.

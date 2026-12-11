@@ -275,6 +275,32 @@ export function isCompleteSmokeProof(proof, kind, models) {
     });
 }
 
+function projectFullChildFailure(stdout, stderr) {
+  const result = { diagnosticOnly: true, reportedClass: 'unknown', frame: null };
+  for (const raw of [stderr, stdout]) {
+    if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 65536) continue;
+    const text = raw.replace(/\u001b\[[0-9;]*m/g, '');
+    if (result.reportedClass === 'unknown') {
+      for (const [pattern, kind] of [
+        [/^Error: Live proof requires an intact wrapper-owned isolated environment/m, 'environment-guard'],
+        [/^(?:Error: )?(?:Failed to load|Cannot find module|Failed to resolve import)\b/m, 'module-load'],
+        [/^AssertionError(?: \[ERR_ASSERTION\])?:/m, 'assertion'],
+        [/^SyntaxError:/m, 'syntax'], [/^TypeError:/m, 'type'], [/^ReferenceError:/m, 'reference'],
+        [/^Error: (?:Test timed out|Hook timed out|Timed out waiting)\b/m, 'timeout'],
+      ]) if (pattern.test(text)) { result.reportedClass = kind; break; }
+    }
+    if (result.frame) continue;
+    const frames = /^[ \t]*(?:at (?:async )?(?:[A-Za-z_$][A-Za-z0-9_$. ]{0,79} \()?|❯ (?:[A-Za-z_$][A-Za-z0-9_$.]{0,79} )?)(?:file:\/\/\/|\/)?(?:[^()\r\n]{1,1024}\/)?(test\/opencode-proof\.setup\.ts|test\/main\/services\/team\/(?:OpenCodeFullTeamCollaboration\.live\.test|openCodeMixedTeamHarness|openCodeMixedTeamEvidence)\.ts|scripts\/prove-opencode-full-team\.mjs):([1-9]\d{0,5}):([1-9]\d{0,4})\)?\r?$/gm;
+    for (const match of text.matchAll(frames)) {
+      const line = match[0].trimEnd();
+      if (line.includes(' (') !== line.endsWith(')')) continue;
+      result.frame = { owner: match[1].split('/').at(-1), line: Number(match[2]), column: Number(match[3]) };
+      break;
+    }
+  }
+  return result;
+}
+
 export async function runFullTeamSmoke({
   sourceEnv = process.env,
   preflight = preflightOpenCodeFullTeamEnvironment,
@@ -510,6 +536,12 @@ export async function runFullTeamSmoke({
       }
     );
     // Do not echo provider/CLI output: runtime errors can contain credential text.
+    if (result.error || result.status !== 0) {
+      try {
+        const line = 'TEST_FULL_CHILD_FAILURE ' + JSON.stringify(projectFullChildFailure(result.stdout, result.stderr));
+        if (Buffer.byteLength(line, 'utf8') <= 1024) log(line);
+      } catch { /* Observation cannot change the original result or cleanup. */ }
+    }
     if (result.error) throw new Error('Live test process failed; inspect owned state');
     if (result.status === 0) {
       const proof = JSON.parse(fs.readFileSync(path.join(proofDirectory, 'proof.json'), 'utf8'));

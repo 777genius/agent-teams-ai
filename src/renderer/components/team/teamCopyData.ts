@@ -1,7 +1,10 @@
+import { isHostTeamSelectionKey } from '@features/agent-backend/renderer';
 import { isTeamEffortLevel } from '@shared/utils/effortLevels';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { normalizeTeamMemberMcpPolicy } from '@shared/utils/teamMemberMcpPolicy';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
+
+import { sanitizeTeamName } from './dialogs/createTeamSubmissionValidation';
 
 import type {
   EffortLevel,
@@ -10,6 +13,7 @@ import type {
   TeamProviderBackendId,
   TeamProviderId,
   TeamProvisioningMemberInput,
+  TeamSummary,
 } from '@shared/types';
 
 interface CopyableTeamMember {
@@ -35,6 +39,21 @@ export function generateUniqueName(sourceName: string, existingNames: string[]):
     const candidate = `${base}-${i}`;
     if (!existing.has(candidate)) return candidate;
   }
+}
+
+export function generateCopiedTeamName(
+  key: string,
+  teams: readonly Pick<TeamSummary, 'teamName' | 'displayName'>[]
+): string {
+  const names = teams.map((team) =>
+    isHostTeamSelectionKey(team.teamName)
+      ? sanitizeTeamName(team.displayName?.trim() ?? '')
+      : team.teamName
+  );
+  const hostSource = isHostTeamSelectionKey(key);
+  const source = hostSource ? (names[teams.findIndex((team) => team.teamName === key)] ?? '') : key;
+  if (hostSource && !source) throw new Error('Copy source name unavailable');
+  return generateUniqueName(source, names);
 }
 
 function normalizeCopyString(value: unknown): string | undefined {

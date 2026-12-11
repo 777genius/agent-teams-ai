@@ -5,18 +5,64 @@ import type {
   LegacyStoppedSourceDiagnosticBoundary,
 } from './retainedLegacyOpenDiagnosticContract';
 
-const boundaries = new WeakMap<object, LegacyStoppedSourceDiagnosticBoundary | undefined>();
+export interface LegacyStoppedNativeCustodyFacts {
+  readonly launchAbsent: boolean;
+  readonly nativeIdentityEmpty: boolean;
+  readonly originalReleasePresent: boolean;
+  readonly firstBlockingArtifact: 'not-read' | 'work-sync' | 'other-native';
+}
+interface SourceObservation {
+  boundary: LegacyStoppedSourceDiagnosticBoundary;
+  nativeCustody?: LegacyStoppedNativeCustodyFacts;
+}
+const boundaries = new WeakMap<object, Readonly<SourceObservation> | undefined>();
 const ownerFacts = new WeakMap<object, readonly LegacyStoppedOwnerFact[] | undefined>();
+
+function nativeCustodyFacts(value: unknown): LegacyStoppedNativeCustodyFacts | undefined {
+  try {
+    if (!value || typeof value !== 'object') return;
+    const own = (key: string): unknown => {
+      const field = Object.getOwnPropertyDescriptor(value, key);
+      return field && 'value' in field ? field.value : undefined;
+    };
+    const launchAbsent = own('launchAbsent');
+    const nativeIdentityEmpty = own('nativeIdentityEmpty');
+    const originalReleasePresent = own('originalReleasePresent');
+    const firstBlockingArtifact = own('firstBlockingArtifact');
+    if (
+      typeof launchAbsent !== 'boolean' ||
+      typeof nativeIdentityEmpty !== 'boolean' ||
+      typeof originalReleasePresent !== 'boolean' ||
+      (firstBlockingArtifact !== 'not-read' &&
+        firstBlockingArtifact !== 'work-sync' &&
+        firstBlockingArtifact !== 'other-native')
+    )
+      return;
+    return Object.freeze({
+      launchAbsent,
+      nativeIdentityEmpty,
+      originalReleasePresent,
+      firstBlockingArtifact,
+    });
+  } catch {
+    return;
+  }
+}
 
 /** Private observation on the original error; never mutate a source or error record. */
 export function rememberLegacyStoppedSourceBoundary(
   error: object,
-  boundary: LegacyStoppedSourceDiagnosticBoundary
+  boundary: LegacyStoppedSourceDiagnosticBoundary,
+  nativeCustody?: unknown
 ): void {
   try {
     // A reused error cannot identify one describe call. Keep it ambiguous thereafter,
     // including when two callers defer observing the same original rejection.
-    boundaries.set(error, boundaries.has(error) ? undefined : boundary);
+    const reused = boundaries.has(error);
+    boundaries.set(error, undefined);
+    if (reused) return;
+    const facts = boundary === 'native-release' ? nativeCustodyFacts(nativeCustody) : undefined;
+    boundaries.set(error, Object.freeze({ boundary, ...(facts ? { nativeCustody: facts } : {}) }));
   } catch {
     // Missing diagnostic data cannot replace the original refusal.
   }
@@ -25,7 +71,13 @@ export function rememberLegacyStoppedSourceBoundary(
 export function readLegacyStoppedSourceBoundary(
   error: unknown
 ): LegacyStoppedSourceDiagnosticBoundary | undefined {
-  return error && typeof error === 'object' ? boundaries.get(error) : undefined;
+  return error && typeof error === 'object' ? boundaries.get(error)?.boundary : undefined;
+}
+
+export function readLegacyStoppedNativeCustody(
+  error: unknown
+): LegacyStoppedNativeCustodyFacts | undefined {
+  return error && typeof error === 'object' ? boundaries.get(error)?.nativeCustody : undefined;
 }
 
 /** Observe the already-read vector only. Never call an owner or evaluate a counter accessor. */

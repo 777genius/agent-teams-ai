@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { importStoppedLegacyTeam } from '../../../src/features/agent-backend/main/application/importStoppedLegacyTeam';
 import { LegacyStoppedImportHold } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createStoppedImportDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createStoppedImportDiagnostic';
+import { readLegacyStoppedNativeCustody, rememberLegacyStoppedSourceBoundary } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { formatPersistentLogMessage } from '../../../src/main/utils/persistentAppLog';
 import { addLogSink, createLogger } from '../../../src/shared/utils/logger';
 
@@ -137,6 +138,42 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     ]);
     expect(f.client.publish).not.toHaveBeenCalled();
     expect(f.client.retry).not.toHaveBeenCalled();
+  });
+
+  it('keeps original custody facts immutable through the durable logger and drops reused-error evidence', async () => {
+    const f = fixture(), messages: string[] = [], original = new LegacyStoppedImportHold('native-custody-unverified');
+    let reads = 0;
+    const facts = { launchAbsent: true, nativeIdentityEmpty: true,
+      originalReleasePresent: false, firstBlockingArtifact: 'work-sync' };
+    Object.defineProperty(facts, 'PRIVATE-extra', { get() { reads++; throw new Error('PRIVATE'); } });
+    rememberLegacyStoppedSourceBoundary(original, 'native-release', facts);
+    facts.firstBlockingArtifact = 'PRIVATE-mutated';
+    prepared.mockRejectedValue(original);
+    const remove = addLogSink(entry => {
+      if (entry.namespace === 'StoppedTeamImport') messages.push(formatPersistentLogMessage(entry.args));
+    });
+    try {
+      expect(await importStoppedLegacyTeam({ ...f.options, observeFailure: observation =>
+        createLogger('StoppedTeamImport').diagnostic('Stopped Team import refusal', observation) }))
+        .toEqual({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' });
+      expect(messages).toEqual(['Stopped Team import refusal ' + JSON.stringify({
+        source: 'application', phase: 'prepare', category: 'native-custody-unverified',
+        outcome: 'not-dispatched', nativeCustody: { launchAbsent: true, nativeIdentityEmpty: true,
+          originalReleasePresent: false, firstBlockingArtifact: 'work-sync' },
+      })]);
+      expect(messages.join()).not.toMatch(/PRIVATE|TEST-private/);
+      expect(f.client.publish).not.toHaveBeenCalled();
+      expect(f.client.retry).not.toHaveBeenCalled();
+      rememberLegacyStoppedSourceBoundary(original, 'native-release', facts);
+      expect(readLegacyStoppedNativeCustody(original)).toBeUndefined();
+      const malformed = new LegacyStoppedImportHold('native-custody-unverified');
+      rememberLegacyStoppedSourceBoundary(malformed, 'native-release',
+        Object.defineProperty({}, 'launchAbsent', { get() { reads++; return true; } }));
+      expect(readLegacyStoppedNativeCustody(malformed)).toBeUndefined();
+      expect(reads).toBe(0);
+      const observer = createStoppedImportDiagnostic('application', () => { throw new Error('PRIVATE-sink'); });
+      expect(() => observer('prepare', malformed, 'not-dispatched')).not.toThrow();
+    } finally { remove(); }
   });
 
   it('retains one closed prepare boundary through the original logger and persistent message formatter', async () => {

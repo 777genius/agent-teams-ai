@@ -22,6 +22,7 @@ import {
   rememberLegacyStoppedSourceBoundary,
 } from './legacyStoppedSourceDiagnostic';
 
+import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic';
 import type { LegacyStoppedSourceDiagnosticBoundary } from './retainedLegacyOpenDiagnosticContract';
 import type {
   SnapshotHeader,
@@ -175,6 +176,7 @@ export function createLegacyStoppedTeamSource(
     async describe(): Promise<SnapshotHeader> {
       current();
       let boundary: LegacyStoppedSourceDiagnosticBoundary = 'config-read';
+      let nativeCustody: LegacyStoppedNativeCustodyFacts | undefined;
       try {
         let config: Record<string, unknown> | null = null;
         try {
@@ -321,17 +323,32 @@ export function createLegacyStoppedTeamSource(
         // Exact original owner release is independent of stopped display or PID liveness.
         boundary = 'native-release';
         const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
+        let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
+          'not-read';
         if (
           launch.status !== 'absent' ||
           (!nativeRelease &&
             (nativeIdentity !== 'empty' ||
-              readdirSync(team).some((name) =>
-                /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
-                  name
-                )
-              )))
-        )
+              readdirSync(team).some((name) => {
+                const blocked =
+                  /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
+                    name
+                  );
+                if (blocked)
+                  firstBlockingArtifact = name.startsWith('.member-work-sync')
+                    ? 'work-sync'
+                    : 'other-native';
+                return blocked;
+              })))
+        ) {
+          nativeCustody = {
+            launchAbsent: launch.status === 'absent',
+            nativeIdentityEmpty: nativeIdentity === 'empty',
+            originalReleasePresent: Boolean(nativeRelease),
+            firstBlockingArtifact,
+          };
           return hold('native-custody-unverified');
+        }
         boundary = 'source-roots';
         const gaps: SnapshotHeader['gaps'] = [];
         for (const root of binding.roots) {
@@ -394,7 +411,7 @@ export function createLegacyStoppedTeamSource(
         };
       } catch (error) {
         if (error instanceof LegacyStoppedImportHold) {
-          rememberLegacyStoppedSourceBoundary(error, boundary);
+          rememberLegacyStoppedSourceBoundary(error, boundary, nativeCustody);
           throw error;
         }
         return hold('source-unreadable', boundary);

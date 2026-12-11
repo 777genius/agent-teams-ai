@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -12,7 +12,9 @@ import {
   LEGACY_STOPPED_OWNER_FACT_NAMES,
 } from '../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract.ts';
 import {
+  projectHistoryImportDiagnostics,
   projectRetainedOpenDiagnostics,
+  readHistoryImportDiagnostic,
   readRetainedOpenDiagnostic,
   type RetainedOpenDiagnosticBinding,
   type RetainedOpenDiagnosticFiles,
@@ -435,4 +437,103 @@ test('both actual retained callsites keep one original expression and clear bind
       assert.equal(result.error, rejected ? error : undefined);
     }
   }
+});
+
+const historyWindow = { startedAtMs: Date.parse('2026-11-18T09:59:59.000Z'),
+  failedAtMs: Date.parse('2026-11-18T10:00:01.000Z'), platform: 'linux' as const };
+const historyFacts = { launchAbsent: true, nativeIdentityEmpty: true,
+  originalReleasePresent: false, firstBlockingArtifact: 'work-sync' };
+const historyPayload = { source: 'application', phase: 'prepare', category: 'native-custody-unverified',
+  outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: historyFacts };
+const historyLine = (fields: Record<string, unknown> = {}, outer: Record<string, unknown> = {}) =>
+  envelope('Stopped Team import refusal ' + JSON.stringify({ ...historyPayload, ...fields }),
+    { namespace: 'StoppedTeamImport', ...outer });
+const historyObserved = { status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
+  outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: historyFacts };
+
+test('History projects one original-window native refusal and finite guard facts without raw log data', () => {
+  assert.deepEqual(projectHistoryImportDiagnostics({ main: ordinary + historyLine(), rotated: ordinary }, historyWindow),
+    historyObserved);
+  for (const nativeCustody of [
+    { ...historyFacts, firstBlockingArtifact: 'other-native' },
+    { ...historyFacts, nativeIdentityEmpty: false, firstBlockingArtifact: 'not-read' },
+    { ...historyFacts, launchAbsent: false, originalReleasePresent: true, firstBlockingArtifact: 'not-read' },
+  ]) assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine({ nativeCustody }) }, historyWindow),
+    { ...historyObserved, nativeCustody });
+  const result = JSON.stringify(projectHistoryImportDiagnostics({ main: ordinary + historyLine() }, historyWindow));
+  assert.equal(result.includes('TEST-private'), false);
+  assert.equal(result.includes('2026'), false);
+  assert.ok(Buffer.byteLength(result) < 512);
+});
+
+test('History missing stale duplicate malformed and unrelated records remain unknown', () => {
+  const cases: [string, string, string?][] = [
+    [ordinary, 'record-absent'],
+    [historyLine({}, { t: '2026-11-18T09:59:58.999Z' }), 'record-absent'],
+    [historyLine() + historyLine(), 'duplicate-record'],
+    [historyLine(), 'duplicate-record', historyLine()],
+    [historyLine({ source: 'desktop' }), 'record-absent'],
+    [historyLine({}, { process: 'renderer' }), 'foreign-record'],
+    [historyLine({}, { platform: 'darwin' }), 'foreign-record'],
+    [historyLine({}, { t: '2026-02-30T10:00:00.000Z' }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, launchAbsent: 'PRIVATE' } }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, PRIVATE: 'secret' } }), 'invalid-log'],
+    [historyLine({ nativeCustody: undefined }), 'invalid-log'],
+    [historyLine({ outcome: 'unknown' }), 'invalid-log'],
+    [historyLine({ prepareBoundary: 'PRIVATE' }), 'invalid-log'],
+    [historyLine({ PRIVATE: 'path' }), 'invalid-log'],
+    [historyLine().trimEnd(), 'invalid-log'],
+  ];
+  for (const [main, reason, rotated] of cases)
+    assert.deepEqual(projectHistoryImportDiagnostics({ main, rotated }, historyWindow),
+      { status: 'diagnostic-unknown', reason });
+  let accessed = 0;
+  const getterWindow = Object.defineProperty({ ...historyWindow }, 'startedAtMs', { get() { accessed++; return 0; } });
+  assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine() }, getterWindow),
+    { status: 'diagnostic-unknown', reason: 'not-correlated' });
+  assert.equal(accessed, 0);
+});
+
+test('History reads only the original user-data logs under unchanged private POSIX file policy', {
+  skip: process.platform !== 'linux' && process.platform !== 'darwin',
+}, async t => {
+  const fixture = await privateLogs(t, historyLine({}, { platform: process.platform }));
+  await rename(join(fixture.root, 'userData'), join(fixture.root, 'user-data'));
+  const root = await realpath(fixture.root), directory = join(root, 'user-data', 'logs');
+  const file = join(directory, 'app-errors.ndjson'), window = { ...historyWindow, platform: process.platform };
+  assert.deepEqual(await readHistoryImportDiagnostic({ root, window }), historyObserved);
+  await writeFile(join(directory, 'app-errors.1.ndjson'), historyLine({}, { platform: process.platform }));
+  assert.deepEqual(await readHistoryImportDiagnostic({ root, window }),
+    { status: 'diagnostic-unknown', reason: 'duplicate-record' });
+  await rm(join(directory, 'app-errors.1.ndjson'));
+  await writeFile(file, historyLine().trimEnd());
+  assert.deepEqual(await readHistoryImportDiagnostic({ root, window }),
+    { status: 'diagnostic-unknown', reason: 'invalid-log' });
+  await writeFile(file, Buffer.alloc(2 * 1024 * 1024 + 1));
+  assert.deepEqual(await readHistoryImportDiagnostic({ root, window }),
+    { status: 'diagnostic-unknown', reason: 'log-limit' });
+  await rm(file);
+  const foreign = join(root, 'TEST-private-foreign');
+  await writeFile(foreign, historyLine({}, { platform: process.platform }), { mode: 0o600 });
+  await link(foreign, file);
+  assert.deepEqual(await readHistoryImportDiagnostic({ root, window }),
+    { status: 'diagnostic-unknown', reason: 'unsafe-log' });
+  await rm(file);
+  await symlink(foreign, file);
+  assert.deepEqual(await readHistoryImportDiagnostic({ root, window }),
+    { status: 'diagnostic-unknown', reason: 'unsafe-log' });
+});
+
+test('History does no file IO without its interval or on Windows or without an original POSIX owner', async () => {
+  const fixture = finiteFiles();
+  assert.deepEqual(await readHistoryImportDiagnostic({ root: fixture.root, window: undefined }, fixture.io),
+    { status: 'diagnostic-unknown', reason: 'not-correlated' });
+  assert.deepEqual(await readHistoryImportDiagnostic({
+    root: fixture.root, window: { ...historyWindow, platform: 'win32' },
+  }, fixture.io), { status: 'diagnostic-unknown', reason: 'unsafe-log' });
+  assert.deepEqual(await readHistoryImportDiagnostic({
+    root: fixture.root, window: historyWindow,
+  }, { ...fixture.io, owner: () => undefined }), { status: 'diagnostic-unknown', reason: 'unsafe-log' });
+  assert.deepEqual(fixture.calls, []);
 });

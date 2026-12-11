@@ -99,7 +99,7 @@ test('failed Create retains only closed button facts and the same error without 
   }, original), error => error === original);
   assert.equal(reads, 1); assert.equal(guards, 2); assert.equal(mutations, 0);
   assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1,
-    status: 'observed', ...createObservation() }]);
+    status: 'observed', ...createObservation(), authority: { role: 'unknown', v: 1, state: 'unknown' } }]);
   assert(!JSON.stringify(rows).includes(source.privateText));
 });
 
@@ -157,13 +157,99 @@ test('completion failure facts survive sink mutation and preserve the original e
     }, original, 'create-completion-unavailable'), error => error === original);
     const unavailable = ['read', 'before', 'after', 'malformed'].includes(phase);
     const expected = { action: 'create-completion-unavailable', schemaVersion: 1,
-      ...(unavailable ? { status: 'unavailable' } : { status: 'observed', ...createObservation() }) };
+      ...(unavailable ? { status: 'unavailable' } : { status: 'observed', ...createObservation(),
+        authority: { role: 'unknown', v: 1, state: 'unknown' } }) };
     assert.deepEqual(rows, [expected]);
     assert.equal(reads, phase === 'before' ? 0 : 1);
     assert.equal(guards, ['read', 'before'].includes(phase) ? 1 : 2);
     assert.equal(mutations, 0);
-    assert.deepEqual(output, phase === 'stdout' ? [] : ['TEST_WINDOWS_CREATE_FAILURE ' + JSON.stringify(expected)]);
+    assert.deepEqual(output.map((line) => {
+      assert(line.startsWith('TEST_WINDOWS_CREATE_FAILURE '));
+      return JSON.parse(line.slice('TEST_WINDOWS_CREATE_FAILURE '.length));
+    }), phase === 'stdout' ? [] : [expected]);
     assert(!JSON.stringify(output).includes(secret));
+  }
+});
+
+const markerValue = { v: 1, state: 'observed', providers: [{
+  provider: 'anthropic', check: 'failed', loading: false, supported: true, authenticated: true,
+  teamLaunch: false, outcome: 'pending', error: 'partial_response', verification: 'unknown',
+  refresh: 'idle', modelCheck: 'idle', catalog: null,
+}] };
+
+test('Create authority evidence requires a unique notice and canonical own marker data', async (t) => {
+  const marker = JSON.stringify(markerValue), secret = 'PRIVATE_NOT_FOR_EVIDENCE', output: string[] = [];
+  const unknown = { role: 'unknown', v: 1, state: 'unknown' };
+  let accessed = 0;
+  t.mock.method(console, 'error', (line: string) => { output.push(line); });
+  const valid = { ...createObservation(), authorityRole: 'alert', authorityMarker: marker };
+  const accessor = Object.defineProperties(createObservation(), {
+    authorityRole: { get() { accessed++; throw new Error(secret); } },
+    authorityMarker: { get() { accessed++; throw new Error(secret); } },
+  });
+  const sources: Record<string, unknown>[] = [valid, accessor,
+    Object.setPrototypeOf(createObservation(), { authorityRole: 'alert', authorityMarker: marker }),
+    ...[0, 2].map(authorityNotices => ({ ...valid, authorityNotices })),
+    ...[undefined, null, 1, secret, ' ' + marker, 'x'.repeat(1537),
+      JSON.stringify({ ...markerValue, privateText: secret }),
+      { toJSON() { accessed++; throw new Error(secret); } },
+    ].map(authorityMarker => ({ ...createObservation(), authorityRole: secret, authorityMarker })),
+  ];
+  for (const source of sources) {
+    const original = new Error('original Create failure'), rows: Record<string, unknown>[] = [];
+    let reads = 0, guards = 0;
+    await assert.rejects(retainWindowsCreateFailure({ evaluate: async () => { reads++; return source; } }, {
+      assertOwnedRenderer() { guards++; }, step(value) { rows.push(value); },
+    }, original), error => error === original);
+    assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1,
+      status: 'observed', ...createObservation(), authorityNotices: source.authorityNotices,
+      authority: source === valid ? { role: 'alert', ...markerValue } : unknown }]);
+    assert.equal(reads, 1); assert.equal(guards, 2);
+  }
+  assert.equal(accessed, 0);
+  assert.equal(output.length, sources.length);
+  assert(!JSON.stringify(output).includes(secret));
+});
+
+test('same Create DOM sample retains facts when optional notice attributes fail', async () => {
+  for (const mode of ['single', 'absent', 'multiple', 'role-throw', 'marker-throw']) {
+    const original = new Error('original Create failure'), attributes: string[] = [];
+    const rows: Record<string, unknown>[] = [];
+    const notice = { getAttribute(name: string) {
+      attributes.push(name);
+      assert(['role', 'data-provider-launch-authority'].includes(name));
+      if (mode === 'role-throw' && name === 'role' ||
+          mode === 'marker-throw' && name === 'data-provider-launch-authority') throw new Error('PRIVATE');
+      return name === 'role' ? 'status' : JSON.stringify(markerValue);
+    }, get textContent() { throw new Error('PRIVATE text must not be read'); } };
+    const notices = mode === 'absent' ? [] : mode === 'multiple' ? [notice, notice] : [notice];
+    const page = { querySelectorAll(selector: string) {
+      if (selector === 'button' || selector === '[aria-invalid="true"]') return [];
+      if (selector === '#create-team-launch-authority-blocker') return notices;
+      assert(['[role="alert"]', 'svg.animate-spin,svg[class~="motion-safe:animate-spin"]'].includes(selector));
+      return [{}];
+    }, querySelector(selector: string) {
+      assert.equal(selector, '#launch-team');
+      return { getAttribute(name: string) { assert.equal(name, 'data-state'); return 'checked'; } };
+    } };
+    let reads = 0, guards = 0;
+    await assert.rejects(retainWindowsCreateFailure({ evaluate: async expression => {
+      reads++;
+      return runInNewContext(expression, { document: { querySelectorAll(selector: string) {
+        assert.equal(selector, '[data-testid="create-team-page"]'); return [page];
+      } } });
+    } }, { assertOwnedRenderer() { guards++; }, step(value) { rows.push(value); } }, original),
+    error => error === original);
+    const unique = notices.length === 1;
+    assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1,
+      status: 'observed', pageCount: 1, buttonCount: 0, launch: 'checked', alerts: 1, invalid: 0,
+      authorityNotices: notices.length, spinners: 1,
+      actions: Object.fromEntries(Object.keys(createObservation().actions)
+        .map(key => [key, { count: 0, visible: 0, disabled: 0 }])),
+      authority: { role: unique && mode !== 'role-throw' ? 'status' : 'unknown',
+        ...(unique && mode !== 'marker-throw' ? markerValue : { v: 1, state: 'unknown' }) } }]);
+    assert.deepEqual(attributes, unique ? ['role', 'data-provider-launch-authority'] : []);
+    assert.equal(reads, 1); assert.equal(guards, 2);
   }
 });
 

@@ -323,6 +323,72 @@ describe('TeamListView custom team template actions', () => {
     expect(storeState.openTeamTab).not.toHaveBeenCalled();
   });
 
+  it('copies the selected Host label while preserving its opaque read target', async () => {
+    const originalTeams = storeState.teams;
+    const key = 'host-team:copy-source';
+    const row = originalTeams[0]!;
+    storeState.teams = [
+      { ...row, teamName: key },
+      { ...row, teamName: 'host-team:copy-other', displayName: 'Alpha-1' },
+      { ...row, teamName: 'alpha-2', displayName: 'Unrelated legacy label' },
+      { ...row, teamName: 'host-team:empty-label', displayName: '' },
+    ];
+    const request = {
+      runtimeSelectionVersion: 1,
+      description: 'Source description',
+      cwd: '/opt/source/project',
+      prompt: 'Source prompt',
+      providerId: 'opencode',
+      model: 'TEST-source-model',
+    };
+    getSavedRequest.mockResolvedValueOnce({ ...request, members: [{ name: 'ann' }] });
+    try {
+      await renderView();
+      const card = host.querySelector('[data-team-name="' + key + '"]');
+      expect(card).not.toBeNull();
+      await act(async () => buttonByLabel('list.actions.copyTeam', card!).click());
+      await flush();
+      expect(getSavedRequest).toHaveBeenCalledExactlyOnceWith(key);
+      expect(getData).not.toHaveBeenCalled();
+      expect(storeState.openTeamsCreationPage).toHaveBeenCalledExactlyOnceWith(
+        {
+          copyData: expect.objectContaining({
+            ...request,
+            teamName: 'alpha-3',
+            members: [expect.objectContaining({ name: 'ann' })],
+          }),
+        },
+        true
+      );
+    } finally {
+      storeState.teams = originalTeams;
+    }
+  });
+
+  it.each(['missing', 'empty', 'sanitized-empty'])(
+    'refuses a Host copy with an unavailable original source label: %s',
+    async (kind) => {
+      const originalTeams = storeState.teams;
+      const key = 'host-team:copy-source';
+      const source = { ...originalTeams[0]!, teamName: key };
+      storeState.teams = [source, ...originalTeams.slice(1)];
+      try {
+        await renderView();
+        const card = host.querySelector('[data-team-name="' + key + '"]');
+        expect(card).not.toBeNull();
+        if (kind === 'missing') storeState.teams.shift();
+        else source.displayName = kind === 'empty' ? ' ' : '---';
+        await act(async () => buttonByLabel('list.actions.copyTeam', card!).click());
+        await flush();
+        expect(getSavedRequest).not.toHaveBeenCalled();
+        expect(getData).not.toHaveBeenCalled();
+        expect(storeState.openTeamsCreationPage).not.toHaveBeenCalled();
+      } finally {
+        storeState.teams = originalTeams;
+      }
+    }
+  );
+
   it('keeps Save as Template available for config-only teams without offering Copy', async () => {
     await renderView();
     const draftCard = Array.from(host.querySelectorAll('[role="button"]')).find((candidate) =>

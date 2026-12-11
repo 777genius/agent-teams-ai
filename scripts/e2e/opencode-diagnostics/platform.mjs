@@ -7,6 +7,22 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData } from 'node:worker_threads';
 
+/** Only a closed location from the captured failed verifier; no underlying cause is inferred. */
+export function projectDiagnosticVerificationFailure(scenario, stderr) {
+  const result = { diagnosticOnly: true,
+    scenario: ['version-exit', 'version-timeout', 'ready', 'real-connected'].includes(scenario) ? scenario : 'unknown',
+    frame: null };
+  if (typeof stderr !== 'string' || Buffer.byteLength(stderr, 'utf8') > 65536) return result;
+  const frames = /^ {4}at (?:async )?(?:[A-Za-z_$][A-Za-z0-9_$. ]{0,79} \()?file:\/\/\/[^()\r\n]{1,1024}\/scripts\/e2e\/(opencode-diagnostics-desktop\.mjs|opencode-diagnostics\/(?:catalog|real-runtime|startup-cleanup)\.mjs):([1-9]\d{0,5}):([1-9]\d{0,4})\)?\r?$/gm;
+  for (const match of stderr.matchAll(frames)) {
+    const line = match[0].trimEnd();
+    if (line.includes(' (') !== line.endsWith(')')) continue;
+    result.frame = { owner: match[1].split('/').at(-1), line: Number(match[2]), column: Number(match[3]) };
+    break;
+  }
+  return result;
+}
+
 const windows = process.platform === 'win32';
 const windowsBuildDiscoveryKeys = [
   'programdata', 'allusersprofile', 'systemdrive', 'vsinstalldir', 'vcinstalldir',
@@ -38,6 +54,12 @@ const cmakeGenerators = {
 const generatorNames = [...Object.values(cmakeGenerators), 'other', 'unobserved', 'ambiguous'];
 const cmakeVersionPattern = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
 const compilerVersionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:\.\d{1,6})?$/;
+const configureExceptionKinds = [
+  'System.IO.DirectoryNotFoundException', 'System.IO.FileNotFoundException', 'System.UnauthorizedAccessException',
+  'System.ArgumentNullException', 'System.ArgumentException', 'System.InvalidOperationException',
+  'System.DllNotFoundException', 'System.TypeInitializationException', 'System.ComponentModel.Win32Exception',
+  'System.NullReferenceException', 'System.NotSupportedException', 'System.AggregateException',
+];
 function storedWindowsConfigureDetails(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       !['cacheObserved', 'configureLogObserved', 'diagnosticOverflow', 'diagnosticUnknown']
@@ -57,6 +79,10 @@ function storedWindowsConfigureDetails(value) {
     generator: value.generator, cacheGenerator: value.cacheGenerator,
     cmakeVersion: value.cmakeVersion, compilerVersion: value.compilerVersion,
     compilerIdOutcome: value.compilerIdOutcome,
+    compilerIdTask: value.compilerIdTask === 'CL' ? 'CL' : 'unknown',
+    exceptionKinds: Array.isArray(value.exceptionKinds) && value.exceptionKinds.length > 0 &&
+      value.exceptionKinds.length <= 4 && value.exceptionKinds.every(kind => configureExceptionKinds.includes(kind)) &&
+      new Set(value.exceptionKinds).size === value.exceptionKinds.length ? [...value.exceptionKinds] : null,
     diagnosticCodes: value.diagnosticCodes.map(row => ({ family: row.family, code: row.code })),
     diagnosticOverflow: value.diagnosticOverflow, diagnosticUnknown: value.diagnosticUnknown };
 }
@@ -97,10 +123,15 @@ export function projectWindowsConfigureDetails(cache, configureLog, log) {
     if (diagnosticCodes.length === 4) { diagnosticOverflow = true; break; }
     diagnosticCodes.push({ family, code });
   }
+  const failures = messages.filter(event => /\berror MSB4018:/.test(event)).join('\n');
+  const tasks = new Set([...failures.matchAll(/\berror MSB4018: The "([^"\r\n]{1,64})" task failed unexpectedly\./g)].map(match => match[1]));
+  const exceptionKinds = configureExceptionKinds.filter(kind =>
+    new RegExp('(?:^|\\s)' + kind.replaceAll('.', '\\.') + '(?=[:\\s(])').test(failures)).slice(0, 4);
   return { cacheObserved: cacheText.length > 0, configureLogObserved: configureText.length > 0,
     generator: generator(observed.length === 1 ? observed[0][1] : observed.length > 1 ? null : undefined),
     cacheGenerator: generator(field('CMAKE_GENERATOR')), cmakeVersion: version, compilerVersion,
-    compilerIdOutcome, diagnosticCodes, diagnosticOverflow,
+    compilerIdOutcome, compilerIdTask: tasks.size === 1 && tasks.has('CL') ? 'CL' : 'unknown',
+    exceptionKinds: exceptionKinds.length ? exceptionKinds : null, diagnosticCodes, diagnosticOverflow,
     diagnosticUnknown: compilerIdOutcome === 'unobserved' || compilerIdOutcome === 'ambiguous' ||
       compilerIdOutcome === 'failed' && diagnosticCodes.length === 0 };
 }
