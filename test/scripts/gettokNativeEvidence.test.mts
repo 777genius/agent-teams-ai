@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { registerHooks } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { constants, runInNewContext } from 'node:vm';
 
+import {
+  startMockUpstream,
+  nativeManagedRestartMarker,
+  nativeManagedRestartRefusal,
+} from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import {
   getOpenCodeRuntimeDeliveryStatusMessageId,
   getOpenCodeRuntimeDeliveryPollTimeoutMs,
@@ -15,14 +21,14 @@ import {
   isOpenCodeRuntimeDeliveryBlockerStillChecking,
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
 import { nativeOutputWitness } from '../../scripts/e2e/gettok-native/runtimeOutputWitness.mts';
-
-import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
 import {
   assertQualifiedRequests,
   captureActualOpenCodeRuntime,
   expectOutput,
   installActualOpenCode,
+  nativeOpenCodeQualificationVersion,
+  sendTurn,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
   nativeProcessDiagnostic,
@@ -31,16 +37,263 @@ import {
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 import {
   delay,
+  finishNativeJourney,
+  invokeBounded,
   captureNativeHostInputs,
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
+  redactNativeEvidence,
+  withDeadline,
   type DesktopFixture,
   type Page,
 } from '../../scripts/e2e/gettok-native/support.mts';
+import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
 import type { OpenCodeRuntimeStatus } from '../../src/shared/types/cliInstaller.ts';
+import {
+  assertPaidRunOwnership,
+  matchesPaidBucketCost,
+} from '../../scripts/e2e/gettok-native/usageProof.mts';
+
+await test('structured evidence redaction preserves typed false values and exact source pins', () => {
+  const value = redactNativeEvidence(
+    {
+      passed: false,
+      message: 'false is a private fixture marker',
+      sourceCommit: 'false',
+      runtimeBinarySha256: 'a'.repeat(64),
+      nativeArchiveSha256: 'b'.repeat(64),
+      runtimeLock: { revision: 'false', integrity: 'sha512-synthetic' },
+      credentials: { password: 'false', accessToken: 'false' },
+    },
+    (text) => text.replaceAll('false', '[SYNTHETIC_SECRET]')
+  );
+  assert.deepEqual(value, {
+    passed: false,
+    message: '[SYNTHETIC_SECRET] is a private fixture marker',
+    sourceCommit: 'false',
+    runtimeBinarySha256: 'a'.repeat(64),
+    nativeArchiveSha256: 'b'.repeat(64),
+    runtimeLock: { revision: 'false', integrity: 'sha512-synthetic' },
+    credentials: { password: '[REDACTED]', accessToken: '[REDACTED]' },
+  });
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(value)));
+});
+
+await test('paid bucket evidence requires an actual finite cost within tolerance', () => {
+  for (const invalid of [undefined, null, '', '5', Number.NaN, Infinity, -Infinity, 4])
+    assert.equal(matchesPaidBucketCost(invalid, 5), false);
+  assert.equal(matchesPaidBucketCost(5, Number.NaN), false);
+  assert.equal(matchesPaidBucketCost(5, 5), true);
+  assert.equal(matchesPaidBucketCost(5 + 1e-9, 5), true);
+  assert.equal(matchesPaidBucketCost(0, 0), true);
+});
+
+await test('paid source evidence rejects a conflicting run even when a correct run exists', () => {
+  type Run = Parameters<typeof assertPaidRunOwnership>[0][number];
+  const original = {
+    gatewayUsageRef: 'paid-source',
+    teamName: 'original-team',
+    agentName: 'alice',
+    fundingSource: 'gettok',
+    runtimeKind: 'opencode',
+    appRunId: 'observed-run',
+    sources: [
+      {
+        id: 'observed-run:binding',
+        appRunId: 'observed-run',
+        sourceType: 'runtime_trace',
+        discoveredAt: '2026-12-08T00:00:00Z',
+      },
+    ],
+  } as Run;
+  const check = (runs: readonly Run[]) =>
+    assertPaidRunOwnership(runs, 'paid-source', 'original-team', 'alice');
+  check([original, { ...original, gatewayUsageRef: 'other-source', agentName: 'bob' }]);
+  for (const conflict of [
+    { ...original, agentName: 'bob' },
+    { ...original, teamName: 'other-team' },
+    { ...original, fundingSource: 'other' as const },
+  ])
+    assert.throws(() => check([original, conflict]), /Every run for the paid source/);
+  assert.throws(
+    () => check([{ ...original, appRunId: 'gateway-launch:pending', sources: [] }]),
+    /actual OpenCode run/
+  );
+  assert.throws(() => check([]), /actual OpenCode run/);
+});
+
+await test('native request qualification rejects conflicting output token controls', () => {
+  const call = {
+    requestId: 'TEST-request',
+    at: '2026-12-08T00:00:00Z',
+    path: '/v1/chat/completions',
+    model: 'fixture',
+    authFingerprint: 'TEST-auth',
+    inputTokens: 0,
+    outputTokens: 0,
+    requestBytes: 100,
+    requestedMaxOutputTokens: 8192,
+    outputTokenControls: ['max_tokens', 'max_completion_tokens'],
+    bootstrapProof: false,
+  } as const;
+  assert.throws(() => assertQualifiedRequests([call]), /exactly one output-token limit field/);
+  assert.doesNotThrow(() =>
+    assertQualifiedRequests([{ ...call, outputTokenControls: ['max_tokens'] }])
+  );
+});
+
+await test('native one-shot deadline does not retry or accept a stalled command', async () => {
+  let attempts = 0;
+  let settle!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    settle = resolve;
+  });
+  const desktop = {
+    page: {
+      evaluate: () => {
+        attempts += 1;
+        return pending;
+      },
+    },
+  } as unknown as DesktopFixture;
+  await assert.rejects(
+    sendTurn(
+      desktop,
+      'team',
+      'team-lead',
+      'synthetic',
+      '12345678-1234-4234-8234-123456789abc',
+      undefined,
+      10
+    ),
+    /Timed out: native message admission/
+  );
+  assert.equal(attempts, 1);
+  settle('late receipt');
+  assert.equal(await pending, 'late receipt');
+  assert.equal(await withDeadline('ordinary completion', async () => undefined, 100), undefined);
+  const failure = new Error('original failure');
+  await assert.rejects(
+    withDeadline(
+      'original failure',
+      async () => {
+        throw failure;
+      },
+      100
+    ),
+    (error) => error === failure
+  );
+});
+
+await test('upstream arrival evidence includes rejected routes and malformed requests', async () => {
+  const upstream = await startMockUpstream({ host: '127.0.0.1' });
+  try {
+    const unknown = await fetch(upstream.baseUrl + '/wrong-fallback-route', {
+      method: 'POST',
+      body: '{}',
+    });
+    assert.equal(unknown.status, 404);
+    await unknown.arrayBuffer();
+    const malformed = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      body: '{',
+    });
+    assert.equal(malformed.status, 400);
+    await malformed.arrayBuffer();
+    assert.equal(upstream.arrivalCount, 2);
+    assert.equal(upstream.calls.length, 0);
+    const valid = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'fixture', messages: [] }),
+    });
+    assert.equal(valid.status, 200);
+    await valid.arrayBuffer();
+    assert.equal(upstream.arrivalCount, 3);
+    assert.equal(upstream.calls.length, 1);
+    const partialContent = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'fixture',
+        messages: [
+          {
+            role: 'user',
+            content: [null, {}, { type: 'text', text: 'Output only the single word PONG.' }],
+          },
+        ],
+      }),
+    });
+    assert.equal(partialContent.status, 200);
+    const result = (await partialContent.json()) as {
+      choices: { message: { content: string } }[];
+    };
+    assert.equal(result.choices[0]?.message.content, 'PONG');
+    assert.equal(upstream.arrivalCount, 4);
+    assert.equal(upstream.calls.length, 2);
+  } finally {
+    await upstream.close();
+  }
+});
+
+await test('bounded Host roster read times out without retrying the renderer', async () => {
+  let reads = 0;
+  let settle!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    settle = resolve;
+  });
+  const page = {
+    evaluate: () => {
+      reads += 1;
+      return pending;
+    },
+  } as unknown as DesktopFixture['page'];
+  await assert.rejects(
+    invokeBounded(page, 'agentBackend', 'invoke', { operation: 'team.roster.read' }, 10),
+    /Timed out: agentBackend.invoke/
+  );
+  assert.equal(reads, 1);
+  settle('late observation');
+  assert.equal(await pending, 'late observation');
+});
+
+await test('native pass is published only after successful teardown', async () => {
+  const events: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const finish = finishNativeJourney(
+    async () => {
+      events.push('cleanup started');
+      await pending;
+      events.push('cleanup finished');
+    },
+    async () => {
+      events.push('passed.json');
+    }
+  );
+  assert.deepEqual(events, ['cleanup started']);
+  release();
+  await finish;
+  assert.deepEqual(events, ['cleanup started', 'cleanup finished', 'passed.json']);
+
+  for (const stage of ['desktop stop', 'upstream close', 'cleanup evidence']) {
+    const failure = new Error(stage);
+    await assert.rejects(
+      finishNativeJourney(
+        async () => {
+          throw failure;
+        },
+        async () => {
+          assert.fail('failed cleanup must not publish a pass');
+        }
+      ),
+      (error) => error === failure
+    );
+  }
+});
 
 await test('process diagnostics require the exact birth and discard private or unbounded fields', () => {
   const secret = 'PRIVATE_PROCESS_COMM_PATH_AND_WAIT';
@@ -413,73 +666,7 @@ await test('startup diagnostics preserve only finite public classes when every i
   }
 });
 
-// OpenCode sessions have no Claude JSONL summary. Only exact assistant text
-// from the selected public UI stream may establish this turn's output.
-await test('strict runtime evidence requires bound public OpenCode UI assistant chunks', async () => {
-  const token = 'STRICT_LAUNCH_NATIVE_LEAD';
-  let reads = 0;
-  let observedAt = 0;
-  let legacyReads = 0;
-  const desktop = {
-    page: {
-      evaluate: async (
-        _fn: unknown,
-        input: { section: string; method: string; args: unknown[] }
-      ) => {
-        if (input.section === 'teams' && input.method === 'getMemberLogs') {
-          legacyReads += 1;
-          return [{ lastOutputPreview: token }];
-        }
-        if (input.section === 'teams' && input.method === 'getTeamAgentRuntime') {
-          return {
-            teamName: 'synthetic-team',
-            runId: reads === 5 ? 'foreign-run' : 'actual-run',
-            members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: 'ses_current' } },
-          };
-        }
-        assert.equal(input.section, 'memberLogStream');
-        assert.equal(input.method, 'getMemberLogStream');
-        assert.deepEqual(input.args, [
-          'synthetic-team',
-          'team-lead',
-          { laneId: 'primary', forceRefresh: true },
-        ]);
-        reads += 1;
-        const response = {
-          type: 'assistant',
-          role: 'assistant',
-          sessionId: 'ses_current',
-          isMeta: false,
-          level: 'info',
-          content: [{ type: 'text', text: token }],
-        };
-        const segment = {
-          actor: { memberName: 'team-lead', sessionId: 'ses_current' },
-          source: { provider: 'opencode_runtime', laneId: 'primary', sessionId: 'ses_current' },
-          chunks: [{ chunkType: 'ai', responses: [response] }],
-        };
-        if (reads === 1) segment.source.provider = 'claude_transcript';
-        if (reads === 2) segment.actor.memberName = 'metered';
-        if (reads === 3) segment.source.sessionId = 'ses_foreign';
-        if (reads === 4) segment.source.laneId = 'secondary:opencode:metered';
-        if (reads === 6) response.role = 'user';
-        if (reads === 7) response.level = 'error';
-        if (reads === 8) response.content = [{ type: 'thinking', text: token }];
-        if (reads === 9) response.content = [{ type: 'text', text: `Error quoting ${token}` }];
-        if (reads === 10) response.isMeta = true;
-        if (reads === 11) response.sessionId = 'ses_foreign';
-        if (reads === 12) response.content = [{ type: 'text', text: `  ${token}\n` }];
-        return { segments: [segment] };
-      },
-    },
-    evidence: async () => {
-      observedAt = reads;
-    },
-  } as unknown as DesktopFixture;
-  await expectOutput(desktop, 'synthetic-team', 'team-lead', token);
-  assert.equal(legacyReads, 0, 'Claude summaries cannot prove an OpenCode turn');
-  assert.equal(observedAt, 12);
-});
+// Canonical Host output qualification is covered by gettokNativeHostOutput.test.mts.
 
 for (const scenario of [
   'numeric-boundary',
@@ -487,6 +674,11 @@ for (const scenario of [
   'stale-indicator-date',
   'stale-card-date',
   'background-refresh-after-tooltip',
+  'publication-during-comparison',
+  'stale-published-during-comparison',
+  'stale-indicator-freshness',
+  'stale-card-freshness',
+  'stale-tooltip-freshness',
 ] as const) {
   await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
     let reads = 0;
@@ -499,7 +691,8 @@ for (const scenario of [
     const displayed = () =>
       scenario === 'background-refresh-after-tooltip' && reads === 4
         ? '1'
-        : scenario === 'publication-between-reads' || scenario === 'background-refresh-after-tooltip'
+        : scenario === 'publication-between-reads' ||
+            scenario === 'background-refresh-after-tooltip'
           ? '2'
           : scenario === 'numeric-boundary' && reads === 4
             ? '13'
@@ -512,22 +705,33 @@ for (const scenario of [
       `Paid period: ${displayed()} / 10 USD · until ${displayedDate('indicator')}`;
     const detail = () => `${displayed()} USD remaining · paid until ${displayedDate('card')}`;
     const paragraph = { first: () => paragraph, textContent: async () => detail() };
+    const heading = {
+      textContent: async () =>
+        `Fixture plan${scenario === 'stale-card-freshness' && reads === 4 ? ' · last known' : ''}`,
+    };
     const card = {
       count: async () => 1,
       first: () => card,
-      locator: () => paragraph,
-      getByRole: () => ({ click: async () => { refreshClicked = true; } }),
+      locator: (selector: string) => (selector === 'h3' ? heading : paragraph),
+      getByRole: () => ({
+        click: async () => {
+          refreshClicked = true;
+        },
+      }),
       textContent: async () => `Fixture plan ${detail()}`,
     };
     const indicator = {
       count: async () => 1,
-      getAttribute: async () => `GetTok subscription: Fixture plan\n${periodLine()}`,
+      getAttribute: async () =>
+        `GetTok subscription: Fixture plan\n${periodLine()}${scenario === 'stale-indicator-freshness' && reads === 4 ? '\nUpdated earlier · last known status' : ''}`,
       focus: async () => undefined,
     };
     const evidence: { name: string; value: unknown }[] = [];
     const desktop = {
       dirs: { evidence: '/synthetic-evidence' },
-      evidence: async (name: string, value: unknown) => { evidence.push({ name, value }); },
+      evidence: async (name: string, value: unknown) => {
+        evidence.push({ name, value });
+      },
       page: {
         locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
         evaluate: async (_fn: unknown, argument?: string) => {
@@ -536,7 +740,7 @@ for (const scenario of [
             return paidUntil;
           }
           reads += 1;
-          if (scenario === 'background-refresh-after-tooltip' && reads >= 7) {
+          if (scenario === 'background-refresh-after-tooltip' && reads >= 9) {
             return {
               sequence: 7,
               phase: 'connected',
@@ -546,19 +750,31 @@ for (const scenario of [
                 observedAt: 'background-refresh',
                 freshness: 'current',
                 windows: [
-                  { kind: 'paid_period', unlimited: false, remaining: '1', limit: '10', unit: 'USD', endsAt },
+                  {
+                    kind: 'paid_period',
+                    unlimited: false,
+                    remaining: '1',
+                    limit: '10',
+                    unit: 'USD',
+                    endsAt,
+                  },
                 ],
               },
             };
           }
+          const changedDuringComparison =
+            scenario === 'publication-during-comparison' ||
+            scenario === 'stale-published-during-comparison';
+          const stale = scenario === 'stale-published-during-comparison' && reads === 5;
           return {
-            sequence: reads === 1 ? 1 : reads === 2 ? 2 : 4,
+            sequence:
+              reads === 1 ? 1 : reads === 2 ? 2 : changedDuringComparison && reads >= 5 ? 6 : 4,
             phase: 'connected',
-            stale: false,
+            stale,
             refreshing: refreshClicked && reads === 2,
             status: {
               observedAt: reads >= 3 ? 'after-refresh' : 'before-refresh',
-              freshness: 'current',
+              freshness: stale ? 'partial' : 'current',
               windows: [
                 {
                   kind: 'paid_period',
@@ -573,20 +789,38 @@ for (const scenario of [
           };
         },
         getByRole: () => ({
-          click: async () => { refreshClicked = true; },
+          click: async () => {
+            refreshClicked = true;
+          },
           waitFor: async () => undefined,
-          textContent: async () => periodLine(),
+          textContent: async () =>
+            `${periodLine()}${scenario === 'stale-tooltip-freshness' && reads === 6 ? '\nUpdated earlier · last known status' : ''}`,
         }),
         screenshot: async () => Buffer.alloc(0),
         keyboard: { press: async () => undefined },
       },
     } as unknown as DesktopFixture;
     await assertSharedStatus(desktop);
-    // One pre-click snapshot, two refresh lifecycle observations, two matching-surface
-    // reads and one tooltip read. Success evidence reuses that exact successful observation.
-    assert.equal(reads, 6);
+    const interruptedComparison =
+      scenario.endsWith('-freshness') || scenario.endsWith('-comparison');
+    // Confirm after reading the DOM and reuse that observation for evidence.
+    // A publication after qualification must not replace the accepted snapshot.
+    assert.equal(reads, interruptedComparison ? 9 : 8);
     const confirmed = evidence.find((item) => item.name === 'shared-status-confirmed.json');
     assert(confirmed, 'Successful shared-status evidence is retained');
+    if (
+      scenario === 'publication-during-comparison' ||
+      scenario === 'stale-published-during-comparison'
+    ) {
+      const value = confirmed.value as {
+        sequence: number;
+        stale: boolean;
+        status: { freshness: string };
+      };
+      assert.equal(value.sequence, 6);
+      assert.equal(value.stale, false);
+      assert.equal(value.status.freshness, 'current');
+    }
     if (scenario === 'background-refresh-after-tooltip') {
       const value = confirmed.value as {
         refreshing: boolean;
@@ -677,12 +911,32 @@ await test('native request qualification checks the actual single total-completi
           outputTokens: 8192,
           outputControl: 'max_completion_tokens',
         });
-      if (Object.keys(controls).length === 1 && 'max_completion_tokens' in controls) qualify();
-      else assert.throws(qualify, /purchased output bounds|one total-completion limit/);
+      const count = Object.keys(controls).length;
+      if (count === 0) assert.throws(qualify, /purchased output bounds/);
+      else if (count > 1) assert.throws(qualify, /exactly one output-token limit field/);
+      else if ('max_completion_tokens' in controls) qualify();
+      else assert.throws(qualify, /one total-completion limit/);
     }
   } finally {
     await upstream.close();
   }
+});
+
+await test('native lifecycle evidence retains the newest bounded log tail', () => {
+  const latest =
+    'timestamp=2026-12-08T15:00:00.000Z level=INFO message=created id=ses_latest time.created=1796742000000';
+  const source = [
+    'timestamp=2026-12-08T14:00:00.000Z level=INFO message=created id=ses_early time.created=1796738400000',
+    ...Array.from({ length: 4100 }, (_, index) => `unrelated-${index}`),
+    latest,
+  ].join('\n');
+  const summary = nativeLifecycleSummary(source);
+  assert.equal(summary.truncated, true);
+  assert.deepEqual(
+    summary.events.map((event) => event.event),
+    ['session_created_observed']
+  );
+  assert.equal(summary.events[0].session, 1);
 });
 
 await test('native read evidence requires the issued tool call identity', async () => {
@@ -712,7 +966,15 @@ await test('native read evidence requires the issued tool call identity', async 
     };
     const assistant = first.choices[0].message;
     const toolCallId = assistant.tool_calls[0].id;
-    const content = '# Disposable native GetTok Desktop fixture';
+    const content = [
+      '<path>/synthetic/README.md</path>',
+      '<type>file</type>',
+      '<content>',
+      '1: # Disposable native GetTok Desktop fixture',
+      '',
+      '(End of file - total 1 lines)',
+      '</content>',
+    ].join('\n');
     const unrelated = await request([
       user,
       assistant,
@@ -720,6 +982,16 @@ await test('native read evidence requires the issued tool call identity', async 
     ]);
     assert.equal(unrelated.status, 400);
     await unrelated.arrayBuffer();
+    assert(!upstream.events.some((event) => event.kind === 'tool_result'));
+    const replayedAcrossTurns = await request([
+      user,
+      { role: 'assistant', content: 'The previous turn is complete.' },
+      { role: 'user', content: 'NATIVE_GETTOK_TOOL_READ in a new turn' },
+      assistant,
+      { role: 'tool', tool_call_id: toolCallId, content },
+    ]);
+    assert.equal(replayedAcrossTurns.status, 400);
+    await replayedAcrossTurns.arrayBuffer();
     assert(!upstream.events.some((event) => event.kind === 'tool_result'));
     const matched = await request([
       user,
@@ -733,6 +1005,191 @@ await test('native read evidence requires the issued tool call identity', async 
         (event) => event.kind === 'tool_result' && event.toolCallId === toolCallId
       )
     );
+  } finally {
+    await upstream.close();
+  }
+});
+
+await test('native managed restart witness accepts only the issued command and exact owner refusal', async () => {
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic/README.md',
+    usage: () => ({ input: 0, output: 0 }),
+  });
+  try {
+    const input = {
+      commandId: 'native-restart',
+      launchId: 'original-launch',
+      memberId: 'paid',
+      rosterRevision: 'a'.repeat(64),
+      expectedGeneration: 'original-generation',
+      action: 'restart',
+    };
+    const user = {
+      role: 'user',
+      content: `${nativeManagedRestartMarker} ${JSON.stringify(input)}`,
+    };
+    const tool = { type: 'function', function: { name: 'team_team_member_action_prepare' } };
+    const request = (messages: unknown[], tools: unknown[] = [tool], stream = false) =>
+      fetch(upstream.baseUrl + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-5.1', messages, tools, stream }),
+      });
+    for (const catalog of [
+      [],
+      [tool, { ...tool, function: { name: 'other_team_member_action_prepare' } }],
+    ]) {
+      const refused = await request([user], catalog);
+      assert.equal(refused.status, 400);
+      await refused.arrayBuffer();
+    }
+    assert.equal(upstream.events.length, 0);
+    const issued = await request([user]);
+    assert.equal(issued.status, 200);
+    const first = (await issued.json()) as {
+      choices: {
+        message: {
+          role: string;
+          tool_calls: { id: string; function: { name: string; arguments: string } }[];
+        };
+      }[];
+    };
+    const assistant = first.choices[0]!.message;
+    const call = assistant.tool_calls[0]!;
+    assert.equal(call.function.name, tool.function.name);
+    assert.deepEqual(JSON.parse(call.function.arguments), input);
+    const result = {
+      role: 'tool',
+      tool_call_id: call.id,
+      content: JSON.stringify({ error: nativeManagedRestartRefusal }),
+    };
+    for (const content of [
+      'timeout',
+      JSON.stringify({ error: { code: 'internal' } }),
+      JSON.stringify({ error: { code: 'hold' } }),
+      JSON.stringify({ error: { code: 'hold', reason: 'other-owner' } }),
+      JSON.stringify({ error: { ...nativeManagedRestartRefusal, secret: 'PRIVATE' } }),
+    ]) {
+      const rejected = await request([user, assistant, { ...result, content }]);
+      assert.equal(rejected.status, 400);
+      await rejected.arrayBuffer();
+    }
+    const otherCall = await request([user, assistant, { ...result, tool_call_id: 'unissued' }]);
+    assert.equal(otherCall.status, 400);
+    await otherCall.arrayBuffer();
+    const otherCommand = await request([
+      {
+        ...user,
+        content: `${nativeManagedRestartMarker} ${JSON.stringify({ ...input, commandId: 'other-command' })}`,
+      },
+      assistant,
+      result,
+    ]);
+    assert.equal(otherCommand.status, 400);
+    await otherCommand.arrayBuffer();
+    for (const changed of [
+      { expectedGeneration: 'other-generation' },
+      { launchId: 'other-launch' },
+      { memberId: 'other-member' },
+      { rosterRevision: 'b'.repeat(64) },
+      { rosterRevision: ['a'.repeat(64)] },
+    ]) {
+      const wrongIntent = await request([
+        {
+          ...user,
+          content: `${nativeManagedRestartMarker} ${JSON.stringify({ ...input, ...changed })}`,
+        },
+        assistant,
+        result,
+      ]);
+      assert.equal(wrongIntent.status, 400);
+      await wrongIntent.arrayBuffer();
+    }
+    assert(!upstream.events.some((event) => event.kind === 'tool_result'));
+    const accepted = await request([user, assistant, result]);
+    assert.equal(accepted.status, 200);
+    assert.match(await accepted.text(), /NATIVE_MANAGED_RESTART_HELD/);
+    assert.deepEqual(
+      upstream.events.map((event) => ({
+        kind: event.kind,
+        toolCallId: event.toolCallId,
+        nativeCommandId: event.nativeCommandId,
+        ...(event.refusal ? { refusal: event.refusal } : {}),
+      })),
+      [
+        { kind: 'tool_call', toolCallId: call.id, nativeCommandId: input.commandId },
+        {
+          kind: 'tool_result',
+          toolCallId: call.id,
+          nativeCommandId: input.commandId,
+          refusal: nativeManagedRestartRefusal,
+        },
+      ]
+    );
+    const duplicate = await request([user, assistant, result]);
+    assert.equal(duplicate.status, 400);
+    await duplicate.arrayBuffer();
+    assert(upstream.calls.every((call) => call.inputTokens === 0 && call.outputTokens === 0));
+  } finally {
+    await upstream.close();
+  }
+});
+
+await test('native managed restart uses the existing streaming tool-call and result protocol', async () => {
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic/README.md',
+  });
+  try {
+    const input = {
+      commandId: 'streamed-restart',
+      launchId: 'launch',
+      memberId: 'paid',
+      rosterRevision: 'b'.repeat(64),
+      expectedGeneration: 'generation',
+      action: 'restart',
+    };
+    const user = {
+      role: 'user',
+      content: `${nativeManagedRestartMarker} ${JSON.stringify(input)}`,
+    };
+    const request = (messages: unknown[]) =>
+      fetch(upstream.baseUrl + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-5.1',
+          messages,
+          stream: true,
+          tools: [
+            { type: 'function', function: { name: 'mcp__team__team_member_action_prepare' } },
+          ],
+        }),
+      });
+    const response = await request([user]);
+    assert.equal(response.status, 200);
+    const stream = await response.text();
+    const chunks = stream
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice(6)));
+    const call = chunks[0].choices[0].delta.tool_calls[0];
+    assert.deepEqual(JSON.parse(call.function.arguments), input);
+    assert.equal(chunks[1].choices[0].finish_reason, 'tool_calls');
+    assert(stream.endsWith('data: [DONE]\n\n'));
+    const result = await request([
+      user,
+      { role: 'assistant', tool_calls: [call] },
+      {
+        role: 'tool',
+        tool_call_id: call.id,
+        content: JSON.stringify({ error: nativeManagedRestartRefusal }),
+      },
+    ]);
+    assert.equal(result.status, 200);
+    assert.match(await result.text(), /NATIVE_MANAGED_RESTART_HELD/);
+    assert.equal(upstream.events.length, 2);
   } finally {
     await upstream.close();
   }
@@ -849,7 +1306,7 @@ await test(
   }
 );
 
-// A failing anchor must publish finite identity facts before any public stream read.
+// A failing Host anchor publishes finite identity facts before reading native activity.
 await test('output witness retains preflight identity refusal without private values', async () => {
   const secret = 'PRIVATE_OUTPUT_IDENTITY_SENTINEL';
   const evidence: unknown[] = [];
@@ -872,8 +1329,8 @@ await test('output witness retains preflight identity refusal without private va
     },
   } as unknown as DesktopFixture;
   await assert.rejects(
-    expectOutput(desktop, 'expected-team', 'team-lead', secret),
-    /Exact OpenCode runtime identity is required/
+    expectOutput(desktop, 'host-team:expected-owner', 'team-lead', secret, 'original-message'),
+    /Exact Host runtime identity is required/
   );
   assert.equal(streamReads, 0);
   assert.equal(evidence.length, 1);
@@ -883,6 +1340,7 @@ await test('output witness retains preflight identity refusal without private va
   assert(!JSON.stringify(evidence).includes(secret));
 });
 
+// Historical legacy-stream diagnostics remain finite; they do not qualify canonical Host output.
 // Unknown provider diagnostics and every transcript field remain outside evidence.
 await test('output witness counts strict predicates and allowlists diagnostics only', () => {
   const secret = 'PRIVATE_OUTPUT_BODY_SENTINEL';
@@ -942,41 +1400,38 @@ await test('output witness counts strict predicates and allowlists diagnostics o
   assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
 });
 
-await test(
-  'native exhaustion status follows the active delivery blocker before the current message',
-  () => {
-    assert.equal(
-      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', ' blocker-message '),
-      'blocker-message'
-    );
-    assert.equal(
-      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', '  '),
-      'current-message'
-    );
-    assert.equal(
-      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', null),
-      'current-message'
-    );
+await test('native exhaustion status follows the active delivery blocker before the current message', () => {
+  assert.equal(
+    getOpenCodeRuntimeDeliveryStatusMessageId('current-message', ' blocker-message '),
+    'blocker-message'
+  );
+  assert.equal(
+    getOpenCodeRuntimeDeliveryStatusMessageId('current-message', '  '),
+    'current-message'
+  );
+  assert.equal(
+    getOpenCodeRuntimeDeliveryStatusMessageId('current-message', null),
+    'current-message'
+  );
 
-    assert.equal(
-      isOpenCodeRuntimeDeliveryBlockerStillChecking({
-        userVisibleImpact: { state: 'checking' },
-        responsePending: false,
-      }),
-      true
-    );
-    assert.equal(
-      isOpenCodeRuntimeDeliveryBlockerStillChecking({
-        userVisibleImpact: { state: 'error' },
-        responsePending: true,
-      }),
-      false,
-      'A blocker error must not be copied onto the newly sent message'
-    );
-    assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: true }), true);
-    assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
-  }
-);
+  assert.equal(
+    isOpenCodeRuntimeDeliveryBlockerStillChecking({
+      userVisibleImpact: { state: 'checking' },
+      responsePending: false,
+    }),
+    true
+  );
+  assert.equal(
+    isOpenCodeRuntimeDeliveryBlockerStillChecking({
+      userVisibleImpact: { state: 'error' },
+      responsePending: true,
+    }),
+    false,
+    'A blocker error must not be copied onto the newly sent message'
+  );
+  assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: true }), true);
+  assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
+});
 
 await test('native queued-delivery qualification outlives the in-flight relay lease', () => {
   assert.equal(getOpenCodeRuntimeDeliveryPollTimeoutMs(), 120_000);
@@ -986,10 +1441,7 @@ await test('native queued-delivery qualification outlives the in-flight relay le
     270_000,
     'A queued refusal must wait beyond the 4-minute in-flight relay lease'
   );
-  assert.equal(
-    getOpenCodeRuntimeDeliveryPollTimeoutMs(' blocker-message '),
-    270_000
-  );
+  assert.equal(getOpenCodeRuntimeDeliveryPollTimeoutMs(' blocker-message '), 270_000);
 });
 
 await test('native next-turn gate waits for the previous delivery ledger commit', () => {
@@ -1007,10 +1459,7 @@ await test('native next-turn gate waits for the previous delivery ledger commit'
     isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, ledgerStatus: 'retry_scheduled' }),
     false
   );
-  assert.equal(
-    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, accepted: false }),
-    false
-  );
+  assert.equal(isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, accepted: false }), false);
 });
 
 await test('poll budget bounds an unresponsive native renderer snapshot read', async () => {
@@ -1019,7 +1468,10 @@ await test('poll budget bounds an unresponsive native renderer snapshot read', a
     poll('unresponsive native snapshot', () => new Promise<false>(() => {}), 20),
     /Timed out: unresponsive native snapshot/
   );
-  assert(Date.now() - started < 1_000, 'an unresponsive renderer read must not hold the E2E indefinitely');
+  assert(
+    Date.now() - started < 1_000,
+    'an unresponsive renderer read must not hold the E2E indefinitely'
+  );
 });
 
 /** Unit fixtures exercise read-only pin guards; they never execute these synthetic binaries. */
@@ -1082,12 +1534,17 @@ async function nativeHostPinFixture() {
       host: await captureNativeHostInputs(repository),
     })
   );
-  const nativeBinary = path.join(userData, 'data/runtimes/opencode/1.19.4/opencode');
+  const nativeBinary = path.join(
+    userData,
+    'data/runtimes/opencode',
+    nativeOpenCodeQualificationVersion,
+    'opencode'
+  );
   const manifestPath = path.join(userData, 'data/runtimes/opencode/current.json');
   await put(nativeBinary, 'TEST installed OpenCode bytes; not executable');
   const manifest = {
     schemaVersion: 1,
-    version: '1.19.4',
+    version: nativeOpenCodeQualificationVersion,
     platformPackage: 'opencode-' + platform,
     binaryPath: nativeBinary,
     integrity: 'sha512-' + createHash('sha512').update('TEST native archive').digest('base64'),
@@ -1182,6 +1639,7 @@ async function nativeHostPinFixture() {
     runtime: OpenCodeRuntimeStatus;
     statusReads: number;
     onStatus?: (read: number) => Promise<void> | void;
+    onSelectInstalled?: () => Promise<void> | void;
   } = {
     installed: true,
     requiresRestart: false,
@@ -1199,7 +1657,7 @@ async function nativeHostPinFixture() {
     installed: true,
     state: 'failed',
     source: 'app-managed',
-    version: '1.19.4',
+    version: nativeOpenCodeQualificationVersion,
     error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
   };
   const api = {
@@ -1215,6 +1673,11 @@ async function nativeHostPinFixture() {
         state.installed = true;
         state.requiresRestart = true;
         return { ...restartRequired };
+      },
+      invalidateStatus: async (...args: unknown[]) => {
+        assert.equal(args.length, 0, 'The ordinary Refresh selects the installed runtime');
+        trace.push('select-installed');
+        await state.onSelectInstalled?.();
       },
     },
     agentBackend: {
@@ -1243,14 +1706,32 @@ async function nativeHostPinFixture() {
     ): Promise<T> {
       const source =
         typeof fn === 'string' ? fn : `(${serializedFunction(fn)})(${JSON.stringify(arg)})`;
-      // Run the actual renderer closure, including its ordinary IPC method names.
-      // eslint-disable-next-line sonarjs/code-eval
-      const value: unknown = await runInNewContext(
-        source,
-        { window: { electronAPI: api } },
-        { timeout: 1000 }
-      );
-      return (value === undefined ? undefined : JSON.parse(JSON.stringify(value))) as T;
+      // Run the actual renderer closure, including the Host-aware public adapter
+      // imported by invoke and the pathless status read used by pin observation.
+      const key = `native-install-public-api-${randomUUID()}`;
+      const globals = globalThis as unknown as Record<symbol, unknown>;
+      globals[Symbol.for(key)] = api;
+      const hooks = registerHooks({
+        resolve(specifier, context, nextResolve) {
+          if (specifier !== '/api/index.ts') return nextResolve(specifier, context);
+          return {
+            url: `data:text/javascript,${encodeURIComponent(`export const api = globalThis[Symbol.for(${JSON.stringify(key)})];`)}`,
+            shortCircuit: true,
+          };
+        },
+      });
+      try {
+        // eslint-disable-next-line sonarjs/code-eval
+        const value: unknown = await runInNewContext(
+          source,
+          { window: { electronAPI: api } },
+          { timeout: 1000, importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER }
+        );
+        return (value === undefined ? undefined : JSON.parse(JSON.stringify(value))) as T;
+      } finally {
+        hooks.deregister();
+        delete globals[Symbol.for(key)];
+      }
     },
   };
   const desktop = {
@@ -1285,6 +1766,31 @@ async function nativeHostPinFixture() {
     sourceRevision,
   };
 }
+
+await test('structured redaction retains ordinary Host input digests when fixture text overlaps', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    const original = JSON.parse(
+      await readFile(path.join(fixture.desktop.dirs.evidence, 'source-pins.json'), 'utf8')
+    );
+    const secrets = [
+      original.host.node.archiveSha256,
+      original.host.node.binarySha256,
+      original.host.node.lockSha256,
+      original.host.node.manifestSha256,
+      original.host.host.entrySha256,
+      original.host.host.packageSha256,
+      original.host.host.dependencyLockSha256,
+      ...Object.values(original.host.host.providerArchives),
+    ] as string[];
+    const written = redactNativeEvidence(original, (text) =>
+      secrets.reduce((value, secret) => value.replaceAll(secret, '[SYNTHETIC_SECRET]'), text)
+    );
+    assert.deepEqual(written, original);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
 
 await test('normal Host native installation restarts once and observes pathless fresh public status', async () => {
   const fixture = await nativeHostPinFixture();
@@ -1616,7 +2122,7 @@ for (const changed of [
       if (changed === 'manifest-version')
         await writeFile(
           fixture.manifestPath,
-          JSON.stringify({ ...fixture.manifest, version: '1.19.5' })
+          JSON.stringify({ ...fixture.manifest, version: '1.19.4' })
         );
       fixture.state.onStatus = async (read) => {
         if (read !== 2) return;

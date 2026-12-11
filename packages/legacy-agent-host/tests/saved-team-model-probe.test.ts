@@ -60,6 +60,7 @@ import { attachInitialRuntimeModelAdmission } from '../dist/composition/Prepared
 import { captureInitialRuntimeModelAdmission,
   captureInitialRuntimeMemberAdmission, initialRuntimeModelProbeScope } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { resolveTeamModelProbeRecipe, applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
+import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { emptySession } from '../dist/runtime/sessionState.js';
@@ -74,6 +75,7 @@ import type { TeamModelProbeSelection } from '../dist/composition/teamLaunchMode
 import type { RuntimeSourceProcessOrigin } from '../dist/composition/runtimeSourceProcessOrigin.js';
 import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
 import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
+import type { OwnerState } from '../dist/team/ownerState.js';
 import type { TestContext } from 'node:test';
 
 function files(root: string, prefix = ''): unknown[] {
@@ -1142,6 +1144,50 @@ function selectProvider(f: Awaited<ReturnType<typeof fixture>>, provider: 'claud
   });
 }
 
+test('initial saved source retains exact removal receipt metadata and legacy removed members', async (t) => {
+  const f = await fixture(t);
+  const receipt = f.team.connection.replaceRoster({
+    commandId: 'TEST-remove-with-original-receipt',
+    expectedRevision: f.team.connection.readRoster().revision,
+    members: [{ name: 'bob' }],
+  });
+  const statePath = join(f.root, 'teams/test-imported/.host-owner/state.json');
+  const original = readFileSync(statePath);
+  const state = JSON.parse(original.toString('utf8')) as OwnerState;
+  assert.ok(state.removedMembers);
+  assert.equal(state.removedMembers.length, 1);
+  assert.equal(state.removedMembers[0]!.removalCommandId, receipt.commandId);
+  assert.equal(state.removedMembers[0]!.removalRevision, receipt.revision);
+  assert.equal((await f.view()).source.rosterRevision, receipt.revision);
+  const controls: { label: string; mutate(state: OwnerState): void; error?: { name: string } }[] = [
+    { label: 'command without revision', mutate: (s) => { delete s.removedMembers![0]!.removalRevision; } },
+    { label: 'revision without command', mutate: (s) => { delete s.removedMembers![0]!.removalCommandId; } },
+    { label: 'foreign command', mutate: (s) => { s.removedMembers![0]!.removalCommandId = 'TEST-foreign'; } },
+    { label: 'foreign revision', mutate: (s) => { s.removedMembers![0]!.removalRevision = runtimeDigest('TEST-foreign'); } },
+    { label: 'malformed command', mutate: (s) => { s.removedMembers![0]!.removalCommandId = 'TEST\0invalid'; } },
+    { label: 'malformed revision', mutate: (s) => { s.removedMembers![0]!.removalRevision = 'TEST-invalid'; } },
+    { label: 'duplicate original receipt', mutate: (s) => { s.rosterCommands!.push(structuredClone(s.rosterCommands![0]!)); } },
+    { label: 'unknown member metadata', mutate: (s) => { Object.assign(s.removedMembers![0]!, { TEST_unknown: true }); },
+      error: { name: 'ZodError' } },
+  ];
+  try {
+    for (const control of controls) {
+      const changed = structuredClone(state);
+      control.mutate(changed);
+      writeFileSync(statePath, JSON.stringify(changed));
+      await assert.rejects(() => f.view(), control.error ?? { code: 'hold' }, control.label);
+    }
+    const legacy = structuredClone(state);
+    delete legacy.removedMembers![0]!.removalCommandId;
+    delete legacy.removedMembers![0]!.removalRevision;
+    writeFileSync(statePath, JSON.stringify(legacy));
+    assert.equal((await f.view()).source.rosterRevision, receipt.revision);
+  } finally {
+    writeFileSync(statePath, original);
+  }
+  assert.equal((await f.view()).source.rosterRevision, receipt.revision);
+});
+
 for (const provider of ['claude', 'codex', 'opencode'] as const)
   for (const change of ['roster', 'revoke', 'recipe'] as const)
     test(`existing probe journal retains original intents and exact ${provider} cleanup after ${change} without native Team allocation`, async (t) => {
@@ -1964,7 +2010,7 @@ test('V1 saved Default rebases only its proven limit overlay and resets the nati
     'TEST-local/default': { contextTokens: 32000, outputTokens: 1000 },
     'TEST-other/chosen': { contextTokens: 64000, outputTokens: 2000 },
   } };
-  template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({ provider: {
+  template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({ enabled_providers: ['TEST-local'], provider: {
     'TEST-local': { models: { default: { limit: { context: 9000, output: 90 } } } },
     'TEST-other': { models: { chosen: { limit: { context: 8000, output: 80 } } } },
   }, testUnrelated: 'TEST-preserved' });
@@ -1982,6 +2028,7 @@ test('V1 saved Default rebases only its proven limit overlay and resets the nati
   assert.equal(original.model, 'chosen');
   assert.equal(original.providerId, 'TEST-other');
   const originalConfig = JSON.parse(original.profile!.environment.OPENCODE_CONFIG_CONTENT!);
+  assert.deepEqual(originalConfig.enabled_providers, ['TEST-local', 'TEST-other']);
   assert.deepEqual(originalConfig.provider['TEST-other'].models.chosen.limit, { context: 64000, output: 2000 });
   const { effort: _effort, ...withoutEffort } = input;
   const fresh = await f.runtime.captureLaunchModelProbe('TEST-imported-team', {
@@ -1992,6 +2039,7 @@ test('V1 saved Default rebases only its proven limit overlay and resets the nati
   assert.equal(fresh.model, 'default');
   assert.equal(fresh.providerId, 'TEST-local');
   const config = JSON.parse(fresh.profile!.environment.OPENCODE_CONFIG_CONTENT!);
+  assert.deepEqual(config.enabled_providers, ['TEST-local']);
   assert.deepEqual(config.provider['TEST-local'].models.default.limit, { context: 32000, output: 1000 });
   assert.deepEqual(config.provider['TEST-other'].models.chosen.limit, { context: 8000, output: 80 });
   assert.equal(config.testUnrelated, 'TEST-preserved');
@@ -2001,6 +2049,112 @@ test('V1 saved Default rebases only its proven limit overlay and resets the nati
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), [], 'inspection does not allocate a Team');
   template.environment.TEST_UNRELATED_CHANGE = 'TEST-new-private-value';
   assert.equal(fresh.isCurrent(), false, 'only the derived selected limits are normalized');
+});
+
+test('V1 saved selected-provider overlay reuses the private source and still rejects source drift', async (t) => {
+  const f = await fixture(t);
+  selectProvider(f, 'opencode');
+  const template = f.profile.runtime!.providerTemplates![0]!;
+  assert(template.provider === 'opencode');
+  template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+    enabled_providers: ['TEST-local'], disabled_providers: ['TEST-disabled'],
+    provider: { 'TEST-managed': { options: { apiKey: '{file:TEST-owned-key}' } } },
+  });
+  const saved = applyLaunchConfiguration(template, { model: 'TEST-managed/TEST-model' });
+  const input: TeamModelProbeSelection = {
+    launchId: 'TEST-launch', rosterRevision: f.team.connection.readRoster().revision,
+    memberId: 'team-lead', model: 'TEST-managed/TEST-model',
+    draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
+  };
+  const recipe = () => resolveTeamModelProbeRecipe({
+    runtime: f.profile.runtime, team: f.team, input, saved,
+    readPrivateRecipe: () => ({ recipe: structuredClone(template), processOrigin: undefined }),
+  });
+  const prepared = applyTeamModelProbeSelection(recipe(), input);
+  assert.deepEqual(prepared.environment, saved.environment);
+  assert.equal(prepared.accountBinding, saved.accountBinding);
+  assert.deepEqual(JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).enabled_providers,
+    ['TEST-local', 'TEST-managed']);
+  assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), [], 'preparation does not allocate a runtime');
+  template.environment.TEST_CHANGED_SOURCE = 'TEST-new-value';
+  assert.throws(recipe, { reason: 'probe-default-recipe' });
+});
+
+for (const effort of [undefined, 'high'] as const)
+  for (const selected of ['TEST-previous', 'TEST-next'] as const)
+    test(`V1 saved discovery overlay rebases ${selected} with ${String(effort)} effort without managed preferences`, async (t) => {
+      const f = await fixture(t);
+      selectProvider(f, 'opencode');
+      const template = f.profile.runtime!.providerTemplates![0]!;
+      assert(template.provider === 'opencode');
+      assert.equal(template.managedPreferences, undefined);
+      template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        enabled_providers: ['TEST-local'],
+        provider: {
+          'TEST-previous': { options: { baseURL: 'http://127.0.0.1:43181/v1' } },
+          'TEST-next': { options: { baseURL: 'http://127.0.0.1:43182/v1' } },
+        },
+        testUnrelated: 'TEST-preserved',
+      });
+      const saved = applyLaunchConfiguration(template, { model: 'TEST-previous/TEST-model' });
+      const original = structuredClone(saved);
+      const input: TeamModelProbeSelection = {
+        launchId: 'TEST-launch', rosterRevision: f.team.connection.readRoster().revision,
+        memberId: 'team-lead', model: `${selected}/TEST-model`,
+        ...(effort === undefined ? {} : { effort }),
+        draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
+      };
+      const recipe = () => resolveTeamModelProbeRecipe({
+        runtime: f.profile.runtime, team: f.team, input, saved,
+        readPrivateRecipe: () => ({ recipe: structuredClone(template), processOrigin: undefined }),
+      });
+      const prepared = applyTeamModelProbeSelection(recipe(), input);
+      const nextLaunch = applyLaunchConfiguration(template, {
+        model: input.model, ...(effort === undefined ? {} : { effort }),
+      });
+      assert.deepEqual(prepared.environment, nextLaunch.environment);
+      assert.deepEqual(JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).enabled_providers,
+        ['TEST-local', selected]);
+      assert.equal(JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).testUnrelated,
+        'TEST-preserved');
+      assert.equal(prepared.accountBinding, saved.accountBinding);
+      assert.deepEqual(saved, original, 'the original selected recipe remains unchanged');
+      assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), [], 'recipe comparison allocates nothing');
+      template.environment.TEST_SOURCE_DRIFT = 'TEST-changed';
+      assert.throws(recipe, { reason: 'probe-default-recipe' });
+    });
+
+test('V1 saved custom provider overlay normalizes the private source before identity comparison', async (t) => {
+  const f = await fixture(t);
+  selectProvider(f, 'opencode');
+  const template = f.profile.runtime!.providerTemplates![0]!;
+  assert(template.provider === 'opencode');
+  template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+    enabled_providers: ['TEST-local'],
+    provider: { 'TEST-managed': { options: { apiKey: '{file:TEST-owned-key}' } } },
+  });
+  const selected = applyLaunchConfiguration(template, { model: 'TEST-managed/TEST-model' });
+  const legacySaved = { ...selected, environment: structuredClone(template.environment) };
+  const input: TeamModelProbeSelection = {
+    launchId: 'TEST-launch',
+    rosterRevision: f.team.connection.readRoster().revision,
+    memberId: 'team-lead',
+    model: 'TEST-managed/TEST-model',
+    draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
+  };
+  const recipe = resolveTeamModelProbeRecipe({
+    runtime: f.profile.runtime,
+    team: f.team,
+    input,
+    saved: legacySaved,
+    readPrivateRecipe: () => ({ recipe: structuredClone(template), processOrigin: undefined }),
+  });
+  const prepared = applyTeamModelProbeSelection(recipe, input);
+  assert.deepEqual(
+    JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).enabled_providers,
+    ['TEST-local', 'TEST-managed']
+  );
+  assert.equal(prepared.accountBinding, selected.accountBinding);
 });
 
 test('V2 draft Default preserves the native session model and rejects drifted private defaults', async (t) => {

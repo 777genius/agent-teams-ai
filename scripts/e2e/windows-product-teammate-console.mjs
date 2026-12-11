@@ -20,6 +20,7 @@ import { captureWindowsNativeActor, nativeIdentityCommand, readDefaultWindowsHos
 
 assert.equal(process.platform, 'win32', 'This proof requires a Windows GUI runner');
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const modelId = 'claude-sonnet-4-6';
 const fixture = await prepareNativeDesktopEnvironment();
 const { root, projectPath, teamName, env } = fixture;
 // Each attempt owns fresh observer handshake/result files; CI still uploads the parent directory.
@@ -270,7 +271,7 @@ async function waitForOwnedPowerShellDescendant(parentPid, label, timeoutMs = 60
 }
 
 async function run() {
-  model = await startGroupChatModelServer(modelPath, modelToolDecision);
+  model = await startGroupChatModelServer(modelPath, modelToolDecision, modelId);
   Object.assign(env, {
     AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
     ANTHROPIC_BASE_URL: model.baseUrl,

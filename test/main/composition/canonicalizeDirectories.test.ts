@@ -68,7 +68,9 @@ describe('prepareHostSelection', () => {
         homeDir: home,
         nodePath,
         hostEntryPath: fixture,
-        ...(provider === 'codex' ? { codexPath: fixture } : { opencodePath: fixture }),
+        ...(provider === 'codex'
+          ? { codexPath: fixture }
+          : { opencodePath: fixture, opencodeProtocolRevision: '1.19.4' }),
       });
       const profile = selectedProfile(selection);
       const descriptor = JSON.parse(readFileSync(selection.path, 'utf8'));

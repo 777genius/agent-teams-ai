@@ -2,10 +2,12 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { secretFingerprintKdfSchema } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import { syncFile } from '@agent-teams/task-change-ledger/review-io';
 import { withFileLock } from '@main/services/team/fileLock';
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
 
 import { readGetTokManagedBinding } from '../../contracts/managedBinding';
+import { GatewayStorePublicationError } from '../../core/application/ports';
 import { readGatewayLegacyDraftObservation } from '../../core/domain';
 
 import type { GatewayProviderStorePort } from '../../core/application/ports';
@@ -14,7 +16,7 @@ import type { GatewayBindingDraftChange, GatewayProviderState } from '../../core
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 
 function emptyState(): GatewayProviderState {
-  return { schemaVersion: 1, profiles: [], bindings: [], sources: [] };
+  return { schemaVersion: 2, profiles: [], bindings: [], sources: [], bindingWatermarks: {} };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -25,6 +27,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function readString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function readOwnershipSelection(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !value.trim() || value.length > 4096 || value.includes('\0'))
+    throw new Error('Invalid gateway roster ownership selection.');
+  return value;
 }
 
 function readBoolean(value: unknown): boolean {
@@ -54,18 +63,67 @@ function readBindingDraftChange(value: unknown): GatewayBindingDraftChange | und
       boundAt,
       ...(model !== undefined ? { model } : {}),
       draftOwner: readString(previous?.draftOwner),
+      ownershipSelection: readOwnershipSelection(previous?.ownershipSelection),
     },
   };
 }
 
 function normalizeState(value: unknown): GatewayProviderState {
   const record = asRecord(value);
-  if (record?.schemaVersion !== 1) throw new Error('Invalid gateway provider store schema');
+  if (record?.schemaVersion !== 1 && record?.schemaVersion !== 2)
+    throw new Error('Invalid gateway provider store schema');
   const profiles = Array.isArray(record.profiles) ? record.profiles : [];
   const bindings = Array.isArray(record.bindings) ? record.bindings : [];
   const sources = Array.isArray(record.sources) ? record.sources : [];
+  if (record.bindingWatermarks !== undefined && !asRecord(record.bindingWatermarks))
+    throw new Error('Invalid gateway binding watermarks');
+  const bindingWatermarks = Object.fromEntries(
+    Object.entries(asRecord(record.bindingWatermarks) ?? {}).flatMap(([fingerprint, value]) => {
+      const timestamp = readString(value);
+      return timestamp && Number.isFinite(Date.parse(timestamp)) ? [[fingerprint, timestamp]] : [];
+    })
+  );
+  if (record.pendingTeamRetirements !== undefined && !Array.isArray(record.pendingTeamRetirements))
+    throw new Error('Invalid gateway purge retirement intents');
+  const pendingTeamRetirements = (record.pendingTeamRetirements ?? []).map((entry) => {
+    const intent = asRecord(entry);
+    const commandId = readString(intent?.commandId);
+    const teamName = readString(intent?.teamName);
+    const expectedRevision = readString(intent?.expectedRevision);
+    const ownerResourceRef = readString(intent?.ownerResourceRef);
+    const contextId = readString(intent?.contextId);
+    const handleId = readString(intent?.handleId);
+    if (
+      !commandId ||
+      !teamName ||
+      !expectedRevision ||
+      !ownerResourceRef ||
+      !contextId ||
+      !handleId ||
+      !Array.isArray(intent?.receipts)
+    )
+      throw new Error('Invalid gateway purge retirement intent');
+    const receipts = intent.receipts.map((value) => {
+      const receipt = asRecord(value);
+      const memberName = readString(receipt?.memberName);
+      const gatewayUsageRef = readString(receipt?.gatewayUsageRef);
+      const boundAt = readString(receipt?.boundAt);
+      if (!memberName || !gatewayUsageRef || !boundAt)
+        throw new Error('Invalid gateway purge retirement receipt');
+      return { memberName, gatewayUsageRef, boundAt };
+    });
+    return {
+      commandId,
+      teamName,
+      expectedRevision,
+      ownerResourceRef,
+      contextId,
+      handleId,
+      receipts,
+    };
+  });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     profiles: profiles.flatMap((entry) => {
       const profile = asRecord(entry);
       const id = readString(profile?.id);
@@ -104,6 +162,7 @@ function normalizeState(value: unknown): GatewayProviderState {
               gatewayUsageRef,
               boundAt,
               draftOwner: readString(binding?.draftOwner),
+              ownershipSelection: readOwnershipSelection(binding?.ownershipSelection),
               legacyDraftObservation: readGatewayLegacyDraftObservation(
                 binding?.legacyDraftObservation,
                 readString(binding?.draftOwner),
@@ -115,6 +174,7 @@ function normalizeState(value: unknown): GatewayProviderState {
           ]
         : [];
     }),
+    bindingWatermarks,
     sources: sources.flatMap((entry) => {
       const source = asRecord(entry);
       const gatewayUsageRef = readString(source?.gatewayUsageRef);
@@ -130,13 +190,7 @@ function normalizeState(value: unknown): GatewayProviderState {
       const firstUsageDay = readString(source?.firstUsageDay);
       const createdAt = readString(source?.createdAt);
       const lastBoundAt = readString(source?.lastBoundAt);
-      const managed = readGetTokManagedBinding(source?.managed);
       const hasManagedStorageRef = secretStorageRef?.startsWith('gettok:') === true;
-      if (
-        hasManagedStorageRef !== Boolean(managed) ||
-        (hasManagedStorageRef && secretStorageRef?.length === 'gettok:'.length)
-      )
-        throw new Error('Gateway credential storage does not match its GetTok ownership.');
       if (
         !gatewayUsageRef ||
         !canonicalEndpoint ||
@@ -148,9 +202,16 @@ function normalizeState(value: unknown): GatewayProviderState {
         !createdAt ||
         !lastBoundAt
       ) {
-        if (hasManagedStorageRef) throw new Error('Invalid GetTok gateway usage source.');
+        if (hasManagedStorageRef || (source?.managed !== undefined && source.managed !== null))
+          throw new Error('Invalid GetTok gateway usage source.');
         return [];
       }
+      const managed = readGetTokManagedBinding(source?.managed);
+      if (
+        hasManagedStorageRef !== Boolean(managed) ||
+        (hasManagedStorageRef && secretStorageRef.length === 'gettok:'.length)
+      )
+        throw new Error('Gateway credential storage does not match its GetTok ownership.');
       return [
         {
           gatewayUsageRef,
@@ -172,9 +233,11 @@ function normalizeState(value: unknown): GatewayProviderState {
           firstUsageDay,
           createdAt,
           lastBoundAt,
+          lastIssuedBoundAt: readString(source?.lastIssuedBoundAt),
           lastUnboundAt: readString(source?.lastUnboundAt),
           draftOnly: source?.draftOnly === true ? true : undefined,
           draftOwner: readString(source?.draftOwner),
+          ownershipSelection: readOwnershipSelection(source?.ownershipSelection),
           legacyDraftObservation: readGatewayLegacyDraftObservation(
             source?.legacyDraftObservation,
             readString(source?.draftOwner),
@@ -187,6 +250,7 @@ function normalizeState(value: unknown): GatewayProviderState {
         },
       ];
     }),
+    ...(pendingTeamRetirements.length ? { pendingTeamRetirements } : {}),
   };
 }
 
@@ -196,7 +260,9 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
   constructor(private readonly filePath: string) {}
 
   async read(): Promise<GatewayProviderState> {
-    return structuredClone(await this.readState());
+    return withFileLock(this.filePath, async () => structuredClone(await this.readState()), {
+      preventLiveOwnerTakeover: true,
+    });
   }
 
   async mutate<T>(
@@ -213,7 +279,20 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
           const draft = structuredClone(current);
           const result = await mutator(draft);
           assertCurrent?.();
-          await this.writeState(draft, assertCurrent);
+          draft.schemaVersion = 2;
+          try {
+            await this.writeState(draft, assertCurrent);
+          } catch (error) {
+            // Identical prior bytes cannot prove this failed write reached publication.
+            if (JSON.stringify(draft) === JSON.stringify(current)) throw error;
+            const visible = await readFile(this.filePath, 'utf8').catch(() => undefined);
+            if (visible !== `${JSON.stringify(draft, null, 2)}\n`) throw error;
+            try {
+              await this.confirmDurability();
+            } catch (confirmationError) {
+              throw new GatewayStorePublicationError(result, confirmationError);
+            }
+          }
           return result;
         },
         { preventLiveOwnerTakeover: true }
@@ -234,7 +313,14 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     if (Buffer.byteLength(raw, 'utf8') > MAX_STORE_BYTES) {
       throw new Error('Gateway provider store exceeds its size limit');
     }
-    return normalizeState(JSON.parse(raw) as unknown);
+    const state = normalizeState(JSON.parse(raw) as unknown);
+    await this.confirmDurability();
+    return state;
+  }
+
+  private async confirmDurability(): Promise<void> {
+    await syncFile(this.filePath, true);
+    await syncDirectoryDurably(dirname(this.filePath));
   }
 
   private async writeState(state: GatewayProviderState, assertCurrent?: () => void): Promise<void> {
@@ -243,9 +329,12 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
       throw new Error('Gateway provider store exceeds its size limit');
     }
     await mkdir(dirname(this.filePath), { recursive: true });
+    // The existing atomic writer repeats this guard at publication; a completed rename stays final.
     await atomicWriteAsync(this.filePath, serialized, {
       mode: 0o600,
-      ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
+      assertCurrent,
+      durability: 'strict',
+      syncDirectory: true,
     });
   }
 }

@@ -11,9 +11,10 @@ import { getTokCredentialStore } from '../infrastructure/getTokCredentialStore';
 import { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
 
 import type { GetTokRecipientRequest, GetTokSnapshot } from '../../contracts';
+import type { GatewayTeamNameResolver } from '../adapters/input/registerGatewayProviderIpc';
 import type { GatewayProviderRuntime } from './setupGatewayProviderRuntime';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
-import type { IpcMain, WebContents } from 'electron';
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 
 function recipientRequest(value: unknown): GetTokRecipientRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -54,10 +55,12 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
 /** Host-owned deployment configuration is never supplied through renderer IPC. */
 export function setupGetTokNativeRuntime(options: {
   ipcMain: IpcMain;
+  isAuthorizedRenderer(sender: WebContents, url: string): boolean;
   directory: string;
   secureVault: ApiKeyService;
   gateway: GatewayProviderRuntime;
   origin?: string;
+  resolveTeamName?: GatewayTeamNameResolver;
   canRetireSource(ref: string): Promise<boolean>;
   openExternal(url: string): Promise<void>;
   publishSnapshot(snapshot: GetTokSnapshot): void;
@@ -73,10 +76,45 @@ export function setupGetTokNativeRuntime(options: {
     message: 'GetTok is not configured in this build.',
   };
   let releaseAuthOwner: (() => void) | undefined;
-  const publish = options.publishSnapshot;
+  let restored = false;
+  let stopped = false;
+  let published = unavailable;
+  const publish = (snapshot: GetTokSnapshot) => {
+    if (stopped) return;
+    published = { ...snapshot, sequence: published.sequence + 1 };
+    options.publishSnapshot(structuredClone(published));
+  };
   let controller: GetTokConnectionController | undefined;
   let recipients: GetTokRecipientCoordinator | undefined;
-  let ready: Promise<void> = Promise.resolve();
+  let ready: Promise<void> | undefined;
+  const restore = (): Promise<void> => {
+    if (stopped || !controller) return Promise.reject(new Error(unavailable.message!));
+    if (restored) return Promise.resolve();
+    if (ready) return ready;
+    const connection = controller;
+    const work = connection
+      .start()
+      .then(() => {
+        if (stopped) {
+          connection.stop();
+          throw new Error('GetTok has stopped.');
+        }
+        restored = true;
+        publish(connection.snapshot());
+      })
+      .catch(() => {
+        restored = false;
+        unavailable.message =
+          'Could not restore GetTok. Check secure storage and refresh to retry.';
+        publish(unavailable);
+        throw new Error(unavailable.message);
+      })
+      .finally(() => {
+        if (ready === work) ready = undefined;
+      });
+    ready = work;
+    return work;
+  };
   if (options.origin) {
     try {
       const client = createNativeClient({ baseUrl: options.origin });
@@ -87,6 +125,12 @@ export function setupGetTokNativeRuntime(options: {
         client,
         store,
         credentials: getTokCredentialStore(options.secureVault),
+        withEnrollmentLock: <T>(work: () => Promise<T>) =>
+          withFileLock(join(options.directory, 'enrollment'), work, {
+            acquireTimeoutMs: 120_000,
+            retryIntervalMs: 25,
+            preventLiveOwnerTakeover: true,
+          }),
         withCredentialLock: <T>(work: () => Promise<T>) =>
           withFileLock(join(options.directory, 'credential-exchange'), work, {
             acquireTimeoutMs: 120_000,
@@ -94,7 +138,9 @@ export function setupGetTokNativeRuntime(options: {
             preventLiveOwnerTakeover: true,
           }),
         openExternal: options.openExternal,
-        publish,
+        publish: (snapshot) => {
+          if (restored) publish(snapshot);
+        },
         // Status reads can complete while keychain preflight still owns sign-in.
         // Only the controller's terminal attempt event may release that renderer.
         onSignInSettled: () => releaseAuthOwner?.(),
@@ -107,6 +153,8 @@ export function setupGetTokNativeRuntime(options: {
         connection: controller,
         gateway: options.gateway.feature,
         canRetireSource: options.canRetireSource,
+        // Serialize the whole remote allocation/bind and cleanup lifecycle, not just
+        // individual JSON receipt writes, across multiple Desktop owners of userData.
         withLifecycleLock: <T>(work: () => Promise<T>) =>
           withFileLock(join(options.directory, 'recipient-lifecycle'), work, {
             acquireTimeoutMs: 120_000,
@@ -114,26 +162,36 @@ export function setupGetTokNativeRuntime(options: {
             preventLiveOwnerTakeover: true,
           }),
       });
-      ready = controller.start().catch(() => {
-        unavailable.message = 'Could not restore GetTok. Check secure storage and restart the app.';
-        unavailable.sequence = controller!.snapshot().sequence + 1;
-        controller?.stop();
-        controller = undefined;
-        recipients = undefined;
-        publish(unavailable);
-      });
+      void restore().catch(() => undefined);
     } catch {
       unavailable.message = 'The configured GetTok connection is unavailable.';
     }
   }
   const requireController = async () => {
-    await ready;
-    if (!controller) throw new Error(unavailable.message!);
+    await restore();
+    if (stopped || !restored || !controller) throw new Error(unavailable.message!);
     return controller;
   };
-  options.ipcMain.handle(GETTOK_CHANNELS.snapshot, async () => {
-    await ready;
-    return controller?.snapshot() ?? unavailable;
+  const assertRenderer = (event: IpcMainInvokeEvent) => {
+    if (
+      event.sender.isDestroyed() ||
+      !event.senderFrame ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !options.isAuthorizedRenderer(event.sender, event.senderFrame.url)
+    )
+      throw new Error('GetTok requires the trusted Desktop document.');
+  };
+  const requireRendererController = async (event: IpcMainInvokeEvent) => {
+    assertRenderer(event);
+    const connection = await requireController();
+    assertRenderer(event);
+    return connection;
+  };
+  options.ipcMain.handle(GETTOK_CHANNELS.snapshot, async (event) => {
+    assertRenderer(event);
+    await ready?.catch(() => undefined);
+    assertRenderer(event);
+    return structuredClone(published);
   });
   const ownAttempt = (sender: WebContents) => {
     if (releaseAuthOwner) return releaseAuthOwner;
@@ -158,52 +216,75 @@ export function setupGetTokNativeRuntime(options: {
     return release;
   };
   options.ipcMain.handle(GETTOK_CHANNELS.signIn, async (event) => {
-    if (event.sender.isDestroyed()) return;
+    assertRenderer(event);
     // Capture the requesting document before restore yields to navigation or reload.
     const owner = ownAttempt(event.sender);
     try {
       const connection = await requireController();
       if (releaseAuthOwner !== owner || event.sender.isDestroyed()) return;
+      assertRenderer(event);
       await connection.signIn();
     } catch (error) {
       if (releaseAuthOwner === owner) owner();
       throw error;
     }
   });
-  options.ipcMain.handle(GETTOK_CHANNELS.cancel, async () =>
-    (await requireController()).cancelSignIn()
+  options.ipcMain.handle(GETTOK_CHANNELS.cancel, async (event) =>
+    (await requireRendererController(event)).cancelSignIn()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (_event, expectedAccountId: unknown) => {
+  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (event, expectedAccountId: unknown) => {
+    assertRenderer(event);
     if (typeof expectedAccountId !== 'string')
       throw new Error('Select the GetTok account to disconnect.');
-    return (await requireController()).disconnect(expectedAccountId);
+    return (await requireRendererController(event)).disconnect(expectedAccountId);
   });
-  options.ipcMain.handle(GETTOK_CHANNELS.refresh, async () =>
-    (await requireController()).refresh()
+  options.ipcMain.handle(GETTOK_CHANNELS.refresh, async (event) =>
+    (await requireRendererController(event)).refresh()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.portal, async () =>
-    (await requireController()).openPortal()
+  options.ipcMain.handle(GETTOK_CHANNELS.portal, async (event) =>
+    (await requireRendererController(event)).openPortal()
   );
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
-    if (event.sender.isDestroyed()) throw new Error('The GetTok participant document closed.');
+    assertRenderer(event);
     const request = recipientRequest(value);
-    // Use the same document owner for pending receipt recovery and admission.
-    // A reload must not dispatch new work or replace a saved binding.
-    return options.gateway.withDraftOwner(event.sender, async (owner, assertCurrent) => {
+    // Preserve both document and original Host selection authority across every
+    // asynchronous boundary. Neither may outlive its initiating owner.
+    return options.gateway.withDraftOwner(event.sender, async (owner, assertDocument) => {
+      assertDocument();
+      assertRenderer(event);
+      const selected = await options.resolveTeamName?.(request.teamName);
+      const assertCurrent = () => {
+        assertDocument();
+        assertRenderer(event);
+        selected?.assertCurrent();
+      };
+      assertCurrent();
+      const teamName = (selected?.teamName ?? request.teamName).trim();
+      if (!teamName || teamName.length > 120) throw new Error('Invalid GetTok participant.');
       await requireController();
       assertCurrent();
-      return recipients!.ensure(request, owner, assertCurrent);
+      const binding = await recipients!.ensure(
+        { ...request, teamName },
+        owner,
+        assertCurrent,
+        selected?.ownershipSelection
+      );
+      assertCurrent();
+      return { ...binding, teamName: request.teamName };
     });
   });
-  options.onShutdown(() => {
+  const stop = () => {
+    stopped = true;
+    restored = false;
     releaseAuthOwner?.();
     controller?.stop();
-  });
+  };
+  options.onShutdown(stop);
   return {
     validateBinding: async (...args: Parameters<GetTokConnectionController['validateBinding']>) =>
       (await requireController()).validateBinding(...args),
     readUsage: async (...args: Parameters<GetTokConnectionController['readUsage']>) =>
       (await requireController()).readUsage(...args),
-    stop: () => controller?.stop(),
+    stop,
   };
 }

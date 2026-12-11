@@ -552,34 +552,50 @@ describe('OpenCode runtime install IPC', () => {
     expect(selected.sourceCaptures).not.toHaveBeenCalled();
     expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
   });
-  it('acquires a package without source publication when Main positively admits package-only recovery', async () => {
-    const f = statusFixture();
-    selected.packageOnly = true;
-    selected.native = { readOpenCodeRuntimeStatus: vi.fn() };
-    f.install.mockResolvedValue({
-      installed: true,
-      source: 'app-managed',
-      state: 'ready',
-      version: '1.19.6',
-    });
-    await expect(f.invokeInstall({ generation: 'v1' })).resolves.toMatchObject({
-      success: true,
-      data: {
+  it.each(['1.19.5', '1.19.6'])(
+    'requires restart without source publication after compatible V1 %s package acquisition',
+    async (version) => {
+      const f = statusFixture();
+      selected.packageOnly = true;
+      selected.native = { readOpenCodeRuntimeStatus: vi.fn() };
+      f.install.mockResolvedValue({
         installed: true,
-        version: '1.19.6',
-        state: 'failed',
-        error: expect.stringContaining('does not support this version for teams'),
-      },
-    });
-    expect(f.install).toHaveBeenCalledExactlyOnceWith({ generation: 'v1' }, 'desktop-bootstrap');
-    expect(selected.sourceCaptures).not.toHaveBeenCalled();
-    f.getReadinessStatus.mockResolvedValue({ installed: false, source: 'missing', state: 'idle' });
-    await expect(f.invoke()).resolves.toMatchObject({ success: true, data: { installed: false } });
-    expect(f.getReadinessStatus).toHaveBeenCalledWith('captured-host');
-    expect(selected.native.readOpenCodeRuntimeStatus).not.toHaveBeenCalled();
-    await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
-    expect(selected.sourceCaptures).not.toHaveBeenCalled();
-  });
+        source: 'app-managed',
+        state: 'ready',
+        version,
+      });
+      await expect(f.invokeInstall({ generation: 'v1' })).resolves.toMatchObject({
+        success: true,
+        data: {
+          installed: true,
+          version,
+          state: 'failed',
+          error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+        },
+      });
+      expect(f.install).toHaveBeenCalledExactlyOnceWith({ generation: 'v1' }, 'desktop-bootstrap');
+      expect(selected.sourceCaptures).not.toHaveBeenCalled();
+      f.getReadinessStatus.mockResolvedValue({
+        installed: true,
+        source: 'app-managed',
+        state: 'ready',
+        version,
+      });
+      await expect(f.invoke()).resolves.toMatchObject({
+        success: true,
+        data: {
+          installed: true,
+          version,
+          state: 'failed',
+          error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+        },
+      });
+      expect(f.getReadinessStatus).toHaveBeenCalledWith('captured-host');
+      expect(selected.native.readOpenCodeRuntimeStatus).not.toHaveBeenCalled();
+      await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
+      expect(selected.sourceCaptures).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['1.19.4', '2.1.4'])(
     'preserves a failed package acquisition with an existing OpenCode %s installation',

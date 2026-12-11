@@ -1,6 +1,10 @@
 import { sanitizeRuntimeDiagnosticText } from '@shared/utils/runtimeDiagnosticText';
 
-import { hostTeamRunId, parseHostTeamRunId } from '../contracts/teamRunSelection';
+import {
+  hostLaunchRunId,
+  matchesHostTeamRun,
+  parseHostTeamRunId,
+} from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey, parseHostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { HostTeamOperationError } from './createHostTeamMutations';
@@ -67,12 +71,7 @@ export function createHostLaunchDiagnostics(
     };
     const view = await readHostLaunchConfiguration(backend, handle, requestedRun?.launchId);
     assertCurrent();
-    if (
-      !view ||
-      (requestedRun &&
-        (view.launch.launchId !== requestedRun.launchId ||
-          view.launch.rosterRevision !== requestedRun.rosterRevision))
-    )
+    if (!view || (requestedRun && !matchesHostTeamRun(requestedRun, view.launch)))
       throw new HostTeamOperationError('conflict', 'not-dispatched');
     if (
       view.launch.members.length > 256 ||
@@ -179,7 +178,7 @@ export function createHostLaunchDiagnostics(
       throw new HostTeamOperationError('output-limit', 'unknown');
     return {
       teamName,
-      runId: hostTeamRunId(handleId, view.launch.launchId, view.launch.rosterRevision),
+      runId: hostLaunchRunId(handleId, view.launch),
       source: 'captured-host',
       observations,
       files: [],

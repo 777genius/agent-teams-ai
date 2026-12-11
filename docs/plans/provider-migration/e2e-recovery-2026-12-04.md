@@ -4749,6 +4749,21 @@ The Windows case defers its equal-bytes path replacement at the first nonempty H
 
 **Post-edit source reconciliation.** The authorized cache-only implementation changes exactly the same two existing TEST files: `desktop-native-process-host.ts` +57 physical lines (574→631), and `desktop-native-process-ui.test.ts` +75 (771→846). The delta exceeds the estimate because the reporter reads only own data properties, handles getter/inherited/unknown inputs without treating them as absence, and the focused controls cover those cases plus private-data exclusion and original-error preservation. `closedPresent` is true only for a positively recognized closed row; otherwise it remains null for unavailable/unknown event observations, and is false only for a fully known parsed sample without closed (including a valid empty sample). No additional read, await, process/HTTP action, deadline or accepted result was introduced. Full remote readback and inverse comparisons restore the original two blobs; the authorized base, other source files and prior ledger entries are preserved. This is source-level verification only: Node, TypeScript, lint, formatter and genuine SDK/native execution have not been performed for this candidate, and the original neighbor cleanup failure is not claimed resolved.
 
+### 2026-12-10 — dependent GetTok live Add: original roster fence
+
+M01/P8 on child `367e23c2`: native run `48601961668`, job `149350738990`, failed
+after its first four passed phases at `main-managed-live-add-managed-member-wait-dialog-close`
+(150004 ms, zero upstream calls, three owned process groups retired, no Host Stop ACK).
+The four-file Main correction confines existing committed-roster observation to
+original `team.roster.replace` preparation, avoiding self-reentry into its held
+command fence; normal bind/unbind/cold recovery and all owner/revision guards remain.
+Real command-fence/managed-draft regression: RED at 5 s → **22/22 GREEN** across
+the three affected suites; changed-file lint/format and source-size guard PASS.
+Parent `13d868ef` is included by local ordinary merge `593cb9`; protocol **5/5**,
+parent `2ad8002c` fixture **7/7**, Main boundaries **42/42**, harness controls **2/2**.
+The full artifact hash, source-loader digest and scope limits are recorded in
+`docs/validation/host-gettok-integration.md`. No new native or complete typecheck PASS.
+
 
 ### J10 — Windows Product: закрытый marker причины недоступности Create (pre-edit, TEST only)
 

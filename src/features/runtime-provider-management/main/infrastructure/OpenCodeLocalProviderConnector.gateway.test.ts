@@ -76,6 +76,34 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
   const readConfig = async (): Promise<TestConfig> => parse(await fs.readFile(configPath, 'utf8'));
   const credentialPath = (reference: string): string => reference.slice('{file:'.length, -1);
 
+  it('serializes private config read-modify-write across independent Desktop owners', async () => {
+    const peer = new OpenCodeLocalProviderConnector({
+      homePath: home,
+      environment: {},
+      fetchImpl,
+      privateNetworkApprovalStore: approvalStore,
+    });
+    const [first, second] = await Promise.all([
+      connector.configureGatewayProvider(input(), target),
+      peer.configureGatewayProvider(input('source-2'), {
+        ...target,
+        gatewayUsageRef: 'source-2',
+      }),
+    ]);
+    const config = await readConfig();
+    expect(config.provider[first.providerId]).toBeDefined();
+    expect(config.provider[second.providerId]).toBeDefined();
+    expect(config.provider[first.providerId].options.apiKey).not.toBe(
+      config.provider[second.providerId].options.apiKey
+    );
+    expect(
+      await fs.readFile(credentialPath(config.provider[first.providerId].options.apiKey), 'utf8')
+    ).toBe('test-gateway-secret');
+    expect(
+      await fs.readFile(credentialPath(config.provider[second.providerId].options.apiKey), 'utf8')
+    ).toBe('test-gateway-secret');
+  });
+
   const createLegacyArtifact = async () => {
     await connector.configureGatewayProvider(input(), target);
     const reference = (await readConfig()).provider[providerId()].options.apiKey;
@@ -202,6 +230,33 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
       connector.configureGatewayProvider({ ...input(), apiKey: 'changed-key' }, target)
     ).rejects.toMatchObject({ code: 'config-conflict' });
   });
+
+  const replayStates =
+    process.platform === 'win32'
+      ? (['changed', 'missing'] as const)
+      : (['changed', 'missing', 'symlink'] as const);
+  it.each(replayStates)(
+    'refuses immutable source replay when its owned credential is %s',
+    async (state) => {
+      await connector.configureGatewayProvider(input(), target);
+      const original = await fs.readFile(configPath, 'utf8');
+      const stored = credentialPath((await readConfig()).provider[providerId()].options.apiKey);
+      if (state === 'changed') {
+        await fs.writeFile(stored, 'xest-gateway-secret');
+      } else {
+        await fs.unlink(stored);
+        if (state === 'symlink') {
+          const foreign = path.join(home, 'TEST-foreign-key');
+          await fs.writeFile(foreign, 'test-gateway-secret');
+          await fs.symlink(foreign, stored);
+        }
+      }
+      await expect(connector.configureGatewayProvider(input(), target)).rejects.toMatchObject({
+        code: 'config-conflict',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(original);
+    }
+  );
 
   it('adds a new model route without changing the credential or deleting a live old route', async () => {
     await connector.configureGatewayProvider(input(), target);

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   RetainedLegacyLaunchScope,
@@ -39,6 +40,7 @@ import {
   validateMemberNameInline,
 } from '@renderer/components/team/members/MembersEditorSection';
 import { TeamRosterEditorSection } from '@renderer/components/team/members/TeamRosterEditorSection';
+import { Button } from '@renderer/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -69,6 +71,7 @@ import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
 import { isEphemeralProjectPath } from '@shared/utils/ephemeralProjectPath';
+import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
 import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDefaultModel';
 import { supportsScheduleExecutionLimits } from '@shared/utils/scheduleLimits';
 import { isTeamProviderId, normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
@@ -214,6 +217,11 @@ const APP_TEAM_RUNTIME_DISALLOWED_TOOLS = 'TeamDelete,TodoWrite,TaskCreate,TaskU
 const LAUNCH_AUTHORITY_BLOCKER_ID = 'launch-team-launch-authority-blocker';
 
 export type { LaunchTeamDialogProps, TeamLaunchDialogMode } from './LaunchTeamDialog.types';
+
+function isManagedOpenCodeRoute(model: string | undefined): boolean {
+  const route = model ? parseOpenCodeQualifiedModelRef(model) : null;
+  return Boolean(route && isManagedOpenCodeGatewayProviderId(route.sourceId));
+}
 
 export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Element => (
   <RetainedLegacyLaunchScope
@@ -750,11 +758,16 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     hydrationRef.current.dirty = true;
     if (isSchedule)
       markScheduleRuntimeSelection(scheduleRuntimeEditedRef.current, explicitProvider);
+    const storedModel =
+      model === undefined && runtimeSelectionVersion !== 1
+        ? getStoredTeamModel(nextProvider)
+        : undefined;
     const nextModel =
       model === undefined
-        ? runtimeSelectionVersion === 1
+        ? runtimeSelectionVersion === 1 ||
+          (nextProvider === 'opencode' && isManagedOpenCodeRoute(storedModel))
           ? ''
-          : getStoredTeamModel(nextProvider)
+          : (storedModel ?? '')
         : normalizeExplicitTeamModelForUi(nextProvider, model);
     const nextEffort = getAvailableTeamEffortValue({
       providerId: nextProvider,
@@ -769,7 +782,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       localStorage.setItem('team:lastSelectedProvider', nextProvider);
     }
     setSelectedModelRaw(nextModel);
-    if (model !== undefined)
+    if (model !== undefined && !isManagedOpenCodeRoute(nextModel))
       localStorage.setItem(`team:lastSelectedModel:${nextProvider}`, nextModel);
     if (nextEffort !== selectedEffort) {
       setSelectedEffortRaw(nextEffort);
@@ -2109,9 +2122,14 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     worktreeName,
     customArgs,
     members: effectiveMemberDrafts,
+    gatewayBindings,
   });
   const resume = resumeSource.qualify({
-    hydrated: !ownerHydrationPending && hydrationRef.current.key === savedLaunchSource.key,
+    hydrated:
+      !ownerHydrationPending &&
+      !gatewayBindings.pending &&
+      !gatewayBindings.error &&
+      hydrationRef.current.key === savedLaunchSource.key,
     sourceRevision: hydrationSourceRevision.current,
     edited: hydrationRef.current.dirty,
     formSignature: JSON.stringify(launchSubmission),
@@ -2119,6 +2137,10 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   });
 
   const handleSubmit = (): void => {
+    if (gatewayBindings.error) {
+      setLocalError(gatewayBindings.error);
+      return;
+    }
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
     if (resume.selected) {
@@ -2377,6 +2399,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const isDisabled =
     scheduleSelectionPending ||
     gatewayBindings.pending ||
+    !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
     (resume.selected
@@ -2416,6 +2439,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const launchDefinitelyBlocked =
     launchProjectMissing ||
     gatewayBindings.pending ||
+    !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
     !resumeSource.canFreshPreflight ||
@@ -3004,6 +3028,23 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
               />
             ) : null}
           </fieldset>
+          {hostVerifiedSelection && gatewayBindings.error ? (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300"
+            >
+              <span>{gatewayBindings.error}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={gatewayBindings.refreshing}
+                onClick={() => void gatewayBindings.refresh().catch(() => undefined)}
+              >
+                Retry funding check
+              </Button>
+            </div>
+          ) : null}
           {/* Error display */}
           {activeError ? (
             <div className="flex items-start gap-2 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">

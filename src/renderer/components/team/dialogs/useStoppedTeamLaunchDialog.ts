@@ -40,6 +40,8 @@ export function useStoppedTeamLaunchDialog(
         | 'baselineMembers'
         | 'memberSettingsCommandId'
         | 'memberSettingsCommitted'
+        | 'memberSettingsReplacement'
+        | 'memberBindingsCommitted'
       >
     ) => {
       if (project.retainedHistory && project.logicalTeamName) {

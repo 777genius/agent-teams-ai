@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import {
   getGatewayMemberSavedModel,
+  isGatewayManagedModelSaved,
   isGatewayMemberSaved,
 } from '@main/services/gateway/GatewayDraftRoster';
 import { GatewayRunMetadataStore } from '@main/services/gateway/GatewayRunMetadataStore';
@@ -40,6 +41,9 @@ async function fixture() {
     },
     async readValueById(id: string) {
       return values.get(id) ?? null;
+    },
+    async delete(id: string) {
+      values.delete(id);
     },
   };
   const managedValues = new Map<string, string>();
@@ -156,12 +160,127 @@ async function saveConfigOnlyDraft(dir: string): Promise<void> {
 }
 
 describe('gateway draft recovery', () => {
+  it.each(['binding', 'source-only'] as const)(
+    'retries failed vault cleanup from the retained unused source after restart (%s)',
+    async (kind) => {
+      const f = await fixture();
+      const owner = `${process.pid}-closed-renderer`;
+      try {
+        await f.bind(f.service, 'alice', owner);
+        const source = (await f.store.read()).sources[0];
+        if (kind === 'source-only')
+          await f.store.mutate((state) => {
+            state.bindings = [];
+          });
+        const deletion = vi
+          .spyOn(f.apiKeys, 'delete')
+          .mockRejectedValueOnce(
+            Object.assign(new Error('synthetic vault deletion failure'), { code: 'EIO' })
+          );
+
+        await f.service.recoverDraftBindings(owner);
+
+        const pending = await f.store.read();
+        expect(pending.bindings).toEqual([]);
+        expect(pending.sources).toContainEqual(
+          expect.objectContaining({
+            gatewayUsageRef: source.gatewayUsageRef,
+            secretStorageRef: source.secretStorageRef,
+            hasActiveBinding: false,
+            draftOnly: true,
+            lastUnboundAt: expect.any(String),
+          })
+        );
+        expect(await f.apiKeys.readValueById(source.secretStorageRef)).toBe('alice');
+        expect(pending.sources[0].draftOwner).toBeUndefined();
+        expect(deletion).toHaveBeenCalledTimes(1);
+
+        await f.restart().service.recoverDraftBindings();
+
+        expect((await f.store.read()).sources).toEqual([]);
+        expect(await f.apiKeys.readValueById(source.secretStorageRef)).toBeNull();
+        expect(deletion).toHaveBeenCalledTimes(2);
+      } finally {
+        await rm(f.dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('keeps a credential rebound before a pending cleanup retry', async () => {
+    const f = await fixture();
+    const owner = `${process.pid}-closed-renderer`;
+    try {
+      await f.bind(f.service, 'alice', owner);
+      const source = (await f.store.read()).sources[0];
+      const deletion = vi
+        .spyOn(f.apiKeys, 'delete')
+        .mockRejectedValueOnce(new Error('synthetic vault deletion failure'));
+      await f.service.recoverDraftBindings(owner);
+      const rebound = await f.bind(f.service, 'alice', 'new-live-document');
+
+      await f.restart().service.recoverDraftBindings();
+
+      expect((await f.service.listBindings('sandbox'))[0]).toEqual(rebound);
+      expect(await f.apiKeys.readValueById(source.secretStorageRef)).toBe('alice');
+      expect(deletion).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not treat an ordinary config-only lead as a committed managed funding choice', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-draft-'));
+    try {
+      await saveConfigOnlyDraft(dir);
+      const route = 'gateway-sandbox-team-lead-0123456789ab/gpt-5.1';
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)).toBe(false);
+
+      const metaPath = join(dir, 'sandbox', 'team.meta.json');
+      const metadata = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>;
+      await writeFile(
+        metaPath,
+        JSON.stringify({ ...metadata, providerId: 'opencode', model: route })
+      );
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)).toBe(true);
+      expect(
+        await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', 'gateway-other/gpt-5.1')
+      ).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('recognizes only the exact saved managed teammate route before materialization', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-member-'));
+    try {
+      await saveConfigOnlyDraft(dir);
+      const route = 'gateway-sandbox-metered-0123456789ab/gpt-5.1';
+      const rosterPath = join(dir, 'sandbox', 'members.meta.json');
+      const roster = JSON.parse(await readFile(rosterPath, 'utf8')) as {
+        members: Record<string, unknown>[];
+      };
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(false);
+      roster.members[0].model = route;
+      await writeFile(rosterPath, JSON.stringify(roster));
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(true);
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', 'other/model')).toBe(
+        false
+      );
+      roster.members[0].removedAt = 2;
+      await writeFile(rosterPath, JSON.stringify(roster));
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('reads the exact saved team-lead model before reconciling a managed binding draft', async () => {
     const { dir } = await fixture();
     await saveConfigOnlyDraft(dir);
     await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'team-lead')).resolves.toEqual({
       saved: true,
       model: 'gpt-5.1',
+      providerId: 'opencode',
     });
     await rm(dir, { recursive: true, force: true });
   });
@@ -172,9 +291,74 @@ describe('gateway draft recovery', () => {
     await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'metered')).resolves.toEqual({
       saved: true,
       model: 'gpt-5.1',
+      providerId: 'opencode',
     });
     await rm(dir, { recursive: true, force: true });
   });
+
+  it.each([undefined, '__provider_default__'])(
+    'commits a saved lead Default selection (%s) despite a stale materialized managed model',
+    async (defaultModel) => {
+      const { service, profile, dir, store } = await fixture();
+      try {
+        await saveConfigOnlyDraft(dir);
+        const managed = await service.bindMember(
+          {
+            teamName: 'sandbox',
+            memberName: 'team-lead',
+            profileId: profile.id,
+            apiKey: 'TEST-lead-key',
+          },
+          undefined,
+          {
+            kind: 'gettok',
+            accountId: '1',
+            grantId: 'TEST-grant',
+            bindingId: 'TEST-binding',
+            keyId: 'TEST-key',
+            revision: 1,
+            runtimeId: 'opencode',
+            modelId: 'TEST-model',
+          },
+          null,
+          undefined,
+          profile.baseUrl
+        );
+        const metaPath = join(dir, 'sandbox', 'team.meta.json');
+        const metadata = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>;
+        await writeFile(
+          metaPath,
+          JSON.stringify({ ...metadata, model: managed.managedModelRoute })
+        );
+        await writeFile(
+          join(dir, 'sandbox', 'config.json'),
+          JSON.stringify({
+            members: [
+              { name: 'team-lead', providerId: 'opencode', model: managed.managedModelRoute },
+            ],
+          })
+        );
+        await service.unbindMember(
+          { teamName: 'sandbox', memberName: 'team-lead', expectedBinding: managed },
+          undefined,
+          undefined,
+          'TEST-lead-default-editor'
+        );
+        await writeFile(metaPath, JSON.stringify({ ...metadata, model: defaultModel }));
+        await expect(
+          getGatewayMemberSavedModel(dir, 'sandbox', 'team-lead', { requireModel: false })
+        ).resolves.toEqual({ saved: true, providerId: 'opencode' });
+        await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'team-lead')).rejects.toThrow(
+          'without the persisted member model'
+        );
+        await service.reconcileGatewayDraftBindings('sandbox', ['team-lead']);
+        expect(await service.listBindings('sandbox')).toEqual([]);
+        expect((await store.read()).sources[0]).toMatchObject({ hasActiveBinding: false });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
 
   it('allows a first managed binding when a saved participant has a valid provider default', async () => {
     const { service, profile, dir, store } = await fixture();
@@ -198,7 +382,9 @@ describe('gateway draft recovery', () => {
       },
       'first-gettok-renderer',
       managed,
-      null
+      null,
+      undefined,
+      profile.baseUrl
     );
     expect(binding).toMatchObject({ memberName: 'metered', managedDraftChange: 'replacement' });
     expect((await store.read()).bindings[0]?.draftOwner).toBe('first-gettok-renderer');
@@ -210,6 +396,8 @@ describe('gateway draft recovery', () => {
         expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
         discardDraft: true,
       },
+      undefined,
+      undefined,
       'first-gettok-renderer'
     );
     expect(await service.listBindings('sandbox')).toEqual([]);
@@ -238,7 +426,9 @@ describe('gateway draft recovery', () => {
       },
       'managed-renderer',
       oldManaged,
-      null
+      null,
+      undefined,
+      profile.baseUrl
     );
     const rosterPath = join(dir, 'sandbox', 'members.meta.json');
     const roster = JSON.parse(await readFile(rosterPath, 'utf8')) as {
@@ -268,7 +458,9 @@ describe('gateway draft recovery', () => {
         },
         'managed-renderer',
         { ...oldManaged, bindingId: 'binding-new', keyId: 'key-new', modelId: 'new-model' },
-        { gatewayUsageRef: committed.gatewayUsageRef, boundAt: committed.boundAt }
+        { gatewayUsageRef: committed.gatewayUsageRef, boundAt: committed.boundAt },
+        undefined,
+        profile.baseUrl
       )
     ).rejects.toThrow('without the persisted member model');
     expect((await store.read()).bindings).toHaveLength(1);
@@ -510,6 +702,31 @@ describe('gateway draft recovery', () => {
     expect((await restored.store.read()).bindings[0].draftOwner).toBeUndefined();
   });
 
+  it('preserves the exact receipt watermark when recovering a legacy draft source', async () => {
+    const { service, bind, store, dir } = await fixture();
+    try {
+      const original = await bind(service, 'alice', 'old-document');
+      await store.mutate((state) => {
+        delete state.sources[0].lastIssuedBoundAt;
+        state.bindingWatermarks = {};
+      });
+      await service.recoverDraftBindings('old-document');
+      expect(await service.listBindings()).toEqual([]);
+      expect(await service.listUsageSources()).toEqual([]);
+      const replacement = await bind(service, 'alice', 'new-document');
+      expect(replacement.boundAt).not.toBe(original.boundAt);
+      expect(Date.parse(replacement.boundAt)).toBeGreaterThan(Date.parse(original.boundAt));
+      await service.unbindMember({
+        teamName: 'sandbox',
+        memberName: 'alice',
+        expectedBinding: original,
+      });
+      expect(await service.listBindings()).toHaveLength(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('scopes renderer recovery and stale receipts to the allocating document', async () => {
     const { service, bind } = await fixture();
     const stale = await bind(service, 'alice', 'old-document');
@@ -649,7 +866,7 @@ describe('gateway draft recovery', () => {
         state.bindings[0].boundAt = boundAt;
       });
       const replacement = await bind(service, 'alice', 'document');
-      expect(replacement.boundAt).toBe('2026-10-21T00:00:00.000Z');
+      expect(replacement.boundAt).toBe('2026-10-21T00:00:00.001Z');
       await service.unbindMember({
         teamName: 'sandbox',
         memberName: 'alice',
@@ -667,6 +884,54 @@ describe('gateway draft recovery', () => {
     await recovered.service.recoverDraftBindings();
     expect(await recovered.service.listBindings()).toHaveLength(1);
     expect((await recovered.store.read()).bindings[0].draftOwner).toBe(owner);
+  });
+
+  it('retains an abandoned provisional source while a live replacement owns its rollback receipt', async () => {
+    const { service, profile, restart, store, dir } = await fixture();
+    try {
+      const member = { teamName: 'sandbox', memberName: 'alice', profileId: profile.id };
+      const managed = {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'TEST-grant',
+        bindingId: 'TEST-binding-a',
+        keyId: 'TEST-key-a',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'TEST-model-a',
+      };
+      const first = await service.bindMember(
+        { ...member, apiKey: 'TEST-secret-a' },
+        '2147483647-TEST-crashed',
+        managed,
+        null,
+        undefined,
+        profile.baseUrl
+      );
+      const liveOwner = `${process.pid}-TEST-live-replacement`;
+      const second = await service.bindMember(
+        { ...member, apiKey: 'TEST-secret-b' },
+        liveOwner,
+        { ...managed, bindingId: 'TEST-binding-b', keyId: 'TEST-key-b', modelId: 'TEST-model-b' },
+        first,
+        undefined,
+        profile.baseUrl
+      );
+      const before = await store.read();
+      const recovered = restart();
+      await recovered.service.recoverDraftBindings();
+      expect(await recovered.store.read()).toEqual(before);
+      expect((await recovered.service.listBindings())[0]).toMatchObject({
+        gatewayUsageRef: second.gatewayUsageRef,
+        managedDraftChange: 'replacement',
+      });
+      expect((await recovered.store.read()).sources).toHaveLength(2);
+      await recovered.service.recoverDraftBindings(liveOwner);
+      expect(await recovered.service.listBindings()).toEqual([]);
+      expect((await recovered.store.read()).sources).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   describe('legacy UUID upgrade recovery', () => {
@@ -828,7 +1093,9 @@ describe('gateway draft recovery', () => {
             runtimeId: 'opencode',
             modelId: 'model',
           },
-          null
+          null,
+          undefined,
+          profile.baseUrl
         );
         await mkdir(join(dir, 'sandbox'));
         await writeFile(
@@ -842,6 +1109,8 @@ describe('gateway draft recovery', () => {
             memberName: 'alice',
             expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
           },
+          undefined,
+          undefined,
           legacyOwners[1]
         );
         await restart().service.recoverDraftBindings();
@@ -924,7 +1193,9 @@ describe('gateway draft recovery', () => {
             runtimeId: 'opencode',
             modelId: 'model',
           },
-          null
+          null,
+          undefined,
+          profile.baseUrl
         );
         await restart().service.recoverDraftBindings();
         uptime.mockReturnValue(30);
@@ -1009,6 +1280,10 @@ describe('gateway draft recovery', () => {
       { teamName: 'healthy', memberName: 'unsaved', profileId: profile.id, apiKey: 'unsaved-key' },
       '2147483647-dead-renderer'
     );
+    // Capture the abandoned credential reference before recovery removes its last source.
+    const abandonedRef = (await store.read()).sources.find(
+      (source) => source.teamName === 'healthy' && source.memberName === 'unsaved'
+    )!.secretStorageRef;
     // Explicit startup recovery preserves the bad team without blocking healthy connections.
     const feature = createGatewayProviderFeature({ storePath, apiKeys, drafts });
     await feature.recoverGatewayDraftBindings();
@@ -1024,6 +1299,7 @@ describe('gateway draft recovery', () => {
       '2147483647-dead-renderer'
     );
     expect(state.sources).toHaveLength(2);
+    expect(await apiKeys.readValueById(abandonedRef)).toBeNull();
     expect(recoveryFailures).toEqual(['sandbox']);
   });
 });

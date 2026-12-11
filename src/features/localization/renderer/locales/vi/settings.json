@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Còn {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} không giới hạn"
+  },
   "tabs": {
     "advanced": {
       "description": "Tùy chọn cho người dùng nâng cao: xuất/nhập cấu hình, đặt lại mặc định và chỉnh sửa cấu hình thô.",

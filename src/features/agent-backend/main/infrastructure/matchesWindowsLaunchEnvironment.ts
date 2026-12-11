@@ -22,6 +22,7 @@ import {
   verifyOpenCodeMcpPolicyPlugin,
   withOpenCodeModelLimits,
 } from '@agent-teams/legacy-agent-host/owned-process';
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 
 import type {
   NativeProcessProfile,
@@ -332,7 +333,12 @@ function memberEnvironment(
   if (policy) {
     const pin = base.mcpPolicyPlugin ?? pluginPin;
     nonce = actual.LEGACY_AGENT_HOST_MCP_POLICY_NONCE;
-    if (!pin || base.protocolRevision !== '1.19.4' || !nonce || !/^[a-f0-9]{64}$/.test(nonce))
+    if (
+      !pin ||
+      !isCanonicalOpenCodeV1Version(base.protocolRevision) ||
+      !nonce ||
+      !/^[a-f0-9]{64}$/.test(nonce)
+    )
       return false;
     plugin = verifyOpenCodeMcpPolicyPlugin({ ...base, mcpPolicyPlugin: pin });
     mcp = capturedMcp(base, nativeMcp);

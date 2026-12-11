@@ -24,7 +24,12 @@ import {
   sameIdentity,
 } from '../opencode-diagnostics/platform.mjs';
 import { clickNativeControl } from './native-click.ts';
-import { projectPackagedStatusFailure, readProviderUiDiagnostics, startProviderUiDiagnostics } from './provider-ui-diagnostics.mjs';
+import {
+  projectPackagedStatusFailure,
+  readProviderUiDiagnostics,
+  startProviderUiDiagnostics,
+  verifiedCompatibleProviderSummary,
+} from './provider-ui-diagnostics.mjs';
 
 const { executable } = packagedArguments(process.argv.slice(2));
 const root = await mkdtemp(path.join(os.tmpdir(), 'anthropic-compatible-status-state-'));
@@ -391,7 +396,7 @@ try {
     'saved token input cleared'
   );
   evidence.settingsSummary = await cdp.wait(
-    '(() => { const root=document.querySelector("[data-testid=provider-runtime-summary]"); const label=[...(root?.querySelectorAll("span") ?? [])].find(e => /compatible/i.test(e.textContent)); return label && getComputedStyle(label).color === "rgb(74, 222, 128)" ? label.textContent.trim() : null; })()',
+    verifiedCompatibleProviderSummary,
     'Settings verified status'
   );
   await cdp.shot('settings-saved');

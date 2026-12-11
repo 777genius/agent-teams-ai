@@ -3,7 +3,7 @@ import {
   liveRosterHashSchema as hash,
   liveRosterMemberIdSchema as memberId,
   liveRosterCaptureViewSchema,
-  parseLiveRosterResponse,
+  projectLiveRosterReceipt,
 } from './rosterContracts.js';
 import type { LiveRosterCaptureView, LiveRosterResponse } from './rosterContracts.js';
 export {
@@ -62,17 +62,13 @@ const memberSchema = z
   })
   .strict()
   .refine((value) => !value.delivery || value.delivery.memberId === value.memberId);
-const removedSchema = z
-  .object({
-    memberId,
-    name: memberId,
-    role: z.literal('member'),
-    settings: memberSettingsSchema.optional(),
-    delivery: deliverySchema.optional(),
+const removedSchema = memberSchema
+  .safeExtend({
     removedAt: id,
+    removalCommandId: id.optional(),
+    removalRevision: hash.optional(),
   })
-  .strict()
-  .refine((value) => !value.delivery || value.delivery.memberId === value.memberId);
+  .refine((row) => (row.removalCommandId === undefined) === (row.removalRevision === undefined));
 const version = z
   .number()
   .int()
@@ -146,6 +142,20 @@ const liveRecordSchema = z
 export type LiveRosterReceipt = StoredRosterReceipt & {
   liveMembership: LiveRosterMembershipRecord;
 };
+
+/** A first-call capture is usable only while its original receipt remains captured. */
+export function isCurrentCapturedLiveRosterReceipt(
+  receipt: StoredRosterReceipt | undefined,
+  capture: Pick<LiveRosterCaptureView, 'launchId' | 'captureDigest' | 'sourceCaptureDigest'>
+): boolean {
+  const membership = receipt?.liveMembership;
+  return Boolean(
+    membership?.phase === 'captured' &&
+    membership.launchId === capture.launchId &&
+    membership.sourceCaptureDigest === capture.sourceCaptureDigest &&
+    membership.capture?.captureDigest === capture.captureDigest
+  );
+}
 export interface LiveRosterSource {
   launchId: string;
   sourceCaptureDigest: string;
@@ -338,8 +348,15 @@ export function validateLiveRosterMembership(state: OwnerState): void {
         digest(record.publication.removedBefore ?? null) !== digest(delta.removedBefore ?? null) ||
         (delta.kind === 'remove'
           ? !record.publication.removedAfter ||
-            digest({ ...record.publication.removedAfter, removedAt: undefined }) !==
-              digest(delta.before)
+            (record.publication.removedAfter.removalCommandId !== undefined &&
+              (record.publication.removedAfter.removalCommandId !== row.commandId ||
+                record.publication.removedAfter.removalRevision !== row.revision)) ||
+            digest({
+              ...record.publication.removedAfter,
+              removedAt: undefined,
+              removalCommandId: undefined,
+              removalRevision: undefined,
+            }) !== digest(delta.before)
           : record.publication.removedAfter !== undefined))
     )
       throw new TeamOwnerError('hold');
@@ -619,7 +636,7 @@ export class TeamLiveRosterMembership {
       next.removedMembers = (next.removedMembers ?? []).filter(
         (member) => member.memberId !== delta.targetId
       );
-      let removedAfter: (TeamMember & { removedAt: string }) | undefined;
+      let removedAfter: NonNullable<OwnerState['removedMembers']>[number] | undefined;
       if (!target) {
         removedAfter = { ...structuredClone(delta.before!), removedAt: new Date().toISOString() };
         next.removedMembers.push(removedAfter);
@@ -640,9 +657,12 @@ export class TeamLiveRosterMembership {
         row.liveMembership.selection = structuredClone(selection);
       }
       next.rosterVersion = (state.rosterVersion ?? 0) + 1;
+      const after = revision(next);
+      if (removedAfter)
+        Object.assign(removedAfter, { removalCommandId: source.commandId, removalRevision: after });
       row.liveMembership.publication = {
         beforeRevision: original.revision,
-        afterRevision: revision(next),
+        afterRevision: after,
         beforeVersion: state.rosterVersion ?? 0,
         afterVersion: next.rosterVersion,
         before: structuredClone(delta.before),
@@ -652,7 +672,7 @@ export class TeamLiveRosterMembership {
         ...(removedAfter ? { removedAfter: structuredClone(removedAfter) } : {}),
       };
       row.liveMembership.phase = 'published';
-      row.revision = revision(next);
+      row.revision = after;
       this.publish(next, true);
       return structuredClone(row);
     });
@@ -762,22 +782,7 @@ export class TeamLiveRosterMembership {
     });
   }
   private result(row: LiveRosterReceipt): LiveRosterResponse {
-    const record = row.liveMembership;
-    return parseLiveRosterResponse(
-      record.phase === 'completed'
-        ? { ok: true, value: { commandId: row.commandId, revision: row.revision } }
-        : record.phase === 'rejected'
-          ? { ok: false, code: record.rejection!, outcome: 'rejected' }
-          : {
-              ok: true,
-              liveRosterPending: {
-                commandId: row.commandId,
-                requestDigest: record.requestDigest,
-                phase: record.phase,
-                captureDigest: record.capture?.captureDigest ?? null,
-              },
-            }
-    );
+    return projectLiveRosterReceipt(row);
   }
   private publish(state: OwnerState, product: boolean): void {
     if (product) {

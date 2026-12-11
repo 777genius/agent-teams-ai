@@ -379,7 +379,7 @@ it('Main checks complete captured environments and selects either original recip
 it('Main admits actual V1 policy construction and member-derived management without relaxing preserved config', async () => {
   const f = environmentFixture();
   try {
-    const base = f.member('opencode');
+    const base = { ...f.member('opencode'), protocolRevision: '1.19.5' as const };
     if (base.provider !== 'opencode') throw new Error('TEST V1 recipe');
     const selected = { ...base, capturedMcpServers: {
       docs: { type: 'stdio' as const, command: 'TEST-docs', args: ['TEST argument'], env: { TEST_PRIVATE: 'captured' } },

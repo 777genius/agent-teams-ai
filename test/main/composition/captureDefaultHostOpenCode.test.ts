@@ -18,22 +18,25 @@ const delivery = {
 
 describe('captureDefaultHostOpenCode', () => {
   const supportsAmbientV2 = Boolean(getOpenCodeV2EngineVersion('2.1.4'));
-  it.skipIf(!supportsAmbientV2)('captures the qualified engine through the full installed-delivery verification API', async () => {
-    const captureInstalled = vi.fn(async () => delivery);
-    expect(
-      await captureDefaultHostOpenCode(
-        { path: '/native/opencode', version: '2.1.4' },
-        'darwin',
-        'arm64',
-        { captureInstalled }
-      )
-    ).toEqual({
-      opencodePath: '/native/opencode',
-      opencodeProtocolRevision: '2.1.4',
-      opencodeV2: { ...delivery, externalDirectory: 'deny' },
-    });
-    expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
-  });
+  it.skipIf(!supportsAmbientV2)(
+    'captures the qualified engine through the full installed-delivery verification API',
+    async () => {
+      const captureInstalled = vi.fn(async () => delivery);
+      expect(
+        await captureDefaultHostOpenCode(
+          { path: '/native/opencode', version: '2.1.4' },
+          'darwin',
+          'arm64',
+          { captureInstalled }
+        )
+      ).toEqual({
+        opencodePath: '/native/opencode',
+        opencodeProtocolRevision: '2.1.4',
+        opencodeV2: { ...delivery, externalDirectory: 'deny' },
+      });
+      expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
+    }
+  );
 
   it.skipIf(!supportsAmbientV2).each(['missing', 'corrupt'])(
     'refuses %s delivery without replacing the selected native generation',
@@ -73,22 +76,25 @@ describe('captureDefaultHostOpenCode', () => {
     ).rejects.toThrow('does not match');
   });
 
-  it('preserves exact V1 qualification without reading V2 delivery', async () => {
+  it('preserves measured compatible V1 patches without reading V2 delivery', async () => {
     const captureInstalled = vi.fn(async () => delivery);
-    for (const version of ['1.18.35', '1.19.4'])
+    for (const version of ['1.18.35', '1.19.4', '1.19.5', '1.19.6'])
       expect(
         await captureDefaultHostOpenCode({ path: '/native/opencode', version }, 'darwin', 'arm64', {
           captureInstalled,
         })
       ).toEqual({ opencodePath: '/native/opencode', opencodeProtocolRevision: version });
-    expect(
-      await captureDefaultHostOpenCode(
-        { path: '/native/opencode', version: '1.19.6' },
-        'darwin',
-        'arm64',
-        { captureInstalled }
-      )
-    ).toEqual({});
+    expect(captureInstalled).not.toHaveBeenCalled();
+  });
+
+  it('refuses noncanonical, prerelease, too-old and unknown versions before delivery lookup', async () => {
+    const captureInstalled = vi.fn(async () => delivery);
+    for (const version of ['v1.19.6', '1.19.6-beta.1', '1.19.6+build', '1.15.999', '3.0.0'])
+      expect(
+        await captureDefaultHostOpenCode({ path: '/native/opencode', version }, 'darwin', 'arm64', {
+          captureInstalled,
+        })
+      ).toEqual({});
     expect(captureInstalled).not.toHaveBeenCalled();
   });
 });

@@ -26,6 +26,7 @@ export type {
   ResolvedMemberGatewayConnection,
   ResolveMemberGatewayConnectionOptions,
 } from './application/GatewayProviderService';
+export { getManagedModelRoute } from './application/GatewayProviderStateHelpers';
 export type { GatewayProviderFeatureFacade } from './composition/createGatewayProviderFeature';
 export { createGatewayProviderFeature } from './composition/createGatewayProviderFeature';
 export type {

@@ -11,6 +11,7 @@ import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { authorizeTeamGrant } from '../team/TeamDeliveryAuthority.js';
 import { memberBinding } from '../team/DeliveryRecovery.js';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
+import { liveRosterIdSchema, liveRosterHashSchema } from '../team/rosterContracts.js';
 import { managementValuesEqual } from '../management/identity.js';
 import type { OwnerState } from '../team/ownerState.js';
 import type { DeliveryBinding } from '../team/contracts.js';
@@ -140,8 +141,22 @@ export function assertInitialRuntimeReleased(options: {
       for (const member of state.members)
         hostedTeamDefinitionSchema.shape.members.element.parse(member);
       for (const removed of state.removedMembers ?? []) {
-        const { removedAt, ...member } = removed;
+        const { removedAt, removalCommandId, removalRevision, ...member } = removed;
         if (typeof removedAt !== 'string' || !removedAt) throw new RuntimeOwnerError('hold');
+        if ((removalCommandId === undefined) !== (removalRevision === undefined))
+          throw new RuntimeOwnerError('hold');
+        if (removalCommandId !== undefined) {
+          if (
+            !liveRosterIdSchema.safeParse(removalCommandId).success ||
+            !liveRosterHashSchema.safeParse(removalRevision).success
+          )
+            throw new RuntimeOwnerError('hold');
+          const receipts = (state.rosterCommands ?? []).filter(
+            (receipt) => receipt.commandId === removalCommandId
+          );
+          if (receipts.length !== 1 || receipts[0]!.revision !== removalRevision)
+            throw new RuntimeOwnerError('hold');
+        }
         hostedTeamDefinitionSchema.shape.members.element.parse(member);
       }
       for (const { revision, ...row } of state.grants) {

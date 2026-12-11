@@ -218,7 +218,11 @@ function launchProtocol(
           ok: true,
           value: {
             ...structuredClone(view.launch),
-            admission: { commandId: request.commandId, sourceRosterRevision: revision },
+            // Like the Host, admit the captured launch roster, not the saved Team revision.
+            admission: {
+              commandId: request.commandId,
+              sourceRosterRevision: view.launch.rosterRevision,
+            },
           },
         };
       case 'team.launch.configuration.read':

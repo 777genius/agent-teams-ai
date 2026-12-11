@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, promises as fsPromises, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import {
   inspectReviewFileTransaction,
   prepareReviewFileTransaction,
 } from '../dist/review/io/index.js';
+import { renameWithRetry } from '../dist/review/io/atomicPersistence.js';
 import type { TestContext } from 'node:test';
 import type { FileChangeWithContent } from '../dist/contracts.js';
 
@@ -161,6 +162,19 @@ test('revocation after an accepted detach stays partial; original transaction ca
   assert.equal(await readFile(target, 'utf8'), 'before\n');
   assert.equal(await inspectReviewFileTransaction(transaction), 'published');
 });
+test('guard-only rename publishes in the same turn as the final authority check', async (t) => {
+  const f = await fixture(t);
+  const next = join(f.root, 'next.txt');
+  await writeFile(next, 'new bytes\n');
+  const asynchronous = t.mock.method(fsPromises, 'rename', async () => {
+    throw new Error('guarded rename must not use asynchronous publication');
+  });
+  await renameWithRetry(next, f.file, undefined, f.authority.assertCurrent);
+  assert.equal(asynchronous.mock.callCount(), 0);
+  assert.equal(readFileSync(f.file, 'utf8'), 'new bytes\n');
+  assert.equal(existsSync(next), false);
+});
+
 test('atomic replace cannot publish after staging revocation and cleanup preserves an external temp replacement', async (t) => {
   const f = await fixture(t),
     staged = gate();

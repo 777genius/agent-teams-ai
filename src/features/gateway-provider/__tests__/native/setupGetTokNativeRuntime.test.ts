@@ -36,7 +36,13 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function setup(options: { restore?: Promise<void>; failRefresh?: boolean } = {}) {
+async function setup(
+  options: {
+    restore?: Promise<void>;
+    failRefresh?: boolean;
+    resolveTeamName?: Parameters<typeof setupGetTokNativeRuntime>[0]['resolveTeamName'];
+  } = {}
+) {
   const f = await fixture();
   f.secrets.set('grant-1', f.token());
   await f.store.mutate((local) => {
@@ -67,9 +73,12 @@ async function setup(options: { restore?: Promise<void>; failRefresh?: boolean }
       }
     ),
   } as unknown as IpcMain;
+  const mainFrame = { url: 'file:///desktop/index.html' };
   const sender = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
+    mainFrame,
   }) as unknown as WebContents;
+  const isAuthorizedRenderer = vi.fn(() => true);
   const openExternal = vi.fn(async () => undefined);
   const recoverDrafts = vi.fn(async () => undefined);
   const feature = {
@@ -80,28 +89,169 @@ async function setup(options: { restore?: Promise<void>; failRefresh?: boolean }
   const withDraftOwner = registerGatewayProviderIpc(ipcMain, feature);
   const runtime = setupGetTokNativeRuntime({
     ipcMain,
+    isAuthorizedRenderer,
     directory: f.directory,
     secureVault: {} as ApiKeyService,
     gateway: { feature, withDraftOwner } as GatewayProviderRuntime,
     origin: 'https://gettok.example',
+    resolveTeamName: options.resolveTeamName,
     canRetireSource: async () => true,
     openExternal,
     publishSnapshot: f.publish,
     onShutdown: () => undefined,
   });
-  const invoke = (channel: string, value?: unknown) =>
-    handlers.get(channel)!({ sender } as IpcMainInvokeEvent, value);
+  const invoke = (channel: string, value?: unknown, senderFrame = mainFrame) =>
+    handlers.get(channel)!({ sender, senderFrame } as unknown as IpcMainInvokeEvent, value);
   if (!options.restore) await invoke(GETTOK_CHANNELS.snapshot);
   cleanups.push(async () => {
     runtime.stop();
     for (const callback of f.callbacks) callback.reject(new Error('fixture shutdown'));
+    isAuthorizedRenderer.mockReturnValue(true);
     await invoke(GETTOK_CHANNELS.snapshot);
     await f.close();
   });
-  return { ...f, invoke, sender, openExternal, recoverDrafts, withDraftOwner };
+  return {
+    ...f,
+    runtime,
+    invoke,
+    sender,
+    openExternal,
+    recoverDrafts,
+    withDraftOwner,
+    isAuthorizedRenderer,
+  };
 }
 
 describe('GetTok initiating renderer ownership', () => {
+  it('refuses every GetTok IPC operation from an unauthorized document or subframe', async () => {
+    const f = await setup();
+    const statusReads = f.client.status.mock.calls.length;
+    const ensure = vi.spyOn(GetTokRecipientCoordinator.prototype, 'ensure');
+    const cancel = vi.spyOn(GetTokConnectionController.prototype, 'cancelSignIn');
+    for (const channel of [
+      GETTOK_CHANNELS.snapshot,
+      GETTOK_CHANNELS.signIn,
+      GETTOK_CHANNELS.cancel,
+      GETTOK_CHANNELS.disconnect,
+      GETTOK_CHANNELS.refresh,
+      GETTOK_CHANNELS.portal,
+      GETTOK_CHANNELS.recipient,
+    ]) {
+      f.isAuthorizedRenderer.mockReturnValue(false);
+      await expect(f.invoke(channel, '1')).rejects.toThrow('trusted Desktop document');
+      f.isAuthorizedRenderer.mockReturnValue(true);
+      await expect(f.invoke(channel, '1', { url: 'file:///desktop/index.html' })).rejects.toThrow(
+        'trusted Desktop document'
+      );
+    }
+    expect(f.client.status).toHaveBeenCalledTimes(statusReads);
+    expect(f.client.begin).not.toHaveBeenCalled();
+    expect(f.client.revoke).not.toHaveBeenCalled();
+    expect(ensure).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(f.openExternal).not.toHaveBeenCalled();
+    expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toMatchObject({ phase: 'connected' });
+  });
+
+  it('rechecks the document after asynchronous restore before returning an account snapshot', async () => {
+    const restored = deferred<void>();
+    const f = await setup({ restore: restored.promise });
+    const snapshot = f.invoke(GETTOK_CHANNELS.snapshot);
+    const rejected = expect(snapshot).rejects.toThrow('trusted Desktop document');
+    f.isAuthorizedRenderer.mockReturnValue(false);
+    restored.resolve();
+    await rejected;
+  });
+
+  it('rejects an overlong participant name before resolving or allocating a recipient', async () => {
+    const f = await setup();
+    const startupModelReads = f.client.models.mock.calls.length;
+    await expect(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'alpha',
+        memberName: 'x'.repeat(129),
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    ).rejects.toThrow('Invalid GetTok participant.');
+    expect(f.client.models).toHaveBeenCalledTimes(startupModelReads);
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+  });
+
+  it('rejects an overlong resolved Host team name before recipient allocation', async () => {
+    const resolveTeamName = vi.fn(async () => ({
+      teamName: 'x'.repeat(121),
+      assertCurrent: vi.fn(),
+    }));
+    const f = await setup({ resolveTeamName });
+    const startupModelReads = f.client.models.mock.calls.length;
+    await expect(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'host-team:original',
+        memberName: 'alice',
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    ).rejects.toThrow('Invalid GetTok participant.');
+    expect(resolveTeamName).toHaveBeenCalledOnce();
+    expect(f.client.models).toHaveBeenCalledTimes(startupModelReads);
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+  });
+
+  it('resolves an existing Host selection before enrollment while preserving its renderer receipt', async () => {
+    const assertCurrent = vi.fn();
+    const selection = 'host-team:original';
+    const resolveTeamName = vi.fn(async () => ({
+      teamName: 'authored-team',
+      selection,
+      ownershipSelection: 'host-team:logical',
+      assertCurrent,
+    }));
+    const f = await setup({ resolveTeamName });
+    const receipt = {
+      teamName: 'authored-team',
+      memberName: 'alice',
+      profileId: 'gettok',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: 'source-original',
+      boundAt: '2026-12-06T00:00:00.000Z',
+      credentialStatus: 'ready' as const,
+    };
+    const ensure = vi
+      .spyOn(GetTokRecipientCoordinator.prototype, 'ensure')
+      .mockResolvedValueOnce(receipt);
+    const request = {
+      teamName: 'host-team:original',
+      memberName: 'alice',
+      modelId: 'native-only',
+      groupId: '1',
+      subscriptionId: '10',
+      runtimeId: 'opencode',
+    };
+    expect(await f.invoke(GETTOK_CHANNELS.recipient, request)).toEqual({
+      ...receipt,
+      teamName: request.teamName,
+    });
+    expect(resolveTeamName).toHaveBeenCalledExactlyOnceWith(request.teamName);
+    expect(ensure).toHaveBeenCalledWith(
+      { ...request, teamName: 'authored-team' },
+      expect.any(String),
+      expect.any(Function),
+      'host-team:logical'
+    );
+    const guard = ensure.mock.calls[0][2]!;
+    const before = assertCurrent.mock.calls.length;
+    guard();
+    expect(assertCurrent).toHaveBeenCalledTimes(before + 1);
+    f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    expect(() => guard()).toThrow('participant document closed');
+    expect(assertCurrent).toHaveBeenCalledTimes(before + 1);
+  });
+
   it('cancels the initiating document when it reloads while restore is pending', async () => {
     const restored = deferred<void>();
     const f = await setup({ restore: restored.promise });
@@ -165,7 +315,8 @@ describe('GetTok initiating renderer ownership', () => {
     expect(ensure).toHaveBeenCalledWith(
       expect.objectContaining({ memberName: request.memberName }),
       expect.any(String),
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     );
     for (const memberName of ['a'.repeat(129), 'invalid/name', 'con', '']) {
       await expect(
@@ -209,13 +360,120 @@ describe('GetTok initiating renderer ownership', () => {
     expect(Object.values((await f.store.read()).recipients)).toEqual([]);
   });
 
-  it('publishes restore failure after the last connected snapshot in the same sequence', async () => {
+  it('rejects a closed document after resolving its original Host selection', async () => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const assertCurrent = vi.fn();
+    const f = await setup({
+      resolveTeamName: async () => {
+        entered.resolve();
+        await release.promise;
+        return {
+          teamName: 'authored-team',
+          ownershipSelection: 'host-team:logical',
+          assertCurrent,
+        };
+      },
+    });
+    const ensure = vi.spyOn(GetTokRecipientCoordinator.prototype, 'ensure');
+    const recipient = Promise.resolve(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'host-team:original',
+        memberName: 'alice',
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    );
+    const rejected = expect(recipient).rejects.toThrow('participant document closed');
+    await entered.promise;
+    f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    release.resolve();
+    await rejected;
+    expect(assertCurrent).not.toHaveBeenCalled();
+    expect(ensure).not.toHaveBeenCalled();
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+  });
+
+  it('keeps failed restore unavailable and coalesces exact-controller retries on Refresh', async () => {
+    const originalStart = GetTokConnectionController.prototype.start;
+    const start = vi.spyOn(GetTokConnectionController.prototype, 'start');
     const f = await setup({ failRefresh: true });
-    const published = f.publish.mock.calls.map(([snapshot]) => snapshot);
-    expect(published[0]).toMatchObject({ phase: 'connected' });
-    expect(published.at(-1)).toMatchObject({ phase: 'unavailable', stale: true });
-    expect(published.at(-1).sequence).toBeGreaterThan(published[0].sequence);
-    expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toEqual(published.at(-1));
+    const failed = await f.invoke(GETTOK_CHANNELS.snapshot);
+    expect(failed).toMatchObject({ phase: 'unavailable', stale: true });
+    expect(f.publish.mock.calls.every(([snapshot]) => snapshot.phase === 'unavailable')).toBe(true);
+    start.mockRejectedValueOnce(new Error('synthetic storage still unavailable'));
+    await expect(f.invoke(GETTOK_CHANNELS.refresh)).rejects.toThrow('refresh to retry');
+    const unavailable = (await f.invoke(GETTOK_CHANNELS.snapshot)) as { sequence: number };
+    expect(unavailable.sequence).toBeGreaterThan((failed as { sequence: number }).sequence);
+
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    start.mockImplementationOnce(async function (this: GetTokConnectionController) {
+      entered.resolve();
+      await release.promise;
+      await originalStart.call(this);
+    });
+    const first = f.invoke(GETTOK_CHANNELS.refresh);
+    const second = f.invoke(GETTOK_CHANNELS.refresh);
+    await entered.promise;
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(f.publish.mock.calls.at(-1)?.[0]).toEqual(unavailable);
+    release.resolve();
+    await Promise.all([first, second]);
+    const recovered = (await f.invoke(GETTOK_CHANNELS.snapshot)) as { sequence: number };
+    expect(recovered).toMatchObject({ phase: 'connected', accountId: '1', stale: false });
+    expect(recovered.sequence).toBeGreaterThan(unavailable.sequence);
+    expect(start.mock.contexts.every((connection) => connection === start.mock.contexts[0])).toBe(
+      true
+    );
+    expect(createNativeClient).toHaveBeenCalledOnce();
+    expect(f.client.begin).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'retains one initiating document through a startup retry (reload=%s)',
+    async (reload) => {
+      const f = await setup({ failRefresh: true });
+      const originalStart = GetTokConnectionController.prototype.start;
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const start = vi
+        .spyOn(GetTokConnectionController.prototype, 'start')
+        .mockImplementationOnce(async function (this: GetTokConnectionController) {
+          entered.resolve();
+          await release.promise;
+          await originalStart.call(this);
+        });
+      const first = f.invoke(GETTOK_CHANNELS.signIn);
+      const second = f.invoke(GETTOK_CHANNELS.signIn);
+      await entered.promise;
+      if (reload)
+        f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+      release.resolve();
+      await Promise.all([first, second]);
+      expect(start).toHaveBeenCalledOnce();
+      expect(f.client.begin).toHaveBeenCalledTimes(reload ? 0 : 1);
+      expect(f.openExternal).toHaveBeenCalledTimes(reload ? 0 : 1);
+      expect(f.sender.listenerCount('did-start-navigation')).toBe(reload ? 0 : 1);
+      await f.invoke(GETTOK_CHANNELS.cancel);
+      for (const callback of f.callbacks) callback.reject(new Error('fixture canceled'));
+    }
+  );
+
+  it('does not restart or publish a late startup after the runtime stops', async () => {
+    const release = deferred<void>();
+    const f = await setup({ restore: release.promise });
+    const snapshot = f.invoke(GETTOK_CHANNELS.snapshot);
+    f.runtime.stop();
+    release.resolve();
+    await snapshot;
+    expect(f.publish).not.toHaveBeenCalled();
+    const start = vi.spyOn(GetTokConnectionController.prototype, 'start');
+    await expect(f.invoke(GETTOK_CHANNELS.refresh)).rejects.toThrow('GetTok');
+    expect(start).not.toHaveBeenCalled();
+    expect(f.client.begin).not.toHaveBeenCalled();
   });
 
   it('retains ownership across a status refresh during keychain preflight and cancels on reload', async () => {

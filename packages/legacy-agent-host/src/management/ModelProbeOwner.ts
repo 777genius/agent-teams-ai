@@ -1,10 +1,16 @@
-import { assertReadinessOriginAdmission, preparedReadinessOrigin, type PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
+import {
+  assertReadinessOriginAdmission,
+  preparedReadinessOrigin,
+  type PreparedOpenCodeReadinessOrigin,
+} from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { z } from 'zod';
 import { createModelProbeReads } from './commandRecords.js';
 import { prepareModelProbeContextual } from './PreparedManagementTargets.js';
 
 import {
   assertManagementTarget,
+  readModelProbeCancellation,
+  retainModelProbeCancellation,
   createProbeReader,
   ManagementCommandError,
   modelProbeIdentitySchema as identity,
@@ -34,19 +40,15 @@ import {
 
 import type {
   LocalModelReadinessOrigin,
-  ManagementCommandStore,
   ReadinessPreparationAnchor,
   ManagementTarget,
-  NativeLocalReadinessEvidence,
   StoredModelProbe,
-  StoredManagementCommand,
   ModelReadinessProbeScope,
   ModelReadinessReference,
   ModelProbeInput,
   NativeModelProbePurpose,
 } from './commandRecords.js';
 import type { ProviderModelProbeSnapshot } from './contracts.js';
-import type { ManagementResourceFence } from './ManagementResourceFence.js';
 const id = identity.shape.commandId;
 /**
  * Native cleanup of a deadline-bound probe must finish inside the same admitted window, otherwise its
@@ -54,59 +56,18 @@ const id = identity.shape.commandId;
  * and confirm the native process instead of cancelling at the instant cleanup is already late.
  */
 export const probeCleanupReserveMs = 8_000;
-export interface NativeModelProbe {
-  timeoutMs: number;
-  run(signal: AbortSignal, originalDeadline?: number): Promise<boolean>;
-  close(originalDeadline?: number): Promise<boolean>;
-  /** Private adapter observation. Only the original owner can persist or qualify it. */
-  readiness?(): NativeLocalReadinessEvidence | undefined;
-  nativeFileKeyWitness?(): unknown;
-}
-export type ModelProbePreparation = ((
-  input: ModelProbeInput,
-  isCurrent: () => boolean,
-  purpose?: NativeModelProbePurpose,
-  origin?: LocalModelReadinessOrigin
-) => NativeModelProbe) & { readonly readinessOrigin?: PreparedOpenCodeReadinessOrigin };
-interface ActiveProbe {
-  readinessOrigin?: PreparedOpenCodeReadinessOrigin;
-  saved: StoredModelProbe;
-  native: NativeModelProbe;
-  abort: AbortController;
-  timer?: NodeJS.Timeout;
-  closing?: Promise<void>;
-  retired: boolean;
-  originalLost?: true;
-  isCurrent(): boolean;
-  readiness?: NativeLocalReadinessEvidence;
-  running?: Promise<void>;
-}
-
-export interface PendingProbePreparation {
-  context: string | undefined;
-  resolvedContext?: string;
-  identity: unknown;
-  originalOwner: unknown;
-  original: StoredManagementCommand | undefined;
-  result: Promise<unknown>;
-  settled: Promise<void>;
-  retired: boolean;
-  claimed: boolean;
-}
-
-export interface ModelProbeOwnerOptions {
-  store: ManagementCommandStore;
-  fence: ManagementResourceFence;
-  assertWriter(): void;
-  select(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget;
-  prepare: ModelProbePreparation;
-  readinessOriginCurrent?(
-    origin: LocalModelReadinessOrigin,
-    input: ModelProbeInput,
-    current?: () => boolean,
-    prepared?: PreparedOpenCodeReadinessOrigin
-  ): boolean;
-}
+export type {
+  NativeModelProbe,
+  ModelProbePreparation,
+  PendingProbePreparation,
+  ModelProbeOwnerOptions,
+} from './ModelProbeOwner.types.js';
+import type {
+  ActiveProbe,
+  ModelProbePreparation,
+  PendingProbePreparation,
+  ModelProbeOwnerOptions,
+} from './ModelProbeOwner.types.js';
 
 /** Durable at-most-once admission for explicit model tests; lookup/restart cannot spend twice. */
 export class ModelProbeOwner {
@@ -399,7 +360,8 @@ export class ModelProbeOwner {
     const previous = this.options.store.read(input.commandId);
     const target = this.options.select(input.profileId, input.configRevision, previous);
     const originProof = preparedReadinessOrigin(prepare);
-    if (prepared?.origin) assertReadinessOriginAdmission(prepared.origin, input, originProof, !previous);
+    if (prepared?.origin)
+      assertReadinessOriginAdmission(prepared.origin, input, originProof, !previous);
     if (
       prepared?.origin &&
       this.options.readinessOriginCurrent?.(prepared.origin, input, isCurrent, originProof) !== true
@@ -477,8 +439,14 @@ export class ModelProbeOwner {
       claimWriteAttempted = true;
       this.options.store.write(saved);
       if (pending) pending.claimed = true;
-      entry = { saved, native, abort: new AbortController(), retired: false, isCurrent,
-        ...(originProof ? { readinessOrigin: originProof } : {}) };
+      entry = {
+        saved,
+        native,
+        abort: new AbortController(),
+        retired: false,
+        isCurrent,
+        ...(originProof ? { readinessOrigin: originProof } : {}),
+      };
       this.active.set(input.commandId, entry);
     } catch (error) {
       // A write exception can follow durable publication of the original claim.
@@ -504,14 +472,18 @@ export class ModelProbeOwner {
   }
 
   /** Team evidence is usable only for the same current physical account/config target. */
-  readCurrent(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin): ProviderModelProbeSnapshot | null {
+  readCurrent(
+    raw: unknown,
+    prepared?: PreparedOpenCodeReadinessOrigin
+  ): ProviderModelProbeSnapshot | null {
     return this.reads.readCurrent(raw, prepared);
   }
 
   /** An active observation uses only its original owner's already verified source proof. */
   readActiveCurrent(raw: unknown): ProviderModelProbeSnapshot | undefined {
     this.assertAdmission();
-    const input = identity.parse(raw), entry = this.active.get(input.commandId);
+    const input = identity.parse(raw),
+      entry = this.active.get(input.commandId);
     if (!entry) return undefined;
     this.assertOriginal(entry);
     const value = this.reads.readCurrent(input);
@@ -550,6 +522,23 @@ export class ModelProbeOwner {
       return this.snapshot(cancelled);
     }
     return this.snapshot(entry?.saved ?? saved);
+  }
+
+  isPreparationCancelled(commandId: string, context: string): boolean {
+    this.assertAdmission();
+    return readModelProbeCancellation(this.options.store, commandId, context);
+  }
+
+  cancelUnstartedPreparation(commandId: string, context: string): void {
+    this.assertAdmission();
+    if (this.active.has(commandId) || this.debt.has(commandId))
+      throw new ManagementCommandError('held');
+    retainModelProbeCancellation(
+      this.options.store,
+      commandId,
+      context,
+      this.preparing.get(commandId)
+    );
   }
 
   /** Composition cleanup only: the retained context binds the exact original Team selection. */

@@ -19,7 +19,7 @@ export interface AtomicWriteOptions {
    * partially-written target.
    */
   beforeCommit?: () => Promise<void>;
-  /** Synchronous ownership check performed in the same turn as rename publication. */
+  /** Final synchronous ownership check immediately before rename, never after commit. */
   beforeCommitSync?: () => void;
   /** Cancellation is checked immediately before synchronous publication; a completed rename is final. */
   signal?: AbortSignal;
@@ -44,7 +44,7 @@ export async function renameWithRetry(
     beforeAttemptSync?.();
     signal?.throwIfAborted();
     try {
-      if (signal || beforeAttemptSync) {
+      if (signal || assertCurrent || beforeAttemptSync) {
         fs.renameSync(src, dest);
       } else {
         await fs.promises.rename(src, dest);
@@ -112,9 +112,11 @@ export async function atomicWriteAsync(
       options.beforeCommit,
       options.assertCurrent
         ? () => {
-            options.assertCurrent!();
-            if (!owned || !sameArtifact(fs.lstatSync(tmpPath), owned))
-              throw new Error('Atomic staging identity changed');
+            if (options.assertCurrent) {
+              options.assertCurrent();
+              if (!owned || !sameArtifact(fs.lstatSync(tmpPath), owned))
+                throw new Error('Atomic staging identity changed');
+            }
           }
         : undefined,
       options.signal,

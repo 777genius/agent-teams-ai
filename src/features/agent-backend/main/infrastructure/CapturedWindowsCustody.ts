@@ -20,6 +20,7 @@ import {
   decodeDesktopBackendDescriptor,
   hostOwnerSchema,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { PreparedClaudeConnection } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
@@ -209,7 +210,7 @@ export function captureMainWindowsCustody(
       recipe &&
       recipe.kind !== 'management' &&
       recipe.profile.provider === 'opencode' &&
-      recipe.profile.protocolRevision === '1.19.4' &&
+      isCanonicalOpenCodeV1Version(recipe.profile.protocolRevision) &&
       !recipe.profile.mcpPolicyPlugin
     );
   })

@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFailed, vi } from 'vitest';
 
 import { FileRuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore';
@@ -94,12 +94,71 @@ const sourcePaths = [
 ];
 
 it('actual IPC facade → captured Desktop owner → standalone Host → separate TEST native process, without Team bootstrap or fork', async () => {
+  // Observe only the original calls: fixed stages, bounded counts/timings, no IPC data.
   const startedAt = performance.now();
-  const phase = (name: string) => console.log('TEST management E2E phase:', JSON.stringify({
-    phase: name, elapsedMs: Math.round(performance.now() - startedAt),
-  }));
+  const elapsed = () => Math.max(0, Math.round(performance.now() - startedAt));
+  const reportPhase = (name: string) => {
+    try {
+      console.log('TEST management E2E phase:', JSON.stringify({ phase: name, elapsedMs: elapsed() }));
+    } catch { /* Preserve the original operation. */ }
+  };
+  const stages = new Map<string, string>([
+    [CLI_INSTALLER_GET_STATUS, 'status'],
+    [CLI_INSTALLER_GET_PROVIDER_STATUS, 'provider-status'],
+    [CLI_INSTALLER_VERIFY_PROVIDER_MODELS, 'verify-models'],
+    [RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST, 'cancel-model-test'],
+    [RUNTIME_PROVIDER_MANAGEMENT_CLEAR_PROJECT_DEFAULT, 'clear-project-default'],
+    [RUNTIME_PROVIDER_MANAGEMENT_CONFIGURE_MODEL_LIMITS, 'configure-model-limits'],
+    [RUNTIME_PROVIDER_MANAGEMENT_CONNECT, 'connect'],
+    [RUNTIME_PROVIDER_MANAGEMENT_CONNECT_API_KEY, 'connect-api-key'],
+    [RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY, 'directory'],
+    [RUNTIME_PROVIDER_MANAGEMENT_FORGET, 'forget'],
+    [RUNTIME_PROVIDER_MANAGEMENT_MODELS, 'models'],
+    [RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CANCEL, 'oauth-cancel'],
+    [RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CODE, 'oauth-code'],
+    [RUNTIME_PROVIDER_MANAGEMENT_SET_DEFAULT_MODEL, 'set-default-model'],
+    [RUNTIME_PROVIDER_MANAGEMENT_SETUP_FORM, 'setup-form'],
+    [RUNTIME_PROVIDER_MANAGEMENT_TEST_MODEL, 'test-model'],
+    [RUNTIME_PROVIDER_MANAGEMENT_VIEW, 'view'],
+  ]);
+  type Phase = 'source-snapshot' | 'fixture' | 'modules' | 'connection' | 'scenario' | 'shutdown' | 'receipt' | 'complete';
+  let phase: Phase = 'source-snapshot', failurePhase: Phase | undefined;
+  let dispatched = 0, settled = 0, rejected = 0, pendingLimited = false;
+  type Pending = { ordinal: number; stage: string; startedMs: number };
+  const pending = new Map<number, Pending>();
+  const recent: (Pending & { elapsedMs: number; outcome: 'fulfilled' | 'rejected' | 'threw' })[] = [];
+  const observation = () => ({ phase: failurePhase ?? phase, elapsedMs: elapsed(),
+    dispatched, settled, rejected, pendingCount: dispatched - settled, pendingLimited,
+    pending: [...pending.values()].map(row => ({ ...row, elapsedMs: elapsed() - row.startedMs })),
+    recent: [...recent] });
+  const observe = <T>(channel: string, call: () => T): T => {
+    const row = { ordinal: ++dispatched, stage: stages.get(channel) ?? 'unknown-ipc', startedMs: elapsed() };
+    if (pending.size < 4) pending.set(row.ordinal, row);
+    else pendingLimited = true;
+    const finish = (outcome: 'fulfilled' | 'rejected' | 'threw') => {
+      try {
+        settled++;
+        if (outcome !== 'fulfilled') rejected++;
+        pending.delete(row.ordinal);
+        recent.push({ ...row, elapsedMs: elapsed() - row.startedMs, outcome });
+        if (recent.length > 8) recent.shift();
+      } catch { /* A diagnostic cannot replace the original settlement. */ }
+    };
+    try {
+      const original = call();
+      void Promise.resolve(original).then(() => finish('fulfilled'), () => finish('rejected'));
+      return original;
+    } catch (error) { finish('threw'); throw error; }
+  };
+  onTestFailed(() => {
+    try {
+      const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_IPC_FAILURE', diagnosticOnly: true, ...observation() });
+      if (Buffer.byteLength(line) <= 4096) console.log(line);
+    }
+    catch { /* Preserve the original timeout/assertion even if observation fails. */ }
+  });
   const repo = resolve(import.meta.dirname, '../../..');
-  phase('source-capture');
+  reportPhase('source-capture');
   const hostTrees = {
     sourceSha256: await treeHash(join(repo, 'packages/legacy-agent-host/src'), '.ts'),
     distSha256: await treeHash(join(repo, 'packages/legacy-agent-host/dist'), '.js'),
@@ -107,6 +166,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const sourceHashes = Object.fromEntries(
     await Promise.all(sourcePaths.map(async (path) => [path, await digest(join(repo, path))]))
   );
+  phase = 'fixture';
   const node = await realpath(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath);
   expect(execFileSync(node, ['--version'], { env: {}, encoding: 'utf8' }).trim()).toBe('v24.21.0');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-oauth-host-desktop-management-')));
@@ -261,6 +321,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     CODEX_HOME: join(root, 'config'),
   }))
     vi.stubEnv(key, value);
+  phase = 'modules';
   const { CliInstallerService } =
     await import('../../../src/main/services/infrastructure/CliInstallerService');
   const {
@@ -271,6 +332,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const oauthProgress: Dto.RuntimeProviderOAuthProgressDto[] = [];
   const openedUrls: string[] = [];
   const connect = () => {
+    phase = 'connection';
     registerDesktopAgentBackend({
       ipc,
       getMainWindow: () => window,
@@ -301,26 +363,29 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       new CliInstallerService(Date.now, getDesktopProviderStatusPort())
     );
     registerCliInstallerHandlers(ipc);
+    phase = 'scenario';
     return feature;
   };
   const invoke = <T>(channel: string, payload: unknown) =>
-    handlers.get(channel)!({}, payload) as Promise<T>;
+    observe(channel, () => handlers.get(channel)!({}, payload) as Promise<T>);
   let passed = false;
   const failures: unknown[] = [];
   let nativePids: number[] = [];
   let shutdowns = 0;
   const close = async () => {
+    phase = 'shutdown';
     await shutdownDesktopAgentBackend();
     shutdowns++;
     removeRuntimeProviderManagementIpc(ipc);
     removeCliInstallerHandlers(ipc);
     removeDesktopAgentBackendHandlers();
+    phase = 'scenario';
   };
   try {
     connect();
     const invokeStatus = <T>(channel: string, ...payload: unknown[]) =>
-      handlers.get(channel)!(sender, ...payload) as Promise<IpcResult<T>>;
-    phase('native-status');
+      observe(channel, () => handlers.get(channel)!(sender, ...payload) as Promise<IpcResult<T>>);
+    reportPhase('native-status');
     const status = await invokeStatus<CliInstallationStatus>(CLI_INSTALLER_GET_STATUS);
     expect(status.success).toBe(true);
     if (!status.success || !status.data) throw new Error('TEST native status unavailable');
@@ -351,7 +416,8 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         'probe-session-created'
       )
     ).toBe(false);
-    const deniedSender = await handlers.get(CLI_INSTALLER_GET_STATUS)!({}, {});
+    const deniedSender = await observe(CLI_INSTALLER_GET_STATUS, () =>
+      handlers.get(CLI_INSTALLER_GET_STATUS)!({}, {}));
     expect(deniedSender).toMatchObject({ success: false });
     expect(console.warn).toHaveBeenCalledExactlyOnceWith(
       '[IPC:AgentBackend]',
@@ -366,7 +432,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       }
     );
     vi.mocked(console.warn).mockClear();
-    phase('catalog-api-auth');
+    reportPhase('catalog-api-auth');
     const directory = await invoke<Dto.RuntimeProviderManagementDirectoryResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY,
       { runtimeId: 'opencode' }
@@ -415,6 +481,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       root,
     ])
       expect(publicText).not.toContain(forbidden);
+    reportPhase('oauth-code-start');
     const oauthSetup = await invoke<Dto.RuntimeProviderManagementSetupFormResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_SETUP_FORM,
       { runtimeId: 'opencode', providerId: 'TEST-oauth-code' }
@@ -449,6 +516,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       },
       { timeout: 10000 }
     );
+    reportPhase('oauth-code-complete');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CODE, {
         operationId: codeInput.oauthOperationId,
@@ -488,6 +556,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       providerId: 'TEST-oauth-auto',
       oauthOperationId: 'TEST-main-auto-flow',
     };
+    reportPhase('oauth-auto-start');
     const autoPending = invoke<Dto.RuntimeProviderManagementProviderResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_CONNECT,
       autoInput
@@ -526,6 +595,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const autoPid = autoEffects[0]!.pid;
     expect(Number.isSafeInteger(autoPid) && autoPid > 1).toBe(true);
     expect(autoEffects.every((event) => event.pid === autoPid)).toBe(true);
+    reportPhase('oauth-auto-cancel');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CANCEL, {
         operationId: autoInput.oauthOperationId,
@@ -560,7 +630,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const safeProgress = JSON.stringify(oauthProgress);
     for (const forbidden of ['TEST-private', 'TEST-correct-code', 'authorizationUrl', root])
       expect(safeProgress).not.toContain(forbidden);
-    phase('model-probe-start');
+    reportPhase('model-probe-start');
     const tested = await invoke<Dto.RuntimeProviderManagementModelTestResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_TEST_MODEL,
       {
@@ -572,7 +642,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     );
     expect(tested.result).toMatchObject({ ok: true, availability: 'available' });
     expect(JSON.stringify(tested)).not.toContain('TEST-private-model-response');
-    phase('blocked-model-probe-start');
+    reportPhase('blocked-model-probe-start');
     const blocked = invoke<Dto.RuntimeProviderManagementModelTestResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_TEST_MODEL,
       {
@@ -591,7 +661,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         ).toBe(true),
       { timeout: 10000 }
     );
-    phase('blocked-model-probe-cancel');
+    reportPhase('blocked-model-probe-cancel');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST, {
         requestGroupId: 'TEST-probe-blocked',
@@ -611,7 +681,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const preservedLimits = {
       'TEST-api/TEST-model': { contextTokens: 2048, outputTokens: 256, updatedAt: null },
     };
-    phase('preferences-save');
+    reportPhase('preferences-save');
     await writeFile(
       globalPreferencePath,
       JSON.stringify({
@@ -640,7 +710,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         })
       ).view
     ).toMatchObject({ defaultModel: 'TEST-api/TEST-model', defaultModelSource: 'project' });
-    phase('preferences-clear-project');
+    reportPhase('preferences-clear-project');
     expect(
       (
         await invoke<Dto.RuntimeProviderManagementViewResponse>(
@@ -653,7 +723,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       defaultModel: 'TEST-api/TEST-blocked',
       defaultModelSource: 'all_projects',
     });
-    phase('preferences-global-default');
+    reportPhase('preferences-global-default');
     const globalSaved = await invoke<Dto.RuntimeProviderManagementViewResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_SET_DEFAULT_MODEL,
       {
@@ -670,7 +740,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       defaultModel: 'TEST-api/TEST-model',
       allProjectsDefaultModel: 'TEST-api/TEST-model',
     });
-    phase('preferences-project-default');
+    reportPhase('preferences-project-default');
     expect(
       (
         await invoke<Dto.RuntimeProviderManagementViewResponse>(
@@ -692,7 +762,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(JSON.parse(await readFile(projectPreferencePath, 'utf8'))).toMatchObject({
       custom: 'TEST-project-preserved',
     });
-    phase('preferences-models-read');
+    reportPhase('preferences-models-read');
     const preferenceModels = await invoke<Dto.RuntimeProviderManagementModelsResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_MODELS,
       { runtimeId: 'opencode', providerId: 'TEST-api', projectPath: join(root, 'workspace') }
@@ -700,7 +770,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(
       preferenceModels.models?.models.find((model) => model.modelId === 'TEST-api/TEST-model')
     ).toMatchObject({ default: true, managedContextTokens: 2048, managedOutputTokens: 256 });
-    phase('model-limits-configure');
+    reportPhase('model-limits-configure');
     const configured = await invoke<Dto.RuntimeProviderManagementModelLimitsResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_CONFIGURE_MODEL_LIMITS,
       {
@@ -745,11 +815,11 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       expect.objectContaining({ effectiveLimits: { context: 3072, output: 192 } }),
       expect.objectContaining({ effectiveLimits: { context: 3072, output: 192 } }),
     ]);
-    phase('shutdown-before-reconnect');
+    reportPhase('shutdown-before-reconnect');
     await close();
     connect();
     // Original control is restored from the private Main journal after process restart.
-    phase('restore-after-reconnect');
+    reportPhase('restore-after-reconnect');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CANCEL, {
         operationId: autoInput.oauthOperationId,
@@ -794,7 +864,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       managedContextTokens: 3072,
       managedOutputTokens: 192,
     });
-    phase('restored-native-verification');
+    reportPhase('restored-native-verification');
     const verified = await invokeStatus<CliProviderStatus>(
       CLI_INSTALLER_VERIFY_PROVIDER_MODELS,
       'opencode'
@@ -825,11 +895,12 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
 
     passed = true;
   } catch (error) {
+    failurePhase = phase;
     failures.push(error);
   } finally {
     try {
       try {
-        phase('final-shutdown');
+        reportPhase('final-shutdown');
         await close();
       } finally {
         vi.unstubAllEnvs();
@@ -850,6 +921,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       } catch (error) {
         failures.push(error);
       }
+      phase = 'receipt';
       await writeFile(
         join(root, 'desktop-management-receipt.json'),
         JSON.stringify(
@@ -866,12 +938,14 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
             nativePidsAbsent,
             shutdowns,
             events,
+            ipcObservation: observation(),
           },
           null,
           2
         ),
         { mode: 0o600 }
       );
+      phase = 'complete';
     } catch (error) {
       failures.push(error);
     }

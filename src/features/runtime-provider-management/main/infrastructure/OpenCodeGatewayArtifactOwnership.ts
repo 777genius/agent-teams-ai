@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
-import * as path from 'node:path';
 
 import {
   deriveSecretFingerprint,
   secretFingerprintsEqual,
 } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import {
+  gatewayOwnershipLocation as originalGatewayOwnershipLocation,
+  OpenCodeGatewayArtifactOwnershipError,
+  readGatewayOwnership as readOriginalGatewayOwnership,
+} from '@agent-teams/legacy-agent-host/providers/opencode-gateway-ownership';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { findNodeAtLocation, getNodeValue, type Node as JsoncNode } from 'jsonc-parser';
 
@@ -15,28 +18,17 @@ import { LocalProviderOperationError, readStringNode } from './OpenCodeLocalProv
 import type { RuntimeLocalProviderConfigureInput } from '../../contracts';
 import type { LocalProviderConfigWriteInput } from './openCodeLocalProviderConnectorUtils';
 import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import type {
+  OpenCodeGatewayProviderOwnership,
+  OpenCodeGatewayProviderRetireTarget,
+  OpenCodeGatewayProviderTarget,
+} from '@agent-teams/legacy-agent-host/providers/opencode-gateway-ownership';
 
-export interface OpenCodeGatewayProviderTarget {
-  readonly teamName: string;
-  readonly memberName: string;
-  readonly gatewayUsageRef: string;
-}
-
-export interface OpenCodeGatewayProviderRetireTarget extends OpenCodeGatewayProviderTarget {
-  readonly providerId: string;
-}
-
-export interface OpenCodeGatewayProviderOwnership extends OpenCodeGatewayProviderRetireTarget {
-  readonly schemaVersion: 1;
-  readonly owner: 'agent-teams-gateway';
-  readonly configPath: string;
-  readonly credentialReference: string;
-  readonly providerDigest: string;
-  readonly previousProviderDigest?: string;
-  readonly inputDigest: string;
-  /** Missing only on original legacy markers; reads never migrate their fingerprint. */
-  readonly inputFingerprintKdf?: SecretFingerprintKdf;
-}
+export type {
+  OpenCodeGatewayProviderOwnership,
+  OpenCodeGatewayProviderRetireTarget,
+  OpenCodeGatewayProviderTarget,
+} from '@agent-teams/legacy-agent-host/providers/opencode-gateway-ownership';
 
 export function assertGatewayProviderInput(
   input: RuntimeLocalProviderConfigureInput,
@@ -140,45 +132,34 @@ export async function gatewayOwnershipLocation(
   configPath: string,
   providerId: string
 ): Promise<{ directory: string; markerPath: string }> {
-  const home = await fs.realpath(homePath);
-  let directory = home;
-  for (const segment of ['.config', 'opencode', 'agent-teams-credentials']) {
-    directory = path.join(directory, segment);
-    try {
-      const stat = await fs.lstat(directory);
-      if (!stat.isDirectory() || stat.isSymbolicLink()) throw ownershipConflict();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      // Reading/retiring absent artifacts must not create directories.
-      break;
-    }
+  try {
+    return originalGatewayOwnershipLocation(homePath, configPath, providerId);
+  } catch (error) {
+    if (error instanceof OpenCodeGatewayArtifactOwnershipError) throw ownershipConflict();
+    throw error;
   }
-  directory = path.join(home, '.config', 'opencode', 'agent-teams-credentials');
-  const scope = createHash('sha256').update(path.resolve(configPath)).digest('hex').slice(0, 16);
-  return { directory, markerPath: path.join(directory, `${providerId}-${scope}.owner.json`) };
 }
 
 export async function readGatewayOwnership(
   markerPath: string
 ): Promise<OpenCodeGatewayProviderOwnership | null> {
   try {
-    const stat = await fs.lstat(markerPath);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16_384) throw ownershipConflict();
-    const ownership: unknown = JSON.parse(await fs.readFile(markerPath, 'utf8'));
-    if (!ownership || typeof ownership !== 'object' || Array.isArray(ownership))
-      throw ownershipConflict();
-    return ownership as OpenCodeGatewayProviderOwnership;
+    return readOriginalGatewayOwnership(markerPath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (error instanceof OpenCodeGatewayArtifactOwnershipError) throw ownershipConflict();
     throw error;
   }
 }
 
 export function writeGatewayOwnership(
   markerPath: string,
-  ownership: OpenCodeGatewayProviderOwnership
+  ownership: OpenCodeGatewayProviderOwnership,
+  assertCurrent?: () => void
 ): Promise<void> {
-  return atomicWriteAsync(markerPath, `${JSON.stringify(ownership)}\n`, { mode: 0o600 });
+  return atomicWriteAsync(markerPath, `${JSON.stringify(ownership)}\n`, {
+    mode: 0o600,
+    beforeCommitSync: assertCurrent,
+  });
 }
 
 export function containsProviderReference(tree: JsoncNode, providerId: string): boolean {

@@ -19,13 +19,18 @@ import {
 import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
 import { getNodeValue, parseTree } from 'jsonc-parser';
 
-import { BackendRoutingError } from '../application/backendBinding';
+import { assertBackendRequestGuard, BackendRoutingError } from '../application/backendBinding';
 
 import type { BackendLaunchConfigurationView } from '../../contracts/launch';
-import type { BackendOwnerBinding, BackendOwnerRef } from '../application/backendBinding';
-import type { BackendOwnerRouter } from '../application/BackendOwnerRouter';
+import type {
+  BackendOwnerBinding,
+  BackendOwnerRef,
+  BackendScope,
+} from '../application/backendBinding';
+import type { BackendOwnerRouter, BoundBackendCommand } from '../application/BackendOwnerRouter';
 import type {
   LocalModelReadinessOrigin,
+  LocalModelReadinessPreparation,
   ReadinessSourceReference,
 } from '@agent-teams/legacy-agent-host/team-host';
 import type { CreateTeamLaunchPreparationInput } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
@@ -70,6 +75,74 @@ export function readinessRemaining(
   if (!Number.isSafeInteger(value) || value <= 0 || value > READINESS_EPOCH_MAX_MS)
     throw new BackendRoutingError('hold', outcome);
   return value;
+}
+
+/** Original selected client budget; reading another phase never restarts this clock. */
+export function captureRequestReadinessBudget(
+  requestTimeoutMs: number | undefined
+): LocalModelReadinessContext {
+  if (!Number.isSafeInteger(requestTimeoutMs) || !requestTimeoutMs || requestTimeoutMs <= 0)
+    return held();
+  const admitted = performance.now(),
+    duration = Math.min(100000, requestTimeoutMs);
+  return { remainingMs: () => duration - (performance.now() - admitted) };
+}
+
+export interface ReadinessDefinition {
+  owner: BackendOwnerRef;
+  contextId: string;
+  scope: BackendScope;
+}
+
+export interface CapturedReadinessOrigin {
+  readonly origin: LocalModelReadinessOrigin;
+  readonly budget: LocalModelReadinessContext;
+}
+export function createReadinessPreparation(
+  origin: LocalModelReadinessOrigin,
+  budget: LocalModelReadinessContext
+): CapturedReadinessOrigin {
+  return { origin: structuredClone(origin), budget };
+}
+
+/** After Host capture is durable, deadline exhaustion is an unknown dispatched outcome. */
+export function preserveCapturedDispatchBudget(
+  budget: LocalModelReadinessContext
+): LocalModelReadinessContext {
+  return {
+    remainingMs: () => {
+      try {
+        return readinessRemaining(budget, 'unknown');
+      } catch (error) {
+        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
+          throw new BackendRoutingError('hold', 'unknown');
+        throw error;
+      }
+    },
+    ...(budget.view ? { view: structuredClone(budget.view) } : {}),
+  };
+}
+export function readinessPreparationWire(
+  value: CapturedReadinessOrigin
+): LocalModelReadinessPreparation {
+  return { origin: value.origin, remainingMs: readinessRemaining(value.budget) };
+}
+
+export function currentReadiness(
+  router: BackendOwnerRouter,
+  definition: ReadinessDefinition,
+  guard: BoundBackendCommand['guard'],
+  budget: LocalModelReadinessContext
+) {
+  const owner = router.ownerBinding(definition.owner),
+    fingerprint = readinessOriginDigest(owner);
+  const current = () => {
+    assertBackendRequestGuard(guard);
+    if (readinessOriginDigest(router.ownerBinding(definition.owner)) !== fingerprint) return held();
+    readinessRemaining(budget);
+  };
+  current();
+  return { owner, current };
 }
 
 /** Finite original-path read; original bytes remain private until their guarded KDF completes. */
@@ -307,7 +380,8 @@ function providers(raw: string | null): { invalid: boolean; providers: Scope['pr
         rows.push({
           providerId: target.providerId,
           baseUrl: target.baseUrl,
-          preset: preset.id,
+          // Branded cloud endpoints use the existing custom compatible-provider policy.
+          preset: preset.id === 'opendesign-go' ? 'custom' : preset.id,
           hasConfiguredApiKey:
             typeof value.options.apiKey === 'string' && Boolean(value.options.apiKey),
         });

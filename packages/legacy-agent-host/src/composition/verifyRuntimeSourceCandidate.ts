@@ -2,6 +2,7 @@ import { observeManagementNamespace } from '../management/readLegacyManagementTa
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
 import { captureRuntimeSourceStructuralHistory } from './runtimeSourceGrantAuthority.js';
 import { managementValuesEqual } from '../management/identity.js';
+import { runtimeDigest } from '../runtime/identity.js';
 import {
   RuntimeSourceUnavailable,
   selectRuntimeSourceSeed,
@@ -290,6 +291,8 @@ export interface RuntimeSourcePreparationOptions {
   commands: ManagementCommandStore;
   read(): Index;
   readOriginal(): Index;
+  /** Identity of the index and every receipt file now, or undefined when it cannot be proven cheaply. */
+  stateSignature?(): string | undefined;
   validatePublication(saved: StoredRuntimeSourceCommand): void;
   assertCurrent(): void;
   assertOriginal(): void;
@@ -453,11 +456,10 @@ export async function prepareOriginalRuntimeSource(
       held();
   };
   assertOriginal();
-  let assertSeedOriginal: (() => void) | undefined;
+  let stable: (() => void) | undefined;
   if (receipt.selectionFingerprintKdf !== undefined) {
     const identity = state.identity(receipt.selectionFingerprintKdf);
-    const stable = state.seedCurrent(grant, seed, identity);
-    assertSeedOriginal = stable;
+    stable = state.seedCurrent(grant, seed, identity);
     const proof = await state.proofs.prepare(
       seed,
       receipt.selectionFingerprintKdf,
@@ -486,7 +488,7 @@ export async function prepareOriginalRuntimeSource(
   assertOriginal();
   if (
     receipt.selectionDigest !==
-    originalRuntimeSourceSelectionDigest(receipt, grant, seed, state.proofs, assertSeedOriginal)
+    originalRuntimeSourceSelectionDigest(receipt, grant, seed, state.proofs, stable)
   )
     throw new RuntimeSourceUnavailable();
 }
@@ -596,6 +598,25 @@ export async function initializeRuntimeSourceOriginals(
 }
 
 /** Legacy initialized material reader; marked records require their selected nominal holder. */
+export function readPreparedRuntimeSourceSelectionDigest(
+  state: RuntimeSourcePublicationPorts,
+  receipt: StoredRuntimeSourceCommand,
+  grant: RuntimeSourceGrant,
+  seed: ProviderManagementProfile
+): string {
+  const original =
+    receipt.selectionFingerprintKdf === undefined
+      ? undefined
+      : state.seedCurrent(grant, seed, state.identity(receipt.selectionFingerprintKdf));
+  return originalRuntimeSourceSelectionDigest(
+    receipt,
+    grant,
+    seed,
+    state.preparation.proofs,
+    original
+  );
+}
+
 export function readPreparedLegacyRuntimeSourceSeed(
   state: RuntimeSourcePublicationPorts,
   record: RuntimeSourceRecord
@@ -604,11 +625,9 @@ export function readPreparedLegacyRuntimeSourceSeed(
   const seed = state.seed(record.grant, true),
     receipt = state.commands.read(record.commandId);
   if (!receipt || receipt.kind !== 'runtime.source') return held();
-  const assertSeedOriginal = receipt.selectionFingerprintKdf === undefined ? undefined
-    : state.seedCurrent(record.grant, seed, state.identity(receipt.selectionFingerprintKdf));
   if (
     receipt.selectionDigest !==
-    originalRuntimeSourceSelectionDigest(receipt, record.grant, seed, state.preparation.proofs, assertSeedOriginal)
+    readPreparedRuntimeSourceSelectionDigest(state, receipt, record.grant, seed)
   )
     throw new RuntimeSourceUnavailable();
   assertRuntimeSourceQualification(seed, record.candidate);
@@ -618,6 +637,22 @@ export function readPreparedLegacyRuntimeSourceSeed(
   )
     held();
   return seed;
+}
+
+/** Historical retained summary list; no grant or proof is reconstructed here. */
+export function readLegacyRuntimeSourceRetained(
+  state: RuntimeSourcePublicationPorts,
+  grant: RuntimeSourceGrant
+): RuntimeSourceSummary[] {
+  const seed = state.seed(grant);
+  const records = state.read().records.filter((row) => row.grant.targetId === grant.targetId);
+  if (records.some((row) => runtimeDigest(row.grant) !== runtimeDigest(grant)))
+    throw new ManagementCommandError('conflict');
+  for (const record of records) state.retainedSeed(record);
+  return [
+    state.summary(grant, seed),
+    ...records.map((record) => state.summary(grant, seed, record)),
+  ];
 }
 
 /** Retained summaries follow actual selected material qualification; OAuth uses its own singleton read. */

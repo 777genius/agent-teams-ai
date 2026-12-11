@@ -30,12 +30,17 @@ export interface GatewayMemberBindingsState {
   bindings?: readonly GatewayMemberBindingDto[];
   boundMemberNames: ReadonlySet<string>;
   pending: boolean;
+  /** Active funding read, distinct from unresolved readiness errors. */
+  refreshing?: boolean;
   error: string | null;
   refresh(binding?: GatewayMemberBindingDto): Promise<readonly GatewayMemberBindingDto[] | void>;
   onBindingPendingChange?: (pending: boolean) => void;
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
   markDetached?(binding: GatewayMemberBindingDto): void;
+  isDetachStaged?(binding: GatewayMemberBindingDto): boolean;
+  isManagedModelRoute?(model: string): boolean;
+  isMemberReady?(memberName: string): boolean;
   unmarkDetached?(binding: GatewayMemberBindingDto): void;
 }
 
@@ -55,19 +60,17 @@ export function useGatewayMemberBindings(
   ): Promise<T>;
   markSaved(
     names: readonly string[],
-    options?: { includeTeamLead?: boolean; teamName?: string }
+    options?: { includeTeamLead?: boolean; teamName?: string; savedSelection?: string }
   ): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
 } {
   const name = teamName?.trim() ?? '';
   const nameRef = useRef(name);
-  nameRef.current = name;
   const retainedOwnerKey = draft?.retainedOwnerKey;
   const retainedOwnerKeyRef = useRef(retainedOwnerKey);
   retainedOwnerKeyRef.current = retainedOwnerKey;
   const draftModeRef = useRef(draft?.mode);
-  draftModeRef.current = draft?.mode;
   const mounted = useRef(true);
   const [bindingRequests, setBindingRequests] = useState(0);
   const onBindingPendingChange = useCallback((pending: boolean) => {
@@ -109,12 +112,16 @@ export function useGatewayMemberBindings(
           // while this run retains cleanup ownership until all stages settle.
           options?.acknowledgeSaved === false
             ? []
-            : confirmedNames && draft?.mode === 'roster' && options?.includeTeamLead !== false
+            : confirmedNames?.length &&
+                draft?.mode === 'roster' &&
+                options?.includeTeamLead !== false
               ? [...confirmedNames, 'team-lead']
               : confirmedNames,
           options?.acknowledgeSaved === false
             ? undefined
             : async (team, names) => {
+                // Empty confirmation retains cleanup until the separate commit phases settle.
+                if (names.length === 0) return;
                 await reconcileGatewayDraftBindings(team, names);
                 const bindings = await listGatewayBindings(team);
                 session.reconcile(team, names, bindings);
@@ -156,35 +163,44 @@ export function useGatewayMemberBindings(
   const lookupContext = useMemo(() => ({ name, session, draftMode }), [name, session, draftMode]);
   const activeLookup = useRef<typeof lookupContext | null>(null);
   useLayoutEffect(() => {
+    nameRef.current = name;
+    draftModeRef.current = draftMode;
     activeLookup.current = lookupContext;
     return () => {
       activeLookup.current = null;
       sequence.current += 1;
     };
-  }, [lookupContext]);
+  }, [lookupContext, name, draftMode]);
   const [state, setState] = useState<{
-    context: typeof lookupContext;
-    teamName: string;
+    lookupContext: typeof lookupContext;
     names: ReadonlySet<string>;
     bindings: GatewayMemberBindingDto[];
     error: string | null;
     cleanupRevision: number;
   } | null>(null);
+  const [activeRefresh, setActiveRefresh] = useState<{
+    lookupContext: typeof lookupContext;
+    request: number;
+  } | null>(null);
+  const refreshing = activeRefresh?.lookupContext === lookupContext;
   const refresh = useCallback(async () => {
     if (activeLookup.current !== lookupContext) return;
     const request = ++sequence.current;
     if (!name) return [];
+    setActiveRefresh({ lookupContext, request });
     const isCurrent = () => activeLookup.current === lookupContext && sequence.current === request;
     try {
-      if (draftMode) await session.retryCleanup(name);
+      // Cleanup for another participant must not suppress the authoritative
+      // binding read used by this picker. Member-specific readiness below still
+      // blocks a participant whose own receipt is awaiting exact cleanup.
+      if (draftMode) await session.retryCleanup(name).catch(() => undefined);
       if (!isCurrent()) return;
       const cleanupRevision = session.getCleanupState(name).revision;
       const bindings = await listGatewayBindings(name);
       if (isCurrent() && session.getCleanupState(name).revision === cleanupRevision) {
         if (draftMode) session.observe(name, bindings);
         setState({
-          context: lookupContext,
-          teamName: name,
+          lookupContext,
           names: new Set(bindings.map((binding) => binding.memberName)),
           bindings,
           error: null,
@@ -195,8 +211,7 @@ export function useGatewayMemberBindings(
     } catch (error) {
       if (isCurrent()) {
         setState({
-          context: lookupContext,
-          teamName: name,
+          lookupContext,
           names: NO_MEMBERS,
           bindings: [],
           error: error instanceof Error ? error.message : String(error),
@@ -204,6 +219,10 @@ export function useGatewayMemberBindings(
         });
       }
       throw error;
+    } finally {
+      if (activeLookup.current === lookupContext) {
+        setActiveRefresh((active) => (active?.request === request ? null : active));
+      }
     }
   }, [name, session, draftMode, lookupContext]);
   useEffect(() => {
@@ -216,17 +235,29 @@ export function useGatewayMemberBindings(
   const markSaved = useCallback(
     async (
       names: readonly string[],
-      options?: { includeTeamLead?: boolean; teamName?: string }
+      options?: { includeTeamLead?: boolean; teamName?: string; savedSelection?: string }
     ): Promise<void> => {
-      const currentName = options?.teamName ?? nameRef.current;
+      // A named save belongs to the team that submitted it, even if its
+      // acknowledgement arrives after the editor switches teams. Only an
+      // initially unnamed creation form may adopt its committed hydrated owner.
+      const currentName = options?.teamName ?? (name || nameRef.current);
       if (!currentName) return;
-      const currentMode = draftModeRef.current;
+      const currentMode = name ? draftMode : draftModeRef.current;
       const includeTeamLead = options?.includeTeamLead !== false;
       const savedNames =
         currentMode === 'roster' && includeTeamLead ? [...names, 'team-lead'] : [...names];
-      await reconcileGatewayDraftBindings(currentName, savedNames);
-      const bindings = await listGatewayBindings(currentName);
-      session.reconcile(currentName, savedNames, bindings);
+      // Save-only Host Create returns the canonical owner selection. The draft
+      // session still owns the authored name; use the selected owner for IPC only.
+      const savedSelection = options?.savedSelection ?? currentName;
+      await reconcileGatewayDraftBindings(savedSelection, savedNames);
+      const bindings = await listGatewayBindings(savedSelection);
+      session.reconcile(
+        currentName,
+        savedNames,
+        savedSelection === currentName
+          ? bindings
+          : bindings.map((binding) => ({ ...binding, teamName: currentName }))
+      );
       session.markSaved(
         currentName,
         savedNames,
@@ -234,7 +265,7 @@ export function useGatewayMemberBindings(
         currentMode === 'roster' && !includeTeamLead ? ['team-lead'] : []
       );
     },
-    [session]
+    [session, name, draftMode]
   );
   const releaseRetained = useCallback(() => {
     const ownerKey = retainedOwnerKeyRef.current;
@@ -247,7 +278,7 @@ export function useGatewayMemberBindings(
       retainedDraftSessions.delete(ownerKey);
     session.discard();
   }, [session]);
-  const current = state?.context === lookupContext ? state : null;
+  const current = state?.lookupContext === lookupContext ? state : null;
   return useMemo(
     () => ({
       teamName: name,
@@ -257,16 +288,32 @@ export function useGatewayMemberBindings(
         Boolean(name) &&
         (!current ||
           Boolean(current.error) ||
+          refreshing ||
           bindingRequests > 0 ||
           cleanupState.pending ||
           Boolean(cleanupState.error) ||
           current.cleanupRevision !== cleanupState.revision),
+      refreshing,
       error: current?.error ?? cleanupState.error,
       run,
       runBinding: session.runBinding,
       discardBinding: session.discardBinding,
       markDetached: session.markDetached,
+      isDetachStaged: session.isDetachStaged,
+      isMemberReady: (memberName: string) => {
+        const memberCleanup = session.getCleanupState(name, memberName);
+        return Boolean(
+          current &&
+          !current.error &&
+          current.bindings !== undefined &&
+          bindingRequests === 0 &&
+          !memberCleanup.pending &&
+          !memberCleanup.error &&
+          current.cleanupRevision >= memberCleanup.revision
+        );
+      },
       unmarkDetached: session.unmarkDetached,
+      isManagedModelRoute: (model: string) => session.isManagedModelRoute(name, model),
       onBindingPendingChange,
       markSaved,
       releaseRetained,
@@ -276,6 +323,7 @@ export function useGatewayMemberBindings(
     [
       current,
       name,
+      refreshing,
       refresh,
       cleanupState,
       session,

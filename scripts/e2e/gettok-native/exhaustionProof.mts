@@ -1,19 +1,91 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { lstat, readFile } from 'node:fs/promises';
 
-import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
-import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/shared/constants/openCodeRelayTiming.ts';
+import { sendTurn } from './runtimeProof.mts';
+import { invoke, invokeBounded, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 
+import type {
+  BackendCommandReceipt,
+  BackendOperationResult,
+  BackendRuntimeSnapshot,
+} from '../../../src/features/agent-backend/contracts/operations.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
-import type { OpenCodeRuntimeDeliveryStatus, SendMessageResult } from '../../../src/shared/types/team.ts';
+import type { OpenCodeRuntimeDeliveryStatus } from '../../../src/shared/types/team.ts';
+import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/shared/constants/openCodeRelayTiming.ts';
 
-const allowanceRefusals = [
-  { code: 'USAGE_LIMIT_EXCEEDED', message: 'monthly usage limit exceeded' },
-  {
-    code: 'NATIVE_ALLOWANCE_UNAVAILABLE',
-    message: 'The paid allowance or accepted-request capacity is unavailable.',
-  },
-] as const;
+/** The test-only server observer retains public facts from the original handler. */
+export async function readNativeDenialWitness(
+  filename: string,
+  messageId: string,
+  since: number
+): Promise<{ messageId: string; status: 402; code: string; observedAt: string } | null> {
+  let raw: string;
+  try {
+    const metadata = await lstat(filename);
+    assert(metadata.isFile() && metadata.size <= 2048, 'Invalid bounded denial witness');
+    if (process.platform !== 'win32') assert.equal(metadata.mode & 0o077, 0);
+    raw = await readFile(filename, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  let observed: Record<string, unknown>;
+  try {
+    observed = JSON.parse(raw) as Record<string, unknown>;
+  } catch (error) {
+    // The original server publishes after the response; an in-progress write
+    // is unavailable evidence and must never satisfy the current turn.
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+  assert(observed && typeof observed === 'object' && !Array.isArray(observed));
+  assert.deepEqual(Object.keys(observed).sort(), ['code', 'messageId', 'observedAt', 'status']);
+  if (observed.messageId !== messageId) return null;
+  assert.equal(
+    observed.status,
+    402,
+    'Only the actual terminal payment refusal can witness exhaustion'
+  );
+  assert.equal(
+    observed.code,
+    'USAGE_LIMIT_EXCEEDED',
+    'Only the pinned subscription-limit refusal can witness the paid-period rejection'
+  );
+  assert(
+    typeof observed.observedAt === 'string' && Number.isFinite(Date.parse(observed.observedAt))
+  );
+  if (Date.parse(observed.observedAt) < since) return null;
+  return { messageId, status: 402, code: observed.code, observedAt: observed.observedAt };
+}
+
+/** A nearby session error or an older failed turn cannot witness this dispatch. */
+export function currentHostTurnFailure(
+  messageId: string,
+  receipt: BackendCommandReceipt,
+  runtime: BackendRuntimeSnapshot,
+  expectedMemberId: string
+): NonNullable<BackendCommandReceipt['messageDelivery']> | null {
+  assert.equal(receipt.commandId, messageId);
+  assert.equal(receipt.operation, 'message.send');
+  if (receipt.phase !== 'completed' || !receipt.messageDelivery) return null;
+  assert.equal(receipt.messageId, messageId);
+  const selected = receipt.messageDelivery;
+  assert.equal(selected.inputId, receipt.deliveryId);
+  assert.equal(
+    selected.memberId,
+    expectedMemberId,
+    'The refused delivery must belong to the independently read participant'
+  );
+  assert.equal(runtime.memberId, selected.memberId);
+  assert.equal(runtime.generation, selected.generation);
+  const inputs = runtime.inputs.filter((input) => input.inputId === selected.inputId);
+  assert(inputs.length <= 1, 'The original Host input must remain unique');
+  assert.notEqual(inputs[0]?.terminal, 'succeeded', 'An exhausted turn cannot succeed');
+  return inputs[0]?.terminal === 'failed' ? selected : null;
+}
 
 /** Fresh owner status must prove exhaustion of the original purchased interval. */
 export async function expectExhaustedPeriod(
@@ -48,26 +120,14 @@ export async function expectExhaustedPeriod(
     if (period.used === null || Number(period.used) !== 10) return false;
     assert.notEqual(period.remaining, null);
     assert.equal(Number(period.remaining), 0);
+    for (const window of snapshot.status.windows) {
+      if (window.kind === 'paid_period' || window.unlimited) continue;
+      assert.notEqual(window.remaining, null, `${window.kind} remaining allowance must be known`);
+      assert(Number(window.remaining) > 0, `${window.kind} must not be the exhausted limit`);
+    }
     assert.equal(snapshot.status.available, false);
     return snapshot;
   });
-}
-
-/** Match only the two explicit, owner-defined native allowance refusal contracts. */
-function matchedAllowanceRefusal(
-  delivery: NonNullable<SendMessageResult['runtimeDelivery']> | undefined
-) {
-  if (!delivery) return undefined;
-  const messages = [
-    delivery.reason,
-    delivery.userVisibleImpact?.message,
-    ...(delivery.diagnostics ?? []),
-  ];
-  return allowanceRefusals.find((known) =>
-    messages.some(
-      (message) => message?.includes(known.code) || message?.includes(known.message)
-    )
-  );
 }
 
 /** Resolve the status owner used by the UI when this turn is queued behind another one. */
@@ -86,9 +146,7 @@ export function getOpenCodeRuntimeDeliveryStatusMessageId(
 export function getOpenCodeRuntimeDeliveryPollTimeoutMs(
   queuedBehindMessageId?: string | null
 ): number {
-  return queuedBehindMessageId?.trim()
-    ? INBOX_RELAY_IN_FLIGHT_LEASE_MS + 30_000
-    : 120_000;
+  return queuedBehindMessageId?.trim() ? INBOX_RELAY_IN_FLIGHT_LEASE_MS + 30_000 : 120_000;
 }
 
 /** A queued turn can be checked only after its active blocker stops checking. */
@@ -104,10 +162,7 @@ export function isOpenCodeRuntimeDeliveryBlockerStillChecking(
  * until the previous message's own ledger record is terminal.
  */
 export function isCompletedOpenCodeRuntimeDeliveryStatus(
-  status: Pick<
-    OpenCodeRuntimeDeliveryStatus,
-    'accepted' | 'ledgerStatus' | 'responsePending'
-  >
+  status: Pick<OpenCodeRuntimeDeliveryStatus, 'accepted' | 'ledgerStatus' | 'responsePending'>
 ): boolean {
   return (
     status.accepted === true &&
@@ -116,227 +171,154 @@ export function isCompletedOpenCodeRuntimeDeliveryStatus(
   );
 }
 
-/**
- * The previous lead turn must have committed its own delivery before the next
- * user turn is sent. Stream output can appear before the relay/read-commit pass
- * releases the lane; sending immediately after the output witness can otherwise
- * queue the allowance-refusal turn behind a still-active delivery.
- */
+/** The Host input must settle under its original receipt before the next turn. */
 export async function expectCompletedDelivery(
   desktop: DesktopFixture,
   team: string,
   messageId: string
-): Promise<OpenCodeRuntimeDeliveryStatus> {
+): Promise<void> {
   assert(messageId.trim(), 'A completed delivery requires the original message identity');
-  const delivery = await poll(
-    'previous lead turn commits its delivery before the next turn',
-    async () => {
-      const status = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
-        desktop.page,
-        'teams',
-        'getOpenCodeRuntimeDeliveryStatus',
-        team,
-        messageId
-      );
-      if (
-        !status ||
-        status.messageId !== messageId ||
-        !isCompletedOpenCodeRuntimeDeliveryStatus(status)
-      ) {
-        return false;
+  const handle = { handleId: parseHostTeamSelectionKey(team) };
+  const delivery = await poll('previous Host turn commits before the next turn', async () => {
+    const result = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId: messageId,
+        operation: 'command.lookup',
+        payload: {},
       }
-      return status;
-    }
-  );
-  await desktop.evidence('native-prior-turn-delivery-settled.json', {
-    messageId: delivery.messageId,
-    laneId: delivery.laneId ?? null,
-    accepted: delivery.accepted,
-    responseState: delivery.responseState ?? null,
-    ledgerStatus: delivery.ledgerStatus,
-    responsePending: delivery.responsePending,
-    visibleReplyMessageId: delivery.visibleReplyMessageId ?? null,
+    );
+    assert(result.ok, 'The original Host command must remain readable');
+    if (!result.value) return false;
+    assert('operation' in result.value && 'phase' in result.value);
+    const receipt = result.value as BackendCommandReceipt;
+    assert.equal(receipt.commandId, messageId);
+    assert.equal(receipt.operation, 'message.send');
+    if (receipt.phase !== 'completed' || !receipt.messageDelivery) return false;
+    assert.equal(receipt.messageId, messageId);
+    const selected = receipt.messageDelivery;
+    assert.equal(selected.inputId, receipt.deliveryId);
+    const runtime = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId: randomUUID(),
+        operation: 'runtime.read',
+        payload: { memberId: selected.memberId, expectedGeneration: selected.generation },
+      }
+    );
+    assert(runtime.ok && runtime.value && 'inputs' in runtime.value);
+    assert.equal(runtime.value.memberId, selected.memberId);
+    assert.equal(runtime.value.generation, selected.generation);
+    const inputs = runtime.value.inputs.filter((input) => input.inputId === selected.inputId);
+    assert(inputs.length <= 1, 'The original Host input must remain unique');
+    assert.notEqual(inputs[0]?.terminal, 'failed', 'The observed successful turn cannot fail');
+    return inputs[0]?.terminal === 'succeeded' ? selected : false;
   });
-  return delivery;
+  await desktop.evidence('native-prior-turn-delivery-settled.json', {
+    messageId,
+    ...delivery,
+    terminal: 'succeeded',
+    owner: 'host',
+  });
 }
 
 /** Exact current-message runtime evidence is required; silence or a generic error never passes. */
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,
   team: string,
-  member: string,
-  upstreamCallCount: () => number
+  upstreamCallCount: () => number,
+  denialWitness: string,
+  memberName = 'team-lead'
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
-  const sent = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
-    member,
-    text: 'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED',
-    from: 'user',
-  });
+  const handle = { handleId: parseHostTeamSelectionKey(team) };
+  const rosterResult = await invokeBounded<BackendOperationResult>(
+    desktop.page,
+    'agentBackend',
+    'invoke',
+    { handle, commandId: randomUUID(), operation: 'team.roster.read', payload: {} }
+  );
+  assert(rosterResult.ok && rosterResult.value && 'members' in rosterResult.value);
+  const roster = rosterResult.value as { members: Array<{ name: string; memberId: string }> };
+  const members = roster.members.filter((member) => member.name === memberName);
+  assert.equal(
+    members.length,
+    1,
+    'The original roster must identify exactly one funded participant'
+  );
+  const expectedMemberId = members[0]!.memberId;
+  const messageId = randomUUID();
+  const startedAt = Date.now();
+  const sent = await sendTurn(
+    desktop,
+    team,
+    memberName,
+    `Output only this exact token: HOST_GETTOK_DENIAL_${messageId}`,
+    messageId
+  );
   assert(sent.messageId, 'The refused turn must have its own runtime delivery identity');
-  const queuedBehindMessageId = sent.runtimeDelivery?.queuedBehindMessageId?.trim() || null;
-  const statusMessageId = getOpenCodeRuntimeDeliveryStatusMessageId(
-    sent.messageId,
-    queuedBehindMessageId
-  );
-  // A queued result describes its active blocker, not the newly sent turn.
-  const immediate = queuedBehindMessageId
-    ? undefined
-    : matchedAllowanceRefusal(sent.runtimeDelivery);
-  const deliveryPollTimeoutMs = getOpenCodeRuntimeDeliveryPollTimeoutMs(queuedBehindMessageId);
-  // Persist only allowlisted classification and state. Never retain raw diagnostics or prompt data.
-  await desktop.evidence('native-exhaustion-send-result.json', {
-    member,
-    messageId: sent.messageId,
-    queuedBehindMessageId,
-    statusMessageId,
-    deliveryPollTimeoutMs,
-    deliveredToInbox: sent.deliveredToInbox,
-    deliveredViaStdin: sent.deliveredViaStdin === true,
-    runtimeDelivery: sent.runtimeDelivery
-      ? {
-          attempted: sent.runtimeDelivery.attempted,
-          delivered: sent.runtimeDelivery.delivered,
-          accepted: sent.runtimeDelivery.accepted,
-          responseState: sent.runtimeDelivery.responseState,
-          ledgerStatus: sent.runtimeDelivery.ledgerStatus,
-          queuedBehindMessageId: sent.runtimeDelivery.queuedBehindMessageId ?? null,
-          refusalCode: immediate?.code ?? null,
+  const refusal = await poll(
+    'current Host participant input and original server prove the native allowance refusal',
+    async () => {
+      assert.equal(
+        upstreamCallCount(),
+        callsBefore,
+        'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
+      );
+      const original = await invoke<BackendOperationResult>(
+        desktop.page,
+        'agentBackend',
+        'invoke',
+        { handle, commandId: sent.messageId, operation: 'command.lookup', payload: {} }
+      );
+      assert(original.ok, 'The original Host command must remain readable');
+      if (!original.value) return false;
+      assert('operation' in original.value && 'phase' in original.value);
+      const receipt = original.value as BackendCommandReceipt;
+      if (!receipt.messageDelivery) return false;
+      const selected = receipt.messageDelivery;
+      const observed = await invoke<BackendOperationResult>(
+        desktop.page,
+        'agentBackend',
+        'invoke',
+        {
+          handle,
+          commandId: randomUUID(),
+          operation: 'runtime.read',
+          payload: { memberId: selected.memberId, expectedGeneration: selected.generation },
         }
-      : null,
-    upstreamCallsBefore: callsBefore,
-    upstreamCallsAfter: upstreamCallCount(),
-  });
-  if (immediate) {
-    const callsAfter = upstreamCallCount();
-    assert.equal(
-      callsAfter,
-      callsBefore,
-      'An immediate native allowance refusal must not dispatch upstream or fall back to ordinary funding'
-    );
-    assert.notEqual(sent.runtimeDelivery?.ledgerStatus, 'responded');
-    await desktop.evidence('native-exhaustion-refusal.json', {
-      refusal: {
-        ...immediate,
+      );
+      assert(observed.ok && observed.value && 'inputs' in observed.value);
+      const failure = currentHostTurnFailure(
+        sent.messageId!,
+        receipt,
+        observed.value,
+        expectedMemberId
+      );
+      if (!failure) return false;
+      const matched = await readNativeDenialWitness(denialWitness, messageId, startedAt);
+      if (!matched) return false;
+      // Persist only the allowlisted owner refusal, never raw runtime diagnostics.
+      return {
+        ...matched,
         messageId: sent.messageId,
-        responseState: sent.runtimeDelivery?.responseState,
-        ledgerStatus: sent.runtimeDelivery?.ledgerStatus,
-      },
-      callsBefore,
-      callsAfter,
-      source: 'send-result',
-      statusMessageId,
-      queuedBehindMessageId,
-      observedAt: new Date().toISOString(),
-    });
-    return { callsBefore, callsAfter };
-  }
-  assert(
-    sent.deliveredToInbox || sent.deliveredViaStdin || sent.runtimeDelivery?.accepted,
-    'The current turn must be accepted or carry an explicit allowlisted allowance refusal'
+        ...failure,
+        terminal: 'failed',
+      };
+    }
   );
-  // A callback mutation is not visible to TypeScript's outer control-flow analysis.
-  // Keep the last safe status in an explicit mutable holder for timeout evidence.
-  const lastBlocker: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
-  const lastDelivery: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
-  let refusal: { code: string; message: string; messageId: string; responseState?: string; ledgerStatus?: string };
-  try {
-    refusal = await poll(
-      `current ${member} turn receives the native allowance refusal`,
-      async () => {
-        assert.equal(
-          upstreamCallCount(),
-          callsBefore,
-          'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
-        );
-        const status = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
-          desktop.page,
-          'teams',
-          'getOpenCodeRuntimeDeliveryStatus',
-          team,
-          statusMessageId
-        );
-        if (!status) return false;
-        assert.equal(status.messageId, statusMessageId);
-        let delivery = status;
-        if (statusMessageId !== sent.messageId) {
-          lastBlocker.current = status;
-          if (isOpenCodeRuntimeDeliveryBlockerStillChecking(status)) return false;
-          const current = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
-            desktop.page,
-            'teams',
-            'getOpenCodeRuntimeDeliveryStatus',
-            team,
-            sent.messageId
-          );
-          if (!current) return false;
-          delivery = current;
-        }
-        lastDelivery.current = delivery;
-        assert.equal(delivery.messageId, sent.messageId);
-        assert.notEqual(delivery.ledgerStatus, 'responded', 'An exhausted turn cannot succeed');
-        const failed =
-          delivery.responseState === 'session_error' ||
-          delivery.ledgerStatus === 'failed_terminal' ||
-          delivery.ledgerStatus === 'failed_retryable' ||
-          delivery.userVisibleImpact?.state === 'error';
-        if (!failed) return false;
-        const matched = matchedAllowanceRefusal(delivery);
-        if (!matched) return false;
-        return {
-          ...matched,
-          messageId: sent.messageId,
-          responseState: delivery.responseState,
-          ledgerStatus: delivery.ledgerStatus,
-        };
-      },
-      deliveryPollTimeoutMs
-    );
-  } catch (error) {
-    if (lastBlocker.current) {
-      const blocker = lastBlocker.current;
-      await desktop.evidence('native-exhaustion-blocker-delivery.json', {
-        messageId: blocker.messageId,
-        statusMessageId,
-        responseState: blocker.responseState,
-        ledgerStatus: blocker.ledgerStatus,
-        responsePending: blocker.responsePending,
-        accepted: blocker.accepted,
-        queuedBehindMessageId: blocker.queuedBehindMessageId ?? null,
-        userVisibleState: blocker.userVisibleImpact?.state ?? null,
-        userVisibleReasonCode: blocker.userVisibleImpact?.reasonCode ?? null,
-        refusalCode: matchedAllowanceRefusal(blocker)?.code ?? null,
-        deliveryPollTimeoutMs,
-        upstreamCallsBefore: callsBefore,
-        upstreamCallsAfter: upstreamCallCount(),
-      });
-    }
-    if (lastDelivery.current) {
-      const delivery = lastDelivery.current;
-      await desktop.evidence('native-exhaustion-last-delivery.json', {
-        messageId: delivery.messageId,
-        responseState: delivery.responseState,
-        ledgerStatus: delivery.ledgerStatus,
-        attempted: delivery.attempted,
-        delivered: delivery.delivered,
-        accepted: delivery.accepted,
-        refusalCode: matchedAllowanceRefusal(delivery)?.code ?? null,
-        deliveryPollTimeoutMs,
-        upstreamCallsBefore: callsBefore,
-        upstreamCallsAfter: upstreamCallCount(),
-      });
-    }
-    throw error;
-  }
   const callsAfter = upstreamCallCount();
   assert.equal(callsAfter, callsBefore);
   await desktop.evidence('native-exhaustion-refusal.json', {
     refusal,
     callsBefore,
     callsAfter,
-    source: 'delivery-status',
-    statusMessageId,
-    queuedBehindMessageId,
     observedAt: new Date().toISOString(),
   });
   return { callsBefore, callsAfter };

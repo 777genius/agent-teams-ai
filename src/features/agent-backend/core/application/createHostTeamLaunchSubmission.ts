@@ -1,5 +1,5 @@
 import { HostTeamOperationError } from '../../contracts/taskSubmission';
-import { hostTeamRunId } from '../../contracts/teamRunSelection';
+import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 import { parseHostTeamSelectionKey } from '../../contracts/teamSelection';
 
 import { prepareHostProjectLaunch } from './createHostProjectContextApi';
@@ -84,7 +84,7 @@ export function createHostTeamLaunchSubmission(options: {
       if (!current())
         throw new HostTeamOperationError('context-changed', 'unknown', command.commandId);
       return {
-        runId: hostTeamRunId(handleId, result.launchId, result.rosterRevision),
+        runId: hostLaunchRunId(handleId, result),
         launchStatus: 'started',
       };
     } finally {

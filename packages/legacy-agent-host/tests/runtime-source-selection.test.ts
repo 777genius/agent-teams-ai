@@ -30,6 +30,7 @@ import {
   assertOriginalRuntimeSourcePredecessor,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { resolveRuntimeSourceRecipe } from '../dist/composition/runtimeRecipe.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
 import { installRuntimeSourceAuthority } from '../dist/composition/readProfile.js';
@@ -1317,6 +1318,65 @@ test('member project source is captured before preparation and retained through 
   );
 });
 
+test('duplicate OpenCode account profiles hold before recipe history capture', async (t) => {
+  const f = fixture('codex');
+  const previous = f.profile.management![0]!;
+  const environment = {
+    HOME: f.root,
+    PATH: '/usr/bin:/bin',
+    XDG_CONFIG_HOME: f.root,
+    XDG_DATA_HOME: f.root,
+    XDG_CACHE_HOME: f.root,
+  };
+  const seed = providerManagementProfileSchema.parse({
+    provider: 'opencode',
+    profileId: previous.profileId,
+    configRevision: previous.configRevision,
+    accountBinding: previous.accountBinding,
+    cwd: f.root,
+    executable: f.original,
+    environment,
+    endpoint: 'http://127.0.0.1:32123',
+    timeoutMs: 1000,
+  });
+  f.profile.management = [seed, { ...seed, profileId: 'TEST-other-account-profile' }];
+  f.profile.runtime!.members[0] = runtimeMemberProfileSchema.parse({
+    ...f.profile.runtime!.members[0]!,
+    provider: 'opencode',
+    protocolRevision: '1.19.4',
+    endpoint: 'http://127.0.0.1:32123',
+    environment,
+    nativeOptions: { providerId: 'TEST-provider', agent: 'TEST-agent' },
+  });
+  const profile = teamHostProfileSchema.parse(f.profile);
+  const lease = acquireProfileWriterLease(f.root);
+  const index = createTestRuntimeSourceIndex(profile, () => lease.assertCurrent());
+  t.after(async () => {
+    await index.close();
+    lease.release();
+    rmSync(f.root, { recursive: true, force: true });
+  });
+  let historyReads = 0;
+  const read = FileRuntimeSourceIndex.prototype.read;
+  t.mock.method(FileRuntimeSourceIndex.prototype, 'read', function (this: FileRuntimeSourceIndex) {
+    historyReads++;
+    return read.call(this);
+  });
+  const { teamId, projectId, workspaceId } = profile.teams[0]!.scope;
+  assert.throws(
+    () =>
+      index.captureRecipeSelection({
+        slot: { kind: 'member', index: 0 },
+        scope: { teamId, projectId, workspaceId },
+        projectPath: f.root,
+        selection: { kind: 'current' },
+      }),
+    { code: 'held' }
+  );
+  assert.equal(historyReads, 0);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+});
+
 test('source admission refuses scope widening, changed bytes and arbitrary configuration without changing current', async (t) => {
   const f = leased(t),
     initial = await f.index.current({ grant: f.grant });
@@ -2458,6 +2518,65 @@ function installedSourceFixture(t: TestContext) {
   };
 }
 
+test('qualified V1 source projections retain the actual CLI version after an owner restart', async (t) => {
+  const f = installedSourceFixture(t);
+  const seed = f.profile.management![0]!;
+  const recipe = runtimeMemberProfileSchema.parse({
+    ...f.profile.runtime!.members[0]!,
+    provider: 'opencode',
+    protocolRevision: '1.19.4',
+    endpoint: 'http://127.0.0.1:19182',
+    environment: {
+      HOME: f.root,
+      PATH: '/usr/bin:/bin',
+      XDG_CONFIG_HOME: f.root,
+      XDG_DATA_HOME: f.root,
+      XDG_CACHE_HOME: f.root,
+    },
+    nativeOptions: { providerId: 'TEST-provider', agent: 'TEST-agent' },
+  });
+  assert.ok(recipe.provider === 'opencode');
+  const candidate: RuntimeSourceCandidate = {
+    sourceKind: 'app-managed',
+    executable: f.replacement,
+    nativeCli: { executable: f.replacement, version: '1.19.5', generation: 'v1' },
+  };
+  const selected = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-v1-compatible-update',
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate,
+    },
+    () => {}
+  );
+  assert.equal(selected.phase, 'published');
+  assert.equal(selected.selection?.cliVersion, '1.19.5');
+  const resolved = resolveRuntimeSourceRecipe(f.records().records[0]!, seed, recipe);
+  assert.ok(resolved.provider === 'opencode');
+  assert.equal(resolved.protocolRevision, '1.19.5');
+  assert.deepEqual(resolved.executable, f.replacement);
+  assert.equal(recipe.protocolRevision, '1.19.4', 'the captured base recipe stays immutable');
+
+  await f.restart();
+  assert.equal((await f.owner.retained({ grant: f.grant })).length, 2);
+  assert.deepEqual(resolveRuntimeSourceRecipe(f.records().records[0]!, seed, recipe), resolved);
+  await assert.rejects(
+    f.owner.publish(
+      {
+        grant: f.grant,
+        commandId: 'TEST-v1-too-old',
+        expectedRevision: selected.selection!.revision,
+        candidate: { ...candidate, nativeCli: { ...candidate.nativeCli!, version: '1.15.9' } },
+      },
+      () => assert.fail('unsupported V1 cannot admit')
+    ),
+    { reason: 'unqualified-version' }
+  );
+  assert.equal((await f.owner.current({ grant: f.grant })).revision, selected.selection!.revision);
+  assert.equal(f.nativeRuns(), 1, 'cold recovery and unsupported updates do not repeat native work');
+});
+
 test('installed OpenCode source publishes actual paired F/R/C while metadata stays cold', async (t) => {
   const f = installedSourceFixture(t),
     createSeed = PreparedRuntimeSourceSeed.create,
@@ -3015,8 +3134,8 @@ test('cold predecessor proof checks only its original and cannot become fresh so
         header: Parameters<typeof prepareOriginal>[1];
       }
     | undefined;
-  let readProofs: (() => PreparedRuntimeSourceSeeds) | undefined,
-    fresh: PreparedRuntimeSourceCandidate | undefined,
+  const observed: { proofs?: PreparedRuntimeSourceSeeds } = {};
+  let fresh: PreparedRuntimeSourceCandidate | undefined,
     seeds = 0,
     candidates = 0,
     predecessors = 0;
@@ -3034,7 +3153,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
     PreparedRuntimeSourceSeeds.prototype,
     'prepare',
     function (this: PreparedRuntimeSourceSeeds, ...args: Parameters<typeof prepareSeed>) {
-      readProofs = () => this;
+      observed.proofs = this;
       return prepareSeed.apply(this, args);
     }
   );
@@ -3063,7 +3182,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
   );
   assert.equal(second.phase, 'published');
   assert.deepEqual([seeds, candidates, predecessors], [1, 1, 1]);
-  const proofs = readProofs?.();
+  const proofs = observed.proofs;
   assert.ok(predecessor && proofs && fresh);
   const seed = f.profile.management![0]!;
   const current = proofs.current(seed, input.sourceIdentity.fingerprintKdf);

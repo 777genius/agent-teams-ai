@@ -9,7 +9,7 @@ export function createPublicationIO(assertCurrent?: () => void) {
     atomicCreateAsync: (
       path: string,
       bytes: string | Buffer,
-      options: Parameters<typeof io.atomicCreateAsync>[2] = {}
+      options: Parameters<typeof io.atomicCreateAsync>[2] & { writeStaging?: never } = {}
     ) =>
       io.atomicCreateAsync(path, bytes, {
         ...options,

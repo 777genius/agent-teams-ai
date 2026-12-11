@@ -288,7 +288,7 @@ status, or cleanup alone never qualifies the scenario.
 
 The default `app-install` V1 scenario uses that same setup/owned-restart sequence
 before its full cold and two warm qualifications. Setup requires the existing
-qualified `1.19.4` package and matching installer/post-install status, with a
+qualified `1.19.5` package and matching installer/post-install status, with a
 clean ready result or the exact installed-locally restart instruction. The new
 Host must report a ready V1 source revision; its physical native provenance and
 current manifest are re-read from the retained installation and must be unchanged.

@@ -15,9 +15,12 @@ import {
   readOriginalRuntimeSourcePublication,
   readStoredRuntimeSourcePublication,
   sameRuntimeSourceGrantAuthority,
-  originalRuntimeSourceSelectionDigest,
 } from './runtimeSourceGrantAuthority.js';
-import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
+import {
+  assertRuntimeSourceQualification,
+  readPreparedRuntimeSourceSelectionDigest,
+} from './verifyRuntimeSourceCandidate.js';
+export { readLegacyRuntimeSourceRetained } from './verifyRuntimeSourceCandidate.js';
 import {
   assembleRuntimeSourcePublication,
   prepareRuntimeSourcePublicationIdentity,
@@ -94,7 +97,11 @@ export interface RuntimeSourcePublicationPorts {
   retainedSeed(record: RuntimeSourceRecord): ProviderManagementProfile;
   preparation: RuntimeSourcePreparation;
   identity(descriptor?: SecretFingerprintKdf): CapturedHostFingerprintIdentity;
-  seedCurrent(grant: RuntimeSourceGrant, seed: ProviderManagementProfile, identity: CapturedHostFingerprintIdentity): () => void;
+  seedCurrent(
+    grant: RuntimeSourceGrant,
+    seed: ProviderManagementProfile,
+    identity: CapturedHostFingerprintIdentity
+  ): () => void;
   options: RuntimeSourceIndexOptions;
   readonly sealed: boolean;
   assertWriter(): void;
@@ -614,11 +621,24 @@ export function readRuntimeSourcePublicationSnapshot(
   grant: RuntimeSourceGrant
 ): PublishRuntimeSource {
   // This snapshot is request data for the same owner's later selected qualification.
+  const original = readStoredRuntimeSourcePublication(saved);
+  const owner =
+    Object.hasOwn(saved, 'sourceIdentity') || saved.selectionFingerprintKdf === undefined
+      ? undefined
+      : state.seedCurrent(
+          original.grant,
+          state.seed(original.grant),
+          state.identity(saved.selectionFingerprintKdf)
+        );
   const input = Object.hasOwn(saved, 'sourceIdentity')
-    ? readStoredRuntimeSourcePublication(saved)
-    : readOriginalRuntimeSourcePublication(saved, (value) => state.seed(value), state.preparation.proofs,
-        undefined, saved.selectionFingerprintKdf === undefined ? undefined
-          : state.seedCurrent(grant, state.seed(grant), state.identity(saved.selectionFingerprintKdf)));
+    ? original
+    : readOriginalRuntimeSourcePublication(
+        saved,
+        (value) => state.seed(value),
+        state.preparation.proofs,
+        undefined,
+        owner
+      );
   state.assertOriginalGrant(grant, input.grant);
   if (Object.hasOwn(saved, 'sourceIdentity')) {
     const {
@@ -631,7 +651,6 @@ export function readRuntimeSourcePublicationSnapshot(
   return { ...input, grant };
 }
 
-/** Keep old fingerprints intact; only an equal authority set may reuse their original grant. */
 /** Historical current projection, after the original selected seed was prepared. */
 export function readLegacyRuntimeSourceCurrent(
   state: RuntimeSourcePublicationPorts,
@@ -670,15 +689,13 @@ export function readLegacyRuntimeSourceLookup(
   commandId: string,
   entry: RuntimeSourceCustody
 ): RuntimeSourcePublication | null {
-  const seed = state.seed(grant), saved = state.commands.read(commandId);
+  const seed = state.seed(grant),
+    saved = state.commands.read(commandId);
   if (!saved) return null;
   if (
     saved.kind !== 'runtime.source' ||
     saved.sourceId !== grant.targetId ||
-    saved.selectionDigest !==
-      originalRuntimeSourceSelectionDigest(saved, grant, seed, state.preparation.proofs,
-        saved.selectionFingerprintKdf === undefined ? undefined
-          : state.seedCurrent(grant, seed, state.identity(saved.selectionFingerprintKdf)))
+    saved.selectionDigest !== readPreparedRuntimeSourceSelectionDigest(state, saved, grant, seed)
   )
     fail('conflict');
   const record = state.read().records.find((row) => row.commandId === commandId);
@@ -694,19 +711,4 @@ export function readLegacyRuntimeSourceLookup(
   if (saved.phase !== 'published')
     state.writeReceipt(entry, { ...saved, phase: 'published', resourceHeld: false });
   return { commandId, phase: 'published', selection: state.summary(grant, seed, record) };
-}
-
-/** Historical retained summary list; no grant or proof is reconstructed here. */
-export function readLegacyRuntimeSourceRetained(
-  state: RuntimeSourcePublicationPorts,
-  grant: RuntimeSourceGrant
-): RuntimeSourceSummary[] {
-  const seed = state.seed(grant);
-  const records = state.read().records.filter((row) => row.grant.targetId === grant.targetId);
-  if (records.some((row) => runtimeDigest(row.grant) !== runtimeDigest(grant))) fail('conflict');
-  for (const record of records) state.retainedSeed(record);
-  return [
-    state.summary(grant, seed),
-    ...records.map((record) => state.summary(grant, seed, record)),
-  ];
 }

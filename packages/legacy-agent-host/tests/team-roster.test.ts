@@ -8,8 +8,15 @@ import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { hasRuntimeOpening, registerRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { digest } from '../dist/team/identity.js';
-import { parseLiveRosterPrivateInput, parseLiveRosterResponse } from '../dist/team/liveRosterMembership.js';
+import {
+  isCurrentCapturedLiveRosterReceipt,
+  parseLiveRosterPrivateInput,
+  parseLiveRosterResponse,
+  validateLiveRosterMembership,
+} from '../dist/team/liveRosterMembership.js';
+import { isManagedOpenCodeGatewayProviderId } from '../dist/composition/managedOpenCodeProviderId.js';
 import type { LiveRosterOriginal } from '../dist/team/liveRosterMembership.js';
+import type { StoredRosterReceipt } from '../dist/team/rosterContracts.js';
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type {
@@ -65,6 +72,14 @@ function fixture(t: TestContext, edit?: (options: FilesystemTeamOwnerOptions) =>
     state: () => store.read<OwnerState>('state.json')!,
   };
 }
+
+test('managed OpenCode provider identity is exact; arbitrary gateway-prefixed providers stay ordinary', () => {
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-0123456789ab'), true);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-member-abcdef012345'), true);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-company'), false);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-not-a-hash'), false);
+  assert.equal(isManagedOpenCodeGatewayProviderId('custom-provider'), false);
+});
 
 test('live authored settings retain original runtime custody, member IDs and captured successor provenance', t => {
   const f = fixture(t, options => {
@@ -483,9 +498,38 @@ test('add/remove/restore retain product IDs and Task bytes; an old member grant 
   const remove = start('TEST-live-remove', choices.slice(0, 2));
   usecase.publishTarget(remove.admission); usecase.complete(remove.admission);
   assert.equal(live.state().removedMembers!.find(row => row.name === 'worker')!.memberId, productId);
+  const removedState = live.state(), removedReceipt = removedState.rosterCommands!.find(row => row.commandId === remove.input.commandId)!;
+  const removedAfter = removedReceipt.liveMembership!.publication!.removedAfter!;
+  assert.equal(removedAfter.removalCommandId, remove.input.commandId);
+  assert.equal(removedAfter.removalRevision, removedReceipt.revision);
+  assert.deepEqual(removedState.removedMembers!.find(row => row.memberId === productId), removedAfter);
+  type RemovedMember = NonNullable<OwnerState['removedMembers']>[number];
+  const invalidRemovalReceipts: [string, (removed: RemovedMember) => void][] = [
+    ['missing command', removed => { delete removed.removalCommandId; }],
+    ['missing revision', removed => { delete removed.removalRevision; }],
+    ['foreign command', removed => { removed.removalCommandId = 'TEST-foreign-remove'; }],
+    ['foreign revision', removed => { removed.removalRevision = 'f'.repeat(64); }],
+    ['unknown field', removed => { Object.assign(removed, { foreign: 'TEST-foreign' }); }],
+    ['changed member', removed => { removed.settings = { model: 'TEST-forged-model' }; }],
+  ];
+  for (const [reason, tamper] of invalidRemovalReceipts) {
+    const corrupt = structuredClone(removedState);
+    tamper(corrupt.rosterCommands!.find(row => row.commandId === remove.input.commandId)!.liveMembership!.publication!.removedAfter!);
+    assert.throws(() => validateLiveRosterMembership(corrupt), code('hold'), reason);
+  }
+  const legacy = structuredClone(removedState);
+  for (const removed of [
+    legacy.removedMembers!.find(row => row.memberId === productId)!,
+    legacy.rosterCommands!.find(row => row.commandId === remove.input.commandId)!.liveMembership!.publication!.removedAfter!,
+  ]) {
+    delete removed.removalCommandId;
+    delete removed.removalRevision;
+  }
+  assert.doesNotThrow(() => validateLiveRosterMembership(legacy), 'old removal receipts retain their original meaning');
   assert.throws(() => live.owner.connect(selected.principalId).readRoster(), code('forbidden'));
   const restore = start('TEST-live-restore', choices), restoredSelection = prepared(restore);
   assert.equal(restore.record.liveMembership.delta.kind, 'restore');
+  assert.deepEqual(restore.record.liveMembership.delta.removedBefore, removedAfter);
   assert.equal(restoredSelection.delivery.memberId, productId);
   assert.notEqual(restoredSelection.delivery.generation, selected.delivery.generation);
   assert.notEqual(restoredSelection.principalId, selected.principalId);
@@ -760,6 +804,50 @@ test('storage budgets and corrupt recorded settings hold without a replacement i
   f.store.write('state.json', state);
   assert.throws(() => f.human.readRoster(), code('hold'));
   assert.equal(f.store.read(`commands/${digest('TEST-not-admitted')}.json`), undefined);
+});
+
+test('only the exact captured receipt can release a live roster capture', () => {
+  const capture = {
+    launchId: 'TEST-launch',
+    sourceCaptureDigest: 'c'.repeat(64),
+    captureDigest: 'a'.repeat(64),
+  };
+  const receipt = {
+    commandId: 'TEST-command',
+    revision: 'TEST-revision',
+    principalId: 'TEST-principal',
+    fingerprint: 'TEST-fingerprint',
+    liveMembership: {
+      schemaVersion: 1,
+      phase: 'captured',
+      launchId: capture.launchId,
+      sourceCaptureDigest: capture.sourceCaptureDigest,
+      capture,
+    },
+  } as unknown as StoredRosterReceipt;
+  assert.equal(isCurrentCapturedLiveRosterReceipt(receipt, capture), true);
+  assert.equal(
+    isCurrentCapturedLiveRosterReceipt(
+      { ...receipt, liveMembership: { ...receipt.liveMembership!, phase: 'held' } },
+      capture
+    ),
+    false
+  );
+  assert.equal(
+    isCurrentCapturedLiveRosterReceipt(
+      {
+        ...receipt,
+        liveMembership: { ...receipt.liveMembership!, sourceCaptureDigest: 'b'.repeat(64) },
+      },
+      capture
+    ),
+    false
+  );
+  assert.equal(
+    isCurrentCapturedLiveRosterReceipt(receipt, { ...capture, captureDigest: 'd'.repeat(64) }),
+    false
+  );
+  assert.equal(isCurrentCapturedLiveRosterReceipt(undefined, capture), false);
 });
 
 test('verified roster lookup proves the original payload after later edits without replaying effects', (t) => {

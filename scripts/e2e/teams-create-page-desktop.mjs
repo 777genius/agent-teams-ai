@@ -2073,8 +2073,12 @@ async function main() {
     await cdp.waitFor(`document.querySelector('#team-name')?.value === ${JSON.stringify(unique)}`,
       'draft survives the Manage providers Settings trip');
     await cdp.click(leadModelTrigger);
-    await cdp.waitFor("!document.querySelector('[data-testid=team-model-selector-manage-providers]')",
-      'model picker collapsed on return');
+    // The retained selector keeps its action nodes mounted while collapsed.
+    // Prove it is no longer visible instead of requiring DOM removal.
+    await cdp.waitFor(
+      "(() => { const el = document.querySelector('[data-testid=team-model-selector-manage-providers]'); return !el || el.getClientRects().length === 0; })()",
+      'model picker collapsed on return'
+    );
     log('render creation page in both themes and at 200% CSS zoom');
     for (const theme of ['light', 'dark']) {
       await cdp.evaluate(

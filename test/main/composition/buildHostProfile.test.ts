@@ -50,7 +50,7 @@ const withOpenCode: HostProfileFacts = {
   ...withCodex,
   opencode: {
     executable: { path: '/tmp/TEST-host/opencode/opencode', sha256: hash('9') },
-    protocolRevision: '1.19.4',
+    protocolRevision: '1.19.5',
     environment: {
       HOME: '/tmp/TEST-home',
       TMPDIR: '/tmp/TEST-tmp',
@@ -131,6 +131,9 @@ describe('buildHostProfile', () => {
   it('adds an OpenCode template and management row the Host schemas accept', () => {
     const profile = buildHostProfile(withOpenCode);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+    expect(
+      profile.runtime.providerTemplates.find((row) => row.provider === 'opencode')
+    ).toMatchObject({ protocolRevision: '1.19.5' });
     expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual([
       'claude',
       'codex',
@@ -147,6 +150,28 @@ describe('buildHostProfile', () => {
       'opencode',
     ]);
   });
+
+  it.each(['1.16.0', '1.99.12'])(
+    'accepts the existing V1 contract floor and compatible revisions (%s)',
+    (version) => {
+      const profile = buildHostProfile({
+        ...withOpenCode,
+        opencode: { ...withOpenCode.opencode!, protocolRevision: version },
+      });
+      expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+    }
+  );
+
+  it.each(['1.15.9', '1.19.5-rc.1', '1.19.5+build.1', '2.1.4', '3.0.0'])(
+    'refuses an unsupported V1 profile or a V2 engine without its captured generation (%s)',
+    (version) => {
+      const profile = buildHostProfile({
+        ...withOpenCode,
+        opencode: { ...withOpenCode.opencode!, protocolRevision: version },
+      });
+      expect(() => teamHostProfileSchema.parse(profile)).toThrow();
+    }
+  );
 
   it('adds Codex templates and management rows the Host schemas accept', () => {
     const profile = buildHostProfile(withCodex);

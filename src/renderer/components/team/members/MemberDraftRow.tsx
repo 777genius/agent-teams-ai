@@ -277,7 +277,7 @@ export const MemberDraftRow = ({
     (s) => s.name.toLowerCase() !== member.name.trim().toLowerCase()
   );
   const forceLeadModelSettings =
-    forceInheritedModelSettings && !gatewayBindings?.boundMemberNames.has(member.name.trim());
+    forceInheritedModelSettings && !gatewayBindings?.boundMemberNames.has(gatewayMemberName);
   const { inheritsLeadModel, effectiveProviderId, effectiveModel, defaultModelLabel } =
     useMemberDraftRowModel({
       member,
@@ -747,7 +747,7 @@ export const MemberDraftRow = ({
                 }
                 getTokRecipient={
                   gatewayBindings
-                    ? { memberName: member.name, bindings: gatewayBindings }
+                    ? { memberName: gatewayMemberName, bindings: gatewayBindings }
                     : undefined
                 }
                 providerId={effectiveProviderId}

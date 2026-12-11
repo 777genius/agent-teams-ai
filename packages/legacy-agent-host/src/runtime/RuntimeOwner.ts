@@ -21,6 +21,7 @@ import type {
 import {
   activeInput as active,
   applyRuntimeEvent,
+  assertExplicitStopCommandId,
   createRuntimeSessionReads,
   emptySession,
   normalizeOpenConfig,
@@ -43,7 +44,6 @@ import type {
   RuntimeSessionRecord,
 } from './contracts.js';
 import type {
-  Event,
   InteractionReply,
   OpenConfig,
   Session,
@@ -572,9 +572,7 @@ export class RuntimeOwner {
     assertAuthority?: () => void,
     explicitCommandId?: string
   ): Promise<RuntimeSessionRecord> {
-    if (explicitCommandId !== undefined &&
-        (!explicitCommandId || explicitCommandId.length > 256 || explicitCommandId.includes('\0')))
-      throw new RuntimeOwnerError('invalid');
+    assertExplicitStopCommandId(explicitCommandId);
     return this.stopOwned(normalizeBinding(binding), false, assertAuthority, explicitCommandId);
   }
 
@@ -725,7 +723,7 @@ export class RuntimeOwner {
     try {
       for await (const event of driver.observe()) {
         this.activity.observe(binding, driver.sessionRef, event, (record) => {
-          this.applyEvent(record, event);
+          applyRuntimeEvent(record, event, this.maxInteractions, this.interactionTtl);
           this.checkpoints.signal(binding);
         });
       }
@@ -758,10 +756,6 @@ export class RuntimeOwner {
     };
     void work.then(release, release);
     return work;
-  }
-
-  private applyEvent(record: RuntimeSessionRecord, event: Event): void {
-    applyRuntimeEvent(record, event, this.maxInteractions, this.interactionTtl);
   }
 
   private publish(

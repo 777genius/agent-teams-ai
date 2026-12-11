@@ -906,6 +906,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Kuangalia {{provider}} hakuondoi ufadhili wa GetTok. Thibitisha kubadilisha mtoa huduma.",
+    "getTokOrdinaryActivate": "Tumia {{provider}}",
     "codexCatalogFallbackMessage": "Orodha mbadala ya miundo inaonyeshwa. Miundo maalum ya akaunti na iliyotolewa hivi karibuni inaweza kukosekana.",
     "codexCatalogFallbackTitle": "Miundo hai ya Codex haipatikani",
     "badges": {

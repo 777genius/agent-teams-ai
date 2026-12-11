@@ -333,6 +333,7 @@ export function createHostToolApprovals(options: {
               const toolResource = {
                 ...resource,
                 rosterRevision: launch.rosterRevision,
+                admission: launch.admission,
                 connection: structuredClone(connection),
                 label:
                   connection.members.find((row) => row.memberId === member.memberId)?.label ??

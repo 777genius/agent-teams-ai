@@ -23,6 +23,7 @@ import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.j
 import { preflightNativeMemberModel } from '../dist/composition/preflightNativeMemberModel.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
+import { gatewayOwnershipLocation } from '../dist/adapters/providers/OpenCodeGatewayArtifactOwnership.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
@@ -117,7 +118,8 @@ async function until(check: () => boolean) {
 async function fixture(
   t: TestContext,
   preflight?: NativeMemberModelPreflight,
-  crossProviderMcp = false
+  crossProviderMcp = false,
+  nativeProviderId?: string
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-create-runtime-')));
   const binding = {
@@ -245,14 +247,31 @@ async function fixture(
         provider: 'opencode',
         protocolRevision: '1.19.4',
         endpoint: 'http://127.0.0.1:1',
+        limits: { ...targetCommon.limits, timeoutMs: 90000 },
         environment: {
           ...template.environment,
           XDG_CONFIG_HOME: root,
           XDG_DATA_HOME: root,
           XDG_CACHE_HOME: root,
+          ...(nativeProviderId
+            ? {
+                OPENCODE_CONFIG_CONTENT: JSON.stringify({
+                  provider: {
+                    [nativeProviderId]: {
+                      npm: '@ai-sdk/openai-compatible',
+                      options: {
+                        apiKey: 'TEST-ordinary-native-key',
+                        baseURL: 'https://ordinary.example/v1',
+                      },
+                      models: { 'TEST-selected-model': {} },
+                    },
+                  },
+                }),
+              }
+            : {}),
         },
         nativeOptions: {
-          providerId: 'TEST-target-provider',
+          providerId: nativeProviderId ?? 'TEST-target-provider',
           agent: 'build',
           toolApprovalMode: 'manual',
         },
@@ -399,7 +418,24 @@ async function fixture(
       },
     });
   coordinator = create();
+  // Finish controlled inputs through their real event stream before a cold custody check.
+  const completeInputs = async () => {
+    const runtimeStore = new FileRuntimeStore(root);
+    for (const [sessionIndex, session] of sessions.entries()) {
+      if (session.closed) continue;
+      const binding = normalizeBinding(contexts[sessionIndex]!.endpoint.binding);
+      for (const [inputIndex, input] of session.submits.entries()) {
+        const read = () => runtimeStore.fenced(binding, (tx) =>
+          tx.get()?.inputs.find((row) => row.intent.inputId === input.inputId));
+        assert.ok(read(), 'every submitted fixture input has its original Runtime receipt');
+        if (read()!.phase === 'terminal') continue;
+        session.result(inputIndex);
+        await until(() => read()?.phase === 'terminal');
+      }
+    }
+  };
   t.after(async () => {
+    await completeInputs();
     await coordinator.close();
     await probes.close();
     await targets.close();
@@ -413,6 +449,10 @@ async function fixture(
     });
     await coordinator.executeLaunch(binding.teamId, 'capture', 'TEST-original-capture', {
       rosterCommandId: 'TEST-saved-roster',
+    });
+  } else {
+    await coordinator.executeLaunch(binding.teamId, 'capture', 'TEST-original-capture', {
+      initial: true,
     });
   }
   const launch = coordinator.executeLaunch(binding.teamId, 'read', 'TEST-read', {}) as unknown as {
@@ -464,7 +504,9 @@ async function fixture(
     captureFingerprintIdentity,
     probe: () => probe,
     coordinator: () => coordinator,
+    completeInputs,
     async cold() {
+      await completeInputs();
       await coordinator.close();
       coordinator = create();
       return coordinator;
@@ -596,6 +638,7 @@ test('native original metadata survives Header loss without preparing material o
     assert.deepEqual(f.store.read<TeamLaunchRecord>(f.path), original);
     assert.equal(f.contexts.length, 3);
   } finally { derive.mock.restore(); syncBuiltinESMExports(); }
+  await f.completeInputs();
   await f.coordinator().close();
   assert.equal(f.sessions.every(session => session.closed), true, 'existing native custody still closes');
 });
@@ -714,6 +757,8 @@ test('cross-provider creation inherits original lead A and original locator; tar
   );
   assert.equal(ambientReads, 0);
   const original = f.store.read<TeamLaunchRecord>(f.path)!;
+  const createdAttempt = original.members.find(row => row.memberId === target.memberId)!.attempts.at(-1)!;
+  assert.equal(createdAttempt.deadlineMs - createdAttempt.startedAtMs, 90000);
   const consumer = original.readiness?.consumers.find(row => row.memberId === target.memberId);
   assert.equal(consumer?.disposition, 'consumed', 'actual native Create factory consumes its original ordinary receipt');
   const sourceProbe = f.probeStore.read(consumer!.groupCommandId!);
@@ -738,6 +783,8 @@ test('cross-provider creation inherits original lead A and original locator; tar
   assert.equal(f.probeAdmissions.length, 2, 'same-ID replay never renews the original action proof');
   assert.equal(f.contexts.length, 4);
   const retained = f.store.read<TeamLaunchRecord>(f.path)!;
+  const restartAttempt = retained.members.find(row => row.memberId === target.memberId)!.attempts.at(-1)!;
+  assert.equal(restartAttempt.deadlineMs - restartAttempt.startedAtMs, 90000);
   assert.equal(retained.readiness?.consumers.find(row => row.actionId === restart.commandId)?.disposition, 'consumed');
   assert.deepEqual(retained.readiness?.consumers.find(row => row.consumerId === consumer!.consumerId),
     { ...consumer, disposition: 'retired' }, 'Restart preserves the original retired consumer facts');
@@ -746,6 +793,85 @@ test('cross-provider creation inherits original lead A and original locator; tar
   assert.notEqual(retained.readiness?.consumers.find(row => row.actionId === restart.commandId)?.groupCommandId,
     consumer!.groupCommandId, 'the consumed Restart reference belongs to the fresh probe');
 });
+
+test(
+  'an ordinary Gateway-shaped native provider creates and restarts once through the actual captured owners',
+  async (t) => {
+    const providerId = 'gateway-test-ordinary-0123456789ab';
+    const f = await fixture(t, undefined, true, providerId);
+    const created = await f.tool.callAsync('team_member_create', f.input);
+    assert.equal(f.contexts.length, 3);
+    const target = f.contexts[2]!,
+      original = f.store.read<TeamLaunchRecord>(f.path)!;
+    assert.ok(target.profile.provider === 'opencode');
+    assert.equal(target.profile.nativeOptions.providerId, providerId);
+    const restart = {
+      commandId: 'TEST-ordinary-lookalike-restart',
+      launchId: original.definition.launchId,
+      rosterRevision: original.definition.rosterRevision,
+      memberId: target.profile.memberId,
+      expectedGeneration: target.endpoint.binding.generation,
+      action: 'restart',
+    };
+    await f.tool.callAsync('team_member_action_prepare', restart);
+    const restarted = await f.tool.callAsync('team_member_action_execute', restart);
+    assert.equal(f.contexts.length, 4);
+    assert.equal(f.sessions[2]!.closed, true);
+    assert.deepEqual(f.probeAdmissions, [
+      { opens: 2, closed: 0 },
+      { opens: 3, closed: 1 },
+    ]);
+    const marker = gatewayOwnershipLocation(
+      f.root,
+      join(f.root, '.config', 'opencode', 'opencode.json'),
+      providerId
+    );
+    mkdirSync(marker.directory, { recursive: true });
+    writeFileSync(marker.markerPath, JSON.stringify({ schemaVersion: 1, owner: 'agent-teams-gateway' }));
+    assert.deepEqual(
+      await f.tool.callAsync('team_member_create', f.input),
+      created,
+      'an already completed original remains readable without a new native admission'
+    );
+    assert.deepEqual(await f.tool.callAsync('team_member_action_execute', restart), restarted);
+    assert.equal(f.contexts.length, 4, 'same-ID replays do not allocate after source ownership changes');
+    assert.equal(f.probeAdmissions.length, 2);
+  }
+);
+
+test(
+  'Gateway ownership appearing during ordinary native preflight holds before the target factory',
+  async (t) => {
+    const providerId = 'gateway-test-ordinary-0123456789ab';
+    const f = await fixture(
+      t,
+      async () => {
+        await Promise.resolve();
+        const marker = gatewayOwnershipLocation(
+          f.root,
+          join(f.root, '.config', 'opencode', 'opencode.json'),
+          providerId
+        );
+        mkdirSync(marker.directory, { recursive: true });
+        writeFileSync(
+          marker.markerPath,
+          JSON.stringify({ schemaVersion: 1, owner: 'agent-teams-gateway' })
+        );
+      },
+      true,
+      providerId
+    );
+    await assert.rejects(f.tool.callAsync('team_member_create', f.input), { code: 'hold' });
+    assert.equal(f.probe(), 1, 'the original ordinary source was admitted before the awaited boundary');
+    assert.equal(f.contexts.length, 2);
+    assert.equal(f.store.read<TeamLaunchRecord>(f.path)!.members.at(-1)?.attempts[0]?.claimed, false);
+    assert.equal(
+      f.owner.nativeRoster.nativeCreation().retained('human')[0]!.nativeCreation.phase,
+      'held'
+    );
+    assert.equal(f.probeAdmissions.length, 0);
+  }
+);
 
 test('lead MCP source changing A to C during native model preflight holds before target allocation, preserving original A in its receipt', async (t) => {
   const f = await fixture(

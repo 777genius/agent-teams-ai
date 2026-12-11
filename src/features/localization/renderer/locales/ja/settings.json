@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "残り {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} は無制限"
+  },
   "tabs": {
     "advanced": {
       "description": "パワーユーザーオプション: エクスポート/インポートの設定、デフォルト設定のリセット、および未加工設定編集。",

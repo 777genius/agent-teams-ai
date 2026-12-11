@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Consultarea {{provider}} nu elimină finanțarea GetTok. Confirmă schimbarea furnizorului.",
+    "getTokOrdinaryActivate": "Folosește {{provider}}",
     "codexCatalogFallbackMessage": "Se afișează o listă de modele de rezervă. Este posibil să lipsească modelele specifice contului și cele lansate recent.",
     "codexCatalogFallbackTitle": "Modelele Codex live nu sunt disponibile",
     "badges": {

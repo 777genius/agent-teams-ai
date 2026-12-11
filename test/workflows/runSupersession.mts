@@ -35,6 +35,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'custom-team-templates-desktop-e2e',
     'dependency-review',
     'electron-dev-profile-cross-platform',
+    'host-gettok-native',
     'host-process-acceptance',
     'kanban-table-desktop-e2e',
     'landing-hetzner-release',

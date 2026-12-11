@@ -136,6 +136,34 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
   });
 
+  it('keeps an unrelated participant ready when another participant cleanup repeatedly fails', async () => {
+    await mount(mode);
+    await allocate();
+    unbind.mockRejectedValue(new Error('fixture cleanup unavailable'));
+    await act(async () => {
+      await expect(latest.discardBinding!(allocated)).rejects.toThrow();
+    });
+    list.mockResolvedValue([existing, allocated]);
+
+    await act(async () => {
+      await latest.refresh();
+    });
+
+    expect(latest.pending).toBe(true);
+    expect(latest.isMemberReady!('existing')).toBe(true);
+    expect(latest.isMemberReady!('new')).toBe(false);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+    vi.mocked(console.warn).mockClear();
+    unbind.mockResolvedValue(undefined);
+    await act(async () => latest.discardBinding!(allocated));
+  });
+
+  it('uses an empty confirmation to hold draft cleanup without committing a lead selection', async () => {
+    await mount(mode);
+    await act(async () => latest.run(async () => undefined, []));
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
   it('can defer team-lead reconciliation until launch persistence is confirmed', async () => {
     await mount('roster');
     reconcile.mockClear();
@@ -261,6 +289,41 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
   });
 
+  it('ignores a captured old-team refresh without invalidating the new lookup', async () => {
+    await mount(mode);
+    const oldRefresh = latest.refresh;
+    const nextBinding = { ...existing, teamName: 'next-team' };
+    const nextLookup = deferred<GatewayMemberBindingDto[]>();
+    list.mockImplementation((name) =>
+      name === nextBinding.teamName ? nextLookup.promise : Promise.resolve([existing])
+    );
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode={mode} teamName={nextBinding.teamName} />
+        </StrictMode>
+      );
+    });
+    expect(latest.pending).toBe(true);
+    const calls = list.mock.calls.length;
+    await act(async () => {
+      await oldRefresh();
+      nextLookup.resolve([nextBinding]);
+    });
+    expect(list).toHaveBeenCalledTimes(calls);
+    expect(latest.pending).toBe(false);
+    expect(latest.bindings).toEqual([nextBinding]);
+  });
+
+  it('does not start a lookup through a captured refresh after unmount', async () => {
+    await mount(mode);
+    const oldRefresh = latest.refresh;
+    await close();
+    const calls = list.mock.calls.length;
+    await oldRefresh();
+    expect(list).toHaveBeenCalledTimes(calls);
+  });
+
   it('keeps a saved member binding when the subsequent launch fails', async () => {
     await mount(mode);
     await allocate();
@@ -276,6 +339,28 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     await close();
 
     expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('does not publish or return a list captured before exact receipt cleanup', async () => {
+    await mount(mode);
+    await allocate();
+    const started = deferred<void>();
+    const stale = deferred<GatewayMemberBindingDto[]>();
+    list.mockImplementationOnce(() => {
+      started.resolve();
+      return stale.promise;
+    });
+    await act(async () => {
+      const refreshing = latest.refresh();
+      await started.promise;
+      await latest.discardBinding!(allocated);
+      // React has not committed the cleanup-triggered refresh effect yet.
+      stale.resolve([existing, allocated]);
+      expect(await refreshing).toBeUndefined();
+    });
+    expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
+    expect(latest.bindings).toEqual([existing]);
+    expect(latest.pending).toBe(false);
   });
 
   it('rejects stale re-added funding before save until removal and binding refresh finish', async () => {
@@ -318,9 +403,13 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
       await act(async () => cleanup.resolve());
     }
     expect(latest.pending).toBe(true);
+    expect(latest.boundMemberNames.has('new')).toBe(true);
+    expect(latest.isMemberReady!('new')).toBe(false);
+    expect(latest.isMemberReady!('existing')).toBe(true);
     await act(async () => freshBindings.resolve([existing]));
     expect(latest.pending).toBe(false);
     expect(latest.boundMemberNames.has('new')).toBe(false);
+    expect(latest.isMemberReady!('new')).toBe(true);
     await act(() => latest.run(save));
     expect(save).toHaveBeenCalledOnce();
   });
@@ -357,6 +446,18 @@ describe('current team identity for saved binding reconciliation', () => {
     expect(reconcile).not.toHaveBeenCalled();
   });
 
+  it('keeps a named save acknowledgement on its submitting team after another team opens', async () => {
+    await act(async () => root!.render(<Harness mode="roster" teamName="team-a" />));
+    const savedCallback = latest.markSaved;
+    await act(async () => root!.render(<Harness mode="addition" teamName="team-b" />));
+    reconcile.mockClear();
+    list.mockClear();
+    await act(async () => savedCallback(['alice']));
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith('team-a', ['alice', 'team-lead']);
+    expect(list).toHaveBeenCalledExactlyOnceWith('team-a');
+    expect(latest.teamName).toBe('team-b');
+  });
+
   it('uses the hydrated team name when a save callback was captured before the dialog opened', async () => {
     await act(async () => {
       root!.render(
@@ -383,6 +484,54 @@ describe('current team identity for saved binding reconciliation', () => {
       'team-lead',
     ]);
     expect(list).toHaveBeenCalledWith(allocated.teamName);
+  });
+
+  it('reconciles a saved Host owner without changing the authored draft receipt identity', async () => {
+    await mount('roster');
+    const savedSelection = 'host:accepted-owner';
+    const route = 'gateway-test-ordinary/gpt-5.1';
+    const managed: GatewayMemberBindingDto = {
+      ...allocated,
+      managed: {
+        kind: 'gettok',
+        accountId: 'account',
+        grantId: 'grant',
+        bindingId: 'binding',
+        keyId: 'key',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'gpt-5.1',
+      },
+      managedModelRoute: route,
+      managedDraftChange: 'replacement',
+    };
+    await act(async () => {
+      await latest.runBinding!(async () => managed);
+      latest.markDetached!(managed);
+    });
+    // A saved Host read returns the owner-qualified selection in the DTO.
+    // The detached member has disappeared; the other member remains saved.
+    const retained: GatewayMemberBindingDto = {
+      ...existing,
+      teamName: savedSelection,
+      managed: { ...managed.managed!, bindingId: 'retained', keyId: 'retained-key' },
+      managedModelRoute: 'gateway-test-retained/gpt-5.1',
+      managedSaved: true,
+    };
+    list.mockClear();
+    list.mockResolvedValue([retained]);
+    await act(async () =>
+      latest.markSaved(memberNames, { teamName: allocated.teamName, savedSelection })
+    );
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(savedSelection, [
+      ...memberNames,
+      'team-lead',
+    ]);
+    expect(list).toHaveBeenCalledExactlyOnceWith(savedSelection);
+    expect(latest.isManagedModelRoute!(retained.managedModelRoute!)).toBe(true);
+    expect(latest.isManagedModelRoute!(route)).toBe(false);
+    await close();
+    expect(unbind).not.toHaveBeenCalled();
   });
 
   it('finishes an accepted creation for its original team after the editor identity changes', async () => {

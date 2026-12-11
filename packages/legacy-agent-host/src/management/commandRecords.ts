@@ -92,10 +92,71 @@ export const storedManagementCommandSchema = z.union([
   storedRuntimeSourceCommandSchema,
 ]);
 export type StoredManagementCommand = z.infer<typeof storedManagementCommandSchema>;
+/** A targetless cancellation fences only one original private preparation. */
+export const storedModelProbeCancellationSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    kind: z.literal('model.probe.cancelled'),
+    commandId: modelProbeIdentitySchema.shape.commandId,
+    preparationContext: modelProbeCoordinationIdentitySchema.shape.context,
+    resourceHeld: z.literal(false),
+  })
+  .strict();
+export type StoredModelProbeCancellation = z.infer<typeof storedModelProbeCancellationSchema>;
 export interface ManagementCommandStore {
   read(commandId: string): StoredManagementCommand | undefined;
   write(record: StoredManagementCommand): void;
   list(): Iterable<StoredManagementCommand>;
+  readCancellation?(commandId: string): StoredModelProbeCancellation | undefined;
+  writeCancellation?(record: StoredModelProbeCancellation): void;
+  /**
+   * Identity of an unchanged receipt file that this store has already fully verified, or
+   * undefined when that cannot be shown cheaply. Equal signatures mean identical receipt content.
+   */
+  receiptSignature?(commandId: string): string | undefined;
+  /** Combined identity of every receipt file, or undefined when it cannot be proven cheaply. */
+  stateSignature?(): string | undefined;
+}
+
+export function readModelProbeCancellation(
+  store: ManagementCommandStore,
+  commandId: string,
+  context: string
+): boolean {
+  modelProbeIdentitySchema.shape.commandId.parse(commandId);
+  modelProbeCoordinationIdentitySchema.shape.context.parse(context);
+  const original = store.readCancellation?.(commandId);
+  if (!original) return false;
+  const saved = storedModelProbeCancellationSchema.parse(original);
+  if (saved.commandId !== commandId || saved.preparationContext !== context)
+    throw new ManagementCommandError('conflict');
+  return true;
+}
+
+export function retainModelProbeCancellation(
+  store: ManagementCommandStore,
+  commandId: string,
+  context: string,
+  pending?: PendingProbePreparation
+): void {
+  if (readModelProbeCancellation(store, commandId, context)) return;
+  if (store.read(commandId)) throw new ManagementCommandError('conflict');
+  if (pending) {
+    if (pending.context !== context && pending.resolvedContext !== context)
+      throw new ManagementCommandError('conflict');
+    if (pending.claimed) throw new ManagementCommandError('held');
+    pending.retired = true;
+  }
+  if (!store.writeCancellation || !store.readCancellation) throw new ManagementCommandError('held');
+  store.writeCancellation({
+    schemaVersion: 1,
+    kind: 'model.probe.cancelled',
+    commandId,
+    preparationContext: context,
+    resourceHeld: false,
+  });
+  if (!readModelProbeCancellation(store, commandId, context))
+    throw new ManagementCommandError('held');
 }
 /** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
 export class ModelReadinessPreparationRequired extends ManagementCommandError {

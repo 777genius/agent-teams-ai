@@ -34,6 +34,8 @@ export function useLaunchDialogRosterSubmission(
     signature: string;
     intent: ReplaceMembersRequest['memberSettingsRelaunch'];
     relaunch?: TeamRelaunchContinuation;
+    rosterSaved?: boolean;
+    bindingsCommitted?: boolean;
   } | null>(null);
   useEffect(() => {
     if (!open || source.current?.teamName !== teamName) {
@@ -117,6 +119,7 @@ export function useLaunchDialogRosterSubmission(
               })
             : undefined;
         submitted.current = {
+          ...submitted.current,
           commandId,
           signature,
           intent: structuredClone(intent),
@@ -128,17 +131,13 @@ export function useLaunchDialogRosterSubmission(
       if (props.mode === 'relaunch')
         await props.onRelaunch(launchRequest, members, intent, continuation, onMembersSaved);
       else await props.onLaunch(launchRequest);
+      await onMembersSaved?.();
       return;
     }
     if (retained) {
       await props.validateMemberSettings?.();
-      await retained.replaceMembers(teamName, {
-        members,
-        memberSettingsRelaunch: intent,
-      });
-      await onMembersSaved?.({
-        includeTeamLead: intent?.targetKind === 'lead',
-      });
+      await retained.replaceMembers(teamName, { members, memberSettingsRelaunch: intent });
+      await onMembersSaved?.({ includeTeamLead: intent?.targetKind === 'lead' });
       await useStore.getState().launchTeam(request, retained.launch);
       await onMembersSaved?.();
       return;
@@ -192,6 +191,7 @@ export function useLaunchDialogRosterSubmission(
             })
           : undefined;
       submitted.current = {
+        ...submitted.current,
         commandId,
         signature,
         intent: structuredClone(intent),
@@ -216,18 +216,21 @@ export function useLaunchDialogRosterSubmission(
         await props.onRelaunch(request, members, intent, undefined, onMembersSaved);
       else await props.onRelaunch(request, members, intent);
     } else {
-      await props.validateMemberSettings?.();
-      await replaceMembers(teamName, {
-        members,
-        memberSettingsRelaunch: intent,
-        ...metadata,
-      });
-      await onMembersSaved?.({
-        includeTeamLead: metadata?.configuration !== undefined || intent?.targetKind === 'lead',
-      });
+      const continuation = metadata?.command ? submitted.current : null;
+      if (!continuation?.rosterSaved) {
+        await props.validateMemberSettings?.();
+        await replaceMembers(teamName, { members, memberSettingsRelaunch: intent, ...metadata });
+        if (continuation) continuation.rosterSaved = true;
+      }
+      if (!continuation?.bindingsCommitted) {
+        await onMembersSaved?.({
+          includeTeamLead: !!metadata?.configuration || intent?.targetKind === 'lead',
+        });
+        if (continuation) continuation.bindingsCommitted = true;
+      }
       await props.onLaunch(launchRequest);
-      await onMembersSaved?.();
     }
+    await onMembersSaved?.();
   }
   return { captureSource, submit };
 }

@@ -3,6 +3,7 @@ import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBinding
 import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
 import {
+  isCurrentCapturedLiveRosterReceipt,
   parseLiveRosterPrivateInput,
   parseLiveRosterResponse,
 } from '../team/liveRosterMembership.js';
@@ -23,6 +24,7 @@ import {
 import { sameProfileDigestPair } from '../management/commandIdentity.js';
 import { runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
 import { createLiveRosterCleanup } from './transitionRuntimeMember.js';
+import { settleUncontinuedLiveRoster } from './settleUncontinuedLiveRoster.js';
 import {
   attachMemberModelReadiness,
   prepareTeamModelReadiness,
@@ -124,6 +126,7 @@ interface Flight {
   intent: LiveLaunchIntent;
   cutoff: number;
   continuation: boolean;
+  settling?: boolean;
   openingInvoked: boolean;
   captured?: Captured;
   entry?: MemberEntry;
@@ -694,7 +697,21 @@ export async function executeLiveRosterMembership(
       flight.original.hostIncarnation !== options.hostIncarnation)
   )
     throw new TeamOwnerError('conflict');
+  if (input.conversation.phase === 'settle') {
+    if (!known) return held();
+    return settleUncontinuedLiveRoster(options, input, team, owner, flight);
+  }
   if (input.conversation.phase === 'read') {
+    if (flight?.captured && !flight.continuation) {
+      assertFlight(options, flight);
+      const receipt = owner.original(flight.original);
+      if (!isCurrentCapturedLiveRosterReceipt(receipt, flight.captured.view))
+        return known ?? held();
+      return parseLiveRosterResponse({
+        ok: true,
+        liveRosterCapture: flight.captured.view,
+      });
+    }
     if (original.memberSettingsRelaunch && known?.ok && 'value' in known) {
       const receipt = team.connection.lookupRoster(input.commandId, payload);
       if (!receipt || receipt.revision !== known.value.revision) return held();
@@ -707,6 +724,7 @@ export async function executeLiveRosterMembership(
       !known ||
       !flight ||
       flight.continuation ||
+      flight.settling ||
       !flight.captured ||
       input.conversation.captureDigest !== flight.captured.view.captureDigest
     )

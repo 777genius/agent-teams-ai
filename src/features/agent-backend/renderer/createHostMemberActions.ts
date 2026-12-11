@@ -1,5 +1,5 @@
 import { readMemberActions, readMemberActionView } from '../contracts/memberActions';
-import { parseHostTeamRunId } from '../contracts/teamRunSelection';
+import { matchesHostTeamRun, parseHostTeamRunId } from '../contracts/teamRunSelection';
 import { parseHostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { HostTeamOperationError } from './createHostTeamMutations';
@@ -62,8 +62,7 @@ export function createHostMemberActions(options: {
     if (
       expected &&
       (target.handle.handleId !== failedRun!.handleId ||
-        config.launch.launchId !== failedRun!.launchId ||
-        config.launch.rosterRevision !== failedRun!.rosterRevision ||
+        !matchesHostTeamRun(failedRun!, config.launch) ||
         memberId !== expected.memberId ||
         member.generation !== expected.generation ||
         member.attemptId !== expected.attemptId ||
@@ -92,7 +91,8 @@ export function createHostMemberActions(options: {
       expected &&
       unfinished &&
       (unfinished.sourceGeneration !== expected.generation ||
-        unfinished.rosterRevision !== failedRun!.rosterRevision ||
+        // The run keeps its admitted roster; a prepared action still pins the current one.
+        unfinished.rosterRevision !== config.launch.rosterRevision ||
         (unfinished.expectedFailedAttemptId !== undefined &&
           unfinished.expectedFailedAttemptId !== expected.attemptId))
     )

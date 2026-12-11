@@ -14,10 +14,12 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
+import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 import { hostProcessEnvironment, hostProcessPath } from './hostProcessEnvironment';
 import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';
 import { discoverOpenCodeHostAccounts } from './openCodeHostAccounts';
@@ -47,11 +49,11 @@ export interface HostSelectionInputs {
   claudePath?: string;
   /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
   codexPath?: string;
-  /** Optional pinned OpenCode CLI (native executable); it runs with the user's own OpenCode directories. */
+  /** Optional pinned OpenCode CLI; account data stays with the user, config is app-owned. */
   opencodePath?: string;
   openCodePublicProviders?: Record<string, unknown>;
-  /** Exact version of that OpenCode CLI; defaults to the newest supported one. */
-  opencodeProtocolRevision?: '1.18.35' | '1.19.4' | '2.1.4';
+  /** Measured canonical V1 version or verified V2 engine revision. */
+  opencodeProtocolRevision?: string;
   /** Fully verified pinned support delivery; absent preserves the historical V1 profile. */
   opencodeV2?: HostOpenCodeV2;
   /** V2 native binary is retained but its selected support payload needs repair. */
@@ -182,8 +184,8 @@ export function readUserCodexModel(codexHome: string): string | null {
 }
 
 /**
- * Environment of the OpenCode processes the Host runs: the user's own HOME and XDG directories (their
- * providers, logins and plugin cache), with the app-level switches that keep the agent self-contained.
+ * OpenCode keeps the user's HOME and account data while the Host owns its config directory.
+ * Ordinary provider definitions are captured into the base config; gateway artifacts use that directory.
  */
 export function openCodeHostEnvironment(input: {
   home: string;
@@ -324,6 +326,13 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     throw new Error('OpenCode V2 requires its verified support delivery');
   if (!input.claudePath && !input.codexPath && !input.opencodePath)
     throw new Error('No supported Host provider is available');
+  if (
+    input.opencodePath &&
+    !input.opencodeV2 &&
+    (!input.opencodeProtocolRevision ||
+      !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision))
+  )
+    throw new Error('A measured supported OpenCode V1 version is required');
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
@@ -355,7 +364,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
       : {}),
     cwd: home,
     contextIds: input.contextIds ?? ['local'],
-    ...(input.opencodePath
+    ...(input.opencodePath && input.opencodeProtocolRevision
       ? (() => {
           const appPreferencesRoot = join(
             resolveClaudeMultimodelDataHomePath({ homeDir: home }),
@@ -380,7 +389,10 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
                 path: hostProcessPath(node.path),
                 providerIds: account.settings.providerIds,
                 providers: account.settings.providers,
-                configHome: join(accountRoot, 'opencode-config'),
+                configHome:
+                  account.kind === 'native'
+                    ? hostOpenCodeArtifactPaths(input.userDataPath).configHome
+                    : join(accountRoot, 'opencode-config'),
                 npmCache: join(accountRoot, 'opencode-npm-cache'),
                 dataHome: account.dataHome,
               });
@@ -401,7 +413,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               ]);
               return {
                 executable: pin(input.opencodePath!),
-                protocolRevision: input.opencodeProtocolRevision ?? ('1.19.4' as const),
+                protocolRevision: input.opencodeProtocolRevision!,
                 ...(input.opencodeV2
                   ? {
                       v2: {

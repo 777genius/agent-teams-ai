@@ -1,4 +1,4 @@
-import { hostTeamRunId, parseHostTeamRunId } from '../contracts/teamRunSelection';
+import { hostLaunchRunId, parseHostTeamRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey, parseHostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { captureHostProjectFamily } from './hostProjectBindings';
@@ -193,7 +193,7 @@ export function projectHostMemberSpawnStatuses(
               status: 'error',
               launchState: 'failed_to_start',
               hostFailedMemberRetry: {
-                runId: hostTeamRunId(handleId, launch.launchId, launch.rosterRevision),
+                runId: hostLaunchRunId(handleId, launch),
                 memberId: member.memberId,
                 generation: member.generation,
                 attemptId: member.attemptId,
@@ -238,7 +238,7 @@ export function projectHostMemberSpawnStatuses(
   );
   return {
     statuses,
-    runId: hostTeamRunId(handleId, launch.launchId, launch.rosterRevision),
+    runId: hostLaunchRunId(handleId, launch),
     expectedMembers: teammates.map((member) => member.label),
     updatedAt,
   };

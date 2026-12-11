@@ -42,6 +42,60 @@ describe('executeTeamRelaunch', () => {
     expect(validate).toHaveBeenCalledTimes(2);
   });
 
+  it('retries Host funding acknowledgement after roster persistence without replaying stop or replacement', async () => {
+    const relaunch = {
+      originalRunId: 'TEST-original-run',
+      stopConfirmed: false,
+      replaceAttempted: false,
+      replaceConfirmed: false,
+    };
+    const validate = vi.fn().mockResolvedValue(undefined);
+    const stopRun = vi.fn().mockResolvedValue(undefined);
+    const replaceMembers = vi.fn().mockResolvedValue(undefined);
+    const onMembersSaved = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('funding read unavailable'))
+      .mockResolvedValue(undefined);
+    const launchTeam = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('launch ACK unknown'))
+      .mockResolvedValue({});
+    const options = {
+      rosterReadOnly: false,
+      teamName: 'host-team:TEST-owner',
+      isTeamAlive: true,
+      request: { teamName: 'host-team:TEST-owner', cwd: '/TEST/project' },
+      members: [],
+      rosterMetadata: {
+        relaunch,
+        configuration: {
+          expectedRevision: 'a'.repeat(64),
+          savedSettings: { cwd: '/TEST/project', model: 'TEST-managed-route' },
+        },
+      },
+      validateBeforeReplace: validate,
+      stopTeam: vi.fn(),
+      stopRun,
+      replaceMembers,
+      onMembersSaved,
+      launchTeam,
+    };
+    await expect(executeTeamRelaunch(options)).rejects.toThrow('funding read unavailable');
+    expect(launchTeam).not.toHaveBeenCalled();
+    validate.mockRejectedValue(new Error('pre-save baseline is now stale'));
+    await expect(executeTeamRelaunch(options)).rejects.toThrow('launch ACK unknown');
+    await executeTeamRelaunch(options);
+    expect(stopRun).toHaveBeenCalledExactlyOnceWith('TEST-original-run');
+    expect(options.stopTeam).not.toHaveBeenCalled();
+    expect(replaceMembers).toHaveBeenCalledOnce();
+    expect(onMembersSaved.mock.calls).toEqual([
+      [{ includeTeamLead: true }],
+      [{ includeTeamLead: true }],
+    ]);
+    expect(launchTeam).toHaveBeenCalledTimes(2);
+    expect(validate).toHaveBeenCalledTimes(2);
+  });
+
   it('retains the original run after a stop loses its ACK and replays an uncertain roster', async () => {
     const relaunch = {
       originalRunId: 'TEST-original-run',

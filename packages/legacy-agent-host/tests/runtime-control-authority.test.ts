@@ -229,7 +229,7 @@ test('restore publication authority retains its original owner and grant and ref
 });
 
 async function defaultLaunch(t: TestContext) {
-  const f = await fixture(t, false, undefined, undefined, { freshAggregate: true }),
+  const f = await fixture(t, false, undefined, undefined, undefined, undefined, { freshAggregate: true }),
     entry = [...f.entries.values()].find((value) => value.binding.memberId === 'A')!;
   // Reopen the real aggregate without removing the original observed by its entries.
   f.launch.seal();

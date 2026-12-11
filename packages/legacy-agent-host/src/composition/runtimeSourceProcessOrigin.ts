@@ -1,8 +1,13 @@
 import { ManagementCommandError } from '../management/commandIdentity.js';
+import { isDeepStrictEqual } from 'node:util';
 import type { RuntimeSourceRecord } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { RuntimeSourceReference, RuntimeSourceTeamScope } from './runtimeSourceContracts.js';
+import type {
+  RuntimeSourceRecipeSelection,
+  RuntimeSourceReference,
+  RuntimeSourceTeamScope,
+} from './runtimeSourceContracts.js';
 import { z } from 'zod';
 
 import { isNativeProfilePath } from '../owned-process/nativePath.js';
@@ -103,6 +108,31 @@ export interface SourceRecipeIdentity {
 /** Stable original recipe identity; model/run/worktree derivation cannot substitute account or code. */
 export function runtimeSourceRecipeIdentity(profile: SourceRecipeIdentity): string {
   return runtimeDigest(runtimeSourceRecipeMaterial(profile));
+}
+
+/** Template recipes may derive member labels only inside their captured team scope. */
+export function matchesRuntimeSourceRecipe(
+  recipe: RuntimeMemberProfile,
+  original: RuntimeMemberProfile,
+  selection: RuntimeSourceRecipeSelection
+): boolean {
+  const supplied = { ...recipe },
+    expected = { ...original };
+  if (selection.slot.kind !== 'member') {
+    if (recipe.teamId !== selection.scope.teamId) return false;
+    for (const key of [
+      'teamId',
+      'memberId',
+      'principalId',
+      'sessionId',
+      'generation',
+      'configRevision',
+    ]) {
+      Reflect.deleteProperty(supplied, key);
+      Reflect.deleteProperty(expected, key);
+    }
+  }
+  return isDeepStrictEqual(supplied, expected);
 }
 
 /** The exact historical BASE subset; full raw originals are guarded separately by their owner. */

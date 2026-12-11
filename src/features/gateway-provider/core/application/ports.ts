@@ -9,6 +9,20 @@ export interface GatewayProviderStorePort {
   ): Promise<T>;
 }
 
+/** The exact new snapshot is visible, but its durability is still unconfirmed. */
+export class GatewayStorePublicationError<T = unknown> extends Error {
+  constructor(
+    readonly publishedResult: T,
+    cause: unknown
+  ) {
+    super(
+      'The gateway change is visible, but storage could not be confirmed. Check local storage and refresh before retrying.',
+      { cause }
+    );
+    this.name = 'GatewayStorePublicationError';
+  }
+}
+
 export interface GatewayClockPort {
   now(): Date;
 }

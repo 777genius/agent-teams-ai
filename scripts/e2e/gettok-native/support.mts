@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +26,7 @@ export interface Locator {
   locator(selector: string): Locator;
   getByRole(role: string, options?: { name?: string | RegExp; exact?: boolean }): Locator;
   getByText(text: string | RegExp, options?: { exact?: boolean }): Locator;
-  filter(options: { hasText: string | RegExp }): Locator;
+  filter(options: { hasText?: string | RegExp; has?: Locator }): Locator;
   first(): Locator;
   nth(index: number): Locator;
   count(): Promise<number>;
@@ -65,9 +74,199 @@ export interface NativeFixture {
   groupId: string;
   subscriptionId: string;
   meteredCost: boolean;
+  denialWitness: string;
+}
+/** UI routing is opaque; retained billing history keeps the original authored name. */
+export interface NativeHostTeam {
+  authoredName: string;
+  selection: string;
 }
 export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+export const nativeStagedOpenCodePath = (temporaryRoot: string) =>
+  path.join(temporaryRoot, 'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode');
+
+export interface NativeClaudeSelection {
+  executable: string;
+  binarySha256: string;
+  version: string;
+}
+
+/** Select the real Claude leaf already installed by the frozen Host provider closure. */
+export async function configureNativeClaudeRuntime(
+  desktop: DesktopFixture,
+  baseUrl: string
+): Promise<NativeClaudeSelection> {
+  const origin = new URL(baseUrl);
+  assert(origin.origin === baseUrl && origin.hostname === '127.0.0.1');
+  const providerRoot = await realpath(
+    path.join(repo, 'packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations')
+  );
+  const readPackage = async (root: string) =>
+    JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as {
+      name: string;
+      version: string;
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+  const provider = await readPackage(providerRoot);
+  assert.equal(provider.name, '@agent-teams/provider-implementations');
+  const sdkRoot = await realpath(
+    path.resolve(providerRoot, '../../@anthropic-ai/claude-agent-sdk')
+  );
+  const sdk = await readPackage(sdkRoot);
+  assert.equal(sdk.name, '@anthropic-ai/claude-agent-sdk');
+  assert.equal(sdk.version, provider.dependencies?.[sdk.name]);
+  const nativeName = `claude-agent-sdk-${process.platform}-${process.arch}`;
+  const nativeRoot = await realpath(path.resolve(sdkRoot, '..', nativeName));
+  const native = await readPackage(nativeRoot);
+  assert.equal(native.name, `@anthropic-ai/${nativeName}`);
+  assert.equal(native.version, sdk.optionalDependencies?.[native.name]);
+  const executable = await realpath(path.join(nativeRoot, 'claude'));
+  const binarySha256 = createHash('sha256')
+    .update(await readFile(executable))
+    .digest('hex');
+  const { desktopClaudeSha256 } =
+    await import('../../legacy-agent-host/desktop-claude-native-selection.ts');
+  assert.equal(binarySha256, desktopClaudeSha256(), 'The existing native Claude pin must match');
+  await symlink(executable, path.join(desktop.dirs.bin, 'claude'));
+  const home = path.join(desktop.dirs.home, '.claude');
+  await mkdir(home, { mode: 0o700 });
+  const credential = 'synthetic-owned-key';
+  desktop.secrets.push(credential);
+  const modelEnvironment = { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: credential };
+  await writeFile(path.join(home, 'settings.json'), JSON.stringify({ env: modelEnvironment }), {
+    mode: 0o600,
+  });
+  Object.assign(desktop.env, modelEnvironment, {
+    // resolveNative checks this existing provider override before merged shell PATH.
+    CLAUDE_CLI_PATH: executable,
+    CLAUDE_CONFIG_DIR: home,
+    AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    DISABLE_AUTOUPDATER: '1',
+    DISABLE_ERROR_REPORTING: '1',
+    DISABLE_TELEMETRY: '1',
+  });
+  const version = execFileSync(executable, ['--version'], {
+    env: desktop.env,
+    encoding: 'utf8',
+    timeout: 30_000,
+  }).trim();
+  assert(/^\d+\.\d+\.\d+\b/.test(version), 'The selected native CLI must identify its version');
+  await desktop.evidence('native-claude-binary.json', {
+    executable,
+    binarySha256,
+    version,
+    providerVersion: provider.version,
+    sdkVersion: sdk.version,
+    isolatedHome: true,
+    syntheticLoopbackModel: true,
+    source: 'frozen-provider-sdk',
+  });
+  return { executable, binarySha256, version };
+}
+
+/** Both real execution and model admission must use the original selected native CLI. */
+export function assertNativeClaudeCapturedPins(
+  selected: NativeClaudeSelection,
+  runtime: readonly { provider: string; executable: { path: string; sha256: string } }[],
+  management: readonly { provider: string; executable: { path: string; sha256: string } }[]
+): void {
+  for (const rows of [runtime, management]) {
+    const claude = rows.filter((row) => row.provider === 'claude');
+    assert(claude.length > 0, 'The actual Host must capture native Claude');
+    for (const entry of claude)
+      assert.deepEqual(
+        entry.executable,
+        { path: selected.executable, sha256: selected.binarySha256 },
+        'The actual Host must select the frozen native executable, not another PATH candidate'
+      );
+  }
+}
+
+/** Read the existing immutable Main-produced selection; never archive or rewrite it. */
+export async function assertNativeClaudeRuntimeSelection(
+  desktop: DesktopFixture,
+  selected: NativeClaudeSelection
+): Promise<void> {
+  const { captureProfileOriginal, decodeDesktopBackendDescriptor } =
+    await import('@agent-teams/legacy-agent-host/owned-process/captured-profile');
+  const { teamHostProfileSchema } = await import('@agent-teams/legacy-agent-host/team-host');
+  const root = await realpath(path.join(desktop.dirs['user-data'], 'agent-backend', 'host'));
+  const pointerPath = path.join(root, 'current-selection.json');
+  const pointerBytes = await readFile(pointerPath);
+  assert(pointerBytes.length <= 16_384);
+  const pointer = JSON.parse(pointerBytes.toString('utf8')) as {
+    version: number;
+    descriptor: { path: string; sha256: string };
+  };
+  assert.equal(pointer.version, 1);
+  const ownedPath = (value: string) => {
+    assert(
+      path.isAbsolute(value) && value === path.resolve(value) && value.startsWith(root + path.sep)
+    );
+    return value;
+  };
+  const descriptorOriginal = captureProfileOriginal({
+    path: ownedPath(pointer.descriptor.path),
+    sha256: pointer.descriptor.sha256,
+    role: 'desktop-descriptor',
+  });
+  const descriptor = decodeDesktopBackendDescriptor(descriptorOriginal.value);
+  assert.equal(descriptor.owners.length, 1);
+  const owner = descriptor.owners[0]!;
+  assert.equal(descriptor.defaultOwner.ownerId, owner.ownerId);
+  assert.equal(descriptor.defaultOwner.revision, owner.revision);
+  const profileOriginal = captureProfileOriginal({
+    path: ownedPath(owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH!),
+    sha256: owner.profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256!,
+    role: 'host-profile',
+  });
+  const profile = teamHostProfileSchema.parse(profileOriginal.value);
+  assert.equal(profile.owner.ownerId, owner.ownerId);
+  assert.equal(profile.owner.revision, owner.revision);
+  assert.equal(profile.owner.storageRoot, owner.storageRoot);
+  assert.equal(profile.owner.buildId, owner.profile.expectedBuildId);
+  assert.equal(profile.owner.nodeSha256, owner.profile.nodeSha256);
+  assert.equal(profile.owner.hostEntrySha256, owner.profile.hostEntrySha256);
+  assertNativeClaudeCapturedPins(
+    selected,
+    profile.runtime?.providerTemplates ?? [],
+    profile.management ?? []
+  );
+  descriptorOriginal.assertCurrent();
+  profileOriginal.assertCurrent();
+  assert.deepEqual(
+    await readFile(pointerPath),
+    pointerBytes,
+    'The captured Main selection must remain current'
+  );
+  await desktop.evidence('live-membership-actual-claude-selection.json', {
+    ...selected,
+    source: 'main-produced-default-host',
+    runtimeAndModelAdmissionPinsMatch: true,
+  });
+}
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Bound a single attempt without retrying an operation with an unknown outcome. */
+export async function withDeadline<T>(
+  label: string,
+  run: () => Promise<T>,
+  timeout = 120_000
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      run(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out: ${label}`)), timeout);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 export async function poll<T>(
   label: string,
   read: () => Promise<T | false | null | undefined>,
@@ -75,23 +274,10 @@ export async function poll<T>(
 ): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      // An unresponsive renderer read must also exhaust the polling budget.
-      // Closing the owned browser during cleanup releases a timed-out CDP read.
-      const value = await Promise.race([
-        read(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`Timed out: ${label}`)),
-            Math.max(1, deadline - Date.now())
-          );
-        }),
-      ]);
-      if (value) return value;
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    // An unresponsive renderer read must also exhaust the polling budget.
+    // Closing the owned browser during cleanup releases a timed-out CDP read.
+    const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
+    if (value) return value;
     await delay(Math.min(200, Math.max(0, deadline - Date.now())));
   }
   throw new Error(`Timed out: ${label}`);
@@ -148,6 +334,12 @@ export async function loadFixture(): Promise<NativeFixture> {
     fixture.meteredCost === true,
     'The native fixture must price input tokens at $0.001/token for actual 3→5 usage proof'
   );
+  assert(
+    typeof fixture.denialWitness === 'string' &&
+      path.isAbsolute(fixture.denialWitness) &&
+      path.dirname(fixture.denialWitness) === path.dirname(filename),
+    'The server denial witness must remain with its original private fixture'
+  );
   return fixture;
 }
 export async function invoke<T>(
@@ -158,16 +350,41 @@ export async function invoke<T>(
 ): Promise<T> {
   return page.evaluate<T, { section: string; method: string; args: unknown[] }>(
     async (input) => {
-      const api = (
-        window as unknown as {
-          electronAPI: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
-        }
-      ).electronAPI;
+      // Use the same Host owner routing as rendered controls. The frozen
+      // preload Teams API still addresses legacy filesystem teams directly.
+      const modulePath = '/api/index.ts';
+      const { api } = (await import(modulePath)) as {
+        api: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+      };
       return (await api[input.section][input.method](...input.args)) as T;
     },
     { section, method, args }
   );
 }
+
+export function invokeBounded<T>(
+  page: Page,
+  namespace: keyof ElectronAPI,
+  method: string,
+  payload?: unknown,
+  timeoutMs = 30_000
+): Promise<T> {
+  return withDeadline(
+    `${namespace}.${method}`,
+    () => invoke<T>(page, namespace, method, payload),
+    timeoutMs
+  );
+}
+
+/** A failed teardown cannot publish a successful native journey. */
+export async function finishNativeJourney(
+  cleanup: () => Promise<void>,
+  publishPass?: () => Promise<void>
+): Promise<void> {
+  await cleanup();
+  await publishPass?.();
+}
+
 export function nativeSnapshot(page: Page): Promise<GetTokSnapshot> {
   return page.evaluate(() =>
     (
@@ -314,6 +531,43 @@ export function nativeDesktopInheritedEnvironment(parent: NodeJS.ProcessEnv): No
   return env;
 }
 
+const exactEvidenceKeys = new Set([
+  'sourceCommit',
+  'runtimeBinarySha256',
+  'binarySha256',
+  'nativeArchiveSha256',
+  'archiveSha256',
+  'lockSha256',
+  'manifestSha256',
+  'entrySha256',
+  'packageSha256',
+  'dependencyLockSha256',
+  'providerArchives',
+  'runtimeLock',
+]);
+
+/** Redact untrusted text fields without rewriting typed booleans or source-pin receipts. */
+export function redactNativeEvidence(
+  value: unknown,
+  redactText: (text: string) => string
+): unknown {
+  if (typeof value === 'string') return redactText(value);
+  if (Array.isArray(value)) return value.map((item) => redactNativeEvidence(item, redactText));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      if (exactEvidenceKeys.has(key)) return [key, child];
+      if (
+        /^(?:accessToken|refreshToken|credential|apiKey|api_key|password|authorization|bearerToken)$/i.test(
+          key
+        )
+      )
+        return [key, '[REDACTED]'];
+      return [key, redactNativeEvidence(child, redactText)];
+    })
+  );
+}
+
 /** Observe the inputs already staged by ordinary dev; never stage or execute another runtime. */
 export async function captureNativeHostInputs(repository = repo) {
   const root = await realpath(repository);
@@ -407,10 +661,14 @@ export async function captureNativeHostInputs(repository = repo) {
   };
 }
 
+export async function createNativeFixtureRoot(temporaryRoot: string): Promise<string> {
+  const root = await realpath(await mkdtemp(path.join(temporaryRoot, 'gettok-native-desktop-')));
+  await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+  return root;
+}
+
 export async function createDesktopFixture(fixture: NativeFixture) {
-  const root = await mkdtemp(
-    path.join(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir(), 'gettok-native-desktop-')
-  );
+  const root = await createNativeFixtureRoot(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir());
   const names = [
     'home',
     'claude',
@@ -429,7 +687,6 @@ export async function createDesktopFixture(fixture: NativeFixture) {
     string
   >;
   await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-  await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
   await writeFile(
     path.join(dirs.sandbox, 'README.md'),
     '# Disposable native GetTok Desktop fixture\n'
@@ -445,9 +702,11 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         '"secret":"[REDACTED]"'
       );
   const evidence = async (name: string, value: unknown) =>
-    writeFile(path.join(dirs.evidence, name), redact(JSON.stringify(value, null, 2)) + '\n', {
-      mode: 0o600,
-    });
+    writeFile(
+      path.join(dirs.evidence, name),
+      JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n',
+      { mode: 0o600 }
+    );
   const openedFile = path.join(root, 'system-browser-urls.jsonl');
   const opener = path.join(dirs.bin, 'open-browser.mjs');
   await writeFile(
@@ -565,7 +824,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
       stage = 'cdp-connect';
       browser = await playwright().chromium.connectOverCDP(`http://127.0.0.1:${port}`);
       stage = 'renderer-preload';
-      page = await poll('actual renderer preload', async () => {
+      const readyPage = await poll('actual renderer preload', async () => {
         for (const candidate of browser!.contexts().flatMap((context) => context.pages()))
           if (
             await candidate
@@ -577,11 +836,17 @@ export async function createDesktopFixture(fixture: NativeFixture) {
             return candidate;
         return false;
       });
+      page = readyPage;
       stage = 'secure-storage';
-      const storage = await invoke<{ encryptionMethod: string; backend: string }>(
-        page,
-        'apiKeys',
-        'getStorageStatus'
+      const storage = await poll(
+        'native secure storage startup status',
+        () =>
+          invoke<{ encryptionMethod: string; backend: string }>(
+            readyPage,
+            'apiKeys',
+            'getStorageStatus'
+          ),
+        30_000
       );
       await evidence('secure-storage.json', storage);
       assert(

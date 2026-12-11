@@ -43,6 +43,10 @@
       "types": "./dist/management/secretFingerprint.d.ts",
       "import": "./dist/management/secretFingerprint.js"
     },
+    "./providers/opencode-gateway-ownership": {
+      "types": "./dist/adapters/providers/OpenCodeGatewayArtifactOwnership.d.ts",
+      "import": "./dist/adapters/providers/OpenCodeGatewayArtifactOwnership.js"
+    },
     "./cli": "./dist/cli.js",
     "./team": {
       "types": "./dist/team/TeamOwner.d.ts",
@@ -76,6 +80,10 @@
       "types": "./dist/composition/runtimeSourceContracts.d.ts",
       "import": "./dist/composition/runtimeSourceContracts.js"
     },
+    "./runtime-compatibility": {
+      "types": "./dist/runtimeCompatibility.d.ts",
+      "import": "./dist/runtimeCompatibility.js"
+    },
     "./scheduled-runs": {
       "types": "./dist/composition/scheduledRunContracts.d.ts",
       "import": "./dist/composition/scheduledRunContracts.js"
@@ -95,6 +103,10 @@
     "./team-host": {
       "types": "./dist/composition/TeamHost.d.ts",
       "import": "./dist/composition/TeamHost.js"
+    },
+    "./composition/managedOpenCodeProviderId": {
+      "types": "./dist/composition/managedOpenCodeProviderId.d.ts",
+      "import": "./dist/composition/managedOpenCodeProviderId.js"
     },
     "./team-host/readiness": {
       "types": "./dist/composition/teamHostReadiness.d.ts",

@@ -118,7 +118,8 @@ export class TeamNativeMemberCreation {
   /** Returns original metadata on duplicate. The caller MUST NOT resume a prior prepared effect. */
   begin(
     source: NativeMemberCreationAuthority,
-    raw: NativeMemberCreationInput
+    raw: NativeMemberCreationInput,
+    assertAdmission?: (expected: NativeMemberCreationView) => void
   ): { fresh: boolean; value: NativeMemberCreationView } {
     const parsed = nativeMemberCreationSchema.safeParse(raw);
     if (!parsed.success) throw new TeamOwnerError('invalid');
@@ -178,6 +179,9 @@ export class TeamNativeMemberCreation {
         revision: revision(next),
         nativeCreation,
       };
+      // Composition may refuse this exact new selection before the single publication.
+      // The callback is synchronous; duplicates return their original receipt above.
+      assertAdmission?.(this.view(row));
       next.rosterCommands = [...(next.rosterCommands ?? []), row];
       this.publish(next, true);
       return { fresh: true, value: this.view(row) };

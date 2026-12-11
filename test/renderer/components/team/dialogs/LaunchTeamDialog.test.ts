@@ -2,23 +2,23 @@
 import { webcrypto } from 'node:crypto';
 
 import React, { act } from 'react';
-import { createRoot as createReactRoot } from 'react-dom/client';
+import { createRoot as createReactRoot, type Root } from 'react-dom/client';
 
 import { __resetRetainedCreateSubmissionForTests } from '@renderer/components/team/dialogs/retainedCreateSubmission';
 import { TooltipProvider } from '@renderer/components/ui/tooltip';
+import { createTeamDraftStorage } from '@renderer/services/createTeamDraftStorage';
 import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const openDashboard = vi.fn();
-
-function createRoot(container: Parameters<typeof createReactRoot>[0]) {
+function createRoot(container: Element | DocumentFragment): Root {
   const root = createReactRoot(container);
   return {
-    render: (children: React.ReactNode) =>
-      root.render(React.createElement(TooltipProvider, null, children)),
+    render: (children) => root.render(React.createElement(TooltipProvider, null, children)),
     unmount: () => root.unmount(),
   };
 }
+
+const openDashboard = vi.fn();
 
 const openTeamTab = vi.fn();
 const fetchCliStatus = vi.fn();
@@ -133,6 +133,8 @@ const createTeamDraftMock = vi.hoisted(() => ({
     clearDraft: vi.fn(),
   },
 }));
+
+const storeSubscriptions = new Set<() => void>();
 
 const storeState = {
   activeContextId: 'TEST-local',
@@ -331,7 +333,13 @@ vi.mock('@renderer/api', () => ({
 vi.mock('@renderer/store', () => ({
   useStore: Object.assign(
     (selector: (state: typeof storeState) => unknown) => selector(storeState),
-    { getState: () => storeState }
+    {
+      getState: () => storeState,
+      subscribe: (listener: () => void) => {
+        storeSubscriptions.add(listener);
+        return () => storeSubscriptions.delete(listener);
+      },
+    }
   ),
 }));
 
@@ -1015,92 +1023,190 @@ function createAuthoritativeProviderStatus(
 }
 
 describe('LaunchTeamDialog', () => {
-  it('finishes accepted config creation after a binding read failure without creating twice', async () => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    createTeamDraftMock.state.launchTeam = false;
-    createTeamDraftMock.state.soloTeam = true;
-    createTeamDraftMock.state.runtimeSelectionVersion = 1;
-    createTeamDraftMock.state.runtimeProviderId = 'anthropic';
-    createTeamDraftMock.state.runtimeModel = '';
-    storeState.cliStatus = {
-      flavor: 'agent_teams_orchestrator',
-      providers: [createAuthoritativeProviderStatus('anthropic', ['opus'])],
-    };
-    let saved = false;
-    let failedRead = false;
-    vi.mocked(api.teams.createConfig).mockImplementation(async () => {
-      saved = true;
-    });
-    vi.mocked(api.gatewayProvider.listGatewayBindings).mockImplementation(async () => {
-      if (saved && !failedRead) {
-        failedRead = true;
-        throw new Error('Funding read unavailable');
+  it.each([
+    'current',
+    'changed',
+    'returned',
+    'switching',
+    'page',
+    'page-context',
+    'page-unmounted',
+  ] as const)(
+    'finishes accepted config creation after a binding read failure at its original owner (%s)',
+    async (context) => {
+      const pagePresentation = context.startsWith('page');
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      createTeamDraftMock.state.launchTeam = false;
+      createTeamDraftMock.state.soloTeam = true;
+      createTeamDraftMock.state.runtimeSelectionVersion = 1;
+      createTeamDraftMock.state.runtimeProviderId = 'anthropic';
+      createTeamDraftMock.state.runtimeModel = '';
+      storeState.cliStatus = {
+        flavor: 'agent_teams_orchestrator',
+        providers: [createAuthoritativeProviderStatus('anthropic', ['opus'])],
+      };
+      let saved = false;
+      let failedRead = false;
+      vi.mocked(api.teams.createConfig).mockImplementation(async () => {
+        saved = true;
+        return { teamName: 'TEST-accepted-team' };
+      });
+      vi.mocked(api.gatewayProvider.listGatewayBindings).mockImplementation(async () => {
+        if (saved && !failedRead) {
+          failedRead = true;
+          throw new Error('Funding read unavailable');
+        }
+        return [];
+      });
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      let mounted = true;
+      const page = { id: 'TEST-create-page', type: 'teams', teamsCreationPage: true };
+      const onClose = vi.fn(() => {
+        page.teamsCreationPage = false;
+        for (const listener of storeSubscriptions) listener();
+      });
+      const onOpenTeam = vi.fn();
+      const savedTeam = {
+        teamName: 'TEST-accepted-team',
+        ownerResourceRef: 'TEST-accepted-owner',
+        projectContextMode: 'per_project',
+        projectPath: '/tmp/project',
+      };
+      const pageState = {
+        activeTabId: page.id,
+        paneLayout: {
+          focusedPaneId: 'TEST-pane',
+          panes: [{ id: 'TEST-pane', activeTabId: page.id, tabs: [page] }],
+        },
+        getActiveTab: () => page,
+        getAllPaneTabs: () => [page],
+        teamsLoading: false,
+        teamsUnavailable: [],
+        teamsError: null,
+        fetchTeams: vi.fn(async (options: { onCurrentRead?: (teams: unknown[]) => void }) => {
+          options.onCurrentRead?.([savedTeam]);
+        }),
+      };
+      let releaseReset = () => {};
+      const reset = new Promise<void>((resolve) => {
+        releaseReset = resolve;
+      });
+      const storageReset = pagePresentation
+        ? vi.spyOn(createTeamDraftStorage, 'deleteSnapshot').mockReturnValueOnce(reset)
+        : undefined;
+      if (pagePresentation) {
+        Object.assign(createTeamDraftMock.state, { projectContextMode: 'per_project' });
+        Object.assign(storeState, pageState, { teamByName: { [savedTeam.teamName]: savedTeam } });
       }
-      return [];
-    });
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    const onClose = vi.fn();
-    const onOpenTeam = vi.fn();
-    const render = (existingTeamNames: string[]) =>
-      root.render(
-        React.createElement(CreateTeamDialog, {
-          open: true,
-          canCreate: true,
-          provisioningErrorsByTeam: {},
-          existingTeamNames,
-          activeTeams: [],
-          defaultProjectPath: '/tmp/project',
-          onClose,
-          onCreate: vi.fn(async () => {}),
-          onOpenTeam,
-        })
-      );
-    try {
-      await act(async () => {
-        render([]);
-        await flush();
-      });
-      await flushCustomFolderProbe();
-      const submit = Array.from(host.querySelectorAll('button')).find(
-        (button) => button.textContent?.trim() === 'Create'
-      )!;
-      expect(submit.disabled, host.textContent ?? '').toBe(false);
-      await act(async () => {
-        submit.click();
-        await flush();
-      });
-      expect(saved).toBe(true);
-      expect(failedRead).toBe(true);
-      expect(api.teams.createConfig).toHaveBeenCalledOnce();
-      expect(onClose).not.toHaveBeenCalled();
-      await act(async () => {
-        render(['team-alpha']);
-        await flush();
-      });
-      const finish = Array.from(host.querySelectorAll('button')).find(
-        (button) => button.textContent?.trim() === 'Finish team setup'
-      )!;
-      expect(finish, host.textContent ?? '').toBeDefined();
-      expect(finish.disabled).toBe(false);
-      await act(async () => {
-        finish.click();
-        await flush();
-      });
-      expect(api.teams.createConfig).toHaveBeenCalledOnce();
-      expect(onOpenTeam).toHaveBeenCalledOnce();
-      expect(onClose).toHaveBeenCalledOnce();
-      expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenLastCalledWith(
-        'team-alpha',
-        ['team-lead']
-      );
-    } finally {
-      await act(async () => root.unmount());
-      vi.mocked(api.gatewayProvider.listGatewayBindings).mockResolvedValue([]);
-      vi.mocked(api.teams.createConfig).mockResolvedValue(undefined);
+      const render = (existingTeamNames: string[]) =>
+        root.render(
+          React.createElement(CreateTeamDialog, {
+            open: true,
+            presentation: pagePresentation ? 'page' : 'dialog',
+            canCreate: true,
+            provisioningErrorsByTeam: {},
+            existingTeamNames,
+            activeTeams: [],
+            defaultProjectPath: '/tmp/project',
+            onClose,
+            onCreate: vi.fn(async () => {}),
+            onOpenTeam,
+          })
+        );
+      try {
+        await act(async () => {
+          render([]);
+          await flush();
+        });
+        await flushCustomFolderProbe();
+        const submit = Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Create'
+        )!;
+        expect(submit.disabled, host.textContent ?? '').toBe(false);
+        await act(async () => {
+          submit.click();
+          await flush();
+        });
+        expect(saved).toBe(true);
+        expect(failedRead).toBe(true);
+        expect(api.teams.createConfig).toHaveBeenCalledOnce();
+        expect(onClose).not.toHaveBeenCalled();
+        const acknowledgements = vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings).mock
+          .calls.length;
+        if (context === 'changed' || context === 'returned') {
+          storeState.activeContextId = 'TEST-other';
+          invalidateContextScopedRequestEpoch();
+          if (context === 'returned') {
+            storeState.activeContextId = 'TEST-local';
+            invalidateContextScopedRequestEpoch();
+          }
+        }
+        storeState.isContextSwitching = context === 'switching';
+        await act(async () => {
+          render(['team-alpha']);
+          await flush();
+        });
+        const finish = Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Finish team setup'
+        )!;
+        expect(finish, host.textContent ?? '').toBeDefined();
+        expect(finish.disabled).toBe(false);
+        await act(async () => {
+          finish.click();
+          await flush();
+        });
+        if (pagePresentation) {
+          expect(pageState.fetchTeams, host.textContent ?? '').toHaveBeenCalledOnce();
+          expect(storageReset, host.textContent ?? '').toHaveBeenCalledOnce();
+          expect(onClose).not.toHaveBeenCalled();
+          if (context === 'page-context') {
+            storeState.activeContextId = 'TEST-successor-during-reset';
+            invalidateContextScopedRequestEpoch();
+          } else if (context === 'page-unmounted') {
+            await act(async () => root.unmount());
+            mounted = false;
+          }
+          await act(async () => {
+            releaseReset();
+            await flush();
+          });
+        }
+        expect(api.teams.createConfig).toHaveBeenCalledOnce();
+        if (context === 'current' || context === 'page') {
+          expect(onOpenTeam).toHaveBeenCalledExactlyOnceWith('TEST-accepted-team', '/tmp/project');
+          expect(onClose).toHaveBeenCalledOnce();
+          expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenLastCalledWith(
+            'TEST-accepted-team',
+            ['team-lead']
+          );
+        } else if (pagePresentation) {
+          expect(onOpenTeam).not.toHaveBeenCalled();
+          expect(onClose).not.toHaveBeenCalled();
+        } else {
+          expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenCalledTimes(
+            acknowledgements
+          );
+          expect(onOpenTeam).not.toHaveBeenCalled();
+          expect(onClose).not.toHaveBeenCalled();
+          expect(host.textContent).toContain('Team context changed before finishing Create.');
+        }
+      } finally {
+        releaseReset();
+        storageReset?.mockRestore();
+        storeState.isContextSwitching = false;
+        if (mounted) await act(async () => root.unmount());
+        if (pagePresentation) {
+          for (const key of Object.keys(pageState)) Reflect.deleteProperty(storeState, key);
+          Reflect.deleteProperty(createTeamDraftMock.state, 'projectContextMode');
+          storeState.teamByName = {};
+        }
+        vi.mocked(api.gatewayProvider.listGatewayBindings).mockResolvedValue([]);
+        vi.mocked(api.teams.createConfig).mockResolvedValue(undefined);
+      }
     }
-  });
+  );
 
   it.each([
     ['launch', 'readonly'],
@@ -1799,30 +1905,43 @@ describe('LaunchTeamDialog', () => {
       }
     }
   );
-  it.each(['fresh', 'unknown', 'edited', 'ready', 'pending', 'failed', 'late-rejection'] as const)(
+  it.each([
+    'fresh',
+    'unknown',
+    'edited',
+    'ready',
+    'pending',
+    'failed',
+    'late-rejection',
+    'delayed-bindings',
+  ] as const)(
     'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
     async (outcome) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       vi.stubGlobal('crypto', webcrypto);
+      const delayedBindings = outcome === 'delayed-bindings';
       const key = 'host-team:TEST-resume-dialog';
       const reference = `cp1-${'c'.repeat(64)}`;
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
         cwd: '/tmp/project',
-        providerId: 'anthropic',
-        providerBackendId: 'cli-sdk',
-        model: 'sonnet',
+        providerId: delayedBindings ? 'codex' : 'anthropic',
+        providerBackendId: delayedBindings ? 'codex-native' : 'cli-sdk',
+        model: delayedBindings ? 'gpt-5.4' : 'sonnet',
+        ...(delayedBindings ? { limitContext: true, syncModelsWithLead: false } : {}),
         fastMode: 'off',
         skipPermissions: false,
-        members: [],
+        members: delayedBindings
+          ? [{ name: 'alice', role: 'Reviewer', providerId: 'anthropic', model: 'sonnet' }]
+          : [],
       };
       const launch = {
         launchId: 'TEST-original-launch',
         rosterRevision: 'TEST-original-roster',
         status: 'failed',
         ready: 0,
-        expected: 1,
+        expected: delayedBindings ? 2 : 1,
         retryCapability: 'same-binding-no-allocation-only',
         members: [
           {
@@ -1838,6 +1957,17 @@ describe('LaunchTeamDialog', () => {
           },
         ],
       };
+      if (delayedBindings) {
+        launch.members.push({ ...launch.members[0], memberId: 'TEST-alice' });
+      }
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      let releaseBindings: (() => void) | undefined;
+      if (delayedBindings) {
+        const lookup = new Promise<[]>((resolve) => {
+          releaseBindings = () => resolve([]);
+        });
+        listBindings.mockImplementation(() => lookup);
+      }
       let rejectRestore: ((error: Error) => void) | undefined;
       let releaseStatus: (() => void) | undefined;
       let deferNextStatus = false;
@@ -1854,7 +1984,10 @@ describe('LaunchTeamDialog', () => {
           {
             handle: { handleId: 'TEST-resume-dialog' },
             label: 'TEST Resume',
-            members: [{ memberId: 'TEST-lead', label: 'TEST lead' }],
+            members: [
+              { memberId: 'TEST-lead', label: 'TEST lead' },
+              ...(delayedBindings ? [{ memberId: 'TEST-alice', label: 'alice' }] : []),
+            ],
           },
         ],
       });
@@ -1866,6 +1999,9 @@ describe('LaunchTeamDialog', () => {
               launch: structuredClone(launch),
               members: [
                 { memberId: 'TEST-lead', label: 'TEST lead', role: 'lead', selected: null },
+                ...(delayedBindings
+                  ? [{ memberId: 'TEST-alice', label: 'alice', role: 'teammate', selected: null }]
+                  : []),
               ],
             },
           };
@@ -1875,7 +2011,7 @@ describe('LaunchTeamDialog', () => {
           return {
             ok: true,
             value: {
-              memberId: 'TEST-lead',
+              memberId: request.payload.memberId,
               sourceGeneration: launch.members[0].generation,
               status: 'owner-eligible',
               reason: 'native-backing-unverified',
@@ -2019,6 +2155,27 @@ describe('LaunchTeamDialog', () => {
         expect(host.textContent).toContain('Saved history is checked when resuming');
         await choose('resume-checkpoint-TEST-lead', reference);
         await settle();
+        if (delayedBindings) {
+          await choose('resume-checkpoint-TEST-alice', reference);
+          await settle();
+          expect(listBindings).toHaveBeenCalled();
+          expect(button('Resume selected checkpoints').disabled).toBe(true);
+          expect(teamRosterEditorSectionMock.lastProps?.members).toEqual([
+            expect.objectContaining({ name: 'alice', providerId: 'anthropic' }),
+          ]);
+          await act(async () => {
+            releaseBindings?.();
+            await flush();
+          });
+          await settle();
+          expect(host.textContent).not.toContain('Settings changed. Use Fresh Launch');
+          expect(button('Resume selected checkpoints').disabled).toBe(false);
+          expect(ledger.preparations).toHaveLength(0);
+          expect(ledger.restorations).toHaveLength(0);
+          expect(onLaunch).not.toHaveBeenCalled();
+          expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+          return;
+        }
         expect(button('Resume selected checkpoints').disabled).toBe(false);
         if (outcome === 'edited') {
           await act(async () => {
@@ -2228,8 +2385,10 @@ describe('LaunchTeamDialog', () => {
           root.unmount();
           rejectRestore?.(new Error('TEST fixture cleanup'));
           releaseStatus?.();
+          releaseBindings?.();
           await flush();
         });
+        if (delayedBindings) listBindings.mockResolvedValue([]);
         vi.mocked(api.teams.getSavedRequest).mockResolvedValue(null);
       }
     }
@@ -3996,6 +4155,373 @@ describe('LaunchTeamDialog', () => {
     vi.mocked(isTeamModelAvailableForUi).mockImplementation(() => true);
     vi.mocked(getTeamModelSelectionError).mockImplementation(() => null);
     teamRosterEditorSectionMock.lastProps = null;
+  });
+
+  it.each([false, true])(
+    'keeps participant routes out of the global Create model preference using exact ownership (managed=%s)',
+    async (managed) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const route = 'gateway-team-lead-0123456789ab/fixture-model';
+      localStorage.setItem('createTeam:lastSelectedModel:opencode', 'ordinary/previous');
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      listBindings.mockResolvedValue([]);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              defaultProjectPath: '/tmp/project',
+              onClose: vi.fn(),
+              onCreate: vi.fn(async () => {}),
+              onOpenTeam: vi.fn(),
+            })
+          );
+          await flush();
+        });
+        // Keep the pre-refresh callback: picker selection follows the awaited
+        // receipt read before React is guaranteed to render the new DTO.
+        const editor = teamRosterEditorSectionMock.lastProps;
+        await act(async () => {
+          if (managed) {
+            const binding = {
+              teamName: 'team-alpha',
+              memberName: 'team-lead',
+              profileId: 'gettok',
+              profileDisplayName: 'GetTok',
+              gatewayUsageRef: 'TEST-lead-route',
+              boundAt: '2026-12-06T00:00:00.000Z',
+              credentialStatus: 'ready' as const,
+              managedDraftChange: 'replacement' as const,
+              managedModelRoute: route,
+              managed: {
+                kind: 'gettok' as const,
+                accountId: '1',
+                grantId: 'TEST-grant',
+                bindingId: 'TEST-binding',
+                keyId: 'TEST-key',
+                revision: 1,
+                runtimeId: 'opencode' as const,
+                modelId: 'fixture-model',
+              },
+            };
+            listBindings.mockResolvedValue([binding]);
+            await editor.gatewayBindings.runBinding(async () => binding);
+            await editor.gatewayBindings.refresh();
+          }
+          editor.onRuntimeSelectionChange('opencode', route);
+          await flush();
+        });
+        expect(teamRosterEditorSectionMock.lastProps.model).toBe(route);
+        expect(localStorage.getItem('createTeam:lastSelectedModel:opencode')).toBe(
+          managed ? 'ordinary/previous' : route
+        );
+      } finally {
+        await act(async () => root.unmount());
+        listBindings.mockResolvedValue([]);
+        host.remove();
+      }
+    }
+  );
+
+  it.each([false, true])(
+    'preserves ordinary teammate preferences when an exact managed route is selected (managed=%s)',
+    async (managed) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const route = 'gateway-tom-0123456789ab/fixture-model';
+      const key = 'createTeam:lastMemberRuntimePreferences';
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          version: 1,
+          members: [{ name: 'tom', providerId: 'opencode', model: 'ordinary/previous' }],
+        })
+      );
+      createTeamDraftMock.state.members[0].model = route;
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      listBindings.mockResolvedValue(
+        managed
+          ? [
+              {
+                teamName: 'team-alpha',
+                memberName: 'tom',
+                profileId: 'gettok',
+                profileDisplayName: 'GetTok',
+                gatewayUsageRef: 'TEST-tom-route',
+                boundAt: '2026-12-06T00:00:00.000Z',
+                credentialStatus: 'ready',
+                managedDraftChange: 'replacement',
+                managedModelRoute: route,
+                managed: {
+                  kind: 'gettok',
+                  accountId: '1',
+                  grantId: 'TEST-grant',
+                  bindingId: 'TEST-binding',
+                  keyId: 'TEST-key',
+                  revision: 1,
+                  runtimeId: 'opencode',
+                  modelId: 'fixture-model',
+                },
+              },
+            ]
+          : []
+      );
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              defaultProjectPath: '/tmp/project',
+              onClose: vi.fn(),
+              onCreate: vi.fn(async () => {}),
+              onOpenTeam: vi.fn(),
+            })
+          );
+          await flush();
+        });
+        const preferences = JSON.parse(localStorage.getItem(key)!);
+        expect(
+          preferences.members.find((member: { name: string }) => member.name === 'tom')
+        ).toMatchObject({
+          providerId: 'opencode',
+          model: managed ? 'ordinary/previous' : route,
+        });
+      } finally {
+        await act(async () => root.unmount());
+        listBindings.mockResolvedValue([]);
+        host.remove();
+      }
+    }
+  );
+
+  it.each([false, true])(
+    'keeps authored GetTok teammates when lead funding hydrates (delayed=%s)',
+    async (delayed) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const savedMembers = structuredClone(createTeamDraftMock.state.members);
+      const route = 'gateway-alice-0123456789ab/fixture-model';
+      createTeamDraftMock.state.members[0] = {
+        ...savedMembers[0],
+        name: 'alice',
+        providerId: 'opencode',
+        model: route,
+      };
+      createTeamDraftMock.state.syncModelsWithLead = true;
+      const preferenceKey = 'createTeam:lastMemberRuntimePreferences';
+      const ordinary = { name: 'alice', providerId: 'codex', model: 'gpt-5.4' };
+      localStorage.setItem(preferenceKey, JSON.stringify({ version: 1, members: [ordinary] }));
+      const binding = (memberName: string, managedModelRoute: string) => ({
+        teamName: 'team-alpha',
+        memberName,
+        profileId: 'gettok',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: `TEST-${memberName}`,
+        boundAt: '2026-12-06T00:00:00.000Z',
+        credentialStatus: 'ready' as const,
+        managedDraftChange: 'replacement' as const,
+        managedModelRoute,
+        managed: {
+          kind: 'gettok' as const,
+          accountId: '1',
+          grantId: 'TEST-grant',
+          bindingId: `TEST-binding-${memberName}`,
+          keyId: `TEST-key-${memberName}`,
+          revision: 1,
+          runtimeId: 'opencode' as const,
+          modelId: 'fixture-model',
+        },
+      });
+      const bindings = [
+        binding('team-lead', 'gateway-team-lead-0123456789ab/fixture-model'),
+        binding('alice', route),
+      ];
+      let finish!: (value: typeof bindings) => void;
+      const lookup = new Promise<typeof bindings>((resolve) => {
+        finish = resolve;
+      });
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      listBindings.mockImplementation(() => (delayed ? lookup : Promise.resolve(bindings)));
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              defaultProjectPath: '/tmp/project',
+              onClose: vi.fn(),
+              onCreate: vi.fn(async () => {}),
+              onOpenTeam: vi.fn(),
+            })
+          );
+          await flush();
+        });
+        if (delayed) {
+          expect(createTeamDraftMock.state.setSyncModelsWithLead).not.toHaveBeenCalled();
+          await act(async () => {
+            finish(bindings);
+            await flush();
+          });
+        }
+        expect(createTeamDraftMock.state.setSyncModelsWithLead).toHaveBeenCalledWith(false, {
+          persistStoredPreference: false,
+        });
+        expect(teamRosterEditorSectionMock.lastProps.members[0]).toMatchObject({
+          name: 'alice',
+          providerId: 'opencode',
+          model: route,
+        });
+        for (const [next] of createTeamDraftMock.state.setMembers.mock.calls) {
+          expect(next.find((member: { name: string }) => member.name === 'alice')).toMatchObject({
+            providerId: 'opencode',
+            model: route,
+          });
+        }
+        expect(JSON.parse(localStorage.getItem(preferenceKey)!).members).toContainEqual(ordinary);
+      } finally {
+        await act(async () => root.unmount());
+        createTeamDraftMock.state.members = savedMembers;
+        createTeamDraftMock.state.syncModelsWithLead = false;
+        listBindings.mockResolvedValue([]);
+        host.remove();
+      }
+    }
+  );
+
+  it('allows ordinary lead model sync after Main stages a managed detach', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+    listBindings.mockResolvedValue([
+      {
+        teamName: 'team-alpha',
+        memberName: 'team-lead',
+        profileId: 'gettok',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: 'TEST-detached-lead',
+        boundAt: '2026-12-06T00:00:00.000Z',
+        credentialStatus: 'ready',
+        managedDraftChange: 'detach',
+        managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+        managed: {
+          kind: 'gettok',
+          accountId: '1',
+          grantId: 'TEST-grant',
+          bindingId: 'TEST-binding',
+          keyId: 'TEST-key',
+          revision: 1,
+          runtimeId: 'opencode',
+          modelId: 'fixture-model',
+        },
+      },
+    ]);
+    createTeamDraftMock.state.syncModelsWithLead = true;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(CreateTeamDialog, {
+            open: true,
+            canCreate: true,
+            provisioningErrorsByTeam: {},
+            existingTeamNames: [],
+            activeTeams: [],
+            defaultProjectPath: '/tmp/project',
+            onClose: vi.fn(),
+            onCreate: vi.fn(async () => {}),
+            onOpenTeam: vi.fn(),
+          })
+        );
+        await flush();
+      });
+      expect(teamRosterEditorSectionMock.lastProps.syncModelsWithTeammates).toBe(true);
+      expect(createTeamDraftMock.state.setSyncModelsWithLead).not.toHaveBeenCalledWith(false);
+      await act(async () =>
+        teamRosterEditorSectionMock.lastProps.onSyncModelsWithTeammatesChange(true)
+      );
+      expect(createTeamDraftMock.state.setSyncModelsWithLead).toHaveBeenCalledWith(true);
+    } finally {
+      await act(async () => root.unmount());
+      createTeamDraftMock.state.syncModelsWithLead = false;
+      listBindings.mockResolvedValue([]);
+      host.remove();
+    }
+  });
+
+  it('keeps Launch renderable and blocks dispatch while saved binding lookup is pending or fails', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.setItem('team:lastSelectedProvider', 'anthropic');
+    localStorage.setItem('team:lastSelectedModel:anthropic', 'opus');
+    let rejectLookup!: (reason: Error) => void;
+    const lookup = new Promise<[]>((_, reject) => {
+      rejectLookup = reject;
+    });
+    const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+    listBindings.mockImplementation(() => lookup);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onLaunch = vi.fn(async () => {});
+    const launchButton = () =>
+      Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Launch team'
+      );
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open: true,
+            teamName: 'team-alpha',
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            clearProvisioningError: vi.fn(),
+            activeTeams: [],
+            onClose: vi.fn(),
+            onLaunch,
+          })
+        );
+        await flush();
+      });
+      expect(listBindings).toHaveBeenCalled();
+      expect(launchButton()?.disabled).toBe(true);
+      await act(async () => {
+        launchButton()?.click();
+        rejectLookup(new Error('TEST saved binding read failed'));
+        await flush();
+      });
+      expect(launchButton()?.disabled).toBe(true);
+      await act(async () => {
+        launchButton()?.click();
+        await flush();
+      });
+      expect(onLaunch).not.toHaveBeenCalled();
+      expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      listBindings.mockResolvedValue([]);
+    }
   });
 
   it('fail-closes both real launch submit paths when Anthropic authority expires', async () => {

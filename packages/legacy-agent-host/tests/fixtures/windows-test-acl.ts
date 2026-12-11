@@ -13,6 +13,7 @@ export class WindowsTestAclError extends Error {
     let errno = 'none';
     let exit = 'none';
     let detail = 'none';
+    let leafCheck: string | undefined;
     let ownerKind = 'unknown';
     let observerTokenOwnerMatch = 'unknown';
     let nodePrimaryOwnerKind = 'unknown';
@@ -23,6 +24,10 @@ export class WindowsTestAclError extends Error {
           if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
           if (/^detail:leaf-(dacl|owner|principal|access|rights|propagation)$/.test(line))
             detail = line.slice(7);
+          if (
+            /^check:(leaf_dacl_missing|leaf_raw_ace_count|leaf_rule_count|leaf_owner_mismatch|leaf_principal_count|leaf_access_type|leaf_rights|leaf_propagation)$/.test(line)
+          )
+            leafCheck = line.slice(6);
           if (/^leaf-owner-kind:(user|system|administrators|other|unknown)$/.test(line))
             ownerKind = line.slice('leaf-owner-kind:'.length);
           if (/^leaf-observer-token-owner-match:(true|false|unknown)$/.test(line))
@@ -64,7 +69,7 @@ export class WindowsTestAclError extends Error {
           `; node_primary_owner_kind=${nodePrimaryOwnerKind}; node_primary_user_match=${nodePrimaryUserMatch}`
         : '';
     return new WindowsTestAclError(
-      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${owner}`
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${leafCheck === undefined ? '' : `; check=${leafCheck}`}${owner}`
     );
   }
 }
@@ -154,9 +159,12 @@ $observed = Get-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY
 $raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($observed.GetSecurityDescriptorBinaryForm(), 0)
 $rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
 [Console]::Out.WriteLine('phase:verify_acl')
-if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -ne 2 -or $rules.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); throw 'Private TEST file ACL missing' }
+if ($null -eq $raw.DiscretionaryAcl) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_dacl_missing'); throw 'Private TEST file ACL missing' }
+if ($raw.DiscretionaryAcl.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_raw_ace_count'); throw 'Private TEST file ACL missing' }
+if ($rules.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_rule_count'); throw 'Private TEST file ACL missing' }
 if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) {
   [Console]::Out.WriteLine('detail:leaf-owner')
+  [Console]::Out.WriteLine('check:leaf_owner_mismatch')
   $leafOwnerKind = 'unknown'
   $observerTokenOwnerMatch = 'unknown'
   try {
@@ -223,10 +231,10 @@ public static class WindowsTestAclNodePrimaryToken {
 }
 foreach ($principal in @($sid, $system)) {
   $selected = @($rules | Where-Object { $_.IdentityReference.Value -eq $principal.Value })
-  if ($selected.Count -ne 1) { [Console]::Out.WriteLine('detail:leaf-principal'); throw 'Unexpected TEST file access rule' }
-  if ($selected[0].AccessControlType -ne 'Allow') { [Console]::Out.WriteLine('detail:leaf-access'); throw 'Unexpected TEST file access rule' }
-  if ($selected[0].FileSystemRights -ne 'FullControl') { [Console]::Out.WriteLine('detail:leaf-rights'); throw 'Unexpected TEST file access rule' }
-  if ($selected[0].PropagationFlags -ne 'None') { [Console]::Out.WriteLine('detail:leaf-propagation'); throw 'Unexpected TEST file access rule' }
+  if ($selected.Count -ne 1) { [Console]::Out.WriteLine('detail:leaf-principal'); [Console]::Out.WriteLine('check:leaf_principal_count'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].AccessControlType -ne 'Allow') { [Console]::Out.WriteLine('detail:leaf-access'); [Console]::Out.WriteLine('check:leaf_access_type'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].FileSystemRights -ne 'FullControl') { [Console]::Out.WriteLine('detail:leaf-rights'); [Console]::Out.WriteLine('check:leaf_rights'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].PropagationFlags -ne 'None') { [Console]::Out.WriteLine('detail:leaf-propagation'); [Console]::Out.WriteLine('check:leaf_propagation'); throw 'Unexpected TEST file access rule' }
 }
 $receipt = @{ ownerSid = $sid.Value; rules = @($rules | ForEach-Object { @{ sid = $_.IdentityReference.Value; rights = $_.FileSystemRights.ToString(); propagation = $_.PropagationFlags.ToString(); inherited = $_.IsInherited } }) }
 [Console]::Out.WriteLine('receipt:' + ($receipt | ConvertTo-Json -Depth 4 -Compress))
@@ -294,7 +302,7 @@ Set-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY -AclObject $acl
       (error: unknown) =>
         error instanceof WindowsTestAclError &&
         error.message ===
-          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1; detail=leaf-dacl'
+          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1; detail=leaf-dacl; check=leaf_raw_ace_count'
     );
   } finally {
     await rm(file);

@@ -420,6 +420,7 @@ export type { InternalStorageShutdownServices } from '@main/utils/shutdownStep';
 
 const logger = createLogger('App');
 let persistentAppLog: ReturnType<typeof installPersistentAppLog> | null = null;
+const committedShutdownStops = new Set<() => void>();
 const appStartedAtMs = Date.now();
 const openCodeManagedHostInstanceId = `${process.pid}-${appStartedAtMs}`;
 let openCodeLifecycleBridge: OpenCodeReadinessBridge | null = null;
@@ -957,7 +958,7 @@ let sshConnectionManager: SshConnectionManager;
 let codexAccountFeature: CodexAccountFeatureFacade | null = null;
 let codexModelCatalogFeature: CodexModelCatalogFeatureFacade | null = null;
 let prMonitorFeature: ReturnType<typeof startPrMonitorFeature>;
-let prMonitorRendererUrl: string | undefined;
+let desktopRendererUrl: string | undefined;
 let recentProjectsFeature: RecentProjectsFeatureFacade;
 let userAttentionFeature: UserAttentionFeatureFacade;
 let notificationChannelsRuntime: NotificationChannelsRuntime | null = null;
@@ -1831,7 +1832,11 @@ async function initializeServices(): Promise<void> {
     apiKeys: apiKeyService,
     appDataPath: getAppDataPath(),
     getMainWindow: () => mainWindow,
+    getRendererUrl: () => desktopRendererUrl,
     readOpenCodeDiagnosticStatus: () => openCodeRuntimeInstallerService.getStatus(),
+    onShutdown: (stop) => {
+      committedShutdownStops.add(stop);
+    },
   });
   const { gatewayProviderRuntime, gatewayLaunchRuntime, resolveOpenCodeInputDeclaration } =
     providers;
@@ -1894,7 +1899,7 @@ async function initializeServices(): Promise<void> {
     hasLiveRuntimeConsumers: () => teamProvisioningService.hasLiveOpenCodeMcpConsumers(),
     cdp: nativeRendererCdp,
     getMainContents: () => mainWindow?.webContents ?? null,
-    getRendererUrl: () => prMonitorRendererUrl,
+    getRendererUrl: () => desktopRendererUrl,
     isLocalContext: () =>
       contextRegistry.getActiveContextId() === 'local' &&
       !['connecting', 'connected'].includes(sshConnectionManager.getStatus().state),
@@ -2268,7 +2273,7 @@ async function initializeServices(): Promise<void> {
       'AGENT_TEAMS_TOKEN_USAGE_COMMAND_REFRESH_MS'
     ),
     budgetNotificationSettings: budgetControls.notificationSettings,
-    budgetTeamNameAliases: budgetControls.resolveBudgetAliases,
+    budgetTeamNameAliases: providers.usageAliases(budgetControls.resolveBudgetAliases),
     budgetNotificationSink: createBudgetNotificationSink(notificationManager),
     publisher: {
       publishBudgetStatus: (status) => {
@@ -2809,7 +2814,7 @@ async function initializeServices(): Promise<void> {
   prMonitorFeature = startPrMonitorFeature(
     () => contextRegistry.getActive(),
     () => mainWindow?.webContents.id,
-    () => prMonitorRendererUrl,
+    () => desktopRendererUrl,
     monitorOptions(getAppDataPath(), teamDataService, teamProvisioningService)
   );
   registerRecentProjectsIpc(ipcMain, recentProjectsFeature);
@@ -2935,6 +2940,16 @@ async function shutdownServices(): Promise<void> {
   openCodePromptDeliveryContinuityScan = null;
   shutdownPromise = (async () => {
     logger.info('Shutting down services...');
+    // GetTok must remain live if the user cancels the initial before-quit
+    // prompt. Stop it only once Desktop has committed to shutdownServices().
+    for (const stop of committedShutdownStops) {
+      try {
+        stop();
+      } catch (error) {
+        logger.warn('Could not stop the GetTok native runtime cleanly.', error);
+      }
+    }
+    committedShutdownStops.clear();
     removeExternalAgentConnectionIpc(ipcMain);
     // Stop children need the control binding the admission drain below revokes.
     // One bridge instance captures, lends and releases it.
@@ -3276,7 +3291,7 @@ function createWindow(): void {
   announcementsLifecycle.registerMainWindow(mainWindow);
   markRendererUnavailable(mainWindow);
   const setRendererUrl = (url: string): void => {
-    prMonitorRendererUrl = url;
+    desktopRendererUrl = url;
   };
   if (isDev) {
     loadDevDesktopRenderer(mainWindow, logger, setRendererUrl);

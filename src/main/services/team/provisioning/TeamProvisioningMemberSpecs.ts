@@ -9,8 +9,14 @@ export {
 } from '@shared/utils/teamMemberRuntimeSelection';
 
 /** A credential-bearing participant route is never an inheritable model identity. */
-export function getInheritableGatewayModel(model: string): string {
-  return model.trim().replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '');
+export function getInheritableGatewayModel(model: string, ownedRoute?: string): string {
+  const normalized = model.trim();
+  const separator = normalized.indexOf('/');
+  // Provider spelling is not ownership: an ordinary OpenCode provider can use
+  // the same name. Only the exact route confirmed by its binding may be stripped.
+  return separator >= 0 && normalized === ownedRoute?.trim()
+    ? normalized.slice(separator + 1)
+    : normalized;
 }
 
 export type TeamMemberInput = TeamCreateRequest['members'][number];

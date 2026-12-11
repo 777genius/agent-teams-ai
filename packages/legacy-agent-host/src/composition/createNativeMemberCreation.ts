@@ -10,6 +10,12 @@ import type {
 
 /** The existing captured-member factory supplies this port; it owns no separate command queue. */
 export interface NewCapturedMemberPort<Captured> {
+  /** Pure selection guard under the existing Team fence, before any roster publication. */
+  assertAdmission?(
+    input: NativeMemberCreationInput,
+    expected: NativeMemberCreationView,
+    source: NativeMemberCreationAuthority
+  ): void;
   /** Validate actual configured provider/model and original custody after expected roster publication. */
   prepare(
     input: NativeMemberCreationInput,
@@ -50,7 +56,9 @@ export function createNativeMemberCreation<Captured>(options: {
         source.assertCurrent();
       };
       current();
-      const admission = options.owner.begin(source, input);
+      const admission = options.owner.begin(source, input, (expected) =>
+        options.runtime.assertAdmission?.(input, expected, source)
+      );
       if (!admission.fresh) return admission.value;
       // The original prepared receipt/expected member is durable before even model preflight.
       try {

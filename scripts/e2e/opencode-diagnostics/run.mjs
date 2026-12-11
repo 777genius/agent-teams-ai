@@ -5,6 +5,7 @@ import { open, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { catalogScenarios } from './catalog.mjs';
+import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 import { DefaultProcessLedger } from '../anthropic-compatible-status/packaged-default-processes.ts';
 import { processes, listeners, sameIdentity, readWindowsBuildDiagnostic, readDiagnosticRetryFailure, projectDiagnosticVerificationFailure } from './platform.mjs';
 import { diagnosticRestartPins, retireDiagnosticLauncher } from './diagnostic-restart.mjs';
@@ -151,6 +152,7 @@ try {
   throw error;
 } finally {
   const result = await command('stop', root);
+  if (realRuntime) await retainRealRuntimeManagementDiagnostics(root).catch(() => {});
   let ledgerError;
   try { await ledger?.stop(); } catch (error) { ledgerError = error; }
   try {

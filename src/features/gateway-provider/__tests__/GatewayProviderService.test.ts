@@ -35,9 +35,15 @@ class FakeApiKeys {
   async readValueById(id: string): Promise<string | null> {
     return this.records.get(id) ?? null;
   }
+
+  async delete(id: string): Promise<void> {
+    this.records.delete(id);
+  }
 }
 
-async function createService(): Promise<{
+async function createService(
+  now: () => Date = () => new Date('2026-10-19T12:00:00.000Z')
+): Promise<{
   service: GatewayProviderService;
   apiKeys: FakeApiKeys;
   store: JsonGatewayProviderStore;
@@ -48,7 +54,7 @@ async function createService(): Promise<{
   const service = new GatewayProviderService({
     store,
     credentials: new GatewayCredentialStore(apiKeys),
-    clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+    clock: { now: () => new Date(now()) },
     probeModels: async () => ['claude-sonnet-4-5'],
     readUsageDay: async () => [],
   });
@@ -56,6 +62,56 @@ async function createService(): Promise<{
 }
 
 describe('GatewayProviderService', () => {
+  it('retains both independent Gateway store owners’ writes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-concurrent-'));
+    const filename = join(dir, 'store.json');
+    const first = new JsonGatewayProviderStore(filename);
+    const second = new JsonGatewayProviderStore(filename);
+    const profile = (id: string) => ({
+      id,
+      displayName: id,
+      baseUrl: 'http://127.0.0.1:8080',
+      allowPrivateNetwork: false,
+      createdAt: '2026-12-06T00:00:00Z',
+      updatedAt: '2026-12-06T00:00:00Z',
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const firstEntered = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const firstWrite = first.mutate(async (draft) => {
+      entered();
+      await gate;
+      draft.profiles.push(profile('first'));
+    });
+    try {
+      await firstEntered;
+      const secondWrite = second.mutate((draft) => {
+        draft.profiles.push(profile('second'));
+      });
+      // A separate store instance must wait while the first owns the lock.
+      const early = await Promise.race([
+        secondWrite.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+      ]);
+      release();
+      await Promise.all([firstWrite, secondWrite]);
+      expect(early).toBe(false);
+      expect((await second.read()).profiles.map((value) => value.id).sort()).toEqual([
+        'first',
+        'second',
+      ]);
+    } finally {
+      release();
+      await firstWrite.catch(() => undefined);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rechecks binding authority after deriving the fingerprint and before writing the credential', async () => {
     const { service, store, apiKeys } = await createService();
     const profile = await service.saveProfile({
@@ -165,6 +221,99 @@ describe('GatewayProviderService', () => {
       (await service.listUsageSources()).filter((source) => source.teamName === 'deleted')
     ).toHaveLength(2);
     expect(await service.resolveMemberConnection('survivor', 'alice')).not.toBeNull();
+  });
+
+  it('never reuses a same-source receipt after unbind and rebind in the same clock tick', async () => {
+    const { service, store } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const input = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'same-synthetic-key',
+    };
+    const first = await service.bindMember(input);
+    await service.unbindMember({ ...input, expectedBinding: first });
+    const renewed = await service.bindMember(input);
+    expect(renewed.gatewayUsageRef).toBe(first.gatewayUsageRef);
+    expect(Date.parse(renewed.boundAt)).toBeGreaterThan(Date.parse(first.boundAt));
+    await service.retireMemberBindings('team', [first], () => undefined);
+    expect(await service.listBindings('team')).toEqual([renewed]);
+    await service.unbindMember({ ...input, expectedBinding: renewed });
+    const third = await service.bindMember(input);
+    expect(Date.parse(third.boundAt)).toBeGreaterThan(Date.parse(renewed.boundAt));
+    await service.retireMemberBindings('team', [renewed], () => undefined);
+    expect(await service.listBindings('team')).toEqual([third]);
+    const source = (await store.read()).sources.find(
+      (item) => item.gatewayUsageRef === third.gatewayUsageRef
+    );
+    expect(source?.lastBoundAt).toBe('2026-10-19T12:00:00.000Z');
+    expect(source?.lastIssuedBoundAt).toBe(third.boundAt);
+    expect(await service.listUsageSources()).toEqual([
+      expect.objectContaining({
+        gatewayUsageRef: third.gatewayUsageRef,
+        lastBoundAt: '2026-10-19T12:00:00.000Z',
+        lastIssuedBoundAt: third.boundAt,
+      }),
+    ]);
+  });
+
+  it('keeps real bind chronology separate from monotonic receipts after a clock correction', async () => {
+    let now = new Date('2026-10-19T12:00:02.000Z');
+    const { service, store } = await createService(() => now);
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const input = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'same-synthetic-key',
+    };
+    const first = await service.bindMember(input);
+    now = new Date('2026-10-19T12:00:00.000Z');
+    const rebound = await service.bindMember(input);
+    const source = (await store.read()).sources.find(
+      (item) => item.gatewayUsageRef === rebound.gatewayUsageRef
+    );
+    expect(Date.parse(rebound.boundAt)).toBeGreaterThan(Date.parse(first.boundAt));
+    expect(source?.lastBoundAt).toBe('2026-10-19T12:00:00.000Z');
+  });
+
+  it('retires a confirmed member receipt without removing a newer binding or its neighbors', async () => {
+    const { service, store } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const owner = { teamName: 'team', memberName: 'alice', profileId: profile.id };
+    const first = await service.bindMember({ ...owner, apiKey: 'original-key' });
+    const neighbor = await service.bindMember({
+      ...owner,
+      memberName: 'bob',
+      apiKey: 'neighbor-key',
+    });
+    const current = await service.bindMember({ ...owner, apiKey: 'original-key' });
+    expect(current.boundAt).not.toBe(first.boundAt);
+    await service.markRuntimeArtifactActive(current.gatewayUsageRef);
+    await service.retireMemberBindings('team', [first], () => undefined);
+    expect((await service.listBindings('team')).map((binding) => binding.boundAt)).toEqual([
+      current.boundAt,
+      neighbor.boundAt,
+    ]);
+    await service.retireMemberBindings('team', [current], () => undefined);
+    expect(await service.listBindings('team')).toEqual([neighbor]);
+    expect((await store.read()).sources).toContainEqual(
+      expect.objectContaining({
+        gatewayUsageRef: current.gatewayUsageRef,
+        hasActiveBinding: false,
+        hasRuntimeArtifact: true,
+      })
+    );
   });
 
   it('persists the default agent identity and exposes it for older source records', async () => {
@@ -372,7 +521,7 @@ describe('GatewayProviderService', () => {
         profileId: profile.id,
         apiKey: 'TEST-synthetic-cold-managed-key',
       };
-      await service.bindMember(request, undefined, managed);
+      await service.bindMember(request, undefined, managed, undefined, undefined, profile.baseUrl);
       const fingerprint = createHash('sha256').update(request.apiKey, 'utf8').digest('hex');
       const legacyUsageRef = hashGatewayUsageRef(profile.baseUrl, fingerprint);
       await store.mutate((state) => {
@@ -415,7 +564,14 @@ describe('GatewayProviderService', () => {
       expect(await readFile(storePath, 'utf8')).toBe(retainedBytes);
       managedKeys.records.set('key-1', request.apiKey);
 
-      const rebound = await cold.bindMember(request, undefined, managed, binding);
+      const rebound = await cold.bindMember(
+        request,
+        undefined,
+        managed,
+        binding,
+        undefined,
+        profile.baseUrl
+      );
       expect(rebound.gatewayUsageRef).toBe(legacyUsageRef);
       expect(rebound.managedModelRoute).toBe(binding.managedModelRoute);
       const migrated = await store.read();
@@ -424,8 +580,9 @@ describe('GatewayProviderService', () => {
         ...retainedSource,
         keyFingerprint: expect.any(String),
         keyFingerprintKdf: { version: 1 },
-        lastBoundAt: rebound.boundAt,
+        lastIssuedBoundAt: rebound.boundAt,
       });
+      expect(Date.parse(rebound.boundAt)).toBeGreaterThan(Date.parse(binding.boundAt));
       expect(migrated.sources[0].keyFingerprint).not.toBe(fingerprint);
       expect(managedKeys.records.size).toBe(1);
       expect(ordinaryRead).not.toHaveBeenCalled();
@@ -530,6 +687,175 @@ describe('GatewayProviderService', () => {
     expect((await store.read()).profiles).toHaveLength(0);
   });
 
+  it('removes a newly stored managed key when its grant is rejected before binding publication', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-rollback-'));
+    const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+    const apiKeys = new FakeApiKeys();
+    const managedKeys = new FakeApiKeys();
+    const service = new GatewayProviderService({
+      store,
+      credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+      clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+      validateManagedBinding: async () => {
+        throw new Error('TEST GetTok grant withdrawn');
+      },
+    });
+    const profile = await service.saveProfile({
+      displayName: 'GetTok',
+      baseUrl: 'https://gettok.example/v1',
+    });
+    const managed = {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant-1',
+      bindingId: 'binding-1',
+      keyId: '100',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    };
+    await expect(
+      service.bindMember(
+        {
+          teamName: 'team',
+          memberName: 'alice',
+          profileId: profile.id,
+          apiKey: 'TEST-managed-secret',
+        },
+        undefined,
+        managed,
+        null,
+        undefined,
+        profile.baseUrl
+      )
+    ).rejects.toThrow('TEST GetTok grant withdrawn');
+    expect(managedKeys.records.size).toBe(0);
+    expect((await store.read()).bindings).toEqual([]);
+    expect((await store.read()).sources).toEqual([]);
+  });
+
+  it('retains a managed credential when the store rejects after publishing its binding', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-publication-'));
+    const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+    const managedKeys = new FakeApiKeys();
+    const service = new GatewayProviderService({
+      store,
+      credentials: new GatewayCredentialStore(new FakeApiKeys(), managedKeys),
+      clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+      validateManagedBinding: async () => undefined,
+    });
+    const profile = await service.saveProfile({
+      displayName: 'GetTok',
+      baseUrl: 'https://gettok.example/v1',
+    });
+    const mutate = store.mutate.bind(store);
+    vi.spyOn(store, 'mutate').mockImplementationOnce(async (mutator, guard) => {
+      await mutate(mutator, guard);
+      throw new Error('TEST stale after publication');
+    });
+    await expect(
+      service.bindMember(
+        {
+          teamName: 'team',
+          memberName: 'alice',
+          profileId: profile.id,
+          apiKey: 'TEST-managed-secret',
+        },
+        undefined,
+        {
+          kind: 'gettok',
+          accountId: '1',
+          grantId: 'grant-1',
+          bindingId: 'binding-1',
+          keyId: '100',
+          revision: 1,
+          runtimeId: 'opencode',
+          modelId: 'fixture-model',
+        },
+        null,
+        undefined,
+        profile.baseUrl
+      )
+    ).rejects.toThrow('TEST stale after publication');
+    expect(managedKeys.records.size).toBe(1);
+    expect((await store.read()).sources).toHaveLength(1);
+    expect(await service.listBindings('team')).toEqual([
+      expect.objectContaining({ credentialStatus: 'ready', managedSaved: true }),
+    ]);
+  });
+
+  it.each([false, true])(
+    'keeps a replacement provisional while retaining its predecessor (saved=%s)',
+    async (previousSaved) => {
+      const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-replacement-'));
+      try {
+        const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+        let savedModel: string | undefined;
+        const getMemberModel = vi.fn(async () => ({ saved: true, model: savedModel }));
+        const service = new GatewayProviderService({
+          store,
+          credentials: new GatewayCredentialStore(new FakeApiKeys(), new FakeApiKeys()),
+          clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+          validateManagedBinding: async () => undefined,
+          drafts: {
+            isMemberSaved: async () => true,
+            getMemberModel,
+            hasSourceHistory: async () => false,
+            configurationOperation: async (_team, operation) => operation(),
+          },
+        });
+        const profile = await service.saveProfile({
+          displayName: 'GetTok',
+          baseUrl: 'https://gettok.example/v1',
+        });
+        const owner = { teamName: 'team', memberName: 'alice', profileId: profile.id };
+        const managed = {
+          kind: 'gettok' as const,
+          accountId: '1',
+          grantId: 'grant-1',
+          bindingId: 'binding-1',
+          keyId: '100',
+          revision: 1,
+          runtimeId: 'opencode' as const,
+          modelId: 'fixture-model',
+        };
+        const first = await service.bindMember(
+          { ...owner, apiKey: 'TEST-managed-first' },
+          previousSaved ? undefined : 'draft-1',
+          managed,
+          null,
+          undefined,
+          profile.baseUrl
+        );
+        if (previousSaved) savedModel = first.managedModelRoute;
+        const second = await service.bindMember(
+          { ...owner, apiKey: 'TEST-managed-second' },
+          'draft-1',
+          { ...managed, bindingId: 'binding-2', keyId: '101', modelId: 'second-model' },
+          first,
+          undefined,
+          profile.baseUrl
+        );
+        expect(Boolean(first.managedSaved)).toBe(previousSaved);
+        expect(second.managedSaved).toBeUndefined();
+        const state = await store.read();
+        expect(state.bindings[0].draftOwner).toBe('draft-1');
+        expect(state.bindings[0].draftChange?.previous?.gatewayUsageRef).toBe(
+          first.gatewayUsageRef
+        );
+        expect(
+          state.sources.find((source) => source.gatewayUsageRef === first.gatewayUsageRef)
+            ?.hasActiveBinding
+        ).toBe(true);
+        expect(getMemberModel).toHaveBeenLastCalledWith('team', 'alice', {
+          requireModel: previousSaved,
+        });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   it('serializes concurrent binds without creating duplicate sources', async () => {
     const { service, store } = await createService();
     const profile = await service.saveProfile({
@@ -632,19 +958,26 @@ describe('GatewayProviderService', () => {
     const first = await service.bindMember(
       { ...request, apiKey: 'managed-key-first' },
       'renderer',
-      managed('binding-first', 'key-first', 'model-first')
+      managed('binding-first', 'key-first', 'model-first'),
+      undefined,
+      undefined,
+      'https://gettok.example'
     );
     const second = await service.bindMember(
       { ...request, apiKey: 'managed-key-second' },
       'renderer',
       managed('binding-second', 'key-second', 'model-second'),
-      { gatewayUsageRef: first.gatewayUsageRef, boundAt: first.boundAt }
+      { gatewayUsageRef: first.gatewayUsageRef, boundAt: first.boundAt },
+      undefined,
+      'https://gettok.example'
     );
     const third = await service.bindMember(
       { ...request, apiKey: 'managed-key-third' },
       'renderer',
       managed('binding-third', 'key-third', 'model-third'),
-      { gatewayUsageRef: second.gatewayUsageRef, boundAt: second.boundAt }
+      { gatewayUsageRef: second.gatewayUsageRef, boundAt: second.boundAt },
+      undefined,
+      'https://gettok.example'
     );
 
     expect(second.managedDraftChange).toBe('replacement');
@@ -657,6 +990,8 @@ describe('GatewayProviderService', () => {
         expectedBinding: { gatewayUsageRef: third.gatewayUsageRef, boundAt: third.boundAt },
         discardDraft: true,
       },
+      undefined,
+      undefined,
       'renderer'
     );
 
@@ -721,11 +1056,25 @@ describe('GatewayProviderService', () => {
         },
         'new-team-renderer',
         managed,
-        null
+        null,
+        undefined,
+        'https://gettok.example'
       );
 
       expect(binding.managedDraftChange).toBe('replacement');
       expect(binding.managedModelRoute).toBeTruthy();
+      const readManagedCredential = vi.spyOn(managedKeys, 'readValueById');
+      for (const ordinaryModel of [managed.modelId, 'different-ordinary-model']) {
+        expect(
+          await service.resolveMemberConnection('new-team', 'team-lead', ordinaryModel)
+        ).toBeNull();
+      }
+      expect(readManagedCredential).not.toHaveBeenCalled();
+      expect((await store.read()).bindings[0]).toMatchObject({
+        gatewayUsageRef: binding.gatewayUsageRef,
+        draftOwner: 'new-team-renderer',
+        draftChange: { kind: 'replacement' },
+      });
       if (initiallySaved) {
         await expect(
           service.resolveMemberConnection('new-team', 'team-lead', managed.modelId, {
@@ -738,9 +1087,7 @@ describe('GatewayProviderService', () => {
         'new-team',
         'team-lead',
         managed.modelId,
-        initiallySaved
-          ? { managedOnly: true, submittedManagedRoute: binding.managedModelRoute }
-          : undefined
+        { managedOnly: true, submittedManagedRoute: binding.managedModelRoute }
       );
       expect(resolved?.gatewayUsageRef).toBe(binding.gatewayUsageRef);
       expect((await service.listBindings('new-team'))[0]).toMatchObject({
@@ -765,6 +1112,10 @@ describe('GatewayProviderService', () => {
         managedSaved: true,
       });
       expect((await service.listBindings('new-team'))[0]?.managedDraftChange).toBeUndefined();
+      expect(
+        (await service.resolveMemberConnection('new-team', 'team-lead', managed.modelId))
+          ?.gatewayUsageRef
+      ).toBe(binding.gatewayUsageRef);
     }
   );
 
@@ -809,7 +1160,10 @@ describe('GatewayProviderService', () => {
         revision: 1,
         runtimeId: 'opencode',
         modelId: 'managed-model',
-      }
+      },
+      undefined,
+      undefined,
+      'https://gettok.example'
     );
     savedModel = binding.managedModelRoute;
     await service.unbindMember(
@@ -818,6 +1172,8 @@ describe('GatewayProviderService', () => {
         memberName: 'team-lead',
         expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
       },
+      undefined,
+      undefined,
       draftOwner
     );
     expect((await store.read()).bindings[0].draftChange).toMatchObject({ kind: 'detach' });
@@ -909,7 +1265,14 @@ describe('GatewayProviderService', () => {
       runtimeId: 'opencode' as const,
       modelId: 'old-model',
     };
-    const previous = await service.bindMember(request, undefined, oldManaged);
+    const previous = await service.bindMember(
+      request,
+      undefined,
+      oldManaged,
+      undefined,
+      undefined,
+      'https://gettok.example'
+    );
     savedModel = previous.managedModelRoute;
     const intermediateManaged = {
       ...oldManaged,
@@ -921,7 +1284,9 @@ describe('GatewayProviderService', () => {
       { ...request, apiKey: 'managed-key-intermediate' },
       'renderer-replacement',
       intermediateManaged,
-      { gatewayUsageRef: previous.gatewayUsageRef, boundAt: previous.boundAt }
+      { gatewayUsageRef: previous.gatewayUsageRef, boundAt: previous.boundAt },
+      undefined,
+      'https://gettok.example'
     );
     const newManaged = {
       ...oldManaged,
@@ -933,7 +1298,9 @@ describe('GatewayProviderService', () => {
       { ...request, apiKey: 'managed-key-new' },
       'renderer-replacement',
       newManaged,
-      { gatewayUsageRef: intermediate.gatewayUsageRef, boundAt: intermediate.boundAt }
+      { gatewayUsageRef: intermediate.gatewayUsageRef, boundAt: intermediate.boundAt },
+      undefined,
+      'https://gettok.example'
     );
     const finalManaged = {
       ...oldManaged,
@@ -945,7 +1312,9 @@ describe('GatewayProviderService', () => {
       { ...request, apiKey: 'managed-key-final' },
       'renderer-replacement',
       finalManaged,
-      { gatewayUsageRef: replacement.gatewayUsageRef, boundAt: replacement.boundAt }
+      { gatewayUsageRef: replacement.gatewayUsageRef, boundAt: replacement.boundAt },
+      undefined,
+      'https://gettok.example'
     );
     expect(intermediate.managedDraftChange).toBe('replacement');
     expect(replacement.managedDraftChange).toBe('replacement');
@@ -967,6 +1336,8 @@ describe('GatewayProviderService', () => {
           boundAt: finalReplacement.boundAt,
         },
       },
+      undefined,
+      undefined,
       'renderer-replacement'
     );
     expect(await service.listBindings('team', 'renderer-replacement')).toEqual([]);
@@ -998,6 +1369,8 @@ describe('GatewayProviderService', () => {
         },
         discardDraft: true,
       },
+      undefined,
+      undefined,
       'renderer-replacement'
     );
     const afterDiscard = (await service.listBindings('team'))[0];
@@ -1023,7 +1396,9 @@ describe('GatewayProviderService', () => {
       { ...request, apiKey: 'managed-key-new' },
       'renderer-commit',
       newManaged,
-      { gatewayUsageRef: restored.gatewayUsageRef, boundAt: restored.boundAt }
+      { gatewayUsageRef: restored.gatewayUsageRef, boundAt: restored.boundAt },
+      undefined,
+      'https://gettok.example'
     );
     savedModel = committedCandidate.managedModelRoute;
     await restarted.reconcileGatewayDraftBindings('team', ['alice']);
@@ -1044,6 +1419,8 @@ describe('GatewayProviderService', () => {
           boundAt: committed.boundAt,
         },
       },
+      undefined,
+      undefined,
       'renderer-detach'
     );
     expect(await restarted.listBindings('team', 'renderer-detach')).toEqual([]);
@@ -1052,11 +1429,14 @@ describe('GatewayProviderService', () => {
       {
         teamName: 'team',
         memberName: 'alice',
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: committed.gatewayUsageRef,
           boundAt: committed.boundAt,
         },
       },
+      undefined,
+      undefined,
       'renderer-detach'
     );
     expect((await restarted.listBindings('team'))[0].gatewayUsageRef).toBe(
@@ -1072,7 +1452,9 @@ describe('GatewayProviderService', () => {
           boundAt: committed.boundAt,
         },
       },
-      'renderer-detach'
+      undefined,
+      undefined,
+      'renderer-detach-commit'
     );
     savedModel = 'claude-sonnet-4-5';
     await restarted.reconcileGatewayDraftBindings('team', ['alice']);
@@ -1120,6 +1502,8 @@ describe('GatewayProviderService', () => {
           },
           retireSaved: true,
         },
+        undefined,
+        undefined,
         'renderer-manual'
       )
     ).rejects.toThrow('A committed managed binding is required');
@@ -1142,7 +1526,10 @@ describe('GatewayProviderService', () => {
         revision: 1,
         runtimeId: 'opencode',
         modelId: 'model-1',
-      }
+      },
+      undefined,
+      undefined,
+      'https://gettok.example'
     );
     await service.unbindMember(
       {
@@ -1154,6 +1541,8 @@ describe('GatewayProviderService', () => {
         },
         retireSaved: true,
       },
+      undefined,
+      undefined,
       'renderer-managed'
     );
     expect(await service.listBindings('managed-team')).toEqual([]);
@@ -1180,7 +1569,10 @@ describe('GatewayProviderService', () => {
         revision: 1,
         runtimeId: 'opencode',
         modelId: 'model-provisional',
-      }
+      },
+      undefined,
+      undefined,
+      'https://gettok.example'
     );
     await expect(
       service.unbindMember(
@@ -1193,6 +1585,8 @@ describe('GatewayProviderService', () => {
           },
           retireSaved: true,
         },
+        undefined,
+        undefined,
         'renderer-provisional'
       )
     ).rejects.toThrow('A committed managed binding is required');

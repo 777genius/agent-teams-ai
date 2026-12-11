@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { clickControl, correlateReport, enterProviderSettings } from './catalog.mjs';
 import { installObservedCatalogBridge } from './catalog-observation.mjs';
 export { observeCatalogBridge, bridgeObservationLocation, waitForPackagedPreload,
@@ -831,8 +832,8 @@ export async function verifyPackaged({
     }
     const selectedVersion = v1Selection?.proof.version ?? version.version;
     if (!v2Repair && data.runtimeSetup === 'app-install') {
-      assert(/^1\.\d+\.\d+$/.test(selectedVersion ?? ''),
-        'Default packaged installation must stay on stable OpenCode V1');
+      assert.equal(selectedVersion, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
+        'Default packaged installation must use the qualified OpenCode V1 bootstrap');
     }
     evidence.selectedRuntime = version;
     if (version.binaryPath) evidence.opencode = await runtimeProvenance(version, data, 'opencode');

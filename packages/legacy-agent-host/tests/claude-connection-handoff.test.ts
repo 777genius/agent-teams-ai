@@ -83,6 +83,9 @@ function fixture(t: TestContext, authKind: 'bearer' | 'api-key' = 'bearer') {
         assert.equal(canAllocate(), true);
         assert.equal(request.command, selected.executable.path);
         assert.equal(request.cwd, selected.cwd);
+        assert.deepEqual(selected.environment, { ...base.environment,
+          ANTHROPIC_BASE_URL: material.baseUrl, ANTHROPIC_AUTH_TOKEN: material.authToken, ANTHROPIC_API_KEY: material.apiKey ?? '',
+          ANTHROPIC_MODEL: material.model, ANTHROPIC_SMALL_FAST_MODEL: material.smallFastModel });
         launches.push({ environment: { ...selected.environment }, args: [...request.args] });
         return child;
       },

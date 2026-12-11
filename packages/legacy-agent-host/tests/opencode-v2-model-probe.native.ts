@@ -25,6 +25,28 @@ test(
     timeout: 240000,
   },
   async () => {
+    const startedAt = performance.now();
+    type ConfigurationPhase = 'host-handshake' | 'global-legacy-refusal'
+      | `${'global' | 'project'}-${'current' | 'refresh' | 'replay' | 'readback'}`;
+    const configurationPhases: { phase: ConfigurationPhase; startedMs: number; elapsedMs: number | null;
+      outcome: 'pending' | 'fulfilled' | 'rejected' | 'threw' }[] = [];
+    // Passive original RPC observation; never retain requests, replies or error text.
+    const observeConfiguration = <T>(phase: ConfigurationPhase, call: () => Promise<T>): Promise<T> => {
+      const began = performance.now();
+      const row: typeof configurationPhases[number] = {
+        phase, startedMs: Math.max(0, Math.round(began - startedAt)), elapsedMs: null, outcome: 'pending',
+      };
+      if (configurationPhases.length < 12) configurationPhases.push(row);
+      const finish = (outcome: 'fulfilled' | 'rejected' | 'threw') => {
+        try { row.elapsedMs = Math.max(0, Math.round(performance.now() - began)); row.outcome = outcome; }
+        catch { /* Observation cannot replace the original RPC settlement. */ }
+      };
+      try {
+        const original = call();
+        void original.then(() => finish('fulfilled'), () => finish('rejected'));
+        return original;
+      } catch (error) { finish('threw'); throw error; }
+    };
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     assert.equal(process.version, 'v24.21.0');
@@ -244,9 +266,11 @@ test(
       };
       host = start();
       originalProfiledHost = host;
-      await host.rpc('host.handshake', { protocolVersion: 1 });
+      await observeConfiguration('host-handshake', () => host!.rpc('host.handshake', { protocolVersion: 1 }));
       const capture = async (scope: 'global' | 'project') => {
         configurationCapture = { scope, stage: 'current' };
+        const observe = <T>(step: 'current' | 'refresh' | 'replay' | 'readback', call: () => Promise<T>) =>
+          observeConfiguration(`${scope}-${step}`, call);
         const seed = profile.management?.[0];
         assert.ok(seed && seed.provider === 'opencode');
         const placement = {
@@ -277,21 +301,21 @@ test(
         if (scope === 'global') {
           const { sourceAuthority: _authority, ...legacyGrant } = grant;
           assert.deepEqual(
-            await host!.rpc('runtime.source.current', {
+            await observeConfiguration('global-legacy-refusal', () => host!.rpc('runtime.source.current', {
               grant: { ...legacyGrant, targetId: 'a'.repeat(64) },
-            }),
+            })),
             { ok: false, code: 'held' }
           );
         }
-        const before = value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant }));
+        const before = value<RuntimeSourceSummary>(await observe('current', () => host!.rpc('runtime.source.current', { grant })));
         const command = { grant, commandId: `TEST-${scope}-configuration`, expectedRevision: before.revision };
         configurationCapture.stage = 'refresh';
-        const result = value<RuntimeSourcePublication>(await host!.rpc('runtime.source.refreshConfiguration', command));
+        const result = value<RuntimeSourcePublication>(await observe('refresh', () => host!.rpc('runtime.source.refreshConfiguration', command)));
         assert.equal(result.phase, 'published');
         configurationCapture.stage = 'refresh-replay';
-        assert.deepEqual(value(await host!.rpc('runtime.source.refreshConfiguration', command)), result);
+        assert.deepEqual(value(await observe('replay', () => host!.rpc('runtime.source.refreshConfiguration', command))), result);
         configurationCapture.stage = 'currentness';
-        assert.equal(value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant })).configurationCurrent, true);
+        assert.equal(value<RuntimeSourceSummary>(await observe('readback', () => host!.rpc('runtime.source.current', { grant }))).configurationCurrent, true);
         configurationCapture.stage = 'complete';
         return result.selection!;
       };
@@ -535,6 +559,7 @@ test(
               digests,
               steps,
               requests,
+              configurationPhases,
               nativeProcessCount: nativePids.length,
               hosts: hosts.map(({ exitCode, signalCode, stdoutValid, diagnosticBytes }) => ({
                 exitCode,
@@ -567,6 +592,8 @@ test(
             unknownProbeCancelled, catalogAttempted, catalogCompleted, catalogPhase, catalogReply,
             modelRequests: requests.length, cleanup, traceLimited: passive.limited,
             lastObservedOriginalProbe: passive.lastObservedOriginalProbe,
+            configurationPhase: configurationPhases.at(-1) ?? null,
+            configurationCompleted: configurationPhases.filter(row => row.outcome === 'fulfilled').length,
             metadataFailure: failure ? { epoch: failure.epoch, stage: failure.stage, code: failure.code,
               elapsedMs: failure.durationMs, deadlineExpired: failure.deadlineExpired, aborted: failure.aborted } : null });
           if (Buffer.byteLength(line) <= 2048) console.log(line);

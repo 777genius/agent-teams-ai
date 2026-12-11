@@ -206,7 +206,7 @@ export interface HostAccountSettingsChange {
 }
 function accountChange(
   reason: SettingsChange
-): reason is Exclude<HostAccountSettingsChange['reason'], 'runtime-support'> {
+): reason is Extract<SettingsChange, HostAccountSettingsChange['reason']> {
   return (
     reason === 'account-roots' ||
     reason === 'provider-route' ||

@@ -1,7 +1,6 @@
 import { getLatestQualifiedOpenCodeV2Version } from '@features/opencode-compatibility';
 import {
   chooseOpenCodeInstallGeneration,
-  DEFAULT_HOST_OPENCODE_V1_VERSIONS,
   DEFAULT_OPENCODE_V1_INSTALL_VERSION,
   isSupportedDefaultHostOpenCodeVersion,
   parseOpenCodeInstallOptions,
@@ -17,17 +16,21 @@ import { describe, expect, it, vi } from 'vitest';
 // or change the selected generation. No network, installed binary or user state.
 describe('OpenCode installation policy', () => {
   it('bootstraps the default exact V1 or the explicitly chosen qualified V2', () => {
-    expect(requestedOpenCodeInstallVersion('v1', null, 'desktop-bootstrap')).toBe(
-      DEFAULT_HOST_OPENCODE_V1_VERSIONS.at(-1)
-    );
-    expect(isSupportedDefaultHostOpenCodeVersion('1.19.4')).toBe(true);
-    expect(isSupportedDefaultHostOpenCodeVersion('1.19.6')).toBe(false);
+    expect(requestedOpenCodeInstallVersion('v1', null, 'desktop-bootstrap')).toBe('1.19.5');
     expect(requestedOpenCodeInstallVersion('v2', '2.1.4', 'desktop-bootstrap')).toBe('2.1.4');
     expect(() => requestedOpenCodeInstallVersion('v2', null, 'desktop-bootstrap')).toThrow(
       'No compatible OpenCode V2'
     );
     expect(() => parseOpenCodeInstallOptions({ target: 'desktop-bootstrap' })).toThrow();
   });
+  it.each(['1.16.0', '1.18.35', '1.19.4', '1.19.5', '1.19.6'])(
+    'recognizes the stable V1 %s already accepted by the default Host',
+    (version) => expect(isSupportedDefaultHostOpenCodeVersion(version)).toBe(true)
+  );
+  it.each(['1.15.999', 'v1.19.5', '1.19.5-beta.1', '1.19.5+build', '2.1.4', '3.0.0'])(
+    'refuses %s outside the canonical Host V1 contract',
+    (version) => expect(isSupportedDefaultHostOpenCodeVersion(version)).toBe(false)
+  );
   const qualifiedV2EngineForHost = getLatestQualifiedOpenCodeV2Version(
     process.platform,
     process.arch

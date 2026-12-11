@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Осталось {{remaining}} {{unit}}",
+    "unlimitedAllowance": "Без ограничений: {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Расширенные параметры: экспорт и импорт конфигурации, сброс настроек и редактирование raw-конфигурации.",

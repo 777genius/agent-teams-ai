@@ -16,9 +16,18 @@ function requireString(value: unknown, label: string): string {
   return value;
 }
 
+/** One captured team selection; its original context survives asynchronous credential work. */
+export type GatewayTeamNameResolver = (teamName: string) => Promise<{
+  teamName: string;
+  selection?: string;
+  ownershipSelection?: string;
+  assertCurrent(): void;
+}>;
+
 export function registerGatewayProviderIpc(
   ipcMain: IpcMain,
-  feature: GatewayProviderFeatureFacade
+  feature: GatewayProviderFeatureFacade,
+  resolveTeamName?: GatewayTeamNameResolver
 ) {
   const owners = new WeakMap<WebContents, { id: string; pending: Set<Promise<unknown>> }>();
   const ownerFor = (sender: WebContents) => {
@@ -72,97 +81,19 @@ export function registerGatewayProviderIpc(
       })
       .then((models) => ({ models }));
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, (event, teamName: unknown) => {
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, async (event, teamName: unknown) => {
     const owner = ownerFor(event.sender);
-    return feature.listGatewayBindings(
-      typeof teamName === 'string' && teamName.trim() ? teamName : undefined,
-      owner.id
-    );
+    if (typeof teamName !== 'string' || !teamName.trim())
+      return feature.listGatewayBindings(undefined, owner.id);
+    const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
+    selected?.assertCurrent();
+    const bindings = await feature.listGatewayBindings(selected?.teamName ?? teamName, owner.id);
+    selected?.assertCurrent();
+    // The renderer's draft lifetime uses its original selection. The feature
+    // retains canonical ownership and the exact source/receipt underneath it.
+    return bindings.map((binding) => ({ ...binding, teamName }));
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.bindMember, async (event, request: unknown) => {
-    if (!request || typeof request !== 'object') throw new Error('Invalid binding request.');
-    const input = request as Record<string, unknown>;
-    try {
-      const owner = ownerFor(event.sender);
-      const operation = feature.bindGatewayMember(
-        {
-          teamName: requireString(input.teamName, 'Team name'),
-          memberName: requireString(input.memberName, 'Member name'),
-          profileId: requireString(input.profileId, 'Profile id'),
-          apiKey: requireString(input.apiKey, 'Gateway API key'),
-        },
-        owner.id
-      );
-      owner.pending.add(operation);
-      try {
-        return await operation;
-      } finally {
-        owner.pending.delete(operation);
-      }
-    } catch (error) {
-      logger.warn('Failed to bind gateway member', error);
-      throw error;
-    }
-  });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.unbindMember, async (event, request: unknown) => {
-    if (!request || typeof request !== 'object') throw new Error('Invalid unbind request.');
-    const input = request as Record<string, unknown>;
-    const receipt = input.expectedBinding;
-    if ((input.discardDraft === true || input.retireSaved === true) && receipt === undefined)
-      throw new Error(
-        'An exact gateway binding is required for draft disposal or roster retirement.'
-      );
-    if (receipt !== undefined && (!receipt || typeof receipt !== 'object'))
-      throw new Error('Invalid expected gateway binding.');
-    const expected = receipt as Record<string, unknown> | undefined;
-    const owner = expected ? ownerFor(event.sender) : undefined;
-    // Draft disposal must follow any in-flight bind/stage from the same renderer.
-    if (owner && input.discardDraft === true) await Promise.allSettled([...owner.pending]);
-    const operation = feature.unbindGatewayMember(
-      {
-        teamName: requireString(input.teamName, 'Team name'),
-        memberName: requireString(input.memberName, 'Member name'),
-        ...(expected
-          ? {
-              expectedBinding: {
-                gatewayUsageRef: requireString(
-                  expected.gatewayUsageRef,
-                  'Expected usage reference'
-                ),
-                boundAt: requireString(expected.boundAt, 'Expected binding timestamp'),
-              },
-            }
-          : {}),
-        ...(input.discardDraft === true ? { discardDraft: true } : {}),
-        ...(input.retireSaved === true ? { retireSaved: true } : {}),
-      },
-      owner?.id
-    );
-    if (!owner) return operation;
-    owner.pending.add(operation);
-    try {
-      await operation;
-    } finally {
-      owner.pending.delete(operation);
-    }
-  });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, (event, request: unknown) => {
-    if (!request || typeof request !== 'object')
-      throw new Error('Invalid gateway draft reconciliation request.');
-    const input = request as Record<string, unknown>;
-    if (
-      !Array.isArray(input.memberNames) ||
-      input.memberNames.some((name) => typeof name !== 'string')
-    )
-      throw new Error('Invalid gateway draft member names.');
-    const owner = ownerFor(event.sender);
-    return feature.reconcileGatewayDraftBindings(
-      requireString(input.teamName, 'Team name'),
-      input.memberNames as string[],
-      owner.id
-    );
-  });
-  return async <T>(
+  const withDraftOwner = async <T>(
     sender: WebContents,
     action: (draftOwner: string, assertCurrent: () => void) => Promise<T>
   ): Promise<T> => {
@@ -180,4 +111,113 @@ export function registerGatewayProviderIpc(
       owner.pending.delete(operation);
     }
   };
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.bindMember, async (event, request: unknown) => {
+    if (!request || typeof request !== 'object') throw new Error('Invalid binding request.');
+    const input = request as Record<string, unknown>;
+    try {
+      const teamName = requireString(input.teamName, 'Team name');
+      const memberName = requireString(input.memberName, 'Member name');
+      const profileId = requireString(input.profileId, 'Profile id');
+      const apiKey = requireString(input.apiKey, 'Gateway API key');
+      return await withDraftOwner(event.sender, async (draftOwner, assertDocumentCurrent) => {
+        const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
+        const assertCurrent = () => {
+          assertDocumentCurrent();
+          selected?.assertCurrent();
+        };
+        assertCurrent();
+        const binding = await feature.bindGatewayMember(
+          {
+            teamName: selected?.teamName ?? teamName,
+            memberName,
+            profileId,
+            apiKey,
+          },
+          draftOwner,
+          assertCurrent,
+          selected?.ownershipSelection
+        );
+        assertCurrent();
+        return { ...binding, teamName };
+      });
+    } catch (error) {
+      logger.warn('Failed to bind gateway member', error);
+      throw error;
+    }
+  });
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.unbindMember, async (event, request: unknown) => {
+    if (!request || typeof request !== 'object') throw new Error('Invalid unbind request.');
+    const input = request as Record<string, unknown>;
+    const receipt = input.expectedBinding;
+    if ((input.discardDraft === true || input.retireSaved === true) && receipt === undefined)
+      throw new Error(
+        'An exact gateway binding is required for draft disposal or roster retirement.'
+      );
+    if (receipt !== undefined && (!receipt || typeof receipt !== 'object'))
+      throw new Error('Invalid expected gateway binding.');
+    const expected = receipt as Record<string, unknown> | undefined;
+    const captured = {
+      teamName: requireString(input.teamName, 'Team name'),
+      memberName: requireString(input.memberName, 'Member name'),
+      ...(expected
+        ? {
+            expectedBinding: {
+              gatewayUsageRef: requireString(expected.gatewayUsageRef, 'Expected usage reference'),
+              boundAt: requireString(expected.boundAt, 'Expected binding timestamp'),
+            },
+          }
+        : {}),
+      ...(input.discardDraft === true ? { discardDraft: true } : {}),
+      ...(input.retireSaved === true ? { retireSaved: true } : {}),
+    };
+    // Snapshot the preceding operations before registering this disposal itself.
+    const owner = ownerFor(event.sender);
+    const preceding = input.discardDraft === true ? [...owner.pending] : [];
+    return withDraftOwner(event.sender, async (draftOwner, assertDocumentCurrent) => {
+      await Promise.allSettled(preceding);
+      assertDocumentCurrent();
+      const selected = resolveTeamName ? await resolveTeamName(captured.teamName) : undefined;
+      const assertCurrent = () => {
+        assertDocumentCurrent();
+        selected?.assertCurrent();
+      };
+      assertCurrent();
+      await feature.unbindGatewayMember(
+        { ...captured, teamName: selected?.teamName ?? captured.teamName },
+        assertCurrent,
+        selected?.ownershipSelection,
+        draftOwner
+      );
+      assertCurrent();
+    });
+  });
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, (event, request: unknown) => {
+    if (!request || typeof request !== 'object')
+      throw new Error('Invalid gateway draft reconciliation request.');
+    const input = request as Record<string, unknown>;
+    const teamName = requireString(input.teamName, 'Team name');
+    if (
+      !Array.isArray(input.memberNames) ||
+      input.memberNames.some((name) => typeof name !== 'string')
+    )
+      throw new Error('Invalid gateway draft member names.');
+    const members = [...input.memberNames] as string[];
+    return withDraftOwner(event.sender, async (owner, assertDocumentCurrent) => {
+      const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
+      const assertCurrent = () => {
+        assertDocumentCurrent();
+        selected?.assertCurrent();
+      };
+      assertCurrent();
+      await feature.reconcileGatewayDraftBindings(
+        selected?.teamName ?? teamName,
+        members,
+        owner,
+        assertCurrent,
+        selected?.ownershipSelection
+      );
+      assertCurrent();
+    });
+  });
+  return withDraftOwner;
 }

@@ -46,6 +46,27 @@ export const startProviderUiDiagnostics = `(() => {
 
 export const readProviderUiDiagnostics = `globalThis.__issue684_providerUiDiagnostics?.() ?? null`;
 
+// Native status may omit connection details: authentication and backend are separate UI labels.
+export const verifiedCompatibleProviderSummary = `(() => {
+  const dialogs = document.querySelectorAll('[role=dialog]');
+  if (dialogs.length !== 1) return null;
+  const dialog = dialogs[0];
+  const summaries = dialog.querySelectorAll('[data-testid=provider-runtime-summary]');
+  if (summaries.length !== 1) return null;
+  const cards = [...dialog.querySelectorAll('[data-testid^="connection-method-"]')];
+  const checked = cards.filter(card => card.getAttribute('aria-checked') === 'true');
+  if (cards.length !== 4 || checked.length !== 1 ||
+      checked[0].getAttribute('data-testid') !== 'connection-method-compatible') return null;
+  const labels = [...summaries[0].querySelectorAll('span')];
+  const authenticated = labels.filter(label =>
+    ['Using API key', 'Using compatible endpoint'].includes(label.textContent?.trim()));
+  const backend = labels.filter(label =>
+    label.textContent?.trim() === 'Runtime: Anthropic-compatible');
+  return authenticated.length === 1 && backend.length === 1 &&
+    getComputedStyle(authenticated[0]).color === 'rgb(74, 222, 128)'
+    ? authenticated[0].textContent.trim() : null;
+})()`;
+
 const packagedStatusPhases = [
   'mock-listening', 'startup-status', 'startup-ready', 'packaged-runtime-resolved',
   'settings-fields-entered', 'connection-method-radio-invariant', 'settings-saved',

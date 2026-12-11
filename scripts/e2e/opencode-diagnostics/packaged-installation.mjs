@@ -5,6 +5,7 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { readPeerInstalledSelection } from '../opencode-native-desktop-environment.ts';
 import { assertV2SupportWarmReuse } from './v2-support-repair.mjs';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 
 const RESTART_REQUIRED =
   'OpenCode support is installed. Restart the app to make it available for teams.';
@@ -63,7 +64,7 @@ export async function prepareV1InstalledSelection(data, status) {
   const files = installation.installedFiles;
   assertV1FilePin(files?.native, installation.opencode);
   assertV1FilePin(files?.manifest, installation.installedManifest);
-  const selected = await readPeerInstalledSelection(data.userData, files.native, status);
+  const selected = await readPeerInstalledSelection(data.userData, files.native, status, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION);
   const profile = selected.owner.profile;
   for (const [file, sha, artifact] of [
     [profile.nodeExecutable, profile.nodeSha256, data.artifact.host.node],
@@ -76,7 +77,7 @@ export async function prepareV1InstalledSelection(data, status) {
     await selected.assertCurrent();
   };
   await assertCurrent();
-  return { proof: { version: '1.19.4', sourceRevision: selected.sourceRevision,
+  return { proof: { version: selected.version, sourceRevision: selected.sourceRevision,
     ownerId: selected.owner.ownerId, ownerRevision: selected.owner.revision,
     descriptorSha256: selected.descriptorSha256,
     profileSha256: profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256, native: files.native }, assertCurrent };
@@ -158,7 +159,8 @@ export function retainV1ColdInstallation(evidence) {
   const status = evidence.outcomes?.opencodeInstalledVersion?.value;
   for (const value of [installed, status]) {
     assert(value?.installed === true && value.source === 'app-managed' &&
-      value.version === '1.19.4' && typeof value.binaryPath === 'string' && value.binaryPath &&
+      value.version === DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION &&
+      typeof value.binaryPath === 'string' && value.binaryPath &&
       ((value.state === 'ready' && !value.error) || (value.state === 'failed' &&
         value.error === 'OpenCode is installed locally. Restart the app to make it available for teams.')),
     'Qualified V1 installation or its explicit restart instruction required');
@@ -196,7 +198,7 @@ export function assertV1InstalledSelection(installation, status, evidence) {
     /^[a-f0-9]{64}$/.test(status.sourceRevision ?? ''),
   'Ready original V1 Host selection required after installation');
   const proof = evidence.v1Selection;
-  assert(proof?.version === '1.19.4' && proof.sourceRevision === status.sourceRevision &&
+  assert(proof?.version === DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION && proof.sourceRevision === status.sourceRevision &&
     typeof proof.ownerId === 'string' && proof.ownerId &&
     typeof proof.ownerRevision === 'string' && proof.ownerRevision &&
     [proof.descriptorSha256, proof.profileSha256].every(value => /^[a-f0-9]{64}$/.test(value ?? '')),

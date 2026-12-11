@@ -36,8 +36,8 @@ import { shell } from 'electron';
 
 import {
   captureBackendSenderContext,
+  createBackendSenderContextCapture,
   createBackendSenderGuard,
-  reportBackendSenderRefusal,
   withoutHash,
 } from '../composition/captureBackendSenderContext';
 import {
@@ -50,6 +50,11 @@ import { createDesktopHostBudgetRuntime } from '../composition/createDesktopHost
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
+import {
+  clearDesktopHostTeamOperations,
+  requireDesktopHostTeamOperations,
+} from '../composition/DesktopHostTeamOperations';
+export { configureDesktopHostTeamOperations } from '../composition/DesktopHostTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
 import { configureCapturedExtensionCommandRunner } from '../services/extensions/runtime/CapturedExtensionCommandLedger';
 import { CapturedNativeExtensions } from '../services/extensions/runtime/CapturedNativeExtensions';
@@ -158,6 +163,18 @@ export function captureDesktopAgentBackendHttpScope() {
         () => active === original && contextSelection.isCurrent()
       ),
   });
+}
+
+/** Background receipt reads retain this backend; UI context changes cannot retarget them. */
+export function captureDesktopAgentBackendOriginalReadScope() {
+  const original = active;
+  return (
+    original &&
+    Object.freeze({
+      feature: original.feature,
+      isCurrent: () => active === original,
+    })
+  );
 }
 
 /** Main's existing backup timer only; no renderer/backend/owner selector is accepted. */
@@ -613,6 +630,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
       options.userDataPath
     ),
     commandRunner: () => desktopCommandRunner,
+    teamOperations: requireDesktopHostTeamOperations,
     assertTeamBudgetAdmission:
       options.assertTeamBudgetAdmission ??
       (async () => {
@@ -650,21 +668,11 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
         code,
       }),
   });
-  let reportedSenderRefusal = false;
-  const captureContext = (event: IpcMainInvokeEvent): string | null => {
-    const window = options.getMainWindow();
-    const context = captureBackendSenderContext(
-      event,
-      window,
-      expectedRendererUrl,
-      options.getActiveContextId
-    );
-    if (context === null && !reportedSenderRefusal) {
-      reportedSenderRefusal = true;
-      reportBackendSenderRefusal(event, window, expectedRendererUrl);
-    }
-    return context;
-  };
+  const captureContext = createBackendSenderContextCapture({
+    getMainWindow: () => options.getMainWindow(),
+    expectedRendererUrl,
+    getActiveContextId: options.getActiveContextId,
+  });
   const removeConnections = registerBackendConnectionsIpc(
     options.ipc,
     feature,
@@ -789,4 +797,5 @@ export function removeDesktopAgentBackendHandlers(): void {
   active = undefined;
   stoppedTeams.clearOwners();
   desktopCommandRunner = null;
+  clearDesktopHostTeamOperations();
 }

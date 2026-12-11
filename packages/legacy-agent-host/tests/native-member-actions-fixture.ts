@@ -19,6 +19,7 @@ import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.j
 import { normalizeBinding, runtimeDigest as digest } from '../dist/runtime/identity.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
+import type { TeamSavedSettings } from '../dist/team/contracts.js';
 import type { Session, Event, Input } from '@agent-teams/provider-session-contracts';
 
 export class Driver implements Session {
@@ -77,6 +78,8 @@ export class Driver implements Session {
 export async function fixture(t: TestContext, openTarget = true,
   readiness?: { now(): number; ready: Set<string> },
   selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile,
+  savedSettings?: (root: string) => TeamSavedSettings,
+  materialReader?: 'profile-admin' | 'TEST-material-reader',
   setup: { freshAggregate?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-member-actions-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -117,6 +120,11 @@ export async function fixture(t: TestContext, openTarget = true,
       memberName: 'alice',
       permissions: ['read', 'task.write'] as ('read' | 'task.write')[],
     },
+    ...(!materialReader || materialReader === 'profile-admin' ? [] : [{
+      principalId: materialReader,
+      memberName: 'user',
+      permissions: ['read'] as 'read'[],
+    }]),
     ...members.map((m) => ({
       principalId: `native-${m.memberId}`,
       memberName: m.name,
@@ -129,13 +137,16 @@ export async function fixture(t: TestContext, openTarget = true,
     })),
   ];
   const store = new TeamOwnerStore(root, binding.teamName);
-  const owner = createFilesystemTeamOwner({ root, store, binding, members, grants });
+  const saved = savedSettings?.(root);
+  const owner = createFilesystemTeamOwner({ root, store, binding, members, grants,
+    ...(saved ? { savedSettings: saved } : {}) });
   const human = owner.connect('human');
   const team: HostedTeam = {
     definition: {
       binding,
       members: structuredClone(members),
       grants,
+      ...(saved ? { savedSettings: saved } : {}),
       scope: {
         projectId: 'TEST-project',
         workspaceId: 'TEST-workspace',
@@ -152,7 +163,7 @@ export async function fixture(t: TestContext, openTarget = true,
   const identityOwner = new FileHostFingerprintIdentity(root,
     { ownerId: binding.backendId, profileId: 'TEST-profile' }, () => {});
   const qualify = async (baseProfile: RuntimeMemberProfile, assertStableOriginal: () => void = () => {}) => {
-    const principalId = baseProfile.principalId;
+    const principalId = materialReader ?? baseProfile.principalId;
     const assertOriginal = () => {
       assertStableOriginal();
       owner.withLaunchAuthority(principalId, 'read', () => {});

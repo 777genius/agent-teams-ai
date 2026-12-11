@@ -136,6 +136,11 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
         if (this.sealed) fail('held');
       },
       readOriginal: () => this.read(true),
+      stateSignature: () => {
+        const index = this.store.stateSignature();
+        const commands = this.commands.stateSignature?.();
+        return index === undefined || commands === undefined ? undefined : `${index}#${commands}`;
+      },
       assertOriginal: options.assertCleanupWriter ?? assertWriter,
       ...(options.captureFingerprintIdentity
         ? { captureFingerprintIdentity: options.captureFingerprintIdentity }

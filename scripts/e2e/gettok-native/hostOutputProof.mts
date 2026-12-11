@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { invokeBounded, poll, type DesktopFixture } from './support.mts';
+
+import type {
+  BackendActivitySnapshot,
+  BackendCommandReceipt,
+  BackendOperationResult,
+  BackendRuntimeSnapshot,
+} from '../../../src/features/agent-backend/contracts/operations.ts';
+import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
+import type { TeamAgentRuntimeSnapshot } from '../../../src/shared/types/team.ts';
+
+export interface HostRuntimeOutput {
+  messageId: string;
+  memberId: string;
+  generation: string;
+  token: string;
+}
+
+function originalDelivery(expected: HostRuntimeOutput, receipt: BackendCommandReceipt) {
+  assert.equal(receipt.commandId, expected.messageId, 'The original command must own the reply');
+  assert.equal(receipt.operation, 'message.send');
+  assert(
+    !['held', 'rejected'].includes(receipt.phase),
+    'The original message must remain admitted'
+  );
+  if (receipt.phase !== 'completed' || !receipt.messageDelivery) return undefined;
+  assert.equal(receipt.messageId, expected.messageId);
+  const delivery = receipt.messageDelivery;
+  assert.equal(delivery.memberId, expected.memberId);
+  assert.equal(delivery.generation, expected.generation);
+  assert(typeof delivery.inputId === 'string' && delivery.inputId.length > 0);
+  assert.equal(delivery.inputId, receipt.deliveryId);
+  return delivery;
+}
+
+/** Canonical Host output: the original native input succeeded and emitted complete assistant text. */
+export function hasHostRuntimeOutput(
+  expected: HostRuntimeOutput,
+  receipt: BackendCommandReceipt,
+  runtime: BackendRuntimeSnapshot,
+  activity: BackendActivitySnapshot
+): boolean {
+  const delivery = originalDelivery(expected, receipt);
+  if (!delivery) return false;
+  assert.equal(runtime.memberId, expected.memberId);
+  assert.equal(runtime.generation, expected.generation);
+  assert(runtime.attached && runtime.nativeReady && runtime.custody === 'owned' && !runtime.sealed);
+  assert.equal(activity.memberId, expected.memberId);
+  const inputs = runtime.inputs.filter((input) => input.inputId === delivery.inputId);
+  assert(inputs.length <= 1, 'One original delivery must have one Runtime input');
+  assert(!['failed', 'cancelled'].includes(inputs[0]?.terminal ?? ''));
+  return (
+    inputs[0]?.phase === 'terminal' &&
+    inputs[0].terminal === 'succeeded' &&
+    !activity.gap &&
+    [...activity.events, ...activity.latest.text].some(
+      (event) =>
+        event.inputId === delivery.inputId &&
+        event.data.kind === 'text' &&
+        event.data.phase === 'complete' &&
+        event.data.text.trim() === expected.token
+    )
+  );
+}
+
+/**
+ * Host owns its native sessions. The public team snapshot exposes a generation,
+ * not a legacy transcript lane/session ID. Join the actual original message
+ * receipt to that generation's terminal input and attributed activity instead.
+ */
+export async function expectHostOutput(
+  desktop: DesktopFixture,
+  team: string,
+  member: string,
+  token: string,
+  messageId: string
+): Promise<void> {
+  const handle = { handleId: parseHostTeamSelectionKey(team) };
+  assert(typeof messageId === 'string' && messageId.trim() === messageId && messageId.length > 0);
+  const snapshot = () =>
+    invokeBounded<TeamAgentRuntimeSnapshot>(desktop.page, 'teams', 'getTeamAgentRuntime', team);
+  const initial = await snapshot();
+  const selected = initial.members[member];
+  let witness: Record<string, unknown> = {
+    schemaVersion: 1,
+    identity: {
+      requestedTeam: initial.teamName === team,
+      runPresent: Boolean(initial.runId),
+      supportedProvider: ['anthropic', 'opencode'].includes(selected?.providerId ?? ''),
+      generationPresent: Boolean(selected?.runtimeGeneration),
+      alive: selected?.alive === true,
+    },
+  };
+  const witnessName = `runtime-output-witness-${member}.json`;
+  await desktop.evidence(witnessName, { stage: 'identity', ...witness });
+  assert(
+    initial.teamName === team &&
+      initial.runId &&
+      selected?.alive &&
+      selected.runtimeGeneration &&
+      ['anthropic', 'opencode'].includes(selected.providerId ?? ''),
+    'Exact Host runtime identity is required for output evidence'
+  );
+  assert.equal(parseHostTeamRunId(initial.runId).handleId, handle.handleId);
+  const generation = selected.runtimeGeneration;
+  const assertSameRuntime = (current: TeamAgentRuntimeSnapshot) => {
+    assert.equal(current.teamName, team);
+    assert.equal(current.runId, initial.runId, 'The original Host run must own the reply');
+    const now = current.members[member];
+    assert(now?.alive, 'The original native member must remain alive');
+    assert.equal(now.providerId, selected.providerId);
+    assert.equal(now.runtimeModel, selected.runtimeModel);
+    assert.equal(
+      now.runtimeGeneration,
+      generation,
+      'A successor generation cannot prove the reply'
+    );
+  };
+  const read = async (
+    operation: 'team.roster.read' | 'command.lookup' | 'runtime.read' | 'runtime.activity.snapshot',
+    payload: object = {},
+    commandId: string = randomUUID()
+  ) => {
+    const result = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId,
+        operation,
+        payload,
+      }
+    );
+    assert(result.ok, 'The original Host output owner must remain readable');
+    return result.value;
+  };
+  try {
+    const value = await read('team.roster.read');
+    assert(value && 'members' in value && 'removedMembers' in value);
+    const roster = value as BackendRosterConfiguration;
+    const matches = roster.members.filter((entry) => entry.name === member);
+    assert.equal(matches.length, 1, 'The original roster must select exactly one participant');
+    const expected = { messageId, memberId: matches[0]!.memberId, generation, token };
+    const payload = { memberId: expected.memberId, expectedGeneration: generation };
+    const lookup = async () => {
+      const value = await read('command.lookup', {}, messageId);
+      if (value === null) return null;
+      assert(value && 'operation' in value && 'phase' in value);
+      return structuredClone(value as BackendCommandReceipt);
+    };
+    const runtimeRead = async () => {
+      const value = await read('runtime.read', payload);
+      assert(value && 'inputs' in value && 'generation' in value);
+      return value as BackendRuntimeSnapshot;
+    };
+    let inputId: string | undefined;
+    await poll(`actual ${member} Host response fidelity`, async () => {
+      assertSameRuntime(await snapshot());
+      const receipt = await lookup();
+      if (!receipt || !originalDelivery(expected, receipt)) return false;
+      inputId = receipt.messageDelivery!.inputId;
+      const runtime = await runtimeRead();
+      const value = await read('runtime.activity.snapshot', payload);
+      assert(value && 'latest' in value && 'events' in value);
+      const activity = value as BackendActivitySnapshot;
+      const observed = hasHostRuntimeOutput(expected, receipt, runtime, activity);
+      assert.deepEqual(
+        await lookup(),
+        receipt,
+        'The original message receipt must remain unchanged'
+      );
+      const current = await runtimeRead();
+      assertSameRuntime(await snapshot());
+      const stillObserved = hasHostRuntimeOutput(expected, receipt, current, activity);
+      witness = {
+        ...witness,
+        deliveryPresent: true,
+        inputPresent: current.inputs.some((input) => input.inputId === inputId),
+        terminalSucceeded: current.inputs.some(
+          (input) =>
+            input.inputId === inputId &&
+            input.phase === 'terminal' &&
+            input.terminal === 'succeeded'
+        ),
+        activityGap: Boolean(activity.gap),
+        exactCompleteOutput: observed && stillObserved,
+      };
+      await desktop.evidence(witnessName, { stage: 'activity', ...witness });
+      return observed && stillObserved;
+    });
+    await desktop.evidence(`runtime-response-${member}-${token}.json`, {
+      team,
+      member,
+      token,
+      messageId,
+      memberId: expected.memberId,
+      generation,
+      inputId,
+      runId: initial.runId,
+      providerId: selected.providerId,
+      surface: 'host-runtime-activity',
+      terminal: 'succeeded',
+      observed: true,
+    });
+  } catch (error) {
+    await desktop.evidence(witnessName, {
+      stage: 'failed',
+      ...witness,
+      errorClass:
+        error instanceof Error && ['Error', 'AssertionError', 'TypeError'].includes(error.name)
+          ? error.name
+          : 'other',
+    });
+    throw error;
+  }
+}

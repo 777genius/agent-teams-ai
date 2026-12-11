@@ -16,8 +16,17 @@ export async function atomicCreateAsync(
   options: {
     mode?: number;
     onPublished?: (identity: AtomicCreateResult) => void;
-  } & MutationAuthorityOptions = {}
+  } & (
+    | (MutationAuthorityOptions & { writeStaging?: never })
+    | {
+        assertCurrent?: never;
+        /** Creates, writes and closes this new private temporary file; publication stays here. */
+        writeStaging: (temporaryPath: string, data: string | Buffer) => Promise<void>;
+      }
+  ) = {}
 ): Promise<AtomicCreateResult> {
+  if (options.writeStaging && options.assertCurrent)
+    throw new Error('Custom atomic create staging cannot replace guarded file creation');
   const dir = path.dirname(targetPath);
   const tmpPath = path.join(dir, `.review-create.${randomUUID()}.tmp`);
   let owned: ArtifactIdentity | undefined;
@@ -26,7 +35,8 @@ export async function atomicCreateAsync(
     options.assertCurrent?.();
     await fs.promises.mkdir(dir, { recursive: true });
     options.assertCurrent?.();
-    if (options.assertCurrent)
+    if (options.writeStaging) await options.writeStaging(tmpPath, data);
+    else if (options.assertCurrent)
       await writeGuardedTemp(tmpPath, data, options.mode, options, (identity) => {
         owned = identity;
       });

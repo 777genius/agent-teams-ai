@@ -30,6 +30,9 @@ export { registerCapturedReviewWatchHttp } from './adapters/input/registerCaptur
 export { registerCapturedReviewWatchIpc } from './adapters/input/registerCapturedReviewWatchIpc';
 export { parseLaunchModelPreparation } from './adapters/input/teamOperationValues';
 export { HostSmartScheduleRuntimeAdapter } from './adapters/output/HostSmartScheduleRuntimeAdapter';
+export { projectLaunchConfiguration } from './adapters/output/projectLaunchConfiguration';
+export { projectLaunchRestorations } from './adapters/output/projectLaunchRestorations';
+export { projectTeamLifecycle } from './adapters/output/projectTeamLifecycle';
 export { parseRosterReplacement } from './adapters/rosterValues';
 export {
   type BackendOwnerBinding,
@@ -64,6 +67,11 @@ export {
   stoppedLegacyImportCommandId,
 } from './application/createRetainedLegacyLaunchScope';
 export { ForegroundModelChecks } from './application/ForegroundModelChecks';
+export type {
+  HostRosterCaptureObserver,
+  HostTeamOperation,
+  HostTeamOperationIntegration,
+} from './application/HostTeamOperations';
 export {
   importStoppedLegacyTeam,
   validateStoppedImportAction,

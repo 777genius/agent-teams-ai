@@ -72,3 +72,26 @@ export function captureBackendSenderContext(
     return null;
   return getActiveContextId();
 }
+
+/** Capture the selected sender and report a refusal once without private URL or path fields. */
+export function createBackendSenderContextCapture(options: {
+  getMainWindow(): BrowserWindow | null;
+  expectedRendererUrl: string;
+  getActiveContextId(): string;
+}): (event: IpcMainInvokeEvent) => string | null {
+  let reportedSenderRefusal = false;
+  return (event) => {
+    const window = options.getMainWindow();
+    const context = captureBackendSenderContext(
+      event,
+      window,
+      options.expectedRendererUrl,
+      options.getActiveContextId
+    );
+    if (context === null && !reportedSenderRefusal) {
+      reportedSenderRefusal = true;
+      reportBackendSenderRefusal(event, window, options.expectedRendererUrl);
+    }
+    return context;
+  };
+}

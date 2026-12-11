@@ -92,4 +92,3 @@ it('rejects snapshots over the captured profile limit before publishing a file',
   );
   expect(existsSync(join(root, 'snapshots'))).toBe(false);
 });
-

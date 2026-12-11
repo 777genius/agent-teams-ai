@@ -2012,8 +2012,8 @@ it('the actual client and non-Claude wrapper join one completed-original result 
 it('genuine absence performs one fresh native start and one joined final projection', async () => {
   const f = await completedOriginalFixture(true);
   const gate = Promise.withResolvers<void>(),
-    entered = Promise.withResolvers<void>();
-  let a: ReturnType<CapturedProviderOAuth['connectCaptured']> | undefined;
+    finalizeEntered = Promise.withResolvers<void>();
+  let settled: Promise<unknown> | undefined;
   let completed = false;
   try {
     const request = { ...f.request, oauthOperationId: 'TEST-fresh-captured' };
@@ -2084,14 +2084,24 @@ it('genuine absence performs one fresh native start and one joined final project
         phase: 'completed',
         resourceHeld: false,
       });
-      entered.resolve();
+      finalizeEntered.resolve();
       await gate.promise;
       return { schemaVersion: 1 as const, runtimeId: 'opencode' as const };
     });
-    a = oauth.connectCaptured(request, scope, prepare, finalize);
+    const a = oauth.connectCaptured(request, scope, prepare, finalize);
+    const observed = a.then(
+      () => ({ phase: 'completed' as const }),
+      (error: unknown) => ({ phase: 'rejected' as const, error })
+    );
+    settled = observed;
     const b = oauth.connectCaptured({ ...request }, scope, prepare, finalize);
     expect(a).toBe(b);
-    await Promise.race([entered.promise, a]);
+    const entry = await Promise.race([
+      finalizeEntered.promise.then(() => ({ phase: 'finalizing' as const })),
+      observed,
+    ]);
+    if (entry.phase === 'rejected') throw entry.error;
+    expect(entry.phase).toBe('finalizing');
     expect(finalize).toHaveBeenCalledTimes(1);
     expect(oauth.connectCaptured({ ...request }, scope, prepare, finalize)).toBe(a);
     gate.resolve();
@@ -2108,7 +2118,7 @@ it('genuine absence performs one fresh native start and one joined final project
     completed = true;
   } finally {
     gate.resolve();
-    await a?.catch(() => {});
+    await settled;
     if (completed) await f.cleanup();
     else await f.cleanup().catch(() => {});
   }

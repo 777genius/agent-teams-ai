@@ -3,17 +3,59 @@ import test, { type TestContext } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 
-import { nativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
+import {
+  captureNativeLaunchAcceptanceFailure,
+  nativeLaunchDiagnostics,
+} from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
 import { launchOwnedTeam } from '../../scripts/e2e/gettok-native/teamFlow.mts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
+import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 
-import type { DesktopFixture, Page } from '../../scripts/e2e/gettok-native/support.mts';
+import type { DesktopFixture, Locator, Page } from '../../scripts/e2e/gettok-native/support.mts';
 
 const team = 'native-gettok-test';
 const physicalTeam = 'owned-project-copy';
 const runId = '11111111-2222-4333-8444-555555555555';
 const secret = 'PRIVATE_PROMPT_CONFIG_AUTH_RECEIPT';
 type Api = Record<string, Record<string, (...args: unknown[]) => unknown>>;
+const hostTeam = hostTeamSelectionKey('logical-owner');
+const hostExecution = hostTeamSelectionKey('project-owner');
+const hostRun = hostTeamRunId('project-owner', 'launch', 'roster');
+
+/** The real launch helper must accept through the existing dialog before observing a run. */
+function hostRenderer(api: Api, submitError?: Error): Page {
+  let accepted = false;
+  const locator = (name: string): Locator =>
+    ({
+      first() {
+        return this;
+      },
+      locator: () => ({ count: async () => 0 }) as unknown as Locator,
+      getByRole: (_role: string, options?: { name?: string | RegExp }) =>
+        locator(String(options?.name)),
+      count: async () => 1,
+      isDisabled: async () => false,
+      waitFor: async () => undefined,
+      click: async () => {
+        if (name !== 'Launch team') return;
+        if (submitError) throw submitError;
+        accepted = true;
+      },
+    }) as unknown as Locator;
+  return {
+    getByRole: (_role: string, options?: { name?: string | RegExp }) =>
+      locator(String(options?.name)),
+    evaluate: async (fn: unknown, input?: { section: string; method: string; args: unknown[] }) => {
+      if (input) return api[input.section]![input.method]!(...input.args);
+      if (typeof fn === 'string' && fn.includes('currentProvisioningRunIdByTeam')) {
+        assert(accepted, 'A Host run can only be observed after the rendered launch intent');
+        return hostRun;
+      }
+      return undefined;
+    },
+  } as unknown as Page;
+}
 
 function renderer(api: Api) {
   const outputs: unknown[] = [];
@@ -276,23 +318,30 @@ for (const writeFails of [false, true]) {
       managed: { modelId: 'gateway/model' },
       managedModelRoute: 'gateway/model',
     };
-    const { page } = renderer({
+    let runtimeReads = 0;
+    const page = hostRenderer({
       gatewayProvider: { listGatewayBindings: () => [lead] },
       teams: {
         getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
-        launchTeam: () => ({ runId }),
         getProvisioningStatus: () => ({ state: 'ready' }),
         getProjectContextView: () => ({
           mode: 'per_project',
           state: 'ready',
-          executionTeamName: physicalTeam,
+          executionTeamName: hostExecution,
         }),
         getTeamAgentRuntime: () => {
+          if (runtimeReads++ === 0) return { members: {} };
           throw original;
         },
         getLaunchFailureDiagnostics: (...args) => {
           calls.push(args);
-          return bundle();
+          return {
+            teamName: hostTeam,
+            runId: hostRun,
+            source: 'captured-host',
+            observations: [],
+            files: [],
+          };
         },
       },
     });
@@ -306,10 +355,10 @@ for (const writeFails of [false, true]) {
       },
     } as unknown as DesktopFixture;
     await assert.rejects(
-      () => launchOwnedTeam(desktop, team, 'saved-draft'),
+      () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
       (error) => error === original
     );
-    assert.deepEqual(calls, [[team, runId]]);
+    assert.deepEqual(calls, [[hostTeam, hostRun]]);
     assert(evidence.some((row) => row.name === 'runtime-progress.json'));
     const diagnostic = evidence.find((row) => row.name === 'launch-failure-diagnostics.json');
     assert.equal(Boolean(diagnostic), !writeFails);
@@ -320,35 +369,100 @@ for (const writeFails of [false, true]) {
 await test('a rejected launch before acceptance does not query another latest pack', async () => {
   const original = new Error(secret);
   let reads = 0;
-  const { page } = renderer({
-    gatewayProvider: {
-      listGatewayBindings: () => [
-        {
-          memberName: 'team-lead',
-          managed: { modelId: 'gateway/model' },
-          managedModelRoute: 'gateway/model',
+  const page = hostRenderer(
+    {
+      gatewayProvider: {
+        listGatewayBindings: () => [
+          {
+            memberName: 'team-lead',
+            managed: { modelId: 'gateway/model' },
+            managedModelRoute: 'gateway/model',
+          },
+        ],
+      },
+      teams: {
+        getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
+        getTeamAgentRuntime: () => ({ members: {} }),
+        getLaunchFailureDiagnostics: () => {
+          reads += 1;
+          return bundle();
         },
-      ],
-    },
-    teams: {
-      getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
-      launchTeam: () => {
-        throw original;
-      },
-      getLaunchFailureDiagnostics: () => {
-        reads += 1;
-        return bundle();
       },
     },
-  });
+    original
+  );
   const desktop = {
     page,
     dirs: { sandbox: '/TEST-owned-project' },
     evidence: async () => undefined,
   } as unknown as DesktopFixture;
   await assert.rejects(
-    () => launchOwnedTeam(desktop, team, 'saved-draft'),
+    () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
     (error) => error === original
   );
   assert.equal(reads, 0);
+});
+
+await test('failed acceptance observes UI and runtime once without exporting identities or raw notices', async () => {
+  let reads = 0;
+  const outputs: unknown[] = [];
+  const realm = {
+    window: {
+      __agentTeamsDevStore: {
+        getState: () => ({ currentProvisioningRunIdByTeam: { [hostTeam]: secret } }),
+      },
+      electronAPI: {
+        teams: {
+          getTeamAgentRuntime: (name: string) => {
+            assert.equal(name, hostTeam);
+            reads += 1;
+            return { runId: hostRun, error: secret };
+          },
+        },
+      },
+    },
+    document: {
+      querySelector: () => ({
+        querySelector: (selector: string) =>
+          selector.startsWith('button')
+            ? { disabled: true, querySelector: () => ({ textContent: secret }) }
+            : { textContent: secret },
+      }),
+    },
+  };
+  const page = {
+    evaluate: async (source: string) => {
+      // eslint-disable-next-line sonarjs/code-eval
+      const value: unknown = await runInNewContext(source, realm, { timeout: 1000 });
+      const projected: unknown = JSON.parse(JSON.stringify(value));
+      outputs.push(projected);
+      return projected;
+    },
+  } as unknown as Page;
+  await captureNativeLaunchAcceptanceFailure(
+    {
+      page,
+      evidence: async (name, value) => {
+        assert.equal(name, 'launch-acceptance-failure.json');
+        assert.deepEqual(value, {
+          ui: {
+            runIdPresent: true,
+            runIdChanged: true,
+            dialogOpen: true,
+            submitDisabled: true,
+            submitBusy: true,
+            redNoticePresent: true,
+            alertPresent: true,
+          },
+          runtime: { runIdPresent: true, runIdChanged: true },
+        });
+      },
+    },
+    hostTeam,
+    null
+  );
+  assert.equal(reads, 1);
+  assert.equal(outputs.length, 2);
+  assert(!JSON.stringify(outputs).includes(secret));
+  assert(!JSON.stringify(outputs).includes(hostRun));
 });

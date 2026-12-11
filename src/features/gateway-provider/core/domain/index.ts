@@ -23,6 +23,8 @@ export interface GatewayProfile {
 }
 
 export interface GatewayBindingSnapshot {
+  /** Original saved-roster selection; never inferred from a colliding team name. */
+  ownershipSelection?: string;
   profileId: string;
   apiKeyRef: string;
   gatewayUsageRef: string;
@@ -65,6 +67,8 @@ export function readGatewayLegacyDraftObservation(
 }
 
 export interface MemberGatewayBinding {
+  /** Original saved-roster selection; never inferred from a colliding team name. */
+  ownershipSelection?: string;
   teamName: string;
   memberName: string;
   profileId: string;
@@ -85,6 +89,8 @@ export interface SecretFingerprintKdf {
 }
 
 export interface GatewayUsageSource {
+  /** Original saved-roster selection; never inferred from a colliding team name. */
+  ownershipSelection?: string;
   fundingSource?: 'gettok' | 'other';
   managed?: GetTokManagedBinding;
   gatewayUsageRef: string;
@@ -100,6 +106,8 @@ export interface GatewayUsageSource {
   firstUsageDay: string;
   createdAt: string;
   lastBoundAt: string;
+  /** Exact issued receipt watermark, independent of the wall-clock observation. */
+  lastIssuedBoundAt?: string;
   lastUnboundAt?: string;
   /** No saved roster or launch has consumed this newly allocated source yet. */
   draftOnly?: boolean;
@@ -110,11 +118,25 @@ export interface GatewayUsageSource {
   runtimeArtifactRetiredAt?: string;
 }
 
+export interface GatewayPurgeRetirementIntent {
+  commandId: string;
+  teamName: string;
+  expectedRevision: string;
+  ownerResourceRef: string;
+  contextId: string;
+  handleId: string;
+  receipts: Pick<MemberGatewayBinding, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[];
+}
+
 export interface GatewayProviderState {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   profiles: GatewayProfile[];
   bindings: MemberGatewayBinding[];
   sources: GatewayUsageSource[];
+  /** Last issued binding timestamp retained after provisional source deletion. */
+  bindingWatermarks?: Record<string, string>;
+  /** Exact, durable cleanup intents for confirmed logical-team purges. */
+  pendingTeamRetirements?: GatewayPurgeRetirementIntent[];
 }
 
 export interface GatewayConnectionSpec {
@@ -220,4 +242,14 @@ export function resolveGatewayConnectionSpec(input: {
     credentialRef: input.credentialRef,
     ...(input.model ? { model: input.model } : {}),
   };
+}
+
+const NAME_MAX_LENGTH = 120;
+
+export function requireGatewayName(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > NAME_MAX_LENGTH) {
+    throw new GatewayValidationError(`${label} is required.`);
+  }
+  return trimmed;
 }

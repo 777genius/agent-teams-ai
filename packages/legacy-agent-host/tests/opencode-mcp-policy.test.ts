@@ -55,7 +55,10 @@ class ControlledChild extends ChildProcess {
     undefined,
   ];
 }
-function fixture(t: { after(callback: () => void): void }, options: { skipPlugin?: boolean } = {}) {
+function fixture(
+  t: { after(callback: () => void): void },
+  options: { skipPlugin?: boolean; foreignNonce?: boolean; protocolRevision?: string } = {}
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-opencode-mcp-policy-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const pluginPath = join(root, 'OpenCodeMcpPolicyPlugin.js');
@@ -67,7 +70,7 @@ function fixture(t: { after(callback: () => void): void }, options: { skipPlugin
   writeFileSync(pluginPath, bytes);
   const profile: OpenCodeMemberProfile = {
     provider: 'opencode',
-    protocolRevision: '1.19.4',
+    protocolRevision: options.protocolRevision ?? '1.19.4',
     endpoint: 'http://127.0.0.1:14321',
     teamId: 'TEST-team',
     memberId: 'worker',
@@ -196,7 +199,13 @@ function fixture(t: { after(callback: () => void): void }, options: { skipPlugin
         remoteUnselected: { type: 'remote', url: 'https://example.invalid/remote', enabled: true },
         ...row(config.mcp),
       };
-      if (!options.skipPlugin) await (await pluginFor(captured!.environment)).config(effective);
+      if (!options.skipPlugin) {
+        const environment = {
+          ...captured!.environment,
+          ...(options.foreignNonce ? { LEGACY_AGENT_HOST_MCP_POLICY_NONCE: '0'.repeat(64) } : {}),
+        };
+        await (await pluginFor(environment)).config(effective);
+      }
       if (request.method === 'POST') {
         writes.push(url.pathname);
         if (url.pathname === '/session')
@@ -329,23 +338,33 @@ test('OpenCode conversion preserves selected local/remote private config; strict
   assert.equal(exactOpenCodeMcpStatus({ team: { status: 'connected' } }, { team: {} }), true);
 });
 
-test('pinned plugin drift refuses before native custody allocation', async (t) => {
-  const f = fixture(t);
-  writeFileSync(f.pluginPath, '// TEST changed plugin');
-  assert.throws(() => verifyOpenCodeMcpPolicyPlugin(f.profile));
-  assert.equal(f.allocations, 0);
-});
+for (const version of ['1.19.4', '1.19.5']) {
+  test(`pinned plugin drift refuses before native custody allocation on ${version}`, async (t) => {
+    const f = fixture(t, { protocolRevision: version });
+    writeFileSync(f.pluginPath, '// TEST changed plugin');
+    assert.throws(() => verifyOpenCodeMcpPolicyPlugin(f.profile));
+    try {
+      await assert.rejects(() => f.provider.factory.open(f.context.request));
+      assert.equal(f.allocations, 0);
+      assert.deepEqual(f.writes, []);
+      assert.equal(f.provider.isReady(), false);
+    } finally {
+      await f.provider.cleanup();
+    }
+  });
 
-test('swallowed/missing native plugin cannot qualify startup or create a native session', async (t) => {
-  const f = fixture(t, { skipPlugin: true });
-  await assert.rejects(() => f.provider.factory.open(f.context.request));
-  assert.equal(f.provider.isReady(), false);
-  assert.deepEqual(f.writes, []);
-  await f.provider.cleanup();
-});
+  for (const defect of ['skipPlugin', 'foreignNonce'] as const)
+    test(`${version} ${defect} cannot qualify startup or create a native session`, async (t) => {
+      const f = fixture(t, { protocolRevision: version, [defect]: true });
+      await assert.rejects(() => f.provider.factory.open(f.context.request));
+      assert.equal(f.provider.isReady(), false);
+      assert.deepEqual(f.writes, []);
+      await f.provider.cleanup();
+    });
+}
 
 test('exact hooked policy qualifies; later unexpected connected server blocks original input before native prompt', async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, { protocolRevision: '1.19.5' });
   const opened = await f.provider.factory.open(f.context.request);
   try {
     assert.equal((await opened.driver.checkReadiness()).ok, true);

@@ -12,6 +12,7 @@ import { openCodeV2EmbeddedProfileSchema } from './openCodeV2EmbeddedProfile.js'
 import { capturedMcpServersSchema } from '../mcp-catalog/capturedServer.js';
 import { openCodeManagedPreferencesSchema } from './openCodeManagedPreferences.js';
 import { initialRuntimeModelAdmissionSchema } from './initialRuntimeModelAdmission.js';
+import { isCanonicalOpenCodeV1Version } from '../runtimeCompatibility.js';
 
 const id = z.string().min(1).max(256);
 const path = nativeProfilePathSchema;
@@ -149,7 +150,10 @@ export const openCodeRuntimeMemberProfileSchema = common
     provider: z.literal('opencode'),
     // Explicit trusted generation; absent remains the historical V1 profile.
     // V2 uses its own adapter, protocol and permission model.
-    protocolRevision: z.enum(['1.18.35', '1.19.4', '2.0.0', '2.0.21', '2.1.4']),
+    protocolRevision: z.union([
+      z.string().refine(isCanonicalOpenCodeV1Version, 'Unsupported OpenCode V1 version'),
+      z.enum(['2.0.0', '2.0.21', '2.1.4']),
+    ]),
     nativeGeneration: z.literal('v2').optional(),
     credentialSource: z.enum(['native', 'app-managed']).optional(),
     embedded: openCodeV2EmbeddedProfileSchema.optional(),
@@ -260,7 +264,7 @@ export const runtimeProfileSchema = z
           (member.embedded !== undefined || member.nativeOptions.toolApprovalMode === undefined) &&
           (member.extraArgs?.length ?? 0) === 0
         : member.embedded === undefined &&
-          (member.protocolRevision === '1.18.35' || member.protocolRevision === '1.19.4'))
+          isCanonicalOpenCodeV1Version(member.protocolRevision))
     ),
     'OpenCode V2 requires a distinct captured native generation; V1 plugin/permission/extra args cannot be reused'
   );

@@ -14,6 +14,7 @@ export { selectCurrentRuntimeSourceRecord } from './runtimeSourceGrantAuthority.
 import {
   captureRuntimeSourceRecipeOriginalInput,
   captureRuntimeSourceStructuralHistory,
+  type RuntimeSourceHistoryMemo,
   originalRuntimeSourceSelectionDigest,
   RuntimeSourceUnavailable,
 } from './runtimeSourceGrantAuthority.js';
@@ -35,6 +36,7 @@ import {
 } from './PreparedRuntimeSourceSeed.js';
 import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
 import {
+  matchesRuntimeSourceRecipe,
   runtimeSourceProcessOriginSchema,
   runtimeSourceRecipeIdentity,
 } from './runtimeSourceProcessOrigin.js';
@@ -60,14 +62,6 @@ const held = (): never => {
 };
 type SelectedSourceProof = Readonly<{ assertCurrent(): void }>;
 const recipeOriginalToken = Symbol('runtime-source-recipe-original');
-const recipeLabels = [
-  'teamId',
-  'memberId',
-  'principalId',
-  'sessionId',
-  'generation',
-  'configRevision',
-] as const;
 
 /** A checking-only original issued by one real preparation owner; DTOs carry no authority. */
 export class RuntimeSourceRecipeOriginal {
@@ -173,16 +167,7 @@ export class RuntimeSourceRecipeOriginal {
   ): RuntimeMemberProfile {
     const value = this.owned(owner, original);
     // A caller's wrong recipe is not observed loss of the actual stored original.
-    const supplied = { ...recipe },
-      expected = { ...value.#recipe };
-    if (value.#selection.slot.kind !== 'member') {
-      if (recipe.teamId !== value.#selection.scope.teamId) held();
-      for (const key of recipeLabels) {
-        Reflect.deleteProperty(supplied, key);
-        Reflect.deleteProperty(expected, key);
-      }
-    }
-    if (!isDeepStrictEqual(supplied, expected)) held();
+    if (!matchesRuntimeSourceRecipe(recipe, value.#recipe, value.#selection)) held();
     value.assertPreparedOriginal();
     const result = value.#resolve(recipe);
     value.assertPreparedOriginal();
@@ -423,12 +408,16 @@ export class RuntimeSourcePreparation {
   private readonly operations = new Set<Promise<void>>();
   private sealed = false;
   private originalsLost = false;
-  private readonly seedCurrentGuards = new Map<string, {
-    grant: RuntimeSourceGrant;
-    seed: ProviderManagementProfile;
-    fingerprintKdf: SecretFingerprintKdf;
-    guard: () => void;
-  }>();
+  private readonly historyMemo: RuntimeSourceHistoryMemo = {};
+  private readonly seedCurrentGuards = new Map<
+    string,
+    {
+      grant: RuntimeSourceGrant;
+      seed: ProviderManagementProfile;
+      fingerprintKdf: SecretFingerprintKdf;
+      guard: () => void;
+    }
+  >();
   constructor(private readonly options: RuntimeSourcePreparationOptions) {}
   /** Whole history and checking-only Header reads; no material, Header creation or native work. */
   initializeMetadata(): SelectedSourceProof {
@@ -489,6 +478,8 @@ export class RuntimeSourcePreparation {
     return captureRuntimeSourceStructuralHistory({
       commands: this.options.commands,
       read: this.options.readOriginal,
+      ...(this.options.stateSignature ? { stateSignature: this.options.stateSignature } : {}),
+      memo: this.historyMemo,
       validatePublication: this.options.validatePublication,
       assertOriginal: () => this.assertParentOriginal(),
       loseOriginal: () => {

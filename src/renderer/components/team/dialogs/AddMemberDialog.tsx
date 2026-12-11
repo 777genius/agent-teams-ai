@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { getNextSuggestedMemberName } from '@renderer/components/team/members/memberNameSets';
@@ -115,10 +116,10 @@ export const AddMemberDialog = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [addedNames, setAddedNames] = useState<readonly string[]>([]);
-  const gatewayBindings = useGatewayMemberBindings(open && !displayName ? teamName : undefined, {
-    memberNames: members.map((member) => member.name),
-    mode: 'addition',
-  });
+  const gatewayBindings = useGatewayMemberBindings(
+    open && (!displayName || isHostTeamSelectionKey(teamName)) ? teamName : undefined,
+    { memberNames: members.map((member) => member.name), mode: 'addition' }
+  );
   const wasOpenRef = useRef(open);
 
   const validateName = useCallback(
@@ -253,6 +254,7 @@ export const AddMemberDialog = ({
           </Button>
           <Button
             type="button"
+            data-testid="add-members-submit"
             disabled={adding || gatewayBindings.pending || !hasValidMembers}
             onClick={handleSubmit}
           >

@@ -68,7 +68,7 @@ interface CapturedPeerStatus {
   sourceRevision?: string; version?: string; binaryPath?: string;
 }
 /** Read-only file half of the original default Host witness; this alone is not native qualification. */
-export async function readPeerInstalledSelection(userData: string, pin: InstalledPeerPin, status: CapturedPeerStatus) {
+export async function readPeerInstalledSelection(userData: string, pin: InstalledPeerPin, status: CapturedPeerStatus, expectedVersion = '1.19.4') {
   const root = await realpath(path.join(userData, 'agent-backend/host')), originals = new Map<string, { digest: string; stat: BigIntStats }>();
   const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   const read = async (file: string, expected?: string) => {
@@ -95,7 +95,7 @@ export async function readPeerInstalledSelection(userData: string, pin: Installe
   };
   assert(status.installed && status.state === 'ready' && status.nativeGeneration === 'v1');
   assert(['captured-host', 'app-managed'].includes(status.source ?? '')); assert.match(status.sourceRevision ?? '', /^[a-f0-9]{64}$/);
-  if (status.version !== undefined) assert.equal(status.version, '1.19.4');
+  if (status.version !== undefined) assert.equal(status.version, expectedVersion);
   if (status.binaryPath !== undefined) assert.equal(await realpath(status.binaryPath), pin.path);
   const pointer = await read(path.join(root, 'current-selection.json')); assert.equal(pointer.version, 1);
   const descriptor = await read(pointer.descriptor.path, pointer.descriptor.sha256); assert.equal(descriptor.owners.length, 1);
@@ -114,7 +114,7 @@ export async function readPeerInstalledSelection(userData: string, pin: Installe
     assert.deepEqual(selected.executable, { path: pin.path, sha256: pin.sha256 }, 'Original installed native pin changed');
     assert.equal(selected.nativeGeneration ?? 'v1', 'v1');
   }
-  assert.equal(templates[0].protocolRevision, '1.19.4', 'Original installed V1 protocol changed');
+  assert.equal(templates[0].protocolRevision, expectedVersion, 'Original installed V1 protocol changed');
   assert.equal(management[0].protocolRevision, undefined, 'Original V1 management protocol must be absent');
   const { runtimeSourceFamilyAddress } = await import('../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js');
   const { runtimeDigest } = await import('../../packages/legacy-agent-host/dist/runtime/identity.js');
@@ -135,7 +135,7 @@ export async function readPeerInstalledSelection(userData: string, pin: Installe
         contextId: grant.contextId, projectPath: null, runtimeId: 'opencode', profileId: grant.profileId, configRevision: grant.configRevision }))
         assert.equal(selected.grant[key], value, 'Current source belongs to the original Host owner');
       assert.deepEqual(selected.candidate.executable, management[0].executable, 'Published source cannot replace the installed native pin');
-      if (selected.candidate.nativeCli) { assert.equal(selected.candidate.nativeCli.version, '1.19.4'); assert.equal(selected.candidate.nativeCli.generation, 'v1'); assert.deepEqual(selected.candidate.nativeCli.executable, management[0].executable); }
+      if (selected.candidate.nativeCli) { assert.equal(selected.candidate.nativeCli.version, expectedVersion); assert.equal(selected.candidate.nativeCli.generation, 'v1'); assert.deepEqual(selected.candidate.nativeCli.executable, management[0].executable); }
       publication = selected.revision;
     } else assert(!index.records.some((row: { grant: { targetId: string } }) => row.grant.targetId === sourceId), 'Historical publication cannot replace a missing current pointer');
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; absentIndex = true; }
@@ -151,14 +151,14 @@ export async function readPeerInstalledSelection(userData: string, pin: Installe
     for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'] as const) assert.equal(after[key], info[key]);
   };
   await assertCurrent();
-  return { owner, descriptorSha256: pointer.descriptor.sha256, sourceRevision: status.sourceRevision, publication, assertCurrent };
+  return { owner, descriptorSha256: pointer.descriptor.sha256, sourceRevision: status.sourceRevision, version: templates[0].protocolRevision, publication, assertCurrent };
 }
 
 /** Join the private selection to the actual existing Main/Host; no resolver, launch or repair is invoked. */
-export async function capturePeerInstalledHost(userData: string, launcherPid: number, pin: InstalledPeerPin, status: CapturedPeerStatus) {
+export async function capturePeerInstalledHost(userData: string, launcherPid: number, pin: InstalledPeerPin, status: CapturedPeerStatus, expectedVersion: string) {
   const { readDesktopNativeHostProcesses } = await import('../legacy-agent-host/desktop-native-stop-fixture.ts');
   const { linuxProcessIdentity } = await import('../legacy-agent-host/desktop-retained-opencode-app.ts');
-  const selected = await readPeerInstalledSelection(userData, pin, status), profile = selected.owner.profile;
+  const selected = await readPeerInstalledSelection(userData, pin, status, expectedVersion), profile = selected.owner.profile;
   const inputs = { node: profile.nodeExecutable, hostEntry: profile.hostEntry };
   const host = readDesktopNativeHostProcesses(inputs, launcherPid).host;
   const identity = (pid: number) => { const { state, ...value } = linuxProcessIdentity(pid); assert.notEqual(state, 'Z'); return value; };
@@ -183,7 +183,7 @@ export async function capturePeerInstalledHost(userData: string, launcherPid: nu
   return { ownerId: selected.owner.ownerId, ownerRevision: selected.owner.revision,
     descriptorSha256: selected.descriptorSha256, profileSha256: profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256,
     sourceRevision: selected.sourceRevision, publication: selected.publication, main, host,
-    version: '1.19.4', native: pin };
+    version: selected.version, native: pin };
 }
 
 /** Remove only this retired TEST profile, including its immutable authority image directories. */

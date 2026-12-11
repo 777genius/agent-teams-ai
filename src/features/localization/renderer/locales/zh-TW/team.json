@@ -1022,6 +1022,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "檢視 {{provider}} 不會取消 GetTok 付費支援。請確認切換服務商。",
+    "getTokOrdinaryActivate": "使用 {{provider}}",
     "codexCatalogFallbackMessage": "正在顯示備用模型清單。帳號專屬的模型和最新發布的模型可能會缺失。",
     "codexCatalogFallbackTitle": "即時 Codex 模型不可用",
     "badges": {

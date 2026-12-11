@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} 남음",
+    "unlimitedAllowance": "{{unit}} 무제한"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-user 옵션: export/import config, reset default 및 raw configuration 편집.",

@@ -6,6 +6,7 @@ import {
   validProfileDigestPairs,
 } from '../management/commandIdentity.js';
 import type { TeamMember } from './contracts.js';
+import type { OwnerState } from './ownerState.js';
 import type { TeamSavedSettings } from './rosterSchema.js';
 import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 export type { TeamSavedSettings } from './rosterSchema.js';
@@ -83,6 +84,8 @@ export interface TeamRosterConfiguration {
     memberId: string;
     name: string;
     removedAt: string;
+    removalCommandId?: string;
+    removalRevision?: string;
     settings: TeamMemberSettings;
   }[];
 }
@@ -98,13 +101,15 @@ export interface StoredRosterReceipt extends TeamRosterReceipt {
   liveMembership?: LiveRosterMembershipRecord;
 }
 
+type StoredRemovedMember = NonNullable<OwnerState['removedMembers']>[number];
+
 export interface LiveRosterDelta {
   kind: 'add' | 'remove' | 'restore';
   targetId: string;
   position: number;
   before: TeamMember | null;
   after: TeamMember | null;
-  removedBefore?: TeamMember & { removedAt: string };
+  removedBefore?: StoredRemovedMember;
   removedPosition?: number;
 }
 
@@ -117,8 +122,8 @@ export interface LiveRosterEdge {
   before: TeamMember | null;
   after: TeamMember | null;
   position: number;
-  removedBefore?: TeamMember & { removedAt: string };
-  removedAfter?: TeamMember & { removedAt: string };
+  removedBefore?: StoredRemovedMember;
+  removedAfter?: StoredRemovedMember;
 }
 
 export interface LiveRosterSelection {
@@ -172,6 +177,7 @@ export const liveRosterPrivateInputSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('capture'), remainingMs }).strict(),
   z.object({ phase: z.literal('continue'), captureDigest: hash, remainingMs }).strict(),
   z.object({ phase: z.literal('read') }).strict(),
+  z.object({ phase: z.literal('settle'), captureDigest: hash }).strict(),
 ]);
 export type LiveRosterPrivateInput = z.infer<typeof liveRosterPrivateInputSchema>;
 
@@ -185,6 +191,11 @@ export const liveRosterCaptureViewSchema = z
     launchId: id,
     sourceCaptureDigest: hash,
     captureDigest: hash,
+    // Private Main continuation evidence, already committed by the launch owner.
+    runtimeBinding: z
+      .object({ backendId: id, teamId: id, runId: id, memberId: id, generation: id })
+      .strict()
+      .optional(),
     target: z
       .object({
         memberId,
@@ -209,6 +220,13 @@ export const liveRosterCaptureViewSchema = z
     value.target.provider === 'opencode'
       ? value.target.modelProviderId !== null
       : value.target.modelProviderId === null
+  )
+  .refine(
+    (value) =>
+      !value.runtimeBinding ||
+      (value.runtimeBinding.teamId === value.teamId &&
+        value.runtimeBinding.runId === value.launchId &&
+        value.runtimeBinding.memberId === value.target.memberId)
   );
 export type LiveRosterCaptureView = z.infer<typeof liveRosterCaptureViewSchema>;
 
@@ -222,23 +240,23 @@ export const liveRosterPendingViewSchema = z
   .strict();
 export type LiveRosterPendingView = z.infer<typeof liveRosterPendingViewSchema>;
 
+const projectDefinitionCaptureSchema = z
+  .object({
+    logicalCommandId: id,
+    logicalHandleId: id,
+    logicalTeamId: id,
+    logicalExpectedRevision: hash,
+    logicalRequestDigest: hash,
+    selectionDigest: hash,
+  })
+  .strict();
 export const liveRosterResponseSchema = z.union([
   z
     .object({
       ok: z.literal(true),
       liveRosterCapture: liveRosterCaptureViewSchema,
       /** Host-issued projection of the original logical command; never accepted from a renderer. */
-      projectDefinition: z
-        .object({
-          logicalCommandId: id,
-          logicalHandleId: id,
-          logicalTeamId: id,
-          logicalExpectedRevision: hash,
-          logicalRequestDigest: hash,
-          selectionDigest: hash,
-        })
-        .strict()
-        .optional(),
+      projectDefinition: projectDefinitionCaptureSchema.optional(),
     })
     .strict(),
   z.object({ ok: z.literal(true), liveRosterPending: liveRosterPendingViewSchema }).strict(),
@@ -255,8 +273,12 @@ export const liveRosterResponseSchema = z.union([
       ok: z.literal(false),
       code: z.enum(['invalid', 'conflict', 'forbidden', 'hold']),
       outcome: z.enum(['rejected', 'unknown']),
+      uncontinuedCapture: liveRosterCaptureViewSchema.optional(),
+      projectDefinition: projectDefinitionCaptureSchema.optional(),
     })
-    .strict(),
+    .strict()
+    .refine((value) => !value.uncontinuedCapture || value.outcome === 'rejected')
+    .refine((value) => !value.projectDefinition || !!value.uncontinuedCapture),
 ]);
 export type LiveRosterResponse = z.infer<typeof liveRosterResponseSchema>;
 
@@ -269,7 +291,7 @@ export function parseLiveRosterPrivateInput(
   const input = liveRosterPrivateInputSchema.parse(raw);
   if (
     !['team.roster.replace', 'team.roster.lookup'].includes(method) ||
-    (method === 'team.roster.lookup') !== (input.phase === 'read') ||
+    (method === 'team.roster.lookup') !== (input.phase === 'read' || input.phase === 'settle') ||
     (origin !== undefined &&
       (input.phase !== 'continue' || origin.remainingMs !== input.remainingMs))
   )
@@ -289,3 +311,34 @@ export {
   hash as liveRosterHashSchema,
   memberId as liveRosterMemberIdSchema,
 };
+
+/** Project only the original live membership receipt through the public response schema. */
+export function projectLiveRosterReceipt(
+  row: StoredRosterReceipt & { liveMembership: LiveRosterMembershipRecord }
+): LiveRosterResponse {
+  const record = row.liveMembership;
+  if (record.capture && (record.phase === 'captured' || record.phase === 'preparing'))
+    return parseLiveRosterResponse({ ok: true, liveRosterCapture: record.capture });
+  return parseLiveRosterResponse(
+    record.phase === 'completed'
+      ? { ok: true, value: { commandId: row.commandId, revision: row.revision } }
+      : record.phase === 'rejected'
+        ? {
+            ok: false,
+            code: record.rejection!,
+            outcome: 'rejected',
+            ...(record.capture && !record.publication
+              ? { uncontinuedCapture: record.capture }
+              : {}),
+          }
+        : {
+            ok: true,
+            liveRosterPending: {
+              commandId: row.commandId,
+              requestDigest: record.requestDigest,
+              phase: record.phase,
+              captureDigest: record.capture?.captureDigest ?? null,
+            },
+          }
+  );
+}

@@ -89,7 +89,7 @@ export async function startRetainedOpenCodeApp(input: {
     environment: { ...input.env, AGENT_TEAMS_DISABLE_SOURCEMAPS: '1' },
   });
   const child = capture.launch({ command: input.node, cwd: input.repo,
-    args: ['--max-old-space-size=1536', join(input.repo, 'node_modules/electron-vite/bin/electron-vite.js'), 'dev',
+    args: ['--max-old-space-size=8192', join(input.repo, 'node_modules/electron-vite/bin/electron-vite.js'), 'dev',
       // electron-vite rewrites ELECTRON_CLI_ARGS from its parsed passthrough.
       '--remoteDebuggingPort', String(input.port), '--', '--ozone-platform=headless',
       '--headless', '--disable-gpu', '--no-sandbox', '--remote-debugging-address=127.0.0.1'] });

@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} দেখলে GetTok-এর অর্থায়ন বন্ধ হয় না। প্রদানকারী পরিবর্তন নিশ্চিত করুন।",
+    "getTokOrdinaryActivate": "{{provider}} ব্যবহার করুন",
     "codexCatalogFallbackMessage": "বিকল্প মডেলের তালিকা দেখানো হচ্ছে। আপনার অ্যাকাউন্টের জন্য নির্দিষ্ট এবং সদ্য প্রকাশিত মডেলগুলো অনুপস্থিত থাকতে পারে।",
     "codexCatalogFallbackTitle": "লাইভ Codex মডেলগুলো পাওয়া যাচ্ছে না",
     "badges": {

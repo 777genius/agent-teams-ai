@@ -5,12 +5,14 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
+import { prepareHostSelection } from '@main/composition/prepareHostSelection';
 import {
   captureManagedProviderRuntimePreferences,
 } from '@features/runtime-provider-management/main/readiness';
@@ -211,6 +213,7 @@ describe('resolveDefaultHostSelection', () => {
             `${platform}-${arch}`,
             platform === 'win32' ? 'node.exe' : 'node'
           ));
+    unlinkSync(nodePath);
     copyFileSync(selectedNode, nodePath);
     const homeDir = join(root, 'TEST-home');
     mkdirSync(homeDir);
@@ -428,7 +431,7 @@ describe('resolveDefaultHostSelection', () => {
     }
   );
 
-  it.each(['1.18.35', '1.19.6'])(
+  it.each(['1.18.35', '1.19.6', '1.19.6-canary'])(
     'retains the captured OpenCode account when discovery returns %s at a different path',
     async (version) => {
       const { selection, retainedBinary } = stageLocalOpenCode();
@@ -606,16 +609,16 @@ describe('resolveDefaultHostSelection', () => {
     await resolveDefaultHostSelection(
       input({
         prepare,
-        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.4' }),
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.5' }),
       })
     );
     expect(prepare).toHaveBeenLastCalledWith(
-      expect.objectContaining({ opencodePath: '/bin/opencode', opencodeProtocolRevision: '1.19.4' })
+      expect.objectContaining({ opencodePath: '/bin/opencode', opencodeProtocolRevision: '1.19.5' })
     );
     await resolveDefaultHostSelection(
       input({
         prepare,
-        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.6' }),
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.6-canary' }),
       })
     );
     expect(prepare.mock.lastCall![0]).not.toHaveProperty('opencodePath');
@@ -628,6 +631,64 @@ describe('resolveDefaultHostSelection', () => {
       })
     );
     expect(failed).toEqual({ selected: { path: '/p', sha256: 'b'.repeat(64) } });
+  });
+
+  it.each(['1.16.0', '1.99.12'])(
+    'retains the measured compatible V1 version %s',
+    async (version) => {
+      stage();
+      const selected = input({ resolveOpenCode: async () => ({ path: '/bin/opencode', version }) });
+      await resolveDefaultHostSelection(selected);
+      expect(selected.prepare).toHaveBeenCalledWith(
+        expect.objectContaining({
+          opencodePath: '/bin/opencode',
+          opencodeProtocolRevision: version,
+        })
+      );
+    }
+  );
+
+  it.each(['1.15.9', '1.19.5-rc.1', '2.1.4', '3.0.0', 'v1.19.5', '1.19.5+build.1'])(
+    'does not relabel an unqualified or noncanonical OpenCode version %s',
+    async (version) => {
+      stage();
+      const prepare = vi.fn((_input: HostSelectionInputs) => ({
+        path: '/p',
+        sha256: 'b'.repeat(64),
+      }));
+      await resolveDefaultHostSelection(
+        input({ prepare, resolveOpenCode: async () => ({ path: '/bin/opencode', version }) })
+      );
+      expect(prepare.mock.lastCall![0]).not.toHaveProperty('opencodePath');
+    }
+  );
+
+  it.each([undefined, '', '1.15.9', '1.19.5-rc.1'])(
+    'rejects a direct selection without a measured supported V1 version (%s) before I/O',
+    (version) => {
+      expect(() =>
+        prepareHostSelection({
+          userDataPath: root,
+          nodePath: '/TEST-never-opened/node',
+          hostEntryPath: '/TEST-never-opened/host',
+          claudePath: '/TEST-never-opened/claude',
+          opencodePath: '/TEST-never-opened/opencode',
+          ...(version === undefined ? {} : { opencodeProtocolRevision: version }),
+        })
+      ).toThrow('A measured supported OpenCode V1 version is required');
+    }
+  );
+
+  it('rejects direct OpenCode V2 without verified support before I/O', () => {
+    expect(() =>
+      prepareHostSelection({
+        userDataPath: root,
+        nodePath: '/TEST-never-opened/node',
+        hostEntryPath: '/TEST-never-opened/host',
+        opencodePath: '/TEST-never-opened/opencode',
+        opencodeProtocolRevision: '2.1.4',
+      })
+    ).toThrow('OpenCode V2 requires its verified support delivery');
   });
 
   it('selects the Host from the staged Node, the built entry and the resolved CLIs', async () => {
@@ -709,7 +770,7 @@ describe('resolveDefaultHostSelection', () => {
       input({
         resolveClaude: async () => null,
         codexVersion: async () => '0.99.0',
-        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.6' }),
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.6-canary' }),
         prepare,
       })
     );

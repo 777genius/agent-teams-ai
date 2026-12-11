@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Restano {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} senza limiti"
+  },
   "tabs": {
     "advanced": {
       "description": "Opzioni per utenti esperti: esporta/importa configurazione, ripristina impostazioni predefinite e modifica la configurazione grezza.",

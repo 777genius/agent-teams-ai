@@ -1,4 +1,4 @@
-import { hostTeamRunId } from '../contracts/teamRunSelection';
+import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { HostTeamOperationError } from './createHostTeamMutations';
@@ -246,11 +246,7 @@ export function createHostProjectRuntimeApi(options: {
         teamName: key,
         updatedAt,
         members,
-        runId: hostTeamRunId(
-          selected.connection.handle.handleId,
-          configuration.launch.launchId,
-          configuration.launch.rosterRevision
-        ),
+        runId: hostLaunchRunId(selected.connection.handle.handleId, configuration.launch),
       };
     },
   };

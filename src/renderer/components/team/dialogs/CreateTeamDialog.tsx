@@ -252,13 +252,10 @@ export const CreateTeamDialog = ({
 }: CreateTeamDialogProps): React.JSX.Element => {
   const createGenerationRef = useRef(currentCreateTeamDraftGeneration());
   const creationPageMountedRef = useRef(true);
-  const pendingConfigHandoffRef = useRef<ReturnType<typeof captureCreatedTeamHandoff> | null>(null);
   useEffect(() => {
     creationPageMountedRef.current = true;
     return () => {
       creationPageMountedRef.current = false;
-      pendingConfigHandoffRef.current?.dispose();
-      pendingConfigHandoffRef.current = null;
     };
   }, []);
   const stillOwnsCreatePage = (generation: number): boolean =>
@@ -320,7 +317,7 @@ export const CreateTeamDialog = ({
     setProjectContextMode,
     members,
     setMembers,
-    syncModelsWithLead,
+    syncModelsWithLead: storedSyncModelsWithLead,
     setSyncModelsWithLead,
     teammateWorktreeDefault,
     setTeammateWorktreeDefault,
@@ -401,7 +398,10 @@ export const CreateTeamDialog = ({
     cwd?: string;
   }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [finishConfig, setFinishConfig] = useState<(() => Promise<void>) | null>(null);
+  const [finishConfig, setFinishConfig] = useState<
+    ((() => Promise<void>) & { dispose(): void }) | null
+  >(null);
+  useEffect(() => () => finishConfig?.dispose(), [finishConfig]);
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
   const createConfig = useCreateConfigSubmission(open);
   const submitCreate = useCreateTeamSubmission();
@@ -551,8 +551,6 @@ export const CreateTeamDialog = ({
   };
   const resetUIState = (): void => {
     submittedTeamNameRef.current = null;
-    pendingConfigHandoffRef.current?.dispose();
-    pendingConfigHandoffRef.current = null;
     setFinishConfig(null);
     setLocalError(null);
     setFieldErrors({});
@@ -575,12 +573,6 @@ export const CreateTeamDialog = ({
     resetUIState();
     if (presentation === 'page') await resetCreateTeamDraft();
   };
-  const persistCurrentMemberRuntimePreferences = useCallback(
-    (nextMembers: readonly MemberDraft[] = members): void => {
-      setStoredCreateTeamMemberRuntimePreferences(nextMembers);
-    },
-    [members]
-  );
   const selectedProjectPathDeleted = useMemo(
     () =>
       cwdMode === 'project' &&
@@ -613,6 +605,24 @@ export const CreateTeamDialog = ({
     selectedProviderId,
     members,
   });
+  const persistCurrentMemberRuntimePreferences = useCallback(
+    (nextMembers: readonly MemberDraft[] = members): void => {
+      if (gatewayBindings.pending) return;
+      // The preference setter merges by member name, so omitting a managed
+      // choice preserves that member's previous ordinary preference.
+      setStoredCreateTeamMemberRuntimePreferences(
+        nextMembers.filter((member) => !gatewayBindings.isManagedModelRoute?.(member.model ?? ''))
+      );
+    },
+    [gatewayBindings, members]
+  );
+  // A managed GetTok lead owns a participant-specific route; it cannot be
+  // inherited by teammates through the ordinary lead-sync shortcut.
+  const hasManagedLeadBinding =
+    gatewayBindings.bindings?.some(
+      (binding) => binding.memberName === 'team-lead' && !gatewayBindings.isDetachStaged?.(binding)
+    ) ?? gatewayBindings.boundMemberNames.has('team-lead');
+  const syncModelsWithLead = storedSyncModelsWithLead && !hasManagedLeadBinding;
   const memberModelNormalizationDeferredProviderIds = useMemo<ReadonlySet<TeamProviderId>>(
     () => (codexSnapshotPending ? new Set<TeamProviderId>(['codex']) : new Set()),
     [codexSnapshotPending]
@@ -766,13 +776,15 @@ export const CreateTeamDialog = ({
       setSelectedModelRaw(nextModel);
       if (runtimeSelectionVersion === 1 && (explicitProvider || !runtimeSelectionUnresolved))
         setRuntimeSelection(1, nextProvider, model === undefined ? undefined : nextModel);
-      if (model !== undefined) setStoredCreateTeamModel(nextProvider, nextModel);
+      if (model !== undefined && !gatewayBindings.isManagedModelRoute?.(nextModel))
+        setStoredCreateTeamModel(nextProvider, nextModel);
       if (nextEffort !== selectedEffort) {
         setSelectedEffortRaw(nextEffort);
         setStoredCreateTeamEffort(nextEffort);
       }
     },
     [
+      gatewayBindings,
       multimodelEnabled,
       limitContext,
       runtimeProviderStatusById,
@@ -2010,6 +2022,7 @@ export const CreateTeamDialog = ({
   }, [description, t, teamColor]);
   const handleSyncModelsWithLeadChange = useCallback(
     (checked: boolean): void => {
+      if (checked && hasManagedLeadBinding) return;
       setSyncModelsWithLead(checked);
       if (checked) {
         persistCurrentMemberRuntimePreferences(members);
@@ -2032,8 +2045,21 @@ export const CreateTeamDialog = ({
         setMembers(nextMembers);
       }
     },
-    [members, persistCurrentMemberRuntimePreferences, setMembers, setSyncModelsWithLead]
+    [
+      hasManagedLeadBinding,
+      members,
+      persistCurrentMemberRuntimePreferences,
+      setMembers,
+      setSyncModelsWithLead,
+    ]
   );
+  useEffect(() => {
+    if (hasManagedLeadBinding && storedSyncModelsWithLead) {
+      // Hydrating funding must preserve authored teammate routes. Only a
+      // manual sync toggle restores their ordinary runtime preferences.
+      setSyncModelsWithLead(false, { persistStoredPreference: false });
+    }
+  }, [hasManagedLeadBinding, setSyncModelsWithLead, storedSyncModelsWithLead]);
   const activeError =
     localError ??
     (launchTeam && !hostVerifiedSelection ? modelValidationError : null) ??
@@ -2203,6 +2229,7 @@ export const CreateTeamDialog = ({
     });
     if (!launchTeam) {
       void (async () => {
+        let retainedCompletion = false;
         try {
           const epoch = captureContextScopedRequestEpoch();
           if (useStore.getState().isContextSwitching)
@@ -2217,7 +2244,14 @@ export const CreateTeamDialog = ({
           });
           if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
             throw new Error('Team context changed before Create.');
-          const complete = await gatewayBindings.run(async () => {
+          const assertCompletionCurrent = (): void => {
+            if (
+              !isContextScopedRequestEpochCurrent(epoch) ||
+              useStore.getState().isContextSwitching
+            )
+              throw new Error('Team context changed before finishing Create.');
+          };
+          await gatewayBindings.run(async () => {
             const created = await createConfig(
               toConfigOnlyTeamRequest(
                 request,
@@ -2235,48 +2269,49 @@ export const CreateTeamDialog = ({
                 })
               )
             );
-            const acceptedName = created?.teamName ?? request.teamName;
-            const completeSetup = createTeamSetupCompletion({
+            let handingOff = false;
+            const complete = createTeamSetupCompletion({
               placement: selectedOrganizationPlacement,
-              request: { ...request, teamName: acceptedName },
+              request: {
+                teamName: created?.teamName ?? request.teamName,
+                displayName: request.displayName || request.teamName,
+              },
               cwd: configOnlyCwd,
               t,
               onComplete: async (name, cwd) => {
-                // The handoff owns its completion; reset/unmount must not retire it mid-navigation.
-                if (pendingConfigHandoffRef.current === finishAcceptedCreation)
-                  pendingConfigHandoffRef.current = null;
-                await finishAcceptedCreation(name, cwd);
+                handingOff = true;
+                try {
+                  await finishAcceptedCreation(name, cwd);
+                } finally {
+                  handingOff = false;
+                }
               },
+              assertCurrent: assertCompletionCurrent,
             });
-            const complete = async (): Promise<void> => {
-              if (
-                !isContextScopedRequestEpochCurrent(epoch) ||
-                useStore.getState().isContextSwitching
-              )
-                throw new Error('Team context changed before finishing team setup.');
-              await completeSetup();
+            const finish = async (): Promise<void> => {
+              assertCompletionCurrent();
+              await gatewayBindings.markSaved(
+                request.members.map((member) => member.name),
+                {
+                  teamName: request.teamName,
+                  savedSelection: created?.teamName,
+                }
+              );
+              await complete();
             };
-            // The team exists now. Retry funding confirmation and the accepted handoff, never Create.
-            if (creationPageMountedRef.current) {
-              pendingConfigHandoffRef.current = finishAcceptedCreation;
-              setFinishConfig(() => async () => {
-                if (
-                  !isContextScopedRequestEpochCurrent(epoch) ||
-                  useStore.getState().isContextSwitching
-                )
-                  throw new Error('Team context changed before finishing team setup.');
-                await gatewayBindings.markSaved(
-                  request.members.map((member) => member.name),
-                  {
-                    teamName: acceptedName,
-                  }
-                );
-                await complete();
-              });
-            }
-            return complete;
-          });
-          await complete();
+            // The team exists now. A failed funding read retries completion, never creation.
+            setFinishConfig(() =>
+              Object.assign(() => gatewayBindings.run(finish, []), {
+                // The handoff clears this retained UI state during its own reset.
+                // It keeps its owner fence until reset, close and navigation settle.
+                dispose: () => {
+                  if (!handingOff) finishAcceptedCreation.dispose();
+                },
+              })
+            );
+            retainedCompletion = true;
+            await finish();
+          }, []);
         } catch (error) {
           optionalPreflight.resumeInterruptedProviderPreflight(
             prepareChecksRef.current,
@@ -2286,8 +2321,7 @@ export const CreateTeamDialog = ({
             error instanceof Error ? error.message : t('create.errors.createConfigFailed')
           );
         } finally {
-          if (pendingConfigHandoffRef.current !== finishAcceptedCreation)
-            finishAcceptedCreation.dispose();
+          if (!retainedCompletion) finishAcceptedCreation.dispose();
           submissionFence.release();
           submittedTeamNameRef.current = null;
           setIsSubmitting(false);
@@ -2597,9 +2631,9 @@ export const CreateTeamDialog = ({
                     disabled={
                       isSubmitting ||
                       (!finishConfig &&
-                        createSubmitState !== 'ready' &&
-                        createSubmitState !== 'pending' &&
-                        createSubmitDisabled)
+                        (createSubmitState === 'ready' || createSubmitState === 'pending'
+                          ? false
+                          : createSubmitDisabled))
                     }
                     onClick={handleSubmitClick}
                   >

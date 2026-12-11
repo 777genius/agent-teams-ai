@@ -36,6 +36,7 @@ export async function executeRuntimeMemberAction(
       launchId: string;
       memberIds: string[];
       assertPreparationCurrent(): void;
+      onPrepared?(entries: readonly MemberEntry[]): void;
     }): Promise<unknown>;
     runtime: RuntimeOwner;
     principalId: string;

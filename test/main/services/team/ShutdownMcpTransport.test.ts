@@ -510,6 +510,7 @@ describe('shutdown MCP transport authority', () => {
     });
     const shutdown = compileExpression(sourceNode('shutdownServices').getText(mainSource), {
       shutdownPromise: null,
+      committedShutdownStops: new Set<() => void>(),
       stopAdmittingOpenCodeStartupCleanup: stopStartupAdmission,
       nativeLegacyMaintenanceRequired: legacyMaintenance,
       shutdownDesktopAgentBackend: vi.fn().mockResolvedValue(undefined),
@@ -746,6 +747,7 @@ describe('shutdown MCP transport authority', () => {
       const finished = new Error('bounded shutdown reached subprocess cleanup');
       const shutdown = compileExpression(sourceNode('shutdownServices').getText(mainSource), {
         shutdownPromise: null,
+        committedShutdownStops: new Set<() => void>(),
         stopAdmittingOpenCodeStartupCleanup: vi.fn(),
         nativeLegacyMaintenanceRequired: () => Promise.resolve(false),
         shutdownDesktopAgentBackend: () => Promise.resolve(),
@@ -901,6 +903,7 @@ describe('shutdown MCP transport authority', () => {
     });
     const shutdown = compileExpression(sourceNode('shutdownServices').getText(mainSource), {
       shutdownPromise: null,
+      committedShutdownStops: new Set([() => order.push('gettok-runtime-stopped')]),
       stopAdmittingOpenCodeStartupCleanup: () => order.push('legacy-admission-sealed'),
       nativeLegacyMaintenanceRequired: () => {
         order.push('legacy-census-captured');
@@ -941,6 +944,7 @@ describe('shutdown MCP transport authority', () => {
       'legacy-admission-sealed',
       'legacy-census-captured',
       'backend-sealed',
+      'gettok-runtime-stopped',
       'startup-timers-cleared',
       'inbox-timers-cleared',
       'purge-stopped',
@@ -950,6 +954,7 @@ describe('shutdown MCP transport authority', () => {
     const repeated = shutdown();
     const rejectedRepeated = expect(repeated).rejects.toBe(finished);
     expect(backend).toHaveBeenCalledTimes(2);
+    expect(order.filter((entry) => entry === 'gettok-runtime-stopped')).toHaveLength(1);
     await vi.waitFor(() => {
       expect(order.filter((entry) => entry === 'agent backend cleanup')).toHaveLength(1);
     });

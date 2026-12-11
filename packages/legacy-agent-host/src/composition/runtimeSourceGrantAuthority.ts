@@ -2,6 +2,9 @@ import {
   runtimeSourceFamilyAddress,
   legacyDesktopRuntimeSourceTargetId,
   protectedRuntimeSourceGrantSchema,
+  runtimeSourceInputGrantSchema,
+  runtimeSourceRecipeSelectionSchema,
+  protectedRuntimeSourceInputSchema,
 } from './runtimeSourceContracts.js';
 import type { RuntimeSourceFamilyAuthority } from './runtimeSourceContracts.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
@@ -10,11 +13,8 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
-import {
-  runtimeSourceInputGrantSchema,
-  runtimeSourceRecipeSelectionSchema,
-  protectedRuntimeSourceInputSchema,
-} from './runtimeSourceContracts.js';
+import { runtimeSourceNativeIdentityMatches } from './runtimeSourceQualification.js';
+export { runtimeSourceNativeIdentityMatches } from './runtimeSourceQualification.js';
 import { readStoredRuntimeSourcePublication } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import {
   captureOriginalRuntimeSourceMaterial,
@@ -89,10 +89,12 @@ export function historicalDesktopOwnerPreimage(
   const snapshotPath = owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH;
   const profileSha = owner.profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256;
   if (
-    !snapshotPath || !profileSha ||
+    !snapshotPath ||
+    !profileSha ||
     basename(dirname(snapshotPath)) !== 'snapshots' ||
     basename(snapshotPath) !== `profile-${profileSha}.json`
-  ) return undefined;
+  )
+    return undefined;
   const legacyPath = join(dirname(dirname(snapshotPath)), 'host-profile.json');
   try {
     const stat = lstatSync(legacyPath);
@@ -171,22 +173,6 @@ export function selectRuntimeSourceSeed(
   return seed;
 }
 
-export function runtimeSourceNativeIdentityMatches(
-  seed: ProviderManagementProfile,
-  candidate: RuntimeSourceCandidate,
-  identity:
-    | { nativeVersion?: string | undefined; seedNativeVersion?: string | undefined }
-    | undefined
-): boolean {
-  return (
-    candidate.nativeCli !== undefined &&
-    identity?.nativeVersion === candidate.nativeCli.version &&
-    (seed.provider !== 'claude' ||
-      candidate.executable.sha256 === seed.executable.sha256 ||
-      identity?.seedNativeVersion === candidate.nativeCli.version)
-  );
-}
-
 /** Shared original Team/project association; a current source pointer supplies no authority. */
 export function runtimeSourceGrantMatchesScope(
   grant: RuntimeSourceGrant,
@@ -251,7 +237,9 @@ export function originalRuntimeSourceSelectionDigest(
   assertOriginal?: () => void
 ): string {
   if (saved.selectionFingerprintKdf === undefined) return runtimeDigest({ grant, seed });
-  return (prepared ?? held()).current(seed, saved.selectionFingerprintKdf, assertOriginal).selectionDigest(grant);
+  return (prepared ?? held())
+    .current(seed, saved.selectionFingerprintKdf, assertOriginal)
+    .selectionDigest(grant);
 }
 
 /** Original replay requires the same current private seed as well as intact recorded identity. */
@@ -274,7 +262,11 @@ export function readOriginalRuntimeSourcePublication(
     return held();
   if (Object.hasOwn(saved, 'sourceIdentity')) {
     const original = protectedRuntimeSourceInputSchema.parse(input);
-    const proof = (prepared ?? held()).current(seed, original.sourceIdentity.fingerprintKdf, assertOriginal);
+    const proof = (prepared ?? held()).current(
+      seed,
+      original.sourceIdentity.fingerprintKdf,
+      assertOriginal
+    );
     if (
       !isDeepStrictEqual(
         PreparedRuntimeSourceSeed.prototype.candidateIdentity.call(
@@ -297,18 +289,23 @@ export function captureRuntimeSourceRecipeOriginalInput(
 ): ConstructorParameters<typeof RuntimeSourceRecipeOriginal>[2] {
   const selection = runtimeSourceRecipeSelectionSchema.parse(raw);
   const runtime = ports.originalProfile.runtime;
-  const account = selection.slot.kind === 'account-template'
-    ? runtime?.accountTemplates?.[selection.slot.index] : undefined;
-  if (selection.slot.kind === 'account-template' && account?.profileId !== selection.slot.profileId) held();
-  const recipe = (selection.slot.kind === 'account-template' ? account?.template :
-    (selection.slot.kind === 'member' ? runtime?.members : runtime?.providerTemplates)?.[
-      selection.slot.index
-    ]) ?? held();
+  const account =
+    selection.slot.kind === 'account-template'
+      ? runtime?.accountTemplates?.[selection.slot.index]
+      : undefined;
+  if (selection.slot.kind === 'account-template' && account?.profileId !== selection.slot.profileId)
+    held();
+  const recipe =
+    (selection.slot.kind === 'account-template'
+      ? account?.template
+      : (selection.slot.kind === 'member' ? runtime?.members : runtime?.providerTemplates)?.[
+          selection.slot.index
+        ]) ?? held();
   if (selection.slot.kind === 'member' && recipe.teamId !== selection.scope.teamId) held();
   const accountProfiles = (ports.originalProfile.management ?? []).filter(
     (row) => row.provider === recipe.provider && row.accountBinding === recipe.accountBinding
   );
-  if (accountProfiles.length > 1) held();
+  if (recipe.provider === 'opencode' && accountProfiles.length > 1) held();
   const accountProfileId =
     selection.slot.kind === 'account-template'
       ? account?.profileId
@@ -452,6 +449,22 @@ export function captureRuntimeSourceRecipeOriginalInput(
   return original;
 }
 
+/**
+ * A legacy target id also hashes the owner profile, so a changed Host profile publishes a new
+ * target for the same slot while the previous pointer stays current. When every candidate is a
+ * legacy record of one identical slot, the most recently published pointer is the current one.
+ */
+function newestLegacyRevision(records: RuntimeSourceRecord[]): RuntimeSourceRecord | undefined {
+  const slot = ({ targetId: _targetId, ...grant }: RuntimeSourceGrant) => grant;
+  const first = records[0]!;
+  const same = records.every(
+    (record) =>
+      !('sourceAuthority' in record.grant) &&
+      isDeepStrictEqual(slot(record.grant), slot(first.grant))
+  );
+  return same ? records[records.length - 1] : undefined;
+}
+
 /** Pure pointer selection; the real owner separately checks scope, history and material. */
 export function selectCurrentRuntimeSourceRecord(
   index: ReturnType<FileRuntimeSourceIndex['read']>,
@@ -472,7 +485,7 @@ export function selectCurrentRuntimeSourceRecord(
   const selected = project.length
     ? project
     : available.filter((record) => record.grant.projectPath === null);
-  if (selected.length > 1) held();
+  if (selected.length > 1) return newestLegacyRevision(selected) ?? held();
   return selected[0];
 }
 
@@ -488,6 +501,21 @@ function immutableSourceCommand(row: StoredRuntimeSourceCommand) {
   return original;
 }
 
+/** Not performance.now: fences must not depend on a clock that diagnostics may replace or freeze. */
+const monotonicMs = (): number => Number(process.hrtime.bigint() / 1_000_000n);
+
+/** How long an unchanged file-state signature keeps a validated history snapshot reusable. */
+const HISTORY_MEMO_WINDOW_MS = 2000;
+
+/** Last fully validated history and the file-state signature it was read under. Consumers treat it as immutable. */
+export interface RuntimeSourceHistoryMemo {
+  signature?: string | undefined;
+  at?: number | undefined;
+  value?:
+    | { index: ReturnType<FileRuntimeSourceIndex['read']>; rows: StoredRuntimeSourceCommand[] }
+    | undefined;
+}
+
 /** The actual owner retains structural custody even before any Header/material preparation. */
 export function captureRuntimeSourceStructuralHistory(ports: {
   commands: {
@@ -497,12 +525,28 @@ export function captureRuntimeSourceStructuralHistory(ports: {
     ): import('../management/commandRecords.js').StoredManagementCommand | undefined;
   };
   read(): ReturnType<FileRuntimeSourceIndex['read']>;
+  stateSignature?(): string | undefined;
+  memo?: RuntimeSourceHistoryMemo;
   validatePublication(saved: StoredRuntimeSourceCommand): void;
   assertOriginal(): void;
   loseOriginal(): void;
 }) {
   const read = () => {
     ports.assertOriginal();
+    // An identical, just re-proven file state needs no second listing, decode and validation.
+    // The signature is taken before and after the full read, so a snapshot is only kept when
+    // the files did not change while it was being built.
+    const before = ports.stateSignature?.();
+    const memo = ports.memo;
+    if (
+      before !== undefined &&
+      memo?.value !== undefined &&
+      memo.signature === before &&
+      monotonicMs() - (memo.at ?? 0) < HISTORY_MEMO_WINDOW_MS
+    ) {
+      ports.assertOriginal();
+      return memo.value;
+    }
     try {
       const rows = [...ports.commands.list()].filter(
         (row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source'
@@ -522,8 +566,15 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       for (const record of index.records)
         if (!rows.some((row) => row.commandId === record.commandId)) held();
       ports.assertOriginal();
-      return { index, rows };
+      const result = { index, rows };
+      if (before !== undefined && memo !== undefined && ports.stateSignature?.() === before) {
+        memo.signature = before;
+        memo.at = monotonicMs();
+        memo.value = result;
+      }
+      return result;
     } catch (error) {
+      if (ports.memo) ports.memo.value = undefined;
       ports.loseOriginal();
       throw error;
     }
@@ -599,7 +650,8 @@ export function captureRuntimeSourceGrantAuthority(
           row.owner.revision === grant.ownerRevision &&
           row.runtimeId === 'opencode' &&
           row.contextId === grant.contextId &&
-          row.projectPath === grant.projectPath && row.profileId === grant.profileId
+          row.projectPath === grant.projectPath &&
+          row.profileId === grant.profileId
       ) ?? [];
     const row = rows[0];
     if (
@@ -630,7 +682,12 @@ export function captureRuntimeSourceGrantAuthority(
       version: 1,
       kind: 'desktop',
       owner,
-      slot: { runtimeId: 'opencode', contextId: grant.contextId, projectPath: grant.projectPath, ...(row!.accountScoped ? { profileId: row!.profileId } : {}) },
+      slot: {
+        runtimeId: 'opencode',
+        contextId: grant.contextId,
+        projectPath: grant.projectPath,
+        ...(row!.accountScoped ? { profileId: row!.profileId } : {}),
+      },
     };
   } else {
     const matches = (profile.management ?? []).flatMap((row, index) =>
@@ -722,16 +779,16 @@ export function captureRuntimeSourceFamily(
     if (view.kind === 'desktop') {
       if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') held();
       const rows =
-          view.descriptor.management?.filter(
-            (row) =>
-              row.owner.ownerId === original.ownerId &&
-              row.owner.revision === original.ownerRevision &&
-              row.runtimeId === 'opencode' &&
-              row.contextId === original.contextId &&
-              row.projectPath === original.projectPath &&
-              row.profileId === original.profileId &&
-              row.configRevision === original.configRevision
-          ) ?? [];
+        view.descriptor.management?.filter(
+          (row) =>
+            row.owner.ownerId === original.ownerId &&
+            row.owner.revision === original.ownerRevision &&
+            row.runtimeId === 'opencode' &&
+            row.contextId === original.contextId &&
+            row.projectPath === original.projectPath &&
+            row.profileId === original.profileId &&
+            row.configRevision === original.configRevision
+        ) ?? [];
       if (rows.length !== 1) held();
       if (!('sourceAuthority' in original)) {
         const historicalOwner = historicalDesktopOwnerPreimage(view.owner);

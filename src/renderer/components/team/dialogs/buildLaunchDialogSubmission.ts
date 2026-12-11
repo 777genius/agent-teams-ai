@@ -3,6 +3,7 @@ import { resolveUiOwnedProviderBackendId } from '@renderer/utils/providerBackend
 
 import { computeEffectiveTeamModel } from './TeamModelSelector';
 
+import type { GatewayMemberBindingsState } from '@features/gateway-provider/renderer';
 import type { MemberDraft } from '@renderer/components/team/members/membersEditorTypes';
 import type {
   CliProviderStatus,
@@ -32,7 +33,10 @@ export function buildLaunchDialogSubmission(input: {
   worktreeName: string;
   customArgs: string;
   members: MemberDraft[];
+  gatewayBindings?: Pick<GatewayMemberBindingsState, 'teamName' | 'bindings' | 'pending' | 'error'>;
 }) {
+  // This snapshot is also used to compare the unchanged Resume form during render.
+  // Admission of pending or failed binding reads belongs to the submit handler.
   const request: TeamLaunchRequest = {
     runtimeSelectionVersion: input.runtimeSelectionVersion,
     teamName: input.teamName,
@@ -62,6 +66,9 @@ export function buildLaunchDialogSubmission(input: {
   };
   return {
     request,
-    members: buildMembersFromDrafts(input.members, { inheritedProviderId: input.providerId }),
+    members: buildMembersFromDrafts(input.members, {
+      inheritedProviderId: input.providerId,
+      gatewayBindings: input.gatewayBindings,
+    }),
   };
 }

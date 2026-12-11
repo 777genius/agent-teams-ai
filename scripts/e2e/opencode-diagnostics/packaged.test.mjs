@@ -85,10 +85,10 @@ function coldInstallationEvidence() {
   };
 }
 
-function coldV1InstallationEvidence() {
+function coldV1InstallationEvidence(version = '1.19.5') {
   const evidence = coldInstallationEvidence();
-  const binaryPath = 'C:\\TEST\\user-data\\data\\runtimes\\opencode\\versions\\1.19.4\\bin\\opencode.exe';
-  const status = { installed: true, source: 'app-managed', state: 'failed', version: '1.19.4',
+  const binaryPath = `C:\\TEST\\user-data\\data\\runtimes\\opencode\\versions\\${version}\\bin\\opencode.exe`;
+  const status = { installed: true, source: 'app-managed', state: 'failed', version,
     binaryPath, error: 'OpenCode is installed locally. Restart the app to make it available for teams.' };
   evidence.outcomes = { opencodeVersion: { value: { installed: false, source: 'missing' } },
     runtimeSetup: { value: structuredClone(status) }, opencodeInstalledVersion: { value: status } };
@@ -107,7 +107,7 @@ function coldV1InstallationEvidence() {
 }
 
 function joinedV1Selection(evidence, status) {
-  return { version: '1.19.4', sourceRevision: status.sourceRevision,
+  return { version: '1.19.5', sourceRevision: status.sourceRevision,
     ownerId: 'TEST-owner', ownerRevision: 'TEST-owner-revision', descriptorSha256: 'e'.repeat(64),
     profileSha256: 'f'.repeat(64), native: evidence.installedFiles.native,
     main: evidence.host.main, host: evidence.host.host };
@@ -120,6 +120,8 @@ test('V1 setup accepts only the qualified original installation and explicit res
   for (const outcome of ['runtimeSetup', 'opencodeInstalledVersion'])
     ready.outcomes[outcome].value = { ...ready.outcomes[outcome].value, state: 'ready', error: undefined };
   assert.equal(retainV1ColdInstallation(ready).status.state, 'ready');
+  for (const version of ['1.19.4', '1.19.6'])
+    assert.throws(() => retainV1ColdInstallation(coldV1InstallationEvidence(version)));
   for (const change of [
     (copy) => { copy.passed = true; },
     (copy) => { copy.qualification = 'transport-only'; },
@@ -144,12 +146,12 @@ test('V1 setup accepts only the qualified original installation and explicit res
 test('V1 selected Host status retains the installed native and current manifest identity', () => {
   const evidence = coldV1InstallationEvidence(), installation = retainV1ColdInstallation(evidence);
   const status = { installed: true, source: 'captured-host', nativeGeneration: 'v1', state: 'ready',
-    version: '1.19.4', sourceRevision: 'd'.repeat(64) };
+    version: '1.19.5', sourceRevision: 'd'.repeat(64) };
   evidence.v1Selection = joinedV1Selection(evidence, status);
   assertV1InstalledSelection(installation, status, evidence);
   assert.throws(() => assertV1InstalledSelection(undefined, status, evidence));
   for (const patch of [{ state: 'failed', error: installation.status.error }, { source: 'override' },
-    { sourceRevision: undefined }, { nativeGeneration: 'v2' }, { version: '1.19.6' },
+    { sourceRevision: undefined }, { nativeGeneration: 'v2' }, { version: '1.19.4' }, { version: '1.19.6' },
     { binaryPath: 'C:\\TEST-foreign\\opencode.exe' }])
     assert.throws(() => assertV1InstalledSelection(installation, { ...status, ...patch }, evidence));
   for (const change of [
@@ -886,9 +888,9 @@ async function packagedV1SourceFixture(t) {
   await mkdir(store, { recursive: true }); await mkdir(managedRoot, { recursive: true });
   const binaryPath = path.join(managedRoot, 'opencode.exe'), manifestPath = path.join(managedRoot, 'current.json');
   await writeFile(binaryPath, 'TEST installed V1 bytes; never executed');
-  const managedRuntime = { version: '1.19.4', binaryPath, integrity: 'sha512-TEST', platformPackage: '@opencode/cli-windows-x64' };
+  const managedRuntime = { version: '1.19.5', binaryPath, integrity: 'sha512-TEST', platformPackage: '@opencode/cli-windows-x64' };
   await writeFile(manifestPath, JSON.stringify(managedRuntime));
-  const opencode = { ...await fingerprint(binaryPath), source: 'app-managed', version: '1.19.4' };
+  const opencode = { ...await fingerprint(binaryPath), source: 'app-managed', version: '1.19.5' };
   const installedManifest = await fingerprint(manifestPath);
   const evidence = { ...coldV1InstallationEvidence(), artifact: f.data.artifact, opencode, installedManifest, managedRuntime,
     installedFiles: await captureV1InstalledFiles(opencode, installedManifest) };
@@ -898,7 +900,7 @@ async function packagedV1SourceFixture(t) {
   const profile = { owner: { ...owner, profileId, storageRoot: store,
     nodeSha256: f.data.artifact.host.node.sha256, hostEntrySha256: f.data.artifact.host.entry.sha256 },
     management: [{ provider: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-config', executable }],
-    runtime: { providerTemplates: [{ provider: 'opencode', protocolRevision: '1.19.4', executable }] } };
+    runtime: { providerTemplates: [{ provider: 'opencode', protocolRevision: '1.19.5', executable }] } };
   const profilePath = path.join(hostRoot, 'profile.json'), descriptorPath = path.join(hostRoot, 'descriptor.json');
   await writeFile(profilePath, JSON.stringify(profile));
   const descriptor = { defaultOwner: owner, owners: [{ ...owner, storageRoot: store, profile: { profileId,
@@ -2098,11 +2100,12 @@ test('explicit candidate evidence survives real seed-to-start manifest handoff',
   await writeFile(
     platform,
     `
-    export { sameIdentity, ownedTree, windowsBuildEnvironmentPresence, projectWindowsBuildResult, readWindowsConfigureDetails } from ${JSON.stringify(platformHelper.href)};
+    export { sameIdentity, ownedTree, windowsBuildEnvironmentPresence, projectWindowsBuildResult } from ${JSON.stringify(platformHelper.href)};
     export const assertPortAvailable = () => { throw new Error('TEST_HANDOFF_VERIFIED_BEFORE_LAUNCH'); };
     export const powershell = () => { throw new Error('TEST_HANDOFF_UNEXPECTED_POWERSHELL'); };
     // This packaged-only mock must expose the dev E2E port helper, but never use it.
     export const allocateIsolatedCdpPort = () => { throw new Error('TEST_PACKAGED_PORT_ALLOCATION_FORBIDDEN'); };
+    export const readWindowsConfigureDetails = () => { throw new Error('TEST_PACKAGED_CONFIGURE_DETAILS_FORBIDDEN'); };
     export const processes = () => {
       if (process.argv[2] !== 'stop') return [];
       const launcher = {pid:101,parent:1,birth:${JSON.stringify(launcherBirth)},executable:'node'};

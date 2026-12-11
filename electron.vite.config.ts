@@ -11,6 +11,7 @@ import {
   resolvePostHogBuildKey,
 } from './src/shared/utils/posthogBuildPolicy'
 import { INHERITED_HARNESS_ENV_BANNER } from './src/main/utils/inheritedHarnessEnv'
+import { DEFAULT_GETTOK_ORIGIN } from './src/main/services/gateway/GetTokBuildOrigin'
 import { resolveSentryBuildEnvironment } from './src/shared/utils/sentryBuildPolicy'
 import { pinDocumentPreviewWorkers, sentryArtifactInventoryPlugin } from './scripts/build/sentryArtifactInventory'
 import { resolveSentryBuildIdentity } from './scripts/build/sentryBuildIdentity'
@@ -180,6 +181,10 @@ export default defineConfig({
       __BUILD_ID__: JSON.stringify(buildId),
       __RELEASE_CHANNEL__: JSON.stringify(releaseChannel),
       __SENTRY_ENVIRONMENT__: JSON.stringify(sentryEnvironment),
+      __GETTOK_ORIGIN__: JSON.stringify(firstNonEmptyEnv(
+        process.env.AGENT_TEAMS_GETTOK_ORIGIN, localEnv.AGENT_TEAMS_GETTOK_ORIGIN,
+        DEFAULT_GETTOK_ORIGIN
+      )),
       // Inject DSN at compile time - process.env.SENTRY_DSN is NOT available
       // at runtime in packaged Electron apps (only during CI build).
       'process.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN ?? ''),

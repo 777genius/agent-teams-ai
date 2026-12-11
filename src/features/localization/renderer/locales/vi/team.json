@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Xem {{provider}} không tắt nguồn chi trả GetTok. Hãy xác nhận đổi nhà cung cấp.",
+    "getTokOrdinaryActivate": "Dùng {{provider}}",
     "codexCatalogFallbackMessage": "Đang hiển thị danh sách mô hình dự phòng. Các mô hình dành riêng cho tài khoản và mới phát hành có thể bị thiếu.",
     "codexCatalogFallbackTitle": "Không thể sử dụng các mô hình Codex trực tiếp",
     "badges": {

@@ -439,6 +439,16 @@ describe('existing Host provisioning status API', () => {
     ).toBe(true);
     expect(f.legacy.cancelProvisioning).not.toHaveBeenCalled();
   });
+  it('keeps serving the admitted run after a live roster change', async () => {
+    const f = fixture();
+    f.configuration.launch.admission = { commandId: 'start', sourceRosterRevision: 'revision' };
+    f.configuration.launch.rosterRevision = 'revision-live-add';
+    expect(await f.teams.getProvisioningStatus(selectedRun)).toMatchObject({
+      runId: selectedRun,
+    });
+    f.configuration.launch.admission.sourceRosterRevision = 'revision-readmitted';
+    await expect(f.teams.getProvisioningStatus(selectedRun)).rejects.toThrow('selection changed');
+  });
   it('shows partial/human/unknown/failed/stopped states without declaring the whole Team ready', async () => {
     const f = fixture();
     const initial = await f.teams.getProvisioningStatus(selectedRun);
@@ -453,7 +463,11 @@ describe('existing Host provisioning status API', () => {
       ['failed', 'explicit-stop', 'disconnected'],
     ] as const) {
       Object.assign(member, {
-        status, reason, nativeReady: false, usable: false, controlAvailable: false,
+        status,
+        reason,
+        nativeReady: false,
+        usable: false,
+        controlAvailable: false,
       });
       f.configuration.launch.status = status === 'failed' ? 'failed' : 'pending';
       f.configuration.launch.ready = 0;
@@ -620,16 +634,31 @@ describe('existing Host provisioning status API', () => {
       members: launch.members.map((m) => ({
         memberId: m.memberId,
         binding: { memberId: m.memberId, generation: m.generation },
-        attempt: { ...m, status, reason, usable: false, nativeReady: false, controlAvailable: false },
+        attempt: {
+          ...m,
+          status,
+          reason,
+          usable: false,
+          nativeReady: false,
+          controlAvailable: false,
+        },
       })),
     });
     expect(projectLaunchSnapshot(raw('preparing', 'pending-bootstrap')).members[0]).toMatchObject({
       status: 'pending-bootstrap',
       reason: 'preparing',
     });
-    expect(projectLaunchSnapshot(raw('preparation-unsettled', 'unknown')).members[0]).toMatchObject({
-      status: 'unknown',
-      reason: 'preparation-unsettled',
+    expect(projectLaunchSnapshot(raw('preparation-unsettled', 'unknown')).members[0]).toMatchObject(
+      {
+        status: 'unknown',
+        reason: 'preparation-unsettled',
+      }
+    );
+    expect(
+      projectLaunchSnapshot(raw('preparation-unavailable', 'failed')).members[0]
+    ).toMatchObject({
+      status: 'failed',
+      reason: 'preparation-unavailable',
     });
     expect(() => projectLaunchSnapshot(raw('made-up', 'pending-bootstrap'))).toThrow();
   });

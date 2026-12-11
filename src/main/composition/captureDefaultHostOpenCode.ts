@@ -1,10 +1,10 @@
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { runtimeSourceNativeSelectionSchema } from '@agent-teams/legacy-agent-host/runtime-sources';
 import {
   classifyNativeVersion,
   getLatestQualifiedOpenCodeV2Version,
   getOpenCodeV2EngineVersion,
 } from '@features/opencode-compatibility';
-import { DEFAULT_HOST_OPENCODE_V1_VERSIONS } from '@features/opencode-runtime-installer';
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
 
 import type { HostSelectionInputs } from './prepareHostSelection';
@@ -28,9 +28,8 @@ export async function captureDefaultHostOpenCode(
   })
 ): Promise<Selection> {
   if (!binary) return {};
-  // Preserve the exact historical V1 protocol selection, without widening its qualification.
-  const v1 = DEFAULT_HOST_OPENCODE_V1_VERSIONS.find((version) => version === binary.version);
-  if (v1) return { opencodePath: binary.path, opencodeProtocolRevision: v1 };
+  if (isCanonicalOpenCodeV1Version(binary.version))
+    return { opencodePath: binary.path, opencodeProtocolRevision: binary.version };
   const native = classifyNativeVersion(binary.version);
   if (native.kind !== 'recognized' || native.generation !== 'v2') return {};
   const engine = getOpenCodeV2EngineVersion(native.version);

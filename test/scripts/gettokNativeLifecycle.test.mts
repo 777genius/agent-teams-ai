@@ -1,11 +1,71 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
-import { observeNativeLifecycle } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+import {
+  nativeDiagnosticEngineBinary,
+  observeNativeLifecycle,
+} from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+
+await test('native fixture ownership uses the canonical root for ordinary and aliased temp directories', async () => {
+  const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-canonical-root-')));
+  try {
+    const target = path.join(temporary, 'actual');
+    const alias = path.join(temporary, 'alias');
+    await mkdir(target);
+    await symlink(target, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    for (const location of [target, alias]) {
+      const root = await createNativeFixtureRoot(location);
+      assert.equal(root, await realpath(root));
+      assert.equal(path.dirname(root), target);
+      assert.equal(await readFile(path.join(root, '.gettok-native-e2e-owner'), 'utf8'), root);
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+await test('runtime diagnostic accepts only hash-qualified original or exact staged OpenCode', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-engine-pin-')));
+  try {
+    const original = path.join(root, 'gettok-native-desktop-fixture');
+    const local = path.join(original, 'opencode');
+    const staged = path.join(
+      root,
+      'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode'
+    );
+    const unrelated = path.join(root, 'gettok-native-desktop-fixture-other/opencode');
+    const contents = 'synthetic engine';
+    const hash = createHash('sha256').update(contents).digest('hex');
+    for (const binary of [local, staged, unrelated]) {
+      await mkdir(path.dirname(binary), { recursive: true });
+      await writeFile(binary, contents);
+    }
+    assert.equal(await nativeDiagnosticEngineBinary(root, original, local, hash), local);
+    assert.equal(await nativeDiagnosticEngineBinary(root, original, staged, hash), staged);
+    await assert.rejects(
+      nativeDiagnosticEngineBinary(root, original, staged, 'incorrect'),
+      /binary_mismatch/
+    );
+    await assert.rejects(
+      nativeDiagnosticEngineBinary(root, original, unrelated, hash),
+      /binary_mismatch/
+    );
+    await rm(staged);
+    await symlink(unrelated, staged);
+    await assert.rejects(
+      nativeDiagnosticEngineBinary(root, original, staged, hash),
+      /binary_mismatch/
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 /**
  * gettokNativeLifecycle.test.mts verifies finite native lifecycle evidence and
@@ -89,10 +149,10 @@ await test('structured and flattened native errors retain only fixed diagnostic 
   assert(!JSON.stringify(nested).includes(secret));
 
   const flattened = nativeLifecycleSummary(
-    line('stream error', `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`).replace(
-      'level=INFO',
-      'level=ERROR'
-    )
+    line(
+      'stream error',
+      `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`
+    ).replace('level=INFO', 'level=ERROR')
   ).events[0];
   assert.equal(flattened.errorClass, 'AI_APICallError');
   assert.equal(flattened.httpStatus, null);
@@ -118,10 +178,10 @@ await test('structured and flattened native errors retain only fixed diagnostic 
   assert(!JSON.stringify(stackOnly).includes(secret));
 
   const spoofed = nativeLifecycleSummary(
-    line('stream error', `error.error=${JSON.stringify('Bad Request AI_APICallError: ' + secret)}`).replace(
-      'level=INFO',
-      'level=ERROR'
-    )
+    line(
+      'stream error',
+      `error.error=${JSON.stringify('Bad Request AI_APICallError: ' + secret)}`
+    ).replace('level=INFO', 'level=ERROR')
   ).events[0];
   assert.equal(spoofed.errorClass, null);
   assert(!JSON.stringify(spoofed).includes(secret));
@@ -239,10 +299,22 @@ await test('lifecycle evidence bounds events, input, ordinals and fields', () =>
     ).join('\n')
   );
   assert.equal(many.events.length, 256);
-  assert.equal(many.events[63].run, 64);
-  assert.equal(many.events[64].run, null);
+  // The bounded window retains the latest events, while ordinals remain bounded
+  // and stable across the whole scanned tail.
+  assert.equal(many.events[0].run, 45);
+  assert.equal(many.events[19].run, 64);
+  assert.equal(many.events[20].run, null);
   assert(many.events.every((event) => event.runtime === null));
   assert.equal(many.truncated, true);
+  const lateError = nativeLifecycleSummary(
+    [
+      ...Array.from({ length: 300 }, () => line('creating instance')),
+      line('process', 'session.id=ses_A messageID=msg_A').replace('level=INFO', 'level=ERROR'),
+    ].join('\n')
+  );
+  assert.equal(lateError.events.length, 256);
+  assert.equal(lateError.events.at(-1)?.event, 'session_process_error');
+  assert.equal(lateError.truncated, true);
   assert.equal(nativeLifecycleSummary('x'.repeat(600_000)).truncated, true);
   assert.equal(nativeLifecycleSummary('\n'.repeat(5000)).truncated, true);
   const loop = nativeLifecycleSummary(line('loop', 'session.id=ses_A step=9999999999999999'));

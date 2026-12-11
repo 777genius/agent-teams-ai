@@ -56,6 +56,7 @@ export interface TokenUsageGatewayUsageSource {
   agentId?: string;
   firstUsageDay: string;
   lastBoundAt: string;
+  lastIssuedBoundAt?: string;
   lastUnboundAt?: string;
   hasActiveBinding: boolean;
   hasRuntimeArtifact: boolean;
@@ -97,6 +98,8 @@ export interface TokenUsageTaskAttributionSourcePort {
 
 export interface TokenUsageBudgetTeamAliasResolution {
   aliases: ReadonlyMap<string, string>;
+  /** Additional verified selection edges expand Usage reads, never budget identities. */
+  selectionAliases?: ReadonlyMap<string, string>;
   /** Unresolved project ownership makes the unaccounted spend unknown. */
   unresolvedNames: readonly string[];
 }

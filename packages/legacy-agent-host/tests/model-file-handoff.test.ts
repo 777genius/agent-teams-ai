@@ -67,7 +67,10 @@ import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { Driver } from './native-member-actions-fixture.ts';
 
 /** Actual Launch/Runtime/journal owners; only the native Session is a controlled TEST driver. */
-async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean } = {}) {
+async function fixture(
+  t: TestContext,
+  setup: { anchorOnlyPreparation?: boolean; beforeOpen?(): Promise<void> } = {}
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-model-file-handoff-')));
   const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', teamName: 'test-file-handoff' };
   const members = ['A', 'B'].map((memberId) => ({
@@ -408,7 +411,12 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
     isCurrent: (entry) => !denied.has(entry.profile.memberId),
     isSealed: () => sealed,
     assertWriter,
-    trackOpening: (pending) => (typeof pending === 'function' ? pending() : pending),
+    trackOpening: (pending, scope) => {
+      const open = () => (typeof pending === 'function' ? pending() : pending);
+      return setup.beforeOpen && scope?.operation === 'launch.member.open'
+        ? setup.beforeOpen().then(open)
+        : open();
+    },
     onProgress: () => {
       progress++;
       progressed.resolve();
@@ -496,7 +504,15 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
 }
 
 test('queued opening retains its original proof when an equal competing continuation resumes first', async (t) => {
-  const f = await fixture(t),
+  const entered = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  const f = await fixture(t, {
+      async beforeOpen() {
+        entered.resolve();
+        await release.promise;
+      },
+    }),
     entry = f.entries.get('A')!,
     pair = f.prepared.get('A')!;
   const fileKey = pair.fileKey;
@@ -509,9 +525,11 @@ test('queued opening retains its original proof when an equal competing continua
     cutoff: Date.now() + 30000,
   });
   const before = f.launch.readModelReadiness(f.selected(entry)).consumer;
-  const competitor = Promise.resolve().then(() => {
+  const competitor = entered.promise.then(() => {
     f.events.push('competitor');
     assert.equal(f.launch.readModelReadiness(f.selected(entry)).attempt.claimed, true);
+    assert.equal(f.contexts.length, 0, 'the real opening is held before provider allocation');
+    assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
     assert.throws(() => f.install(entry), { code: 'held' });
     assert.throws(() => f.install(entry, { reference: structuredClone(pair.reference), fileKey }), {
       code: 'held',
@@ -547,8 +565,15 @@ test('queued opening retains its original proof when an equal competing continua
     opening = f.launch.startMember('A');
   assert.ok(opening);
   assert.equal(entry.modelReadinessFileHandoff, handoff);
-  await competitor;
-  await opening;
+  try {
+    await Promise.race([
+      competitor,
+      opening.then(() => assert.fail('opening completed without entering its allocation barrier')),
+    ]);
+  } finally {
+    release.resolve();
+    await opening;
+  }
   assert.deepEqual(f.events, ['competitor', 'factory-A']);
   assert.equal(f.contexts[0]?.readinessFileKey, fileKey.proof);
   assert.equal(entry.modelReadinessFileHandoff, undefined);
@@ -557,6 +582,10 @@ test('queued opening retains its original proof when an equal competing continua
 });
 
 test('historical native Restart permits own retirement but never renews the original readiness', async (t) => {
+  // These serial readonly observations share one original action cutoff. Advance
+  // its Date explicitly below; actual preparation/launch timing is tested separately.
+  const observationNow = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: observationNow });
   const f = await fixture(t),
     entry = f.entries.get('A')!;
   f.install(entry);
@@ -746,6 +775,63 @@ test('historical native Restart permits own retirement but never renews the orig
         f.denied.delete('A');
       }
       assert.throws(rejected.assertCurrent, { code: 'held' });
+    }
+  );
+  await t.test(
+    'owner loss inside the readonly account observation is checked before return',
+    async (t) => {
+      const rejected = await captureNativeRestartReadiness(options);
+      const read = f.management.probes.readReadinessProvenance.bind(f.management.probes);
+      const changed = t.mock.method(
+        f.management.probes,
+        'readReadinessProvenance',
+        (...args: Parameters<typeof read>) => {
+          const result = read(...args);
+          f.denied.add('A');
+          return result;
+        }
+      );
+      try {
+        assert.throws(rejected.assertCurrent, { code: 'held' });
+      } finally {
+        changed.mock.restore();
+        f.denied.delete('A');
+      }
+      assert.throws(
+        rejected.assertCurrent,
+        { code: 'held' },
+        'restoring authority never revives the lost proof'
+      );
+    }
+  );
+  await t.test('a completed readonly observation does not survive a later owner loss', async () => {
+    let current = true;
+    const rejected = await captureNativeRestartReadiness({
+      ...options,
+      isCurrent: () => current && isCurrent(),
+    });
+    assert.doesNotThrow(rejected.assertCurrent);
+    await Promise.resolve();
+    current = false;
+    assert.throws(rejected.assertCurrent, { code: 'held' });
+    current = true;
+    assert.throws(
+      rejected.assertCurrent,
+      { code: 'held' },
+      'a later restored owner is a different observation'
+    );
+  });
+  await t.test(
+    'the exact original cutoff expires an observation and cannot be rolled back',
+    async () => {
+      const expired = await captureNativeRestartReadiness(options);
+      t.mock.timers.setTime(options.cutoff);
+      try {
+        assert.throws(expired.assertCurrent, { code: 'held' });
+      } finally {
+        t.mock.timers.setTime(observationNow);
+      }
+      assert.throws(expired.assertCurrent, { code: 'held' });
     }
   );
   await t.test(

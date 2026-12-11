@@ -3,6 +3,7 @@ import { runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { selectOpenCodeV2LaunchModel } from './openCodeV2ModelSelection.js';
+import { withOpenCodeSelectedProvider } from './withOpenCodeSelectedProvider.js';
 import { withOpenCodeModelLimits } from '../adapters/providers/withOpenCodeModelLimits.js';
 import {
   openCodeManagedPreferencesDigest,
@@ -154,6 +155,10 @@ export function applyLaunchConfiguration(
 
   const preferences = profile.provider === 'opencode' ? profile.managedPreferences : undefined;
   if (profile.provider === 'opencode' && profile.nativeGeneration !== 'v2') {
+    profile.environment = withOpenCodeSelectedProvider(
+      profile.environment,
+      profile.nativeOptions.providerId
+    );
     const limits = selectedOpenCodeManagedLimits(
       preferences,
       `${profile.nativeOptions.providerId}/${profile.model}`

@@ -5,6 +5,8 @@ import * as path from 'path';
 const STALE_TIMEOUT_MS = 30_000;
 const ACQUIRE_TIMEOUT_MS = 5_000;
 const RETRY_INTERVAL_MS = 20;
+const RELEASE_ATTEMPTS = 3;
+const RELEASE_RETRY_CODES = new Set(['EIO', 'EPERM', 'EACCES', 'EBUSY']);
 
 export interface FileLockOptions {
   acquireTimeoutMs?: number;
@@ -161,20 +163,22 @@ interface LockInfo {
   content: string | null;
 }
 
+// Only owners whose protected work has ended can leave release custody here.
+// A later acquisition may finish that exact cleanup; active owners never enter it.
+const retainedReleases = new Map<string, { token: string; stat: fs.Stats }>();
+
 function readLockInfo(lockPath: string): LockInfo | null {
   const stat = statOrMissing(lockPath);
   if (!stat) return null;
   return { stat, content: stat.isFile() ? readOrMissing(lockPath) : null };
 }
 
+function sameFile(left: fs.Stats, right: fs.Stats): boolean {
+  return left.dev === right.dev && left.ino === right.ino && left.birthtimeMs === right.birthtimeMs;
+}
+
 function sameLock(left: LockInfo, right: LockInfo | null): boolean {
-  return (
-    right !== null &&
-    left.stat.dev === right.stat.dev &&
-    left.stat.ino === right.stat.ino &&
-    left.stat.birthtimeMs === right.stat.birthtimeMs &&
-    left.content === right.content
-  );
+  return right !== null && sameFile(left.stat, right.stat) && left.content === right.content;
 }
 
 function recoverDataLock(lockPath: string, options: Required<FileLockOptions>): void {
@@ -203,30 +207,60 @@ function recoverDataLock(lockPath: string, options: Required<FileLockOptions>): 
   if (sameLock(observed, readLockInfo(lockPath))) unlinkOrMissing(lockPath);
 }
 
-function releaseLock(lockPath: string, token: string): void {
-  const observed = readLockInfo(lockPath);
-  const lines = observed?.content?.split('\n');
-  if (lines?.[0] === String(process.pid) && lines[2] === token) unlinkOrMissing(lockPath);
+function releaseLock(lockPath: string, token: string, owned: fs.Stats): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const observed = readLockInfo(lockPath);
+      const lines = observed?.content?.split('\n');
+      // A failed unlink may have completed before reporting an error. Recheck
+      // this exact token and file identity; never remove a successor on retry.
+      if (
+        observed?.stat.isFile() &&
+        lines?.[0] === String(process.pid) &&
+        lines[2] === token &&
+        sameFile(owned, observed.stat) &&
+        sameLock(observed, readLockInfo(lockPath))
+      )
+        unlinkOrMissing(lockPath);
+      if (retainedReleases.get(lockPath)?.token === token) retainedReleases.delete(lockPath);
+      return;
+    } catch (error) {
+      if (attempt >= RELEASE_ATTEMPTS || !RELEASE_RETRY_CODES.has(codeOf(error) ?? '')) {
+        retainedReleases.set(lockPath, { token, stat: owned });
+        throw error;
+      }
+      // Bound release recovery independently of wall-clock changes, including
+      // for synchronous callers. Exhaustion still reports the original error.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_INTERVAL_MS);
+    }
+  }
 }
 
-function tryAcquire(lockPath: string, options: Required<FileLockOptions>, token: string): boolean {
+function tryAcquire(
+  lockPath: string,
+  options: Required<FileLockOptions>,
+  token: string
+): fs.Stats | null {
+  const retained = retainedReleases.get(lockPath);
+  if (retained) releaseLock(lockPath, retained.token, retained.stat);
   fs.mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
   const gate = `${lockPath}-transition-v2`;
   const entry = acquireGate(gate, token);
-  if (entry === null) return false;
-  let published = false;
+  if (entry === null) return null;
+  let published: fs.Stats | null = null;
   try {
     try {
       recoverDataLock(lockPath, options);
-      if (statOrMissing(lockPath)) return false;
+      if (statOrMissing(lockPath)) return null;
       const candidate = `${lockPath}.candidate-${process.pid}-${randomUUID()}`;
       try {
         writeComplete(candidate, `${process.pid}\n${Date.now()}\n${token}\n`);
+        const identity = fs.lstatSync(candidate);
         try {
           // Hard link is no-replace publication of complete bytes, including on
           // Windows. Unsupported filesystems fail; never fall back to canonical wx.
           fs.linkSync(candidate, lockPath);
-          published = true;
+          published = identity;
         } catch (error) {
           if (codeOf(error) !== 'EEXIST') throw error;
         }
@@ -242,7 +276,7 @@ function tryAcquire(lockPath: string, options: Required<FileLockOptions>, token:
   } catch (error) {
     // A cleanup error after publication must not strand a live owner whose
     // callback was never entered. Release needs no gate: live PIDs cannot be stolen.
-    if (published) releaseLock(lockPath, token);
+    if (published) releaseLock(lockPath, token, published);
     throw error;
   }
 }
@@ -272,8 +306,8 @@ export function withFileLockSync<T>(
   const lockPath = `${filePath}.lock`;
   const deadline = Date.now() + resolvedOptions.acquireTimeoutMs;
   const token = resolvedOptions.preventLiveOwnerTakeover ? `strict-${randomUUID()}` : randomUUID();
-
-  while (!tryAcquire(lockPath, resolvedOptions, token)) {
+  let owned: fs.Stats | null;
+  while (!(owned = tryAcquire(lockPath, resolvedOptions, token))) {
     if (Date.now() >= deadline) {
       throw new Error(`File lock timeout: ${filePath}`);
     }
@@ -283,7 +317,7 @@ export function withFileLockSync<T>(
   try {
     return fn();
   } finally {
-    releaseLock(lockPath, token);
+    releaseLock(lockPath, token, owned);
   }
 }
 
@@ -296,8 +330,8 @@ export async function withFileLock<T>(
   const lockPath = `${filePath}.lock`;
   const deadline = Date.now() + resolvedOptions.acquireTimeoutMs;
   const token = resolvedOptions.preventLiveOwnerTakeover ? `strict-${randomUUID()}` : randomUUID();
-
-  while (!tryAcquire(lockPath, resolvedOptions, token)) {
+  let owned: fs.Stats | null;
+  while (!(owned = tryAcquire(lockPath, resolvedOptions, token))) {
     if (Date.now() >= deadline) {
       throw new Error(`File lock timeout: ${filePath}`);
     }
@@ -307,6 +341,6 @@ export async function withFileLock<T>(
   try {
     return await fn();
   } finally {
-    releaseLock(lockPath, token);
+    releaseLock(lockPath, token, owned);
   }
 }

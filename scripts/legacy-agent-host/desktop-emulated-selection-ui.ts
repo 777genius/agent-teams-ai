@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
-import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { hostLaunchRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { processTable } from './desktop-backend-observations.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
@@ -176,6 +176,8 @@ export async function runDesktopEmulatedSelectionUi(cdp: UiCdpPort & { evaluate(
     const capture = array(owner.runtimeCaptures)[0]!;
     const launched = await json(join(execution.root, '.host-owner/launches', jsonDigest(capture.launchId) + '.json'));
     const definition = structuredClone(record(launched.definition)); assert.equal(definition.launchId, capture.launchId);
+    // Same admission as the Host launch summary: the run keeps the roster it was admitted with.
+    const admitted = record(launched.preparation ?? launched).sourceRosterRevision;
     const source = record(definition.capture), settings = record(source.savedSettings), members = array(source.members);
     assert.equal(members.length, 1); assert.equal(members[0]!.role, 'lead');
     assert.equal(settings.providerId, 'codex'); assert.equal(settings.model, selected.model); assert.equal(settings.effort, selected.effort);
@@ -195,7 +197,7 @@ export async function runDesktopEmulatedSelectionUi(cdp: UiCdpPort & { evaluate(
     assert.equal((await effects()).filter(row => row.pid === thread.pid && row.event === 'input' && row.marker === 'TEST_UI_BOOT').length, 1);
     await projectSelection?.assertRun(capture.launchId);
     return { ...selected, execution, projectSelection, capture, definition, session, initial: structuredClone(initial), thread,
-      memberName: String(members[0]!.name) };
+      memberName: String(members[0]!.name), admitted: typeof admitted === 'string' ? admitted : undefined };
   };
   type Live = Awaited<ReturnType<typeof launch>>;
   const leadSelector = (live: Live) => {
@@ -238,8 +240,9 @@ export async function runDesktopEmulatedSelectionUi(cdp: UiCdpPort & { evaluate(
       const table = processTable();
       if (table.some(row => row.pid === live.thread.pid)) return false;
       if (!observeStoppedUi) return true;
-      const key = hostTeamSelectionKey(live.handleId), runId = hostTeamRunId(live.execution.handleId,
-        live.definition.launchId as string, live.definition.rosterRevision as string);
+      const key = hostTeamSelectionKey(live.handleId), runId = hostLaunchRunId(live.execution.handleId, {
+        launchId: live.definition.launchId as string, rosterRevision: live.definition.rosterRevision as string,
+        ...(live.admitted ? { admission: { sourceRosterRevision: live.admitted } } : {}) });
       options.assertOwnedRenderer();
       const remaining = deadline - Date.now();
       assert.ok(remaining > 0, 'original stopped UI observation; original action is never repeated');

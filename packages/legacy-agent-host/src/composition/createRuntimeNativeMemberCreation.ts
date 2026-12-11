@@ -7,6 +7,8 @@ import {
 import type { PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { assertNativeMemberAllocationAllowed } from './assertNativeMemberAllocationAllowed.js';
+import type { NativeMemberAllocationGuard } from './assertNativeMemberAllocationAllowed.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerError } from '../team/contracts.js';
@@ -54,6 +56,7 @@ import type { PrepareRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTempl
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import { runtimeRecipeRawSelection } from './runtimeRecipe.js';
+import { compileRuntimeMemberProfile } from './runtimeCaptureSource.js';
 
 export interface RetainedNativeLaunch {
   team: HostedTeam;
@@ -112,22 +115,33 @@ export function createRuntimeNativeMemberCreation(options: {
         )
           throw new TeamOwnerError('hold');
         const owner = team.owner.nativeRoster.nativeCreation();
+        let nativeAdmission: NativeMemberAllocationGuard | undefined;
         const current = () => {
           options.assertCurrent();
           source.assertCurrent();
           if (!capturedMcpSourceCurrent(sourceEntry.profile)) throw new TeamOwnerError('hold');
+          nativeAdmission?.();
         };
+        const leadProvider = sourceEntry.profile.provider === 'claude'
+          ? 'anthropic' : sourceEntry.profile.provider;
         const usecase = createNativeMemberCreation({
           owner,
           assertCurrent: options.assertCurrent,
           runtime: {
+            assertAdmission(input, expected) {
+              const intent = nativeMemberCaptureSource(team, input, expected, leadProvider);
+              const selected = runtimeRecipeRawSelection(
+                options.profile.runtime, team.definition.binding.teamId,
+                expected.memberId, input.member.providerId
+              );
+              // Read-only source admission precedes roster publication; the same guard survives preparation.
+              nativeAdmission = assertNativeMemberAllocationAllowed(compileRuntimeMemberProfile(
+                selected.recipe, intent, intent.member, leadProvider, intent.launchId
+              ));
+            },
             async prepare(input, expected, original) {
               current();
               if (!options.preflight) throw new TeamOwnerError('hold');
-              const leadProvider =
-                sourceEntry.profile.provider === 'claude'
-                  ? 'anthropic'
-                  : sourceEntry.profile.provider;
               const selected = runtimeRecipeRawSelection(
                 options.profile.runtime,
                 team.definition.binding.teamId,
@@ -314,6 +328,7 @@ export function createRuntimeNativeMemberCreation(options: {
                 recipeIdentity: structuredClone(recipeIdentity.identity),
               };
               const compiledProfile = compileNativeMemberProfile(team, capture, selectedRecipe);
+              const compiledAdmission = assertNativeMemberAllocationAllowed(compiledProfile);
               const compiledIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
                 profile: compiledProfile,
                 previous: recipeIdentity,
@@ -371,12 +386,19 @@ export function createRuntimeNativeMemberCreation(options: {
                 return undefined;
               };
               preparing();
+              const assertNativeAdmissionCurrent = () => {
+                nativeAdmission?.();
+                compiledAdmission(entry.profile);
+              };
+              assertNativeAdmissionCurrent();
               return {
                 ...compiled,
                 targetTeam,
                 entry,
+                assertNativeAdmissionCurrent,
                 publishOriginal() {
                   current();
+                  assertNativeAdmissionCurrent();
                   const row = readNativeRuntimeCaptureOriginal(
                     options.profile,
                     retained.team,
@@ -402,6 +424,7 @@ export function createRuntimeNativeMemberCreation(options: {
               };
             },
             expected(captured, authorized) {
+              captured.assertNativeAdmissionCurrent();
               const { capture, input, profile, selection } = captured;
               const pairs = readMemberProfilePairs(captured.entry);
               retained.launch.appendExpectedNativeMember(
@@ -436,6 +459,7 @@ export function createRuntimeNativeMemberCreation(options: {
             async install(captured, assertAllocationCurrent) {
               const guard = () => {
                 current();
+                captured.assertNativeAdmissionCurrent();
                 assertAllocationCurrent();
                 owner.withConfigured(captured.source, captured.input, () => {});
               };

@@ -10,6 +10,10 @@ import {
 import { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import { createCapturedHostBackup } from '../application/createCapturedHostBackup';
 import { ForegroundModelChecks } from '../application/ForegroundModelChecks';
+import {
+  createConfiguredTeamOperation,
+  withTeamCreationOperations,
+} from '../application/HostTeamOperations';
 import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamModels';
 import { refreshRequestedRuntimeSources } from '../application/refreshRequestedRuntimeSources';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
@@ -29,6 +33,8 @@ import { CapturedStoppedTeamImport } from '../infrastructure/stopped-import/Capt
 
 import { captureHostPromptSuggestions } from './captureHostPromptSuggestions';
 import { createDesktopBackendFacade } from './createDesktopBackendFacade';
+import { createOriginalHostTeamOperations } from './createOriginalHostTeamOperations';
+import { projectDesktopRegistryHandle } from './DesktopBackendCompositionContext';
 import { DesktopBackendManagementTargets } from './DesktopBackendManagementTargets';
 import { createAccountTeamPreparation } from './prepareCreatedAccountTeam';
 import { registerDesktopBackendOwners } from './registerDesktopBackendOwners';
@@ -58,6 +64,7 @@ export type { DesktopBackendFeatureOptions } from './DesktopBackendOptions';
 
 export class DesktopBackendFeature {
   readonly facade: BackendOperationsFacade;
+  readonly originalTeamOperations: ReturnType<typeof createOriginalHostTeamOperations>;
   readonly prepareCreatedTeam: ReturnType<typeof createAccountTeamPreparation>;
   private readonly store: HandleBindingStore;
   private router?: BackendOwnerRouter;
@@ -143,6 +150,9 @@ export class DesktopBackendFeature {
       capture: (contextId, guard) => this.captureTeamCreation(contextId, guard),
     });
     this.facade = createDesktopBackendFacade(context);
+    this.originalTeamOperations = createOriginalHostTeamOperations(context, (contextId, guard) =>
+      this.registry(contextId, guard)
+    );
   }
 
   initialize(): Promise<void> {
@@ -302,24 +312,7 @@ export class DesktopBackendFeature {
     assertBackendRequestGuard(guard);
     if (record.contextId !== contextId || !this.router || this.sealed)
       throw new BackendRoutingError('forbidden');
-    const entry: DesktopBackendDescriptor['handles'][number] = {
-      handleId: record.binding.handleId,
-      owner,
-      contextId,
-      label: record.displayName || record.teamName,
-      ...(record.projectContextMode ? { projectContextMode: record.projectContextMode } : {}),
-      ...(record.projectContext
-        ? {
-            projectContext: {
-              logicalHandleId: record.projectContext.logicalHandleId,
-              projectPath: record.projectContext.projectPath,
-              workContextId: record.projectContext.workContextId,
-            },
-          }
-        : {}),
-      members: record.members,
-      scope: record.binding.scope,
-    };
+    const entry = projectDesktopRegistryHandle(record, owner, contextId);
     const prior = this.handleDefinitions().find((row) => row.handleId === entry.handleId);
     if (prior && JSON.stringify(prior) !== JSON.stringify(entry))
       throw new BackendRoutingError('binding-conflict');
@@ -492,37 +485,49 @@ export class DesktopBackendFeature {
     const captured = structuredClone(payload);
     if (captured.contextId !== contextId) throw new BackendRoutingError('forbidden');
     const target = await this.registry(contextId, guard);
-    let receipt;
-    try {
-      receipt = await target.client.create(commandId, captured, guard);
-    } catch (originalError) {
-      // An uncertain response permits one original read, never a replacement create.
-      receipt = await target.client.lookup(commandId, captured, guard);
-      if (!receipt) throw originalError;
-    }
-    if (receipt.commandId !== commandId || receipt.phase !== 'published')
-      throw new BackendRoutingError('hold', 'unknown');
-    await this.registerDynamic(receipt.record, target.owner, contextId, guard);
-    return { handleId: receipt.record.binding.handleId };
+    if (!this.router) throw new BackendRoutingError('unavailable');
+    return createConfiguredTeamOperation({
+      client: target.client,
+      ownerResourceRef: this.router.ownerDisplayRef(target.owner),
+      commandId,
+      payload: captured,
+      guard,
+      integration: this.options.teamOperations?.(),
+      register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
+    });
   }
 
   /** Captures one creation owner for preparation, polling and original cleanup. */
   async captureTeamCreation(contextId: string, guard: BackendRequestGuard) {
     const target = await this.registry(contextId, guard);
     const captured = this.clients.get(ownerKey(target.owner));
-    if (!this.router || !captured) throw new BackendRoutingError('unavailable');
+    const router = this.router;
+    if (!router || !captured) throw new BackendRoutingError('unavailable');
     return this.managementTargets.creationAccounts.wrap(
       contextId,
-      captureCreatedTeamConversation({
-        ...target,
-        router: this.router,
-        contextId,
-        guard,
-        requestTimeoutMs: captured.client.profile.requestTimeoutMs,
-        refreshSources: (cwd, profileId, providers) =>
-          this.refreshLaunchConfiguration(contextId, cwd, guard, undefined, profileId, providers),
-        register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
-      })
+      withTeamCreationOperations(
+        (creationCapture) =>
+          captureCreatedTeamConversation({
+            ...target,
+            router,
+            contextId,
+            guard,
+            requestTimeoutMs: captured.client.profile.requestTimeoutMs,
+            creationCapture,
+            refreshSources: (cwd, profileId, providers) =>
+              this.refreshLaunchConfiguration(
+                contextId,
+                cwd,
+                guard,
+                undefined,
+                profileId,
+                providers
+              ),
+            register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
+          }),
+        { contextId, ownerResourceRef: router.ownerDisplayRef(target.owner) },
+        () => this.options.teamOperations?.()
+      )
     );
   }
 

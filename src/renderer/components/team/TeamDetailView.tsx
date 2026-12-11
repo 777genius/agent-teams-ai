@@ -152,7 +152,6 @@ import { TeamOfflineStatusBanner } from './TeamOfflineStatusBanner';
 import { TeamStatusBadge } from './TeamStatusBadge';
 import { useTeamStopControl } from './useTeamStopControl';
 
-import type { AddMemberEntry } from './dialogs/AddMemberDialog';
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
 import type { TeamMessagesPanelMode } from '@renderer/types/teamMessagesPanelMode';
 import type { InboxMessage } from '@shared/types';
@@ -3398,7 +3397,7 @@ export const TeamDetailView = memo(function TeamDetailView({
               {canEditDefinition && addMemberDialogOpen && (
                 <AddMemberDialog
                   open={addMemberDialogOpen}
-                  teamName={teamName}
+                  teamName={isHostTeamSelectionKey(logicalTeamName) ? logicalTeamName : teamName}
                   displayName={logicalTeamName ? data.config.name : undefined}
                   existingNames={membersWithLiveBranches.map((m) => m.name)}
                   existingMembers={membersWithLiveBranches}

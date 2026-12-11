@@ -265,3 +265,10 @@ export class TeamOwnerError extends Error {
     super(`Team operation ${code}`);
   }
 }
+
+/** Native control lacks the managed model owner's required source admission. */
+export class NativeManagedModelAdmissionHold extends TeamOwnerError {
+  constructor() {
+    super('hold');
+  }
+}
