@@ -33,7 +33,7 @@ concurrency:
 jobs:
   desktop:
     name: Real Electron + standalone Node E2E with isolated vault
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6

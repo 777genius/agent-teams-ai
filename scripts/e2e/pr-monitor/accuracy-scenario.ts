@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import { desktopJsLiteral } from './desktopJsLiteral.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,
@@ -20,6 +22,48 @@ import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 import type { InflightEstimateLog } from '@pr-monitor/core';
 import type { NativeScenario } from './scenario.ts';
 import type { LocalRestartInput } from './local-history-scenario.ts';
+
+/** Only the owned TEST preference and session-directory metadata; never other storage values. */
+async function restartStorageDiagnostic(
+  s: NativeScenario,
+  userData: string,
+  preferenceKey: string
+) {
+  const observed = await s
+    .client()
+    .evaluate(
+      `(()=>({url:location.href,origin:location.origin,prefs:localStorage.getItem(${desktopJsLiteral(preferenceKey)}),keyCount:localStorage.length}))()`
+    );
+  assert(isRecord(observed) && typeof observed.url === 'string');
+  const value = observed.prefs;
+  const storage = [];
+  for (const directory of ['Local Storage/leveldb', 'Partitions/dev/Local Storage/leveldb']) {
+    try {
+      const entry = await lstat(path.join(userData, directory));
+      storage.push({
+        directory,
+        exists: true,
+        isDirectory: entry.isDirectory(),
+        isSymbolicLink: entry.isSymbolicLink(),
+        modifiedAt: entry.mtimeMs,
+      });
+    } catch (error) {
+      if (!isRecord(error) || error.code !== 'ENOENT') throw error;
+      storage.push({ directory, exists: false });
+    }
+  }
+  return {
+    protocol: new URL(observed.url).protocol,
+    documentUrlSha256: createHash('sha256').update(observed.url).digest('hex'),
+    origin: observed.origin === 'null' ? 'null' : new URL(observed.url).origin,
+    preferencePresent: typeof value === 'string',
+    preferenceSha256:
+      typeof value === 'string' ? createHash('sha256').update(value).digest('hex') : null,
+    preferenceBytes: typeof value === 'string' ? Buffer.byteLength(value) : 0,
+    localStorageKeyCount: observed.keyCount,
+    storage,
+  };
+}
 
 async function ledgers(directory: string): Promise<{ file: string; value: InflightEstimateLog }[]> {
   const files = await readdir(directory).catch((error: unknown) => {
@@ -193,6 +237,7 @@ export async function qualifyObservedAccuracy(
   input: {
     userData: string;
     headSha: string;
+    workflowDefinitions: boolean;
     local: LocalRestartInput;
     openProject(): Promise<void>;
     restart(): Promise<{ previousPid: number; nextPid: number; readsBeforeLaunch: number }>;
@@ -224,24 +269,36 @@ export async function qualifyObservedAccuracy(
     estimate.displayedAt >= visibility.revealedAt,
     'The forecast was recorded before it returned onscreen'
   );
-  const running = await readBoard(s, 'calibrated-pr-forecast');
+  const running = await readBoard(s, 'observed-pr-forecast');
   const run = running.pullRequests
     .find((pull) => pull.number === ETA_PR)
     ?.ci?.runs.find((item) => item.id === 90);
-  assert(run?.definition);
-  assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
-  assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
-  assert.equal(run.definition.runBinding?.headSha, input.headSha);
+  assert(run && run.id === 90 && run.attempt === 1 && run.headSha === input.headSha);
   const span = projectRepositoryBoardToInflight(running)
     .prs.find((pull) => pull.number === ETA_PR)
     ?.spans.find((item) => item.kind === 'checks' && item.current === true);
   assert(span);
-  assert.equal(span.stageHistory?.sampleCount, 2);
-  assert(
-    span.calibration &&
-      span.calibration.sampleCount > 0 &&
-      span.calibration.errorBandSeconds !== null
-  );
+  if (input.workflowDefinitions) {
+    assert(run.definition);
+    assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
+    assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
+    assert.equal(run.definition.runBinding?.headSha, input.headSha);
+    assert.equal(span.stageHistory?.sampleCount, 2);
+    assert(
+      span.calibration &&
+        span.calibration.sampleCount > 0 &&
+        span.calibration.errorBandSeconds !== null
+    );
+  } else {
+    assert.equal(run.definition, undefined, 'Device Flow acquired a private workflow definition');
+    assert.equal(span.workflow, null);
+    assert.equal(span.historyKey, null);
+    assert.equal(span.stageHistory, undefined);
+    assert.equal(span.calibration?.state, 'uncalibrated');
+    assert.equal(span.calibration.sampleCount, 0);
+    assert.equal(span.calibration.factor, 1);
+    assert.equal(span.calibration.errorBandSeconds, null);
+  }
   assert.equal(open.value.open.filter(matches).length, 1);
   assert.equal(open.value.scored.filter(matches).length, 0);
   assert(estimate.generation.length > 0 && estimate.algorithm.length > 0);
@@ -255,10 +312,18 @@ export async function qualifyObservedAccuracy(
   const forecastTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(forecastTriggerSelector)})`;
   await hoverForecastEnd(board, forecastTrigger);
   const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
-  assert(
-    forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
-    'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
-  );
+  if (input.workflowDefinitions)
+    assert(
+      forecastTooltip.text.includes('replay samples') &&
+        !forecastTooltip.text.includes('No comparable'),
+      'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
+    );
+  else
+    assert(
+      forecastTooltip.text.includes('No comparable replay samples') &&
+        forecastTooltip.text.includes('fallback estimate'),
+      'Definition-free forecast hid its lack of comparable replay calibration'
+    );
   await board.neutralPointer();
   await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
   await s
@@ -335,9 +400,11 @@ export async function qualifyObservedAccuracy(
   // taking the last persisted layout. A final poll can change the snapshot-relative
   // horizontal anchor between a storage read and process shutdown.
   assert.equal(
-    await s.client().evaluate(
-      "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
-    ),
+    await s
+      .client()
+      .evaluate(
+        "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
+      ),
     true
   );
   await s
@@ -353,8 +420,18 @@ export async function qualifyObservedAccuracy(
   await waitForNativeReadsToSettle(s);
   // A scroll committed by the last render uses the existing 300ms preference debounce.
   await pause(350);
-  const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
-  const previousPrefs = await s.client().evaluate(prefs);
+  const preferenceKey =
+    'inflight:view:v1:' + encodeURIComponent(JSON.stringify([s.request.contextId, s.request.projectId]));
+  const previousPrefs = await s
+    .client()
+    .evaluate(`localStorage.getItem(${desktopJsLiteral(preferenceKey)})`);
+  const restartStorage = {
+    before: await restartStorageDiagnostic(s, input.userData, preferenceKey),
+    after: null as Awaited<ReturnType<typeof restartStorageDiagnostic>> | null,
+    restart: null as Awaited<ReturnType<typeof input.restart>> | null,
+  };
+  const storageReceipt = path.join(s.output, 'e09-restart-storage.json');
+  await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(
@@ -367,6 +444,9 @@ export async function qualifyObservedAccuracy(
       Number.isFinite(saved.leftBeforeNowMs)
   );
   const restarted = await input.restart();
+  restartStorage.restart = restarted;
+  restartStorage.after = await restartStorageDiagnostic(s, input.userData, preferenceKey);
+  await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert.equal(
     (await s.audit()).length,
     restarted.readsBeforeLaunch,
@@ -385,7 +465,9 @@ export async function qualifyObservedAccuracy(
     scored.value.scored.filter(matches),
     'Normal app disposal lost completed accuracy observations'
   );
-  const restoredPrefs = await s.client().evaluate(prefs);
+  const restoredPrefs = await s
+    .client()
+    .evaluate(`localStorage.getItem(${desktopJsLiteral(preferenceKey)})`);
   assert(typeof restoredPrefs === 'string');
   const restoredViewPrefs: unknown = JSON.parse(restoredPrefs);
   assert(
@@ -402,9 +484,7 @@ export async function qualifyObservedAccuracy(
     );
   }
   const horizontalDriftCssPx =
-    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
-      saved.pxPerMin) /
-    60_000;
+    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) * saved.pxPerMin) / 60_000;
   assert(
     Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
     `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
@@ -485,7 +565,8 @@ export async function qualifyObservedAccuracy(
         restoredScore: restored.projection?.accuracy.checks,
         recoveredScore: recovered.projection?.accuracy.checks,
         ledger: scored.file,
-        workflowDefinition: run.definition,
+        workflowDefinitionsAvailable: input.workflowDefinitions,
+        workflowDefinition: run.definition ?? null,
         stageHistory: span.stageHistory,
         calibration: span.calibration,
         outerScrollVisibility: {

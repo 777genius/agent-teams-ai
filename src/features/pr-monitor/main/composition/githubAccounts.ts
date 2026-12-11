@@ -20,6 +20,7 @@ import type {
 } from '../../core/application/deviceAuthorization';
 import type { MonitorAccount } from '../../core/application/projectMonitor';
 import type { createGitHubReaders } from './githubReaders';
+import type { GitHubTransport } from '@pr-monitor/github';
 
 export interface GitHubCredentialStore {
   read(): Promise<OAuthCredential | null>;
@@ -162,9 +163,41 @@ export function createGitHubAccounts(options: {
           throw new GitHubAuthorizationError('GitHub account changed.');
         if (signal.aborted || connection !== authority || connection.signal.aborted)
           throw new Error('GitHub disconnected.');
-        const transport = createFetchTransport({
+        const baseTransport = createFetchTransport({
           getToken: async () => (await token(connection, credential.accountId)).accessToken,
         });
+        // The shared App intentionally has no Contents permission. Do not issue
+        // private workflow-definition reads through Device Flow; the board can
+        // still show the run using its Actions metadata.
+        const transport: GitHubTransport = Object.assign(
+          async (request: Parameters<GitHubTransport>[0]) => {
+            if (/\/contents\/\.github\/workflows(?:\/|$)/.test(request.path))
+              return { status: 404, headers: {}, body: null };
+            return baseTransport(request);
+          },
+          {
+            graphql: async (request: Parameters<NonNullable<GitHubTransport['graphql']>>[0]) => {
+              // The shared App has no Contents permission. Do not send the
+              // executed-workflow-file GraphQL operation to GitHub either.
+              // Null nodes preserve Actions metadata without requesting source.
+              if (request.operation === 'repository-board-workflow-files') {
+                const ids = request.variables.ids;
+                if (
+                  !Array.isArray(ids) ||
+                  ids.length > 2 ||
+                  ids.some((id) => typeof id !== 'string')
+                )
+                  return { status: 400, headers: {}, body: null };
+                return {
+                  status: 200,
+                  headers: {},
+                  body: { data: { nodes: ids.map(() => null) } },
+                };
+              }
+              return baseTransport.graphql!(request);
+            },
+          }
+        );
         return {
           ok: true,
           value: {
@@ -173,7 +206,7 @@ export function createGitHubAccounts(options: {
             readRepositoryIdentity: (repository, checkSignal) =>
               readRepositoryIdentity(transport, repository, checkSignal),
             createReader: (_repository, expectedRepositoryId, history) =>
-              options.readers.get(transport, expectedRepositoryId, history),
+              options.readers.get(transport, expectedRepositoryId, history, false),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted &&
               connection === authority &&

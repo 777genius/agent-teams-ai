@@ -359,3 +359,105 @@ test('disk owner capture retains the original run across manifest removal and re
     await rm(root, { recursive: true, force: true });
   }
 });
+
+const failedPublication = {
+  version: 2,
+  teamName: teamTarget.teamId,
+  publicationRunId: teamTarget.runId,
+  launchPhase: 'finished',
+  teamLaunchState: 'partial_failure',
+  members: Object.fromEntries(
+    ['team-lead', 'bob'].map((name) => [
+      name,
+      {
+        name,
+        providerId: 'opencode',
+        laneId: 'primary',
+        launchState: 'failed_to_start',
+        hardFailure: true,
+        diagnostic: 'DO_NOT_COPY_SECRET',
+      },
+    ])
+  ),
+};
+
+test('failed publication captures the original run after lane retirement without overriding a manifest', async () => {
+  const teams = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-oc-failed-launch-')));
+  const team = path.join(teams, teamTarget.teamId);
+  const primary = path.join(team, '.opencode-runtime/lanes/primary');
+  const earlierRun = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  try {
+    await mkdir(primary, { recursive: true });
+    await writeFile(path.join(team, 'launch-state.json'), JSON.stringify(failedPublication));
+    await writeFile(
+      path.join(primary, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        data: { schemaVersion: 1, teamName: teamTarget.teamId, activeRunId: earlierRun },
+      })
+    );
+    assert.deepEqual(await readLocalProviderOwnerTarget(teams, teamTarget.teamId), {
+      teamId: teamTarget.teamId,
+      runId: earlierRun,
+    });
+    await rm(primary, { recursive: true });
+    const target = await readLocalProviderOwnerTarget(teams, teamTarget.teamId);
+    assert.deepEqual(target, teamTarget);
+    assert(!JSON.stringify(target).includes('DO_NOT_COPY_SECRET'));
+    const receipt = projectLocalProviderOwnerReceipt(target!, teamMetadata);
+    assert.equal(receipt.observation, 'read');
+    if (receipt.observation !== 'read') throw new Error('Expected failed original owner');
+    assert.equal(receipt.failureCategory, 'run_process_unknown');
+    assert.equal(receipt.authority, 'observation_only');
+  } finally {
+    await rm(teams, { recursive: true, force: true });
+  }
+});
+
+test('failed publication cannot select a foreign, incomplete or nonfailed runtime', async () => {
+  const teams = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-oc-failed-target-')));
+  const team = path.join(teams, teamTarget.teamId);
+  try {
+    await mkdir(team);
+    const invalid = [
+      { ...failedPublication, version: 1 },
+      { ...failedPublication, teamName: 'foreign-team' },
+      { ...failedPublication, publicationRunId: '../foreign' },
+      { ...failedPublication, publicationRunId: null },
+      { ...failedPublication, launchPhase: 'spawning' },
+      { ...failedPublication, teamLaunchState: 'ready' },
+      { ...failedPublication, members: {} },
+      ...[
+        { name: 'foreign' },
+        { providerId: 'claude' },
+        { laneId: 'other' },
+        { launchState: 'confirmed_alive' },
+        { hardFailure: false },
+      ].map((change) => ({
+        ...failedPublication,
+        members: {
+          ...failedPublication.members,
+          bob: { ...failedPublication.members.bob, ...change },
+        },
+      })),
+    ];
+    for (const publication of invalid) {
+      await writeFile(path.join(team, 'launch-state.json'), JSON.stringify(publication));
+      assert.equal(await readLocalProviderOwnerTarget(teams, teamTarget.teamId), null);
+    }
+    await writeFile(path.join(team, 'launch-state.json'), JSON.stringify(failedPublication));
+    await symlink(path.join(team, 'absent'), path.join(team, '.opencode-runtime'));
+    assert.equal(await readLocalProviderOwnerTarget(teams, teamTarget.teamId), null);
+    await rm(path.join(team, '.opencode-runtime'));
+    const primary = path.join(team, '.opencode-runtime/lanes/primary');
+    await mkdir(primary, { recursive: true });
+    await writeFile(path.join(primary, 'manifest.json'), '{}');
+    assert.equal(await readLocalProviderOwnerTarget(teams, teamTarget.teamId), null);
+    await rm(primary, { recursive: true });
+    await rm(path.join(team, 'launch-state.json'));
+    await symlink(path.join(team, 'absent'), path.join(team, 'launch-state.json'));
+    assert.equal(await readLocalProviderOwnerTarget(teams, teamTarget.teamId), null);
+  } finally {
+    await rm(teams, { recursive: true, force: true });
+  }
+});
