@@ -6,6 +6,7 @@ import path from 'node:path';
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import { desktopJsLiteral } from './desktopJsLiteral.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,
@@ -23,11 +24,15 @@ import type { NativeScenario } from './scenario.ts';
 import type { LocalRestartInput } from './local-history-scenario.ts';
 
 /** Only the owned TEST preference and session-directory metadata; never other storage values. */
-async function restartStorageDiagnostic(s: NativeScenario, userData: string, prefs: string) {
+async function restartStorageDiagnostic(
+  s: NativeScenario,
+  userData: string,
+  preferenceKey: string
+) {
   const observed = await s
     .client()
     .evaluate(
-      `(()=>({url:location.href,origin:location.origin,prefs:${prefs},keyCount:localStorage.length}))()`
+      `(()=>({url:location.href,origin:location.origin,prefs:localStorage.getItem(${desktopJsLiteral(preferenceKey)}),keyCount:localStorage.length}))()`
     );
   assert(isRecord(observed) && typeof observed.url === 'string');
   const value = observed.prefs;
@@ -415,10 +420,13 @@ export async function qualifyObservedAccuracy(
   await waitForNativeReadsToSettle(s);
   // A scroll committed by the last render uses the existing 300ms preference debounce.
   await pause(350);
-  const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
-  const previousPrefs = await s.client().evaluate(prefs);
+  const preferenceKey =
+    'inflight:view:v1:' + encodeURIComponent(JSON.stringify([s.request.contextId, s.request.projectId]));
+  const previousPrefs = await s
+    .client()
+    .evaluate(`localStorage.getItem(${desktopJsLiteral(preferenceKey)})`);
   const restartStorage = {
-    before: await restartStorageDiagnostic(s, input.userData, prefs),
+    before: await restartStorageDiagnostic(s, input.userData, preferenceKey),
     after: null as Awaited<ReturnType<typeof restartStorageDiagnostic>> | null,
     restart: null as Awaited<ReturnType<typeof input.restart>> | null,
   };
@@ -437,7 +445,7 @@ export async function qualifyObservedAccuracy(
   );
   const restarted = await input.restart();
   restartStorage.restart = restarted;
-  restartStorage.after = await restartStorageDiagnostic(s, input.userData, prefs);
+  restartStorage.after = await restartStorageDiagnostic(s, input.userData, preferenceKey);
   await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert.equal(
     (await s.audit()).length,
@@ -457,7 +465,9 @@ export async function qualifyObservedAccuracy(
     scored.value.scored.filter(matches),
     'Normal app disposal lost completed accuracy observations'
   );
-  const restoredPrefs = await s.client().evaluate(prefs);
+  const restoredPrefs = await s
+    .client()
+    .evaluate(`localStorage.getItem(${desktopJsLiteral(preferenceKey)})`);
   assert(typeof restoredPrefs === 'string');
   const restoredViewPrefs: unknown = JSON.parse(restoredPrefs);
   assert(
