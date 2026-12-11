@@ -1,4 +1,5 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
+import { recentRealpathSync } from '../fs/recentRealpath.js';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 
@@ -81,7 +82,7 @@ export function assertAcquiredProfileWriterLease(lease: ProfileWriterLease, root
  */
 export function acquireProfileWriterLease(root: string): ProfileWriterLease {
   try {
-    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
+    if (!isAbsolute(root) || resolve(root) !== root || recentRealpathSync(root) !== root)
       throw new ProfileWriterUnavailable();
     const identity = lstatSync(root);
     if (!identity.isDirectory() || identity.isSymbolicLink()) throw new ProfileWriterUnavailable();
@@ -97,7 +98,7 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         current.isSymbolicLink() ||
         current.dev !== identity.dev ||
         current.ino !== identity.ino ||
-        realpathSync(root) !== root
+        recentRealpathSync(root) !== root
       )
         throw new ProfileWriterUnavailable();
     };

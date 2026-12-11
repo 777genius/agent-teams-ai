@@ -11,11 +11,11 @@ import {
   openSync,
   readSync,
   readdirSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { recentRealpathSync } from '../fs/recentRealpath.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { BigIntStats } from 'node:fs';
 
@@ -88,7 +88,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     root: string,
     private readonly readOnly = false
   ) {
-    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
+    if (!isAbsolute(root) || resolve(root) !== root || recentRealpathSync(root) !== root)
       throw new ManagementCommandError('invalid');
     this.directory = join(root, 'management-commands');
     if (!readOnly)
@@ -101,7 +101,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     if (
       !stat.isDirectory() ||
       stat.isSymbolicLink() ||
-      realpathSync(this.directory) !== this.directory
+      recentRealpathSync(this.directory) !== this.directory
     )
       throw new ManagementCommandError('held');
     this.identity = { dev: stat.dev, ino: stat.ino };
@@ -349,6 +349,20 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       this.decoded = completed;
     }
   }
+  receiptSignature(commandId: string): string | undefined {
+    try {
+      const path = this.path(commandId);
+      const entry = this.verified.get(path);
+      if (!entry) return undefined;
+      const stat = lstatSync(path, { bigint: true });
+      if (!stat.isFile() || stat.isSymbolicLink() || !this.matchesVerified(entry, stat))
+        return undefined;
+      this.checkDirectory();
+      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    } catch {
+      return undefined;
+    }
+  }
   private matchesVerified(entry: VerifiedCommand, stat: BigIntStats): boolean {
     return (
       performance.now() - entry.verifiedAt < snapshotWindowMs &&
@@ -397,7 +411,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       stat.isSymbolicLink() ||
       stat.dev !== this.identity.dev ||
       stat.ino !== this.identity.ino ||
-      realpathSync(this.directory) !== this.directory
+      recentRealpathSync(this.directory) !== this.directory
     )
       throw new ManagementCommandError('held');
   }

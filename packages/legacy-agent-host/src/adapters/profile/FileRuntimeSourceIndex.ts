@@ -25,11 +25,11 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { recentRealpathSync } from '../fs/recentRealpath.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { runtimeDigest } from '../../runtime/identity.js';
@@ -234,6 +234,9 @@ function validateMixedHistoryWith(
   });
 }
 
+/** Digest of the exact file bytes a read result was decoded from; never carried by caller-built values. */
+const indexDigests = new WeakMap<object, string>();
+
 /** Base selections and pointers only; the existing management journal owns command outcomes. */
 export class FileRuntimeSourceIndex {
   private readonly directory: string;
@@ -248,7 +251,7 @@ export class FileRuntimeSourceIndex {
     private readonly readOnly = false
   ) {
     assertWriter();
-    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root) held();
+    if (!isAbsolute(root) || resolve(root) !== root || recentRealpathSync(root) !== root) held();
     this.directory = join(root, 'runtime-sources');
     if (!readOnly)
       try {
@@ -260,7 +263,7 @@ export class FileRuntimeSourceIndex {
     if (
       !stat.isDirectory() ||
       stat.isSymbolicLink() ||
-      realpathSync(this.directory) !== this.directory
+      recentRealpathSync(this.directory) !== this.directory
     )
       held();
     this.identity = { dev: stat.dev, ino: stat.ino };
@@ -309,6 +312,7 @@ export class FileRuntimeSourceIndex {
       this.observedDigest = decoded.digest;
       // The caller owns its copy, including nested grants and candidates.
       const result = structuredClone(decoded.value);
+      indexDigests.set(result, decoded.digest);
       completed = decoded;
       return result;
     } catch {
@@ -433,7 +437,7 @@ export class FileRuntimeSourceIndex {
       stat.isSymbolicLink() ||
       stat.dev !== this.identity.dev ||
       stat.ino !== this.identity.ino ||
-      realpathSync(this.directory) !== this.directory
+      recentRealpathSync(this.directory) !== this.directory
     )
       held();
   }
@@ -524,12 +528,37 @@ export function validateRuntimeSourceHistory(
   else validateLegacyRuntimeSourceHistory(index, commands, validatePublication);
 }
 
+function historyMemoKey(
+  index: SourceIndex,
+  commands: Pick<ManagementCommandStore, 'receiptSignature'>
+): string | undefined {
+  const digest = indexDigests.get(index);
+  if (digest === undefined || commands.receiptSignature === undefined) return undefined;
+  const parts: string[] = [digest];
+  for (const record of index.records) {
+    const signature = commands.receiptSignature(record.commandId);
+    if (signature === undefined) return undefined;
+    parts.push(`${record.commandId}=${signature}`);
+  }
+  return parts.join('|');
+}
+
 /** One source owner shares only bounded publication decoding across its two fixed validators. */
 export function createRuntimeSourceHistoryValidator() {
   const checks = createStoredRuntimeSourcePublicationChecks();
+  const validatedHistories = new Set<string>();
   return Object.freeze({
     validatePublication: checks.validatePublication,
-    validateHistory(index: SourceIndex, commands: Pick<ManagementCommandStore, 'read'>): void {
+    validateHistory(
+      index: SourceIndex,
+      commands: Pick<ManagementCommandStore, 'read' | 'receiptSignature'>
+    ): void {
+      // A successful validation is a pure function of the index bytes and the receipt contents.
+      // Both are identified by values that were just re-proven against the files (the index by
+      // its decode digest, each receipt by its freshly lstat-matched verified signature), so an
+      // identical pair needs no second validation. Anything unproven validates in full.
+      const memoKey = historyMemoKey(index, commands);
+      if (memoKey !== undefined && validatedHistories.has(memoKey)) return;
       try {
         if (index.schemaVersion === 2)
           validateMixedHistoryWith(
@@ -540,8 +569,13 @@ export function createRuntimeSourceHistoryValidator() {
             checks.validateProtectedRelation
           );
         else validateLegacyRuntimeSourceHistory(index, commands, checks.validatePublication);
+        if (memoKey !== undefined) {
+          if (validatedHistories.size >= 16) validatedHistories.clear();
+          validatedHistories.add(memoKey);
+        }
       } catch (error) {
         checks.clear();
+        validatedHistories.clear();
         throw error;
       }
     },

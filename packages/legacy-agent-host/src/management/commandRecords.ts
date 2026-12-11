@@ -109,6 +109,11 @@ export interface ManagementCommandStore {
   list(): Iterable<StoredManagementCommand>;
   readCancellation?(commandId: string): StoredModelProbeCancellation | undefined;
   writeCancellation?(record: StoredModelProbeCancellation): void;
+  /**
+   * Identity of an unchanged receipt file that this store has already fully verified, or
+   * undefined when that cannot be shown cheaply. Equal signatures mean identical receipt content.
+   */
+  receiptSignature?(commandId: string): string | undefined;
 }
 
 export function readModelProbeCancellation(
