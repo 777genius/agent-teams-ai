@@ -321,12 +321,12 @@ export async function observeNativeAddIntent(
           )
         );
         assert.equal(capture.runId, parseHostTeamRunId(owner.runId).launchId);
-        assert.equal(capture.teamId, JSON.parse(baseline.ownerIdentity)[1].teamResourceRef);
       }
       evidence.gateway = {
         state: 'matched',
         dispatchRecorded: entry.hostDispatched === true,
         captureRecorded: capture !== undefined,
+        captureJoin: capture !== undefined ? 'original-handle-and-launch-only' : 'unavailable',
         metadataRunRowsPresent: Array.isArray(entry.runs) && entry.runs.length > 0,
         endedRecorded: typeof entry.endedAt === 'string',
         noAllocationRecorded: entry.hostNoAllocation === true,

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
 
 import { startGroupChatModelServer } from '../../scripts/e2e/group-chat-model-server.ts';
 
@@ -580,6 +581,16 @@ await test('native Add passively joins the unique original logical intent in a l
       removedMembers: [],
     },
   };
+  const nativeScope = {
+    projectId: 'original-project',
+    workspaceId: 'original-workspace',
+    teamId: 'child-team-id',
+    runId: 'original-registry-run',
+    memberId: null,
+    generation: null,
+  };
+  const childResourceRef = crossTeamTeamResourceRef('original-owner', nativeScope);
+  assert.notEqual(childResourceRef, nativeScope.teamId);
   const catalog: BackendConnectionSnapshot = {
     state: 'ready',
     bindings: [
@@ -594,7 +605,7 @@ await test('native Add passively joins the unique original logical intent in a l
         handle: { handleId: 'child' },
         label: 'original child',
         ownerResourceRef: 'original-owner',
-        teamResourceRef: 'child-team-id',
+        teamResourceRef: childResourceRef,
         projectContext: {
           logicalHandleId: 'logical',
           projectPath: '/PRIVATE_PROJECT_SENTINEL',
@@ -811,6 +822,12 @@ await test('native Add passively joins the unique original logical intent in a l
     const foreign = structuredClone(catalog);
     foreign.bindings[1]!.ownerResourceRef = 'other-owner';
     assert.deepEqual(await observe(foreign), { intent: 'unavailable' });
+    const changedScope = structuredClone(catalog);
+    changedScope.bindings[1]!.teamResourceRef = crossTeamTeamResourceRef('original-owner', {
+      ...nativeScope,
+      workspaceId: 'other-workspace',
+    });
+    assert.deepEqual(await observe(changedScope), { intent: 'unavailable' });
     const snapshot = {
       teamName: owner.authoredName,
       memberName: receipt.memberName,
@@ -834,7 +851,7 @@ await test('native Add passively joins the unique original logical intent in a l
       hostHandleId: 'child',
       hostCapturedBinding: {
         backendId: 'backend',
-        teamId: 'child-team-id',
+        teamId: nativeScope.teamId,
         runId: 'original-launch',
         memberId: 'new-member-id',
         generation: 'captured-generation',
@@ -847,6 +864,7 @@ await test('native Add passively joins the unique original logical intent in a l
       state: 'matched',
       dispatchRecorded: false,
       captureRecorded: true,
+      captureJoin: 'original-handle-and-launch-only',
       metadataRunRowsPresent: false,
       endedRecorded: false,
       noAllocationRecorded: false,
@@ -875,7 +893,7 @@ await test('native Add passively joins the unique original logical intent in a l
       },
       {
         ...snapshot,
-        hostCapturedBinding: { ...snapshot.hostCapturedBinding, teamId: 'foreign-team' },
+        hostHandleId: 'foreign-child',
       },
       {
         ...snapshot,
@@ -894,6 +912,7 @@ await test('native Add passively joins the unique original logical intent in a l
     const withoutCapture = { ...snapshot, hostCapturedBinding: undefined };
     await saveRuns({ schemaVersion: 1, snapshots: [withoutCapture] });
     assert.equal(((await observe()).gateway as Record<string, unknown>).captureRecorded, false);
+    assert.equal(((await observe()).gateway as Record<string, unknown>).captureJoin, 'unavailable');
     state.bindings[0]!.gatewayUsageRef = 'replacement-source';
     await saveState();
     const drifted = await observe();
