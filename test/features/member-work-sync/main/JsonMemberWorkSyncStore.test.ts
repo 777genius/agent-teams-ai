@@ -2,6 +2,7 @@ import * as atomicWrite from '@agent-teams/task-change-ledger/review-io';
 import { archiveFileWithGenerations } from '@features/internal-storage/main';
 import { JsonMemberWorkSyncStore } from '@features/member-work-sync/main/infrastructure/JsonMemberWorkSyncStore';
 import { MemberWorkSyncStorePaths } from '@features/member-work-sync/main/infrastructure/MemberWorkSyncStorePaths';
+import * as fileLock from '@main/services/team/fileLock';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -309,6 +310,151 @@ describe('JsonMemberWorkSyncStore', () => {
       for (const name of before) expect(await readFile(join(memberDir, name), 'utf8')).toBe(raw);
     }
   );
+
+  it.each(['canonical', 'legacy-status', 'legacy-event'] as const)(
+    'repairs missing metrics from %s without discarding existing data',
+    async (origin) => {
+      const paths = new MemberWorkSyncStorePaths(root);
+      const event = {
+        id: 'TEST-legacy-metric', teamName: 'team-a', memberName: 'bob',
+        kind: 'status_evaluated', state: 'needs_sync', agendaFingerprint: 'agenda:v1:abc',
+        actionableCount: 1, recordedAt: '2026-04-29T00:00:00.000Z',
+      };
+      if (origin === 'canonical') {
+        await store.write(makeStatus({}));
+        await rm(paths.getTeamDir('team-a'), { recursive: true });
+      } else {
+        await mkdir(paths.getTeamDir('team-a'), { recursive: true });
+        await writeFile(paths.getLegacyStatusPath('team-a'), JSON.stringify({
+          schemaVersion: 1,
+          members: origin === 'legacy-status' ? { bob: makeStatus({}) } : {},
+          metrics: { recentEvents: origin === 'legacy-event' ? [event] : [] },
+        }));
+      }
+      await expect(readFile(paths.getMetricsIndexPath('team-a'), 'utf8'))
+        .rejects.toMatchObject({ code: 'ENOENT' });
+      const metrics = await store.readTeamMetrics('team-a');
+      expect(metrics.memberCount).toBe(origin === 'legacy-event' ? 0 : 1);
+      expect(metrics.actionableItemCount).toBe(origin === 'legacy-event' ? 0 : 1);
+      expect(metrics.recentEvents).toEqual(origin === 'legacy-event' ? [event] : []);
+      const index = JSON.parse(await readFile(paths.getMetricsIndexPath('team-a'), 'utf8'));
+      expect(Object.keys(index.members)).toEqual(origin === 'legacy-event' ? [] : ['bob']);
+      expect(index.recentEvents).toEqual(metrics.recentEvents);
+    }
+  );
+
+  it.each(['corrupt', 'unavailable'] as const)(
+    'keeps %s canonical status refused during empty metrics repair',
+    async (reason) => {
+      const paths = new MemberWorkSyncStorePaths(root);
+      await store.write(makeStatus({}));
+      await rm(paths.getTeamDir('team-a'), { recursive: true });
+      const canonical = paths.getMemberStatusPath('team-a', 'bob');
+      if (reason === 'corrupt') await writeFile(canonical, '{corrupt');
+      else {
+        await rm(canonical);
+        await mkdir(canonical);
+      }
+      await expect(store.readTeamMetrics('team-a')).rejects.toMatchObject({ reason });
+      if (reason === 'corrupt') expect(await readFile(canonical, 'utf8')).toBe('{corrupt');
+      else expect(await readdir(canonical)).toEqual([]);
+    }
+  );
+
+  it('does not classify malformed legacy metric events as an empty observation', async () => {
+    const paths = new MemberWorkSyncStorePaths(root);
+    await mkdir(paths.getTeamDir('team-a'), { recursive: true });
+    const raw = JSON.stringify({ schemaVersion: 1, members: {}, metrics: { recentEvents: {} } });
+    await writeFile(paths.getLegacyStatusPath('team-a'), raw);
+    await expect(store.readTeamMetrics('team-a')).rejects.toThrow(TypeError);
+    expect(await readFile(paths.getLegacyStatusPath('team-a'), 'utf8')).toBe(raw);
+  });
+
+  it('reads a prior queued status write before deciding that metrics are empty', async () => {
+    const paths = new MemberWorkSyncStorePaths(root);
+    const blocked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const queued = Promise.withResolvers<void>();
+    let reading = false;
+    const observedStore = new JsonMemberWorkSyncStore(paths, {
+      sourceWriteAdmission: {
+        current() {
+          if (reading) queued.resolve();
+          return undefined;
+        },
+      },
+    });
+    const originalWrite = atomicWrite.atomicWriteAsync;
+    vi.spyOn(atomicWrite, 'atomicWriteAsync').mockImplementation(async (...args) => {
+      if (args[0] === paths.getMemberStatusPath('team-a', 'bob')) {
+        blocked.resolve();
+        await release.promise;
+      }
+      return originalWrite(...args);
+    });
+    const writing = observedStore.write(makeStatus({}));
+    let metrics: ReturnType<typeof observedStore.readTeamMetrics> | undefined;
+    try {
+      await Promise.race([
+        blocked.promise,
+        writing.then(() => { throw new Error('TEST-status-write-did-not-pause'); }),
+      ]);
+      reading = true;
+      metrics = observedStore.readTeamMetrics('team-a');
+      expect(await Promise.race([
+        queued.promise.then(() => 'queued'),
+        metrics.then(() => 'returned-before-queue'),
+      ])).toBe('queued');
+      release.resolve();
+      await writing;
+      expect(await metrics).toMatchObject({ memberCount: 1, actionableItemCount: 1 });
+    } finally {
+      release.resolve();
+      await Promise.allSettled(metrics ? [writing, metrics] : [writing]);
+    }
+  });
+
+  it('rereads canonical status after waiting for the original metrics file lock', async () => {
+    const paths = new MemberWorkSyncStorePaths(root);
+    const observedStore = new JsonMemberWorkSyncStore(paths);
+    const before = makeStatus({});
+    await observedStore.write(before);
+    const indexPath = paths.getMetricsIndexPath('team-a');
+    await rm(indexPath);
+    const next: MemberWorkSyncStatus = {
+      ...before, state: 'caught_up',
+      agenda: { ...before.agenda, items: [], fingerprint: 'TEST-after-lock' },
+    };
+    const originalLock = fileLock.withFileLock;
+    const requested = Promise.withResolvers<void>();
+    const pending: { metrics?: ReturnType<typeof observedStore.readTeamMetrics> } = {};
+    try {
+      await originalLock(indexPath, async () => {
+        const observedLock = vi.spyOn(fileLock, 'withFileLock').mockImplementation((file, operation, options) => {
+          if (file === indexPath) requested.resolve();
+          return originalLock(file, operation, options);
+        });
+        try {
+          pending.metrics = observedStore.readTeamMetrics('team-a');
+          await Promise.race([
+            requested.promise,
+            pending.metrics.then(() => { throw new Error('TEST-metrics-returned-before-lock'); }),
+          ]);
+          await writeFile(paths.getMemberStatusPath('team-a', 'bob'),
+            JSON.stringify({ schemaVersion: 2, status: next }));
+        } finally {
+          observedLock.mockRestore();
+        }
+      });
+      expect(await pending.metrics).toMatchObject({ memberCount: 1, actionableItemCount: 0 });
+      const index = JSON.parse(await readFile(indexPath, 'utf8'));
+      expect(index.members.bob).toMatchObject({
+        state: 'caught_up', agendaFingerprint: 'TEST-after-lock', actionableCount: 0,
+      });
+    } finally {
+      await pending.metrics?.catch(() => undefined);
+    }
+  });
 
   it('writes status into member-scoped storage and keeps team metrics in an index', async () => {
     await store.write(makeStatus({ providerId: 'opencode' }));
