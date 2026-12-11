@@ -1,9 +1,9 @@
-import { LEGACY_STOPPED_OWNER_FACT_NAMES } from './retainedLegacyOpenDiagnosticContract';
+import { LEGACY_STOPPED_OWNER_FACT_NAMES } from './retainedLegacyOpenDiagnosticContract.js';
 
 import type {
   LegacyStoppedOwnerFact,
   LegacyStoppedSourceDiagnosticBoundary,
-} from './retainedLegacyOpenDiagnosticContract';
+} from './retainedLegacyOpenDiagnosticContract.js';
 
 export interface LegacyStoppedNativeCustodyFacts {
   readonly launchAbsent: boolean;

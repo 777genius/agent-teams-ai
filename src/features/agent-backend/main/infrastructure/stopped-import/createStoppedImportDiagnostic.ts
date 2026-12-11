@@ -1,6 +1,6 @@
-import { readLegacyStoppedNativeCustody } from './legacyStoppedSourceDiagnostic';
+import { readLegacyStoppedNativeCustody } from './legacyStoppedSourceDiagnostic.js';
 
-import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic';
+import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic.js';
 
 export type StoppedImportDiagnosticSource = 'desktop' | 'application';
 export const STOPPED_IMPORT_PREPARE_BOUNDARIES = [
