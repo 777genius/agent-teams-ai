@@ -574,9 +574,9 @@ export function createMemberWorkSyncFeature(deps: {
     request: MemberWorkSyncStatusRequest,
     bound: MemberWorkSyncUseCaseDeps
   ): Promise<MemberWorkSyncStatus> => {
-    const status = await new MemberWorkSyncDiagnosticsReader(bound).execute(request);
+    const { status, stored } = await new MemberWorkSyncDiagnosticsReader(bound).read(request);
     const stalenessDiagnostics = getStatusStalenessDiagnostics(status, clock.now().getTime());
-    if (stalenessDiagnostics.length === 0) {
+    if ((!stored && status.state === 'inactive') || stalenessDiagnostics.length === 0) {
       return status;
     }
     if (

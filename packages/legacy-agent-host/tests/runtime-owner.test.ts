@@ -194,12 +194,10 @@ test('rejects NUL explicit Stop command IDs before retiring or sealing the sessi
   await runtime.openSession({ binding: binding(), config: config() });
   const before = runtime.readSession(binding()).record;
   const session = f.sessions.get('session-A')!;
+  const invalidCommand = 'TEST-invalid' + String.fromCharCode(0) + 'stop';
+  assert.equal(invalidCommand.charCodeAt('TEST-invalid'.length), 0);
   await assert.rejects(
-    runtime.stopSession(
-      binding(),
-      undefined,
-      ['TEST-invalid', 'stop'].join(String.fromCharCode(0))
-    ),
+    runtime.stopSession(binding(), undefined, invalidCommand),
     (error) => error instanceof RuntimeOwnerError && error.code === 'invalid'
   );
   assert.deepEqual(runtime.readSession(binding()).record, before);

@@ -8606,7 +8606,7 @@ describe('createMemberWorkSyncFeature composition', () => {
     }
   });
 
-  it('refreshes an expired stored report token before returning status to a teammate', async () => {
+  it.each(['needs_sync', 'inactive'] as const)('refreshes an expired stored %s report token before returning status to a teammate', async (storedState) => {
     const claudeRoot = makeTempRoot();
     setClaudeBasePathOverride(claudeRoot);
     const teamsBasePath = getTeamsBasePath();
@@ -8652,6 +8652,8 @@ describe('createMemberWorkSyncFeature composition', () => {
       const expiredToken = 'wrs:v1.expired-token-for-regression';
       await store.write({
         ...current,
+        state: storedState,
+        ...(storedState === 'inactive' ? { diagnostics: [...current.diagnostics, 'status_snapshot_not_persisted'] } : {}),
         reportToken: expiredToken,
         reportTokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
       });

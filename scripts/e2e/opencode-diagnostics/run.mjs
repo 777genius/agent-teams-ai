@@ -9,6 +9,7 @@ import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnosti
 import { DefaultProcessLedger } from '../anthropic-compatible-status/packaged-default-processes.ts';
 import { processes, listeners, sameIdentity, readWindowsBuildDiagnostic, readDiagnosticRetryFailure, projectDiagnosticVerificationFailure } from './platform.mjs';
 import { diagnosticRestartPins, retireDiagnosticLauncher } from './diagnostic-restart.mjs';
+import { projectCountsFailure } from './real-runtime.mjs';
 const harness = fileURLToPath(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url));
 const resourceSampler = fileURLToPath(new URL('./startup-resources.mjs', import.meta.url));
 // Keep ownership sampling live during the unchanged long version-probe verification.
@@ -93,6 +94,10 @@ try {
           if (diagnostic) console.log('TEST_WINDOWS_BUILD_DIAGNOSTIC ' + JSON.stringify(diagnostic));
         } catch { /* Preserve the original failure when existing evidence is missing or changed. */ }
       }
+      try {
+        const counts = projectCountsFailure(scenario, result.stderr);
+        if (counts) console.error(counts);
+      } catch { /* Preserve the original failure if its closed observation cannot be emitted. */ }
       try {
         const marker = 'TEST_DIAGNOSTIC_VERIFICATION_FAILURE ' +
           JSON.stringify(projectDiagnosticVerificationFailure(scenario, result.stderr));

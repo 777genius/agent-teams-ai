@@ -13,6 +13,7 @@ import {
   packagedOrphanObservation,
 } from './packaged.mjs';
 import { settingsRefreshFailureSummary } from './packaged-verify.mjs';
+import { readColdDashboardManagementOutcomes } from './real-runtime.mjs';
 import { retainV1ColdInstallation, retainV2ColdInstallation } from './packaged-installation.mjs';
 import { assertV2SupportWarmReuse, prepareV2SupportRepair } from './v2-support-repair.mjs';
 import {
@@ -122,6 +123,17 @@ for (const run of runs) {
         }
       } catch {
         // Diagnostic collection never replaces the original verification failure.
+      }
+      try {
+        const marker = 'TEST_PACKAGED_MANAGEMENT_HISTORY ' + JSON.stringify({
+          scope: 'retained-profile-history',
+          atomicWithFailure: false,
+          establishesCauseOrEffects: false,
+          records: await readColdDashboardManagementOutcomes(root),
+        });
+        if (Buffer.byteLength(marker + '\n', 'utf8') <= 4096) console.error(marker);
+      } catch {
+        // Retained profile history cannot replace the original verification failure.
       }
     }
     assert.equal(

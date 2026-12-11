@@ -157,6 +157,65 @@ export async function readColdDashboardManagementOutcomes(root) {
   return { status: incomplete ? 'incomplete' : observed ? 'observed' : 'unavailable', records };
 }
 
+/** Closed failed-child observations only; never forward arbitrary verifier output. */
+export function projectCountsFailure(scenario, stderr) {
+  const prefix = scenario === 'real-connected' ? 'TEST_COLD_DASHBOARD_FAILURE ' :
+    scenario === 'connected-summary' ? 'TEST_CONNECTED_COUNT_FAILURE ' : undefined;
+  if (!prefix || typeof stderr !== 'string' || Buffer.byteLength(stderr, 'utf8') > 65536) return null;
+  const lines = stderr.split(/\r?\n/).filter(line => line.startsWith(prefix));
+  if (lines.length !== 1 || Buffer.byteLength(lines[0] + '\n', 'utf8') > 4096) return null;
+  try {
+    const value = JSON.parse(lines[0].slice(prefix.length));
+    let projection;
+    if (scenario === 'real-connected') {
+      const history = value?.managementOutcomes;
+      if (!['count_unavailable', 'settings_opened_before_dashboard_proof'].includes(value?.result) ||
+          !['observed', 'incomplete', 'unavailable'].includes(history?.status) ||
+          !Array.isArray(history.records) || history.records.length > 16 ||
+          !history.records.every(row => row && ['catalog', 'management'].includes(row.operation) &&
+            row.stage === 'outcome' && ['invalid', 'conflict', 'busy', 'held', 'unavailable'].includes(row.code) &&
+            ['unqualified-version', 'generation-change-unqualified', 'native-version-mismatch',
+              'native-outcome-unknown', 'cleanup-unconfirmed', 'source-changed',
+              'configuration-invalid', 'configuration-changed', 'unavailable'].includes(row.reason))) return null;
+      projection = { result: value.result, managementObservationScope: 'retained-profile-history',
+        managementOutcomes: { status: history.status, records: history.records.map(row => ({
+          operation: row.operation, stage: 'outcome', code: row.code, reason: row.reason,
+        })) } };
+    } else {
+      const count = number => Number.isSafeInteger(number) && number >= 0;
+      const finite = number => Number.isFinite(number) && number >= 0 && number <= Number.MAX_SAFE_INTEGER;
+      const time = number => number === null || finite(number);
+      const completion = row => row && finite(row.startedAt) && finite(row.completedAt) &&
+        row.completedAt >= row.startedAt && count(row.returnedCount);
+      if (value?.diagnosticOnly !== true ||
+          !['catalogComplete', 'beforeFilteredCountObserved', 'transitionObserved']
+            .every(key => typeof value[key] === 'boolean') ||
+          !time(value.beforeAt) || !time(value.transitionAfterAt) ||
+          !Array.isArray(value.pageCompletions) || value.pageCompletions.length > 2 ||
+          !value.pageCompletions.every(completion) ||
+          !count(value.connectedCompletionCount) ||
+          !Array.isArray(value.connectedCompletions) || value.connectedCompletions.length > 8 ||
+          value.connectedCompletionCount < value.connectedCompletions.length ||
+          !value.connectedCompletions.every(row => completion(row) && count(row.totalCount))) return null;
+      const page = row => ({ startedAt: row.startedAt, completedAt: row.completedAt,
+        returnedCount: row.returnedCount });
+      projection = { catalogComplete: value.catalogComplete,
+        beforeFilteredCountObserved: value.beforeFilteredCountObserved,
+        transitionObserved: value.transitionObserved, beforeAt: value.beforeAt,
+        transitionAfterAt: value.transitionAfterAt,
+        pageCompletions: value.pageCompletions.map(page),
+        connectedCompletionCount: value.connectedCompletionCount,
+        connectedCompletions: value.connectedCompletions.map(row => ({
+          startedAt: row.startedAt, completedAt: row.completedAt,
+          totalCount: row.totalCount, returnedCount: row.returnedCount,
+        })) };
+    }
+    const marker = prefix + JSON.stringify({ diagnosticOnly: true,
+      atomicWithFailure: false, establishesCauseOrEffects: false, ...projection });
+    return Buffer.byteLength(marker + '\n', 'utf8') <= 4096 ? marker : null;
+  } catch { return null; }
+}
+
 /** The exact OpenCode count element has one numeric count in every locale. */
 export function hasOneVisibleOpenCodeConnection(text) {
   if (typeof text !== 'string' || !text.trim().startsWith('OpenCode')) return false;
@@ -198,7 +257,7 @@ export async function verifyColdDashboardConnectedCount({ root, evaluate, send }
     if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(500, remaining)));
   }
   const elapsedMs = Math.round(performance.now() - started);
-  await writeFile(path.join(root, 'cold-dashboard.json'), JSON.stringify({
+  const coldDashboard = {
     schemaVersion: 1,
     platform: process.platform,
     result: outcome,
@@ -210,7 +269,16 @@ export async function verifyColdDashboardConnectedCount({ root, evaluate, send }
     ...(outcome === 'passed' ? {} : {
       managementOutcomes: await readColdDashboardManagementOutcomes(root),
     }),
-  }, null, 2));
+  };
+  await writeFile(path.join(root, 'cold-dashboard.json'), JSON.stringify(coldDashboard, null, 2));
+  if (outcome !== 'passed') {
+    try {
+      const marker = 'TEST_COLD_DASHBOARD_FAILURE ' + JSON.stringify({
+        result: coldDashboard.result, managementOutcomes: coldDashboard.managementOutcomes,
+      });
+      if (Buffer.byteLength(marker + '\n', 'utf8') <= 4096) console.error(marker);
+    } catch { /* Preserve the original cold Dashboard assertion. */ }
+  }
   assert.equal(outcome, 'passed', 'Cold Dashboard did not show verified OpenCode connection count');
   const screenshot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(path.join(root, 'cold-dashboard.png'), Buffer.from(screenshot.data, 'base64'));

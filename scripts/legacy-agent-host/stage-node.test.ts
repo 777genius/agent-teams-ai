@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { zipFixture } from '../lib/runtime-zip.test-fixture.mts';
 import { extractNodeArchiveMember } from './stage-node.ts';
 import { assertCrossArchitectureClaudeSdk } from './stage-host.ts';
+import { stageWindowsBroker } from './stage-windows-broker.ts';
 
 test('Node staging extracts only the selected member from a real local archive without a PATH ZIP fallback', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "TEST Node archive [x] 'тест'-")));
@@ -157,4 +158,58 @@ test('cross-architecture macOS Host staging requires the target Claude SDK paylo
   assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk(
     [sdk], 'darwin-arm64', 'darwin', 'arm64'
   ));
+});
+
+test('Windows Host staging retains explicit CMake qualification without rediscovery', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST Host CMake ')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const selected = join(root, 'cmake.exe'), other = join(root, 'other.exe');
+  await writeFile(selected, 'TEST selected path; never executed');
+  await writeFile(other, 'TEST different executable; never executed');
+  const directory = join(root, 'directory', 'cmake.exe');
+  await mkdir(directory, { recursive: true });
+  const repository = await realpath(new URL('../../', import.meta.url));
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const systemRoot = process.env.SystemRoot;
+  const discovery = t.mock.method(childProcess, 'execFileSync', () => `${selected}\r\n`);
+  const configure = t.mock.method(childProcess, 'spawnSync', () => ({
+    pid: 0, status: 1, signal: null, output: [null, Buffer.alloc(0), Buffer.alloc(0)],
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }));
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  process.env.SystemRoot = 'C:\\TEST-Windows';
+  syncBuiltinESMExports();
+  try {
+    for (const value of ['', 'cmake.exe'])
+      await assert.rejects(stageWindowsBroker('win32-x64', value), /Installed cmake.exe unavailable/);
+    for (const value of [other, directory])
+      await assert.rejects(stageWindowsBroker('win32-x64', value), /absolute installed cmake.exe path/);
+    await assert.rejects(stageWindowsBroker('win32-x64', join(root, 'missing', 'cmake.exe')), { code: 'ENOENT' });
+    await assert.rejects(stageWindowsBroker('win32-x64', selected + String.fromCharCode(0)), /null bytes/);
+    assert.equal(discovery.mock.callCount(), 0);
+    assert.equal(configure.mock.callCount(), 0);
+
+    // The actual builder validates the file, then its original configuration refusal must survive.
+    await assert.rejects(stageWindowsBroker('win32-x64', selected), /^Error: Native build failed$/);
+    assert.equal(discovery.mock.callCount(), 0);
+    assert.equal(configure.mock.callCount(), 1);
+    assert.deepEqual(configure.mock.calls[0]!.arguments, [selected, [
+      '-S', join(repository, 'tools/owned-process-broker'),
+      '-B', join(repository, '.legacy-host-download', 'windows-broker-build', 'x64'), '-A', 'x64',
+    ], { stdio: 'inherit', timeout: 120000 }]);
+
+    await assert.rejects(stageWindowsBroker('win32-x64'), /^Error: Native build failed$/);
+    assert.equal(discovery.mock.callCount(), 1);
+    assert.equal(configure.mock.callCount(), 2);
+    assert.deepEqual(discovery.mock.calls[0]!.arguments, [
+      win32.join(process.env.SystemRoot, 'System32', 'where.exe'), ['cmake.exe'],
+      { encoding: 'utf8', timeout: 10_000, maxBuffer: 8192, windowsHide: true },
+    ]);
+  } finally {
+    discovery.mock.restore(); configure.mock.restore();
+    Object.defineProperty(process, 'platform', platform);
+    if (systemRoot === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = systemRoot;
+    syncBuiltinESMExports();
+  }
 });

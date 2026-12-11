@@ -9,6 +9,7 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { observeCatalogBridge, installObservedCatalogBridge } from './catalog-observation.mjs';
 import { isDiagnosticRestartReady } from './diagnostic-restart.mjs';
+import { projectCountsFailure } from './real-runtime.mjs';
 import {
   catalogRefreshEvidence,
   connectedCountEvidence,
@@ -992,4 +993,78 @@ test('E2E provider navigation performs a real click only once', async () => {
     ['Input.dispatchMouseEvent', 'mousePressed'],
     ['Input.dispatchMouseEvent', 'mouseReleased'],
   ]);
+});
+
+test('failed count observations retain finite evidence without private child output', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET';
+  const coldPrefix = 'TEST_COLD_DASHBOARD_FAILURE ';
+  for (const result of ['count_unavailable', 'settings_opened_before_dashboard_proof']) {
+    const cold = { result, private: secret, managementOutcomes: { status: 'observed',
+      records: [{ operation: 'catalog', stage: 'outcome', code: 'held',
+        reason: 'source-changed', private: secret }] } };
+    const marker = projectCountsFailure('real-connected',
+      secret + '\n' + coldPrefix + JSON.stringify(cold) + '\n' + secret);
+    assert.equal(typeof marker, 'string');
+    const value = JSON.parse(marker.slice(coldPrefix.length));
+    assert.equal(value.result, result);
+    assert.equal(value.managementObservationScope, 'retained-profile-history');
+    assert.deepEqual(value.managementOutcomes, { status: 'observed', records: [
+      { operation: 'catalog', stage: 'outcome', code: 'held', reason: 'source-changed' },
+    ] });
+    assert.equal(value.atomicWithFailure, false);
+    assert.equal(value.establishesCauseOrEffects, false);
+    assert(!marker.includes(secret));
+  }
+  const connectedPrefix = 'TEST_CONNECTED_COUNT_FAILURE ';
+  const connected = { diagnosticOnly: true, catalogComplete: true,
+    beforeFilteredCountObserved: true, transitionObserved: false, beforeAt: 2, transitionAfterAt: null,
+    pageCompletions: [{ startedAt: 1, completedAt: 5, returnedCount: 100, private: secret }],
+    connectedCompletionCount: 2, connectedCompletions: [
+      { startedAt: 1, completedAt: 8, totalCount: 4, returnedCount: 4, private: secret },
+    ], private: secret };
+  const marker = projectCountsFailure('connected-summary', connectedPrefix + JSON.stringify(connected));
+  const value = JSON.parse(marker.slice(connectedPrefix.length));
+  assert.equal(value.transitionObserved, false);
+  assert.equal(value.connectedCompletionCount, 2);
+  assert.equal(value.pageCompletions[0].completedAt, 5);
+  assert.equal(value.connectedCompletions[0].completedAt, 8);
+  assert.equal(value.beforeAt, 2); assert.equal(value.transitionAfterAt, null);
+  assert(!marker.includes(secret));
+  assert(Buffer.byteLength(marker + '\n', 'utf8') <= 4096);
+});
+
+test('failed count observations reject ambiguity, malformed records and bounded transport overflow', () => {
+  const prefix = 'TEST_COLD_DASHBOARD_FAILURE ';
+  const cold = { result: 'count_unavailable', managementOutcomes: { status: 'unavailable', records: [] } };
+  const line = prefix + JSON.stringify(cold);
+  const hostile = { toString() { throw new Error('must not coerce'); } };
+  for (const stderr of [undefined, null, hostile, '', prefix + '{', line + '\n' + line,
+    line.padEnd(4096), line + '\n' + 'x'.repeat(65536), 'я'.repeat(32768) + '\n' + line])
+    assert.equal(projectCountsFailure('real-connected', stderr), null);
+  assert.equal(projectCountsFailure('PRIVATE', line), null);
+  assert.equal(projectCountsFailure('connected-summary', line), null);
+  assert(projectCountsFailure('real-connected', line.padEnd(4095)));
+  const row = { operation: 'catalog', stage: 'outcome', code: 'held', reason: 'source-changed' };
+  for (const bad of [
+    { ...cold, result: 'PRIVATE' },
+    { ...cold, managementOutcomes: { status: 'PRIVATE', records: [] } },
+    { ...cold, managementOutcomes: { status: 'observed', records: [{ ...row, reason: 'PRIVATE' }] } },
+    { ...cold, managementOutcomes: { status: 'observed', records: Array(17).fill(row) } },
+  ]) assert.equal(projectCountsFailure('real-connected', prefix + JSON.stringify(bad)), null);
+  const connectedPrefix = 'TEST_CONNECTED_COUNT_FAILURE ';
+  const page = { startedAt: 1, completedAt: 2, returnedCount: 1 };
+  const connected = { diagnosticOnly: true, catalogComplete: true,
+    beforeFilteredCountObserved: false, transitionObserved: false, beforeAt: null, transitionAfterAt: null,
+    pageCompletions: [page], connectedCompletionCount: 1,
+    connectedCompletions: [{ ...page, totalCount: 1 }] };
+  for (const bad of [
+    { ...connected, catalogComplete: 'PRIVATE' },
+    { ...connected, beforeAt: -1 },
+    { ...connected, transitionAfterAt: Number.MAX_SAFE_INTEGER + 1 },
+    { ...connected, pageCompletions: Array(3).fill(page) },
+    { ...connected, pageCompletions: [{ ...page, completedAt: 0 }] },
+    { ...connected, connectedCompletionCount: 0 },
+    { ...connected, connectedCompletions: Array(9).fill({ ...page, totalCount: 1 }) },
+    { ...connected, connectedCompletions: [{ ...page, totalCount: 1.5 }] },
+  ]) assert.equal(projectCountsFailure('connected-summary', connectedPrefix + JSON.stringify(bad)), null);
 });

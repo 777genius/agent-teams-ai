@@ -186,6 +186,7 @@ export function writeSmokeOwnership(env, kind) {
 // A filesystem ownership contract for accidental/direct invocation, not same-user attestation.
 // Validate before any service, socket, credentials or runtime access.
 export function assertOwnedSmokeEnvironment(env, kind) {
+  let stage = 'opt-ins';
   try {
     const allowed = allowedEnvKeys(kind);
     if (env.OPENCODE_E2E !== '1' || env[`OPENCODE_E2E_${kind}_TEAM`] !== '1' ||
@@ -194,6 +195,7 @@ export function assertOwnedSmokeEnvironment(env, kind) {
       if (!OPTIONAL_ENV_KEYS.includes(key) && (typeof env[key] !== 'string' || !env[key].trim()))
         throw new Error();
     }
+    stage = 'root-project-identity';
     const root = env.OPENCODE_E2E_OWNED_ROOT;
     const project = env.OPENCODE_E2E_PROJECT_PATH;
     assertProjectLayout(root, project, kind);
@@ -205,25 +207,36 @@ export function assertOwnedSmokeEnvironment(env, kind) {
     if (!isRecord(ownership) || ownership.version !== 1 || ownership.kind !== kind ||
         ownership.root !== root || ownership.project !== project ||
         ownership.dev !== stat.dev || ownership.ino !== stat.ino) throw new Error();
+    stage = 'manifest';
     const marker = path.join(root, OWNERSHIP_FILE);
     assertPrivatePath(marker, false);
     const saved = JSON.parse(fs.readFileSync(marker, 'utf8'));
     if (!isRecord(saved) || saved.version !== 1 || saved.kind !== kind || !isRecord(saved.env))
       throw new Error();
+    stage = 'isolated-paths';
     for (const key of ISOLATED_PATH_KEYS) {
       if (env[key] !== path.join(root, key.toLowerCase()) ||
           fs.realpathSync(env[key]) !== env[key] || !fs.lstatSync(env[key]).isDirectory()) throw new Error();
     }
+    stage = 'saved-env-equality';
     for (const [key, value] of Object.entries(saved.env)) {
       if (!allowed.has(key) || typeof value !== 'string' || env[key] !== value) throw new Error();
     }
     for (const [key, value] of Object.entries(env)) {
       if (allowed.has(key)) {
+        stage = 'saved-env-equality';
         if (!Object.hasOwn(saved.env, key) || saved.env[key] !== value) throw new Error();
-      } else if (!Object.hasOwn(VITEST_ENV_VALUES, key) ||
-                 typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) throw new Error();
+      } else {
+        stage = 'worker-bookkeeping';
+        if (!Object.hasOwn(VITEST_ENV_VALUES, key) ||
+            typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) throw new Error();
+      }
     }
   } catch {
+    if (kind === 'FULL' && env === process.env) {
+      try { console.error('TEST_FULL_ENVIRONMENT_GUARD ' + stage); }
+      catch { /* Diagnostic output cannot replace the original refusal. */ }
+    }
     throw new Error('Live proof requires an intact wrapper-owned isolated environment');
   }
 }
@@ -277,9 +290,21 @@ export function isCompleteSmokeProof(proof, kind, models) {
 
 function projectFullChildFailure(stdout, stderr) {
   const result = { diagnosticOnly: true, reportedClass: 'unknown', frame: null };
+  let guardStage = 'unknown', guardRecords = 0, guardComplete = true;
   for (const raw of [stderr, stdout]) {
-    if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 65536) continue;
+    if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 65536) {
+      guardComplete = false;
+      continue;
+    }
     const text = raw.replace(/\u001b\[[0-9;]*m/g, '');
+    for (const line of text.split(/\r?\n/)) {
+      const marker = line.trim(), prefix = 'TEST_FULL_ENVIRONMENT_GUARD ';
+      if (!marker.startsWith(prefix.trimEnd())) continue;
+      guardRecords++;
+      const stage = marker.startsWith(prefix) ? marker.slice(prefix.length) : '';
+      guardStage = guardRecords === 1 && /^(?:opt-ins|root-project-identity|manifest|isolated-paths|saved-env-equality|worker-bookkeeping)$/.test(stage)
+        ? stage : 'unknown';
+    }
     if (result.reportedClass === 'unknown') {
       for (const [pattern, kind] of [
         [/^Error: Live proof requires an intact wrapper-owned isolated environment/m, 'environment-guard'],
@@ -298,6 +323,8 @@ function projectFullChildFailure(stdout, stderr) {
       break;
     }
   }
+  if (result.reportedClass === 'environment-guard')
+    result.environmentGuardStage = guardComplete && guardRecords === 1 ? guardStage : 'unknown';
   return result;
 }
 

@@ -206,7 +206,9 @@ jobs:
           & $fixture (Resolve-Path resources/runtime/opencode-console/opencode.exe).Path
           if ($LASTEXITCODE -ne 0) { throw 'Native wrapper handle/job isolation failed' }
       - name: Package without publishing
-        run: pnpm "pack:win:$($env:NATIVE_ARCH)" --dir --publish never
+        run: |
+          $env:AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE = (Get-Command cmake.exe -ErrorAction Stop).Source
+          pnpm "pack:win:$($env:NATIVE_ARCH)" --dir --publish never
       - name: Verify packaged candidate identity
         if: inputs.runtime_candidate_run != ''
         shell: pwsh

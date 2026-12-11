@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
@@ -91,7 +91,7 @@ export async function runDesktopOwnerRoutingContinuation(
     status: 'INCOMPLETE',
     unopenedRuntimeBeforeContinuation: prepared.unopenedRuntimeBeforeContinuation,
     scope:
-      'Original A epoch, clean default/creation B configuration, original A Task Create and unbound save-only B Create, original A handle refusal with its real profile path unavailable, clean rollback preserving both published handles',
+      'Original A epoch, clean default/creation B configuration, original A Task Create and unbound save-only B Create, original A startup refusal with its real writer lease held and both profiles intact, clean rollback preserving both published handles',
     originalReceipt: {
       path: join(proofRoot, 'original-epoch-receipt.json'),
       sha256: digest(originalReceipt),
@@ -161,6 +161,7 @@ export async function runDesktopOwnerRoutingContinuation(
     assert.equal(evidence.sourceFreezeFailure, undefined);
     assert.equal(await fileDigest(fixture.node), fixture.pins.nodeSha256);
     assert.equal(await fileDigest(fixture.hostEntry), fixture.pins.hostEntrySha256);
+    assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
     assert.equal(await fileDigest(prepared.bProfilePath), prepared.bProfileSha256);
   };
   const absent = async (path: string) => {
@@ -241,7 +242,7 @@ export async function runDesktopOwnerRoutingContinuation(
   let bBindingBytes: Buffer | undefined;
   let bBindingPath: string | undefined;
   let publishedB: Row | undefined;
-  const withheld = join(proofRoot, 'owner-a-withheld-profile.json');
+  let originalWriter: ReturnType<typeof prepared.holdOriginalWriter> | undefined;
   try {
     await assertLeasesReleased();
     for (const phase of ['default-b', 'unavailable-a', 'rollback-a'] as const) {
@@ -253,17 +254,7 @@ export async function runDesktopOwnerRoutingContinuation(
       await assertLeasesReleased();
       assert.equal(await portOccupied(), false);
       await assertSources();
-      if (phase === 'unavailable-a') {
-        assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
-        await rename(fixture.profilePath, withheld);
-        assert.equal(await absent(fixture.profilePath), true);
-      }
-      if (phase === 'rollback-a') {
-        assert.equal(await absent(fixture.profilePath), true);
-        assert.equal(await fileDigest(withheld), fixture.pins.profileSha256);
-        await rename(withheld, fixture.profilePath);
-        assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
-      }
+      if (phase === 'unavailable-a') originalWriter = prepared.holdOriginalWriter();
       let descriptor: Row = prepared.switched;
       if (phase === 'rollback-a') {
         assert.ok(publishedB && bHandle && bBindingBytes && bBindingPath);
@@ -295,9 +286,8 @@ export async function runDesktopOwnerRoutingContinuation(
         aProfile: {
           path: fixture.profilePath,
           present: (await absent(fixture.profilePath)) === false,
-          ...(phase === 'unavailable-a'
-            ? { withheldPath: withheld, withheldSha256: await fileDigest(withheld) }
-            : { sha256: await fileDigest(fixture.profilePath) }),
+          sha256: await fileDigest(fixture.profilePath),
+          fixtureWriterLeaseHeld: originalWriter !== undefined,
         },
         bProfile: { path: prepared.bProfilePath, sha256: await fileDigest(prepared.bProfilePath) },
       };
@@ -329,6 +319,7 @@ export async function runDesktopOwnerRoutingContinuation(
       const assertCurrent = () => {
         assertBudget();
         assertOwned();
+        originalWriter?.assertCurrent();
       };
       try {
         epoch.app = {
@@ -586,7 +577,9 @@ export async function runDesktopOwnerRoutingContinuation(
           epoch.aPreservedThroughBTask = { before: aAfterBCreate, after: aAfterBTask };
         } else if (phase === 'unavailable-a') {
           assert.ok(bHandle && bBindingBytes && bBindingPath);
-          assert.equal(await absent(fixture.profilePath), true);
+          assert.ok(originalWriter);
+          originalWriter.assertCurrent();
+          assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
           const beforeA = await snapshot('unavailable-a-before-a', fixture.root);
           const beforeB = await snapshot('unavailable-a-before-b', bRoot);
           const commandId = 'TEST-unavailable-a-' + randomUUID();
@@ -738,15 +731,20 @@ export async function runDesktopOwnerRoutingContinuation(
                 entry.pgid === group &&
                 command(entry.pid) === fixture.node + ' ' + fixture.hostEntry
             );
-          await finishDesktopOwnerRoutingEpoch({
-            app,
-            group,
-            appIdentity,
-            cdp,
-            hosts: retainedHosts,
-            epoch,
-            assertOwned,
-          });
+          try {
+            await finishDesktopOwnerRoutingEpoch({
+              app,
+              group,
+              appIdentity,
+              cdp,
+              hosts: retainedHosts,
+              epoch,
+              assertOwned,
+            });
+          } finally {
+            originalWriter?.release();
+            originalWriter = undefined;
+          }
           active = false;
           await assertLeasesReleased();
           epoch.finalSentinel = await sentinel(phase + '-after-quit');
@@ -786,6 +784,7 @@ export async function runDesktopOwnerRoutingContinuation(
     throw error;
   } finally {
     try {
+      originalWriter?.release();
       await assertSources();
     } catch (error) {
       proof.status = 'INCOMPLETE';

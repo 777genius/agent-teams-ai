@@ -206,6 +206,7 @@ jobs:
           $cmake = (Get-Command cmake.exe -ErrorAction Stop).Source
           pnpm exec tsx scripts/build/buildOwnedProcessBroker.ts ${{ matrix.arch }} $build $stage $cmake service-scopes-v1
           if ($LASTEXITCODE -ne 0) { throw 'Original scoped broker stage failed' }
+          "AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE=$cmake" >> $env:GITHUB_ENV
           "WINDOWS_RETRY_BUILD=$build" >> $env:GITHUB_ENV
       - name: Package unsigned test bundle
         env:

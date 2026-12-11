@@ -61,9 +61,9 @@ async function startControlServer(
         const result = await handler({ method: req.method, url: req.url, body });
         res.writeHead(result.statusCode ?? 200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(result.body));
-      } catch (error) {
+      } catch {
         res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+        res.end(JSON.stringify({ error: 'Internal server error' }));
       }
     });
   });
@@ -173,6 +173,23 @@ describe('agent-teams-mcp stdio e2e', () => {
 
   afterEach(async () => {
     await rm(claudeDir, { recursive: true, force: true });
+  });
+
+  it('does not expose control-server handler failures over HTTP', async () => {
+    const privateDetail = 'TEST private control handler detail';
+    const control = await startControlServer(() => {
+      throw new Error(privateDetail);
+    });
+    try {
+      const response = await fetch(control.baseUrl);
+      const body = await response.text();
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toBe('application/json');
+      expect(JSON.parse(body)).toEqual({ error: 'Internal server error' });
+      expect(body).not.toContain(privateDetail);
+    } finally {
+      await control.close();
+    }
   });
 
   // Fails if client permissions can discover or invoke lifecycle tools in a native run.

@@ -244,6 +244,7 @@ export function createLegacyStoppedTeamSource(
         boundary = 'saved-settings';
         const draft = captureConfiguredHostTeamDraft(binding.contextId, {
           teamName: binding.teamName,
+          ...pick(config ?? {}, ['description']),
           ...pick(meta, settings),
           ...pick(config ?? {}, ['language']),
           members: nonLead.map((member) => ({

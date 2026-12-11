@@ -204,7 +204,8 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     await ui.click('[data-testid="settings-nav-providers"]', 'original Providers settings');
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage'); await ui.click(manage, 'original OpenCode Manage');
-    await ui.waitRead(`Boolean(document.querySelector('${dialog} [data-testid="runtime-provider-tab-providers"]'))`, 'original OpenCode settings ready', 150_000);
+    await ui.waitRead(`(() => { const tab = document.querySelector('${dialog} [data-testid="runtime-provider-tab-providers"]');
+      return Boolean(tab) && !tab.matches(':disabled'); })()`, 'original OpenCode settings ready', 150_000);
   };
   await ui.observeInput(); await openSettings();
   await ui.click(`${dialog} [data-testid="runtime-provider-tab-providers"]`, 'original provider directory');

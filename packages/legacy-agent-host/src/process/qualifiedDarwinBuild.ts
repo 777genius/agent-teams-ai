@@ -9,6 +9,7 @@ export function isQualifiedDarwinBuild(
     value === '24G624' ||
     (value === '24H232' && architecture === 'arm64') ||
     (value === '24H241' && architecture === 'arm64') ||
+    (value === '24H241' && architecture === 'x64') ||
     (value === '24G830' && architecture === 'x64')
   );
 }

@@ -360,6 +360,8 @@ result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
  result.hostStartup=projectWindowsHostStartupLogs(logs);
+ try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}
+ catch{/* Preserve the original product failure. */}
  // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.
  if(result.phase==='normal-product-stop'){
    const marker='['+team+'] Regular stop failed before force stop cleanup: ';

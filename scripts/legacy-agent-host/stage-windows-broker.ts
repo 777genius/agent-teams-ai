@@ -7,23 +7,27 @@ import { buildAndStageBroker } from '../build/buildOwnedProcessBroker.ts';
 
 /** Build the existing scoped product broker alongside the ordinary Host resources. */
 export async function stageWindowsBroker(
-  target = `${process.platform}-${process.arch}`
+  target = `${process.platform}-${process.arch}`,
+  cmakeExecutable?: string
 ): Promise<void> {
   if (!target.startsWith('win32-')) return;
   const arch = target.slice('win32-'.length);
   if (process.platform !== 'win32' || (arch !== 'x64' && arch !== 'arm64'))
     throw new Error('Windows Host broker requires a Windows SDK/MSVC build host');
-  const systemRoot = process.env.SystemRoot;
-  if (!systemRoot || !win32.isAbsolute(systemRoot))
-    throw new Error('Windows build SystemRoot unavailable');
-  const cmake = execFileSync(win32.join(systemRoot, 'System32', 'where.exe'), ['cmake.exe'], {
-    encoding: 'utf8',
-    timeout: 10_000,
-    maxBuffer: 8192,
-    windowsHide: true,
-  })
-    .trim()
-    .split(/\r?\n/u)[0];
+  let cmake = cmakeExecutable;
+  if (cmake === undefined) {
+    const systemRoot = process.env.SystemRoot;
+    if (!systemRoot || !win32.isAbsolute(systemRoot))
+      throw new Error('Windows build SystemRoot unavailable');
+    cmake = execFileSync(win32.join(systemRoot, 'System32', 'where.exe'), ['cmake.exe'], {
+      encoding: 'utf8',
+      timeout: 10_000,
+      maxBuffer: 8192,
+      windowsHide: true,
+    })
+      .trim()
+      .split(/\r?\n/u)[0];
+  }
   if (!cmake || !win32.isAbsolute(cmake)) throw new Error('Installed cmake.exe unavailable');
   const repository = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
   const stage = join(repository, 'resources', 'legacy-agent-host', 'windows-retry-custody');

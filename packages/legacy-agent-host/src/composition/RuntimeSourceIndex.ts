@@ -1,6 +1,5 @@
 import { retainedRuntimeAccountTemplateProfileId } from './runtimeAccountTemplateView.js';
 import { readRuntimeSourceCurrentConfiguration } from './runtimeSourceConfiguration.js';
-import { capturedOpenCodeCliVersion } from './capturedOpenCodeCliVersion.js';
 import {
   bindLegacyRuntimeSourceGrant,
   legacyRuntimeSourceProcessOrigin,
@@ -732,17 +731,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     seed: ProviderManagementProfile,
     record?: RuntimeSourceRecord
   ): RuntimeSourceSummary {
-    const summary = summarizeRuntimeSource(grant, seed, record, () =>
-      this.seedRevision(grant, seed)
-    );
-    const cliVersion = record?.candidate.nativeCli
-      ? undefined
-      : capturedOpenCodeCliVersion(
-          this.profile.runtime,
-          seed,
-          record?.candidate.executable ?? seed.executable
-        );
-    return cliVersion ? { ...summary, cliVersion } : summary;
+    return summarizeRuntimeSource(grant, seed, record, () => this.seedRevision(grant, seed));
   }
 
   private managementProfile(

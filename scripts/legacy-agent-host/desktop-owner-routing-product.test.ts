@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
 import { captureDesktopOwnerRoutingProduct } from './desktop-owner-routing-product-census.ts';
@@ -16,8 +17,11 @@ import { digest, prepareDesktopBackendFixture } from './desktop-backend-fixture.
 import { prepareDesktopCrossTeamUiFixture } from './desktop-cross-team-ui-smoke.ts';
 import { desktopClaudeSha256, readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import { prepareDesktopOversizedCommentUiFixture } from './desktop-oversized-comment-ui-smoke.ts';
-import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
+import { acquireProfileWriterLease, ProfileWriterUnavailable } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
 import { teamCommandPath } from '../../packages/legacy-agent-host/dist/team/commandEntries.js';
+import { createTeamHost } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
+import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
+import { captureProfileOriginalAsync } from '../../packages/legacy-agent-host/dist/owned-process/readCapturedProfile.js';
 
 import type { TestContext } from 'node:test';
 
@@ -66,6 +70,9 @@ test('owner continuation retains original scalar pins before the first asynchron
   assert.equal(digest(prepared.originalProfileBytes), original.pins.profileSha256);
   assert.equal(digest(prepared.originalDescriptorBytes), original.pins.descriptorSha256);
   assert.deepEqual(prepared.observeUnopenedRuntime(), prepared.unopenedRuntimeBeforeContinuation);
+  const writer = prepared.holdOriginalWriter();
+  writer.assertCurrent();
+  writer.release();
   const installed = await prepared.install('default-b', prepared.switched);
   assert.deepEqual(installed.environment, {
     ...original.environment, AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: installed.sha256,
@@ -87,6 +94,62 @@ test('exposed continuation buffers cannot redefine the original physical profile
   assert.deepEqual(await readFile(f.profilePath), original);
   await writeFile(f.profilePath, Buffer.from(original.toString('utf8').replace('TEST-human', 'TEST-other')));
   assert.throws(() => prepared.observeUnopenedRuntime());
+  assert.throws(() => prepared.holdOriginalWriter());
+});
+
+test('original owner outage retains both physical profiles and refuses only A writer startup', async (t) => {
+  const f = await originalRoutingFixture(t);
+  const prepared = await prepareDesktopOwnerRoutingContinuation(f);
+  t.after(() => rm(prepared.bRoot, { recursive: true, force: true }));
+  const installed = await prepared.install('unavailable-a', prepared.switched);
+  const descriptor = await captureProfileOriginalAsync({
+    path: f.descriptorPath, sha256: installed.sha256, role: 'desktop-descriptor',
+  });
+  const a = await captureProfileOriginalAsync({
+    path: f.profilePath, sha256: f.pins.profileSha256, role: 'host-profile',
+  });
+  const b = await captureProfileOriginalAsync({
+    path: prepared.bProfilePath, sha256: prepared.bProfileSha256, role: 'host-profile',
+  });
+  const aProfile = readTeamHostProfile(f.profilePath, f.pins.profileSha256);
+  const bProfile = readTeamHostProfile(prepared.bProfilePath, prepared.bProfileSha256);
+  const originalA = await readFile(f.profilePath), originalB = await readFile(prepared.bProfilePath);
+  const beforeA = await captureDesktopOwnerRoutingProduct(aProfile.owner.storageRoot,
+    join(prepared.proofRoot, 'TEST-before-owner-outage'));
+  const writer = prepared.holdOriginalWriter();
+  const inputA = new PassThrough(), outputA = new PassThrough();
+  const inputB = new PassThrough(), outputB = new PassThrough();
+  let hostB: ReturnType<typeof createTeamHost> | undefined;
+  try {
+    assert.throws(() => createTeamHost(aProfile, { input: inputA, output: outputA }),
+      ProfileWriterUnavailable, 'actual original A Host startup refuses its held writer');
+    assert.deepEqual(await captureDesktopOwnerRoutingProduct(aProfile.owner.storageRoot,
+      join(prepared.proofRoot, 'TEST-during-owner-outage')), beforeA,
+    'existing product census excludes only original transient writer metadata');
+    descriptor.assertCurrent(); a.assertCurrent(); b.assertCurrent(); writer.assertCurrent();
+    hostB = createTeamHost(bProfile, { input: inputB, output: outputB });
+    assert.equal(hostB.handshake.buildId, bProfile.owner.buildId);
+    assert.throws(() => acquireProfileWriterLease(bProfile.owner.storageRoot), ProfileWriterUnavailable,
+      'B independently holds its own real Host writer');
+    writer.assertCurrent(); descriptor.assertCurrent(); a.assertCurrent(); b.assertCurrent();
+    assert.deepEqual(await readFile(f.profilePath), originalA);
+    assert.deepEqual(await readFile(prepared.bProfilePath), originalB);
+    assert.deepEqual(prepared.observeUnopenedRuntime(), prepared.unopenedRuntimeBeforeContinuation);
+    await hostB.dispose();
+    const releasedB = acquireProfileWriterLease(bProfile.owner.storageRoot);
+    releasedB.release();
+    writer.release();
+    assert.throws(() => writer.assertCurrent(), ProfileWriterUnavailable);
+    const releasedA = acquireProfileWriterLease(aProfile.owner.storageRoot);
+    releasedA.release();
+    descriptor.assertCurrent(); a.assertCurrent(); b.assertCurrent();
+  } finally {
+    try { await hostB?.dispose(); }
+    finally {
+      writer.release();
+      inputA.destroy(); outputA.destroy(); inputB.destroy(); outputB.destroy();
+    }
+  }
 });
 
 function largeCommentReceipt(root: string): string {

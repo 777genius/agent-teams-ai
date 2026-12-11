@@ -160,3 +160,44 @@ jobs:
           path: |
             ${{ runner.temp }}/project-team-history-evidence/*.png
             ${{ runner.temp }}/project-team-history-evidence/*.json
+
+  desktop-history-baseline:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 982 && github.event.pull_request.draft != true
+    name: Team history A-B-A baseline (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AGENT_TEAMS_INSTALL_PROFILE: node-ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Prepare Linux virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+      - name: Install frozen dependencies
+        run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Verify Electron binary
+        run: node ./scripts/ensure-electron-install.cjs --strict
+      - name: Exercise original base desktop project history isolation
+        shell: bash
+        env:
+          PROJECT_TEAM_E2E_ARTIFACT_DIR: ${{ runner.temp }}/project-team-history-baseline-evidence
+        run: xvfb-run -a pnpm exec tsx scripts/e2e/project-scoped-team-history-desktop.ts
+      - name: Upload sanitized base project history evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-team-history-baseline-ubuntu-latest-${{ github.event.pull_request.base.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/project-team-history-baseline-evidence/*.png
+            ${{ runner.temp }}/project-team-history-baseline-evidence/*.json
