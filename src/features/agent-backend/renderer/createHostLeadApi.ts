@@ -1,4 +1,4 @@
-import { hostTeamRunId } from '../contracts/teamRunSelection';
+import { hostLaunchRunId } from '../contracts/teamRunSelection';
 
 import { HostTeamOperationError } from './createHostTeamMutations';
 
@@ -37,9 +37,7 @@ export function createHostLeadApi(options: {
     const view = result.value;
     if (view.kind !== 'team-lead-activity' && view.kind !== 'team-lead-context')
       throw new HostTeamOperationError('invalid-result', 'unknown');
-    const runId = view.launch
-      ? hostTeamRunId(selected.handle.handleId, view.launch.launchId, view.launch.rosterRevision)
-      : null;
+    const runId = view.launch ? hostLaunchRunId(selected.handle.handleId, view.launch) : null;
     if (kind === 'activity' && view.kind === 'team-lead-activity')
       return { state: view.state, runId };
     if (kind === 'context' && view.kind === 'team-lead-context')

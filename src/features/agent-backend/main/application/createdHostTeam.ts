@@ -4,7 +4,7 @@ import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/managemen
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 
 import { hostTeamSelectionKey } from '../../contracts';
-import { hostTeamRunId } from '../../contracts/teamRunSelection';
+import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 
 import { assertBackendRequestGuard, BackendRoutingError } from './backendBinding';
 import { captureConfiguredHostTeamDraft } from './createConfiguredHostTeam';
@@ -208,7 +208,7 @@ export async function createLaunchedHostTeam(options: {
   const executionHandleId = result.execution?.binding.handleId ?? handleId;
   return {
     teamName: hostTeamSelectionKey(handleId),
-    runId: hostTeamRunId(executionHandleId, result.launch.launchId, result.launch.rosterRevision),
+    runId: hostLaunchRunId(executionHandleId, result.launch),
     ...(result.execution?.projectContext
       ? {
           executionTeamName: hostTeamSelectionKey(executionHandleId),

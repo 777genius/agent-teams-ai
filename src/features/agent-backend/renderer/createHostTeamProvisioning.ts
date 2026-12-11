@@ -1,4 +1,4 @@
-import { parseHostTeamRunId } from '../contracts/teamRunSelection';
+import { matchesHostTeamRun, parseHostTeamRunId } from '../contracts/teamRunSelection';
 
 import {
   captureHostProvisioningMemberSnapshot,
@@ -58,11 +58,7 @@ export function createHostTeamProvisioning(
       selected.launchId
     );
     assertObservationCurrent();
-    if (
-      !configuration ||
-      configuration.launch.launchId !== selected.launchId ||
-      configuration.launch.rosterRevision !== selected.rosterRevision
-    )
+    if (!configuration || !matchesHostTeamRun(selected, configuration.launch))
       throw new Error('Host launch selection changed');
     family.assertSame(await backend.getConnections());
     assertObservationCurrent();

@@ -439,6 +439,16 @@ describe('existing Host provisioning status API', () => {
     ).toBe(true);
     expect(f.legacy.cancelProvisioning).not.toHaveBeenCalled();
   });
+  it('keeps serving the admitted run after a live roster change', async () => {
+    const f = fixture();
+    f.configuration.launch.admission = { commandId: 'start', sourceRosterRevision: 'revision' };
+    f.configuration.launch.rosterRevision = 'revision-live-add';
+    expect(await f.teams.getProvisioningStatus(selectedRun)).toMatchObject({
+      runId: selectedRun,
+    });
+    f.configuration.launch.admission.sourceRosterRevision = 'revision-readmitted';
+    await expect(f.teams.getProvisioningStatus(selectedRun)).rejects.toThrow('selection changed');
+  });
   it('shows partial/human/unknown/failed/stopped states without declaring the whole Team ready', async () => {
     const f = fixture();
     const initial = await f.teams.getProvisioningStatus(selectedRun);

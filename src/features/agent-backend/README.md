@@ -381,9 +381,12 @@ ordinary Launch/Create/Resume E2E remain required; model-preflight `ready` is no
 native member/Team readiness.
 
 Ordinary `getProvisioningStatus` and `cancelProvisioning` now accept a reserved
-`host-run:` application key containing the captured handle, launch ID and roster
-revision. A missing owner or changed selection refuses instead of looking up a
-legacy run or targeting a replacement. Cancellation captures all member generations
+`host-run:` application key containing the captured handle, launch ID and admitted
+roster revision (`admission.sourceRosterRevision`, or the current revision before
+admission). Live membership changes and member actions keep the same run; build and
+compare it only through `hostLaunchRunId` and `matchesHostTeamRun`. A missing owner
+or changed selection refuses instead of looking up a legacy run or targeting a
+replacement. Cancellation captures all member generations
 before the first stop, continues independent cleanup after a member refusal and
 retains an unknown outcome when physical release is unconfirmed.
 

@@ -1,4 +1,4 @@
-import { hostTeamRunId } from '../../contracts/teamRunSelection';
+import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../../contracts/teamSelection';
 
 import {
@@ -113,7 +113,7 @@ export function projectHostProvisioningProgress(
     });
   }
   return {
-    runId: hostTeamRunId(handleId, launch.launchId, launch.rosterRevision),
+    runId: hostLaunchRunId(handleId, launch),
     teamName: hostTeamSelectionKey(handleId),
     state,
     message,

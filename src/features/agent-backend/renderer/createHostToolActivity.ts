@@ -1,7 +1,7 @@
 import { sanitizeRuntimeDiagnosticText } from '@shared/utils/runtimeDiagnosticText';
 import { extractToolPreview, extractToolResultPreview } from '@shared/utils/toolSummary';
 
-import { hostTeamRunId } from '../contracts/teamRunSelection';
+import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { parseHostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { HostTeamOperationError } from './createHostTeamMutations';
@@ -14,6 +14,7 @@ import type {
   BackendActivitySnapshot,
   BackendRuntimeSnapshot,
 } from '../contracts/operations';
+import type { HostTeamRunLaunch } from '../contracts/teamRunSelection';
 import type { TeamProductReadOrder } from './TeamProductReadOrder';
 import type { TeamChangeEvent, ToolActivityEventPayload } from '@shared/types/team';
 
@@ -27,6 +28,7 @@ export interface HostToolActivityResource {
   generation: string;
   launchId: string;
   rosterRevision: string;
+  admission?: HostTeamRunLaunch['admission'];
   label: string;
 }
 interface Visible {
@@ -128,11 +130,7 @@ export function createHostToolActivity(options: {
       if (entry) reset(entry);
       entry = {
         teamName,
-        runId: hostTeamRunId(
-          resource.connection.handle.handleId,
-          resource.launchId,
-          resource.rosterRevision
-        ),
+        runId: hostLaunchRunId(resource.connection.handle.handleId, resource),
         memberName: resource.label,
         current,
         starts: new Map(),

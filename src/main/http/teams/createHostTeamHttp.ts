@@ -2,6 +2,7 @@ import {
   HostTeamOperationError,
   hostTeamSelectionKey,
   isHostTeamSelectionKey,
+  matchesHostTeamRun,
   parseHostTeamRunId,
   parseHostTeamSelectionKey,
 } from '@features/agent-backend/contracts';
@@ -340,11 +341,7 @@ export function createHostTeamHttp(
       const { captured, connection } = await required(hostTeamSelectionKey(run.handleId));
       const view = await readHostLaunchConfiguration(backend, connection.handle, run.launchId);
       captured.assertCurrent();
-      if (
-        !view ||
-        view.launch.launchId !== run.launchId ||
-        view.launch.rosterRevision !== run.rosterRevision
-      )
+      if (!view || !matchesHostTeamRun(run, view.launch))
         throw new HostTeamHttpError('UNKNOWN_RUN', 'Unknown runId', 404);
       const snapshot: BackendConnectionSnapshot = {
         state: 'ready',
