@@ -377,8 +377,15 @@ describe('agent-teams-mcp stdio e2e', () => {
       connectionGeneration: 1,
     };
     const catalogRequests: unknown[] = [];
-    // Controlled catalog HTTP fixture: this exercises the bundle, not a live desktop or team.
+    const boardRequests: unknown[] = [];
+    // Controlled routing/catalog HTTP fixture: this exercises the bundle, not a live desktop or team.
     const control = await startControlServer(({ method, url, body }) => {
+      if (url === '/api/teams/e2e-team/board-target') {
+        expect(method).toBe('GET');
+        expect(body).toBeUndefined();
+        boardRequests.push({ method, url, body });
+        return { body: { teamName: 'e2e-team' } };
+      }
       expect(method).toBe('POST');
       expect(url).toBe('/api/teams/e2e-team/group-chats/list');
       catalogRequests.push(body);
@@ -437,6 +444,9 @@ describe('agent-teams-mcp stdio e2e', () => {
       expect(createdTask.owner).toBe('alice');
       expect(typeof createdTask.id).toBe('string');
       expect(createdTask.groupChatId).toBe(groupChatId);
+      expect(boardRequests).toEqual([
+        { method: 'GET', url: '/api/teams/e2e-team/board-target', body: undefined },
+      ]);
       expect(catalogRequests[0]).toEqual({ from: 'team-lead' });
       const associatedGet = await client.callTool(
         'task_get',

@@ -263,16 +263,37 @@ test('a header published during eligibility wins without being adopted or overwr
 
 test('creation retains its own opened file even if a later caller guard replaces the path with equal bytes', t => {
   const f = fixture(t), replacement = join(f.parent, 'after-write-replacement');
-  let replaced = false;
+  let replaced = false, callbackStage = 'not-called', callbackErrorCode: string | null = null;
   const store = f.open(() => {
-    if (replaced || !existsSync(f.path)) return;
-    const bytes = f.bytes();
-    if (!bytes.length) return;
-    writeFileSync(replacement, bytes, { mode: 0o600 });
-    renameSync(replacement, f.path);
-    replaced = true;
+    try {
+      callbackStage = 'path-check';
+      if (replaced || !existsSync(f.path)) return;
+      callbackStage = 'header-read';
+      const bytes = f.bytes();
+      if (!bytes.length) return;
+      callbackStage = 'replacement-write';
+      writeFileSync(replacement, bytes, { mode: 0o600 });
+      callbackStage = 'replacement-rename';
+      renameSync(replacement, f.path);
+      replaced = true;
+    } catch (error) {
+      callbackErrorCode = 'other';
+      try {
+        const code = Object.getOwnPropertyDescriptor(error ?? {}, 'code')?.value;
+        if (['EACCES', 'EPERM', 'EBUSY', 'ENOENT', 'EEXIST', 'EINVAL', 'ENOTDIR', 'EIO'].includes(code))
+          callbackErrorCode = code;
+      } catch { /* Keep unknown metadata without inspecting the original error. */ }
+      throw error;
+    }
   });
   assert.throws(() => store.createInitial(() => {}), unavailable);
+  if (!replaced) {
+    try {
+      console.info('TEST_HOST_FINGERPRINT_REPLACEMENT ' + JSON.stringify({
+        schemaVersion: 1, callbackStage, callbackErrorCode,
+      }));
+    } catch { /* Preserve the original failed replacement assertion. */ }
+  }
   assert.equal(replaced, true);
   const retained = f.bytes();
   const original = f.open().readExisting();

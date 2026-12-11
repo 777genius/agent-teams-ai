@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
 import { hostProcessEnvironment, hostProcessPath } from './hostProcessEnvironment';
@@ -356,6 +357,12 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     contextIds: input.contextIds ?? ['local'],
     ...(input.opencodePath
       ? (() => {
+          const appPreferencesRoot = join(
+            resolveClaudeMultimodelDataHomePath({ homeDir: home }),
+            'opencode'
+          );
+          mkdirSync(appPreferencesRoot, { recursive: true, mode: 0o700 });
+          const preferencesRoot = realpathSync(appPreferencesRoot);
           const accounts = discoverOpenCodeHostAccounts(home, input.openCodePublicProviders).map(
             (account) => {
               const accountRoot = account.kind === 'native' ? root : join(root, 'opencode-managed');
@@ -423,9 +430,10 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
                 credentialSource:
                   account.kind === 'managed' ? ('app-managed' as const) : ('native' as const),
                 connected: account.connected,
-                ...(account.kind === 'managed'
-                  ? { preferencesRoot: join(realpathSync(account.dataHome), 'opencode') }
-                  : {}),
+                preferencesRoot:
+                  account.kind === 'managed'
+                    ? join(realpathSync(account.dataHome), 'opencode')
+                    : preferencesRoot,
                 memberEndpoint: endpoints.member,
                 managementEndpoint: endpoints.management,
               };
@@ -544,6 +552,19 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
         (row) => row.profileId === old.profileId
       );
       const currentSeed = profile.management?.find((row) => row.profileId === old.profileId);
+      const discoveredSeed = desired.management?.find((row) => row.profileId === old.profileId);
+      const capturedNativePreferences =
+        !old.preferences &&
+        discovered?.runtimeId === 'opencode' &&
+        discovered.preferences &&
+        previousSeed?.provider === 'opencode' &&
+        previousSeed.credentialSource !== 'app-managed' &&
+        discoveredSeed?.provider === 'opencode' &&
+        discoveredSeed.credentialSource !== 'app-managed' &&
+        discoveredSeed.accountBinding === previousSeed.accountBinding &&
+        !accountSettingsChangedByProfile.get(old.profileId)?.blocked
+          ? discovered.preferences
+          : undefined;
       const repairedV2Support =
         previousSeed?.provider === 'opencode' &&
         currentSeed?.provider === 'opencode' &&
@@ -551,12 +572,26 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
         currentSeed.nativeGeneration === 'v2' &&
         (previousSeed.embedded?.directory !== currentSeed.embedded?.directory ||
           previousSeed.embedded?.manifestSha256 !== currentSeed.embedded?.manifestSha256);
-      if (repairedV2Support && discovered?.runtimeId === 'opencode') return discovered;
+      if (repairedV2Support && discovered?.runtimeId === 'opencode') {
+        const repaired = { ...discovered };
+        if (old.preferences) repaired.preferences = old.preferences;
+        else if (
+          previousSeed?.provider === 'opencode' &&
+          previousSeed.credentialSource !== 'app-managed'
+        ) {
+          if (capturedNativePreferences) repaired.preferences = capturedNativePreferences;
+          else delete repaired.preferences;
+        }
+        return repaired;
+      }
+      const retained = capturedNativePreferences
+        ? { ...old, preferences: capturedNativePreferences }
+        : old;
       const hasSavedConnections =
         discovered?.runtimeId === 'opencode' && discovered.hasSavedConnections === true;
-      return old.hasSavedConnections === hasSavedConnections
-        ? old
-        : { ...old, hasSavedConnections };
+      return retained.hasSavedConnections === hasSavedConnections
+        ? retained
+        : { ...retained, hasSavedConnections };
     }),
     ...discoveredRows.filter((row) => !oldRowKeys.has(rowKey(row))),
   ];

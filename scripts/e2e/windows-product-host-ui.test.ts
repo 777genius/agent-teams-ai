@@ -130,6 +130,43 @@ test('read, owner and evidence failures never replace the original Create error'
   }
 });
 
+test('completion failure facts survive sink mutation and preserve the original error', async (t) => {
+  const secret = 'PRIVATE_NOT_FOR_STDOUT', output: string[] = [];
+  let phase = '';
+  t.mock.method(console, 'error', (line: string) => {
+    if (phase === 'stdout') throw new Error(secret);
+    output.push(line);
+  });
+  for (phase of ['completion', 'step-throw', 'stdout', 'read', 'before', 'after', 'malformed']) {
+    output.length = 0;
+    const original = new Error('original completion failure'), rows: unknown[] = [];
+    let reads = 0, guards = 0, mutations = 0;
+    const source = { ...createObservation(), privateText: secret };
+    const cdp = { evaluate: async (expression: string) => {
+      reads++; assert(!/\.click\(|dispatch|writeText|setAttribute|innerHTML|scrollIntoView/.test(expression));
+      if (phase === 'read') throw new Error(secret);
+      return phase === 'malformed' ? { pageCount: 257 } : source;
+    }, send: async () => { mutations++; } };
+    await assert.rejects(retainWindowsCreateFailure(cdp, {
+      assertOwnedRenderer() { guards++; if (phase === 'before' || phase === 'after' && guards === 2) throw new Error(secret); },
+      step(value) {
+        rows.push({ ...value });
+        value.status = secret; value.actions = secret; value.privateText = secret;
+        if (phase === 'step-throw') throw new Error(secret);
+      },
+    }, original, 'create-completion-unavailable'), error => error === original);
+    const unavailable = ['read', 'before', 'after', 'malformed'].includes(phase);
+    const expected = { action: 'create-completion-unavailable', schemaVersion: 1,
+      ...(unavailable ? { status: 'unavailable' } : { status: 'observed', ...createObservation() }) };
+    assert.deepEqual(rows, [expected]);
+    assert.equal(reads, phase === 'before' ? 0 : 1);
+    assert.equal(guards, ['read', 'before'].includes(phase) ? 1 : 2);
+    assert.equal(mutations, 0);
+    assert.deepEqual(output, phase === 'stdout' ? [] : ['TEST_WINDOWS_CREATE_FAILURE ' + JSON.stringify(expected)]);
+    assert(!JSON.stringify(output).includes(secret));
+  }
+});
+
 const createActionSelector = '[data-testid="create-team-page"] button';
 const createActionAliases = ['Create', 'Skip preflight and create'] as const;
 

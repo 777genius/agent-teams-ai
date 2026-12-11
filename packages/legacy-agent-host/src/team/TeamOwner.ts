@@ -108,6 +108,7 @@ export class TeamOwner {
     | 'capturedMemberCurrent'
     | 'liveMembership'
     | 'replaceAuthored'
+    | 'replaceWhileOpening'
     | 'readExpectation'
   >;
   readonly hasRetainedRuntime = () => this.runtimeRegistration.hasRetained();

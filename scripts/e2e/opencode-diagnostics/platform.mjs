@@ -30,6 +30,90 @@ export function projectWindowsBuildResult(log) {
       : text.includes('-- Configuring done') && text.includes('-- Generating done') ? 'configured' : 'unobserved',
     staging: text.includes('Host native staging could not finish;') ? 'failed' : 'unobserved' };
 }
+const cmakeGenerators = {
+  'Visual Studio 18 2026': 'vs18-2026', 'Visual Studio 17 2022': 'vs17-2022',
+  'Visual Studio 16 2019': 'vs16-2019', Ninja: 'ninja',
+  'Ninja Multi-Config': 'ninja-multi', 'NMake Makefiles': 'nmake',
+};
+const generatorNames = [...Object.values(cmakeGenerators), 'other', 'unobserved', 'ambiguous'];
+const cmakeVersionPattern = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+const compilerVersionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:\.\d{1,6})?$/;
+function storedWindowsConfigureDetails(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      !['cacheObserved', 'configureLogObserved', 'diagnosticOverflow', 'diagnosticUnknown']
+        .every(key => typeof value[key] === 'boolean') ||
+      !generatorNames.includes(value.generator) || !generatorNames.includes(value.cacheGenerator) ||
+      !['failed', 'succeeded', 'unobserved', 'ambiguous'].includes(value.compilerIdOutcome) ||
+      !(value.cmakeVersion === null || typeof value.cmakeVersion === 'string' &&
+        cmakeVersionPattern.test(value.cmakeVersion)) ||
+      !(value.compilerVersion === null || typeof value.compilerVersion === 'string' &&
+        compilerVersionPattern.test(value.compilerVersion)) ||
+      !Array.isArray(value.diagnosticCodes) || value.diagnosticCodes.length > 4 ||
+      !value.diagnosticCodes.every(row => row && ['msbuild', 'compiler', 'linker'].includes(row.family) &&
+        Number.isInteger(row.code) && row.code >= 0 && row.code <= 9999) ||
+      new Set(value.diagnosticCodes.map(row => row.family + ':' + row.code)).size !==
+        value.diagnosticCodes.length) return null;
+  return { cacheObserved: value.cacheObserved, configureLogObserved: value.configureLogObserved,
+    generator: value.generator, cacheGenerator: value.cacheGenerator,
+    cmakeVersion: value.cmakeVersion, compilerVersion: value.compilerVersion,
+    compilerIdOutcome: value.compilerIdOutcome,
+    diagnosticCodes: value.diagnosticCodes.map(row => ({ family: row.family, code: row.code })),
+    diagnosticOverflow: value.diagnosticOverflow, diagnosticUnknown: value.diagnosticUnknown };
+}
+/** Only the final configure document's known CXX identification messages are observed. */
+export function projectWindowsConfigureDetails(cache, configureLog, log) {
+  const bounded = (value, limit) => typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= limit ? value : '';
+  const cacheText = bounded(cache, 65536), output = bounded(log, 2 * 1024 * 1024);
+  const configureText = bounded(configureLog, 2 * 1024 * 1024);
+  const field = key => {
+    const rows = [...cacheText.matchAll(new RegExp('^' + key + ':(?:INTERNAL|STRING)=([^\\r\\n]*)\\r?$', 'gm'))];
+    return rows.length === 1 ? rows[0][1] : rows.length > 1 ? null : undefined;
+  };
+  const generator = value => value === undefined ? 'unobserved' : value === null ? 'ambiguous'
+    : Object.hasOwn(cmakeGenerators, value) ? cmakeGenerators[value] : 'other';
+  const observed = [...output.matchAll(/^-- Building for: ([^\r\n]{1,128})\r?$/gm)];
+  const versions = ['MAJOR', 'MINOR', 'PATCH'].map(part => field('CMAKE_CACHE_' + part + '_VERSION'));
+  const version = versions.every(value => typeof value === 'string' && /^(0|[1-9]\d{0,2})$/.test(value))
+    ? versions.join('.') : null;
+  const compilers = [...output.matchAll(/^-- The CXX compiler identification is MSVC ([\d.]{1,27})\r?$/gm)];
+  const compilerVersion = compilers.length === 1 && compilerVersionPattern.test(compilers[0][1])
+    ? compilers[0][1] : null;
+  const documents = configureText.split(/^---\r?$/m);
+  const messages = (documents.length > 1 ? documents.at(-1) : '').split(/^  -\r?$/m)
+    .filter(event => /^    kind: "message-v1"\r?$/m.test(event) &&
+      /^      Compiling the CXX compiler identification source file "CMakeCXXCompilerId\.cpp" (failed|succeeded)\.\r?$/m.test(event));
+  const outcomes = new Set(messages.flatMap(event => [...event.matchAll(
+    /^      Compiling the CXX compiler identification source file "CMakeCXXCompilerId\.cpp" (failed|succeeded)\.\r?$/gm
+  )].map(match => match[1])));
+  const compilerIdOutcome = outcomes.size === 1 ? [...outcomes][0]
+    : outcomes.size > 1 ? 'ambiguous' : 'unobserved';
+  const diagnosticCodes = [], seen = new Set();
+  let diagnosticOverflow = false;
+  for (const match of messages.join('\n').matchAll(/\berror (MSB|C|LNK)(\d{4}):/g)) {
+    const family = { MSB: 'msbuild', C: 'compiler', LNK: 'linker' }[match[1]];
+    const code = Number(match[2]), key = family + ':' + code;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (diagnosticCodes.length === 4) { diagnosticOverflow = true; break; }
+    diagnosticCodes.push({ family, code });
+  }
+  return { cacheObserved: cacheText.length > 0, configureLogObserved: configureText.length > 0,
+    generator: generator(observed.length === 1 ? observed[0][1] : observed.length > 1 ? null : undefined),
+    cacheGenerator: generator(field('CMAKE_GENERATOR')), cmakeVersion: version, compilerVersion,
+    compilerIdOutcome, diagnosticCodes, diagnosticOverflow,
+    diagnosticUnknown: compilerIdOutcome === 'unobserved' || compilerIdOutcome === 'ambiguous' ||
+      compilerIdOutcome === 'failed' && diagnosticCodes.length === 0 };
+}
+/** Existing CMake outputs only; no compiler, discovery, or provider process is started. */
+export async function readWindowsConfigureDetails(buildRoot, birth, log) {
+  const notBefore = typeof birth === 'string' ? Date.parse(birth) : NaN;
+  if (!Number.isFinite(notBefore)) return projectWindowsConfigureDetails(undefined, undefined, log);
+  const read = (name, limit) => readRetainedDiagnostic(buildRoot, name, limit,
+    value => value, value => value, notBefore).catch(() => undefined);
+  const cache = await read('CMakeCache.txt', 65536);
+  const configureLog = await read('CMakeFiles/CMakeConfigureLog.yaml', 2 * 1024 * 1024);
+  return projectWindowsConfigureDetails(cache, configureLog, log);
+}
 /** Re-project only the existing closed failure artifact; unknown fields never become log text. */
 export function projectStoredWindowsBuildDiagnostic(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.diagnosticOnly !== true)
@@ -39,6 +123,7 @@ export function projectStoredWindowsBuildDiagnostic(value) {
     compiler: pick('compiler', ['msvc', 'unknown', 'unobserved']),
     configure: pick('configure', ['compiler-missing', 'configured', 'unobserved']),
     staging: pick('staging', ['failed', 'unobserved']),
+    details: storedWindowsConfigureDetails(value.details),
     present: Object.fromEntries(windowsBuildDiscoveryKeys.map(key => [key,
       typeof value.present?.[key] === 'boolean' ? value.present[key] : null])),
   };
@@ -73,11 +158,13 @@ export function projectStoredDiagnosticRetryFailure(value) {
 }
 
 /** Read only one fixed retained diagnostic, never a process or provider. */
-async function readRetainedDiagnostic(root, name, limit, project) {
+async function readRetainedDiagnostic(root, name, limit, project, parse = JSON.parse, notBefore) {
   const file = path.join(root, name);
   const before = await lstat(file, { bigint: true });
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n ||
-      before.size < 1n || before.size > BigInt(limit)) throw new Error('Unavailable closed diagnostic');
+      before.size < 1n || before.size > BigInt(limit) ||
+      notBefore !== undefined && Number(before.mtimeMs) < notBefore)
+    throw new Error('Unavailable closed diagnostic');
   const same = stat => stat.isFile() && !stat.isSymbolicLink() &&
     ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'nlink'].every(key => stat[key] === before[key]);
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -88,7 +175,7 @@ async function readRetainedDiagnostic(root, name, limit, project) {
     if (BigInt(bytesRead) !== before.size || !same(await handle.stat({ bigint: true })) ||
         !same(await lstat(file, { bigint: true }))) throw new Error('Changed closed diagnostic');
     return project(
-      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead))));
+      parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead))));
   } finally { await handle.close(); }
 }
 

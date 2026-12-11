@@ -1,6 +1,5 @@
-import type { TeamReadUnavailable } from '@shared/types/team';
-
 import type { ReviewFlowSettings } from './settings';
+import type { TeamReadUnavailable } from '@shared/types/team';
 
 export type {
   ReviewFlow,

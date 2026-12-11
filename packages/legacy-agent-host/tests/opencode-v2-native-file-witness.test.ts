@@ -197,7 +197,8 @@ test('live proof requires the original password, issuer, method, deadline, polic
     { ...parsed, request: { ...parsed.request, deadline: parsed.request.deadline + 1 } }])
     assert.throws(() => accept(Buffer.from(JSON.stringify(changed)).toString('base64url')));
   const text = Buffer.from(original.live, 'base64url').toString('utf8');
-  assert.throws(() => accept(Buffer.from(text.replace('{', '{"schemaVersion":2,')).toString('base64url')));
+  assert.equal(text[0], '{');
+  assert.throws(() => accept(Buffer.from('{"schemaVersion":2,' + text.slice(1)).toString('base64url')));
   assert.throws(() => accept(Buffer.from(text + '\n').toString('base64url')));
   assert.throws(() => accept(original.live + '='));
   assert.throws(() => accept(original.encoded), 'durable evidence is not a same-child live response');

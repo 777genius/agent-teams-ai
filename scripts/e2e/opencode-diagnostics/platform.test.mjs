@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
-import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, copyFile, writeFile, rm, mkdir, utimes, link } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -24,6 +24,8 @@ import {
   isolatedEnvironment,
   windowsBuildEnvironmentPresence,
   projectWindowsBuildResult,
+  projectWindowsConfigureDetails,
+  readWindowsConfigureDetails,
   projectStoredWindowsBuildDiagnostic,
   readWindowsBuildDiagnostic,
   projectStoredDiagnosticRetryFailure,
@@ -38,6 +40,7 @@ import {
   createWindowsProcessObservationClient,
   serveWindowsProcessObserver,
 } from './platform.mjs';
+import { projectPackagedStatusFailure } from '../anthropic-compatible-status/provider-ui-diagnostics.mjs';
 import { retainPackagedLineage, packagedOrphanObservation } from './packaged.mjs';
 import { diagnosticRestartMessage, diagnosticRestartPins, retainDiagnosticRestart,
   retireDiagnosticLauncher, clickDiagnosticWindowClose, projectDiagnosticRetryFailure } from './diagnostic-restart.mjs';
@@ -356,6 +359,117 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   assert.equal(env.HOME, data.home);
   assert(env.APPDATA.startsWith(path.normalize(data.home)));
 });
+
+const cmakeDiagnosticCache = 'CMAKE_CACHE_MAJOR_VERSION:INTERNAL=4\nCMAKE_CACHE_MINOR_VERSION:INTERNAL=5\n' +
+  'CMAKE_CACHE_PATCH_VERSION:INTERNAL=0\nCMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\n';
+const cmakeDiagnosticLog = (output, kind = 'message-v1', outcome = 'failed') =>
+  '---\nevents:\n  -\n    kind: "' + kind + '"\n    message: |\n' +
+  '      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" ' + outcome + '.\n' +
+  '      ' + output + '\n...\n';
+test('Windows configure details use only the last original CXX document and closed metadata', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET';
+  const cache = cmakeDiagnosticCache + 'CMAKE_COMMAND:INTERNAL=C:\\private\\' + secret + '\\cmake.exe\n';
+  const log = cmakeDiagnosticLog('error MSB8020: old toolset') +
+    cmakeDiagnosticLog('error MSB4019: ' + secret);
+  const value = projectWindowsConfigureDetails(cache, log,
+    '-- Building for: Visual Studio 18 2026\n-- The CXX compiler identification is MSVC 19.52.37029.0\n');
+  assert.equal(value.cacheObserved, true); assert.equal(value.configureLogObserved, true);
+  assert.equal(value.generator, 'vs18-2026'); assert.equal(value.cacheGenerator, 'vs18-2026');
+  assert.equal(value.cmakeVersion, '4.5.0'); assert.equal(value.compilerVersion, '19.52.37029.0');
+  assert.equal(value.compilerIdOutcome, 'failed');
+  assert.deepEqual(value.diagnosticCodes, [{ family: 'msbuild', code: 4019 }]);
+  assert.equal(value.diagnosticOverflow, false); assert.equal(value.diagnosticUnknown, false);
+  const stored = { ...projectWindowsBuildResult(''), details: value, secret };
+  const before = structuredClone(stored), projected = projectStoredWindowsBuildDiagnostic(stored);
+  assert.deepEqual(stored, before); assert.deepEqual(projected.details, value);
+  assert(!JSON.stringify(projected).includes(secret)); assert(!JSON.stringify(projected).includes('private'));
+});
+test('Windows configure details keep ambiguous, unknown, malformed and overflowing evidence distinct', () => {
+  const duplicate = cmakeDiagnosticCache + 'CMAKE_GENERATOR:INTERNAL=Ninja\n';
+  const value = projectWindowsConfigureDetails(duplicate,
+    cmakeDiagnosticLog('error MSB4019: unknown', 'message-v2'),
+    '-- Building for: Ninja\n-- Building for: Visual Studio 18 2026\n');
+  assert.equal(value.cacheGenerator, 'ambiguous'); assert.equal(value.generator, 'ambiguous');
+  assert.equal(value.compilerIdOutcome, 'unobserved'); assert.equal(value.diagnosticUnknown, true);
+  assert.equal(projectWindowsConfigureDetails(cmakeDiagnosticCache.replace('PATCH_VERSION:INTERNAL=0',
+    'PATCH_VERSION:INTERNAL=private'), '', '').cmakeVersion, null);
+  const codes = projectWindowsConfigureDetails('', cmakeDiagnosticLog(
+    'error MSB4019: one\n      error MSB4019: repeated\n      error C1083: two\n' +
+    '      error LNK1104: three\n      error MSB8020: four\n      error MSB8036: five'), '');
+  assert.equal(codes.diagnosticCodes.length, 4); assert.equal(codes.diagnosticOverflow, true);
+  assert.deepEqual(codes.diagnosticCodes.map(row => row.family), ['msbuild', 'compiler', 'linker', 'msbuild']);
+  const mixed = projectWindowsConfigureDetails('', cmakeDiagnosticLog('error MSB4019: one').replace('...\n', '') +
+    cmakeDiagnosticLog('none', 'message-v1', 'succeeded').replace('---\nevents:\n', ''), '');
+  assert.equal(mixed.compilerIdOutcome, 'ambiguous'); assert.equal(mixed.diagnosticUnknown, true);
+  const poisoned = { ...codes, cmakeVersion: 'private-secret', diagnosticCodes: [{ family: 'path', code: 1 }] };
+  assert.equal(projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true, details: poisoned }).details, null);
+  const hostile = { toString() { throw new Error('must not coerce'); } };
+  assert.equal(projectWindowsConfigureDetails(hostile, hostile, hostile).compilerIdOutcome, 'unobserved');
+});
+test('Windows generated file reads retain fresh original bounds and refuse stale or linked evidence', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'TEST-windows-configure-'));
+  const cache = path.join(root, 'CMakeCache.txt'), log = path.join(root, 'CMakeFiles/CMakeConfigureLog.yaml');
+  const birth = new Date(Date.now() - 60000).toISOString();
+  try {
+    await mkdir(path.dirname(log));
+    const cacheBytes = Buffer.from(cmakeDiagnosticCache.padEnd(65536));
+    const originalLog = cmakeDiagnosticLog('error MSB4019: private-secret');
+    const logBytes = Buffer.from(originalLog.padEnd(2 * 1024 * 1024));
+    await writeFile(cache, cacheBytes); await writeFile(log, logBytes);
+    const value = await readWindowsConfigureDetails(root, birth, '');
+    assert.equal(value.cacheObserved, true); assert.equal(value.configureLogObserved, true);
+    assert.deepEqual(value.diagnosticCodes, [{ family: 'msbuild', code: 4019 }]);
+    assert.deepEqual(readFileSync(cache), cacheBytes); assert.deepEqual(readFileSync(log), logBytes);
+    await writeFile(cache, Buffer.concat([cacheBytes, Buffer.from(' ')]));
+    assert.equal((await readWindowsConfigureDetails(root, birth, '')).cacheObserved, false);
+    await writeFile(cache, cacheBytes); await utimes(cache, new Date(0), new Date(0));
+    assert.equal((await readWindowsConfigureDetails(root, birth, '')).cacheObserved, false);
+    await writeFile(cache, cacheBytes); await link(cache, path.join(root, 'linked-cache'));
+    assert.equal((await readWindowsConfigureDetails(root, birth, '')).cacheObserved, false);
+    await writeFile(log, Buffer.concat([logBytes, Buffer.from(' ')]));
+    assert.equal((await readWindowsConfigureDetails(root, birth, '')).configureLogObserved, false);
+    const invalidBirth = await readWindowsConfigureDetails(root, 'not-a-birth', '');
+    assert.equal(invalidBirth.cacheObserved, false); assert.equal(invalidBirth.configureLogObserved, false);
+    assert(!JSON.stringify(value).includes('private-secret'));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('packaged Anthropic failure projects original phase and static error after cleanup without private data', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET';
+  const value = { steps: [{ step: 'settings-fields-entered', token: secret },
+    { step: 'connection-method-radio-invariant', endpoint: secret },
+    { step: 'owned-processes-stopped', pid: 123 }, { step: 'test-profile-removed', path: secret }],
+    error: 'Error: Timed out: Settings verified status\n    at ' + secret, cleanupError: secret };
+  const before = structuredClone(value), projected = projectPackagedStatusFailure(value);
+  assert.deepEqual(value, before);
+  assert.deepEqual(projected, { diagnosticOnly: true, lastPhase: 'connection-method-radio-invariant',
+    errorKind: 'timeout', failureSite: 'settings-status', cleanupError: true });
+  assert(!JSON.stringify(projected).includes(secret)); assert(!JSON.stringify(projected).includes('123'));
+  const assertion = projectPackagedStatusFailure({ steps: [{ step: 'create-team-model-selected' }],
+    error: 'AssertionError [ERR_ASSERTION]: The existing direct-credential diagnostic did not finish' });
+  assert.equal(assertion.errorKind, 'assertion'); assert.equal(assertion.failureSite, 'credential-diagnostic');
+  const cleanup = projectPackagedStatusFailure({ steps: [{ step: 'selected-model-preflight-complete' },
+    { step: 'test-profile-removed' }], cleanupError: '' });
+  assert.equal(cleanup.lastPhase, 'selected-model-preflight-complete');
+  assert.equal(cleanup.errorKind, 'unobserved'); assert.equal(cleanup.cleanupError, true);
+});
+test('packaged Anthropic failure preserves unknown and bounded inputs without coercion or secret output', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET';
+  const dynamic = projectPackagedStatusFailure({ steps: [{ step: 'settings-fields-entered' }],
+    error: 'Error: Timed out: input ' + secret });
+  assert.equal(dynamic.errorKind, 'timeout'); assert.equal(dynamic.failureSite, 'unknown');
+  assert(!JSON.stringify(dynamic).includes(secret));
+  const hostile = { toString() { throw new Error('must not coerce'); } };
+  const unknown = projectPackagedStatusFailure({ steps: [{ step: hostile }], error: hostile });
+  assert.equal(unknown.lastPhase, 'unknown'); assert.equal(unknown.failureSite, 'unknown');
+  assert.equal(projectPackagedStatusFailure({ steps: Array(33).fill({ step: 'startup-ready' }),
+    error: 'x'.repeat(32769) }).lastPhase, 'unknown');
+  assert.equal(projectPackagedStatusFailure({ steps: [], error: 'x'.repeat(32769) }).errorKind, 'other');
+  assert.equal(projectPackagedStatusFailure({ steps: [], error: 'я'.repeat(16385) }).errorKind, 'other');
+  assert.equal(projectPackagedStatusFailure({ steps: [], error: 'Error: CDP timeout: Runtime.evaluate' }).errorKind, 'cdp');
+  for (const value of [null, [], secret]) assert.equal(projectPackagedStatusFailure(value), null);
+});
+
 test('Windows build diagnostics retain presence and actual closed CMake outcomes without environment values', () => {
   const present = windowsBuildEnvironmentPresence({ pRoGrAmDaTa: 'private-path',
     VSINSTALLDIR: 'private-path', INCLUDE: '', OPENAI_API_KEY: 'private-secret' });

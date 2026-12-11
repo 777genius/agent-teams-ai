@@ -60,7 +60,7 @@ export class TeamRosterTransitions {
       state(): OwnerState;
       authorize(principalId: string, permission: 'read' | 'admin'): TeamGrant;
       /** Synchronous composition proof outside Team's lock; never allocates/stops anything. */
-      assertEditable(members: readonly TeamMember[]): void;
+      assertEditable(members: readonly TeamMember[], excludeOpening?: Promise<unknown>): void;
       invalidate(): void;
     }
   ) {}
@@ -197,6 +197,15 @@ export class TeamRosterTransitions {
   }
 
   replace(principalId: string, raw: ReplaceTeamRoster): TeamRosterReceipt {
+    return this.replaceWhileOpening(principalId, raw);
+  }
+
+  /** Trusted Runtime composition; excludes only its original tracked operation. */
+  replaceWhileOpening(
+    principalId: string,
+    raw: ReplaceTeamRoster,
+    excludeOpening?: Promise<unknown>
+  ): TeamRosterReceipt {
     const parsed = replaceRosterSchema.safeParse(raw);
     if (!parsed.success) throw new TeamOwnerError('invalid');
     const input = structuredClone(parsed.data);
@@ -228,7 +237,8 @@ export class TeamRosterTransitions {
       return { state, members, savedSettings, changed, authorityRevision: grant.revision ?? 1 };
     });
     if (captured.prior) return captured.prior;
-    if (captured.changed) this.options.assertEditable(structuredClone(captured.state!.members));
+    if (captured.changed)
+      this.options.assertEditable(structuredClone(captured.state!.members), excludeOpening);
     // No await separates Runtime's proof from current authority/revision publication.
     return this.options.store.fenced(() => {
       const grant = this.options.authorize(principalId, 'admin');

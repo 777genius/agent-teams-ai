@@ -45,3 +45,50 @@ export const startProviderUiDiagnostics = `(() => {
 })()`;
 
 export const readProviderUiDiagnostics = `globalThis.__issue684_providerUiDiagnostics?.() ?? null`;
+
+const packagedStatusPhases = [
+  'mock-listening', 'startup-status', 'startup-ready', 'packaged-runtime-resolved',
+  'settings-fields-entered', 'connection-method-radio-invariant', 'settings-saved',
+  'passive-status-verified', 'create-team-opened', 'test-project-selected',
+  'model-selector-expanded', 'create-team-model-selected', 'selected-model-preflight-complete',
+];
+const packagedCleanupPhases = ['owned-processes-stopped', 'test-profile-removed'];
+const packagedFailureSites = new Map([
+  ['app preload', 'app-preload'], ['app services ready', 'app-services'],
+  ['discovery', 'runtime-discovery'], ['hostHealth', 'host-health'], ['testProject', 'project-stage'],
+  ['Dashboard Manage Providers action', 'dashboard-providers'],
+  ['Providers settings page', 'provider-settings'], ['Anthropic Manage button', 'anthropic-manage'],
+  ['endpoint persisted', 'endpoint-persistence'], ['connectionMethodCards', 'method-cards'],
+  ['saved token input cleared', 'token-cleared'], ['Settings verified status', 'settings-status'],
+  ['anthropicStatus', 'provider-status'], ['Create Team page', 'create-page'],
+  ['Create Team model selector', 'model-selector'], ['compatible model option', 'model-option'],
+  ['selected compatible model', 'model-selection'],
+  ['settled Create Team preflight for selected compatible model', 'selected-model-preflight'],
+  ['The existing direct-credential diagnostic did not finish', 'credential-diagnostic'],
+  ['Packaged app exited during startup', 'startup-exit'],
+  ['Packaged renderer did not start', 'startup-renderer'],
+  ['Pinned packaged runtime did not resolve', 'runtime-resolution'],
+]);
+/** Project existing evidence only; never echo private errors, DOM, endpoints, or step details. */
+export function projectPackagedStatusFailure(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const phases = Array.isArray(value.steps) && value.steps.length <= 32 &&
+    value.steps.every(row => row && typeof row === 'object' &&
+      [...packagedStatusPhases, ...packagedCleanupPhases].includes(row.step))
+    ? value.steps.filter(row => !packagedCleanupPhases.includes(row.step)) : null;
+  const lastPhase = phases ? phases.at(-1)?.step ?? 'unobserved' : 'unknown';
+  const error = typeof value.error === 'string' && Buffer.byteLength(value.error, 'utf8') <= 32768
+    ? value.error.split(/\r?\n/, 1)[0] : null;
+  const message = error?.replace(/^(?:Error|AssertionError(?: \[ERR_ASSERTION\])?): /, '');
+  const timeout = message?.startsWith('Timed out: ') === true;
+  const site = message === undefined ? undefined : timeout ? message.slice(11) : message;
+  const errorKind = error === null ? (Object.hasOwn(value, 'error') ? 'other' : 'unobserved')
+    : timeout ? 'timeout' : message.startsWith('CDP timeout: ') ? 'cdp'
+    : error.startsWith('AssertionError') ? 'assertion'
+    : message.startsWith('Packaged app exited during startup') ||
+      message.startsWith('App startup failed: ') ? 'startup' : 'other';
+  return { diagnosticOnly: true, lastPhase, errorKind,
+    failureSite: site === undefined && !Object.hasOwn(value, 'error') ? 'unobserved'
+      : packagedFailureSites.get(site) ?? 'unknown',
+    cleanupError: Object.hasOwn(value, 'cleanupError') };
+}
