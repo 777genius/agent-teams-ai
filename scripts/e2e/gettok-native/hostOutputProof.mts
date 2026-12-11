@@ -49,7 +49,15 @@ export function hasHostRuntimeOutput(
   if (!delivery) return false;
   assert.equal(runtime.memberId, expected.memberId);
   assert.equal(runtime.generation, expected.generation);
-  assert(runtime.attached && runtime.nativeReady && runtime.custody === 'owned' && !runtime.sealed);
+  assert(
+    runtime.attached && runtime.nativeReady && runtime.custody === 'owned' && !runtime.sealed,
+    `Runtime is not attached for the original delivery: ${JSON.stringify({
+      attached: runtime.attached,
+      nativeReady: runtime.nativeReady,
+      custody: runtime.custody,
+      sealed: runtime.sealed,
+    })}`
+  );
   assert.equal(activity.memberId, expected.memberId);
   const inputs = runtime.inputs.filter((input) => input.inputId === delivery.inputId);
   assert(inputs.length <= 1, 'One original delivery must have one Runtime input');
