@@ -61,6 +61,15 @@ Mock, isolated unit PASS, process spawn, partial/native-incomplete run или и
 
 Старые материалы открывать только при необходимости воспроизведения конкретной проверки. Не считать их текущей инструкцией или свежим PASS.
 
+### Архив отчёта прогресса от 23 октября 2026
+
+Два замороженных исторических отчёта (снимок 2026-10-23T12:37:44.673807Z, revision 2) перенесены из рабочего дерева на неизменяемый [исходный ref `28c34f02ef39013821ccb22163630744ad477070`](https://github.com/777genius/agent-teams-ai/tree/28c34f02ef39013821ccb22163630744ad477070/docs/plans/provider-migration/progress). Они не являются текущими acceptance gates или измерением оставшихся LOC. Сохранены оба разных оригинала, без подмены HTML его JSON-источником:
+
+- [stage-1-progress-2026-10-23.html](https://github.com/777genius/agent-teams-ai/blob/28c34f02ef39013821ccb22163630744ad477070/docs/plans/provider-migration/progress/stage-1-progress-2026-10-23.html) — 990932 bytes, Git blob `1e64a9b971322965cb1c305fdc7158687ec3fa5f`.
+- [stage-1-report-data.json](https://github.com/777genius/agent-teams-ai/blob/28c34f02ef39013821ccb22163630744ad477070/docs/plans/provider-migration/progress/stage-1-report-data.json) — 1249440 bytes, Git blob `561fa1a908388ceb3472fc4268147bb25c3bd688`.
+
+В рабочем дереве остаются [baseline](progress/baseline-2026-10-22.json), [QA receipt](progress/qa-receipt.json) с историческими ограничениями и [checkpoint от 27 октября](progress/checkpoint-2026-10-27.md). Для воспроизведения первоначальных путей используй точный исторический ref; восстановление оригинальных файлов не требует запуска кода. Историческая QA не является новой проверкой продукта. Проверка прямых ссылок и активных конфигураций проводилась по точному ref; полный локальный поиск потребителей недоступен из-за DNS GitHub.
+
 ### Ссылки на прежние разделы
 
 - [Текущая приёмка — 9 декабря 2026](https://github.com/777genius/agent-teams-ai/blob/3840bf1372f20effa0d93a17396df052b301632c/docs/plans/provider-migration/README.md#текущая-приёмка--9-декабря-2026)
