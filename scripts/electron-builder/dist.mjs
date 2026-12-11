@@ -85,9 +85,9 @@ async function runRendererBundleGuard() {
   });
 }
 
-async function stageHostResources(target) {
+async function stageHostResources(target, cmakeExecutable) {
   const { stageHost } = await import('../legacy-agent-host/stage-host.ts');
-  await stageHost(target);
+  await stageHost(target, cmakeExecutable);
 }
 
 async function runElectronBuilder(args) {
@@ -129,7 +129,10 @@ export async function main(argv, {
     const target = resolveManagedGitTarget(invocation.args, platform, arch);
     await stageGit(target);
     // The pinned Node and the compiled Host the app runs by default; same target key as the Git stage.
-    await stageHost(target);
+    await stageHost(
+      target,
+      target.startsWith('win32-') ? env.AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE : undefined
+    );
     await packageInvocation(invocation);
   }
 }

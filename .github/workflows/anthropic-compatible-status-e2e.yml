@@ -97,7 +97,9 @@ jobs:
       - name: Stage native OpenCode wrapper
         run: node scripts/stage-opencode-console-wrapper.mjs --platform win32-x64 --require
       - name: Package unpacked Windows x64 application
-        run: pnpm pack:win:x64 --dir --publish never
+        run: |
+          $env:AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE = (Get-Command cmake.exe -ErrorAction Stop).Source
+          pnpm pack:win:x64 --dir --publish never
       - name: Validate bundle
         run: node scripts/electron-builder/verifyBundle.cjs release/win-unpacked win32 x64
       - name: Run issue 684 packaged UI E2E

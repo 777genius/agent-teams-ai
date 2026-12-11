@@ -33,7 +33,10 @@ export function assertCrossArchitectureClaudeSdk(
  * closure, both under resources/legacy-agent-host (already shipped by electron-builder extraResources).
  * The Host JavaScript is platform independent; Node and optional native dependencies follow the target.
  */
-export async function stageHost(platform = `${process.platform}-${process.arch}`): Promise<void> {
+export async function stageHost(
+  platform = `${process.platform}-${process.arch}`,
+  cmakeExecutable?: string
+): Promise<void> {
   const repository = await realpath(fileURLToPath(new URL('../../', import.meta.url)));
   const resourceRoot = join(repository, 'resources', 'legacy-agent-host');
   const hostRoot = join(resourceRoot, 'host');
@@ -56,7 +59,7 @@ export async function stageHost(platform = `${process.platform}-${process.arch}`
   }
   assert.ok((await lstat(join(resourceRoot, PACKAGED_HOST_ENTRY))).isFile());
   await stageNode(platform, resourceRoot, join(repository, '.legacy-host-download'));
-  await stageWindowsBroker(platform);
+  await stageWindowsBroker(platform, cmakeExecutable);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

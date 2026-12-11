@@ -9,6 +9,7 @@ import {
 } from './desktop-claude-native-selection.ts';
 import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
+import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
 
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 
@@ -202,6 +203,12 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
     bRoot,
     bProfilePath,
     bProfileSha256: digest(bBytes),
+    /** Refuse only A's startup; both declared source profiles remain captured and readable. */
+    holdOriginalWriter() {
+      const original = readTeamHostProfile(profilePath, profileSha256);
+      assert.deepEqual(original, observed.profile);
+      return acquireProfileWriterLease(original.owner.storageRoot);
+    },
     originalDescriptorBytes,
     originalProfileBytes,
     descriptor,
