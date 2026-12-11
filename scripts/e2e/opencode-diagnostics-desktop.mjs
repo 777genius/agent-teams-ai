@@ -766,7 +766,7 @@ if (mode === 'seed-packaged') {
         let freshVersionProbe = null, connectedCountReady = null, exactRestartNotice = null;
         const verifyStarted = Date.now();
         for (let attempt = 0; attempt < 90; attempt++) {
-          if (attempt === 0) {
+          if (!refreshClicked) {
             const refresh = await evaluate(
               `(() => { const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Refresh status' && !b.disabled); if (!button) return null; button.scrollIntoView({block:'center'}); const r = button.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`
             );

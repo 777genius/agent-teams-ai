@@ -21,7 +21,8 @@ import { runDesktopTaskBoardAttachmentsUi } from './desktop-task-board-attachmen
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import { captureDesktopCodexCostReply } from './desktop-native-commands-ui-proof.ts';
 import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.ts';
-import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure } from './desktop-backend-failures.ts';
+import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure,
+  projectHistoryScheduleImportFailure } from './desktop-backend-failures.ts';
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
@@ -6284,4 +6285,37 @@ test('offline Runtime census treats only the absent store root as empty and reta
   assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), [session]);
   await writeFile(join(namespace, 'unexpected'), 'TEST');
   await assert.rejects(readDesktopOfflineRuntimeSessions(root), /Unexpected Runtime namespace entries/);
+});
+
+test('History failure text projection is closed, bounded and preserves ambiguous observations', () => {
+  const secret = 'TEST-private-value https://TEST-private.example/token /TEST-secret/path';
+  const held = 'Stopped Team import held: source-unreadable. Reopen Launch to recover the original import.';
+  const native = 'Legacy native ownership is not proven released. This Team cannot be imported yet.';
+  const body = 'Team Launch unavailable\n' + held + '\n' + secret;
+  const original = body;
+  const result = projectHistoryScheduleImportFailure(body);
+  assert.equal(result.bodyState, 'available');
+  assert.equal(result.teamLaunchUnavailableText, true);
+  assert.equal(result.message, 'import:source-unreadable');
+  assert.equal(result.atomicWithFailedWait, false);
+  assert.equal(result.establishesCauseOrEffects, false);
+  assert.equal(body, original);
+  assert.equal(projectHistoryScheduleImportFailure(native).message, 'import:native-custody-unverified');
+  assert.equal(projectHistoryScheduleImportFailure(held + '\n' + native).message, 'unknown');
+  assert.equal(projectHistoryScheduleImportFailure('Stopped Team import held: ' + secret).message, 'unknown');
+  const boundary = held + ' '.repeat(64 * 1024 - held.length);
+  assert.equal(projectHistoryScheduleImportFailure(boundary).message, 'import:source-unreadable');
+  const overflow = projectHistoryScheduleImportFailure(boundary + ' ');
+  assert.equal(overflow.bodyState, 'overflow');
+  assert.equal(overflow.message, 'unknown');
+  assert.equal(projectHistoryScheduleImportFailure('é'.repeat(32_769)).bodyState, 'overflow');
+  for (const input of [undefined, null, 42, { toString() { throw new Error(secret); } }]) {
+    const missing = projectHistoryScheduleImportFailure(input);
+    assert.equal(missing.bodyState, 'unavailable');
+    assert.equal(missing.message, 'unknown');
+  }
+  for (const value of [result, overflow, projectHistoryScheduleImportFailure(held + '\n' + native)]) {
+    assert.doesNotMatch(JSON.stringify(value), /TEST-private|https:|\/TEST-secret|Stopped Team import held/);
+    assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 512);
+  }
 });

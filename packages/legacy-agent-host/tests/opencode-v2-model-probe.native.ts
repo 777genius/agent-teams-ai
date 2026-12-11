@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { fileHash, startHost, tick } from './fixtures/native-host.ts';
-import { createPassiveNativeDiagnosticCapture, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
+import { createPassiveNativeDiagnosticCapture, projectOriginalHostCpuFailure, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { ProviderManagementCatalog, ProviderModelProbeSnapshot } from '../dist/management/contracts.js';
@@ -561,7 +561,7 @@ test(
           const failure = passive.entries.find(row => row.event === 'metadata-read-failed');
           // Already twice-projected fixed fields only; never print the original error/receipt/entry.
           const line = JSON.stringify({ kind: 'TEST_NATIVE_V2_CATALOG_FAILURE', diagnosticOnly: true, sourceHead,
-            configurationCapture, cpuStatus: originalHostCpu.status,
+            configurationCapture, cpuStatus: originalHostCpu.status, cpu: projectOriginalHostCpuFailure(originalHostCpu),
             unknownProbeCancelled, catalogAttempted, catalogCompleted, catalogPhase, catalogReply,
             modelRequests: requests.length, cleanup, traceLimited: passive.limited,
             metadataFailure: failure ? { epoch: failure.epoch, stage: failure.stage, code: failure.code,

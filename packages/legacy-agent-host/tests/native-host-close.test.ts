@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { closeNativeHostInput, readNativeHostFrame, startHost } from './fixtures/native-host.ts';
 import { ATTACHMENT_CHUNK_BYTES } from '../dist/attachments/contracts.js';
-import { createPassiveNativeDiagnosticCapture, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
+import { createPassiveNativeDiagnosticCapture, projectOriginalHostCpuFailure, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
 import { DEFAULT_HOST_LIMITS, TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../src/contracts.ts';
 
 test('relocated TEST fixture reads attachment contracts from its captured Host entry without a checkout fallback', async t => {
@@ -741,6 +741,15 @@ test('TEST CPU method details retain only known method ancestry and partition un
   assert.equal(projected.methodDetails.rows.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), projected.sampledUs);
   assert.equal(projected.categories.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), projected.sampledUs);
   assert.equal(projected.categories.find(row => row.category === 'credential-read')!.exclusiveSamples, 2);
+  const original = JSON.stringify(projected), compact = projectOriginalHostCpuFailure(projected);
+  assert.ok(compact);
+  assert.deepEqual(compact.methods, { rows: [
+    ['unknown.unknown', 5, 600], ['header.read', 2, 100], ['session-credential.check', 1, 80],
+  ], omitted: 6 });
+  assert.equal(compact.sampledUs, projected.sampledUs);
+  assert.equal(JSON.stringify(projected), original, 'failure projection must not mutate the artifact');
+  for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots'])
+    assert.equal(JSON.stringify(compact).includes(secret), false);
   for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots'])
     assert.equal(JSON.stringify(projected).includes(secret), false);
 });
@@ -825,6 +834,29 @@ test('TEST CPU source owner details partition source samples and retain overlapp
     [0, 0, 0, 0], [0, 0, 0, 0], [2, 150, 2, 150], [0, 0, 0, 0], [0, 0, 0, 0],
     [7, 1060, 7, 1060], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [10, 690, 12, 840],
   ], 'adding source-owner detail must not change any original category total');
+  const compact = projectOriginalHostCpuFailure(projected);
+  assert.ok(compact);
+  assert.deepEqual(compact.sourceOwners, { rows: [
+    ['publication-transition', 4, 430], ['physical-header', 3, 250], ['prepared-identity', 4, 230],
+  ], omitted: 3 });
+  assert.equal(compact.attribution, 'sampled-stack-ancestry');
+  assert.equal(projectOriginalHostCpuFailure({ status: 'unavailable', reason: 'missing', rawDiscarded: true }), null);
+  assert.equal(projectOriginalHostCpuFailure({ ...projected, sampledUs: NaN }), null);
+  const maximum = structuredClone(projected);
+  maximum.sampleCount = 1_000_000; maximum.sampledUs = maximum.profileDurationUs = 3_600_000_000;
+  for (const row of [...maximum.categories, ...maximum.methodDetails.rows]) {
+    row.exclusiveSamples = 1_000_000; row.exclusiveSampledUs = 3_600_000_000;
+  }
+  for (const row of maximum.runtimeSourceDetails.rows) {
+    row.inclusiveSamples = 1_000_000; row.inclusiveSampledUs = 3_600_000_000;
+  }
+  const bounded = projectOriginalHostCpuFailure(maximum);
+  assert.ok(bounded);
+  assert.ok(Buffer.byteLength(JSON.stringify(bounded)) < 1024);
+  for (const group of [bounded.categories, bounded.sourceOwners, bounded.methods]) {
+    assert.equal(group.rows.length, 3);
+    assert.ok(group.omitted > 0);
+  }
   assert.equal(rows.reduce((sum, row) => sum + row.exclusiveSamples, 0), projected.categories[9]!.exclusiveSamples);
   assert.equal(rows.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), projected.categories[9]!.exclusiveSampledUs);
   assert.equal(rows[5]!.inclusiveSampledUs - rows[5]!.exclusiveSampledUs, 190,

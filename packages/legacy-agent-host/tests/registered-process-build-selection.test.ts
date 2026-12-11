@@ -100,12 +100,15 @@ function bridge(t: TestContext, osBuild: QualifiedDarwinBuild = '24G624') {
 
 test('new native-qualified OS builds admit only the architecture with measured custody evidence', t => {
   assert.equal(isQualifiedDarwinBuild('24H232', 'arm64'), true);
+  assert.equal(isQualifiedDarwinBuild('24H241', 'arm64'), true);
   assert.equal(isQualifiedDarwinBuild('24G830', 'x64'), true);
   for (const [build, architecture] of [['24H232', 'x64'], ['24G830', 'arm64'],
+    ['24H241', 'x64'], ['24H241', 'arm'], ['24H242', 'arm64'],
     ['24H232', 'arm'], ['24G830', 'ia32'], ['24H233', 'arm64'], ['24G831', 'x64']])
     assert.equal(isQualifiedDarwinBuild(build, architecture), false);
   darwin(t, 'arm64');
   assert.equal(readPackagedProcessArtifact(selected(t, '24H232')).osBuild, '24H232');
+  assert.equal(readPackagedProcessArtifact(selected(t, '24H241')).osBuild, '24H241');
   assert.throws(() => readPackagedProcessArtifact(selected(t, '24G830')), /unavailable/);
 });
 

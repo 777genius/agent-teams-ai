@@ -222,6 +222,7 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     assert.ok(createTimeoutMs === 180_000 || createTimeoutMs === 240_000);
     await openOriginalCreateForm(cdp, ui, options.projectPath, name);
     const create = '[data-testid="create-team-page"]';
+    const createActionText = ['Create', 'Skip preflight and create'] as const;
     await checked(create + ' #sync-models-with-lead', false, 'original independent member models');
     await sonnet(create);
     const optional = row(await ui.waitRead(`(() => {
@@ -247,9 +248,9 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     ], null, 2), 'original member configuration');
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' [data-role="member-row"] input[aria-label="Member 1 name"]')})?.value===${desktopJsLiteral(memberName)}`,
       'one original member definition');
-    try { await ui.scrollTo(create + ' button', 'original Create action', 'Create'); }
+    try { await ui.scrollTo(create + ' button', 'original Create action', createActionText); }
     catch (error) { await retainWindowsCreateFailure(cdp, options, error); }
-    await ui.click(create + ' button', 'create original Host Team once', 'Create');
+    await ui.click(create + ' button', 'create original Host Team once', createActionText);
     await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs);
     const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",
       'normal Host-created Team selected');

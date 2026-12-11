@@ -22,6 +22,7 @@ import { startGroupChatModelServer, type Json as ModelRequest } from './group-ch
 import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from './anthropic-compatible-status/packaged-default-processes.ts';
 // @ts-expect-error Existing shared JavaScript native identity controls have no declarations.
 import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHostSelection } from './windows-product-native-identity.mjs';
+import { projectHistoryScheduleImportFailure } from '../legacy-agent-host/desktop-backend-failures.ts';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
@@ -2821,10 +2822,13 @@ async function run() {
     const diagnostics = failureDiagnostics();
     console.error('TEST_PROJECT_HISTORY_FAILURE ' + JSON.stringify(diagnostics));
     await cdp?.screenshot(path.join(f.screenshots, 'failure.png')).catch(() => undefined);
-    await json(path.join(f.screenshots, 'failure.json'), {
+    const failure = {
       error: String(error), diagnostics, logs: logs.slice(-80),
       visibleBody: await cdp?.evaluate('document.body?.innerText').catch(() => null),
-    });
+    };
+    await json(path.join(f.screenshots, 'failure.json'), failure);
+    try { console.error('TEST_PROJECT_HISTORY_UI_FAILURE ' + JSON.stringify(projectHistoryScheduleImportFailure(failure.visibleBody))); }
+    catch { /* Failure evidence cannot replace the original error. */ }
     throw error;
   } finally {
     // Existing teardown budget, with original PID/birth ownership for every observed native child.

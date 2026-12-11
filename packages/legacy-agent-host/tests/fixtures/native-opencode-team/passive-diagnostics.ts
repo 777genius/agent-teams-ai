@@ -644,6 +644,41 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
     teamWriterCallers: { attribution: 'outermost-allowlisted-caller-on-sampled-stack', rows: callerRows } };
 }
 
+/** Existing closed CPU totals only. Rows are [fixed label, sampled count, sampled microseconds].
+ * Source-owner rows are inclusive and may overlap; no row is an invocation count or self-time. */
+export function projectOriginalHostCpuFailure(profile: OriginalHostCpuProfile) {
+  if (profile.status !== 'available') return null;
+  try {
+    type Row = readonly [string, number, number];
+    const top = (rows: Row[]) => {
+      if (rows.some(row => integer(row[1], 1_000_000) === null ||
+          integer(row[2], 3_600_000_000) === null)) throw new Error('Invalid closed TEST CPU totals');
+      const nonzero = rows.filter(row => row[1] > 0).sort((a, b) => b[2] - a[2]);
+      return { rows: nonzero.slice(0, 3), omitted: Math.max(0, nonzero.length - 3) };
+    };
+    if (integer(profile.sampleCount, 1_000_000) === null ||
+        integer(profile.sampledUs, 3_600_000_000) === null ||
+        integer(profile.profileDurationUs, 3_600_000_000) === null ||
+        ![1000, 10000, 50000].includes(profile.samplingIntervalUs) ||
+        typeof profile.rawDiscarded !== 'boolean') return null;
+    const categories = top(cpuCategories.map((label, index): Row => {
+      const row = profile.categories[index]!;
+      return [label, row.exclusiveSamples, row.exclusiveSampledUs];
+    }));
+    const sourceOwners = top(cpuRuntimeSourceFamilies.map((label, index): Row => {
+      const row = profile.runtimeSourceDetails.rows[index]!;
+      return [label, row.inclusiveSamples, row.inclusiveSampledUs];
+    }));
+    const methods = top(cpuMethodLabels.map(({ file, method }, index): Row => {
+      const row = profile.methodDetails.rows[index]!;
+      return [file + '.' + method, row.exclusiveSamples, row.exclusiveSampledUs];
+    }));
+    return { samplingIntervalUs: profile.samplingIntervalUs, profileDurationUs: profile.profileDurationUs,
+      sampleCount: profile.sampleCount, sampledUs: profile.sampledUs, rawDiscarded: profile.rawDiscarded,
+      attribution: 'sampled-stack-ancestry' as const, categories, sourceOwners, methods };
+  } catch { return null; }
+}
+
 /** Read after the original process exits. This measures sampled Host stacks, not Bun CPU or request latency. */
 export async function readOriginalHostCpuProfile(
   path: string | undefined, originalExited: boolean, samplingIntervalUs: CpuSamplingIntervalUs = 1000

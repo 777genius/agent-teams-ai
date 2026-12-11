@@ -206,7 +206,7 @@ export async function verifyRuntimeSourceExecutable(
   try {
     assertCurrent();
     const hash = createHash('sha256'),
-      buffer = Buffer.allocUnsafe(64 * 1024),
+      buffer = Buffer.allocUnsafe(1024 * 1024),
       size = Number(before.size);
     let position = 0;
     while (position < size) {

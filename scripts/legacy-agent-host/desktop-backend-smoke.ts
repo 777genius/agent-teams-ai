@@ -713,7 +713,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
       } catch { evidence.emulatedManagementCleanup = { absent: false, observationFailed: true }; evidence.status = 'INCOMPLETE'; }
     }
     if (emulatedRuntimeFixture) {
-      try { const cleanup = await observeDesktopEmulatedRuntimeCleanup(emulatedRuntimeFixture);
+      try { const cleanup = await observeDesktopEmulatedRuntimeCleanup(emulatedRuntimeFixture, !isDesktopRetainedOriginalFixture(emulatedRuntimeFixture));
         evidence.emulatedRuntimeCleanup = cleanup; if (!cleanup.absent) evidence.status = 'INCOMPLETE';
       } catch { evidence.emulatedRuntimeCleanup = { absent: false, observationFailed: true }; evidence.status = 'INCOMPLETE'; }
     }
