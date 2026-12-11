@@ -264,6 +264,7 @@ test('a header published during eligibility wins without being adopted or overwr
 test('creation retains its own opened file even if a later caller guard replaces the path with equal bytes', t => {
   const f = fixture(t), replacement = join(f.parent, 'after-write-replacement');
   let replaced = false, callbackStage = 'not-called', callbackErrorCode: string | null = null;
+  let observedWrittenHeader = false;
   const store = f.open(() => {
     try {
       callbackStage = 'path-check';
@@ -271,6 +272,12 @@ test('creation retains its own opened file even if a later caller guard replaces
       callbackStage = 'header-read';
       const bytes = f.bytes();
       if (!bytes.length) return;
+      // Windows refuses replacement of the still-open destination. The next
+      // original guard runs after close, before the created identity is read back.
+      if (process.platform === 'win32' && !observedWrittenHeader) {
+        observedWrittenHeader = true;
+        return;
+      }
       callbackStage = 'replacement-write';
       writeFileSync(replacement, bytes, { mode: 0o600 });
       callbackStage = 'replacement-rename';
