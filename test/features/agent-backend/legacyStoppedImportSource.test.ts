@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {
+import fs, {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,6 +29,7 @@ import {
   LegacyStoppedImportHold,
 } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createRetainedLegacyOpenDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createRetainedLegacyOpenDiagnostic';
+import { readLegacyStoppedNativeCustody } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { prepareStoppedLegacyImport } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/prepareStoppedLegacyImport';
 import { ApplicationCommandRunner } from '../../../src/features/application-command-ledger';
 import { MemberWorkSyncTeamOperationGate } from '../../../src/features/member-work-sync/core/application/MemberWorkSyncTeamOperationGate';
@@ -349,6 +351,66 @@ function writeEmptyCaughtUpWorkSync(f: ReturnType<typeof fixture>) {
 }
 
 describe('actual legacy source owners and existing fences', () => {
+  it('retains the actual native-custody guard facts without another census or staging', async () => {
+    for (const kind of ['launch', 'identity', 'work-sync', 'other-native'] as const) {
+      const f = fixture(), targetRoot = join(f.root, 'TEST-diagnostic-target');
+      mkdirSync(targetRoot);
+      if (kind === 'launch') writeFileSync(join(f.team, 'launch-state.json'), '{');
+      if (kind === 'identity') {
+        const path = join(f.team, 'config.json');
+        writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')),
+          leadSessionId: 'TEST-private-original-native' }));
+      }
+      if (kind === 'work-sync') {
+        mkdirSync(join(f.team, '.member-work-sync'));
+        writeFileSync(join(f.team, '.member-work-sync', 'metrics.json'), '{"TEST-private":true}');
+      }
+      if (kind === 'other-native') writeFileSync(join(f.team, 'runtime-TEST-private.json'), '{}');
+      const before = readFileSync(join(f.team, 'config.json'), 'utf8');
+      const census = vi.spyOn(fs, 'readdirSync'), stage = vi.spyOn(FileStoppedSnapshotResolver.prototype, 'stage');
+      let guardStart = 0;
+      const originalLaunchRead = f.owners.launch.readResult.bind(f.owners.launch);
+      const launchRead = vi.spyOn(f.owners.launch, 'readResult').mockImplementation(async teamName => {
+        const result = await originalLaunchRead(teamName);
+        guardStart = census.mock.calls.length;
+        return result;
+      });
+      syncBuiltinESMExports();
+      try {
+        const error = await prepareStoppedLegacyImport({
+          source: captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true),
+          owners: f.owners,
+          target: { root: targetRoot, ownerId: 'TEST-host', profileId: 'TEST-profile',
+            principalId: 'TEST-human', contextIds: ['TEST-context'], assertCurrent() {} },
+          destinationTeamName: f.teamName,
+        }).catch((error: unknown) => error);
+        expect(error).toBeInstanceOf(LegacyStoppedImportHold);
+        expect(error).toMatchObject({ reason: 'native-custody-unverified', message: 'native-custody-unverified' });
+        const facts = readLegacyStoppedNativeCustody(error);
+        expect(facts).toEqual({
+          launchAbsent: kind !== 'launch', nativeIdentityEmpty: kind !== 'identity',
+          originalReleasePresent: false,
+          firstBlockingArtifact: kind === 'work-sync' || kind === 'other-native' ? kind : 'not-read',
+        });
+        expect(Object.isFrozen(facts)).toBe(true);
+        expect(Object.hasOwn(error as object, 'nativeCustody')).toBe(false);
+        expect(JSON.stringify(facts)).not.toMatch(/TEST-|private|test-source/);
+        expect(launchRead).toHaveBeenCalledOnce();
+        expect(census.mock.calls.slice(guardStart).filter(([path]) => path === f.team)).toHaveLength(
+          kind === 'work-sync' || kind === 'other-native' ? 1 : 0
+        );
+        expect(stage).not.toHaveBeenCalled();
+        expect(readdirSync(targetRoot)).toEqual([]);
+        expect(readFileSync(join(f.team, 'config.json'), 'utf8')).toBe(before);
+      } finally {
+        launchRead.mockRestore();
+        stage.mockRestore();
+        census.mockRestore();
+        syncBuiltinESMExports();
+      }
+    }
+  });
+
   it('distinguishes original unreadable source boundaries without changing refusal or saved bytes', async () => {
     const cases = [
       ['config.json', '{"TEST-private":', 'config-read'],

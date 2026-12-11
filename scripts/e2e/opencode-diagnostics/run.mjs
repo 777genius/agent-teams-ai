@@ -7,7 +7,7 @@ import path from 'node:path';
 import { catalogScenarios } from './catalog.mjs';
 import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 import { DefaultProcessLedger } from '../anthropic-compatible-status/packaged-default-processes.ts';
-import { processes, listeners, sameIdentity, readWindowsBuildDiagnostic, readDiagnosticRetryFailure } from './platform.mjs';
+import { processes, listeners, sameIdentity, readWindowsBuildDiagnostic, readDiagnosticRetryFailure, projectDiagnosticVerificationFailure } from './platform.mjs';
 import { diagnosticRestartPins, retireDiagnosticLauncher } from './diagnostic-restart.mjs';
 const harness = fileURLToPath(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url));
 const resourceSampler = fileURLToPath(new URL('./startup-resources.mjs', import.meta.url));
@@ -92,6 +92,11 @@ try {
           if (diagnostic) console.log('TEST_WINDOWS_BUILD_DIAGNOSTIC ' + JSON.stringify(diagnostic));
         } catch { /* Preserve the original failure when existing evidence is missing or changed. */ }
       }
+      try {
+        const marker = 'TEST_DIAGNOSTIC_VERIFICATION_FAILURE ' +
+          JSON.stringify(projectDiagnosticVerificationFailure(scenario, result.stderr));
+        if (Buffer.byteLength(marker, 'utf8') <= 1024) console.error(marker);
+      } catch { /* Preserve the original verifier failure when localization cannot be emitted. */ }
       throw new Error(`Verification failed: ${scenario}; see sandbox artifacts`);
     }
     process.stdout.write(result.stdout);

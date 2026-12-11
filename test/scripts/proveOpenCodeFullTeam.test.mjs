@@ -851,3 +851,56 @@ test('stages a declared model config after ownership and before passive prefligh
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('FULL child failures expose only a closed captured location and preserve the original outcome', async () => {
+  const secret = 'TEST_PRIVATE_CHILD', owner = 'OpenCodeFullTeamCollaboration.live.test.ts';
+  const frame = { owner, line: 70, column: 6 };
+  const vitest = 'AssertionError: ' + secret + '\n ❯ ' + secret + '/test/main/services/team/' + owner + ':70:6\n';
+  const native = 'SyntaxError: ' + secret + '\n    at privateOwner (file:///TEST/' + secret + '/test/main/services/team/' + owner + ':70:6)\n';
+  const unknown = { reportedClass: 'unknown', frame: null };
+  const cases = [
+    { stderr: '\u001b[31m' + vitest + '\u001b[39m', expected: { reportedClass: 'assertion', frame } },
+    { stdout: native, expected: { reportedClass: 'syntax', frame } },
+    { stderr: 'Error: Live proof requires an intact wrapper-owned isolated environment\n ❯ assertOwnedSmokeEnvironment scripts/prove-opencode-full-team.mjs:227:11\n',
+      expected: { reportedClass: 'environment-guard', frame: { owner: 'prove-opencode-full-team.mjs', line: 227, column: 11 } } },
+    ...[undefined, null, { toString() { throw new Error(secret); } }, secret,
+      native.replace('SyntaxError:', secret).replace(':70:6)', ':0:6)'),
+      native.replace('SyntaxError:', secret).replace(':70:6)', ':70:100000)'),
+      native.replace('SyntaxError:', secret).replace(owner, 'foreign.ts'),
+      native.replace('SyntaxError:', secret).replace(':70:6)', ':70:6'),
+      vitest.padEnd(65537), 'é'.repeat(32769),
+    ].map(stderr => ({ stderr, expected: unknown })),
+    { stderr: native.padEnd(65536), expected: { reportedClass: 'syntax', frame } },
+    { stderr: vitest, throwMarker: true, expected: { reportedClass: 'assertion', frame } },
+    { stderr: vitest, error: new Error(secret), expected: { reportedClass: 'assertion', frame } },
+    { stderr: vitest, status: null, expected: { reportedClass: 'assertion', frame } },
+    { stderr: vitest, status: 0, expected: null },
+  ];
+  for (const entry of cases) {
+    const { root, env } = fixture(), logs = [];
+    let input, spawns = 0, preflights = 0;
+    const status = Object.hasOwn(entry, 'status') ? entry.status : 7;
+    try {
+      const run = runFullTeamSmoke({ sourceEnv: env, vitestEntryPath: path.join(root, 'vitest.mjs'),
+        log(line) { logs.push(line); if (entry.throwMarker && line.startsWith('TEST_FULL_CHILD_FAILURE ')) throw new Error(secret); },
+        preflight: value => { input = value; preflights++; return { ok: true }; },
+        spawn: (_command, _args, options) => {
+          spawns++; assert.equal(options.timeout, 40 * 60_000); assert.equal(options.maxBuffer, 8 * 1024 * 1024);
+          if (status === 0) fs.writeFileSync(path.join(options.env.OPENCODE_E2E_PROOF_DIRECTORY, 'proof.json'), JSON.stringify(passingProof()));
+          return { status, error: entry.error, stdout: entry.stdout, stderr: entry.stderr };
+        },
+      });
+      if (entry.error) await assert.rejects(run, /^Error: Live test process failed; inspect owned state$/);
+      else assert.equal(await run, status ?? 1);
+      assert.equal(spawns, 1); assert.equal(preflights, 1);
+      const markers = logs.filter(line => line.startsWith('TEST_FULL_CHILD_FAILURE '));
+      assert.equal(markers.length, entry.expected ? 1 : 0);
+      if (entry.expected) {
+        assert.deepEqual(JSON.parse(markers[0].slice('TEST_FULL_CHILD_FAILURE '.length)), { diagnosticOnly: true, ...entry.expected });
+        assert.ok(Buffer.byteLength(markers[0]) <= 1024);
+        assert.ok(fs.existsSync(input.env.OPENCODE_E2E_OWNED_ROOT));
+        for (const excluded of [secret, 'privateOwner', 'file://', '/test/']) assert.equal(markers[0].includes(excluded), false);
+      }
+    } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
+  }
+});

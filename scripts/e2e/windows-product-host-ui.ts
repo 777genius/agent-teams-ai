@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import {
+  PROVIDER_LAUNCH_AUTHORITY_MARKER_ATTRIBUTE,
+  PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT,
+  readProviderLaunchAuthorityMarker,
+} from '../../src/shared/utils/providerLaunchAuthorityMarker.ts';
 import { openOriginalCreateForm } from '../legacy-agent-host/desktop-create-config-ui-smoke.ts';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
 import type { UiCdpPort } from '../legacy-agent-host/desktop-ui-controls.ts';
@@ -90,10 +95,23 @@ export async function retainWindowsCreateFailure(
         return [key,{count:matches.length,visible:matches.filter(button=>{const r=button.getBoundingClientRect();return r.width>0&&r.height>0;}).length,
           disabled:matches.filter(button=>button.disabled||button.getAttribute('aria-disabled')==='true').length}];
       }));
+      const notices=page.querySelectorAll('#create-team-launch-authority-blocker');
+      let authorityRole='unknown',authorityMarker;
+      if(notices.length===1){
+        try {
+          const role=notices[0].getAttribute('role');
+          if(role==='status'||role==='alert')authorityRole=role;
+        } catch {}
+        try {
+          const marker=notices[0].getAttribute(${desktopJsLiteral(PROVIDER_LAUNCH_AUTHORITY_MARKER_ATTRIBUTE)});
+          if(typeof marker==='string'&&marker.length<=${PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT})authorityMarker=marker;
+        } catch {}
+      }
       const launch=page.querySelector('#launch-team')?.getAttribute('data-state');
       return {pageCount:1,buttonCount:buttons.length,actions,launch:launch===undefined?'missing':launch==='checked'||launch==='unchecked'?launch:'other',
         alerts:page.querySelectorAll('[role="alert"]').length,invalid:page.querySelectorAll('[aria-invalid="true"]').length,
-        authorityNotices:page.querySelectorAll('#create-team-launch-authority-blocker').length,spinners:page.querySelectorAll('svg.animate-spin').length};
+        authorityNotices:notices.length,authorityRole,authorityMarker,
+        spinners:page.querySelectorAll('svg.animate-spin,svg[class~="motion-safe:animate-spin"]').length};
     })()`));
     options.assertOwnedRenderer();
     const count = (input: unknown): number => {
@@ -111,9 +129,16 @@ export async function retainWindowsCreateFailure(
         actions[key] = { count: matched, visible, disabled };
       }
       assert(typeof value.launch === 'string' && ['checked', 'unchecked', 'missing', 'other'].includes(value.launch));
+      const authorityNotices = count(value.authorityNotices);
+      const role: unknown = authorityNotices === 1
+        ? Object.getOwnPropertyDescriptor(value, 'authorityRole')?.value : undefined;
+      const marker: unknown = authorityNotices === 1
+        ? Object.getOwnPropertyDescriptor(value, 'authorityMarker')?.value : undefined;
+      const authority = { role: role === 'status' || role === 'alert' ? role : 'unknown',
+        ...row(JSON.parse(readProviderLaunchAuthorityMarker(marker))) };
       facts = { status: 'observed', pageCount, buttonCount, actions, launch: value.launch,
         alerts: count(value.alerts), invalid: count(value.invalid),
-        authorityNotices: count(value.authorityNotices), spinners: count(value.spinners) };
+        authorityNotices, spinners: count(value.spinners), authority };
     }
   } catch { /* Read/owner/shape failure stays unknown; never substitute absent controls. */ }
   const retained = { action, schemaVersion: 1, ...facts };

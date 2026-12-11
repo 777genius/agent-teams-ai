@@ -24,6 +24,8 @@ import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.
 import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure,
   projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from './desktop-backend-failures.ts';
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
+import { createDesktopStandaloneScheduleHistoryObservation,
+  projectDesktopStandaloneScheduleHistoryFailure } from './desktop-schedule-history-observation.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
 import { orderDesktopTaskBoardRuntimeCensus, readDesktopOfflineRuntimeSessions, readPreparedDesktopInitialLaunch } from './desktop-native-stop-fixture.ts';
@@ -6452,4 +6454,88 @@ test('Task image subsection applies only to the original exact image timeout and
       typeof summary.taskBoardFailure === 'object' &&
       'imageFailure' in summary.taskBoardFailure
   );
+});
+
+test('standalone schedule history retains only closed cardinality and status from the original rows', () => {
+  const secret = 'TEST-private-id prompt error /private/path https://private.invalid/token';
+  const proof: Record<string, unknown> = {}, observer = createDesktopStandaloneScheduleHistoryObservation(proof);
+  const evidence = { status: 'INCOMPLETE', emulatedRuntimeUiProof: proof };
+  const project = () => projectDesktopStandaloneScheduleHistoryFailure(evidence);
+  for (const status of ['pending', 'warming_up', 'warm', 'running', 'completed', 'dispatched',
+    'skipped', 'failed', 'failed_interrupted', 'cancelled']) {
+    const rows = Object.freeze([Object.freeze({ status, id: secret, prompt: secret, error: secret })]);
+    assert.equal(observer.observe(rows), rows);
+    const result = project();
+    assert.equal(result.cardinality, 'single'); assert.equal(result.runStatus, status);
+    assert.equal(Object.isFrozen(proof.standaloneScheduleHistory), true);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+    assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 512);
+  }
+  observer.observe([]);
+  assert.equal(project().cardinality, 'empty'); assert.equal(project().runStatus, 'unknown');
+  let reads = 0;
+  const multiple = new Array(65536);
+  Object.defineProperty(multiple, '0', { get() { reads++; throw new Error(secret); } });
+  assert.equal(observer.observe(multiple), multiple);
+  assert.equal(project().cardinality, 'multiple'); assert.equal(project().runStatus, 'unknown');
+  assert.equal(reads, 0, 'multiple history never selects an arbitrary first run');
+  const original = [{ status: 'running' }];
+  observer.observe(original); original[0]!.status = 'failed';
+  assert.equal(project().runStatus, 'running', 'the copied observation cannot change with the original rows');
+  observer.clear();
+  assert.equal(project().cardinality, 'unknown'); assert.equal(project().runStatus, 'unknown');
+  const snapshot = proof.standaloneScheduleHistory; assert.ok(snapshot && typeof snapshot === 'object');
+  assert.deepEqual(Object.keys(snapshot).sort(), ['cardinality', 'runStatus']);
+});
+
+test('standalone schedule inspection and failure summary do not invoke accessors or expose mutated proof slots', () => {
+  const secret = 'TEST-private-value /private/path';
+  const proof: Record<string, unknown> = {}, observer = createDesktopStandaloneScheduleHistoryObservation(proof);
+  const evidence = { status: 'INCOMPLETE', emulatedRuntimeUiProof: proof };
+  const project = () => projectDesktopStandaloneScheduleHistoryFailure(evidence);
+  let reads = 0;
+  const accessor = Object.defineProperties({}, {
+    status: { get() { reads++; throw new Error(secret); } },
+    toJSON: { get() { reads++; throw new Error(secret); } },
+  });
+  const rows = [accessor]; assert.equal(observer.observe(rows), rows);
+  assert.equal(project().cardinality, 'single'); assert.equal(project().runStatus, 'unknown');
+  for (const malformed of [undefined, null, 7, secret, { length: 1, 0: { status: 'completed' } }]) {
+    assert.equal(observer.observe(malformed), malformed); assert.equal(project().cardinality, 'unknown');
+  }
+  observer.observe([{ status: secret }]);
+  assert.equal(project().cardinality, 'single'); assert.equal(project().runStatus, 'unknown');
+  const trapped = new Proxy([], { getOwnPropertyDescriptor() { throw new Error(secret); } });
+  assert.equal(observer.observe(trapped), trapped); assert.equal(project().cardinality, 'unknown');
+  observer.observe([{ status: 'completed' }]); observer.clear();
+  assert.equal(project().cardinality, 'unknown', 'cleared state cannot reuse a prior successful read');
+  for (const retained of [accessor, { cardinality: secret, runStatus: 'completed' },
+    { cardinality: 'multiple', runStatus: 'completed' }, { cardinality: 'single', runStatus: secret },
+    { cardinality: 'single', runStatus: { toJSON() { reads++; throw new Error(secret); } } }]) {
+    proof.standaloneScheduleHistory = retained;
+    const result = project(); assert.equal(result.cardinality, 'unknown');
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+  proof.standaloneScheduleHistory = { cardinality: 'single', runStatus: 'failed', toJSON() { reads++; throw new Error(secret); } };
+  assert.equal(project().runStatus, 'failed');
+  Object.defineProperty(proof, 'standaloneScheduleHistory', { configurable: true, get() { reads++; throw new Error(secret); } });
+  assert.equal(project().cardinality, 'unknown'); observer.clear(); assert.equal(observer.observe(rows), rows);
+  assert.equal(reads, 0);
+  const frozen = createDesktopStandaloneScheduleHistoryObservation(Object.freeze({}));
+  assert.equal(frozen.observe(rows), rows); assert.doesNotThrow(() => frozen.clear());
+});
+
+test('standalone history uses only the existing incomplete Claude failure envelope', () => {
+  const proof: Record<string, unknown> = {}, observer = createDesktopStandaloneScheduleHistoryObservation(proof);
+  observer.observe([{ status: 'failed' }]);
+  const evidence = { status: 'INCOMPLETE', emulatedRuntimeUiProof: proof };
+  const options = { mode: 'emulated-claude-runtime-ui', receiptPath: 'TEST-receipt', mixedMode: false };
+  const before = JSON.stringify(evidence), result = projectDesktopProofReceiptSummary(evidence, options);
+  assert.deepEqual(result.standaloneScheduleHistoryFailure, projectDesktopStandaloneScheduleHistoryFailure(evidence));
+  assert.equal(JSON.stringify(evidence), before);
+  assert.notEqual(result.standaloneScheduleHistoryFailure, proof.standaloneScheduleHistory);
+  for (const status of ['PASS', 'UNKNOWN'])
+    assert.equal('standaloneScheduleHistoryFailure' in projectDesktopProofReceiptSummary({ ...evidence, status }, options), false);
+  for (const mode of ['emulated-codex-runtime-ui', 'emulated-codex-login-ui', 'emulated-claude-lifecycle-ui'])
+    assert.equal('standaloneScheduleHistoryFailure' in projectDesktopProofReceiptSummary(evidence, { ...options, mode }), false);
 });

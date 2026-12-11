@@ -14,6 +14,7 @@ import { startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts
 import { configureRetainedOpenCodeImportAuthority } from './desktop-retained-opencode-authority.ts';
 import { retainedOpenCodeLaunchExpression, RETAINED_OPENCODE_LAUNCH_TIMEOUT_MS } from './desktop-retained-opencode-launch.ts';
 import { readRetainedOpenDiagnostic, type RetainedOpenDiagnosticBinding } from './desktop-retained-product-record-diagnostics.ts';
+import { readRetainedStartupDiagnostic } from './desktop-retained-open-diagnostics.ts';
 import {
   exerciseRetainedDonorHistory,
   originalLinuxProcessPresent,
@@ -233,7 +234,10 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     const legacyEnvironment: Record<string, string> = { ...environment };
     delete legacyEnvironment.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH;
     delete legacyEnvironment.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256;
-    app = await start(0, legacyEnvironment);
+    app = await start(0, legacyEnvironment).catch(async error => {
+      try { console.error('TEST retained startup diagnostic', JSON.stringify(await readRetainedStartupDiagnostic(root))); } catch { /* Preserve original startup failure. */ }
+      throw error;
+    });
     const hostKey = 'host-team:' + encodeURIComponent(fixture.handleId);
     const api = 'window.__TEST_retainedApi.teams';
     const callTeams = <T = Record<string, unknown>>(method: string, args: unknown[], timeout?: number) =>

@@ -12,6 +12,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  projectDiagnosticVerificationFailure,
   parseWindowsProcesses,
   processes,
   windowsCleanupEvidence,
@@ -44,6 +45,38 @@ import { projectPackagedStatusFailure } from '../anthropic-compatible-status/pro
 import { retainPackagedLineage, packagedOrphanObservation } from './packaged.mjs';
 import { diagnosticRestartMessage, diagnosticRestartPins, retainDiagnosticRestart,
   retireDiagnosticLauncher, clickDiagnosticWindowClose, projectDiagnosticRetryFailure } from './diagnostic-restart.mjs';
+
+test('failed verifier localization retains only the first allowed original source location', () => {
+  const secret = 'PRIVATE_NOT_FOR_STDOUT', source = 'opencode-diagnostics-desktop.mjs';
+  for (const prefix of ['/home/' + secret, '/D:/a/' + secret]) {
+    const stderr = 'AssertionError: ' + secret + '\n    at ignored (file:///private/other.mjs:1:1)\n' +
+      '    at verify (file://' + prefix + '/scripts/e2e/' + source + ':857:9)\n' +
+      '    at file://' + prefix + '/scripts/e2e/opencode-diagnostics/catalog.mjs:20:3\n';
+    const value = projectDiagnosticVerificationFailure('version-exit', stderr);
+    assert.deepEqual(value, { diagnosticOnly: true, scenario: 'version-exit',
+      frame: { owner: source, line: 857, column: 9 } });
+    assert(!JSON.stringify(value).includes(secret));
+  }
+  const bare = '    at async file:///TEST/scripts/e2e/opencode-diagnostics/catalog.mjs:1:99999\r\n';
+  assert.deepEqual(projectDiagnosticVerificationFailure('ready', bare).frame,
+    { owner: 'catalog.mjs', line: 1, column: 99999 });
+  assert.deepEqual(projectDiagnosticVerificationFailure('real-connected', bare),
+    { diagnosticOnly: true, scenario: 'real-connected',
+      frame: { owner: 'catalog.mjs', line: 1, column: 99999 } });
+});
+test('failed verifier localization refuses malformed private and oversized transport data', () => {
+  const valid = '    at file:///TEST/scripts/e2e/opencode-diagnostics-desktop.mjs:1:1\n';
+  const hostile = { toString() { throw new Error('must not coerce'); } };
+  for (const stderr of [undefined, null, hostile, '', 'PRIVATE', valid.replace(':1:1', ':0:1'),
+    valid.replace(':1:1', ':1000000:1'), valid.replace(':1:1', ':1:100000'),
+    valid.replace('opencode-diagnostics-desktop.mjs', 'PRIVATE.mjs'),
+    valid.replace('at file:', 'at privateFunction (file:'), valid.replace(':1:1', '?PRIVATE:1:1'),
+    valid.padStart(65537), 'я'.repeat(32769) + valid]) {
+    assert.deepEqual(projectDiagnosticVerificationFailure('PRIVATE', stderr),
+      { diagnosticOnly: true, scenario: 'unknown', frame: null });
+  }
+  assert.equal(projectDiagnosticVerificationFailure('version-timeout', valid.padEnd(65536)).frame.line, 1);
+});
 
 test('diagnostic Retry failure retains bounded settlement evidence without private status content', () => {
   const secret = 'DO_NOT_COPY_THIS_SECRET', originalBinary = '/TEST/private/opencode';
@@ -406,6 +439,40 @@ test('Windows configure details keep ambiguous, unknown, malformed and overflowi
   const hostile = { toString() { throw new Error('must not coerce'); } };
   assert.equal(projectWindowsConfigureDetails(hostile, hostile, hostile).compilerIdOutcome, 'unobserved');
 });
+test('MSB4018 context retains only known task and exception types from the final CXX document', () => {
+  const secret = 'PRIVATE_NOT_FOR_DIAGNOSTICS', known = 'System.IO.DirectoryNotFoundException';
+  const failure = 'error MSB4018: The "CL" task failed unexpectedly.\n      error MSB4018: ' +
+    known + ': C:\\private\\' + secret;
+  const value = projectWindowsConfigureDetails(cmakeDiagnosticCache, cmakeDiagnosticLog(failure), '');
+  assert.equal(value.compilerIdTask, 'CL'); assert.deepEqual(value.exceptionKinds, [known]);
+  const retained = projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true, details: value }).details;
+  assert.deepEqual(retained, value); assert(!JSON.stringify(retained).includes(secret));
+  for (const log of [cmakeDiagnosticLog(failure, 'message-v2'),
+    cmakeDiagnosticLog(failure).replace('CMakeCXXCompilerId.cpp', 'CMakeCCompilerId.c'),
+    cmakeDiagnosticLog(failure) + cmakeDiagnosticLog('error MSB4019: later'),
+    cmakeDiagnosticLog('error MSB4018: The "' + secret + '" task failed unexpectedly. ' + secret)]) {
+    const projected = projectWindowsConfigureDetails('', log, '');
+    assert.equal(projected.compilerIdTask, 'unknown'); assert.equal(projected.exceptionKinds, null);
+    assert(!JSON.stringify(projected).includes(secret));
+  }
+  const multiple = projectWindowsConfigureDetails('', cmakeDiagnosticLog(failure +
+    '\n      error MSB4018: The "Link" task failed unexpectedly.'), '');
+  assert.equal(multiple.compilerIdTask, 'unknown'); assert.deepEqual(multiple.exceptionKinds, [known]);
+  for (const fields of [{}, { compilerIdTask: secret, exceptionKinds: [secret] },
+    { compilerIdTask: null, exceptionKinds: Array(5).fill(known) },
+    { exceptionKinds: [known, known] }]) {
+    const old = { ...value }; delete old.compilerIdTask; delete old.exceptionKinds;
+    const projected = projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true,
+      details: { ...old, ...fields } }).details;
+    assert.equal(projected.compilerIdTask, 'unknown'); assert.equal(projected.exceptionKinds, null);
+    assert.deepEqual(projected.diagnosticCodes, value.diagnosticCodes);
+  }
+  const overflow = projectWindowsConfigureDetails('', cmakeDiagnosticLog(failure +
+    '\n      System.IO.FileNotFoundException: x System.UnauthorizedAccessException: x ' +
+    'System.ArgumentNullException: x System.ArgumentException: x'), '');
+  assert.equal(overflow.exceptionKinds.length, 4);
+});
+
 test('Windows generated file reads retain fresh original bounds and refuse stale or linked evidence', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'TEST-windows-configure-'));
   const cache = path.join(root, 'CMakeCache.txt'), log = path.join(root, 'CMakeFiles/CMakeConfigureLog.yaml');

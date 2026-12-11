@@ -46,6 +46,7 @@ interface UnknownProjection {
 export type RetainedOpenDiagnosticProjection = ObservedProjection | UnknownProjection;
 interface ExpectedBinding { mainPid: number; operationHash: string }
 interface LogInput { main: string; rotated?: string }
+type ParsedLogRecord = Record<string, unknown> & { t: string; message: string };
 interface FileIdentity {
   dev: bigint; ino: bigint; mode: bigint; nlink: bigint; uid: bigint; size: bigint;
   mtimeNs: bigint; ctimeNs: bigint;
@@ -134,11 +135,11 @@ function projectOwnerFacts(value: unknown): readonly LegacyStoppedOwnerFact[] {
   }));
 }
 
-function project(input: LogInput, binding: ExpectedBinding): RetainedOpenDiagnosticProjection {
+function* logRecords(input: LogInput): Generator<ParsedLogRecord> {
   const main = own(input, 'main'), rotated = own(input, 'rotated');
   if (typeof main !== 'string' || (rotated !== undefined && typeof rotated !== 'string')) refuse('invalid-log');
   const texts = rotated === undefined ? [main] : [rotated, main];
-  let records = 0, selected: ObservedProjection | undefined;
+  let records = 0;
   for (const text of texts) {
     if (Buffer.byteLength(text) > MAX_FILE_BYTES) refuse('log-limit');
     if (text.length > 0 && !text.endsWith('\n')) refuse('invalid-log');
@@ -158,38 +159,45 @@ function project(input: LogInput, binding: ExpectedBinding): RetainedOpenDiagnos
           typeof record.namespace !== 'string' || typeof record.appVersion !== 'string' ||
           !oneOf(record.platform, ['linux', 'darwin', 'win32', 'aix', 'freebsd', 'openbsd', 'sunos', 'android']) ||
           typeof record.message !== 'string') refuse('invalid-log');
-      if (record.namespace !== RETAINED_LEGACY_OPEN_DIAGNOSTIC_NAMESPACE) continue;
-      if (record.level !== 'diagnostic' || record.process !== 'main' || record.platform !== 'linux')
-        refuse('foreign-record');
-      const parsed = parse(record.message);
-      const sourceBoundary = own(parsed, 'sourceBoundary');
-      const ownerFacts = own(parsed, 'ownerFacts');
-      const payload = exactObject(parsed, [
-        'v', 'mainPid', 'operationHash', 'phase', 'category', 'outcome',
-        ...(sourceBoundary === undefined ? [] : ['sourceBoundary']),
-        ...(ownerFacts === undefined ? [] : ['ownerFacts']),
-      ]);
-      if (JSON.stringify(payload) !== record.message || payload.v !== 1 ||
-          !Number.isSafeInteger(payload.mainPid) || Number(payload.mainPid) <= 0 ||
-          typeof payload.operationHash !== 'string' || !/^[a-f0-9]{64}$/.test(payload.operationHash) ||
-          !oneOf(payload.phase, RETAINED_LEGACY_OPEN_DIAGNOSTIC_PHASES) ||
-          !oneOf(payload.category, RETAINED_LEGACY_OPEN_DIAGNOSTIC_CATEGORIES) ||
-          !oneOf(payload.outcome, RETAINED_LEGACY_OPEN_DIAGNOSTIC_OUTCOMES)) refuse('invalid-log');
-      if (sourceBoundary !== undefined &&
-          (payload.phase !== 'coordinator-admission' || payload.category !== 'source-unreadable' ||
-           !oneOf(sourceBoundary, LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES))) refuse('invalid-log');
-      if (ownerFacts !== undefined &&
-          (payload.phase !== 'coordinator-admission' || payload.category !== 'owner-active'))
-        refuse('invalid-log');
-      const projectedFacts = ownerFacts === undefined ? undefined : projectOwnerFacts(ownerFacts);
-      if (payload.mainPid !== binding.mainPid || payload.operationHash !== binding.operationHash)
-        refuse('foreign-record');
-      if (selected) refuse('duplicate-record');
-      selected = Object.freeze({ status: 'observed', phase: payload.phase,
-        category: payload.category, outcome: payload.outcome,
-        ...(sourceBoundary === undefined ? {} : { sourceBoundary }),
-        ...(projectedFacts === undefined ? {} : { ownerFacts: projectedFacts }) });
+      yield record as ParsedLogRecord;
     }
+  }
+}
+
+function project(input: LogInput, binding: ExpectedBinding): RetainedOpenDiagnosticProjection {
+  let selected: ObservedProjection | undefined;
+  for (const record of logRecords(input)) {
+    if (record.namespace !== RETAINED_LEGACY_OPEN_DIAGNOSTIC_NAMESPACE) continue;
+    if (record.level !== 'diagnostic' || record.process !== 'main' || record.platform !== 'linux')
+      refuse('foreign-record');
+    const parsed = parse(record.message);
+    const sourceBoundary = own(parsed, 'sourceBoundary');
+    const ownerFacts = own(parsed, 'ownerFacts');
+    const payload = exactObject(parsed, [
+      'v', 'mainPid', 'operationHash', 'phase', 'category', 'outcome',
+      ...(sourceBoundary === undefined ? [] : ['sourceBoundary']),
+      ...(ownerFacts === undefined ? [] : ['ownerFacts']),
+    ]);
+    if (JSON.stringify(payload) !== record.message || payload.v !== 1 ||
+        !Number.isSafeInteger(payload.mainPid) || Number(payload.mainPid) <= 0 ||
+        typeof payload.operationHash !== 'string' || !/^[a-f0-9]{64}$/.test(payload.operationHash) ||
+        !oneOf(payload.phase, RETAINED_LEGACY_OPEN_DIAGNOSTIC_PHASES) ||
+        !oneOf(payload.category, RETAINED_LEGACY_OPEN_DIAGNOSTIC_CATEGORIES) ||
+        !oneOf(payload.outcome, RETAINED_LEGACY_OPEN_DIAGNOSTIC_OUTCOMES)) refuse('invalid-log');
+    if (sourceBoundary !== undefined &&
+        (payload.phase !== 'coordinator-admission' || payload.category !== 'source-unreadable' ||
+         !oneOf(sourceBoundary, LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES))) refuse('invalid-log');
+    if (ownerFacts !== undefined &&
+        (payload.phase !== 'coordinator-admission' || payload.category !== 'owner-active'))
+      refuse('invalid-log');
+    const projectedFacts = ownerFacts === undefined ? undefined : projectOwnerFacts(ownerFacts);
+    if (payload.mainPid !== binding.mainPid || payload.operationHash !== binding.operationHash)
+      refuse('foreign-record');
+    if (selected) refuse('duplicate-record');
+    selected = Object.freeze({ status: 'observed', phase: payload.phase,
+      category: payload.category, outcome: payload.outcome,
+      ...(sourceBoundary === undefined ? {} : { sourceBoundary }),
+      ...(projectedFacts === undefined ? {} : { ownerFacts: projectedFacts }) });
   }
   return selected ?? unknown('record-absent');
 }
@@ -203,6 +211,59 @@ export function projectRetainedOpenDiagnostics(input: LogInput,
   } catch (error) { return rejection(error); }
 }
 
+/** Fixed app-log files only; the original POSIX ownership and descriptor checks are shared unchanged. */
+async function readOriginalLogFiles(rootPath: string, profile: 'userData' | 'user-data',
+  io: RetainedOpenDiagnosticFiles): Promise<LogInput> {
+  const uid = io.owner();
+  if (!Number.isSafeInteger(uid) || Number(uid) < 0) refuse('unsafe-log');
+  const directories = [rootPath, join(rootPath, profile), join(rootPath, profile, 'logs')];
+  const parents: FileIdentity[] = [];
+  for (const path of directories) {
+    const value = await io.named(path);
+    if (!value.isDirectory() || value.isSymbolicLink() || value.uid !== BigInt(uid!) ||
+        await io.canonical(path) !== path) refuse('unsafe-log');
+    parents.push(value);
+  }
+  const root = parents[0]!;
+  if ((root.mode & 0o077n) !== 0n) refuse('unsafe-log');
+  const loaded: { path: string; identity: FileIdentity | undefined; text: string | undefined }[] = [];
+  for (const name of ['app-errors.1.ndjson', 'app-errors.ndjson']) {
+    const path = join(directories[2]!, name);
+    let named: FileIdentity;
+    try { named = await io.named(path); }
+    catch (error) {
+      if (missing(error) && name === 'app-errors.1.ndjson') {
+        loaded.push({ path, identity: undefined, text: undefined }); continue;
+      }
+      if (missing(error)) refuse('missing-log');
+      throw error;
+    }
+    if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1n ||
+        named.uid !== BigInt(uid!) || await io.canonical(path) !== path) refuse('unsafe-log');
+    if (named.size < 0n || named.size > BigInt(MAX_FILE_BYTES)) refuse('log-limit');
+    const handle = await io.open(path);
+    let text: string;
+    try {
+      if (!same(named, await handle.stat())) refuse('changed-log');
+      const buffer = Buffer.alloc(Number(named.size) + 1);
+      const bytes = await handle.read(buffer);
+      if (bytes !== Number(named.size) || !same(named, await handle.stat()) ||
+          !same(named, await io.named(path))) refuse('changed-log');
+      text = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, bytes));
+    } finally { await handle.close(); }
+    loaded.push({ path, identity: named, text });
+  }
+  // Include the interval between both reads; rotation/replacement never selects a last record.
+  for (let index = 0; index < directories.length; index++)
+    if (!same(parents[index]!, await io.named(directories[index]!))) refuse('changed-log');
+  for (const item of loaded) {
+    let now: FileIdentity | undefined;
+    try { now = await io.named(item.path); } catch (error) { if (!missing(error)) throw error; }
+    if (item.identity ? !now || !same(item.identity, now) : now !== undefined) refuse('changed-log');
+  }
+  return { main: loaded[1]!.text!, rotated: loaded[0]!.text };
+}
+
 /** One bounded read after original cleanup; no directory scan, retry, app or process observation. */
 export async function readRetainedOpenDiagnostic(input: {
   root: string | undefined; binding: RetainedOpenDiagnosticBinding | undefined;
@@ -210,53 +271,154 @@ export async function readRetainedOpenDiagnostic(input: {
   try {
     const owner = expected(input.binding);
     if (!owner || typeof input.root !== 'string' || !isAbsolute(input.root)) return unknown('not-correlated');
-    const uid = io.owner();
-    if (!Number.isSafeInteger(uid) || Number(uid) < 0) return unknown('unsafe-log');
-    const directories = [input.root, join(input.root, 'userData'), join(input.root, 'userData', 'logs')];
-    const parents: FileIdentity[] = [];
-    for (const path of directories) {
-      const value = await io.named(path);
-      if (!value.isDirectory() || value.isSymbolicLink() || value.uid !== BigInt(uid!) ||
-          await io.canonical(path) !== path) refuse('unsafe-log');
-      parents.push(value);
-    }
-    const root = parents[0]!;
-    if ((root.mode & 0o077n) !== 0n) refuse('unsafe-log');
-    const loaded: { path: string; identity: FileIdentity | undefined; text: string | undefined }[] = [];
-    for (const name of ['app-errors.1.ndjson', 'app-errors.ndjson']) {
-      const path = join(directories[2]!, name);
-      let named: FileIdentity;
-      try { named = await io.named(path); }
-      catch (error) {
-        if (missing(error) && name === 'app-errors.1.ndjson') {
-          loaded.push({ path, identity: undefined, text: undefined }); continue;
-        }
-        if (missing(error)) refuse('missing-log');
-        throw error;
-      }
-      if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1n ||
-          named.uid !== BigInt(uid!) || await io.canonical(path) !== path) refuse('unsafe-log');
-      if (named.size < 0n || named.size > BigInt(MAX_FILE_BYTES)) refuse('log-limit');
-      const handle = await io.open(path);
-      let text: string;
-      try {
-        if (!same(named, await handle.stat())) refuse('changed-log');
-        const buffer = Buffer.alloc(Number(named.size) + 1);
-        const bytes = await handle.read(buffer);
-        if (bytes !== Number(named.size) || !same(named, await handle.stat()) ||
-            !same(named, await io.named(path))) refuse('changed-log');
-        text = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, bytes));
-      } finally { await handle.close(); }
-      loaded.push({ path, identity: named, text });
-    }
-    // Include the interval between both reads; rotation/replacement never selects a last record.
-    for (let index = 0; index < directories.length; index++)
-      if (!same(parents[index]!, await io.named(directories[index]!))) refuse('changed-log');
-    for (const item of loaded) {
-      let now: FileIdentity | undefined;
-      try { now = await io.named(item.path); } catch (error) { if (!missing(error)) throw error; }
-      if (item.identity ? !now || !same(item.identity, now) : now !== undefined) refuse('changed-log');
-    }
-    return project({ main: loaded[1]!.text!, rotated: loaded[0]!.text }, owner);
+    return project(await readOriginalLogFiles(input.root, 'userData', io), owner);
   } catch (error) { return rejection(error); }
+}
+
+export interface HistoryImportDiagnosticWindow {
+  readonly startedAtMs: number;
+  readonly failedAtMs: number;
+  readonly platform: NodeJS.Platform;
+}
+interface HistoryNativeCustodyFacts {
+  readonly launchAbsent: boolean;
+  readonly nativeIdentityEmpty: boolean;
+  readonly originalReleasePresent: boolean;
+  readonly firstBlockingArtifact: 'not-read' | 'work-sync' | 'other-native';
+}
+interface HistoryObservedProjection {
+  readonly status: 'observed';
+  readonly phase: 'prepare';
+  readonly category: 'native-custody-unverified';
+  readonly outcome: 'not-dispatched';
+  readonly prepareBoundary?: (typeof importPrepareBoundaries)[number];
+  readonly nativeCustody: HistoryNativeCustodyFacts;
+}
+type HistoryImportDiagnosticProjection = HistoryObservedProjection | UnknownProjection;
+const importPrepareBoundaries = ['capture-inputs', 'initial-source-guard', 'initial-target-guard',
+  'source-construction', 'source-fence-before-callback', 'source-describe', 'snapshot-export',
+  'final-source-guard', 'final-target-guard', 'snapshot-staging'] as const;
+
+function historyWindow(value: HistoryImportDiagnosticWindow | undefined): HistoryImportDiagnosticWindow | undefined {
+  const startedAtMs = own(value, 'startedAtMs'), failedAtMs = own(value, 'failedAtMs'), platform = own(value, 'platform');
+  if (typeof startedAtMs !== 'number' || !Number.isSafeInteger(startedAtMs) || startedAtMs < 0 ||
+      typeof failedAtMs !== 'number' || !Number.isSafeInteger(failedAtMs) || failedAtMs < startedAtMs ||
+      !oneOf(platform, ['linux', 'darwin', 'win32'] as const)) return;
+  return { startedAtMs, failedAtMs, platform };
+}
+
+function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow): HistoryImportDiagnosticProjection {
+  let selected: HistoryObservedProjection | undefined;
+  for (const record of logRecords(input)) {
+    if (record.namespace !== 'StoppedTeamImport') continue;
+    const at = Date.parse(record.t);
+    if (new Date(at).toISOString() !== record.t) refuse('invalid-log');
+    if (at < window.startedAtMs || at > window.failedAtMs) continue;
+    if (record.level !== 'diagnostic' || record.process !== 'main' || record.platform !== window.platform)
+      refuse('foreign-record');
+    const prefix = 'Stopped Team import refusal ';
+    if (!record.message.startsWith(prefix)) refuse('invalid-log');
+    const message = record.message.slice(prefix.length), parsed = parse(message);
+    if (own(parsed, 'source') !== 'application' || own(parsed, 'phase') !== 'prepare') continue;
+    if (selected) refuse('duplicate-record');
+    const boundary = own(parsed, 'prepareBoundary');
+    const payload = exactObject(parsed, ['source', 'phase', 'category', 'outcome',
+      ...(boundary === undefined ? [] : ['prepareBoundary']), 'nativeCustody']);
+    if (JSON.stringify(payload) !== message || payload.category !== 'native-custody-unverified' ||
+        payload.outcome !== 'not-dispatched' || boundary !== undefined && !oneOf(boundary, importPrepareBoundaries))
+      refuse('invalid-log');
+    const facts = exactObject(payload.nativeCustody,
+      ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact']);
+    const { launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact } = facts;
+    if (typeof launchAbsent !== 'boolean' || typeof nativeIdentityEmpty !== 'boolean' ||
+        typeof originalReleasePresent !== 'boolean' ||
+        !oneOf(firstBlockingArtifact, ['not-read', 'work-sync', 'other-native'] as const)) refuse('invalid-log');
+    selected = Object.freeze({ status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
+      outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
+      nativeCustody: Object.freeze({ launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact }) });
+  }
+  return selected ?? unknown('record-absent');
+}
+
+/** Original profile/time-window evidence only; no Main PID or import-intent correlation is available. */
+export function projectHistoryImportDiagnostics(input: LogInput,
+  window: HistoryImportDiagnosticWindow | undefined): HistoryImportDiagnosticProjection {
+  try {
+    const captured = historyWindow(window);
+    if (!captured) return unknown('not-correlated');
+    if (captured.platform === 'win32') return unknown('unsafe-log');
+    return projectHistory(input, captured);
+  } catch (error) { return rejection(error); }
+}
+
+/** Failure-only read of the original History profile; never follow a later app or retry a log read. */
+export async function readHistoryImportDiagnostic(input: {
+  root: string | undefined; window: HistoryImportDiagnosticWindow | undefined;
+}, io: RetainedOpenDiagnosticFiles = files): Promise<HistoryImportDiagnosticProjection> {
+  try {
+    const captured = historyWindow(input.window);
+    if (!captured || typeof input.root !== 'string' || !isAbsolute(input.root)) return unknown('not-correlated');
+    if (captured.platform === 'win32') return unknown('unsafe-log');
+    return projectHistory(await readOriginalLogFiles(input.root, 'user-data', io), captured);
+  } catch (error) { return rejection(error); }
+}
+
+const STARTUP_OUTPUT_PROVENANCE = Object.freeze({
+  source: 'original-epoch0-merged-stdout-stderr',
+  window: 'post-first-start-rejection',
+  atomicWithFailure: false,
+  establishesCauseOrEffects: false,
+} as const);
+const STARTUP_OUTPUT_KINDS = [
+  ['heap-limit', /^FATAL ERROR: [^\r\n]{0,240}JavaScript heap out of memory$/],
+  ['module-resolution', /^(?:(?:Error|TypeError) \[ERR_(?:MODULE_NOT_FOUND|PACKAGE_PATH_NOT_EXPORTED|UNKNOWN_FILE_EXTENSION)\]:|(?:Error: )?Could not resolve\b|Error: Cannot find (?:module|package)\b|Error: \[vite\]: Rollup failed to resolve import\b)/],
+  ['build-error', /^(?:error during build:|Error: Build failed\b|✘ \[ERROR\])/],
+  ['syntax-error', /^SyntaxError:/],
+  ['type-error', /^TypeError:/],
+] as const;
+
+/** One fixed merged-log snapshot after the first startup rejection; never proof of log closure. */
+export async function readRetainedStartupDiagnostic(root: string | undefined,
+  io: RetainedOpenDiagnosticFiles = files) {
+  const unavailable = (reason: UnknownReason) =>
+    Object.freeze({ ...STARTUP_OUTPUT_PROVENANCE, ...unknown(reason) });
+  try {
+    if (typeof root !== 'string' || !isAbsolute(root)) return unavailable('not-correlated');
+    const uid = io.owner();
+    if (!Number.isSafeInteger(uid) || Number(uid) < 0) refuse('unsafe-log');
+    const parent = await io.named(root);
+    if (!parent.isDirectory() || parent.isSymbolicLink() || parent.uid !== BigInt(uid!) ||
+        (parent.mode & 0o077n) !== 0n || await io.canonical(root) !== root) refuse('unsafe-log');
+    const path = join(root, 'coexistence-app-0.log');
+    let named: FileIdentity;
+    try { named = await io.named(path); }
+    catch (error) { if (missing(error)) refuse('missing-log'); throw error; }
+    if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1n ||
+        named.uid !== BigInt(uid!) || (named.mode & 0o077n) !== 0n ||
+        await io.canonical(path) !== path) refuse('unsafe-log');
+    if (named.size < 0n || named.size > 256n * 1024n) refuse('log-limit');
+    const handle = await io.open(path);
+    let output: string;
+    try {
+      if (!same(named, await handle.stat())) refuse('changed-log');
+      const buffer = Buffer.alloc(Number(named.size) + 1);
+      const count = await handle.read(buffer);
+      if (count !== Number(named.size) || !same(named, await handle.stat()) ||
+          !same(named, await io.named(path))) refuse('changed-log');
+      output = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, count));
+    } finally { await handle.close(); }
+    if (!same(parent, await io.named(root)) || !same(named, await io.named(path)))
+      refuse('changed-log');
+    if (output.length > 0 && !output.endsWith('\n')) refuse('invalid-log');
+    const lines = output.length ? output.slice(0, -1).split('\n') : [];
+    if (lines.length > 4096 || lines.some(line => Buffer.byteLength(line) > 4096)) refuse('log-limit');
+    const completeLines = lines.map(line => line.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r$/, ''));
+    const reportedKinds = STARTUP_OUTPUT_KINDS
+      .filter(([, pattern]) => completeLines.some(line => pattern.test(line))).map(([kind]) => kind);
+    if (reportedKinds.length === 0) return unavailable('record-absent');
+    return Object.freeze({ ...STARTUP_OUTPUT_PROVENANCE, status: 'observed' as const,
+      reportedKinds: Object.freeze(reportedKinds) });
+  } catch (error) {
+    return unavailable(error instanceof LogRefusal ? error.reason : 'unreadable-log');
+  }
 }

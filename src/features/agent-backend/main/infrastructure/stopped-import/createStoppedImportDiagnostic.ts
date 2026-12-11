@@ -1,3 +1,7 @@
+import { readLegacyStoppedNativeCustody } from './legacyStoppedSourceDiagnostic.js';
+
+import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic.js';
+
 export type StoppedImportDiagnosticSource = 'desktop' | 'application';
 export const STOPPED_IMPORT_PREPARE_BOUNDARIES = [
   'capture-inputs',
@@ -68,6 +72,7 @@ export interface StoppedImportDiagnostic {
   category: StoppedImportDiagnosticCategory;
   outcome: 'not-dispatched' | 'unknown';
   prepareBoundary?: StoppedImportPrepareBoundary;
+  nativeCustody?: LegacyStoppedNativeCustodyFacts;
 }
 export type StoppedImportDiagnosticSink = (observation: StoppedImportDiagnostic) => unknown;
 
@@ -190,14 +195,22 @@ export function createStoppedImportDiagnostic(
             (typeof boundary !== 'string' || !prepareBoundaries.has(boundary))))
       )
         return;
+      const classified = explicitCategory ?? category(error);
+      const nativeCustody =
+        source === 'application' &&
+        phase === 'prepare' &&
+        classified === 'native-custody-unverified'
+          ? readLegacyStoppedNativeCustody(error)
+          : undefined;
       const observation: StoppedImportDiagnostic = {
         source,
         phase,
-        category: explicitCategory ?? category(error),
+        category: classified,
         outcome,
         ...(boundary === undefined
           ? {}
           : { prepareBoundary: boundary as StoppedImportPrepareBoundary }),
+        ...(nativeCustody ? { nativeCustody } : {}),
       };
       void Promise.resolve(sink(observation)).catch(() => {
         // Diagnostics cannot replace the original refusal or its uncertainty.

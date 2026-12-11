@@ -226,9 +226,48 @@ function projectV2StopInitiation(value: unknown) {
   } catch { return undefined; }
 }
 
+const originalProbePhases = ['run', 'graph-start', 'graph-done', 'native-launch',
+  'graph-manifest-verified', 'graph-inventory-indexed', 'graph-census-returned',
+  'graph-files-quarter', 'graph-files-half', 'graph-files-three-quarters', 'graph-files-returned',
+  'native-launch-returned', 'native-endpoint-resolved', 'startup-timer-aborted',
+  'startup-parent-aborted', 'startup-lifecycle-aborted', 'startup-failed',
+  'identity-start', 'identity-request-start', 'identity-custody-start', 'identity-custody-returned', 'identity-request-admitted',
+  'catalog-1-request-start', 'catalog-1-custody-start', 'catalog-1-custody-returned', 'catalog-1-request-admitted', 'catalog-1-lease-released',
+  'catalog-2-request-start', 'catalog-2-custody-start', 'catalog-2-custody-returned', 'catalog-2-request-admitted', 'catalog-2-lease-released',
+  'catalog-3-request-start', 'catalog-3-custody-start', 'catalog-3-custody-returned', 'catalog-3-request-admitted', 'catalog-3-lease-released',
+  'credential-catalog-start', 'credential-catalog-returned', 'credential-directory-start', 'credential-directory-returned',
+  'credential-connect-start', 'credential-connect-returned', 'credential-restore-start', 'credential-restore-returned',
+  'credential-dispose-start', 'credential-dispose-returned', 'credential-returned',
+  'driver-readiness-session-start', 'driver-readiness-session-settled',
+  'driver-readiness-permissions-start', 'driver-readiness-permissions-settled',
+  'driver-readiness-plugins-start', 'driver-readiness-plugins-settled',
+  'driver-readiness-mcp-start', 'driver-readiness-mcp-settled',
+  'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat',
+  'attestation-observe-returned', 'session-current-returned', 'session-create-returned',
+  'native-ready', 'credential', 'attestation', 'attestation-returned', 'session-create', 'driver-open', 'first-submit',
+  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned'] as const;
+const originalProbePrefix = 'legacy-agent-host: opencode-probe ';
+function projectOriginalProbePhase(value: Record<string, unknown>) {
+  const phase = choice(value.phase, originalProbePhases);
+  const sequence = integer(value.sequence, originalProbePhases.length), elapsedMs = integer(value.elapsedMs);
+  if (!phase || sequence === null || sequence < 1 || elapsedMs === null) return null;
+  const submitStatus = choice(value.submitStatus, ['ok', 'refused', 'unclassified']);
+  const submitCode = choice(value.submitCode, ['invalid-config', 'unavailable', 'dependency-unavailable',
+    'backpressure', 'stale', 'unsupported', 'checkpoint-incompatible', 'checkpoint-missing',
+    'provider-failure', 'output-limit', 'unknown']);
+  const submitDelivery = choice(value.submitDelivery, ['known-not-sent', 'unobserved']);
+  return { phase, sequence, elapsedMs, ...(phase === 'first-submit-returned' ? {
+    submitStatus: submitStatus ?? 'unclassified', submitCode,
+    submitDelivery: submitDelivery ?? 'unobserved',
+  } : {}) };
+}
+
 /** Project again at the receipt boundary; native text/IDs/credentials are never retained. */
-export function createPassiveNativeDiagnosticCapture() {
+export function createPassiveNativeDiagnosticCapture(originalProbeCommandHash?: string) {
   const entries: Record<string, unknown>[] = [];
+  const probeHash = typeof originalProbeCommandHash === 'string' && /^[a-f0-9]{64}$/.test(originalProbeCommandHash)
+    ? originalProbeCommandHash : undefined;
+  let lastOriginalProbe: ReturnType<typeof projectOriginalProbePhase> = null;
   let pending = '', ordinary = 0, bytes = 0, readObserved = false, metadataObserved = false,
     closeObserved = false, driverCloseObserved = false, readinessObserved = false, snapshotFailureObserved = false,
     runtimeOpenObserved = false, stopObserved = false, limitObserved = false, limited = false;
@@ -236,15 +275,22 @@ export function createPassiveNativeDiagnosticCapture() {
   return {
     entries,
     get limited() { return limited; },
+    get lastObservedOriginalProbe() { return lastOriginalProbe ? { ...lastOriginalProbe } : null; },
     accept(chunk: Buffer, epoch: number) {
       if (chunk.length + Buffer.byteLength(pending) > maximumTraceBytes) { pending = ''; limited = true; return; }
       pending += chunk.toString('utf8');
       for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
         const line = pending.slice(0, end); pending = pending.slice(end + 1);
-        const runtimeOpen = line.startsWith(runtimeOpenPrefix);
-        if ((!runtimeOpen && !line.startsWith(prefix)) || Buffer.byteLength(line) > maximumLineBytes) continue;
+        const runtimeOpen = line.startsWith(runtimeOpenPrefix), originalProbe = line.startsWith(originalProbePrefix);
+        if ((!runtimeOpen && !originalProbe && !line.startsWith(prefix)) || Buffer.byteLength(line) > maximumLineBytes) continue;
         try {
-          const value = record(JSON.parse(line.slice(runtimeOpen ? runtimeOpenPrefix.length : prefix.length)) as unknown);
+          const value = record(JSON.parse(line.slice(originalProbe ? originalProbePrefix.length : runtimeOpen ? runtimeOpenPrefix.length : prefix.length)) as unknown);
+          if (originalProbe) {
+            const observed = epoch === 1 && probeHash && value.commandHash === probeHash ? projectOriginalProbePhase(value) : null;
+            if (observed && (!lastOriginalProbe || observed.sequence > lastOriginalProbe.sequence &&
+                observed.elapsedMs >= lastOriginalProbe.elapsedMs)) lastOriginalProbe = observed;
+            continue;
+          }
           const failedRuntimeOpen = runtimeOpen ? projectRuntimeOpenFailure(value) : undefined;
           const event = runtimeOpen ? (failedRuntimeOpen ? 'runtime-open-failed' : null) : choice(value.event, events);
           const atMs = integer(value.atMs);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { closeSync, cpSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
@@ -11,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { closeNativeHostInput, readNativeHostFrame, startHost } from './fixtures/native-host.ts';
 import { ATTACHMENT_CHUNK_BYTES } from '../dist/attachments/contracts.js';
+import { createOpenCodeProbeDiagnostic } from '../dist/adapters/providers/createClaudeCloseDiagnostic.js';
 import { createPassiveNativeDiagnosticCapture, projectOriginalHostCpuFailure, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
 import { DEFAULT_HOST_LIMITS, TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../src/contracts.ts';
 
@@ -1043,4 +1045,65 @@ test('native fixture refuses invalid disposal budgets before touching the origin
     );
   }
   assert.deepEqual(effects, []);
+});
+
+test('original model probe phases reuse the existing passive consumer without retaining identity or raw text', () => {
+  const secret = 'TEST-private-probe-value', commandId = 'TEST-original';
+  const commandHash = createHash('sha256').update(JSON.stringify(commandId)).digest('hex');
+  const passive = createPassiveNativeDiagnosticCapture(commandHash), plain = createPassiveNativeDiagnosticCapture();
+  const prefix = 'legacy-agent-host: opencode-probe ', lines: string[] = [];
+  let now = 1000;
+  const emit = createOpenCodeProbeDiagnostic({ profileId: secret, configRevision: secret },
+    commandId, 'a'.repeat(64), line => lines.push(line), () => now);
+  const forward = () => { for (const line of lines.splice(0)) passive.accept(Buffer.from(line), 1); };
+  const accept = (fields: Record<string, unknown>, epoch = 1) =>
+    passive.accept(Buffer.from(prefix + JSON.stringify({ commandHash, ...fields }) + '\n'), epoch);
+  emit('run');
+  const first = lines.shift();
+  assert.ok(first);
+  passive.accept(Buffer.from(first.slice(0, 19)), 1);
+  assert.equal(passive.lastObservedOriginalProbe, null);
+  passive.accept(Buffer.from(first.slice(19)), 1);
+  assert.deepEqual(passive.lastObservedOriginalProbe, { phase: 'run', sequence: 1, elapsedMs: 0 });
+  now = 1002; emit('graph-start'); forward();
+  const before = passive.lastObservedOriginalProbe;
+  assert.ok(before);
+  const copy = passive.lastObservedOriginalProbe;
+  assert.ok(copy); Reflect.set(copy, 'phase', secret);
+  assert.deepEqual(passive.lastObservedOriginalProbe, before);
+  const ordinary = 'TEST_OPENCODE_V2_DIAGNOSTIC ' +
+    JSON.stringify({ event: 'child-ready', atMs: 7, child: 1, private: secret }) + '\n';
+  for (const capture of [passive, plain]) capture.accept(Buffer.from(ordinary), 1);
+  assert.deepEqual(passive.entries, plain.entries);
+  const known = { phase: 'startup-timer-aborted', sequence: 3, elapsedMs: 4 };
+  for (const fields of [
+    { ...known, commandHash: 'b'.repeat(64) }, { ...known, phase: secret },
+    { ...known, sequence: 0 }, { ...known, sequence: 73 }, { ...known, sequence: 1.5 },
+    { ...known, elapsedMs: -1 }, { ...known, elapsedMs: 3_600_001 },
+    { ...known, sequence: 1 }, { ...known, elapsedMs: 1 },
+    { ...known, phase: 'identity-currentness-summary' },
+  ]) accept(fields);
+  accept(known, 2);
+  passive.accept(Buffer.from(prefix + '{invalid\n'), 1);
+  accept({ ...known, private: 'é'.repeat(256) });
+  assert.deepEqual(passive.lastObservedOriginalProbe, before);
+  const ignored = createPassiveNativeDiagnosticCapture();
+  ignored.accept(Buffer.from(first), 1);
+  assert.equal(ignored.lastObservedOriginalProbe, null);
+  now = 1004; emit('startup-timer-aborted'); forward();
+  assert.deepEqual(passive.lastObservedOriginalProbe, known);
+  const refused = { ok: false, code: 'stale', delivery: 'known-not-sent', raw: secret };
+  now = 1005; emit('first-submit-returned', refused); forward();
+  assert.deepEqual(passive.lastObservedOriginalProbe, { phase: 'first-submit-returned', sequence: 4, elapsedMs: 5,
+    submitStatus: 'refused', submitCode: 'stale', submitDelivery: 'known-not-sent' });
+  accept({ phase: 'first-submit-returned', sequence: 5, elapsedMs: 6,
+    submitStatus: secret, submitCode: secret, submitDelivery: secret });
+  assert.deepEqual(passive.lastObservedOriginalProbe, { phase: 'first-submit-returned', sequence: 5, elapsedMs: 6,
+    submitStatus: 'unclassified', submitCode: null, submitDelivery: 'unobserved' });
+  const output = JSON.stringify(passive.lastObservedOriginalProbe);
+  for (const privateValue of [secret, commandId, commandHash, 'a'.repeat(64)])
+    assert.equal(output.includes(privateValue), false);
+  assert.ok(Buffer.byteLength(output) <= 256);
+  assert.deepEqual(passive.entries, plain.entries);
+  assert.equal(passive.limited, plain.limited);
 });

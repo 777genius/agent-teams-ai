@@ -58,7 +58,7 @@ import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadi
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { useExistingTeamLaunchDialog } from './dialogs/useExistingTeamLaunchDialog';
 import { TeamAggregateReadNotice } from './TeamAggregateReadNotice';
-import { buildCopiedTeamMembers, generateUniqueName } from './teamCopyData';
+import { buildCopiedTeamMembers, generateCopiedTeamName } from './teamCopyData';
 import { TeamDeleteButton } from './TeamDeleteButton';
 import { showTeamDeleteError } from './teamDeleteErrorDialog';
 import { runTeamDeleteOnce } from './teamDeleteProgress';
@@ -741,8 +741,7 @@ export const TeamListView = memo(function TeamListView({
       e.stopPropagation();
       void (async () => {
         try {
-          const existingNames = teams.map((t) => t.teamName);
-          const uniqueName = generateUniqueName(teamName, existingNames);
+          const uniqueName = generateCopiedTeamName(teamName, teams);
           const savedRequest = await api.teams.getSavedRequest(teamName);
           if (savedRequest) {
             // Older teams can retain their description in config.json without
