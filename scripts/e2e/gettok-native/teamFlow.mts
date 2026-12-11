@@ -879,7 +879,8 @@ export function observeNativeAddDialog(root: Document = document) {
 export async function waitForNativeAddDialogResult(
   read: () => Promise<ReturnType<typeof observeNativeAddDialog>>,
   cleanBeforeSubmit: boolean,
-  timeout = 120_000
+  // Follows the 170 s live roster budget of the Host.
+  timeout = 200_000
 ): Promise<void> {
   await poll(
     'original native Add dialog result',
