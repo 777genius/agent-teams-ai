@@ -60,7 +60,8 @@ function fixture(bounded = false) {
     return value;
   };
   let current = true,
-    drop = true;
+    drop = true,
+    epoch = 0;
   let intercept:
     | ((request: BackendOperationRequest) => Promise<BackendOperationResult> | undefined)
     | undefined;
@@ -88,10 +89,21 @@ function fixture(bounded = false) {
     }
     return projectBackendResult(request, { ok: true, value: publicReceipt(receipt) });
   });
-  const backend: AgentBackendApi = { invoke, getConnections: vi.fn() };
+  const getConnections = vi.fn<AgentBackendApi['getConnections']>(async () => ({
+    state: 'ready',
+    bindings: [{ handle, label: 'test-team', members: [] }],
+  }));
+  const backend: AgentBackendApi = { invoke, getConnections };
   const resolve = vi.fn(async () => ({ handle, teamName: 'test-team' }));
   const adapter = () =>
-    createHostTeamMutations({ backend, resolve, captureScope: () => () => current });
+    createHostTeamMutations({
+      backend,
+      resolve,
+      captureScope: () => {
+        const captured = epoch;
+        return () => current && captured === epoch;
+      },
+    });
   return {
     root,
     owner,
@@ -100,9 +112,11 @@ function fixture(bounded = false) {
     handle,
     invoke,
     resolve,
+    getConnections,
     publicReceipts,
     adapter,
     setCurrent(value: boolean) {
+      if (current !== value) epoch++;
       current = value;
     },
     keepAck() {
@@ -996,3 +1010,98 @@ it.each(['later chunk', 'later file', 'unknown', 'rejected', 'transport', 'retir
     expect(f.resolve).toHaveBeenCalledTimes(1);
   }
 );
+
+it.each([false, true])(
+  'recovers the original committed Create after returning to its owner in a new epoch, compact=%s',
+  async (bounded) => {
+    const f = fixture(bounded);
+    const key = 'host-team:TEST-original';
+    const request = {
+      command: identity('TEST-create-return'),
+      subject: 'TEST original Create',
+      ...(bounded ? { description: '界'.repeat(180_000), prompt: '文'.repeat(100_000) } : {}),
+    };
+    await expect(f.adapter().createTask(key, request)).rejects.toMatchObject({ outcome: 'unknown' });
+    const original = f.human.lookup(request.command.commandId)!;
+    f.setCurrent(false);
+    f.setCurrent(true);
+    const task = await f.adapter().createTask(key, request);
+    expect(task.subject).toBe(request.subject);
+    expect(f.human.getTask(task.id).subject).toBe(request.subject);
+    expect(f.human.lookup(request.command.commandId)).toEqual(original);
+    expect(f.human.listTasks()).toHaveLength(2);
+    expect(f.getConnections).toHaveBeenCalledTimes(1);
+    expect(f.resolve).toHaveBeenCalledTimes(1);
+    expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual(['task.create', 'command.lookup']);
+    expect(f.invoke.mock.calls.every(([r]) => r.handle.handleId === f.handle.handleId)).toBe(true);
+    acknowledgeHostTaskSubmission(key, request.command.commandId);
+  }
+);
+
+it.each(['foreign', 'duplicate', 'held', 'retired'] as const)(
+  'retains a committed Create when fresh owner validation is %s',
+  async (scenario) => {
+    const f = fixture();
+    const key = 'host-team:TEST-original';
+    const request = { command: identity('TEST-create-owner-check'), subject: 'TEST original' };
+    await expect(f.adapter().createTask(key, request)).rejects.toMatchObject({ outcome: 'unknown' });
+    const original = f.human.lookup(request.command.commandId)!;
+    f.setCurrent(false);
+    f.setCurrent(true);
+    f.getConnections.mockImplementationOnce(async () => {
+      const binding = { handle: f.handle, label: 'test-team', members: [] };
+      if (scenario === 'retired') f.setCurrent(false);
+      return {
+        state: scenario === 'held' ? 'hold' : 'ready',
+        bindings:
+          scenario === 'foreign'
+            ? [{ ...binding, handle: { handleId: 'TEST-foreign' } }]
+            : scenario === 'duplicate'
+              ? [binding, binding]
+              : [binding],
+      };
+    });
+    await expect(f.adapter().createTask(key, request)).rejects.toMatchObject({
+      code: scenario === 'retired' ? 'context-changed' : 'owner-unavailable',
+      outcome: 'unknown',
+    });
+    expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual(['task.create']);
+    expect(f.human.lookup(request.command.commandId)).toEqual(original);
+    f.setCurrent(true);
+    await expect(f.adapter().createTask(key, request)).resolves.toMatchObject({
+      subject: request.subject,
+    });
+    expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual(['task.create', 'command.lookup']);
+    expect(f.human.listTasks()).toHaveLength(2);
+  }
+);
+
+it('releases an original retired Create only when it never started any effect', async () => {
+  const f = fixture();
+  const key = 'host-team:TEST-original';
+  const request = { command: identity('TEST-create-before-dispatch'), subject: 'TEST original' };
+  f.resolve.mockImplementationOnce(async () => {
+    f.setCurrent(false);
+    return { handle: f.handle, teamName: 'test-team' };
+  });
+  await expect(f.adapter().createTask(key, request)).rejects.toMatchObject({
+    code: 'context-changed',
+    outcome: 'not-dispatched',
+  });
+  f.setCurrent(true);
+  await expect(f.adapter().createTask(key, request)).rejects.toMatchObject({
+    name: 'HostTaskSubmissionRefusal',
+    code: 'context-changed',
+    outcome: 'not-dispatched',
+    commandId: request.command.commandId,
+  });
+  expect(f.getConnections).toHaveBeenCalledTimes(1);
+  expect(f.invoke).not.toHaveBeenCalled();
+  expect(f.human.lookup(request.command.commandId)).toBeUndefined();
+  f.keepAck();
+  await expect(f.adapter().createTask(key, request)).resolves.toMatchObject({
+    subject: request.subject,
+  });
+  expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual(['task.create']);
+  expect(f.human.listTasks()).toHaveLength(2);
+});

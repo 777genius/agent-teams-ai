@@ -1,4 +1,5 @@
 import { HostTaskSubmissionRefusal, HostTeamOperationError } from '../contracts/taskSubmission';
+import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { projectHostTaskReceipt } from './projectHostTaskReceipt';
 import { restoreCompactTaskReceipt } from './restoreCompactTaskReceipt';
@@ -167,6 +168,31 @@ export async function runRetainedHostTaskSubmission<T>(
     try {
       if ((await fingerprint) !== (await record.fingerprint))
         return hold(options.commandId, 'submission-payload-conflict');
+      if (!options.current() || options.backend !== record.backend)
+        return hold(options.commandId, 'context-changed');
+      if (!record.current()) {
+        // A retired epoch cannot authorize recovery. Re-admit only the original
+        // owner under the fresh scope; never redispatch the original mutation.
+        let state;
+        try {
+          state = await record.backend.getConnections();
+        } catch {
+          return hold(options.commandId, 'lookup-unavailable');
+        }
+        if (!options.current()) return hold(options.commandId, 'context-changed');
+        const matches = state.bindings.filter(
+          ({ handle }) => hostTeamSelectionKey(handle.handleId) === options.key
+        );
+        if (
+          state.state !== 'ready' ||
+          matches.length !== 1 ||
+          (record.handle && matches[0]?.handle.handleId !== record.handle.handleId)
+        )
+          return hold(options.commandId, 'owner-unavailable');
+        record.current = options.current;
+        if (!record.effectStarted)
+          throw new HostTaskSubmissionRefusal('context-changed', 'not-dispatched', options.commandId);
+      }
       const receipt = await lookup(record, options.commandId);
       if (!receipt) return hold(options.commandId);
       await verifyTaskReceipt(record, receipt);
