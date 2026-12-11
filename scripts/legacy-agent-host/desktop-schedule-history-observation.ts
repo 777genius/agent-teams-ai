@@ -53,3 +53,58 @@ export function createDesktopScheduleHistoryObservation(proof: Row, schedule: Ro
     },
   };
 }
+
+const standaloneRunStatuses = [
+  'pending', 'warming_up', 'warm', 'running', 'completed', 'dispatched',
+  'skipped', 'failed', 'failed_interrupted', 'cancelled',
+] as const;
+const standaloneCardinalities = ['unknown', 'empty', 'single', 'multiple'] as const;
+const unknownStandaloneHistory = () => ({ cardinality: 'unknown', runStatus: 'unknown' });
+function standaloneHistoryOwn(value: unknown, key: string): unknown {
+  if (value === null || typeof value !== 'object') return undefined;
+  const field = Object.getOwnPropertyDescriptor(value, key);
+  return field && 'value' in field ? field.value : undefined;
+}
+
+/** Same original completion-poll read; no clock, I/O, raw row retention or authority. */
+export function createDesktopStandaloneScheduleHistoryObservation(proof: Row) {
+  const save = (value: { cardinality: string; runStatus: string }) => {
+    try { proof.standaloneScheduleHistory = Object.freeze(value); } catch { }
+  };
+  const clear = () => save(unknownStandaloneHistory());
+  clear();
+  return {
+    clear,
+    observe<T>(runs: T): T {
+      let snapshot = unknownStandaloneHistory();
+      try {
+        const length = Array.isArray(runs) ? standaloneHistoryOwn(runs, 'length') : undefined;
+        if (typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff) {
+          const status = length === 1 ? standaloneHistoryOwn(standaloneHistoryOwn(runs, '0'), 'status') : undefined;
+          snapshot = { cardinality: length === 0 ? 'empty' : length === 1 ? 'single' : 'multiple',
+            runStatus: length === 1 ? standaloneRunStatuses.find(value => value === status) ?? 'unknown' : 'unknown' };
+        }
+      } catch { }
+      save(snapshot);
+      return runs;
+    },
+  };
+}
+
+/** Revalidate a copied closed snapshot; a mutated proof slot cannot expose arbitrary values. */
+export function projectDesktopStandaloneScheduleHistoryFailure(value: unknown) {
+  const fixed = { schemaVersion: 1, source: 'existing-standalone-schedule-history-poll',
+    atomicWithFailure: false, establishesCauseOrEffects: false };
+  const unavailable = { ...fixed, ...unknownStandaloneHistory() };
+  try {
+    const proof = standaloneHistoryOwn(value, 'emulatedRuntimeUiProof');
+    const retained = standaloneHistoryOwn(proof, 'standaloneScheduleHistory');
+    const rawCardinality = standaloneHistoryOwn(retained, 'cardinality');
+    const rawStatus = standaloneHistoryOwn(retained, 'runStatus');
+    const cardinality = standaloneCardinalities.find(value => value === rawCardinality);
+    const runStatus = rawStatus === 'unknown' ? 'unknown' : standaloneRunStatuses.find(value => value === rawStatus);
+    if (!cardinality || !runStatus || (cardinality !== 'single' && runStatus !== 'unknown')) return unavailable;
+    const result = { ...fixed, cardinality, runStatus };
+    return JSON.stringify(result).length <= 512 ? result : unavailable;
+  } catch { return unavailable; }
+}

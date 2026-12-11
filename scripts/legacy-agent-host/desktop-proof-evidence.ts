@@ -1,5 +1,6 @@
 import { projectDesktopCodexInstallerFailure, projectDesktopMixedSettingsFailure, projectDesktopSelectionTargetFailure, projectDesktopTaskBoardFailure } from './desktop-backend-failures.ts';
 import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.ts';
+import { projectDesktopStandaloneScheduleHistoryFailure } from './desktop-schedule-history-observation.ts';
 import { readDesktopNativeProviderArtifact } from './desktop-native-stop-fixture.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { verifyDesktopNativeFreeze } from './desktop-source-freeze.ts';
@@ -766,6 +767,8 @@ export function projectDesktopProofReceiptSummary(evidence: Record<string, unkno
     ...(['emulated-import-ui', 'emulated-import-lifecycle-ui', 'emulated-opencode-runtime-ui', 'emulated-claude-runtime-ui',
       'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui'].includes(mode) && evidence.status !== 'PASS'
       ? { emulatedReadinessFailure: projectDesktopEmulatedReadinessFailure(evidence) } : {}),
+    ...(mode === 'emulated-claude-runtime-ui' && evidence.status === 'INCOMPLETE'
+      ? { standaloneScheduleHistoryFailure: projectDesktopStandaloneScheduleHistoryFailure(evidence) } : {}),
     ...(['task-board-ui', 'task-board-cross-team-ui'].includes(mode) && evidence.status !== 'PASS'
       ? { taskBoardFailure: projectDesktopTaskBoardFailure(evidence) } : {}),
     ...nativeReviewFailureSummary(evidence, mode),

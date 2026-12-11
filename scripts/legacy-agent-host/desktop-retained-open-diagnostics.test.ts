@@ -16,6 +16,7 @@ import {
   projectRetainedOpenDiagnostics,
   readHistoryImportDiagnostic,
   readRetainedOpenDiagnostic,
+  readRetainedStartupDiagnostic,
   type RetainedOpenDiagnosticBinding,
   type RetainedOpenDiagnosticFiles,
 } from './desktop-retained-open-diagnostics.ts';
@@ -253,10 +254,11 @@ test('retained open reader rejects actual partial and oversized private files', 
 type Identity = Awaited<ReturnType<RetainedOpenDiagnosticFiles['named']>>;
 type Fault = 'none' | 'open-replaced' | 'read-mutated' | 'short-read' | 'between-files' |
   'late-rotation' | 'parent-replaced' | 'read-error' | 'close-error';
-function finiteFiles(fault: Fault = 'none') {
+function finiteFiles(fault: Fault = 'none', startup?: Buffer) {
   const root = '/TEST-private', directories = [root, root + '/userData', root + '/userData/logs'];
-  const main = directories[2] + '/app-errors.ndjson', rotated = directories[2] + '/app-errors.1.ndjson';
-  const content = new Map<string, Buffer>([[main, Buffer.from(line())]]);
+  const main = startup === undefined ? directories[2] + '/app-errors.ndjson' : root + '/coexistence-app-0.log';
+  const rotated = directories[2] + '/app-errors.1.ndjson';
+  const content = new Map<string, Buffer>([[main, startup ?? Buffer.from(line())]]);
   if (fault === 'between-files') content.set(rotated, Buffer.from(ordinary));
   const calls: string[] = [];
   let changed = false, parentChanged = false, closes = 0, reads = 0;
@@ -536,4 +538,98 @@ test('History does no file IO without its interval or on Windows or without an o
     root: fixture.root, window: historyWindow,
   }, { ...fixture.io, owner: () => undefined }), { status: 'diagnostic-unknown', reason: 'unsafe-log' });
   assert.deepEqual(fixture.calls, []);
+});
+
+test('first startup snapshot projects only closed classes from the original merged log', async () => {
+  const text = '\x1b[31mFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\x1b[0m\r\n' +
+    'Error [ERR_MODULE_NOT_FOUND]: PRIVATE-module\nerror during build: PRIVATE-build\n' +
+    'SyntaxError: PRIVATE-syntax\nTypeError: PRIVATE-type\nPRIVATE-path /PRIVATE/token\n';
+  const f = finiteFiles('none', Buffer.from(text));
+  const output = await readRetainedStartupDiagnostic(f.root, f.io);
+  assert.deepEqual(output, { source: 'original-epoch0-merged-stdout-stderr', window: 'post-first-start-rejection',
+    atomicWithFailure: false, establishesCauseOrEffects: false, status: 'observed',
+    reportedKinds: ['heap-limit', 'module-resolution', 'build-error', 'syntax-error', 'type-error'] });
+  assert.ok(Object.isFrozen(output)); assert.ok(Object.isFrozen('reportedKinds' in output && output.reportedKinds));
+  assert.equal(f.reads(), 1); assert.equal(f.closes(), 1);
+  assert.doesNotMatch(JSON.stringify(output), /PRIVATE|TEST-private/);
+  assert.ok(Buffer.byteLength('TEST retained startup diagnostic ' + JSON.stringify(output)) <= 1024);
+});
+
+test('startup whole-file and complete-line boundaries never truncate into a reported class', async () => {
+  for (const [bytes, expected] of [
+    [Buffer.from(('x'.repeat(63) + '\n').repeat(4096)), 'record-absent'],
+    [Buffer.alloc(256 * 1024 + 1), 'log-limit'],
+    [Buffer.from('TypeError:' + 'x'.repeat(4086) + '\n'), 'observed'],
+    [Buffer.from('TypeError:' + 'x'.repeat(4087) + '\n'), 'log-limit'],
+    [Buffer.from('\n'.repeat(4097)), 'log-limit'],
+    [Buffer.from('TypeError: PRIVATE-without-newline'), 'invalid-log'],
+    [Buffer.from([0xff, 0x0a]), 'unreadable-log'],
+  ] as const) {
+    const f = finiteFiles('none', bytes), result = await readRetainedStartupDiagnostic(f.root, f.io);
+    assert.equal('reason' in result ? result.reason : result.status, expected);
+    assert.ok(f.reads() <= 1); assert.equal(f.closes(), f.reads());
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|TEST-private/);
+  }
+});
+
+for (const fault of ['open-replaced', 'read-mutated', 'short-read', 'parent-replaced',
+  'read-error', 'close-error'] as const)
+  test('startup snapshot preserves unknown on original file fault: ' + fault, async () => {
+    const f = finiteFiles(fault, Buffer.from('TypeError: PRIVATE\n'));
+    const result = await readRetainedStartupDiagnostic(f.root, f.io);
+    assert.equal(result.status, 'diagnostic-unknown'); assert.equal(f.closes(), 1);
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|TEST-private/);
+  });
+
+test('startup snapshot cannot read without private original root and file ownership', async () => {
+  for (const field of ['root', 'owner', 'mode', 'uid', 'nlink', 'canonical'] as const) {
+    const f = finiteFiles('none', Buffer.from('TypeError: PRIVATE\n')), named = f.io.named;
+    if (field === 'owner') f.io.owner = () => undefined;
+    if (field === 'canonical') f.io.canonical = async () => '/PRIVATE-foreign';
+    f.io.named = async path => {
+      const row = await named(path); if (row.isDirectory()) return row;
+      return { ...row, ...(field === 'mode' ? { mode: 0o100644n } : {}),
+        ...(field === 'uid' ? { uid: 1001n } : {}), ...(field === 'nlink' ? { nlink: 2n } : {}) };
+    };
+    const result = await readRetainedStartupDiagnostic(field === 'root' ? undefined : f.root, f.io);
+    assert.equal(result.status, 'diagnostic-unknown'); assert.equal(f.reads(), 0);
+    assert.equal(f.calls.includes('open'), false);
+  }
+});
+
+test('startup snapshot uses one actual private fixed file and refuses its links or absence', {
+  skip: process.platform !== 'linux',
+}, async t => {
+  const f = await privateLogs(t), path = join(f.root, 'coexistence-app-0.log');
+  assert.equal((await readRetainedStartupDiagnostic(f.root)).status, 'diagnostic-unknown');
+  await writeFile(path, 'TypeError: PRIVATE\n', { mode: 0o600, flag: 'wx' });
+  assert.equal((await readRetainedStartupDiagnostic(f.root)).status, 'observed');
+  const original = join(f.root, 'PRIVATE-original.log'); await rename(path, original);
+  for (const kind of ['hardlink', 'symlink'] as const) {
+    if (kind === 'hardlink') await link(original, path); else await symlink(original, path);
+    assert.equal((await readRetainedStartupDiagnostic(f.root)).status, 'diagnostic-unknown');
+    await rm(path);
+  }
+});
+
+test('actual first-start catch retains success and exact original rejection despite observer faults', async () => {
+  const start = caller.indexOf('    app = await start(0, legacyEnvironment).catch(');
+  const end = caller.indexOf('\n    const hostKey', start);
+  assert.ok(start > 0 && end > start && caller.indexOf('    app = await start(0, legacyEnvironment).catch(', start + 1) === -1);
+  const body = caller.slice(start, end);
+  for (const mode of ['success', 'refusal', 'reader-error', 'sink-error'] as const) {
+    const original = new Error('PRIVATE-original'), env = {}, value = Object.freeze({ original: true });
+    let starts = 0, reads = 0, writes = 0;
+    const run = () => new Function('start', 'legacyEnvironment', 'root', 'readRetainedStartupDiagnostic', 'console',
+      'return (async () => { let app;\n' + body + '\nreturn app; })();')(
+      async (epoch: number, actual: unknown) => { starts++; assert.equal(epoch, 0); assert.equal(actual, env);
+        if (mode !== 'success') throw original; return value; }, env, '/TEST-private',
+      async () => { reads++; if (mode === 'reader-error') throw new Error('PRIVATE-reader'); return { status: 'diagnostic-unknown' }; },
+      { error: () => { writes++; if (mode === 'sink-error') throw new Error('PRIVATE-sink'); } }
+    ) as Promise<unknown>;
+    if (mode === 'success') assert.equal(await run(), value);
+    else await assert.rejects(run(), error => error === original);
+    assert.equal(starts, 1); assert.equal(reads, mode === 'success' ? 0 : 1);
+    assert.equal(writes, mode === 'success' || mode === 'reader-error' ? 0 : 1);
+  }
 });

@@ -362,3 +362,63 @@ export async function readHistoryImportDiagnostic(input: {
     return projectHistory(await readOriginalLogFiles(input.root, 'user-data', io), captured);
   } catch (error) { return rejection(error); }
 }
+
+const STARTUP_OUTPUT_PROVENANCE = Object.freeze({
+  source: 'original-epoch0-merged-stdout-stderr',
+  window: 'post-first-start-rejection',
+  atomicWithFailure: false,
+  establishesCauseOrEffects: false,
+} as const);
+const STARTUP_OUTPUT_KINDS = [
+  ['heap-limit', /^FATAL ERROR: [^\r\n]{0,240}JavaScript heap out of memory$/],
+  ['module-resolution', /^(?:(?:Error|TypeError) \[ERR_(?:MODULE_NOT_FOUND|PACKAGE_PATH_NOT_EXPORTED|UNKNOWN_FILE_EXTENSION)\]:|(?:Error: )?Could not resolve\b|Error: Cannot find (?:module|package)\b|Error: \[vite\]: Rollup failed to resolve import\b)/],
+  ['build-error', /^(?:error during build:|Error: Build failed\b|✘ \[ERROR\])/],
+  ['syntax-error', /^SyntaxError:/],
+  ['type-error', /^TypeError:/],
+] as const;
+
+/** One fixed merged-log snapshot after the first startup rejection; never proof of log closure. */
+export async function readRetainedStartupDiagnostic(root: string | undefined,
+  io: RetainedOpenDiagnosticFiles = files) {
+  const unavailable = (reason: UnknownReason) =>
+    Object.freeze({ ...STARTUP_OUTPUT_PROVENANCE, ...unknown(reason) });
+  try {
+    if (typeof root !== 'string' || !isAbsolute(root)) return unavailable('not-correlated');
+    const uid = io.owner();
+    if (!Number.isSafeInteger(uid) || Number(uid) < 0) refuse('unsafe-log');
+    const parent = await io.named(root);
+    if (!parent.isDirectory() || parent.isSymbolicLink() || parent.uid !== BigInt(uid!) ||
+        (parent.mode & 0o077n) !== 0n || await io.canonical(root) !== root) refuse('unsafe-log');
+    const path = join(root, 'coexistence-app-0.log');
+    let named: FileIdentity;
+    try { named = await io.named(path); }
+    catch (error) { if (missing(error)) refuse('missing-log'); throw error; }
+    if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1n ||
+        named.uid !== BigInt(uid!) || (named.mode & 0o077n) !== 0n ||
+        await io.canonical(path) !== path) refuse('unsafe-log');
+    if (named.size < 0n || named.size > 256n * 1024n) refuse('log-limit');
+    const handle = await io.open(path);
+    let output: string;
+    try {
+      if (!same(named, await handle.stat())) refuse('changed-log');
+      const buffer = Buffer.alloc(Number(named.size) + 1);
+      const count = await handle.read(buffer);
+      if (count !== Number(named.size) || !same(named, await handle.stat()) ||
+          !same(named, await io.named(path))) refuse('changed-log');
+      output = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, count));
+    } finally { await handle.close(); }
+    if (!same(parent, await io.named(root)) || !same(named, await io.named(path)))
+      refuse('changed-log');
+    if (output.length > 0 && !output.endsWith('\n')) refuse('invalid-log');
+    const lines = output.length ? output.slice(0, -1).split('\n') : [];
+    if (lines.length > 4096 || lines.some(line => Buffer.byteLength(line) > 4096)) refuse('log-limit');
+    const completeLines = lines.map(line => line.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r$/, ''));
+    const reportedKinds = STARTUP_OUTPUT_KINDS
+      .filter(([, pattern]) => completeLines.some(line => pattern.test(line))).map(([kind]) => kind);
+    if (reportedKinds.length === 0) return unavailable('record-absent');
+    return Object.freeze({ ...STARTUP_OUTPUT_PROVENANCE, status: 'observed' as const,
+      reportedKinds: Object.freeze(reportedKinds) });
+  } catch (error) {
+    return unavailable(error instanceof LogRefusal ? error.reason : 'unreadable-log');
+  }
+}

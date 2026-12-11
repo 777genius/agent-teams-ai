@@ -12,7 +12,10 @@ import { captureDesktopCodexCostReply, sendDesktopNativeCommandFromComposer } fr
 import { json, record, rows } from './desktop-resume-records.ts';
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import { EDITED_SCHEDULE_LABEL, LEGACY_SCHEDULE_ID, LEGACY_SCHEDULE_LABEL } from './desktop-schedule-fixture.ts';
-import { createDesktopScheduleHistoryObservation } from './desktop-schedule-history-observation.ts';
+import {
+  createDesktopScheduleHistoryObservation,
+  createDesktopStandaloneScheduleHistoryObservation,
+} from './desktop-schedule-history-observation.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal, type UiCdpPort } from './desktop-ui-controls.ts';
 import { runDesktopEmulatedSelectionUi } from './desktop-emulated-selection-ui.ts';
 import { runDesktopEmulatedLifecycleUi } from './desktop-emulated-lifecycle-ui.ts';
@@ -517,7 +520,11 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
     assert.equal((await history(LEGACY_SCHEDULE_ID)).length, 0);
     const runLegacy = `${scheduleRow(EDITED_SCHEDULE_LABEL)} button[aria-label="Run now"]`;
     await ui.scrollTo(runLegacy, 'original standalone Run now'); await ui.click(runLegacy, 'run original standalone once');
-    const completedRuns = await poll(() => history(LEGACY_SCHEDULE_ID), values => values.length === 1 && values[0]!.status === 'completed', 'original standalone completion');
+    const standaloneHistory = createDesktopStandaloneScheduleHistoryObservation(proof);
+    const completedRuns = await poll(async () => {
+      standaloneHistory.clear();
+      return standaloneHistory.observe(await history(LEGACY_SCHEDULE_ID));
+    }, values => values.length === 1 && values[0]!.status === 'completed', 'original standalone completion');
     const completedRunId = String(completedRuns[0]!.id); assert.equal(completedRuns[0]!.exitCode, 0);
     const captures = await rows(join(teamRoot, '.host-owner/scheduled-runs'));
     const selected = captures.filter(row => record(row.input).runId === completedRunId);

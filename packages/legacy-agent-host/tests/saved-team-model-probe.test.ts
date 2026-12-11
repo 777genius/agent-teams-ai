@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import {
@@ -38,7 +38,7 @@ import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAc
 import { PreparedOpenCodeReadinessOrigin, bindPreparedReadinessOrigin, protectRetainedReadinessOrigin,
   readinessOriginSources } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
-import { observeReadinessCrypto, readinessOriginFixture, readinessEvidence } from './fixtures/readiness-origin.ts';
+import { observeReadinessCrypto, observeSavedProbeCost, readinessOriginFixture, readinessEvidence } from './fixtures/readiness-origin.ts';
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
@@ -668,7 +668,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
   }
 });
 
-test('saved probe currentness joins only adjacent Team authority reads and reobserves every refusal', async t => {
+test('saved probe currentness joins only adjacent Team authority reads and reobserves every refusal', observeSavedProbeCost('adjacent-current', async t => {
   let allocations = 0;
   const f = await initialSeedFixture(t, () => { allocations++; }), principal = f.profile.principalId;
   await f.sources!.publish('TEST-current-fence-source');
@@ -855,7 +855,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     for (const mock of mocks) { mock.mock.resetCalls(); mock.mock.restore(); }
     syncBuiltinESMExports();
   }
-});
+}));
 
 test('unstarted seed model preflight follows current published source without allocating or rebinding the original runtime', async t => {
   let allocations = 0;
@@ -1301,7 +1301,7 @@ test('operator grant revocation invalidates saved source evidence even when the 
   await assert.rejects(f.view, { code: 'forbidden' });
 });
 
-test('Team probe read rejects completed evidence after physical config-directory replacement while exact contextual cleanup remains addressable', async (t) => {
+test('Team probe read rejects completed evidence after physical config-directory replacement while exact contextual cleanup remains addressable', observeSavedProbeCost('config-replacement', async (t) => {
   // These synthetic readers validate provenance, not filesystem throughput within the unchanged 1s lease.
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const f = await fixture(t),
@@ -1702,7 +1702,7 @@ test('Team probe read rejects completed evidence after physical config-directory
       else await original.close();
     }
   }
-});
+}));
 
 for (const provider of ['codex', 'opencode'] as const)
   for (const destination of ['lead', 'new-member'] as const)
@@ -2573,7 +2573,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
 }
 
 for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift', 'child drift', 'action expiry'] as const)
-  test(`readiness source child ${mode} retains the actual parent and exact replay commitment`, async t => {
+  test(`readiness source child ${mode} retains the actual parent and exact replay commitment`, observeSavedProbeCost(mode === 'fresh' ? 'child-fresh' : undefined, async t => {
     const launchCleanup: { seal?: () => void } = {};
     t.after(() => launchCleanup.seal?.());
     const own = await fixture(t), material = readinessOriginFixture(); t.after(material.close);
@@ -2705,4 +2705,72 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
         assert.ok(action.cutoff < child!.readinessScope!.cutoff, 'live cutoff is narrower without changing the committed replay tuple');
       }
     }
-  });
+  }));
+
+test('saved probe cost observation forwards original callbacks and nested sync work without private data', async t => {
+  const output: string[] = [], secret = 'TEST-private-cost-material';
+  let nested = false, calls = 0, callbacks = 0, tick = 0;
+  const sink = t.mock.method(t, 'diagnostic', value => { output.push(value); });
+  const clock = t.mock.method(performance, 'now', () => ++tick);
+  const read = t.mock.method(fs, 'readSync', (function(this: typeof fs) {
+    assert.equal(this, fs); calls++;
+    if (nested) return 7;
+    nested = true; try { return fs.readSync(0, Buffer.alloc(0), 0, 0, 0); } finally { nested = false; }
+  }) as typeof fs.readSync);
+  const derive = t.mock.method(crypto, 'scrypt', ((...args: unknown[]) => {
+    const callback = args.at(-1) as (error: Error | null, bytes: Buffer) => void;
+    callback(null, Buffer.from(secret));
+  }) as typeof crypto.scrypt);
+  const originalRead = fs.readSync, originalCrypto = crypto.scrypt, native = fs.realpathSync.native;
+  try {
+    await observeSavedProbeCost('adjacent-current', async () => {
+      assert.equal(fs.realpathSync.native, native);
+      assert.equal(fs.readSync(0, Buffer.alloc(0), 0, 0, 0), 7);
+      crypto.scrypt(secret, 'TEST-salt', 32, (error, bytes) => {
+        assert.equal(error, null); assert.equal(bytes.toString(), secret); callbacks++;
+      });
+    })(t);
+    assert.equal(calls, 2); assert.equal(callbacks, 1); assert.equal(output.length, 1);
+    assert.equal(fs.readSync, originalRead); assert.equal(crypto.scrypt, originalCrypto);
+    assert.equal(fs.realpathSync.native, native); assert.ok(Buffer.byteLength(output[0]!) <= 4096);
+    assert.equal(output[0]!.includes(secret), false);
+    const report = JSON.parse(output[0]!).savedProbeCost as { incomplete: boolean; callbacks: number; pending: number;
+      coverage: string; inclusiveRowsAreAdditive: boolean; syncUnionWallMs: number;
+      rows: { name: string; calls: number; inclusiveWallMs: number }[] };
+    assert.equal(report.coverage, 'observed-original-ports/best-effort'); assert.equal(report.incomplete, false);
+    assert.equal(report.inclusiveRowsAreAdditive, false); assert.equal(report.pending, 0); assert.equal(report.callbacks, 1);
+    const row = report.rows.find(value => value.name === 'fs.readSync')!;
+    assert.equal(row.calls, 2); assert.ok(report.syncUnionWallMs < row.inclusiveWallMs);
+    assert.equal(report.rows.find(value => value.name === 'scrypt')?.calls, 1);
+  } finally { derive.mock.restore(); read.mock.restore(); clock.mock.restore(); sink.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test('saved probe cost observation preserves original errors and refuses to restore over another wrapper', async t => {
+  const originalError = new Error('TEST-private-original-cost-error'), output: string[] = [];
+  const sink = t.mock.method(t, 'diagnostic', value => { output.push(value); });
+  const read = t.mock.method(fs, 'readSync', (() => { throw originalError; }) as typeof fs.readSync);
+  const clock = t.mock.method(performance, 'now', () => { throw new Error('TEST-private-observer-clock'); });
+  const descriptor = Object.getOwnPropertyDescriptor(fs, 'readSync')!;
+  try {
+    await assert.rejects(observeSavedProbeCost('config-replacement', async () => {
+      fs.readSync(0, Buffer.alloc(0), 0, 0, 0);
+    })(t), error => error === originalError);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(fs, 'readSync'), descriptor);
+    assert.equal(JSON.parse(output[0]!).savedProbeCost.incomplete, true);
+    assert.equal(JSON.parse(output[0]!).savedProbeCost.wallMs, null);
+    assert.equal(output[0]!.includes('TEST-private'), false); clock.mock.restore();
+    const foreign = (() => 9) as typeof fs.readSync;
+    await observeSavedProbeCost('child-fresh', async () => {
+      Object.defineProperty(fs, 'readSync', { ...descriptor, value: foreign });
+    })(t);
+    assert.equal(fs.readSync, foreign); assert.equal(JSON.parse(output[1]!).savedProbeCost.incomplete, true);
+    Object.defineProperty(fs, 'readSync', descriptor);
+    sink.mock.restore();
+    const brokenSink = t.mock.method(t, 'diagnostic', () => { throw new Error('TEST-private-observer-sink'); });
+    try {
+      await assert.rejects(observeSavedProbeCost('config-replacement', async () => {
+        fs.readSync(0, Buffer.alloc(0), 0, 0, 0);
+      })(t), error => error === originalError);
+    } finally { brokenSink.mock.restore(); }
+  } finally { Object.defineProperty(fs, 'readSync', descriptor); read.mock.restore(); clock.mock.restore(); sink.mock.restore(); syncBuiltinESMExports(); }
+});

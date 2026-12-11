@@ -1,8 +1,13 @@
 import crypto, { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse, sep } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import type { TestContext } from 'node:test';
+
+import { FileHostFingerprintIdentity } from '../../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { TeamOwnerStore } from '../../dist/adapters/team/TeamOwnerStore.js';
 
 import { managementDigest } from '../../dist/management/identity.js';
 import type { LocalModelReadinessOrigin, NativeLocalReadinessEvidence, ReadinessSourceReference } from '../../dist/management/commandRecords.js';
@@ -114,5 +119,121 @@ export function observeReadinessCrypto(domain = 'agent-teams/readiness-source/v2
       return entered.promise;
     },
     restore: () => { restored = true; next = undefined; release?.(); Object.defineProperty(crypto, 'scrypt', descriptor); syncBuiltinESMExports(); },
+  };
+}
+
+type SavedProbeCostCase = 'adjacent-current' | 'config-replacement' | 'child-fresh';
+/** Best-effort timing of original TEST calls only; inclusive rows are not additive or CPU time. */
+export function observeSavedProbeCost(label: SavedProbeCostCase | undefined,
+  run: (t: TestContext) => Promise<void>): (t: TestContext) => Promise<void> {
+  if (label !== 'adjacent-current' && label !== 'config-replacement' && label !== 'child-fresh') return run;
+  return async t => {
+    const names = ['header.read', 'team.namespace', 'fs.realpathSync', 'fs.lstatSync', 'fs.openSync',
+      'fs.fstatSync', 'fs.readSync', 'fs.readFileSync', 'fs.readdirSync', 'fs.closeSync', 'scrypt'] as const;
+    type Name = typeof names[number];
+    const rows = new Map<Name, { calls: number; throws: number; wallMs: number; maxMs: number }>(
+      names.map(name => [name, { calls: 0, throws: 0, wallMs: 0, maxMs: 0 }]));
+    const restore: (() => void)[] = [];
+    let active = true, incomplete = false, clockUnavailable = false, depth = 0, syncUnionMs = 0;
+    let callbacks = 0, pending = 0, callbackErrors = 0;
+    const now = () => {
+      try { const value = performance.now(); if (Number.isFinite(value)) return value; } catch { /* diagnostic only */ }
+      incomplete = true; clockUnavailable = true; return undefined;
+    };
+    const elapsed = (start: number | undefined) => {
+      const end = now();
+      if (start !== undefined && end !== undefined && end >= start) return end - start;
+      incomplete = true; clockUnavailable = true; return 0;
+    };
+    const record = (name: Name, duration: number) => {
+      const row = rows.get(name)!; row.wallMs += duration; row.maxMs = Math.max(row.maxMs, duration);
+    };
+    const install = (owner: object, key: string, name: Name) => {
+      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+      if (!descriptor || typeof descriptor.value !== 'function') { incomplete = true; return; }
+      const original = descriptor.value as (...args: unknown[]) => unknown, row = rows.get(name)!;
+      const wrapped = function(this: unknown, ...args: unknown[]): unknown {
+        if (!active) return Reflect.apply(original, this, args);
+        row.calls++;
+        const start = now();
+        if (name === 'scrypt') {
+          const callback = args.at(-1);
+          let settled = false, tracked = false;
+          if (typeof callback === 'function') {
+            tracked = true; pending++;
+            args[args.length - 1] = function(this: unknown, ...values: unknown[]) {
+              if (active) {
+                if (settled) incomplete = true;
+                else {
+                  settled = true; pending--; callbacks++; if (values[0] != null) callbackErrors++;
+                  record(name, elapsed(start));
+                }
+              }
+              return Reflect.apply(callback, this, values);
+            };
+          } else incomplete = true;
+          try { return Reflect.apply(original, this, args); }
+          catch (error) {
+            row.throws++;
+            if (!settled) { settled = true; if (tracked) pending--; record(name, elapsed(start)); }
+            throw error;
+          }
+        }
+        const outer = depth++ === 0;
+        try { return Reflect.apply(original, this, args); }
+        catch (error) { row.throws++; throw error; }
+        finally {
+          depth--; const duration = elapsed(start); record(name, duration);
+          if (outer) syncUnionMs += duration;
+        }
+      };
+      const native = Object.getOwnPropertyDescriptor(original, 'native');
+      if (native) Object.defineProperty(wrapped, 'native', native);
+      Object.defineProperty(owner, key, { ...descriptor, value: wrapped });
+      restore.push(() => {
+        if (Object.getOwnPropertyDescriptor(owner, key)?.value !== wrapped) { incomplete = true; return; }
+        Object.defineProperty(owner, key, descriptor);
+      });
+    };
+    try {
+      install(FileHostFingerprintIdentity.prototype, 'read', 'header.read');
+      install(TeamOwnerStore.prototype, 'validateNamespace', 'team.namespace');
+      for (const key of ['realpathSync', 'lstatSync', 'openSync', 'fstatSync', 'readSync',
+        'readFileSync', 'readdirSync', 'closeSync'] as const) install(fs, key, `fs.${key}`);
+      install(crypto, 'scrypt', 'scrypt');
+      syncBuiltinESMExports();
+    } catch { incomplete = true; }
+    const start = now();
+    try { await run(t); }
+    finally {
+      const wallMs = elapsed(start); active = false;
+      for (const restoreOriginal of restore.reverse()) {
+        try { restoreOriginal(); } catch { incomplete = true; }
+      }
+      try { syncBuiltinESMExports(); } catch { incomplete = true; }
+      try {
+        const bound = (value: number, maximum: number) => {
+          if (!Number.isFinite(value) || value < 0 || value > maximum) {
+            incomplete = true; return null;
+          }
+          return Math.round(value);
+        };
+        const projected = names.map(name => {
+          const row = rows.get(name)!;
+          return { name, calls: bound(row.calls, 1e9), throws: bound(row.throws, 1e9),
+            inclusiveWallMs: clockUnavailable ? null : bound(row.wallMs, 86400000),
+            maxWallMs: clockUnavailable ? null : bound(row.maxMs, 86400000) };
+        });
+        const timing = { wallMs: clockUnavailable ? null : bound(wallMs, 86400000),
+          syncUnionWallMs: clockUnavailable ? null : bound(syncUnionMs, 86400000),
+          callbacks: bound(callbacks, 1e9), pending: bound(pending, 1e9), callbackErrors: bound(callbackErrors, 1e9) };
+        const value = { savedProbeCost: { case: label, coverage: 'observed-original-ports/best-effort',
+          incomplete: incomplete || pending !== 0, inclusiveRowsAreAdditive: false, ...timing, rows: projected } };
+        const text = JSON.stringify(value);
+        t.diagnostic(Buffer.byteLength(text) <= 4096 ? text : JSON.stringify({
+          savedProbeCost: { case: label, coverage: 'observed-original-ports/best-effort', incomplete: true, truncated: true },
+        }));
+      } catch { /* Observation cannot replace the original test result or error. */ }
+    }
   };
 }
