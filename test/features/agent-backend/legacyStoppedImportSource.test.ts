@@ -38,6 +38,8 @@ import { MemberWorkSyncTeamOperationGate } from '../../../src/features/member-wo
 import { createMemberWorkSyncFeature } from '../../../src/features/member-work-sync/main/composition/createMemberWorkSyncFeature';
 import { captureLegacySourceReadFence } from '../../../src/features/member-work-sync/main/composition/legacySourceWorkSyncAdmission';
 import { HmacMemberWorkSyncReportTokenAdapter } from '../../../src/features/member-work-sync/main/infrastructure/HmacMemberWorkSyncReportTokenAdapter';
+import { JsonMemberWorkSyncStore } from '../../../src/features/member-work-sync/main/infrastructure/JsonMemberWorkSyncStore';
+import { MemberWorkSyncStorePaths } from '../../../src/features/member-work-sync/main/infrastructure/MemberWorkSyncStorePaths';
 import { TaskBoardCommandFacade } from '../../../src/features/task-board-commands';
 import { createLegacySourceWriteAdmissionPolicy } from '../../../src/main/composition/legacySourceWriteAdmission';
 import { isLegacySavedTeamProductRecords } from '../../../src/main/services/team/LegacySavedTeamNativeIdentity';
@@ -359,6 +361,34 @@ function writeEmptyCaughtUpWorkSync(f: ReturnType<typeof fixture>) {
 }
 
 describe('actual legacy source owners and existing fences', () => {
+  it('preserves never-launched source admission after an ordinary empty WorkSync metrics read', async () => {
+    const untouched = fixture();
+    expect(existsSync(join(untouched.team, '.member-work-sync'))).toBe(false);
+    const before = await untouched.source.fenced(() => untouched.source.describe());
+    expect(before.obligations.custody).toBe('released');
+
+    const observed = fixture();
+    const originalConfig = readFileSync(join(observed.team, 'config.json'), 'utf8');
+    const originalNames = readdirSync(observed.team).sort();
+    const storePaths = new MemberWorkSyncStorePaths(join(observed.root, 'claude/teams'));
+    const store = new JsonMemberWorkSyncStore(storePaths);
+    expect(existsSync(storePaths.getTeamDir(observed.teamName))).toBe(false);
+    const metrics = await store.readTeamMetrics(observed.teamName);
+    expect(metrics).toMatchObject({
+      teamName: observed.teamName, memberCount: 0, actionableItemCount: 0,
+      wouldNudgeCount: 0, fingerprintChangeCount: 0, recentEvents: [],
+    });
+    expect(readdirSync(observed.team).sort()).toEqual(originalNames);
+    expect(existsSync(storePaths.getTeamDir(observed.teamName))).toBe(false);
+    expect(readFileSync(join(observed.team, 'config.json'), 'utf8')).toBe(originalConfig);
+
+    const after = await observed.source.fenced(() => observed.source.describe());
+    expect(after).toMatchObject({
+      sourceTeamName: before.sourceTeamName,
+      obligations: before.obligations,
+    });
+  });
+
   it('keeps a fresh inactive diagnostic read importable and preserves stored WorkSync custody', async () => {
     const f = fixture();
     let feature: ReturnType<typeof createMemberWorkSyncFeature> | undefined;

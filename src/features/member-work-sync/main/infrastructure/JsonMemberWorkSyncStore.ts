@@ -1242,6 +1242,20 @@ export class JsonMemberWorkSyncStore
   private async repairMetricsIndex(teamName: string): Promise<MetricsIndexFile | null> {
     let repaired: MetricsIndexFile | null = null;
     await this.enqueue(teamName, async () => {
+      // An empty observation must not materialize the index lock's parent.
+      const observed = await this.readMetricsIndexFile(teamName);
+      if (Object.keys(observed.members).length === 0 && observed.recentEvents.length === 0) {
+        const statuses = await this.scanMemberStatuses(teamName);
+        const legacy = await this.readLegacyStatusFile(teamName);
+        const events = legacy.metrics?.recentEvents;
+        if (
+          statuses.length === 0 &&
+          Object.keys(legacy.members).length === 0 &&
+          (events == null || (Array.isArray(events) && events.length === 0))
+        ) {
+          return;
+        }
+      }
       await withFileLock(this.paths.getMetricsIndexPath(teamName), async () => {
         const current = await this.readMetricsIndexFile(teamName);
         if (Object.keys(current.members).length > 0 || current.recentEvents.length > 0) {
