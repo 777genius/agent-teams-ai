@@ -27,6 +27,7 @@ export interface UiCdpPort {
   evaluate(expression: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
 }
+type DesktopTargetText = string | readonly [string, string];
 interface ScrollBeforeClick {
   label: string;
   selector?: string;
@@ -208,7 +209,7 @@ export function createDesktopUiControls(
     );
   };
   const waitRead = createDesktopReadWait(cdp, options);
-  const finiteSourceCreate = (selector: string | undefined, label: string, text: string | undefined): boolean =>
+  const finiteSourceCreate = (selector: string | undefined, label: string, text: DesktopTargetText | undefined): boolean =>
     selector === '[data-testid="create-team-page"] button' &&
     label === 'Create and Launch original solo source exactly once' && text === 'Create';
   const createFactsExpression = `(() => {
@@ -232,9 +233,9 @@ export function createDesktopUiControls(
     } catch { return null; }
   })()`;
   // Each expression is a read-only DOM lookup returning at most one exact target.
-  const target = (selector: string, text?: string, requiredContent?: string, createDiagnostics = false): string => `(() => {
+  const target = (selector: string, text?: DesktopTargetText, requiredContent?: string, createDiagnostics = false): string => `(() => {
     const elements = [...document.querySelectorAll(${desktopJsLiteral(selector)})].filter(e => {
-      const r=e.getBoundingClientRect(); return r.width>0&&r.height>0${text === undefined ? '' : `&&e.textContent.trim()===${desktopJsLiteral(text)}`};
+      const r=e.getBoundingClientRect(); return r.width>0&&r.height>0${text === undefined ? '' : Array.isArray(text) ? `&&${desktopJsLiteral(text)}.includes(e.textContent.trim())` : `&&e.textContent.trim()===${desktopJsLiteral(text)}`};
     });
     if(elements.length!==1)return {unavailableTarget:true,matches:Math.min(elements.length,256)};${requiredContent === undefined ? '' : `
     if(!elements[0].textContent.includes(${desktopJsLiteral(requiredContent)}))return {unavailableTarget:true,matches:1};`}
@@ -268,7 +269,7 @@ export function createDesktopUiControls(
     expression: string,
     label: string,
     selector?: string,
-    text?: string,
+    text?: DesktopTargetText,
     readiness?: { waitForFinalReadiness?: true; waitForRenderFrames?: true; scrollBeforeClick?: ScrollBeforeClick },
     timing?: DesktopActionTiming
   ): Promise<void> => {
@@ -594,7 +595,7 @@ export function createDesktopUiControls(
     });
     timing?.end('releaseDispatch');
   };
-  const click = (selector: string, label: string, text?: string, requiredContent?: string,
+  const click = (selector: string, label: string, text?: DesktopTargetText, requiredContent?: string,
     readiness?: { scrollBeforeClick?: ScrollBeforeClick }, timing?: DesktopActionTiming): Promise<void> =>
     clickExpression(target(selector, text, requiredContent, finiteSourceCreate(selector, label, text)), label, selector, text, readiness, timing);
   const hoverExpression = async (expression: string, label: string): Promise<void> => {
@@ -618,7 +619,7 @@ export function createDesktopUiControls(
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
   };
   const scrollTo = async (
-    selector: string, label: string, text?: string, maxWheelEvents = 12,
+    selector: string, label: string, text?: DesktopTargetText, maxWheelEvents = 12,
     scrollOptions: { requireCenterHit?: boolean; sidebarTaskKey?: string; observe?(value: unknown): void } = {},
     preparation?: { deadline: number; remainingWheels: number }
   ): Promise<void> => {
@@ -637,7 +638,7 @@ export function createDesktopUiControls(
       const found = record(
         await waitRead(
           `(() => {
-        const rows=[...document.querySelectorAll(${desktopJsLiteral(selector)})]${text === undefined ? '' : `.filter(e=>e.textContent.trim()===${desktopJsLiteral(text)})`};
+        const rows=[...document.querySelectorAll(${desktopJsLiteral(selector)})]${text === undefined ? '' : Array.isArray(text) ? `.filter(e=>${desktopJsLiteral(text)}.includes(e.textContent.trim()))` : `.filter(e=>e.textContent.trim()===${desktopJsLiteral(text)})`};
         const facts={matches:Math.min(rows.length,256)};
         if(rows.length!==1)return ${scrollOptions.observe ? '{unavailableTarget:true,facts}' : 'null'};
         const e=${scrollOptions.sidebarTaskKey === undefined ? 'rows[0]' : "rows[0].closest('.sidebar-task-item')"},keyMatches=${scrollOptions.sidebarTaskKey === undefined ? 'true' : `e?.getAttribute('data-task-key')===${desktopJsLiteral(scrollOptions.sidebarTaskKey)}`};

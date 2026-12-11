@@ -80,6 +80,12 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      # Preserve the normal toolchain in the existing isolated environment allowlist.
+      - name: Initialize Windows native build environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
       - name: Verify Linux desktop
         if: runner.os == 'Linux' && matrix.scenario == 'catalog'
         run: xvfb-run -a node scripts/e2e/opencode-diagnostics/run.mjs

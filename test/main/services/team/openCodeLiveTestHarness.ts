@@ -83,20 +83,45 @@ export async function createOpenCodeLiveHarness(input: {
     svc: TeamProvisioningService
   ) => Partial<HttpServices> | Promise<Partial<HttpServices> | void> | void;
 }): Promise<OpenCodeLiveHarness> {
+  let setupStartedAt: number | undefined;
+  const reportSetupPhase = (phase: string): void => {
+    if (process.env.OPENCODE_E2E_LOCAL_PROVIDER_APP_LAUNCH !== '1') return;
+    try {
+      const observedAt = performance.now();
+      setupStartedAt ??= observedAt;
+      const elapsedMs = Math.round(observedAt - setupStartedAt);
+      if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return;
+      console.info('TEST_OPENCODE_APP_HARNESS_PHASE ' + JSON.stringify({ phase, elapsedMs }));
+    } catch {
+      // Observation must not replace the original setup result.
+    }
+  };
   const orchestratorCli =
     process.env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH?.trim() || DEFAULT_ORCHESTRATOR_CLI;
+  reportSetupPhase('executable-access');
   await assertExecutable(orchestratorCli);
+  reportSetupPhase('source-launcher-prerequisites');
   const sourceLauncherBunDir = await assertSourceLauncherRuntimeAvailable(orchestratorCli);
 
+  reportSetupPhase('construct-app-service');
   const claudeRoot = getClaudeBasePath();
   const svc = new TeamProvisioningService();
   setClaudeBasePathOverride(claudeRoot);
+  reportSetupPhase('configure-services');
   const extraServices = (await input.configureServices?.(svc)) ?? {};
+  reportSetupPhase('control-api-listen');
   const controlApi = await startLiveTeamControlApi(svc, extraServices);
   try {
     svc.setControlApiBaseUrlResolver(async () => controlApi.baseUrl);
 
-    const mcpLaunchSpec = await resolveAgentTeamsMcpLaunchSpec();
+    reportSetupPhase('mcp-launch-spec');
+    const mcpLaunchSpec = await resolveAgentTeamsMcpLaunchSpec({
+      onProgress: ({ phase }) => {
+        if (['source-entry', 'workspace-bundle', 'node-runtime', 'node-runtime-found'].includes(phase)) {
+          reportSetupPhase(`mcp-${phase}`);
+        }
+      },
+    });
     const stableBridgeEnv = createStableBridgeEnv();
     const bridgeEnv: NodeJS.ProcessEnv = {
       ...stableBridgeEnv,
@@ -111,6 +136,7 @@ export async function createOpenCodeLiveHarness(input: {
     if (input.isolateRuntimeData) {
       bridgeEnv.CLAUDE_MULTIMODEL_DATA_HOME = path.join(input.tempDir, 'runtime-data');
     }
+    reportSetupPhase('turn-settled-environment');
     const turnSettledEnv = await buildMemberWorkSyncRuntimeTurnSettledEnvironment({
       teamsBasePath: getTeamsBasePath(),
       provider: 'opencode',
@@ -143,6 +169,7 @@ export async function createOpenCodeLiveHarness(input: {
     });
     const adapter = new OpenCodeTeamRuntimeAdapter(readinessBridge, input.runtimeAdapterOptions);
     svc.setRuntimeAdapterRegistry(new TeamRuntimeAdapterRegistry([adapter]));
+    reportSetupPhase('ready');
     return {
       bridgeClient,
       runtimeDataDirectory: resolveClaudeMultimodelDataDir({
@@ -168,6 +195,7 @@ export async function createOpenCodeLiveHarness(input: {
       },
     };
   } catch (error) {
+    reportSetupPhase('cleanup-control-api');
     svc.setControlApiBaseUrlResolver(null);
     await controlApi.close().catch(() => undefined);
     throw error;

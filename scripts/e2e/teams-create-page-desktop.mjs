@@ -2292,7 +2292,8 @@ async function main() {
       await cdp.click("document.querySelector('[data-testid=create-team-page] #launch-team')");
     const readSavedHost = async (label, expectedSelection = null) => cdp.evaluate(`(async () => {
       const [{ api }, { hostTeamSelectionKey }] = await Promise.all([
-        import('/src/renderer/api/index.ts'), import('/src/features/agent-backend/renderer/index.ts'),
+        import('/api/index.ts'),
+        import(${JSON.stringify(path.posix.join('/@fs', repoRoot.replaceAll('\\', '/'), 'src/features/agent-backend/renderer/index.ts'))}),
       ]);
       const before = await api.agentBackend.getConnections();
       const matches = before.bindings.filter(binding => binding.label === ${JSON.stringify(label)});

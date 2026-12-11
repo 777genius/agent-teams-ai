@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import { createDesktopUiControls } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
@@ -127,4 +128,83 @@ test('read, owner and evidence failures never replace the original Create error'
     assert.equal(reads, phase === 'before' ? 0 : 1);
     if (phase !== 'step') assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1, status: 'unavailable' }]);
   }
+});
+
+const createActionSelector = '[data-testid="create-team-page"] button';
+const createActionAliases = ['Create', 'Skip preflight and create'] as const;
+
+function createActionFixture(labels: readonly string[], options: {
+  disabled?: boolean; covered?: boolean; finalLabel?: string; refusedRead?: Error;
+} = {}) {
+  const events: Record<string, unknown>[] = [];
+  const bounds = { x: 20, y: 20, width: 100, height: 30, top: 20, bottom: 50 };
+  const parent = { scrollHeight: 300, clientHeight: 300, parentElement: null,
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: 400, height: 300, top: 0, bottom: 300 }) };
+  let reads = 0, current = labels;
+  const document = { fonts: { status: 'loaded' }, documentElement: parent,
+    querySelectorAll: (selector: string) => {
+      assert.equal(selector, createActionSelector);
+      return current.map(textContent => ({ textContent, tagName: 'BUTTON', parentElement: parent,
+        getBoundingClientRect: () => bounds, matches: () => options.disabled === true,
+        contains: () => !options.covered, getAttribute: () => null, closest: () => null }));
+    },
+    elementFromPoint: () => ({}),
+  };
+  const cdp = {
+    evaluate: async (expression: string) => {
+      reads++;
+      if (reads === 5 && options.finalLabel !== undefined) current = [options.finalLabel];
+      const value: unknown = runInNewContext(expression, { document, innerWidth: 400, innerHeight: 300,
+        getComputedStyle: () => ({ overflowY: 'visible', pointerEvents: 'auto' }) });
+      if (options.refusedRead) {
+        assert.ok(value && typeof value === 'object' && 'unavailableTarget' in value);
+        assert.equal(value.unavailableTarget, true);
+        throw options.refusedRead;
+      }
+      return value;
+    },
+    send: async (method: string, params?: Record<string, unknown>) => { events.push({ method, ...params }); },
+  };
+  return { events, ui: createDesktopUiControls(cdp, {
+    assertOwnedRenderer() {}, step() {}, nativeFocus: true,
+  }) };
+}
+
+test('Create aliases and the original exact string retain one physical click', async () => {
+  for (const [label, requested] of [
+    ['Create', createActionAliases],
+    ['Skip preflight and create', createActionAliases],
+    ['Create', 'Create'],
+  ] as const) {
+    const f = createActionFixture([label]);
+    await f.ui.scrollTo(createActionSelector, 'original Create action', requested);
+    await f.ui.click(createActionSelector, 'create original Host Team once', requested);
+    assert.equal(f.events.filter(e => e.type === 'mousePressed').length, 1);
+    assert.equal(f.events.filter(e => e.type === 'mouseReleased').length, 1);
+  }
+});
+
+test('Create aliases reject ambiguous, disabled, covered and unrelated targets before input', async () => {
+  for (const [labels, options] of [
+    [createActionAliases, {}],
+    [['Create'], { disabled: true }],
+    [['Skip preflight and create'], { covered: true }],
+    [['Creating when checks pass...'], {}],
+    [['Creating...'], {}],
+    [['Finish team setup'], {}],
+    [['Create another team'], {}],
+  ] as const) {
+    const refusedRead = new Error('TEST original target refused');
+    const f = createActionFixture(labels, { ...options, refusedRead });
+    await assert.rejects(f.ui.click(createActionSelector, 'create original Host Team once', createActionAliases),
+      error => error === refusedRead);
+    assert.equal(f.events.filter(e => e.method === 'Input.dispatchMouseEvent').length, 0);
+  }
+});
+
+test('Create alias cannot change to an ineligible caption at the final target read', async () => {
+  const f = createActionFixture(['Create'], { finalLabel: 'Creating when checks pass...' });
+  await assert.rejects(f.ui.click(createActionSelector, 'create original Host Team once', createActionAliases),
+    /Original UI target unavailable after ownership check/);
+  assert.equal(f.events.filter(e => e.type === 'mousePressed' || e.type === 'mouseReleased').length, 0);
 });

@@ -157,8 +157,9 @@ async function createOriginalTeam() {
   await ui.click(scope + ' button[aria-label="Edit as JSON"]', 'open original member JSON editor');
   await replace(scope + ' .cm-editor .cm-content .cm-line:first-child', JSON.stringify(['alice', 'bob'].map(name => ({ name, providerId: 'opencode', model: 'llama.cpp/group-e2e', role: 'Test peer' })), null, 2), 'original Alice/Bob definitions');
   await ui.waitRead(`document.querySelector(${literal(scope + ' input[aria-label="Member 2 name"]')})?.value==='bob'`, 'two original peers retained');
-  await ui.scrollTo(scope + ' button', 'original Create', 'Create');
-  await ui.click(scope + ' button', 'submit original Create once', 'Create');
+  const createActionText = /** @type {const} */ (['Create', 'Skip preflight and create']);
+  await ui.scrollTo(scope + ' button', 'original Create', createActionText);
+  await ui.click(scope + ' button', 'submit original Create once', createActionText);
   await ui.waitRead(`!document.querySelector(${literal(scope + ' #team-name')})`, 'original Create preparation and launch', 240_000);
   const originalHandle = await currentTeam();
   assert.ok(typeof originalHandle.handleId === 'string' && originalHandle.handleId.length > 0 && originalHandle.handleId.length <= 256 && !originalHandle.handleId.includes('\0'));

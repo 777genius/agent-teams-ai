@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+
 import { modelSelectionSchema } from '@agent-teams/legacy-agent-host/team/contracts';
 import {
   projectContextPrepareSchema,
@@ -102,7 +104,7 @@ function launchModelSelection(value: unknown): BackendLaunchModelSelection {
     if (target.kind === 'lead' && (target.name !== undefined || target.originalName !== undefined))
       throw new InvalidBackendOperation();
     const workspace = raw.workspace === undefined ? undefined : text(raw.workspace, 8192);
-    if (workspace !== undefined && (!workspace.startsWith('/') || /[\r\n]/u.test(workspace)))
+    if (workspace !== undefined && (!isAbsolute(workspace) || /[\r\n]/u.test(workspace)))
       throw new InvalidBackendOperation();
     draft = {
       providerId: raw.providerId as NonNullable<typeof draft>['providerId'],

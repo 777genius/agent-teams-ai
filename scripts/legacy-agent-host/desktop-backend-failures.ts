@@ -491,3 +491,35 @@ export function projectDesktopSelectionTargetFailure(value: unknown) {
     return Buffer.byteLength(JSON.stringify(result), 'utf8') <= 1024 ? result : unavailable;
   } catch { return unavailable; }
 }
+
+/** Only exact existing UI text from the body already retained after failure; never execution proof. */
+export function projectHistoryScheduleImportFailure(body: unknown) {
+  const bounded = typeof body === 'string' && body.length <= 64 * 1024 &&
+    Buffer.byteLength(body, 'utf8') <= 64 * 1024;
+  const result = { schemaVersion: 1, source: 'existing-post-failure-body',
+    atomicWithFailedWait: false, establishesCauseOrEffects: false,
+    bodyState: typeof body !== 'string' ? 'unavailable' : bounded ? 'available' : 'overflow',
+    teamLaunchUnavailableText: bounded ? body.includes('Team Launch unavailable') : null,
+    message: 'unknown' };
+  if (!bounded) return result;
+  const matches = new Set<string>();
+  for (const reason of ['unsupported', 'invalid', 'source-changed', 'owner-active',
+    'command-unknown', 'source-unreadable', 'delivery-unknown', 'held', 'unknown'] as const) {
+    if (body.includes(`Stopped Team import held: ${reason}. Reopen Launch to recover the original import.`))
+      matches.add('import:' + reason);
+  }
+  for (const [text, message] of [
+    ['Legacy native ownership is not proven released. This Team cannot be imported yet.', 'import:native-custody-unverified'],
+    ['Retry the original detached import? The legacy Team will remain unchanged.', 'retry-original-import'],
+    ['Team context changed. Reopen Schedule.', 'context-changed'],
+    ['Team context changed. Reopen Launch.', 'context-changed'],
+    ['Team context changed. Reopen Launch to recover the original import.', 'context-changed'],
+    ['Stopped team state is unavailable. Reopen Schedule.', 'state-unavailable'],
+    ['Captured Host context is unavailable. Reopen Launch to query the original import.', 'host-context-unavailable'],
+    ['Stopped Team import is unavailable in this context.', 'import-unavailable'],
+    ['Import outcome unknown. Reopen Launch to query the original import; no launch was sent.', 'import-outcome-unknown'],
+    ['Imported Team selection is unavailable.', 'selection-unavailable'],
+    ['Team is already running. Reopen its Relaunch action.', 'owner-already-running'],
+  ] as const) if (body.includes(text)) matches.add(message);
+  return { ...result, message: matches.size === 1 ? [...matches][0] : 'unknown' };
+}

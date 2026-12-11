@@ -1417,21 +1417,34 @@ describe(
       await primaryGate.entered;
 
       const stopPromise = svc.stopTeam(teamName);
-      const stopCompletedBeforeRelease = await Promise.race([
-        stopPromise.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 250)),
-      ]);
-      primaryGate.release();
+      await runWithLaunchDrain(
+        async () => {
+          const stopCompletedBeforeRelease = await Promise.race([
+            stopPromise.then(() => true),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 250)),
+          ]);
+          primaryGate.release();
 
-      expect(stopCompletedBeforeRelease).toBe(true);
-      await restartExpectation;
-      await stopPromise;
-      await expect(
-        readOpenCodeRuntimeLaneIndex(getTeamsBasePath(), teamName)
-      ).resolves.toMatchObject({ lanes: {} });
-      await expect(
-        fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
-      ).rejects.toMatchObject({ code: 'ENOENT' });
+          expect(stopCompletedBeforeRelease).toBe(true);
+          await restartExpectation;
+          await stopPromise;
+          await expect(
+            readOpenCodeRuntimeLaneIndex(getTeamsBasePath(), teamName)
+          ).resolves.toMatchObject({ lanes: {} });
+          await expect(
+            fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
+          ).rejects.toMatchObject({ code: 'ENOENT' });
+        },
+        async () => {
+          primaryGate.release();
+          await settleLaunchOperationsWithin(
+            [restartExpectation, stopPromise],
+            5_000,
+            'the stopped primary restart'
+          );
+          await waitForLaunchStateQueueIdle(svc, teamName);
+        }
+      );
     });
 
     it('serializes aggregate primary restarts across different OpenCode members', async () => {

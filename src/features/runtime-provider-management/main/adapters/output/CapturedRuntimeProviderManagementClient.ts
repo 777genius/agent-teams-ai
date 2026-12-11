@@ -119,6 +119,11 @@ export function createCapturedRuntimeProviderManagementClient(
     // explicit limits-editor test sends proposed values before they are saved.
     new CapturedModelProbe(selectedCapture, undefined, deps.captureClaude);
   const probes = createProbe(deps.capture);
+  const directoryReads = new Set<{
+    origin: CapturedProviderManagement;
+    fields: readonly unknown[];
+    promise: Promise<Dto.RuntimeProviderManagementDirectoryResponse>;
+  }>();
   const modelCatalogReads = new Map<
     string,
     {
@@ -342,42 +347,75 @@ export function createCapturedRuntimeProviderManagementClient(
         'native'
       );
       try {
-        const target = await capture(captured),
-          providers = await catalog(target);
-        const filter = captured.filter ?? 'all';
-        if (
-          !['all', 'connected', 'configured', 'connectable', 'manual', 'has-models'].includes(
-            filter
-          )
-        )
-          throw new Error('Invalid filter');
-        const filtered = providers.filter(
-          (provider) =>
-            filter === 'all' ||
-            (filter === 'connected' && provider.connected) ||
-            (filter === 'configured' && provider.configured) ||
-            (filter === 'connectable' && provider.authMethods.length > 0) ||
-            (filter === 'manual' && !provider.authMethods.length) ||
-            (filter === 'has-models' && provider.modelCount > 0)
+        const target = await capture(captured);
+        if (!target.isCurrent()) throw new Error('Provider directory context changed');
+        const fields = [
+          target.targetId,
+          target.profileId,
+          target.configRevision,
+          captured.projectPath ?? null,
+          captured.connectionContextToken ?? null,
+          captured.summary === true,
+          captured.filter ?? null,
+          captured.query ?? null,
+          captured.limit ?? null,
+          captured.cursor ?? null,
+          captured.refresh === true,
+        ];
+        let pending = [...directoryReads].find(
+          (entry) =>
+            entry.fields.every((value, index) => Object.is(value, fields[index])) &&
+            entry.origin.isCurrent()
         );
-        const result = page(filtered, captured, (row) => `${row.providerId} ${row.displayName}`);
-        return {
-          schemaVersion: 1,
-          runtimeId: 'opencode',
-          directory: {
-            runtimeId: 'opencode',
-            entries: result.entries.map(directoryEntry),
-            totalCount: result.total,
-            returnedCount: result.entries.length,
-            filter,
-            query: captured.query ?? null,
-            limit: result.limit,
-            cursor: captured.cursor ?? null,
-            nextCursor: result.next,
-            diagnostics: [],
-            fetchedAt: new Date().toISOString(),
-          },
-        };
+        if (!pending) {
+          const promise = (async (): Promise<Dto.RuntimeProviderManagementDirectoryResponse> => {
+            const providers = await catalog(target);
+            const filter = captured.filter ?? 'all';
+            if (
+              !['all', 'connected', 'configured', 'connectable', 'manual', 'has-models'].includes(
+                filter
+              )
+            )
+              throw new Error('Invalid filter');
+            const filtered = providers.filter(
+              (provider) =>
+                filter === 'all' ||
+                (filter === 'connected' && provider.connected) ||
+                (filter === 'configured' && provider.configured) ||
+                (filter === 'connectable' && provider.authMethods.length > 0) ||
+                (filter === 'manual' && !provider.authMethods.length) ||
+                (filter === 'has-models' && provider.modelCount > 0)
+            );
+            const result = page(filtered, captured, (p) => `${p.providerId} ${p.displayName}`);
+            return {
+              schemaVersion: 1,
+              runtimeId: 'opencode',
+              directory: {
+                runtimeId: 'opencode',
+                entries: result.entries.map(directoryEntry),
+                totalCount: result.total,
+                returnedCount: result.entries.length,
+                filter,
+                query: captured.query ?? null,
+                limit: result.limit,
+                cursor: captured.cursor ?? null,
+                nextCursor: result.next,
+                diagnostics: [],
+                fetchedAt: new Date().toISOString(),
+              },
+            };
+          })();
+          pending = { origin: target, fields, promise };
+          directoryReads.add(pending);
+        }
+        try {
+          const response = await pending.promise;
+          if (!target.isCurrent() || !pending.origin.isCurrent())
+            throw new Error('Provider directory context changed');
+          return response;
+        } finally {
+          directoryReads.delete(pending);
+        }
       } catch (error) {
         return attempt.finish(unavailable(error));
       }

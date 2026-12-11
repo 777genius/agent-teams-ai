@@ -603,11 +603,15 @@ export async function runDesktopOwnerRoutingContinuation(
             )
           );
           assert.equal(result.ok, false);
+          const refusal = JSON.stringify({
+            code: ['invalid', 'conflict', 'forbidden', 'hold', 'busy', 'unavailable', 'budget-blocked', 'shutting-down'].includes(String(result.code)) ? String(result.code) : 'unrecognized',
+            outcome: ['not-dispatched', 'rejected', 'unknown'].includes(String(result.outcome)) ? String(result.outcome) : 'unrecognized',
+          });
           assert.ok(
             ['unavailable', 'hold'].includes(String(result.code)),
-            'actual original-owner startup refusal, not malformed/unauthorized request'
+            'actual original-owner startup refusal, not malformed/unauthorized request: ' + refusal
           );
-          assert.ok(['not-dispatched', 'unknown'].includes(String(result.outcome)));
+          assert.ok(['not-dispatched', 'unknown'].includes(String(result.outcome)), refusal);
           const afterA = await snapshot('unavailable-a-after-a', fixture.root);
           const afterB = await snapshot('unavailable-a-after-b', bRoot);
           assert.deepEqual(afterA.files, beforeA.files);
