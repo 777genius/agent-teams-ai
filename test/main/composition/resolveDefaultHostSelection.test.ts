@@ -787,4 +787,45 @@ describe('resolveDefaultHostSelection', () => {
     await resolveDefaultHostSelection(input({ prepare, codexVersion: async () => '0.99.0' }));
     expect(prepare.mock.calls[0]?.[0]).not.toHaveProperty('codexPath');
   });
+
+  it('captures the Codex account live default only once and never over the configured model', async () => {
+    const { selection } = stageLocalOpenCode();
+    const codexHome = join(root, 'TEST-codex-home');
+    mkdirSync(codexHome);
+    vi.stubEnv('CODEX_HOME', codexHome);
+    const binary = join(root, 'native', 'codex');
+    writeFileSync(binary, 'TEST-codex');
+    const readCodexDefaultModel = vi.fn(async () => 'TEST-live-default');
+    const codexSelection: DefaultHostSelectionInput = {
+      ...selection,
+      resolveOpenCode: async () => null,
+      resolveCodex: async () => binary,
+      codexVersion: async () => '0.162.0',
+      readCodexDefaultModel,
+    };
+    const templateModel = (userDataPath: string) =>
+      (
+        loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'))!.profile.runtime
+          ?.providerTemplates as { provider: string; model?: string }[] | undefined
+      )?.find((row) => row.provider === 'codex')?.model;
+
+    expect((await resolveDefaultHostSelection(codexSelection)).selected).not.toBeNull();
+    expect(readCodexDefaultModel).toHaveBeenCalledWith({
+      binaryPath: binary,
+      env: expect.objectContaining({ CODEX_HOME: codexHome }),
+    });
+    expect(templateModel(codexSelection.userDataPath)).toBe('TEST-live-default');
+
+    // The captured template keeps its model, so a restart does not start Codex again.
+    readCodexDefaultModel.mockClear();
+    expect((await resolveDefaultHostSelection(codexSelection)).selected).not.toBeNull();
+    expect(readCodexDefaultModel).not.toHaveBeenCalled();
+
+    // The user's own Codex config wins without a live read.
+    writeFileSync(join(codexHome, 'config.toml'), 'model = "TEST-configured"\n');
+    const configured = { ...codexSelection, userDataPath: join(root, 'TEST-configured-user-data') };
+    expect((await resolveDefaultHostSelection(configured)).selected).not.toBeNull();
+    expect(readCodexDefaultModel).not.toHaveBeenCalled();
+    expect(templateModel(configured.userDataPath)).toBe('TEST-configured');
+  });
 });

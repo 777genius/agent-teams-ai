@@ -1,3 +1,4 @@
+import { readCodexAccountDefaultModel } from '@features/codex-model-catalog/main';
 import { selectNativeNextPromptProviders } from '@features/native-prompt-suggestions/main';
 import { probeOpenCodeBinaryVersion } from '@features/runtime-provider-management/main';
 import { createLogger } from '@shared/utils/logger';
@@ -30,6 +31,8 @@ export function resolveDesktopHostSelection(
     resolveClaude: () => ClaudeBinaryResolver.resolveNative(),
     resolveCodex: () => CodexBinaryResolver.resolve(),
     codexVersion: (binary) => CodexBinaryResolver.resolveVersion(binary),
+    readCodexDefaultModel: ({ binaryPath, env }) =>
+      readCodexAccountDefaultModel({ binaryPath, env, logger: createLogger('HostStartup') }),
     resolveOpenCode: async () => {
       const binary = await resolveVerifiedOpenCodeRuntimeBinaryPath();
       if (!binary) return null;

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { createReadStream, existsSync, readdirSync, realpathSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { isQualifiedCodexVersion } from '@agent-teams/legacy-agent-host/runtime-sources';
@@ -10,9 +10,15 @@ import {
   DefaultHostOpenCodeSupportUnavailable,
 } from './captureDefaultHostOpenCode';
 import { captureDefaultHostWindows } from './captureDefaultHostWindows';
+import { hostProcessPath } from './hostProcessEnvironment';
 import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
-import { prepareHostSelection } from './prepareHostSelection';
+import {
+  claudeHostEnvironment,
+  hostCodexHome,
+  prepareHostSelection,
+  readUserCodexModel,
+} from './prepareHostSelection';
 import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
 import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
@@ -39,6 +45,11 @@ export interface DefaultHostSelectionInput {
   resolveClaude(): Promise<string | null>;
   resolveCodex(): Promise<string | null>;
   codexVersion(path: string): Promise<string | null>;
+  /** Optional: the default model of the Codex account's own live catalog. */
+  readCodexDefaultModel?(input: {
+    binaryPath: string;
+    env: Record<string, string>;
+  }): Promise<string | null>;
   /** Optional: the app's verified OpenCode binary and its exact version. */
   resolveOpenCode?(): Promise<{ path: string; version: string } | null>;
   prepare?: (input: HostSelectionInputs) => PreparedHostSelection;
@@ -95,6 +106,37 @@ async function retainedOpenCodeBinary(
     return { path: selected.executable.path, version: defaultTemplate.protocolRevision };
   } catch {
     return null;
+  }
+}
+
+/**
+ * The model a first Codex capture runs members on the provider default with. A captured template
+ * keeps its model and the user's own Codex config wins, so the live catalog is read only when
+ * neither exists; any failure leaves prepare to its static catalog default.
+ */
+async function firstCaptureCodexDefaultModel(
+  input: DefaultHostSelectionInput,
+  codexPath: string,
+  nodePath: string
+): Promise<string | undefined> {
+  if (!input.readCodexDefaultModel) return undefined;
+  try {
+    const root = join(input.userDataPath, 'agent-backend', 'host');
+    // A first run has no Host root yet; an unreadable selection is left to prepare to report.
+    const previous = existsSync(root) ? loadPreviousHostSelection(root) : null;
+    if (previous?.profile.runtime?.providerTemplates?.some((row) => row.provider === 'codex'))
+      return undefined;
+    const home = realpathSync(homedir());
+    const codexHome = hostCodexHome(home);
+    if (readUserCodexModel(codexHome)) return undefined;
+    // The same account environment the Host's Codex runs with.
+    const env = {
+      ...claudeHostEnvironment({ home, tmp: tmpdir(), path: hostProcessPath(nodePath) }),
+      CODEX_HOME: codexHome,
+    };
+    return (await input.readCodexDefaultModel({ binaryPath: codexPath, env })) ?? undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -179,10 +221,16 @@ export async function resolveDefaultHostSelection(
   const claudePath = await input.resolveClaude().catch(() => null);
   const codexPath = await input.resolveCodex().catch(() => null);
   const codexVersion = codexPath ? await input.codexVersion(codexPath).catch(() => null) : null;
-  const codex =
+  const qualifiedCodex =
     codexPath && codexVersion && isQualifiedCodexVersion(codexVersion, input.platform, input.arch)
       ? { codexPath, codexProtocolRevision: codexVersion }
-      : {};
+      : null;
+  const codexDefaultModel = qualifiedCodex
+    ? await firstCaptureCodexDefaultModel(input, qualifiedCodex.codexPath, nodePath)
+    : undefined;
+  const codex = qualifiedCodex
+    ? { ...qualifiedCodex, ...(codexDefaultModel ? { codexDefaultModel } : {}) }
+    : {};
   const resolvedOpenCodeBinary = await input.resolveOpenCode?.().catch(() => null);
   const retainedBinary = await retainedOpenCodeBinary(input.userDataPath);
   // A still-verified captured CLI remains the original account's runtime after rediscovery.

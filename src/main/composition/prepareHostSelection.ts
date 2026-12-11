@@ -16,6 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { staticCodexDefaultLaunchModel } from '@features/codex-model-catalog/main';
 import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
@@ -60,6 +61,8 @@ export interface HostSelectionInputs {
   opencodeSupportMissing?: boolean;
   /** Protocol revision of that Codex CLI; defaults to the first supported one. */
   codexProtocolRevision?: '0.162.0' | '0.169.0';
+  /** The Codex account's live catalog default; used when the user's Codex config names no model. */
+  codexDefaultModel?: string;
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
   homeDir?: string;
   model?: string;
@@ -159,8 +162,10 @@ export function canonicalizeDirectories(
   }
 }
 
-/** Used only when the user's own Codex config names no default model. */
-export const FALLBACK_CODEX_MODEL = 'gpt-5.5';
+/** The Codex account the Host runs: `$CODEX_HOME`, or `.codex` in the account HOME. */
+export function hostCodexHome(home: string): string {
+  return process.env.CODEX_HOME || join(home, '.codex');
+}
 
 /**
  * The default model from the user's own Codex config (the top-level `model = "..."` key of
@@ -338,7 +343,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
   const previous = loadPreviousHostSelection(root);
   const home = realpathSync(input.homeDir ?? homedir());
-  const configuredCodexHome = process.env.CODEX_HOME || join(home, '.codex');
+  const configuredCodexHome = hostCodexHome(home);
   if (input.codexPath) mkdirSync(configuredCodexHome, { recursive: true, mode: 0o700 });
   const codexHome = input.codexPath ? realpathSync(configuredCodexHome) : configuredCodexHome;
   const node = pin(input.nodePath);
@@ -467,7 +472,12 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               }),
               CODEX_HOME: codexHome,
             },
-            model: readUserCodexModel(codexHome) ?? FALLBACK_CODEX_MODEL,
+            // A previously captured template keeps its model (seed preservation), so this
+            // resolution only decides the first capture of the Codex account.
+            model:
+              readUserCodexModel(codexHome) ??
+              input.codexDefaultModel ??
+              staticCodexDefaultLaunchModel(),
             accountBinding: 'desktop-codex-account',
           },
         }

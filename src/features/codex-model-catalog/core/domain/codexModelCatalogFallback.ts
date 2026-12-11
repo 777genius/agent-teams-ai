@@ -65,3 +65,9 @@ export function createStaticCodexModelCatalogModels(): CliProviderModelCatalogIt
     }),
   ];
 }
+
+/** The launch model the static catalog marks as default; used only when no live catalog answered. */
+export function staticCodexDefaultLaunchModel(): string {
+  const models = createStaticCodexModelCatalogModels();
+  return (models.find((model) => model.isDefault) ?? models[0]).launchModel;
+}
