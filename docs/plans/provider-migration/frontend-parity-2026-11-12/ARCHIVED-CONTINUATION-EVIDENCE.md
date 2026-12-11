@@ -1,5 +1,7 @@
 # Historical continuation evidence (20–22 November 2026)
 
+Related: [Stage M historical successful-job ZIP archive](ARCHIVED-STAGE-M-EVIDENCE.md).
+
 Related: [Stage N historical successful-job ZIP archive](ARCHIVED-STAGE-N-EVIDENCE.md). The two cleanup batches have separate exact predecessor refs.
 
 These bundles are archived from the active worktree, not destroyed. Original bytes, manifests, failures, partial results and independent reviews remain at the immutable predecessor [`9aa4a7bb75821e9bb707dac39f7f2acf81c45202`](https://github.com/777genius/agent-teams-ai/tree/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/evidence/). This is a normal history-preserving commit; no archive is re-generated and no outcome is promoted to PASS.
