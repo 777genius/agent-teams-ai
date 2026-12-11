@@ -2,7 +2,12 @@ import type { TeamReadUnavailable } from '@shared/types/team';
 
 import type { ReviewFlowSettings } from './settings';
 
-export type { ReviewFlow, ReviewFlowPolicy, ReviewFlowSettings, ReviewFlowSource } from './settings';
+export type {
+  ReviewFlow,
+  ReviewFlowPolicy,
+  ReviewFlowSettings,
+  ReviewFlowSource,
+} from './settings';
 
 /** Teams that carry their own settings instead of following the default, keyed by team name. */
 export type TeamReviewFlowOverrides = Record<string, ReviewFlowSettings>;

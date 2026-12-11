@@ -31,7 +31,6 @@ export const hostFingerprintIdentitySchema = identitySchema
   .strict();
 const maximumBytes = 4 * 1024;
 const filename = '.host-fingerprint-identity.json';
-const physicalRealpath = process.platform === 'win32' ? realpathSync.native : realpathSync;
 
 // Windows realpath may return an extended-length or differently-cased spelling
 // of the same absolute path. Compare canonical path identities without
@@ -126,7 +125,7 @@ export class FileHostFingerprintIdentity {
       if (
         !isAbsolute(root) ||
         !samePathIdentity(resolve(root), root) ||
-        !samePathIdentity(physicalRealpath(root), root)
+        !samePathIdentity(realpathSync(root), root)
       )
         throw new HostFingerprintIdentityUnavailable();
       this.directoryIdentity = lstatSync(root, { bigint: true });
@@ -319,7 +318,7 @@ export class FileHostFingerprintIdentity {
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        !samePathIdentity(physicalRealpath(this.root), this.root)
+        !samePathIdentity(realpathSync(this.root), this.root)
       )
         this.fail();
     } catch {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import net from 'node:net';
-import { existsSync, realpathSync } from 'node:fs';
+import { constants, existsSync, realpathSync } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData } from 'node:worker_threads';
@@ -28,6 +29,75 @@ export function projectWindowsBuildResult(log) {
     configure: text.includes('No CMAKE_CXX_COMPILER could be found') ? 'compiler-missing'
       : text.includes('-- Configuring done') && text.includes('-- Generating done') ? 'configured' : 'unobserved',
     staging: text.includes('Host native staging could not finish;') ? 'failed' : 'unobserved' };
+}
+/** Re-project only the existing closed failure artifact; unknown fields never become log text. */
+export function projectStoredWindowsBuildDiagnostic(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.diagnosticOnly !== true)
+    return undefined;
+  const pick = (key, choices) => choices.includes(value[key]) ? value[key] : null;
+  return { diagnosticOnly: true,
+    compiler: pick('compiler', ['msvc', 'unknown', 'unobserved']),
+    configure: pick('configure', ['compiler-missing', 'configured', 'unobserved']),
+    staging: pick('staging', ['failed', 'unobserved']),
+    present: Object.fromEntries(windowsBuildDiscoveryKeys.map(key => [key,
+      typeof value.present?.[key] === 'boolean' ? value.present[key] : null])),
+  };
+}
+/** Re-project the already captured Retry receipt; unknown values stay unknown. */
+export function projectStoredDiagnosticRetryFailure(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      value.schemaVersion !== 1 || value.phase !== 'ready-retry') return undefined;
+  const flag = value => typeof value === 'boolean' ? value : null;
+  const pick = (value, choices) => choices.includes(value) ? value : null;
+  const count = value => Number.isInteger(value) && value >= 0 && value <= 129 ? value : null;
+  const common = row => ({ global: flag(row?.global),
+    phase: pick(row?.phase, ['invalid', 'pending', 'rejected', 'fulfilled']),
+    startedAfterRefresh: flag(row?.startedAfterRefresh) });
+  const rows = (key, project) => Array.isArray(value[key]) && value[key].length <= 16
+    ? value[key].map(project) : null;
+  return { schemaVersion: 1, phase: 'ready-retry',
+    mode: pick(value.mode, ['verify', 'verify-retry']),
+    ...Object.fromEntries(['refreshClicked', 'diagnosticsVisible', 'freshVersionProbe',
+      'connectedCountReady', 'exactRestartNotice', 'observationAvailable', 'overflow']
+      .map(key => [key, flag(value[key])])),
+    statusCount: count(value.statusCount), invalidationCount: count(value.invalidationCount),
+    invalidations: rows('invalidations', common),
+    statuses: rows('statuses', row => ({ ...common(row),
+      afterLastInvalidation: flag(row?.afterLastInvalidation), installed: flag(row?.installed),
+      state: pick(row?.state, ['ready', 'failed', 'checking', 'idle']),
+      source: pick(row?.source, ['override', 'app-managed', 'captured-host', 'path', 'missing']),
+      pinnedVersion: flag(row?.pinnedVersion), originalBinary: flag(row?.originalBinary),
+      restartRequired: flag(row?.restartRequired), diagnosticsPresent: flag(row?.diagnosticsPresent),
+    })),
+  };
+}
+
+/** Read only one fixed retained diagnostic, never a process or provider. */
+async function readRetainedDiagnostic(root, name, limit, project) {
+  const file = path.join(root, name);
+  const before = await lstat(file, { bigint: true });
+  if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n ||
+      before.size < 1n || before.size > BigInt(limit)) throw new Error('Unavailable closed diagnostic');
+  const same = stat => stat.isFile() && !stat.isSymbolicLink() &&
+    ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'nlink'].every(key => stat[key] === before[key]);
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    if (!same(await handle.stat({ bigint: true }))) throw new Error('Changed closed diagnostic');
+    const bytes = Buffer.alloc(limit + 1);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    if (BigInt(bytesRead) !== before.size || !same(await handle.stat({ bigint: true })) ||
+        !same(await lstat(file, { bigint: true }))) throw new Error('Changed closed diagnostic');
+    return project(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead))));
+  } finally { await handle.close(); }
+}
+
+export async function readWindowsBuildDiagnostic(root) {
+  return readRetainedDiagnostic(root, 'windows-build-diagnostic.json', 4096, projectStoredWindowsBuildDiagnostic);
+}
+
+export async function readDiagnosticRetryFailure(root) {
+  return readRetainedDiagnostic(root, 'ready-retry-failure.json', 8192, projectStoredDiagnosticRetryFailure);
 }
 const windowsProcessQuery =
   "@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath | Where-Object CreationDate | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); executable=$_.ExecutablePath} }) | ConvertTo-Json -Compress";

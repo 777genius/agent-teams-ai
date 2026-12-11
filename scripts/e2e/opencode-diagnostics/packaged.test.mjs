@@ -897,7 +897,7 @@ async function packagedV1SourceFixture(t) {
   const profileId = 'TEST-profile', executable = { path: opencode.path, sha256: opencode.sha256 };
   const profile = { owner: { ...owner, profileId, storageRoot: store,
     nodeSha256: f.data.artifact.host.node.sha256, hostEntrySha256: f.data.artifact.host.entry.sha256 },
-    management: [{ provider: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-config', protocolRevision: '1.19.4', executable }],
+    management: [{ provider: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-config', executable }],
     runtime: { providerTemplates: [{ provider: 'opencode', protocolRevision: '1.19.4', executable }] } };
   const profilePath = path.join(hostRoot, 'profile.json'), descriptorPath = path.join(hostRoot, 'descriptor.json');
   await writeFile(profilePath, JSON.stringify(profile));

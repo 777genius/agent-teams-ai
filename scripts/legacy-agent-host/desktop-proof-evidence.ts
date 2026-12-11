@@ -341,10 +341,12 @@ export function projectDesktopEmulatedReadinessFailure(value: unknown) {
       const vocabulary = ['authentication', 'credential', 'permission', 'model', 'probe', 'runtime', 'source',
         'profile', 'owner', 'grant', 'context', 'capture', 'preparation', 'provider', 'ready', 'loading',
         'unavailable', 'unsupported', 'missing', 'mismatch', 'changed', 'expired', 'stale', 'busy',
-        'blocked', 'rejected', 'refused', 'failed', 'invalid', 'timeout', 'timed out', 'cancelled'];
+        'blocked', 'rejected', 'refused', 'failed', 'invalid', 'timeout', 'timed out', 'cancelled',
+        'configuration', 'roster', 'hold', 'unknown'];
       return { present: true, bounded: true, empty: field.length === 0,
         terms: vocabulary.filter(term => lower.includes(term)),
         selectedProvidersReady: field.includes('All selected providers are ready'),
+        hostOperationHoldUnknown: field.includes('Host team operation hold (unknown)'),
         runtimeUnavailable: field.includes('Runtime environment unavailable') || field.includes('Runtime environment not available'),
         providerStatusLoading: field.includes('provider status is still loading'),
         modelUnverified: field.includes('could not be verified') || field.includes('check failed') };

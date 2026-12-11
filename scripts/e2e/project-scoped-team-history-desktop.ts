@@ -2819,6 +2819,7 @@ async function run() {
     };
   } catch (error) {
     const diagnostics = failureDiagnostics();
+    console.error('TEST_PROJECT_HISTORY_FAILURE ' + JSON.stringify(diagnostics));
     await cdp?.screenshot(path.join(f.screenshots, 'failure.png')).catch(() => undefined);
     await json(path.join(f.screenshots, 'failure.json'), {
       error: String(error), diagnostics, logs: logs.slice(-80),

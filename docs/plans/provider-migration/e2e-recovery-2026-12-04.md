@@ -2,6 +2,117 @@
 
 Status: in progress. This is a continuation of the existing Stage 1 work.
 
+### M01/M02/M11/M18, P5/P8 — expose a missing closed Launch-refusal label in retained failure summaries
+
+Current J2 HostEmulated run `48698353995` has original post-click Launch-close failures in runtime jobs `149691296350`/`149691296569`/`149691296663`, lifecycle `149691296459`, collaboration `149691296661`, selection `149691296303` and import-lifecycle `149691296645`. Current partial post-failure snapshots and empty provisioning fields do not identify the failing submit branch. The existing finite text vocabulary omits configuration/roster/hold/unknown; therefore even the existing HostTeamOperationError public form `Host team operation hold (unknown)` would currently disappear from this summary. Its producer is `taskSubmission.ts` `a6944e54`, but occurrence in these failures is unproven. Extend ONLY textFacts in existing `scripts/legacy-agent-host/desktop-proof-evidence.ts` with those four fixed terms and one exact public-phrase boolean, plus the nearest existing privacy control in `desktop-team-ui-smoke.test.ts` based on the already-reviewed security blob `d1f59201`. Keep absent/oversized text unknown, never copy raw text or private values; retain all prior caps/schema/budgets. Approx 3–5 projector and 8–12 TEST lines; no button/event sampling expansion, DOM read, RPC, click, retry, handler instrumentation or production change. Source review only while executor offline; no native cause, completion or CodeQL PASS is claimed.
+
+### M18, P5/P8 — supply the existing secure-vault prerequisite to every Linux PR Monitor mode
+
+J2 PR Monitor run `48698353976`/job `149691291313` reaches the original CLI context switch, then refuses with `Secure storage is unavailable for the app connection`; the owned-keyring Device journey passes. Source proves `linux-session.ts` `22ff23ce` enables its existing disposable D-Bus/keyring setup only for Device/history, while the existing app-context change now must rotate the strict OS-vault registration before applying the context operation. The original CLI/Device/Visual workflow commands all already use `dbus-run-session`. Remove only the secureStore selector, make the existing D-Bus guard unconditional, and unnest the unchanged owned-daemon/unlock/readiness block (133→130 lines). Preserve all original keyring identity/readiness, time limits, private paths, actions and cleanup. No credential fallback, auth relaxation or production change. Independent source/design review only; executor offline, CLI/native GREEN remains pending.
+
+### M15/M17, P8 — retain the existing closed Linux readiness failure facts in job stdout
+
+J2 diagnostics run `48698353946`/job `149691291585` tests `670456cd` (tree equals J2): copied version-failure reports pass, then the wrapper reports only `Verification failed: ready`. Artifact `16482759682` is retained but its ZIP is uninspected. The existing producer attempts to write `ready-retry-failure.json`; actual presence/content is not assumed. In the same three approved diagnostic TEST files (`run.mjs`, `platform.mjs`, `platform.test.mjs`), reuse the existing bounded regular-file/identity reader and add only a finite re-projection of that already-produced record before the unchanged ready failure throw, including the existing normal-restart path. Preserve the Windows 4096-byte cap; use 8192 bytes for the fixed readiness artifact (existing finite producer maximum 7576). Keep fixed phase/mode/flags/counts and at most 16 rows; missing/malformed/oversize/read refusal remains unknown, with no paths, messages, expressions, raw stderr, environment values or new observation. Add nearest existing privacy/temporary-file/malformed/cap controls. Estimate 45 implementation and 35–45 TEST lines; no RPC, probe, action, retry, timer, permission or production change. Runtime cause and native PASS remain unproven; local execution unavailable.
+
+### M03/M12/M16/M18, P5/P8 — print the history harness’s already-computed failure boundary before teardown
+
+Current J2 history jobs Linux `149691294588`, Mac `149691294616` and Windows `149691294233` fail at schedule-dialog wait, Runtime.evaluate timeout, or reach the existing 15s teardown watchdog before outer error logging. In `scripts/e2e/project-scoped-team-history-desktop.ts` (original blob `25b7f70324e411c369d459f7495923a2bb37fc3b`), failureDiagnostics() already returns only a fixed DiagnosticStage, fixed operation label/outcome and elapsed numbers. Add one `TEST_PROJECT_HISTORY_FAILURE` stderr JSON of that existing diagnostics value immediately after its original catch capture, before the unchanged screenshot/JSON/teardown. Source 109–119 and 2820–2827 inspected: no expressions, IPC arguments, errors, paths or absolute times enter this projection. No new observation, waits, actions, cleanup changes or assertion weakening. This preserves a missing failure boundary; it neither establishes the underlying causes nor qualifies native acceptance. Executor offline; source review only.
+
+### M18, P8 — apply the reported review-flow type-export formatting
+
+Current J2 `8d381bf0`, Notification run `48698354381`/job `149691294509`: real Electron delivery and standalone HTTP/secure-vault outcomes pass; only production formatting step 15 fails at `src/features/review-flow/contracts/types.ts:5`. Apply the exact emitted Prettier change: expand the one inline re-export of ReviewFlow, ReviewFlowPolicy, ReviewFlowSettings and ReviewFlowSource into the normal multiline form, preserving all four tokens, their order and the same `'./settings'` module. Scope is this one production formatting-only file plus ledger; no type/API/parser/NodeNext profile/runtime behavior changes, gate suppression or extra tests. Review exact whitespace-only equivalence; executor offline, no new local formatting or whole-workflow PASS is claimed. Current native successes remain scoped original evidence.
+
+### M18, P8 — preserve the finite TEST source grammar without nested regex repetition
+
+Current J2 `8d381bf0`, CodeQL run `48698354133`/job `149691292429` and check `149716612624` fail with one reported new HIGH. The original finite SARIF metadata identifies `js/redos`, securitySeverity 7.5, at `desktop-team-ui-smoke.test.ts:4241`; source blob `6a2daaca1528a3b0d4c30a920fa1a933c1104b4c` contains an outer repeated token regex. Scope is the same existing TEST file plus this ledger: replace that recognizer with a semantically equivalent sticky (`y`) token scan requiring full input consumption. Preserve the 512-character bound, single-awaited-call guard, VM sandbox and admitted literal/name/object source grammar. Use focused ordinary accepted/rejected grammar controls; no exploit payload, runtime capability, suppression or dismissal. The diagnostic's 21 other HIGH metadata rows are baseline-uncompared; no new-versus-main identity matching is claimed. Executor offline: source review and the next current CodeQL/native workflow remain required; no execution/security PASS claimed.
+
+### M15/M17, P8 — restore the original OpenCode harness prerequisites
+
+Baseline main `314f7aff`; current J2 `8d381bf0`. Packaged run `48698354265`/job `149691292948` and V2 cold run `48698354252`/job `149691294140`, tested checkout `670456cd` with tree equal to J2, stop in harness verification: 184/187 PASS, 3 FAIL, before product qualification. Two failures use a V1 fixture that incorrectly supplies management `protocolRevision: '1.19.4'`; the actual V1 producer omits that field, while the runtime-template pin remains `1.19.4`. The third reaches the real Host import before its dist is built.
+
+Scope is exactly two existing TEST/config files: remove only the incorrect management protocol token from `scripts/e2e/opencode-diagnostics/packaged.test.mjs`; move the unchanged Verify harness contracts and Typecheck admission diagnostic steps in `.github/workflows/opencode-packaged-e2e.yml` after the existing `pnpm build`, which already builds the required Host dist. Net line count remains unchanged. Root verifies the shared workflow execution path before applying.
+
+Preserve the template/version pins, real imports, all assertions and native inputs, original deadlines, and both gates. No additional build, mock, fallback or production change. Independent scoped source review is approved; executor is offline, so syntax/types/controls and current native outcomes remain pending. No runtime PASS is claimed.
+
+### M01/M02, P5/P8 — preserve config-only Create refusal and saved readback on the normal Host
+
+Baseline main314f7aff; current J2 8d381bf0, Teams Creation
+run48698354028/job149691291839. Actual Electron reaches the config-only
+rejection case, but creates blocked-create-e2e and closes the editor; the
+original wait at teams-create-page-desktop.mjs2298 then fails. The retained
+main314 fixture forces only a legacy tasks-directory collision. Current
+selected Host exclusively uses createConfiguredHostTeam/TeamRegistry and
+legitimately does not consult that legacy directory. Replace only this TEST
+setup with one real saved-only Host creation through the existing public Create
+API, preserving its returned opaque selection and taking the comparison
+baseline AFTER setup. The same physical Create must encounter the existing
+early same-name registry refusal, show the actual public error, retain
+editor/name/cwd, and leave the seeded definition/typed roster/catalog unchanged.
+The subsequent physical Save with the corrected name must succeed; this also
+preserves the retained-intent rule that only an owner-confirmed refusal releases
+the original Create slot. Remove the obsolete transient dangling-directory
+setup, not any archived Team fixture.
+
+Adjacent success checks migrate only from legacy names/files to the same Host
+selection and existing public saved-configuration/typed-roster reads, preserving
+cwd, extraCliArgs, complete roster and no-runtime assertions. Scope: one existing
+E2E file plus ledger, about70–110 changed TEST lines pending exact count; no
+product/owner/API, backend-selector, action/deadline, or fallback changes.
+Source diagnosis and independent design review are scoped; executor offline,
+canonical syntax/lint and original native journey remain pending. Original
+failure artifact16482476505,1291214B,SHA256
+78eb6de6f2c40c8c76cac216076166d30081cb9d3772ab3c2cefb6eeaf32b72b.
+
+### M15/M17, P8 — retain the existing Windows diagnostic failure facts in CI stdout
+
+Baseline main314; current J2 8d381bf0, run48698353946/job149691291145
+(tested merge670456cd, tree equal J2) fails at the version-exit wrapper.
+The existing catch attempts to retain windows-build-diagnostic.json (three
+closed enums and fixed environment-key presence booleans); artifact16481703157
+exists, but the ZIP was not read and actual JSON presence/content was not
+inspected. The new bounded read is conditional on that original file being
+present; missing/refused/malformed read remains unknown. D608 has an
+independently read original PASS baseline; J2 failure cause remains unclassified.
+
+Scope is only existing run.mjs, platform.mjs and platform.test.mjs under
+scripts/e2e/opencode-diagnostics: before the unchanged throw, one bounded
+regular-file/no-symlink read (≤4KiB) of that retained JSON, finite privacy
+re-projection and fixed stdout prefix. Unknown/read failure stays unknown;
+no raw stderr, paths or environment values. Estimate35–50 implementation and
+15–25 focused control lines. Preserve every native/OS/source/cleanup assertion,
+original requests/actions/retries/deadlines/permissions and existing failure.
+Require malformed/oversize/private-field controls and independent exact-source
+review; executor offline, no tests/PASS or runtime fix claimed. D608 baseline
+comparison is separate and may refine diagnosis before apply.
+
+### M15/M17, P5/P8 — restore the original Windows Header path observation
+
+Baseline main314f7aff; pre-change Stage1 source462e3c0. Current J2 8d381bf0,
+Host Process run48698354038/job149691291765, step13 on actual Node24.21.0
+win32-arm64: the ordinary canonical fixture first refuses in
+FileHostFingerprintIdentity constructor before Header read/publication
+(host-fingerprint-identity.test.ts:36,7.656ms). Original cohort reports281tests:
+145PASS,132FAIL,4existing skips.94 failures have that direct constructor stack;
+13 have direct ManagementFingerprintIdentity.capture held;2 further management
+cases wrap held in assert.rejects. The23 scheduled-run records fail at initial
+start/awaited preparation, including one parent aggregation; their inner refusal
+cause is not printed, so all132 are not asserted to be one proved cascade.
+
+Minimal owning correction restores EXACT original462 FileHostFingerprintIdentity.ts:
+remove the new Windows realpathSync.native selector and return only its two
+callsites to realpathSync (three-line rollback). Preserve all fresh reads,
+physical identity/path/currentness/lease/sticky-loss guards and the added
+ancestor-junction negative unchanged; no cache, fallback, timeout, cap or
+platform-gate changes. Independent workspace source comparison approves exact
+rollback equivalence. Concrete Windows OS predicate/8.3/errno and performance
+cause remain unproved; this is rollback of the newly introduced refusal, not a
+latency qualification. Scope: one production file plus this ledger. Required
+verification is the unchanged original281-case gate with canonical Header
+positives and retained ancestor-junction negative, plus applicable current
+Windows native gates; no local execution is available and no GREEN is claimed.
+Original artifact16481217191,18240B, uploaderSHA256
+23177741b23fe0f7871e1bd58aae2a61c49915a90e54f7aba6581c1b919f4fe5.
+
 ## Qualification continuation — 10 December 2026
 
 ### Preserve the actual Windows startup refusal in the existing failure receipt
