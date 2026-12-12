@@ -2,11 +2,13 @@
 
 Desktop-only feature for per-teammate API-key routing through an Anthropic/OpenAI-compatible gateway and native GetTok subscription funding for the OpenCode team lead and teammates. Ordinary gateway routing and GetTok funding retain their respective owners.
 
-- `contracts/index.ts`: profile/binding DTOs and IPC API; credentials are input-only.
-- `core/domain/index.ts`: canonical endpoint and immutable owner/source identity policies.
+- `contracts/index.ts`: profile/binding DTOs and IPC API; credentials are input-only. Also the browser-safe GetTok plan-limit parser (`parseGetTokPlanLimitError`).
+- `core/domain/index.ts`: canonical endpoint and immutable owner/source identity policies. `getTokPortalUrl.ts` decides which upgrade link may open.
 - `main/index.ts`: composition, usage-source access and runtime mappings.
 - `preload/index.ts`: gateway IPC bridge.
-- `renderer/index.ts`: profile settings, member selector, dialog-local binding lookup, native GetTok connection and model picker hooks, provider tab, subscription card and funding feedback.
+- `renderer/index.ts`: profile settings, member selector, dialog-local binding lookup, native GetTok connection and model picker hooks, provider tab, subscription card, funding feedback and the team plan-limit notice.
+
+GetTok plan limits extend the shared runtime advisory path instead of adding a second error channel. When GetTok refuses inference with `native_subscription_allowance_exhausted` (HTTP 402, contract in get-tok/get-tok#37), `RuntimeDiagnosticClassifier` reports `quota_exhausted` with a summary that has no provider payload, and `TeamMemberRuntimeAdvisoryService` attaches `MemberRuntimeAdvisory.planLimit` (window, reset, plan, upgrade link). Delivery diagnostics reach the advisory only as text, so the summary keeps the upgrade link and parses back to the same facts. The parser accepts the structured body, or only GetTok's human message (OpenCode may keep just `error.message`), attributed by its `/subscriptions?intent=upgrade` link. It ignores the 429 `NATIVE_ALLOWANCE_UNAVAILABLE` capacity refusal and the older servers' generic `USAGE_LIMIT_EXCEEDED`, which carries nothing that ties it to GetTok and keeps the generic quota label. `GetTokPlanLimitBanner` turns every affected agent into one team notice. "Upgrade plan" sends the reported link to main, which opens it only on the configured GetTok origin and otherwise opens `/subscriptions` there, the same page as "Manage subscription". Plans and remaining allowance stay in the GetTok account page; returning to the app refreshes the native status, and the notice hides once a later status shows the window with allowance again.
 
 `GatewayProviderService` owns profile, key-owner and binding changes. `JsonGatewayProviderStore` serializes those changes; literals live in the existing `ApiKeyService`. Sources retain their endpoint, approval and owner after a profile or binding is removed.
 

@@ -51,6 +51,13 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
   };
 }
 
+/** Renderer input is only a hint; the controller re-checks it against the configured origin. */
+function portalUpgradeUrl(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const upgradeUrl = (value as Record<string, unknown>).upgradeUrl;
+  return typeof upgradeUrl === 'string' && upgradeUrl.length <= 2048 ? upgradeUrl : undefined;
+}
+
 /** Host-owned deployment configuration is never supplied through renderer IPC. */
 export function setupGetTokNativeRuntime(options: {
   ipcMain: IpcMain;
@@ -181,8 +188,8 @@ export function setupGetTokNativeRuntime(options: {
   options.ipcMain.handle(GETTOK_CHANNELS.refresh, async () =>
     (await requireController()).refresh()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.portal, async () =>
-    (await requireController()).openPortal()
+  options.ipcMain.handle(GETTOK_CHANNELS.portal, async (_event, value: unknown) =>
+    (await requireController()).openPortal(portalUpgradeUrl(value))
   );
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
     if (event.sender.isDestroyed()) throw new Error('The GetTok participant document closed.');

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
+import { resolveGetTokPortalUrl } from '../../core/domain/getTokPortalUrl';
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
 import { refreshGetTokConnection } from './getTokConnectionRefresh';
@@ -720,8 +721,8 @@ export class GetTokConnectionController {
       throw new Error('GetTok analytics are unavailable.');
     return mapGetTokUsageRows(usage);
   }
-  async openPortal(): Promise<void> {
-    await this.deps.openExternal(new URL('/subscriptions', this.deps.resource).toString());
+  async openPortal(upgradeUrl?: string): Promise<void> {
+    await this.deps.openExternal(resolveGetTokPortalUrl(this.deps.resource, upgradeUrl));
   }
   async disconnect(expectedAccountId: string): Promise<void> {
     const selectedAccountId = expectedAccountId.trim();

@@ -6,6 +6,7 @@ import {
   OPENCODE_RUNTIME_DELIVERY_GENERIC_PROOF_GRACE_MS,
   toOpenCodeRuntimeDeliveryStatus,
 } from '../../../../src/main/services/team/opencode/delivery/OpenCodeRuntimeDeliveryAdvisoryPolicy';
+import { withRuntimePlanLimit } from '../../../../src/main/services/team/runtime/RuntimePlanLimitAdvisory';
 
 import type { OpenCodePromptDeliveryLedgerRecord } from '../../../../src/main/services/team/opencode/delivery/OpenCodePromptDeliveryLedger';
 
@@ -179,6 +180,48 @@ describe('OpenCodeRuntimeDeliveryAdvisoryPolicy', () => {
       action: 'surface',
       severity: 'error',
       reasonCode: 'auth_error',
+    });
+  });
+
+  it('keeps GetTok plan-limit facts, including the upgrade link, through delivery diagnostics', () => {
+    const upgradeUrl = 'https://gettok.example/subscriptions?intent=upgrade';
+    const body = JSON.stringify({
+      error: {
+        message: `Your Lite plan reached its limit: monthly usage limit exceeded. It resets at 2027-01-12 10:00 UTC. Upgrade your plan to keep working now: ${upgradeUrl}`,
+        type: 'insufficient_quota',
+        code: 'native_subscription_allowance_exhausted',
+        gettok: {
+          reason: 'monthly',
+          resets_at: '2027-01-12T10:00:00Z',
+          plan: { id: '12', name: 'Lite' },
+          upgrade_url: upgradeUrl,
+        },
+      },
+    });
+    const failure = `Latest assistant message msg_1 failed with APIError - Payment Required: ${body}`;
+    const record = makeRecord({
+      lastReason: failure,
+      diagnostics: [failure],
+    });
+
+    const decision = decideOpenCodeRuntimeDeliveryAdvisory({
+      record,
+      now: Date.parse(record.failedAt!) + OPENCODE_RUNTIME_DELIVERY_GENERIC_PROOF_GRACE_MS + 1,
+    });
+    expect(decision).toMatchObject({ action: 'surface', reasonCode: 'quota_exhausted' });
+    const advisory = withRuntimePlanLimit({
+      kind: 'api_error',
+      observedAt: record.updatedAt,
+      reasonCode: 'quota_exhausted',
+      message: decision.action === 'surface' ? decision.reason : '',
+    });
+    expect(advisory.message).not.toContain('{');
+    expect(advisory.planLimit).toEqual({
+      source: 'gettok',
+      window: 'monthly',
+      resetsAt: '2027-01-12T10:00:00.000Z',
+      planName: 'Lite',
+      upgradeUrl,
     });
   });
 

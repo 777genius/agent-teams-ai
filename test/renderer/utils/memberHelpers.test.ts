@@ -12,6 +12,7 @@ import {
 } from '@renderer/utils/memberHelpers';
 
 import type {
+  MemberRuntimeAdvisory,
   MemberSpawnStatusEntry,
   ResolvedTeamMember,
   TeamAgentRuntimeEntry,
@@ -1167,6 +1168,26 @@ describe('memberHelpers spawn-aware presence', () => {
         'gemini'
       )
     ).toContain('Gemini rate limited the request');
+  });
+
+  it('names an exhausted GetTok plan instead of echoing the provider payload', () => {
+    const advisory: MemberRuntimeAdvisory = {
+      kind: 'api_error',
+      observedAt: '2026-12-12T10:00:00.000Z',
+      reasonCode: 'quota_exhausted',
+      message: '{"error":{"code":"native_subscription_allowance_exhausted"}}',
+      planLimit: {
+        source: 'gettok',
+        window: 'monthly',
+        resetsAt: '2027-01-12T10:00:00.000Z',
+        planName: 'Lite',
+        upgradeUrl: 'https://gettok.example/subscriptions?intent=upgrade',
+      },
+    };
+    expect(getMemberRuntimeAdvisoryLabel(advisory, 'opencode')).toBe('GetTok plan limit');
+    expect(getMemberRuntimeAdvisoryTitle(advisory, 'opencode')).toBe(
+      'GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.'
+    );
   });
 
   it('keeps network advisories provider-neutral and appends raw details to the title', () => {

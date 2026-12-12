@@ -1,5 +1,6 @@
 import type { GetTokNativeApi } from './getTok';
 export * from './getTok';
+export { formatGetTokPlanLimitSummary, parseGetTokPlanLimitError } from './planLimit';
 
 export const GATEWAY_PROVIDER_CHANNELS = {
   listProfiles: 'gateway-provider:listProfiles',

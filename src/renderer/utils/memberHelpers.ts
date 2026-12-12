@@ -1,3 +1,4 @@
+import { formatGetTokPlanLimitSummary } from '@features/gateway-provider/contracts';
 import { getParticipantIdentityIndexByName } from '@shared/constants/memberColors';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import {
@@ -549,6 +550,9 @@ function formatRuntimeAdvisoryBaseLabel(
   providerId: TeamProviderId | undefined,
   model?: string
 ): string {
+  if (advisory.planLimit) {
+    return 'GetTok plan limit';
+  }
   const providerLabel = getRuntimeAdvisoryProviderLabel(providerId, model);
   if (advisory.kind === 'api_error') {
     if (providerId === 'opencode' && canTreatAdvisoryAsOpenCodeSessionRefresh(advisory)) {
@@ -615,6 +619,9 @@ function formatRuntimeAdvisoryTitle(
   providerId: TeamProviderId | undefined,
   model?: string
 ): string {
+  if (advisory.planLimit) {
+    return formatGetTokPlanLimitSummary(advisory.planLimit, { link: false });
+  }
   const providerLabel = getRuntimeAdvisoryProviderLabel(providerId, model);
   if (advisory.kind === 'api_error') {
     if (providerId === 'opencode' && canTreatAdvisoryAsOpenCodeSessionRefresh(advisory)) {
