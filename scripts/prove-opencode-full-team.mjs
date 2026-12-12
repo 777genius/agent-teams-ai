@@ -125,6 +125,8 @@ const VITEST_ENV_VALUES = {
   // CoreFoundation adds this encoding marker when the child starts on macOS.
   __CF_USER_TEXT_ENCODING: /^(?:0x[\da-f]+:){2}0x[\da-f]+$/i,
 };
+const PROOF_GUARD_SITES = ['unspecified', 'setup', 'before-each', 'test-entry'];
+const WORKER_VALUE_SHAPES = ['empty', 'boolean-word', 'digits', 'other-string', 'non-string'];
 const PROJECT_OWNERSHIP_FILE = '.opencode-proof-project.json';
 
 function allowedEnvKeys(kind) {
@@ -185,8 +187,8 @@ export function writeSmokeOwnership(env, kind) {
 
 // A filesystem ownership contract for accidental/direct invocation, not same-user attestation.
 // Validate before any service, socket, credentials or runtime access.
-export function assertOwnedSmokeEnvironment(env, kind) {
-  let stage = 'opt-ins';
+export function assertOwnedSmokeEnvironment(env, kind, site = 'unspecified') {
+  let stage = 'opt-ins', workerRejection;
   try {
     const allowed = allowedEnvKeys(kind);
     if (env.OPENCODE_E2E !== '1' || env[`OPENCODE_E2E_${kind}_TEAM`] !== '1' ||
@@ -229,12 +231,21 @@ export function assertOwnedSmokeEnvironment(env, kind) {
       } else {
         stage = 'worker-bookkeeping';
         if (!Object.hasOwn(VITEST_ENV_VALUES, key) ||
-            typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) throw new Error();
+            typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) {
+          const name = Object.hasOwn(VITEST_ENV_VALUES, key) ? key : 'unknown-key';
+          const shape = typeof value !== 'string' ? 'non-string' : value === '' ? 'empty'
+            : /^(?:true|false)$/.test(value) ? 'boolean-word' : /^\d+$/.test(value) ? 'digits' : 'other-string';
+          workerRejection = `${PROOF_GUARD_SITES.includes(site) ? site : 'unspecified'} ${name} ${shape}`;
+          throw new Error();
+        }
       }
     }
   } catch {
     if (kind === 'FULL' && env === process.env) {
-      try { console.error('TEST_FULL_ENVIRONMENT_GUARD ' + stage); }
+      try {
+        console.error('TEST_FULL_ENVIRONMENT_GUARD ' + stage);
+        if (workerRejection) console.error('TEST_FULL_WORKER_REJECTION ' + workerRejection);
+      }
       catch { /* Diagnostic output cannot replace the original refusal. */ }
     }
     throw new Error('Live proof requires an intact wrapper-owned isolated environment');
@@ -293,7 +304,7 @@ function projectFullChildFailure(stdout, stderr) {
   let guardStage = 'unknown', guardRecords = 0, guardComplete = true;
   const observedGuardStages = new Set();
   const streamScan = { stderr: 'non-string', stdout: 'non-string' };
-  let additionalFrame = null;
+  let additionalFrame = null, workerRejection = null, workerRejectionConflicting = false;
   for (const [name, raw] of [['stderr', stderr], ['stdout', stdout]]) {
     streamScan[name] = typeof raw !== 'string' ? 'non-string'
       : Buffer.byteLength(raw, 'utf8') > 65536 ? 'oversized' : 'scanned';
@@ -304,6 +315,19 @@ function projectFullChildFailure(stdout, stderr) {
     const text = raw.replace(/\u001b\[[0-9;]*m/g, '');
     for (const line of text.split(/\r?\n/)) {
       const marker = line.trim(), prefix = 'TEST_FULL_ENVIRONMENT_GUARD ';
+      const workerPrefix = 'TEST_FULL_WORKER_REJECTION ';
+      if (marker.startsWith(workerPrefix)) {
+        const parts = marker.slice(workerPrefix.length).split(' ');
+        if (parts.length === 3 && PROOF_GUARD_SITES.includes(parts[0]) &&
+            (parts[1] === 'unknown-key' || Object.hasOwn(VITEST_ENV_VALUES, parts[1])) &&
+            WORKER_VALUE_SHAPES.includes(parts[2])) {
+          const current = { site: parts[0], key: parts[1], valueShape: parts[2] };
+          if (!workerRejection) workerRejection = current;
+          else if (workerRejection.site !== current.site || workerRejection.key !== current.key ||
+              workerRejection.valueShape !== current.valueShape) workerRejectionConflicting = true;
+        }
+        continue;
+      }
       if (!marker.startsWith(prefix.trimEnd())) continue;
       guardRecords++;
       const stage = marker.startsWith(prefix) ? marker.slice(prefix.length) : '';
@@ -342,6 +366,7 @@ function projectFullChildFailure(stdout, stderr) {
         : guardStage === 'unknown' ? 'single-invalid' : 'single-valid',
       additionalFrame,
       observedGuardStages: [...observedGuardStages],
+      ...(workerRejection ? { workerRejection, workerRejectionConflicting } : {}),
     };
   }
   return result;

@@ -16,7 +16,6 @@ import { PreparedOpenCodeConfigurationSource } from '../../packages/legacy-agent
 import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agent-host/dist/composition/captureOpenCodeManagementCoordinates.js';
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
-import { selectOpenCodeV2ManagementModel } from '../../packages/legacy-agent-host/dist/composition/openCodeV2ModelSelection.js';
 import { selectRuntimeSourceSeed } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
 import { PreparedRuntimeSourceSeeds } from '../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
 import {
@@ -123,42 +122,33 @@ async function retained(assertions: (fixture: ReturnType<typeof decodeRetained>)
   withTuple('linux', 'x64', () => assertions(decodeRetained(evidence)));
 }
 
-test('retained c226 original rejected-key receipt joins its published seed and exact observed native probe', () =>
+test('retained c226 records remain inspectable without authorizing markerless material', () =>
   retained(({ evidence, profile, commands, publication, command, authority }) => {
-    // The old seed-only comparison is the actual recorded CI failure, before any second intent.
+    // Preserve the immutable archive's recorded joins, without minting current authority for it.
     assert.throws(() => assert.equal(command.profileId, profile.management![0]!.profileId));
-    const selected = bindDesktopV2ManagementReceipt(authority, commands, command, 'reject-key');
-    assert.equal(selected.evidence.commandId, publication.commandId);
+    assert.equal(publication.selectionFingerprintKdf, undefined);
+    assert.equal(command.selectionFingerprintKdf, undefined);
+    assert.equal(command.profileId, 'runtime-source:' + publication.revision);
+    assert.equal(command.configRevision, command.profileId);
     assert.equal(
-      selected.evidence.sourceId,
+      publication.sourceId,
       '5d2039fc7d18b20e4ae45268eddb08d91114a10e25fd8f3ad4eda588553c581c'
     );
     assert.equal(
-      selected.evidence.revision,
+      publication.revision,
       'b8f6d61925db80b67831f090b33414555515ab550bd85fa958ccd0c3a3d46c80'
     );
-    assert.equal(selected.profile.profileId, command.profileId);
-    assert.deepEqual(selected.profile.executable, profile.management![0]!.executable);
-    assert.deepEqual(selected.profile.environment, profile.management![0]!.environment);
-    assert.equal(selected.profile.accountBinding, profile.management![0]!.accountBinding);
     assert.equal(command.kind, 'credential.set');
-    if (command.kind !== 'credential.set') throw new Error('Original key command missing');
-    const nativeProfile = selectOpenCodeV2ManagementModel(selected.profile, {
-      providerId: 'test-local',
-      modelId: command.openCodeV2!.verification!.modelId,
-    });
-    const prefix =
-      'agent-teams-v2-probe-' +
-      managementDigest({
-        profile: nativeProfile,
-        commandId: command.openCodeV2!.verification!.commandId,
-      }).slice(0, 16) +
-      '-';
-    assert.ok(basename(evidence.probe.dataRoot).startsWith(prefix));
-    assert.equal(prefix, 'agent-teams-v2-probe-c66864101ac6d673-');
+    assert.ok(
+      basename(evidence.probe.dataRoot).startsWith('agent-teams-v2-probe-c66864101ac6d673-')
+    );
+    assert.throws(
+      () => bindDesktopV2ManagementReceipt(authority, commands, command, 'reject-key'),
+      { code: 'held' }
+    );
   }));
 
-test('V2 receipt binding rejects foreign revisions, scope, seed owner, engine and executable', () =>
+test('retired c226 receipts cannot be revived by revision, scope or owner substitutions', () =>
   retained(({ commands, command, authority }) => {
     for (const field of ['profileId', 'configRevision'] as const)
       assert.throws(() =>
@@ -191,7 +181,7 @@ test('V2 receipt binding rejects foreign revisions, scope, seed owner, engine an
     }
   }));
 
-test('V2 publication rejects an internally rehashed foreign descriptor grant or replacement executable', () =>
+test('retired c226 publications cannot be revived by internally rehashed replacements', () =>
   retained(({ publication, authority }) => {
     for (const mutate of [
       (input: PublishRuntimeSource) => {
@@ -226,7 +216,7 @@ test('V2 publication rejects an internally rehashed foreign descriptor grant or 
     }
   }));
 
-test('V2 source history accounts for every publication and the exact retained current chain', () =>
+test('retired c226 source history cannot authorize markerless material', () =>
   retained(({ publication, authority, commands, command }) => {
     const input = JSON.parse(publication.publicationJson!);
     const body = {
@@ -250,7 +240,9 @@ test('V2 source history accounts for every publication and the exact retained cu
       ],
     };
     const index = { ...body, digest: runtimeDigest(body) };
-    assert.equal(assertDesktopV2ManagementSourceHistory(authority, commands, index).length, 1);
+    assert.throws(() => assertDesktopV2ManagementSourceHistory(authority, commands, index), {
+      code: 'held',
+    });
     assert.throws(() => assertDesktopV2ManagementSourceHistory(authority, [command], index));
     assert.throws(() =>
       assertDesktopV2ManagementSourceHistory(authority, [...commands, publication], index)
@@ -428,6 +420,62 @@ test('protected V2 Settings publication and native probe namespace require the e
       resourceId: coordinates.resourceId,
     });
     store.write(probe);
+    const bound = bindDesktopV2ManagementReceipt(
+      authority, [command, probe], probe, 'reject-key', proofs
+    );
+    assert.equal(bound.evidence.commandId, command.commandId);
+    assert.equal(bound.evidence.sourceId, command.sourceId);
+    assert.equal(bound.evidence.revision, revision);
+    assert.equal(bound.profile.profileId, probe.profileId);
+    assert.deepEqual(bound.profile.executable, seed.executable);
+    assert.deepEqual(bound.profile.environment, seed.environment);
+    assert.equal(bound.profile.accountBinding, seed.accountBinding);
+    for (const field of ['profileId', 'configRevision'] as const)
+      assert.throws(() => bindDesktopV2ManagementReceipt(
+        authority, [command, probe], { ...probe, [field]: 'runtime-source:' + 'f'.repeat(64) },
+        'reject-key', proofs
+      ));
+    assert.throws(() => bindDesktopV2ManagementReceipt(
+      authority, [command, probe], probe, 'project-default', proofs
+    ));
+    for (const mutate of [
+      (next: typeof authority) => { next.profile.owner.ownerId = 'TEST-foreign-owner'; },
+      (next: typeof authority) => { next.profile.management![0]!.executable.sha256 = 'f'.repeat(64); },
+      (next: typeof authority) => {
+        Object.defineProperty(next.profile.management![0]!, 'protocolRevision', {
+          value: 'TEST-foreign-version',
+        });
+      },
+    ]) {
+      const changed = structuredClone(authority);
+      mutate(changed);
+      assert.throws(() => bindDesktopV2ManagementReceipt(
+        changed, [command, probe], probe, 'reject-key', proofs
+      ));
+    }
+    for (const mutate of [
+      (next: PublishRuntimeSource) => { next.grant.ownerId = 'TEST-foreign-owner'; },
+      (next: PublishRuntimeSource) => { next.grant.contextId = 'TEST-foreign-context'; },
+      (next: PublishRuntimeSource) => { next.candidate.executable.sha256 = 'f'.repeat(64); },
+    ]) {
+      const changed = structuredClone(input);
+      mutate(changed);
+      assert.throws(() => readDesktopV2ManagementPublication(authority, {
+        ...command,
+        fingerprint: runtimeDigest(changed),
+        publicationJson: JSON.stringify(changed),
+        revision: runtimeDigest({
+          previousRevision: changed.expectedRevision,
+          commandId: changed.commandId,
+          grant: changed.grant,
+          candidate: changed.candidate,
+          intent: changed.intent,
+        }),
+      }, false, proofs));
+    }
+    assert.deepEqual(bindDesktopV2ManagementReceipt(
+      authority, [command, probe], probe, 'reject-key', proofs
+    ), bound);
     const prefix = await readDesktopV2ManagementProbePrefix(
       authority,
       probe,
@@ -527,6 +575,24 @@ test('protected V2 Settings publication and native probe namespace require the e
               .length,
             2
           );
+          if (loss === 'deleted') {
+            // These counterexamples start from an accepted protected history, not a retired archive.
+            for (const changed of [
+              [probe], [...commands, command],
+              commands.map((row) => ({ ...row, phase: 'held' as const })),
+            ])
+              assert.throws(() => assertDesktopV2ManagementSourceHistory(
+                authority, changed, rawIndex, false, captured
+              ));
+            const { digest: _digest, ...body } = structuredClone(rawIndex);
+            body.current[0].revision = 'f'.repeat(64);
+            assert.throws(() => assertDesktopV2ManagementSourceHistory(
+              authority, commands, { ...body, digest: runtimeDigest(body) }, false, captured
+            ));
+            assert.throws(() => assertDesktopV2ManagementSourceHistory(
+              authority, commands, { ...rawIndex, digest: 'f'.repeat(64) }, false, captured
+            ));
+          }
           const observe = () =>
             loss === 'deleted'
               ? readDesktopV2ManagementPublication(authority, command, false, captured)

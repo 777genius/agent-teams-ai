@@ -170,6 +170,8 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
   const passiveModule = !packaged ? await import('./fixtures/native-opencode-team/passive-diagnostics.ts') : undefined;
   const passive = passiveModule?.createPassiveNativeDiagnosticCapture();
   let originalProfiledHost: ReturnType<typeof startHost> | undefined;
+  let coldProfiledHost: ReturnType<typeof startHost> | undefined;
+  let coldHostClosed = false;
   let hostEpoch = 0;
   let windowsShellSha256: string | undefined;
   const cleanupErrors: unknown[] = [];
@@ -315,14 +317,20 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     const start = () => {
       signal?.throwIfAborted();
       const epoch = ++hostEpoch;
+      const cpuEpoch = epoch === 1 ? 1 : epoch === 2 && process.platform === 'win32' ? 2 : undefined;
       const child = startHost({ node, entry, root, profile: profilePath,
         profileHash: createHash('sha256').update(bytes).digest('hex'),
         ...(passive ? { testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch),
-          ...(epoch === 1 ? { testCpuProfile: true as const,
+          ...(cpuEpoch !== undefined ? { testCpuProfile: true as const,
+            ...(cpuEpoch === 2 ? { testCpuProfileEpoch: 2 as const } : {}),
             ...(process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)
               ? { testCpuProfileIntervalUs: 50_000 as const } : {}) } : {}) } : {}) });
       if (passive && epoch === 1) originalProfiledHost = child;
+      if (passive && cpuEpoch === 2) {
+        coldProfiledHost = child;
+        child.child.once('close', () => { coldHostClosed = true; });
+      }
       return child;
     };
     const binding = { schemaVersion: 1, handleId: `TEST-handle-${namespace}`, owner, scope };
@@ -485,6 +493,8 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
       originalProfiledHost !== undefined &&
       (originalProfiledHost.child.exitCode !== null || originalProfiledHost.child.signalCode !== null),
       originalProfiledHost?.testCpuProfileIntervalUs);
+    const coldHostCpu = coldProfiledHost && await passiveModule?.readOriginalHostCpuProfile(
+      coldProfiledHost.testCpuProfilePath, coldHostClosed, coldProfiledHost.testCpuProfileIntervalUs);
     let serialized: string | undefined;
     let receiptWritten = false;
     try {
@@ -503,6 +513,8 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
         launchObservation: { openElapsedMs: originalOpenElapsedMs ?? null, afterOpen: originalLaunchProgress ?? null },
         ...(passive ? { passiveNativeDiagnostics: passive.entries,
           originalHostCpu: { epoch: 1, scope: 'original-source-host-including-cleanup', ...originalHostCpu } } : {}),
+        ...(coldHostCpu ? { coldHostCpu: { epoch: 2, scope: 'original-cold-host-including-cleanup',
+          closeObserved: coldHostClosed, ...coldHostCpu } } : {}),
         failureCode: originalFailure instanceof Error && 'code' in originalFailure &&
           typeof originalFailure.code === 'string' &&
           ['ERR_ASSERTION', 'ABORT_ERR', 'EPIPE', 'ECONNRESET', 'ETIMEDOUT'].includes(originalFailure.code)

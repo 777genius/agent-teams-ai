@@ -444,6 +444,7 @@ export function startHost(options: {
   testImports?: readonly string[];
   /** Source-only observation of the original TEST Host; never propagated to native children. */
   testCpuProfile?: true;
+  testCpuProfileEpoch?: 2;
   testCpuProfileIntervalUs?: 10_000 | 50_000;
   gitBinDirectory?: string;
   onNotification?(method: string, params: unknown): void;
@@ -454,8 +455,12 @@ export function startHost(options: {
     requireFromHost(
       './attachments/contracts.js'
     ) as typeof import('../../dist/attachments/contracts.js');
+  assert.ok(options.testCpuProfileEpoch === undefined ||
+    options.testCpuProfile === true && options.testCpuProfileEpoch === 2, 'closed TEST CPU epoch');
+  const testCpuProfileName = options.testCpuProfileEpoch === 2
+    ? 'TEST-original-cold-host.cpuprofile' : 'TEST-original-host.cpuprofile';
   const testCpuProfilePath = options.testCpuProfile
-    ? join(options.root, 'TEST-original-host.cpuprofile')
+    ? join(options.root, testCpuProfileName)
     : undefined;
   const selectedCpuInterval = options.testCpuProfileIntervalUs;
   assert.ok(selectedCpuInterval === undefined || testCpuProfilePath !== undefined &&
@@ -470,7 +475,7 @@ export function startHost(options: {
         ? [
             '--cpu-prof',
             `--cpu-prof-dir=${options.root}`,
-            '--cpu-prof-name=TEST-original-host.cpuprofile',
+            `--cpu-prof-name=${testCpuProfileName}`,
             `--cpu-prof-interval=${testCpuProfileIntervalUs}`,
           ]
         : []),

@@ -2138,6 +2138,7 @@ test('explicit candidate evidence survives real seed-to-start manifest handoff',
     export default class WebSocket {}
     export const verifyPackaged = () => {};
     export const catalogScenarios = [];
+    export const createConnectedCountModuleObservation = () => { throw new Error('TEST_PACKAGED_COUNT_MODULE_OBSERVATION_FORBIDDEN'); };
     export const verifyCatalog = () => {};
     export const enterProviderSettings = () => {};
     export const hasReadyCatalogConnection = () => false;

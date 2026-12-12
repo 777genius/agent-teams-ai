@@ -267,17 +267,26 @@ process.stderr.write('', () => process.exit(1));
   assert.throws(() => startHost({ ...selection, testCpuProfileIntervalUs: 50_000 }), /closed TEST CPU sampling interval/);
   assert.throws(() => startHost({ ...selection, testCpuProfile: true,
     testCpuProfileIntervalUs: 50_001 as 50_000 }), /closed TEST CPU sampling interval/);
+  assert.throws(() => startHost({ ...selection, testCpuProfileEpoch: 2 }), /closed TEST CPU epoch/);
+  assert.throws(() => startHost({ ...selection, testCpuProfile: true,
+    testCpuProfileEpoch: 1 as 2 }), /closed TEST CPU epoch/);
+  const warmCpuPath = join(root, 'TEST-original-host.cpuprofile');
+  const warmCpuBytes = Buffer.from('TEST-original-warm-profile-bytes');
+  if (selectedIntervalUs === 50_000) writeFileSync(warmCpuPath, warmCpuBytes, { mode: 0o600 });
   const host = startHost({ node: process.execPath, entry, root, profile: join(root, 'TEST-profile.json'),
     profileHash: 'a'.repeat(64), testCpuProfile: true,
-    ...(selectedIntervalUs === undefined ? {} : { testCpuProfileIntervalUs: selectedIntervalUs }),
+    ...(selectedIntervalUs === undefined ? {} : { testCpuProfileIntervalUs: selectedIntervalUs, testCpuProfileEpoch: 2 as const }),
     testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
     onDiagnostic: chunk => originalTrace.accept(chunk, 1) });
   const originalClose = once(host.child, 'close');
+  let originalCloseObserved = false;
+  host.child.once('close', () => { originalCloseObserved = true; });
   try {
     const [code, signal] = await once(host.child, 'exit');
     assert.equal(code, 1); assert.equal(signal, null);
     await assert.rejects(host.close(), /Host exit zero confirms/);
     await originalClose;
+    assert.equal(originalCloseObserved, true);
     assert.deepEqual(originalTrace.entries.slice(0, 7).map(row => [row.event, row.request, row.route]), [
       ['request', 1, 'plugins'], ['request-send-headers', 1, 'plugins'], ['request-body-sent', 1, 'plugins'],
       ['request', 2, 'model-catalog'], ['request-send-headers', 2, 'model-catalog'], ['request-body-sent', 2, 'model-catalog'],
@@ -336,7 +345,14 @@ process.stderr.write('', () => process.exit(1));
     const expectedIntervalUs = selectedIntervalUs ?? 10_000;
     assert.equal(host.testCpuProfileIntervalUs, expectedIntervalUs);
     assert.ok(host.child.spawnargs.includes(`--cpu-prof-interval=${expectedIntervalUs}`));
-    const result = await readOriginalHostCpuProfile(path, true, host.testCpuProfileIntervalUs);
+    const expectedName = selectedIntervalUs === 50_000 ? 'TEST-original-cold-host.cpuprofile' : 'TEST-original-host.cpuprofile';
+    assert.equal(path, join(root, expectedName));
+    assert.ok(host.child.spawnargs.includes(`--cpu-prof-name=${expectedName}`));
+    assert.deepEqual(await readOriginalHostCpuProfile(path, false, expectedIntervalUs), {
+      status: 'unavailable', reason: 'host-not-exited', rawDiscarded: false, samplingIntervalUs: expectedIntervalUs,
+    });
+    assert.equal(existsSync(path), true, 'unconfirmed close does not read or discard the original profile');
+    const result = await readOriginalHostCpuProfile(path, originalCloseObserved, host.testCpuProfileIntervalUs);
     assert.equal(result.status, 'available');
     assert.equal(result.samplingIntervalUs, expectedIntervalUs);
     assert.equal(result.rawDiscarded, true);
@@ -667,6 +683,7 @@ process.stderr.write('', () => process.exit(1));
     assert.ok(passive.entries.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) <= 64 * 1024);
     assert.equal(JSON.stringify(passive.entries).includes(secret), false);
     assert.equal(JSON.stringify(passive.entries).includes(root), false);
+    if (selectedIntervalUs === 50_000) assert.deepEqual(readFileSync(warmCpuPath), warmCpuBytes);
   } finally {
     if (host.child.exitCode === null && host.child.signalCode === null) await host.close().catch(() => {});
     rmSync(root, { recursive: true, force: true });

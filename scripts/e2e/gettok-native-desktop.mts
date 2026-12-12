@@ -21,6 +21,7 @@ import {
 import {
   observeNativeControlPlane,
   observeNativeLifecycle,
+  observeOriginalHostProbeDiagnostics,
 } from './gettok-native/runtimeDiagnostic.mts';
 import {
   exerciseLiveMembership,
@@ -851,6 +852,12 @@ async function run(): Promise<void> {
       phase: 'before-desktop-stop',
       observation: await observeNativeLifecycle(desktop.dirs.data),
     });
+    try {
+      await desktop.evidence('runtime-host-probe-after-failure.json', {
+        phase: 'before-desktop-stop',
+        observation: await observeOriginalHostProbeDiagnostics(desktop.dirs.data),
+      });
+    } catch { /* Diagnostic retention cannot replace the original failure or cleanup. */ }
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
     );

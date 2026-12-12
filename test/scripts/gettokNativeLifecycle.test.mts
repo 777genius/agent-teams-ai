@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,8 @@ import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLi
 import {
   nativeDiagnosticEngineBinary,
   observeNativeLifecycle,
+  observeOriginalHostProbeDiagnostics,
+  projectOriginalHostProbeEvent,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 
 await test('native fixture ownership uses the canonical root for ordinary and aliased temp directories', async () => {
@@ -376,3 +378,142 @@ await test(
     }
   }
 );
+
+const probeIdentity = { profileHash: 'a'.repeat(64), commandHash: 'b'.repeat(64), probeDigest: 'c'.repeat(64), hostPid: 42 };
+const probeRecord = (fields: Record<string, unknown>, close = false) => ({
+  v: 1, process: 'main', level: 'diagnostic',
+  namespace: close ? 'Host:OpenCodeProbeClose' : 'Host:OpenCodeProbe',
+  message: (close ? 'OpenCode probe close failure ' : 'OpenCode probe phase ') + JSON.stringify({ ...probeIdentity, ...fields }),
+});
+const probeFields = { phase: 'native-ready', sequence: 5, elapsedMs: 17 };
+const probeCloseFields = { runState: 'threw', outcome: 'unknown', errorClass: 'held', stage: 'driver-close', reason: 'threw', runErrorCode: 'ECONNRESET', runCauseCode: null };
+
+await test('original Host probe retention accepts only Main decoder shapes and omits private fields', () => {
+  const rows = [
+    probeRecord(probeFields),
+    probeRecord({ phase: 'identity-currentness-summary', sequence: 1, elapsedMs: 30, currentCalls: 2, currentElapsedMs: 27 }),
+    probeRecord({ phase: 'first-submit-returned', sequence: 72, elapsedMs: 100, submitStatus: 'refused', submitCode: 'provider-failure', submitDelivery: 'known-not-sent' }),
+    probeRecord({ phase: 'catalog-repeat', sequence: 60, elapsedMs: 80, catalogProviderPresent: true, catalogModelPresent: false }),
+    probeRecord(probeCloseFields, true),
+  ];
+  assert.deepEqual(rows.map(projectOriginalHostProbeEvent), [
+    { kind: 'probe', ...probeFields },
+    { kind: 'probe', phase: 'identity-currentness-summary', sequence: 1, elapsedMs: 30, currentCalls: 2, currentElapsedMs: 27 },
+    { kind: 'probe', phase: 'first-submit-returned', sequence: 72, elapsedMs: 100, submitStatus: 'refused', submitCode: 'provider-failure', submitDelivery: 'known-not-sent' },
+    { kind: 'probe', phase: 'catalog-repeat', sequence: 60, elapsedMs: 80, catalogProviderPresent: true, catalogModelPresent: false },
+    { kind: 'close', ...probeCloseFields },
+  ]);
+  const privateValue = 'PRIVATE_HOST_PROBE_SENTINEL';
+  const retained = projectOriginalHostProbeEvent({ ...rows[0], path: privateValue, config: { apiKey: privateValue } });
+  assert.deepEqual(retained, { kind: 'probe', ...probeFields });
+  assert(!JSON.stringify(retained).includes(privateValue));
+  for (const fields of [
+    { phase: privateValue }, { sequence: 0 }, { sequence: 73 }, { sequence: 1.5 },
+    { elapsedMs: -1 }, { elapsedMs: 3_600_001 }, { profileHash: privateValue }, { hostPid: 1 },
+    { path: privateValue }, { phase: 'identity-currentness-summary' }, { currentCalls: 1, currentElapsedMs: 1 },
+    { phase: 'identity-currentness-summary', currentCalls: 1_000_001, currentElapsedMs: 1 },
+    { phase: 'identity-currentness-summary', currentCalls: 1, currentElapsedMs: 3_600_001 },
+    { phase: 'catalog-repeat', catalogProviderPresent: true, catalogModelPresent: true },
+    { catalogProviderPresent: false, catalogModelPresent: false },
+  ]) assert.equal(projectOriginalHostProbeEvent(probeRecord({ ...probeFields, ...fields })), undefined);
+  for (const fields of [
+    { submitStatus: ['refused'] }, { submitDelivery: ['unobserved'] }, { submitCode: privateValue },
+    { submitStatus: 'ok' }, { submitDelivery: privateValue },
+  ]) assert.equal(projectOriginalHostProbeEvent(probeRecord({ phase: 'first-submit-returned', sequence: 1, elapsedMs: 1, submitStatus: 'refused', submitCode: 'provider-failure', submitDelivery: 'known-not-sent', ...fields })), undefined);
+  for (const fields of [
+    { runState: privateValue }, { outcome: privateValue }, { errorClass: privateValue },
+    { stage: privateValue }, { reason: privateValue }, { runErrorCode: privateValue },
+    { runCauseCode: privateValue }, { runErrorCode: undefined }, { runState: 'false' }, { message: privateValue },
+  ]) assert.equal(projectOriginalHostProbeEvent(probeRecord({ ...probeCloseFields, ...fields }, true)), undefined);
+  for (const outer of [
+    { v: 2 }, { process: 'renderer' }, { level: 'error' }, { namespace: 'Host:Other' },
+    { message: 'not the Main framing' }, { message: 'OpenCode probe phase {' },
+  ]) assert.equal(projectOriginalHostProbeEvent({ ...rows[0], ...outer }), undefined);
+  assert(!JSON.stringify(rows.map(projectOriginalHostProbeEvent)).includes('Hash'));
+  assert(!JSON.stringify(rows.map(projectOriginalHostProbeEvent)).includes('hostPid'));
+});
+
+await test('original Host probe retained enums remain aligned with the Main decoder', async () => {
+  const decoder = await readFile(new URL('../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics.ts', import.meta.url), 'utf8');
+  const collector = await readFile(new URL('../../scripts/e2e/gettok-native/runtimeDiagnostic.mts', import.meta.url), 'utf8');
+  const values = (source: string, name: string) => {
+    const match = new RegExp(String.raw`const ${name} = new Set\(\[([\s\S]*?)\]\);`).exec(source);
+    assert.ok(match, name);
+    return [...match[1].matchAll(/'([^']+)'/g)].map((value) => value[1]);
+  };
+  for (const name of ['probePhases', 'currentnessPhases', 'submitFailureCodes', 'probeCloseRunStates', 'probeCloseOutcomes', 'probeCloseErrorClasses', 'probeCloseStages', 'probeCloseReasons', 'probeCloseCodes']) {
+    assert.deepEqual(values(collector, 'host' + name.charAt(0).toUpperCase() + name.slice(1)), values(decoder, name));
+  }
+});
+
+await test('original Host probe reads retain the last bounded complete rows from the two owned logs', { skip: process.platform !== 'linux' }, async () => {
+  const root = await createNativeFixtureRoot(os.tmpdir());
+  const data = path.join(root, 'data'), logs = path.join(root, 'user-data', 'logs');
+  const current = path.join(logs, 'app-errors.ndjson'), rotated = path.join(logs, 'app-errors.1.ndjson');
+  try {
+    await mkdir(data, { mode: 0o700 });
+    await mkdir(logs, { recursive: true, mode: 0o700 });
+    const missing = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(missing.code, 'unknown');
+    assert.deepEqual(missing.files.map((file) => file.state), ['missing', 'missing']);
+    await writeFile(rotated, JSON.stringify(probeRecord({ ...probeFields, elapsedMs: 1 })) + '\n');
+    await writeFile(current, [
+      ...Array.from({ length: 64 }, (_, index) => JSON.stringify(probeRecord({ ...probeFields, elapsedMs: index + 2 }))),
+      JSON.stringify({ ...probeRecord(probeFields), private: 'PRIVATE_HOST_PROBE_SENTINEL'.repeat(1000) }),
+      '{malformed}', JSON.stringify(probeRecord(probeCloseFields, true)),
+    ].join('\n')); // The final close row is incomplete and must never be retained.
+    const observed = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(observed.code, 'observed');
+    assert.deepEqual(observed.files.map((file) => file.state), ['read', 'read']);
+    assert.equal(observed.events.length, 64);
+    assert.equal(observed.events[0].elapsedMs, 2);
+    assert.equal(observed.events.at(-1)?.elapsedMs, 65);
+    assert.equal(observed.eventsTruncated, true);
+    assert.equal(observed.sourceTruncated, true);
+    assert(observed.events.every((event) => Buffer.byteLength(JSON.stringify(event)) <= 512));
+    assert(Buffer.byteLength(JSON.stringify(observed)) <= 32_768);
+    assert(!JSON.stringify(observed).includes('PRIVATE'));
+    assert(!JSON.stringify(observed).includes(root));
+    await writeFile(current, 'x'.repeat(2 * 1024 * 1024 + 1));
+    const bounded = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(bounded.code, 'observed');
+    assert.equal(bounded.events.length, 1);
+    assert.equal(bounded.files[1].state, 'refused');
+    assert.equal(bounded.files[1].bytesRead, 0);
+    assert.equal(bounded.sourceTruncated, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+await test('original Host probe reads refuse unowned roots and unsafe fixed log paths', { skip: process.platform !== 'linux' }, async () => {
+  const root = await createNativeFixtureRoot(os.tmpdir());
+  const data = path.join(root, 'data'), logs = path.join(root, 'user-data', 'logs');
+  const current = path.join(logs, 'app-errors.ndjson'), marker = path.join(root, '.gettok-native-e2e-owner');
+  const outside = path.join(root, 'outside.ndjson');
+  try {
+    await mkdir(data, { mode: 0o700 });
+    await mkdir(logs, { recursive: true, mode: 0o700 });
+    await writeFile(outside, JSON.stringify(probeRecord(probeFields)) + '\n');
+    await rm(marker);
+    assert.equal((await observeOriginalHostProbeDiagnostics(data)).code, 'owner_unverified');
+    await writeFile(marker, root, { mode: 0o600 });
+    for (const create of [() => symlink(outside, current), () => link(outside, current), () => mkdir(current)]) {
+      await create();
+      const observed = await observeOriginalHostProbeDiagnostics(data);
+      assert.equal(observed.code, 'unknown');
+      assert.equal(observed.files[1].state, 'refused');
+      assert.deepEqual(observed.events, []);
+      await rm(current, { recursive: true });
+    }
+    execFileSync('mkfifo', ['-m', '600', current], { timeout: 1000 });
+    assert.equal((await observeOriginalHostProbeDiagnostics(data)).files[1].state, 'refused');
+    await rm(current);
+    await rm(logs, { recursive: true });
+    const aliased = path.join(root, 'aliased-logs');
+    await mkdir(aliased);
+    await writeFile(path.join(aliased, 'app-errors.ndjson'), JSON.stringify(probeRecord(probeFields)) + '\n');
+    await symlink(aliased, logs);
+    const observed = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(observed.files[1].state, 'refused');
+    assert.deepEqual(observed.events, []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

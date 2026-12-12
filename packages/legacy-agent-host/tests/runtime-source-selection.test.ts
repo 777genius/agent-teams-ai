@@ -2406,7 +2406,7 @@ test('protected source additive codecs do not open legacy grant request record o
 });
 
 /** Actual installed Host profile, writer, Header and publisher; inert fixture bytes never launch. */
-function installedSourceFixture(t: TestContext) {
+function installedSourceFixture(t: TestContext, closeHeld = false) {
   const base = fixture('codex'),
     previous = base.profile.management![0]!;
   base.profile.management = [
@@ -2482,7 +2482,8 @@ function installedSourceFixture(t: TestContext) {
   let epoch = open(lease);
   t.after(async () => {
     try {
-      await epoch.owner.close();
+      if (closeHeld) await assert.rejects(epoch.owner.close(), { code: 'held' });
+      else await epoch.owner.close();
     } finally {
       lease.release();
       rmSync(base.root, { recursive: true, force: true });
@@ -2695,8 +2696,24 @@ test('installed OpenCode source publishes actual paired F/R/C while metadata sta
   assert.equal(nextSaved.revision, sourceAuthority.protectedRuntimeSourceRevision(next));
   assert.deepEqual([seedJobs, candidateJobs, f.records().records.length], [1, 2, 2]);
   const retainedBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
+  const readIdentity = PreparedRuntimeSourceSeed.prototype.candidateIdentity;
+  const warmReads = new Map<PreparedRuntimeSourceCandidate, number>();
+  const observation = t.mock.method(PreparedRuntimeSourceSeed.prototype, 'candidateIdentity',
+    function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof readIdentity>) {
+      warmReads.set(args[0], (warmReads.get(args[0]) ?? 0) + 1);
+      return readIdentity.apply(this, args);
+    });
+  let warm: RuntimeSourceSummary[];
+  try { warm = await f.owner.retained({ grant: f.grant }); }
+  finally { observation.mock.restore(); }
+  assert.equal(warm.length, 3);
+  assert.deepEqual([...warmReads.values()], [1, 1],
+    'each selected published C is checked once without recursively consuming older C');
+  assert.deepEqual([seedJobs, candidateJobs, f.nativeRuns()], [1, 2, 0]);
+  assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), retainedBytes);
   await f.restart();
   const retained = await f.owner.retained({ grant: f.grant });
+  assert.deepEqual(retained, warm);
   assert.equal(retained.length, 3);
   assert.deepEqual(
     [seedJobs, candidateJobs, f.nativeRuns()],
@@ -2710,6 +2727,144 @@ test('installed OpenCode source publishes actual paired F/R/C while metadata sta
     'warm retained() reuses only actual completed original material'
   );
   assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), retainedBytes);
+});
+
+for (const loss of ['selected-candidate', 'selected-seed', 'ancestor-before-publication',
+  'ancestor-after-publication'] as const) {
+  test(`published source purpose preserves ${loss} original semantics`, async (t) => {
+    const f = installedSourceFixture(t);
+    const create = PreparedRuntimeSourceSeed.create;
+    const prepare = PreparedRuntimeSourceSeed.prototype.prepareCandidate;
+    let rawSeed: Parameters<typeof create>[0] | undefined, seedJobs = 0;
+    const originals: {
+      owner: PreparedRuntimeSourceSeed;
+      proof: PreparedRuntimeSourceCandidate;
+      grant: Parameters<typeof prepare>[0];
+      candidate: Parameters<typeof prepare>[1];
+    }[] = [];
+    let beforeSecondReturn: (() => void) | undefined;
+    t.mock.method(PreparedRuntimeSourceSeed, 'create', (...args: Parameters<typeof create>) => {
+      rawSeed = args[0]; seedJobs++; return create(...args);
+    });
+    t.mock.method(PreparedRuntimeSourceSeed.prototype, 'prepareCandidate',
+      async function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof prepare>) {
+        const proof = await prepare.apply(this, args);
+        originals.push({ owner: this, proof, grant: args[0], candidate: args[1] });
+        if (originals.length === 2) beforeSecondReturn?.();
+        return proof;
+      });
+    const publish = (commandId: string, expectedRevision: string) => f.owner.publish({
+      grant: f.grant, commandId, expectedRevision, candidate: f.candidate,
+    }, () => {});
+    const poisonCandidate = (original: (typeof originals)[number]) => {
+      const input = structuredClone(original.candidate);
+      original.candidate.sourceKind = input.sourceKind === 'path' ? 'override' : 'path';
+      try {
+        assert.throws(() => original.owner.candidateIdentity(original.proof, original.grant, input),
+          { code: 'held' });
+      } finally { original.candidate.sourceKind = input.sourceKind; }
+      assert.throws(() => original.owner.candidateIdentity(original.proof, original.grant, input),
+        { code: 'held' }, 'restoring raw bytes cannot revive the observed nominal loss');
+    };
+    const first = await publish('TEST-purpose-A',
+      (await f.owner.current({ grant: f.grant })).revision);
+    assert.equal(first.phase, 'published');
+    assert.ok(first.selection && originals[0]);
+    const firstBytes = f.commandBytes(first.commandId);
+    const headerBytes = readFileSync(f.headerPath);
+    const indexPath = join(f.root, 'runtime-sources', 'index.json');
+    if (loss === 'ancestor-before-publication') {
+      const indexBytes = readFileSync(indexPath);
+      beforeSecondReturn = () => poisonCandidate(originals[0]!);
+      await assert.rejects(publish('TEST-purpose-B', first.selection.revision), { code: 'held' });
+      assert.equal(f.commands.read('TEST-purpose-B'), undefined);
+      assert.deepEqual(readFileSync(indexPath), indexBytes);
+      assert.equal(f.commandBytes(first.commandId), firstBytes);
+      assert.deepEqual(readFileSync(f.headerPath), headerBytes);
+      assert.deepEqual([seedJobs, originals.length, f.nativeRuns()], [1, 2, 0]);
+      return;
+    }
+    const second = await publish('TEST-purpose-B', first.selection.revision);
+    assert.equal(second.phase, 'published');
+    assert.ok(second.selection && originals[1]);
+    const secondBytes = f.commandBytes(second.commandId);
+    const records = f.records().records, indexBytes = readFileSync(indexPath);
+    if (loss === 'selected-seed') {
+      assert.ok(rawSeed);
+      const original = rawSeed.environment.TEST_AUTH_VALUE;
+      assert.equal(typeof original, 'string');
+      rawSeed.environment.TEST_AUTH_VALUE = 'TEST-changed-original-seed';
+      try { assert.throws(() => originals[1]!.owner.assertCurrent(), { code: 'held' }); }
+      finally { rawSeed.environment.TEST_AUTH_VALUE = original!; }
+      assert.throws(() => originals[1]!.owner.assertCurrent(), { code: 'held' });
+    } else poisonCandidate(originals[loss === 'selected-candidate' ? 1 : 0]!);
+    const next = publish('TEST-purpose-C', second.selection.revision);
+    if (loss === 'ancestor-after-publication') {
+      assert.equal((await next).phase, 'published',
+        'published B keeps its own C without consuming an older nominal-only A proof');
+      assert.deepEqual(f.records().records.slice(0, 2), records);
+      assert.equal(f.records().records.length, 3);
+      assert.throws(() => originals[0]!.owner.candidateIdentity(originals[0]!.proof,
+        originals[0]!.grant, originals[0]!.candidate), { code: 'held' });
+      assert.deepEqual([seedJobs, originals.length, f.nativeRuns()], [1, 3, 0]);
+    } else {
+      await assert.rejects(next, { code: 'held' });
+      assert.equal(f.commands.read('TEST-purpose-C'), undefined);
+      assert.deepEqual(readFileSync(indexPath), indexBytes);
+      assert.deepEqual(f.records().records, records);
+      assert.deepEqual([seedJobs, originals.length, f.nativeRuns()], [1, 2, 0]);
+    }
+    assert.equal(f.commandBytes(first.commandId), firstBytes);
+    assert.equal(f.commandBytes(second.commandId), secondBytes);
+    assert.deepEqual(readFileSync(f.headerPath), headerBytes);
+  });
+}
+
+test('live publication keeps late ancestor custody loss after exact receipt restoration', async (t) => {
+  const f = installedSourceFixture(t, true);
+  const publish = (commandId: string, expectedRevision: string) => f.owner.publish({
+    grant: f.grant, commandId, expectedRevision, candidate: f.candidate,
+  }, () => {});
+  const first = await publish('TEST-late-custody-A',
+    (await f.owner.current({ grant: f.grant })).revision);
+  assert.equal(first.phase, 'published');
+  assert.ok(first.selection);
+  const second = await publish('TEST-late-custody-B', first.selection.revision);
+  assert.equal(second.phase, 'published');
+  assert.ok(second.selection);
+  const saved = f.commands.read(first.commandId);
+  assert.ok(saved?.kind === 'runtime.source' && saved.phase === 'published');
+  const firstBytes = f.commandBytes(first.commandId), secondBytes = f.commandBytes(second.commandId);
+  const headerBytes = readFileSync(f.headerPath), records = f.records().records;
+  let lateRead: Promise<RuntimeSourcePublication | null> | undefined, admissions = 0;
+  await assert.rejects(f.owner.publish({
+    grant: f.grant, commandId: 'TEST-late-custody-C',
+    expectedRevision: second.selection.revision, candidate: f.candidate,
+  }, () => {
+    admissions++;
+    f.commands.write({ ...saved, phase: 'held', resourceHeld: false, reason: 'source-changed' });
+    try {
+      // This real lookup records original custody loss before its first asynchronous boundary.
+      lateRead = f.owner.lookup({ grant: f.grant, commandId: first.commandId });
+      void lateRead.catch(() => {});
+    } finally {
+      writeFileSync(join(f.root, 'management-commands', managementDigest(first.commandId) + '.json'),
+        firstBytes, { mode: 0o600 });
+    }
+  }), { code: 'held' });
+  assert.equal(admissions, 1, 'the original closing boundary was actually reached');
+  assert.ok(lateRead);
+  await assert.rejects(lateRead, { code: 'held' });
+  const pending = f.commands.read('TEST-late-custody-C');
+  assert.ok(pending?.kind === 'runtime.source');
+  assert.notEqual(pending.phase, 'published', 'late original loss cannot publish an ACK');
+  assert.equal(pending.resourceHeld, false);
+  assert.equal(f.records().records.length, 3, 'the pre-ACK physical publication remains owned');
+  assert.deepEqual(f.records().records.slice(0, 2), records);
+  assert.equal(f.commandBytes(first.commandId), firstBytes);
+  assert.equal(f.commandBytes(second.commandId), secondBytes);
+  assert.deepEqual(readFileSync(f.headerPath), headerBytes);
+  assert.deepEqual([f.nativeRuns(), f.nativeCloses()], [0, 0]);
 });
 
 test('installed source joins one actual candidate and blocks conflicting same-family placements', async (t) => {

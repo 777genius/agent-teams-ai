@@ -16,6 +16,7 @@ import { FileRuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { OpenCodeManagementHost } from '../../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeManagementHost.js';
 import { applyOpenCodeRuntimeSource } from '../../../packages/legacy-agent-host/dist/composition/applyOpenCodeRuntimeSource.js';
+import { PreparedRuntimeSourceSeed } from '../../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
 import { publishRuntimeSourceSchema } from '../../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { providerManagementProfileSchema } from '../../../packages/legacy-agent-host/dist/management/profile.js';
@@ -36,7 +37,7 @@ function assertV1Fixture<T extends { provider: string }>(profile: T): asserts pr
 }
 
 /** Original journals and Main policy; inert bytes are never executed and no native broker is opened. */
-function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boolean;
+async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boolean;
   openCode?: boolean; retainOriginal?: boolean; environment?: Record<string, string>;
   managementEnvironment?: Record<string, string> } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-main-source-history-'))); roots.push(root);
@@ -104,13 +105,17 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
     runtime: { members: [member('A'), member('B')], providerTemplates: [template] },
     ...(options.creation ? { creation: { contextIds: ['TEST-context-A'] } } : {}) });
   const expected = { ownerId: context.owner.ownerId, profileId: context.owner.profileId };
-  new FileHostFingerprintIdentity(root, expected, () => {}).createInitial(() => {});
+  const originalHeader = new FileHostFingerprintIdentity(root, expected, () => {}).createInitial(() => {});
+  const assertHeader = () => originalHeader.assertCurrent();
+  const originalSeed = await PreparedRuntimeSourceSeed.create(
+    seed, originalHeader.value.fingerprintKdf, assertHeader, assertHeader
+  );
   const input = publishRuntimeSourceSchema.parse({ grant: { targetId: 'c'.repeat(64), ownerId: context.owner.ownerId,
     ownerRevision: context.owner.revision, contextId: 'TEST-context-A', projectPath: options.creation ? seed.cwd : null, runtimeId: provider,
     profileId: seed.profileId, configRevision: seed.configRevision, teamScopes: [scope('A'), ...(options.allowB ? [scope('B')] : [])] },
     commandId: 'TEST-publish-A', expectedRevision: 'd'.repeat(64), candidate: { sourceKind: 'app-managed', executable: next,
       nativeCli: { executable: next, version, ...(options.openCode ? { generation: 'v1' as const } : {}) }, ...(options.openCode ? { openCodePreferences: preferences } : {}) } });
-  input.expectedRevision = runtimeDigest({ grant: input.grant, seed });
+  input.expectedRevision = originalSeed.selectionDigest(input.grant);
   const store = new FileManagementCommandStore(root);
   const publish = (request: typeof input) => {
     const selection = { previousRevision: request.expectedRevision, commandId: request.commandId,
@@ -118,7 +123,8 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
     const record = { ...selection, revision: runtimeDigest(selection) };
     store.write({ schemaVersion: 1, kind: 'runtime.source', commandId: request.commandId,
       profileId: seed.profileId, configRevision: seed.configRevision, providerId: seed.provider,
-      fingerprint: runtimeDigest(request), selectionDigest: runtimeDigest({ grant: request.grant, seed }), resourceId: request.grant.targetId,
+      fingerprint: runtimeDigest(request), selectionDigest: originalSeed.selectionDigest(request.grant),
+      selectionFingerprintKdf: originalSeed.fingerprintKdf, resourceId: request.grant.targetId,
       resourceHeld: false, sourceId: request.grant.targetId, revision: record.revision,
       expectedRevision: request.expectedRevision, publicationJson: JSON.stringify(request), phase: 'published', nativeVersion: version });
     new FileRuntimeSourceIndex(root, () => {}).publish(record, request.expectedRevision);
@@ -196,7 +202,7 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
 }
 
 it('same original image cannot transfer A source authority to B account and Team', async () => {
-  const f = fixture();
+  const f = await fixture();
   expect(f.main.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))).toBeUndefined();
   await expect(f.prepare(f.main, f.origin('A'), 'member', 1)).rejects.toThrow();
   await expect(f.prepare(f.main, f.origin('B'), 'member', 1)).rejects.toThrow();
@@ -209,7 +215,7 @@ it('same original image cannot transfer A source authority to B account and Team
 });
 
 it('same image and HOME still require exact original Team, scope and recipe association', async () => {
-  const f = fixture({ sameHome: true });
+  const f = await fixture({ sameHome: true });
   expect(f.spec('A')).toEqual(f.spec('B'));
   expect(runtimeSourceRecipeIdentity(f.member('A'))).toEqual(runtimeSourceRecipeIdentity(f.member('B')));
   await f.prepare(f.main, f.origin('A'));
@@ -230,7 +236,7 @@ it('same image and HOME still require exact original Team, scope and recipe asso
 });
 
 it('the existing source grant can explicitly authorize B while preserving B own original namespace', async () => {
-  const f = fixture({ allowB: true });
+  const f = await fixture({ allowB: true });
   await f.prepare(f.main, f.origin('B'), 'member', 1);
   expect(f.main.select(f.spec('B'), f.next.sha256, f.broker, f.admit('B'))?.profile.environment)
     .toEqual(f.profile('B').environment);
@@ -245,7 +251,7 @@ it('the existing source grant can explicitly authorize B while preserving B own 
 });
 
 it('an original template admits an eligible new Team/worktree, never relabels an existing Team', async () => {
-  const f = fixture({ creation: true, sameHome: true });
+  const f = await fixture({ creation: true, sameHome: true });
   const selected = { ...f.template, association: captureWindowsSourceAssociation('template', f.template, 0)! };
   const main = f.createMain([selected]);
   const cwd = join(f.root, 'TEST-worktree'); mkdirSync(cwd);
@@ -271,7 +277,7 @@ it('an original template admits an eligible new Team/worktree, never relabels an
 });
 
 it('cold Main validates the original history and rechecks its successful receipt before resume', async () => {
-  const f = fixture();
+  const f = await fixture();
   await f.prepare(f.main, f.origin('A'));
   const capture = f.main.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))!;
   const cold = f.createMain([f.profile('A')]);
@@ -285,7 +291,7 @@ it('cold Main validates the original history and rechecks its successful receipt
 
 
 it('retained A and published B keep their entire environment through cold Main prepare and resume', async () => {
-  const f = fixture({ retainOriginal: true, environment: {
+  const f = await fixture({ retainOriginal: true, environment: {
     PATH: 'TEST captured path', NODE_OPTIONS: '--conditions=TEST-original', TEST_IMMUTABLE: 'original',
   } });
   const cold = f.createMain([f.profile('A')]);
@@ -317,7 +323,7 @@ function constructedManagementProfile(profile: ConstructorParameters<typeof Open
 }
 
 it('published V1 source/default and two model-limit overlays admit eligible member and template management probes', async () => {
-  const f = fixture({ openCode: true, creation: true, sameHome: true });
+  const f = await fixture({ openCode: true, creation: true, sameHome: true });
   for (const kind of ['member', 'template'] as const) {
     const original = kind === 'member' ? f.member('A') : f.template;
     if (original.provider !== 'opencode') throw new Error('TEST V1 source');
@@ -356,7 +362,7 @@ it('published V1 source/default and two model-limit overlays admit eligible memb
 });
 
 it('published ordinary V1 management admits actual same-value limit reconstruction without normalizing captured bytes', async () => {
-  const f = fixture({ openCode: true });
+  const f = await fixture({ openCode: true });
   if (f.seed.provider !== 'opencode') throw new Error('TEST V1 management');
   const published = { ...applyOpenCodeRuntimeSource(f.seed, f.input.candidate), executable: f.next };
   const limited = withOpenCodeModelLimits(published, { providerId: 'TEST-provider', modelId: 'TEST-source',
@@ -377,7 +383,7 @@ it('published ordinary V1 management admits actual same-value limit reconstructi
 });
 
 it('published V1 general coordination uses its actual pure builders and keeps immutable entries in cold Main', async () => {
-  const f = fixture({ openCode: true, managementEnvironment: { HOME: 'C:\\TEST\\source-home',
+  const f = await fixture({ openCode: true, managementEnvironment: { HOME: 'C:\\TEST\\source-home',
     USERPROFILE: 'C:\\TEST\\source-home', XDG_CONFIG_HOME: 'C:\\TEST\\source-config', XDG_DATA_HOME: 'C:\\TEST\\source-data',
     XDG_CACHE_HOME: 'C:\\TEST\\source-cache', XDG_STATE_HOME: 'C:\\TEST\\source-state' } });
   if (f.seed.provider !== 'opencode') throw new Error('TEST V1 source');

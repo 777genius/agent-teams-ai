@@ -14,6 +14,7 @@ import { treeHash } from '../../../packages/legacy-agent-host/tests/fixtures/nat
 import { DesktopBackendManagementTargets } from '../../../src/features/agent-backend/main/composition/DesktopBackendManagementTargets';
 import { CapturedHostClient } from '../../../src/features/agent-backend/main/infrastructure/CapturedHostClient';
 import * as capturedHostDiagnostics from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
+import { HostClientError } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
 import {
   RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST,
   RUNTIME_PROVIDER_MANAGEMENT_CLEAR_PROJECT_DEFAULT,
@@ -153,6 +154,10 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     totalFields: ['phase', 'count', 'totalMs', 'maxMs'], totals: [...timingTotals].map(([name, row]) => [name, ...row]) });
   let timeoutTiming: ReturnType<typeof timingObservation> | undefined;
   type SourceMethod = 'recover' | 'current' | 'refreshConfiguration' | 'lookup';
+  type PreferenceMethod = SourceMethod | 'catalog' | 'probe.start' | 'probe.read' | 'probe.cancel';
+  type PreferenceFailure = { ipc: number; method: PreferenceMethod; code: string; outcome: string };
+  let lastPreferenceFailure: PreferenceFailure | null = null;
+  let timeoutPreferenceFailure: PreferenceFailure | null | undefined;
   type SourceRequest = [ipc: number, method: SourceMethod, enteredMs: number,
     outcome: 'pending' | Exclude<LimitsOutcome, 'entered'>, durationMs: number | null];
   const sourceRequests: SourceRequest[] = [];
@@ -202,6 +207,13 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         ...(timeoutTiming ?? timingObservation()) });
       if (Buffer.byteLength(line) <= 4096) console.log(line);
     } catch { /* Timing cannot replace the original refusal or its existing diagnostic. */ }
+  });
+  onTestFailed(() => {
+    try {
+      const line = JSON.stringify({ kind: 'TEST_PREFERENCE_RPC_FAILURE', diagnosticOnly: true,
+        failure: timeoutPreferenceFailure === undefined ? lastPreferenceFailure : timeoutPreferenceFailure });
+      if (Buffer.byteLength(line) <= 1024) console.log(line);
+    } catch { /* Preserve the original refusal and its existing diagnostics. */ }
   });
   const repo = resolve(import.meta.dirname, '../../..');
   reportPhase('source-capture');
@@ -422,6 +434,8 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const failures: unknown[] = [];
   let nativePids: number[] = [];
   let shutdowns = 0;
+  let collectHostCpu: (() => Promise<void>) | undefined;
+  let restoreHostCpu: (() => void) | undefined;
   const close = () => (closing ??= (async () => {
     phase = 'shutdown';
     await shutdownDesktopAgentBackend();
@@ -439,6 +453,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       try { timeoutObservation ??= observation(); }
       catch { /* Diagnostic failure cannot prevent original cleanup. */ }
       try { timeoutTiming ??= timingObservation(); } catch { /* Keep the original cutoff. */ }
+      timeoutPreferenceFailure = lastPreferenceFailure;
     }
     return cleanup();
   });
@@ -517,6 +532,62 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       return result;
     };
   });
+  // Explicit diagnostic run only; the original acceptance run never installs this observer.
+  if (process.env.TEST_CAPTURED_MANAGEMENT_HOST_CPU === '1') {
+    const emitCpu = (value: unknown) => {
+      if (passed && !context.signal.aborted && failures.length === 0) return;
+      try {
+        const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_HOST_CPU', diagnosticOnly: true,
+          scope: 'first-original-host-startup-through-cleanup', includesPostCutoffCleanup: true, observation: value });
+        if (Buffer.byteLength(line) <= 4096) console.log(line);
+      } catch { /* CPU diagnostics cannot replace the original outcome. */ }
+    };
+    collectHostCpu = async () => emitCpu({ status: 'unavailable', reason: 'setup-unavailable' });
+    try {
+      const [launch, cpu] = await Promise.all([
+        import('../../../src/main/utils/linuxChildLaunch'),
+        import('../../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/passive-diagnostics'),
+      ]);
+      const filename = 'TEST-original-host.cpuprofile', intervalUs = 10000 as const;
+      const profilePath = join(root, filename), fresh = !(await readdir(root)).includes(filename);
+      let profiled = false, originalExited = false;
+      let originalProfilePath: string | undefined;
+      collectHostCpu = async () => {
+        const profile = await cpu.readOriginalHostCpuProfile(originalProfilePath, originalExited, intervalUs);
+        emitCpu({ status: profile.status, ...(profile.status === 'unavailable' ? { reason: profile.reason } : {}),
+          rawDiscarded: profile.rawDiscarded, originalChildClosed: originalExited,
+          projection: cpu.projectOriginalHostCpuFailure(profile) });
+      };
+      if (fresh && !context.signal.aborted) {
+        const original = launch.spawnWithLinuxChildLaunch;
+        const profileSha = hash(nativeBytes), descriptorSha = hash(descriptorBytes), cwd = join(root, 'workspace');
+        onTestFinished(() => restoreHostCpu?.());
+        const observer = vi.spyOn(launch, 'spawnWithLinuxChildLaunch');
+        const installed = launch.spawnWithLinuxChildLaunch;
+        restoreHostCpu = () => {
+          try { if (launch.spawnWithLinuxChildLaunch === installed) observer.mockRestore(); }
+          catch { /* Restore cannot replace original cleanup. */ }
+        };
+        observer.mockImplementation(function (this: unknown, ...args: Parameters<typeof original>): ReturnType<typeof original> {
+          const [command, argv, options] = args;
+          if (profiled || command !== node || argv.length !== 1 || argv[0] !== hostEntry ||
+              options?.cwd !== cwd || options.env?.LEGACY_AGENT_HOST_PROFILE_PATH !== nativeProfilePath ||
+              options.env?.LEGACY_AGENT_HOST_PROFILE_SHA256 !== profileSha ||
+              options.env?.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND !== 'desktop' ||
+              options.env?.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH !== descriptorPath ||
+              options.env?.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256 !== descriptorSha)
+            return original.apply(this, args);
+          profiled = true;
+          const child = original.call(this, command, ['--cpu-prof', `--cpu-prof-dir=${root}`,
+            `--cpu-prof-name=${filename}`, `--cpu-prof-interval=${intervalUs}`, ...argv], options);
+          originalProfilePath = profilePath;
+          try { child.once('close', () => { originalExited = true; }); }
+          catch { /* An unobserved original close leaves the profile unavailable. */ }
+          return child;
+        });
+      }
+    } catch { restoreHostCpu?.(); }
+  }
   try {
     connect();
     const invokeStatus = <T>(channel: string, ...payload: unknown[]) =>
@@ -822,6 +893,14 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       ['runtime.source.recover', 'recover'], ['runtime.source.current', 'current'],
       ['runtime.source.refreshConfiguration', 'refreshConfiguration'], ['runtime.source.lookup', 'lookup'],
     ]);
+    const preferenceMethods = new Map<string, PreferenceMethod>([...sourceMethods,
+      ['management.catalog', 'catalog'], ['management.probe.start', 'probe.start'],
+      ['management.probe.read', 'probe.read'], ['management.probe.cancel', 'probe.cancel'],
+    ]);
+    const clientCodes = ['invalid-profile', 'profile-mismatch', 'protocol-error', 'transport-closed',
+      'request-timeout', 'capacity-exceeded', 'shutting-down', 'remote-error', 'remote-rejected'] as const;
+    const clientOutcomes = ['not-dispatched', 'unknown', 'rejected'] as const;
+    const responseCodes = ['invalid', 'conflict', 'busy', 'held', 'invalid-profile', 'unavailable', 'profile-changed'] as const;
     const preferenceStages = new Map([
       [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
       [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
@@ -829,26 +908,42 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const requestOwner = CapturedHostClient.prototype, originalRequest = requestOwner.request;
     function requestObserver(this: CapturedHostClient, ...args: Parameters<typeof originalRequest>): ReturnType<typeof originalRequest> {
       let record: SourceRequest | undefined;
+      let correlation: Pick<PreferenceFailure, 'ipc' | 'method'> | undefined;
       try {
         const method = sourceMethods.get(args[0]), row = pending.values().next().value;
-        if (method && pending.size === 1 && dispatched - settled === 1 && row &&
+        if (pending.size === 1 && dispatched - settled === 1 && row &&
           preferenceStages.get(row.ordinal) === row.stage) {
-          record = [row.ordinal, method, elapsed(), 'pending', null];
-          sourceRequests.push(record);
-          if (sourceRequests.length > 8) { sourceRequests.shift(); sourceRequestsOverflow = true; }
+          const failureMethod = preferenceMethods.get(args[0]);
+          if (failureMethod) correlation = { ipc: row.ordinal, method: failureMethod };
+          if (method) {
+            record = [row.ordinal, method, elapsed(), 'pending', null];
+            sourceRequests.push(record);
+            if (sourceRequests.length > 8) { sourceRequests.shift(); sourceRequestsOverflow = true; }
+          }
         }
       } catch { /* Diagnostic correlation cannot change the original request. */ }
-      const finish = (outcome: Exclude<LimitsOutcome, 'entered'>) => {
+      const finish = (outcome: Exclude<LimitsOutcome, 'entered'>, value?: unknown) => {
         try {
           if (record) { record[3] = outcome; record[4] = Math.max(0, elapsed() - record[2]); }
+          if (!correlation || !value || typeof value !== 'object' || Array.isArray(value)) return;
+          const rawCode: unknown = Object.getOwnPropertyDescriptor(value, 'code')?.value;
+          if (outcome !== 'fulfilled' && value instanceof HostClientError) {
+            const rawOutcome: unknown = Object.getOwnPropertyDescriptor(value, 'outcome')?.value;
+            const code = clientCodes.find(allowed => allowed === rawCode);
+            const requestOutcome = clientOutcomes.find(allowed => allowed === rawOutcome);
+            if (code && requestOutcome) lastPreferenceFailure = { ...correlation, code, outcome: requestOutcome };
+          } else if (outcome === 'fulfilled' && Object.getOwnPropertyDescriptor(value, 'ok')?.value === false) {
+            const code = responseCodes.find(allowed => allowed === rawCode);
+            if (code) lastPreferenceFailure = { ...correlation, code, outcome: 'unsuccessful' };
+          }
         } catch { /* Settlement observation cannot replace the original result. */ }
       };
       let original: ReturnType<typeof originalRequest>;
       try { original = originalRequest.apply(this, args); }
-      catch (error) { finish('threw'); throw error; }
-      if (record) {
+      catch (error) { finish('threw', error); throw error; }
+      if (record || correlation) {
         try {
-          void original.then(() => finish('fulfilled'), () => finish('rejected')).catch(() => undefined);
+          void original.then(value => finish('fulfilled', value), error => finish('rejected', error)).catch(() => undefined);
         } catch { /* Return the same original Promise if observation itself fails. */ }
       }
       return original;
@@ -919,20 +1014,18 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       allProjectsDefaultModel: 'TEST-api/TEST-model',
     });
     reportPhase('preferences-project-default');
-    expect(
-      (
-        await invoke<Dto.RuntimeProviderManagementViewResponse>(
-          RUNTIME_PROVIDER_MANAGEMENT_SET_DEFAULT_MODEL,
-          {
-            runtimeId: 'opencode',
-            providerId: 'TEST-api',
-            modelId: 'TEST-api/TEST-model',
-            scope: 'project',
-            projectPath: join(root, 'workspace'),
-          }
-        )
-      ).view
-    ).toMatchObject({ defaultModelSource: 'project' });
+    const projectSaved = await invoke<Dto.RuntimeProviderManagementViewResponse>(
+      RUNTIME_PROVIDER_MANAGEMENT_SET_DEFAULT_MODEL,
+      {
+        runtimeId: 'opencode',
+        providerId: 'TEST-api',
+        modelId: 'TEST-api/TEST-model',
+        scope: 'project',
+        projectPath: join(root, 'workspace'),
+      }
+    );
+    expect(projectSaved.error).toBeUndefined();
+    expect(projectSaved.view).toMatchObject({ defaultModelSource: 'project' });
     expect(JSON.parse(await readFile(globalPreferencePath, 'utf8'))).toMatchObject({
       modelLimitOverrides: preservedLimits,
       custom: 'TEST-global-preserved',
@@ -1202,6 +1295,11 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       phase = 'complete';
     } catch (error) {
       failures.push(error);
+    } finally {
+      if (collectHostCpu) {
+        try { await collectHostCpu(); } catch { /* Preserve the original cleanup outcome. */ }
+      }
+      restoreHostCpu?.();
     }
   }
   if (failures.length === 1 && failures[0] instanceof Error) throw failures[0];
