@@ -117,7 +117,7 @@ async function fixture() {
 describe('original uncontinued Host roster settlement', () => {
   it('settles a durable preparation whose first capture association was never published', async () => {
     const f = await fixture();
-    expect(f.host.snapshot().bindings[0]!.teamResourceRef).not.toBe(f.capture.teamId);
+    expect(f.host.snapshot().bindings[0].teamResourceRef).not.toBe(f.capture.teamId);
     expect(
       await settleUncontinuedHostRoster(
         f.operation,

@@ -22,6 +22,7 @@ import { captureOpenCodeManagementCoordinates } from '../dist/composition/captur
 import { deriveProtectedMaterialFingerprint } from '../dist/management/deriveProtectedMaterialFingerprint.js';
 import { deriveSecretFingerprint, secretFingerprintsEqual } from '../dist/management/secretFingerprint.js';
 import { credentialCommandSchema } from '../dist/management/CredentialCommandOwner.js';
+import { runtimeSourceFamilyAddress } from '../dist/composition/runtimeSourceContracts.js';
 import type { CredentialCommand } from '../dist/management/CredentialCommandOwner.js';
 import type { ManagementTarget } from '../dist/management/commandRecords.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
@@ -656,9 +657,21 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     await observeNative([a1]);
     const originalCatalogPids = await children();
     assert.equal(originalCatalogPids.length, 1, 'the rejected source retains one original catalog owner');
-    const grant: RuntimeSourceGrant = { targetId: 'c'.repeat(64), ownerId: profile.owner.ownerId,
-      ownerRevision: profile.owner.revision, contextId: 'TEST-context', projectPath: join(root, 'workspace'),
-      runtimeId: 'opencode', ...target, teamScopes: [] };
+    const placement = { contextId: 'TEST-context', projectPath: join(root, 'workspace') };
+    const { sourceId } = runtimeSourceFamilyAddress({
+      version: 1,
+      kind: 'host-profile',
+      owner: {
+        ownerId: profile.owner.ownerId,
+        profileId: profile.owner.profileId,
+        storageRoot: profile.owner.storageRoot,
+      },
+      slot: { runtimeId: 'opencode', managementSlot: 0, profileId: originalProfile.profileId },
+    }, placement);
+    const grant: RuntimeSourceGrant = { targetId: sourceId, ownerId: profile.owner.ownerId,
+      ownerRevision: profile.owner.revision, ...placement,
+      runtimeId: 'opencode', ...target, teamScopes: [],
+      sourceAuthority: { version: 1, kind: 'host-profile' } };
     const current = value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant }));
     const candidate: RuntimeSourceCandidate = { sourceKind: 'captured', executable: profile.management![0]!.executable };
     const published = value<RuntimeSourcePublication>(await host!.rpc('runtime.source.publish', {

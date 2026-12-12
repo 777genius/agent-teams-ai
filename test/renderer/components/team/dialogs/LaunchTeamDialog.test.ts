@@ -252,6 +252,7 @@ vi.mock('@renderer/api', () => ({
     ]),
     getDashboardRecentProjects: vi.fn(async () => ({ projects: [] })),
     organizations: {
+      assignTeamToUnit: vi.fn(async () => undefined),
       getOrganizationStructure: vi.fn(() =>
         Promise.resolve({
           organizations: [],
@@ -3069,6 +3070,116 @@ describe('LaunchTeamDialog', () => {
         }
       } finally {
         await act(async () => root.unmount());
+      }
+    }
+  );
+
+  it.each(['valid', 'unknown-organization', 'unknown-parent'] as const)(
+    'keeps config-only Create closed until its original organization placement resolves (%s)',
+    async (outcome) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      type Structure = Awaited<ReturnType<typeof api.organizations.getOrganizationStructure>>;
+      const placement = { organizationId: 'TEST-organization', parentUnitId: 'TEST-root' };
+      const previousPlacement = {
+        organizationPlacementEnabled: createTeamDraftMock.state.organizationPlacementEnabled,
+        organizationPlacementOrganizationId:
+          createTeamDraftMock.state.organizationPlacementOrganizationId,
+        organizationPlacementParentId: createTeamDraftMock.state.organizationPlacementParentId,
+      };
+      Object.assign(createTeamDraftMock.state, {
+        launchTeam: false,
+        soloTeam: true,
+        runtimeSelectionVersion: 1,
+        runtimeProviderId: 'anthropic',
+        runtimeModel: '',
+        organizationPlacementEnabled: true,
+        organizationPlacementOrganizationId: placement.organizationId,
+        organizationPlacementParentId: placement.parentUnitId,
+      });
+      const organizationId =
+        outcome === 'unknown-organization' ? 'TEST-other-organization' : placement.organizationId;
+      const rootId = outcome === 'unknown-parent' ? 'TEST-other-root' : placement.parentUnitId;
+      const structure: Structure = {
+        organizations: [{ id: organizationId, name: 'TEST Organization', rootNodeId: rootId }],
+        activeOrganizationId: organizationId,
+        units: [
+          {
+            id: rootId,
+            organizationId,
+            parentId: null,
+            kind: 'organization',
+            label: 'TEST Root',
+          },
+        ],
+        relations: [],
+        availableTeams: [],
+        source: 'configured',
+      };
+      let resolveStructure!: (value: Structure) => void;
+      const pendingStructure = new Promise<Structure>((resolve) => {
+        resolveStructure = resolve;
+      });
+      vi.mocked(api.organizations.getOrganizationStructure).mockReturnValueOnce(pendingStructure);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              defaultProjectPath: '/tmp/project',
+              initialOrganizationPlacement: placement,
+              onClose: vi.fn(),
+              onCreate: vi.fn(async () => {}),
+              onOpenTeam: vi.fn(),
+            })
+          );
+          await flush();
+        });
+        const submit = Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Create'
+        )!;
+        expect(api.organizations.getOrganizationStructure).toHaveBeenCalledTimes(1);
+        expect(submit.disabled, host.textContent ?? '').toBe(true);
+        await act(async () => {
+          submit.click();
+          await flush();
+        });
+        expect(api.teams.createConfig).not.toHaveBeenCalled();
+        expect(api.organizations.assignTeamToUnit).not.toHaveBeenCalled();
+        await act(async () => {
+          resolveStructure(structure);
+          await flush();
+        });
+        expect(submit.disabled, host.textContent ?? '').toBe(outcome !== 'valid');
+        await act(async () => {
+          submit.click();
+          await flush();
+        });
+        if (outcome === 'valid') {
+          expect(api.teams.createConfig).toHaveBeenCalledTimes(1);
+          expect(api.organizations.assignTeamToUnit).toHaveBeenCalledExactlyOnceWith({
+            ...placement,
+            teamName: 'team-alpha',
+            label: 'team-alpha',
+          });
+        } else {
+          expect(api.teams.createConfig).not.toHaveBeenCalled();
+          expect(api.organizations.assignTeamToUnit).not.toHaveBeenCalled();
+        }
+        expect(api.organizations.getOrganizationStructure).toHaveBeenCalledTimes(1);
+      } finally {
+        await act(async () => {
+          root.unmount();
+          resolveStructure(structure);
+          await flush();
+        });
+        Object.assign(createTeamDraftMock.state, previousPlacement);
       }
     }
   );

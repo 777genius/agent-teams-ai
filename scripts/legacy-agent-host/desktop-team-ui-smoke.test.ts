@@ -3330,7 +3330,7 @@ async function selectionStoppedConvergence(options: {
   modes?: string[]; tables?: boolean[]; guardMs?: number[]; readMs?: number[]; bindingMismatch?: boolean;
 } = {}) {
   const { stripTypeScriptTypes } = await import('node:module');
-  const { hostTeamRunId } = await import('../../src/features/agent-backend/contracts/teamRunSelection.ts');
+  const { hostTeamRunId, hostLaunchRunId } = await import('../../src/features/agent-backend/contracts/teamRunSelection.ts');
   const { desktopJsLiteral: literal } = await import('./desktop-ui-controls.ts');
   const source = (await readFile(new URL('./desktop-emulated-selection-ui.ts', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
   const pollBegin = '  const poll = async <T>(', pollEnd = '  const visible = (text: string) =>';
@@ -3341,7 +3341,7 @@ async function selectionStoppedConvergence(options: {
   const actual = stripTypeScriptTypes(source.slice(source.indexOf(pollBegin), source.indexOf(pollEnd)) +
     source.slice(source.indexOf(stopBegin), source.indexOf(stopEnd)));
   const makeStop = Function('environment', `'use strict';
-    const {assert,effects,ui,cdp,options,processTable,literal,hostTeamSelectionKey,hostTeamRunId,Date,setTimeout}=environment;
+    const {assert,effects,ui,cdp,options,processTable,literal,hostTeamSelectionKey,hostTeamRunId,hostLaunchRunId,Date,setTimeout}=environment;
     ${actual}
     return stop;`) as (environment: Record<string, unknown>) => (live: unknown, observeStoppedUi?: boolean) => Promise<unknown>;
   const key = hostTeamSelectionKey('TEST-selection-owner');
@@ -3357,7 +3357,7 @@ async function selectionStoppedConvergence(options: {
       sessions++; trace.push('session');
       return { phase: 'closed', custody: 'released', binding: options.bindingMismatch ? { ...binding, generation: 'TEST-other' } : { ...binding } };
     } };
-  const stop = makeStop({ assert, literal, hostTeamSelectionKey, hostTeamRunId,
+  const stop = makeStop({ assert, literal, hostTeamSelectionKey, hostTeamRunId, hostLaunchRunId,
     Date: { now: () => now }, setTimeout(done: () => void, delay: number) {
       assert.equal(delay, 100); delays.push(delay); now += delay; done();
     },

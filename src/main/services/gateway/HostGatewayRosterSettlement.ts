@@ -70,7 +70,7 @@ export async function settleUncontinuedHostRoster(
       reads.matchesNativeTeam(entry, capture.teamId)
   );
   if (executions.length !== 1) return false;
-  const execution = executions[0]!;
+  const execution = executions[0];
   for (const row of rows) {
     if (
       row.memberName !== capture.target.name ||

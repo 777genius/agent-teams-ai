@@ -22,6 +22,7 @@ import {
   validateStoppedSnapshot,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import { createFilesystemTeamOwner } from '@agent-teams/legacy-agent-host/team/filesystem';
+import Database from 'better-sqlite3-node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
@@ -33,13 +34,21 @@ import { createRetainedLegacyOpenDiagnostic } from '../../../src/features/agent-
 import { readLegacyStoppedNativeCustody } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { prepareStoppedLegacyImport } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/prepareStoppedLegacyImport';
 import { ApplicationCommandRunner } from '../../../src/features/application-command-ledger';
+import { InternalStorageBackendSelector } from '../../../src/features/internal-storage/main/composition/InternalStorageBackendSelector';
+import { InternalStorageWorkerCore } from '../../../src/features/internal-storage/main/infrastructure/worker/InternalStorageWorkerCore';
 import { MemberWorkSyncReconciler } from '../../../src/features/member-work-sync/core/application/MemberWorkSyncReconciler';
 import { MemberWorkSyncTeamOperationGate } from '../../../src/features/member-work-sync/core/application/MemberWorkSyncTeamOperationGate';
 import { createMemberWorkSyncFeature } from '../../../src/features/member-work-sync/main/composition/createMemberWorkSyncFeature';
 import { captureLegacySourceReadFence } from '../../../src/features/member-work-sync/main/composition/legacySourceWorkSyncAdmission';
+import { BackendSelectingMemberWorkSyncStore } from '../../../src/features/member-work-sync/main/infrastructure/BackendSelectingMemberWorkSyncStore';
 import { HmacMemberWorkSyncReportTokenAdapter } from '../../../src/features/member-work-sync/main/infrastructure/HmacMemberWorkSyncReportTokenAdapter';
-import { JsonMemberWorkSyncStore } from '../../../src/features/member-work-sync/main/infrastructure/JsonMemberWorkSyncStore';
+import {
+  buildPendingReportIntentId,
+  JsonMemberWorkSyncStore,
+} from '../../../src/features/member-work-sync/main/infrastructure/JsonMemberWorkSyncStore';
+import { MemberWorkSyncSqliteImporter } from '../../../src/features/member-work-sync/main/infrastructure/MemberWorkSyncSqliteImporter';
 import { MemberWorkSyncStorePaths } from '../../../src/features/member-work-sync/main/infrastructure/MemberWorkSyncStorePaths';
+import { SqliteMemberWorkSyncStore } from '../../../src/features/member-work-sync/main/infrastructure/SqliteMemberWorkSyncStore';
 import { TaskBoardCommandFacade } from '../../../src/features/task-board-commands';
 import { createLegacySourceWriteAdmissionPolicy } from '../../../src/main/composition/legacySourceWriteAdmission';
 import { isLegacySavedTeamProductRecords } from '../../../src/main/services/team/LegacySavedTeamNativeIdentity';
@@ -47,6 +56,7 @@ import {
   captureLegacyNativeStop,
   readLegacyNativeStopRelease,
 } from '../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
+import { readLegacyEmptyWorkSyncCensus } from '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { TeamBackupService } from '../../../src/main/services/team/TeamBackupService';
 import { TeamConfigReader } from '../../../src/main/services/team/TeamConfigReader';
 import { TeamDataService } from '../../../src/main/services/team/TeamDataService';
@@ -60,6 +70,7 @@ import {
   recordOwnedUnixProcessGroup,
   recordVerifiedCliProcessRelease,
 } from '../../../src/main/utils/cliProcessCustody';
+import { InProcessGateway } from '../internal-storage/helpers/InProcessGateway';
 
 import type { StoppedImportPrepareObservation } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createStoppedImportDiagnostic';
 import type { RetainedLegacyOpenDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract';
@@ -360,6 +371,27 @@ function writeEmptyCaughtUpWorkSync(f: ReturnType<typeof fixture>) {
   return { incarnation, journalPath, journal };
 }
 
+function seedEmptyWorkSyncReplica(f: ReturnType<typeof fixture>) {
+  const directory = join(f.team, '.member-work-sync');
+  const path = join(directory, 'sqlite-fallback-replica.json');
+  const value = {
+    schemaVersion: 1, state: 'clean', updatedAt: '2026-12-12T00:00:00.000Z',
+    snapshot: { statuses: [], reportIntents: [], outboxItems: [], metricEvents: [], filesToArchive: [] },
+  };
+  mkdirSync(directory);
+  writeFileSync(path, JSON.stringify(value));
+  return { directory, path, value };
+}
+
+async function expectEmptyWorkSyncHold(f: ReturnType<typeof fixture>) {
+  const error = await f.source.fenced(() => f.source.describe()).catch((caught: unknown) => caught);
+  expect(error).toMatchObject({ reason: 'native-custody-unverified' });
+  expect(readLegacyStoppedNativeCustody(error)).toEqual({
+    launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
+    firstBlockingArtifact: 'work-sync',
+  });
+}
+
 describe('actual legacy source owners and existing fences', () => {
   it('preserves never-launched source admission after an ordinary empty WorkSync metrics read', async () => {
     const untouched = fixture();
@@ -387,6 +419,183 @@ describe('actual legacy source owners and existing fences', () => {
       sourceTeamName: before.sourceTeamName,
       obligations: before.obligations,
     });
+  });
+
+  it('preserves never-launched source export after an ordinary SQLite WorkSync metrics read', async () => {
+    const f = fixture();
+    const original = await exportStoppedTeam(f.source);
+    const runtime = f.provisioning.readStoppedTeamImportRuntimeFacts(f.teamName);
+    const storePaths = new MemberWorkSyncStorePaths(join(f.root, 'claude/teams'));
+    const core = new InternalStorageWorkerCore({
+      databasePath: join(f.root, 'app/storage/app.db'),
+      createDatabase: (file) => new Database(file),
+    });
+    try {
+      const gateway = new InProcessGateway(core);
+      const selector = new InternalStorageBackendSelector(() => gateway.ping());
+      const jsonStore = new JsonMemberWorkSyncStore(storePaths);
+      const sqliteStore = new SqliteMemberWorkSyncStore({
+        gateway,
+        importer: new MemberWorkSyncSqliteImporter({ gateway, jsonStore }),
+        buildReportIntentId: buildPendingReportIntentId,
+      });
+      const store = new BackendSelectingMemberWorkSyncStore(selector, sqliteStore, jsonStore, {
+        gateway,
+        paths: storePaths,
+        fallbackRequiresReplica: false,
+      });
+      expect(existsSync(storePaths.getTeamDir(f.teamName))).toBe(false);
+      expect(await store.readTeamMetrics(f.teamName)).toMatchObject({
+        teamName: f.teamName,
+        memberCount: 0,
+        actionableItemCount: 0,
+        wouldNudgeCount: 0,
+        fingerprintChangeCount: 0,
+        recentEvents: [],
+      });
+      expect(selector.getBackendKind()).toBe('sqlite');
+      expect(await gateway.readPrimaryIncarnation(f.teamName)).toBeNull();
+      expect(await gateway.listTeamSnapshot(f.teamName)).toEqual({
+        statuses: [],
+        reportIntents: [],
+        outboxItems: [],
+        metricEvents: [],
+      });
+      expect(readdirSync(storePaths.getTeamDir(f.teamName))).toEqual([
+        'sqlite-fallback-replica.json',
+      ]);
+      const replicaPath = storePaths.getSqliteFallbackReplicaPath(f.teamName);
+      const replicaBytes = readFileSync(replicaPath);
+      const replica: unknown = JSON.parse(replicaBytes.toString('utf8'));
+      expect(replica).toEqual({
+        schemaVersion: 1,
+        state: 'clean',
+        updatedAt: expect.any(String),
+        snapshot: {
+          statuses: [],
+          reportIntents: [],
+          outboxItems: [],
+          metricEvents: [],
+          filesToArchive: [],
+        },
+      });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        obligations: original.header.obligations,
+      });
+      const exported = await exportStoppedTeam(f.source);
+      expect(exported.files.filter((file) => file.disposition !== 'excluded')).toEqual(
+        original.files.filter((file) => file.disposition !== 'excluded')
+      );
+      expect(
+        exported.files.find((file) => file.path === '.member-work-sync/sqlite-fallback-replica.json')
+      ).toEqual({
+        category: 'team',
+        path: '.member-work-sync/sqlite-fallback-replica.json',
+        size: replicaBytes.length,
+        disposition: 'excluded',
+      });
+      expect(readFileSync(replicaPath)).toEqual(replicaBytes);
+      expect(f.provisioning.readStoppedTeamImportRuntimeFacts(f.teamName)).toEqual(runtime);
+      expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
+    } finally {
+      core.close();
+    }
+  });
+
+  it('keeps malformed, bound, dirty and nonempty WorkSync replicas held', async () => {
+    const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
+    for (const value of [
+      null, '{', ' '.repeat(1024 * 1024 + 1),
+      { ...replica.value, schemaVersion: 2 },
+      { ...replica.value, state: 'dirty' },
+      { ...replica.value, updatedAt: 'invalid' },
+      { ...replica.value, incarnation: 'TEST-owned-incarnation' },
+      { ...replica.value, candidate: {} },
+      { ...replica.value, reportToken: 'TEST-owned-token' },
+      { ...replica.value, snapshot: { ...replica.value.snapshot, unknown: [] } },
+      ...Object.keys(replica.value.snapshot).map((key) => ({
+        ...replica.value, snapshot: { ...replica.value.snapshot, [key]: [{}] },
+      })),
+    ]) {
+      writeFileSync(replica.path, typeof value === 'string' ? value : JSON.stringify(value));
+      await expectEmptyWorkSyncHold(f);
+    }
+  });
+
+  it('keeps foreign WorkSync entries, nested journals and physical aliases held', async () => {
+    for (const kind of ['extra-file', 'prefix', 'nested', 'hard-link', 'directory-link', 'member-link'] as const) {
+      const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
+      if (kind === 'extra-file') writeFileSync(join(replica.directory, 'report-token-secret.json'), '{}');
+      if (kind === 'prefix') renameSync(replica.directory, `${replica.directory}-other`);
+      if (kind === 'nested') mkdirSync(join(f.team, 'members/team-lead/.member-work-sync-extra'), { recursive: true });
+      if (kind === 'hard-link') fs.linkSync(replica.path, join(f.root, 'TEST-other-link'));
+      if (kind === 'directory-link') {
+        const retained = join(f.root, 'TEST-retained-replica');
+        renameSync(replica.directory, retained);
+        fs.symlinkSync(retained, replica.directory, 'junction');
+      }
+      if (kind === 'member-link') {
+        mkdirSync(join(f.team, 'members'));
+        fs.symlinkSync(replica.directory, join(f.team, 'members/team-lead'), 'junction');
+      }
+      await expectEmptyWorkSyncHold(f);
+    }
+    const f = fixture();
+    seedEmptyWorkSyncReplica(f);
+    expect(() => readLegacyEmptyWorkSyncCensus(`${f.team}/.`)).toThrow();
+  });
+
+  it('refuses replacement of an empty WorkSync file during its original bounded read', async () => {
+    const f = fixture(), replica = seedEmptyWorkSyncReplica(f), originalOpen = fs.openSync;
+    const bytes = readFileSync(replica.path);
+    let replaced = false;
+    const open = vi.spyOn(fs, 'openSync').mockImplementation((...args: Parameters<typeof originalOpen>) => {
+      const fd = originalOpen(...args);
+      if (args[0] === replica.path && !replaced) {
+        replaced = true;
+        renameSync(replica.path, join(f.root, 'TEST-original-replica'));
+        writeFileSync(replica.path, bytes);
+      }
+      return fd;
+    });
+    syncBuiltinESMExports();
+    try {
+      await expectEmptyWorkSyncHold(f);
+      expect(replaced).toBe(true);
+      expect(readFileSync(replica.path)).toEqual(bytes);
+    } finally {
+      open.mockRestore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  it('binds empty WorkSync content and physical ownership across the original export descriptions', async () => {
+    for (const kind of ['content', 'file', 'directory'] as const) {
+      const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
+      const original = f.source.describe.bind(f.source), revisions: string[] = [];
+      const bytes = readFileSync(replica.path);
+      const describe = vi.spyOn(f.source, 'describe').mockImplementation(async () => {
+        const header = await original();
+        revisions.push(header.sourceRevision);
+        if (revisions.length === 1) {
+          if (kind === 'content') {
+            writeFileSync(replica.path, JSON.stringify({ ...replica.value, updatedAt: '2026-12-12T00:00:00.001Z' }));
+          } else {
+            renameSync(kind === 'file' ? replica.path : replica.directory, join(f.root, 'TEST-original-replica'));
+            if (kind === 'directory') mkdirSync(replica.directory);
+            writeFileSync(replica.path, bytes);
+          }
+        }
+        return header;
+      });
+      try {
+        await expect(exportStoppedTeam(f.source)).rejects.toMatchObject({ code: 'hold' });
+        expect(describe).toHaveBeenCalledTimes(2);
+        expect(revisions[1]).not.toBe(revisions[0]);
+      } finally {
+        describe.mockRestore();
+      }
+    }
   });
 
   it('keeps a fresh inactive diagnostic read importable and preserves stored WorkSync custody', async () => {

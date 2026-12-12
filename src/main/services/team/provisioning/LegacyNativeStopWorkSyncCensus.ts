@@ -342,6 +342,83 @@ function directoryIdentity(value: Stats) {
   return { dev: value.dev, ino: value.ino, birthtimeMs: value.birthtimeMs };
 }
 
+/** A cold SQLite read owns no native obligation; retain its exact empty physical cut. */
+export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
+  if (realpathSync(teamDir) !== teamDir) return refuse();
+  const directories = new Map<string, { stat: Stats; names: string[] }>();
+  const files = new Map<string, Stats>();
+  let entries = 0;
+  const directory = (relative: string): string[] => {
+    const path = join(teamDir, relative),
+      stat = lstatSync(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) refuse();
+    const names = readdirSync(path).sort();
+    entries += names.length;
+    if (entries > MAX_ENTRIES) refuse();
+    directories.set(relative, { stat, names });
+    return names;
+  };
+  const walkMembers = (relative: string, depth = 0): void => {
+    if (depth > 48) refuse();
+    for (const name of directory(relative)) {
+      const child = `${relative}/${name}`,
+        stat = lstatSync(join(teamDir, child));
+      if (
+        name.toLowerCase().startsWith(ROOT) ||
+        stat.isSymbolicLink() ||
+        (!stat.isDirectory() && !stat.isFile()) ||
+        (stat.isFile() && stat.nlink !== 1)
+      )
+        refuse();
+      if (stat.isDirectory()) walkMembers(child, depth + 1);
+      else files.set(child, stat);
+    }
+  };
+  // Reject an unrelated shape before taking another census of the team root.
+  const names = directory(ROOT);
+  if (names.length !== 1 || names[0] !== 'sqlite-fallback-replica.json') refuse();
+  const roots = directory('');
+  if (
+    !roots.includes(ROOT) ||
+    roots.some((name) => name.toLowerCase().startsWith(ROOT) && name !== ROOT)
+  )
+    refuse();
+  if (roots.includes('members')) walkMembers('members');
+  const relative = `${ROOT}/sqlite-fallback-replica.json`,
+    path = join(teamDir, relative),
+    before = lstatSync(path),
+    bytes = readImportBytes(path, MAX_BYTES),
+    after = lstatSync(path);
+  if (!same(before, after)) refuse();
+  emptyReplica(parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+  files.set(relative, after);
+  for (const [name, cut] of directories) {
+    const current = join(teamDir, name);
+    if (
+      !same(cut.stat, lstatSync(current)) ||
+      realpathSync(current) !== current ||
+      JSON.stringify(readdirSync(current).sort()) !== JSON.stringify(cut.names)
+    )
+      refuse();
+  }
+  for (const [name, stat] of files)
+    if (!same(stat, lstatSync(join(teamDir, name)))) refuse();
+  return {
+    version: 1,
+    kind: 'empty-replica',
+    directories: [...directories].map(([name, cut]) => ({
+      path: name,
+      ...directoryIdentity(cut.stat),
+    })),
+    file: {
+      path: relative,
+      ...directoryIdentity(after),
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    },
+  };
+}
+
 /** Runtime v0.0.161's headless solo lead publishes GROUP-only readiness here,
  * not a WorkSync continuation owner. Accept only that original inert record
  * under the caller's independent process-release and drain requirements. */

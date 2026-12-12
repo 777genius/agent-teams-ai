@@ -803,12 +803,14 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const requests = [
       ['lead', f.models['team-lead']],
       ['alice', f.models.alice],
-    ].map(([memberId, model]): HostTeamOperation => ({
-      ...f.operation('team.launch.probe.start'),
-      commandId: `TEST-foreground-${memberId}`,
-      handle: f.team.connection.handle,
-      payload: { memberId, model, launchId: 'TEST-launch', rosterRevision: roster.revision },
-    }));
+    ].map(
+      ([memberId, model]): HostTeamOperation => ({
+        ...f.operation('team.launch.probe.start'),
+        commandId: `TEST-foreground-${memberId}`,
+        handle: f.team.connection.handle,
+        payload: { memberId, model, launchId: 'TEST-launch', rosterRevision: roster.revision },
+      })
+    );
     let current = true;
     let configurationEntries = 0;
     const superseded = new BackendRoutingError('forbidden', 'not-dispatched');

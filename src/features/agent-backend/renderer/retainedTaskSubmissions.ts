@@ -191,7 +191,11 @@ export async function runRetainedHostTaskSubmission<T>(
           return hold(options.commandId, 'owner-unavailable');
         record.current = options.current;
         if (!record.effectStarted)
-          throw new HostTaskSubmissionRefusal('context-changed', 'not-dispatched', options.commandId);
+          throw new HostTaskSubmissionRefusal(
+            'context-changed',
+            'not-dispatched',
+            options.commandId
+          );
       }
       const receipt = await lookup(record, options.commandId);
       if (!receipt) return hold(options.commandId);

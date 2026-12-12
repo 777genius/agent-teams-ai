@@ -32,7 +32,7 @@ export function matchesOriginalHostNativeTeam(
       (row) => row.contextId === identity.contextId && row.handleId === identity.handle.handleId
     );
   if (matches.length !== 1) return false;
-  const definition = matches[0]!;
+  const definition = matches[0];
   return (
     context.authorizeHandle(identity.contextId, identity.handle) &&
     router.ownerDisplayRef(definition.owner) === identity.ownerResourceRef &&

@@ -293,7 +293,10 @@ describe('existing Create-config to actual Host registry', () => {
         guard: { isCurrent: () => current },
       });
       if (lookup === 'absent') await expect(result).rejects.toBeInstanceOf(TeamCreationRefusal);
-      else await expect(result).rejects.not.toBeInstanceOf(TeamCreationRefusal);
+      else {
+        await expect(result).rejects.not.toBeInstanceOf(TeamCreationRefusal);
+        await expect(result).rejects.toMatchObject({ code: 'hold', outcome: 'unknown' });
+      }
       expect(observed.map((row) => row.method)).toEqual([
         'team.registry.create',
         'team.registry.lookup',

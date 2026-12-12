@@ -12,6 +12,7 @@ import {
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
+import { readLegacyEmptyWorkSyncCensus } from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
 
 import { rosterSettings } from '../../adapters/rosterValues';
@@ -324,6 +325,7 @@ export function createLegacyStoppedTeamSource(
         // Exact original owner release is independent of stopped display or PID liveness.
         boundary = 'native-release';
         const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
+        let emptyWorkSync: unknown;
         let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
           'not-read';
         if (
@@ -335,6 +337,14 @@ export function createLegacyStoppedTeamSource(
                   /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
                     name
                   );
+                if (name === '.member-work-sync') {
+                  try {
+                    emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+                    return false;
+                  } catch {
+                    // Unknown or changed WorkSync remains the original native custody refusal.
+                  }
+                }
                 if (blocked)
                   firstBlockingArtifact = name.startsWith('.member-work-sync')
                     ? 'work-sync'
@@ -378,6 +388,7 @@ export function createLegacyStoppedTeamSource(
             command,
             launch,
             nativeRelease,
+            ...(emptyWorkSync === undefined ? {} : { emptyWorkSync }),
           }),
           ...(config === null ? { sourceKind: 'saved-draft' as const } : {}),
           savedSettings: draft.savedSettings,

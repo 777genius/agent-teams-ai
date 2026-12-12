@@ -2435,9 +2435,13 @@ export const CreateTeamDialog = ({
   );
   // The button is the same disabled condition as before, split into "still waiting for checks" (a click
   // queues the submit for this exact draft) and a definitive block (a click is not possible).
+  const organizationPlacementReady =
+    !organizationPlacementEnabled ||
+    (!organizationStructureLoading && selectedOrganizationPlacement !== null);
   const createSubmitDisabled =
     !canCreate ||
     !draftLoaded ||
+    (!launchTeam && !organizationPlacementReady) ||
     (launchTeam && gatewayBindings.pending) ||
     isSubmitting ||
     (launchTeam && !launchPreflightSelectionReady) ||

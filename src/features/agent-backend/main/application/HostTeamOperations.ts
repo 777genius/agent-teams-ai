@@ -1,3 +1,5 @@
+import { TeamCreationRefusal } from '../../contracts';
+
 import { BackendRoutingError, captureBackendPayload } from './backendBinding';
 
 import type { BackendHandle } from '../../contracts';
@@ -82,6 +84,9 @@ export function createConfiguredTeamOperation(options: {
         try {
           receipt = await client.lookup(commandId, payload, guard);
         } catch {
+          // Only an original absent lookup can release a definitive Create refusal.
+          if (originalError instanceof TeamCreationRefusal)
+            throw new BackendRoutingError('hold', 'unknown');
           // A refused recovery read cannot downgrade the original dispatch's uncertainty.
           throw originalError;
         }

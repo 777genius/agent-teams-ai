@@ -273,7 +273,6 @@ async function waitForOwnedPowerShellDescendant(parentPid, label, timeoutMs = 60
 async function run() {
   model = await startGroupChatModelServer(modelPath, modelToolDecision, modelId);
   Object.assign(env, {
-    AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
     ANTHROPIC_BASE_URL: model.baseUrl,
     ANTHROPIC_API_KEY: 'synthetic-owned-key',
     ANTHROPIC_AUTH_TOKEN: '',

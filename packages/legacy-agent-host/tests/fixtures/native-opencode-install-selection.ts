@@ -67,6 +67,10 @@ export async function loadNativeV1InstallSelector(repo: string, sourceHead: stri
     absWorkingDir: repo,
     entryPoints: ['src/features/opencode-runtime-installer/main/infrastructure/packageSelection.ts'],
     tsconfig: join(repo, 'tsconfig.node.json'), bundle: true, platform: 'node', format: 'esm',
+    alias: {
+      '@agent-teams/legacy-agent-host/runtime-compatibility':
+        join(repo, 'packages/legacy-agent-host/src/runtimeCompatibility.ts'),
+    },
     target: 'node24', metafile: true, write: false, logLevel: 'warning',
   });
   assert.deepEqual(compiled.warnings, []);

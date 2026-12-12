@@ -125,23 +125,26 @@ const ready: OpenCodeRuntimeStatus = {
 };
 
 describe('first Host selection from explicit OpenCode Retry', () => {
-  it.each(['1.19.4', '2.1.4'])('initializes only after supported %s readiness', async (version) => {
-    const f = statusFixture();
-    selected.packageOnly = true;
-    f.getReadinessStatus.mockResolvedValue({ ...ready, version });
-    await expect(f.invalidate('cache-only')).resolves.toEqual({ success: true, data: undefined });
-    expect(f.getReadinessStatus).not.toHaveBeenCalled();
-    expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
-    await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
-    expect(f.getReadinessStatus).toHaveBeenCalledExactlyOnceWith('captured-host');
-    expect(selected.initializeFirstSelection).toHaveBeenCalledTimes(1);
-    expect(selected.sourceCaptures).not.toHaveBeenCalled();
-    expect(f.getStatus).not.toHaveBeenCalled();
-    expect(f.install).not.toHaveBeenCalled();
-  });
+  it.each(['1.19.4', '1.19.6', '2.1.4'])(
+    'initializes only after supported %s readiness',
+    async (version) => {
+      const f = statusFixture();
+      selected.packageOnly = true;
+      f.getReadinessStatus.mockResolvedValue({ ...ready, version });
+      await expect(f.invalidate('cache-only')).resolves.toEqual({ success: true, data: undefined });
+      expect(f.getReadinessStatus).not.toHaveBeenCalled();
+      expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
+      await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
+      expect(f.getReadinessStatus).toHaveBeenCalledExactlyOnceWith('captured-host');
+      expect(selected.initializeFirstSelection).toHaveBeenCalledTimes(1);
+      expect(selected.sourceCaptures).not.toHaveBeenCalled();
+      expect(f.getStatus).not.toHaveBeenCalled();
+      expect(f.install).not.toHaveBeenCalled();
+    }
+  );
 
   it.each<OpenCodeRuntimeStatus>([
-    { ...ready, version: '1.19.6' },
+    { ...ready, version: '1.15.999' },
     { ...ready, version: '1.19.4', state: 'failed', error: 'TEST version failed' },
     { ...ready, state: 'idle' },
     { ...ready, v2Support: 'required' },
