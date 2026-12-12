@@ -1,4 +1,9 @@
 import {
+  formatGetTokPlanLimitSummary,
+  parseGetTokPlanLimitError,
+} from '@features/gateway-provider/contracts';
+
+import {
   formatOpenCodeFreeTierVersionFailure,
   parseOpenCodeFreeTierRequiredVersion,
 } from '../opencode/readiness/OpenCodeFailureDiagnostics';
@@ -247,6 +252,18 @@ const RUNTIME_DIAGNOSTIC_RULES: readonly RuntimeDiagnosticRule[] = [
     priority: 100,
     actionRequired: true,
     normalizeMessage: () => DISK_FULL_MESSAGE,
+  },
+  {
+    // GetTok's exhausted paid allowance: the summary drops the provider payload
+    // and the unverified link; UI offers the vetted upgrade action instead.
+    reasonCode: 'quota_exhausted',
+    match: (message) => parseGetTokPlanLimitError(message) !== null,
+    priority: 96,
+    actionRequired: true,
+    normalizeMessage: (message) => {
+      const planLimit = parseGetTokPlanLimitError(message);
+      return planLimit ? formatGetTokPlanLimitSummary(planLimit) : message;
+    },
   },
   {
     reasonCode: 'quota_exhausted',

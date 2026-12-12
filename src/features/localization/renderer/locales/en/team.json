@@ -3793,5 +3793,31 @@
       "saving": "Saving…",
       "title": "Edit template"
     }
+  },
+  "planLimit": {
+    "title": "GetTok plan limit reached",
+    "titleWithWindow": "GetTok plan limit reached ({{window}})",
+    "window": {
+      "daily": "daily",
+      "weekly": "weekly",
+      "monthly": "monthly"
+    },
+    "plan": "{{plan}} plan",
+    "resets": "Resets: {{date}}",
+    "resetUnknown": "Reset time unknown",
+    "agents": "Agents paused: {{total}}",
+    "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
+    "upgrade": "Upgrade plan",
+    "details": "Details",
+    "hideDetails": "Hide details",
+    "dismiss": "Dismiss plan limit notice",
+    "openFailed": "Could not open GetTok. Try again or use Manage subscription in Settings.",
+    "labels": {
+      "plan": "Plan",
+      "window": "Limit",
+      "resets": "Resets",
+      "agents": "Agents",
+      "message": "GetTok says"
+    }
   }
 }

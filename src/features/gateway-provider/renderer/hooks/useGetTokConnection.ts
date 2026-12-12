@@ -86,5 +86,7 @@ export function useGetTokConnection() {
       if (generation === subscriptionGeneration && listeners.size) publish(next);
     },
     openPortal: () => native?.openPortal(),
+    /** Main opens the provider link only on the configured GetTok origin. */
+    openUpgrade: (upgradeUrl?: string) => native?.openPortal(upgradeUrl ? { upgradeUrl } : {}),
   };
 }

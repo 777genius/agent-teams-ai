@@ -282,3 +282,24 @@ describe('GetTok initiating renderer ownership', () => {
     });
   });
 });
+
+describe('GetTok upgrade portal', () => {
+  it('opens a provider upgrade link only on the configured GetTok origin', async () => {
+    const f = await setup();
+    await f.invoke(GETTOK_CHANNELS.portal, {
+      upgradeUrl: 'https://gettok.example/subscriptions?intent=upgrade',
+    });
+    await f.invoke(GETTOK_CHANNELS.portal, {
+      upgradeUrl: 'https://gettok.example.attacker.test/subscriptions',
+    });
+    await f.invoke(GETTOK_CHANNELS.portal, { upgradeUrl: 42 });
+    await f.invoke(GETTOK_CHANNELS.portal);
+    expect(f.openExternal).toHaveBeenCalledTimes(4);
+    expect(f.openExternal).toHaveBeenNthCalledWith(
+      1,
+      'https://gettok.example/subscriptions?intent=upgrade'
+    );
+    for (const call of [2, 3, 4])
+      expect(f.openExternal).toHaveBeenNthCalledWith(call, 'https://gettok.example/subscriptions');
+  });
+});

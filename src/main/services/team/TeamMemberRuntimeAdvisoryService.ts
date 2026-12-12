@@ -21,6 +21,7 @@ import {
   readOpenCodeRuntimeLaneIndex,
 } from './opencode/store/OpenCodeRuntimeManifestEvidenceReader';
 import { classifyRuntimeDiagnostic } from './runtime/RuntimeDiagnosticClassifier';
+import { withRuntimePlanLimit } from './runtime/RuntimePlanLimitAdvisory';
 import { TeamMemberLogsFinder } from './TeamMemberLogsFinder';
 import { MemberRuntimeAdvisoryRunScope } from './TeamMemberRuntimeAdvisoryRunScope';
 
@@ -365,7 +366,7 @@ export class TeamMemberRuntimeAdvisoryService {
   }
 
   private cloneAdvisory(advisory: MemberRuntimeAdvisory): MemberRuntimeAdvisory {
-    return { ...advisory };
+    return withRuntimePlanLimit(advisory);
   }
 
   private cloneNormalizedAdvisories(

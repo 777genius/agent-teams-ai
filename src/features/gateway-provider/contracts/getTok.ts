@@ -66,13 +66,18 @@ export interface GetTokRecipientRequest {
   runtimeId: 'opencode';
 }
 
+export interface GetTokPortalRequest {
+  /** Untrusted hint from a plan-limit error; main opens it only on the configured GetTok origin. */
+  upgradeUrl?: string;
+}
+
 export interface GetTokNativeApi {
   getSnapshot(): Promise<GetTokSnapshot>;
   signIn(): Promise<void>;
   cancelSignIn(): Promise<void>;
   disconnect(expectedAccountId: string): Promise<void>;
   refresh(): Promise<void>;
-  openPortal(): Promise<void>;
+  openPortal(request?: GetTokPortalRequest): Promise<void>;
   ensureRecipient(request: GetTokRecipientRequest): Promise<GatewayMemberBindingDto>;
   onChanged(listener: (snapshot: GetTokSnapshot) => void): () => void;
 }
