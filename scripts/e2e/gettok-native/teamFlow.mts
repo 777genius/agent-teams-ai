@@ -91,8 +91,8 @@ export async function configureOrdinaryRuntime(
   );
   // The Host profile carries only public provider settings (stripProviderSecrets) and gives
   // OpenCode its own config directory, so the config key above never reaches the Host server.
-  // That server keeps this user's XDG_DATA_HOME, so the same credential goes into OpenCode's own
-  // auth store. The config key stays: it keeps Main's credential-backed classification, which
+  // Host captures this original XDG_DATA_HOME auth source and imports the selected credential
+  // into the owned V2 server namespace. The config key stays: Main's credential-backed classification
   // performs no direct endpoint probes and keeps the upstream arrival counts exact.
   const dataDir = path.join(desktop.dirs.data, 'opencode');
   await mkdir(dataDir, { recursive: true, mode: 0o700 });

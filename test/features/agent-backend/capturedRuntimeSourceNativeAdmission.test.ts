@@ -151,8 +151,10 @@ it('retains bounded existing Codex peer stages without private values or fabrica
   }
 });
 
-it('the actual existing effects/pins callsite keeps one read and original failure identity', () => {
-  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+it.each(['LF', 'CRLF'] as const)('the actual existing effects/pins callsite keeps one read and original failure identity (%s source)', (lineEnding) => {
+  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8')
+    .replace(/\r?\n/g, lineEnding === 'CRLF' ? '\r\n' : '\n')
+    .replace(/\r\n/g, '\n');
   const begin = '    try {\n      observeEmulatedSourcePeerReadiness(evidence, effects(), provider);';
   const end = '    evidence.epochs =';
   expect(source.split(begin)).toHaveLength(2); expect(source.split(end)).toHaveLength(2);

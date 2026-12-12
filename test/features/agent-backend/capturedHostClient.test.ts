@@ -551,7 +551,7 @@ describe('captured legacy host client over real subprocess stdio', () => {
         });
       } catch (error) {
         try {
-          console.error(
+          console.info(
             'TEST_NATIVE_PRESSURE_FAILURE',
             JSON.stringify({
               mode,
