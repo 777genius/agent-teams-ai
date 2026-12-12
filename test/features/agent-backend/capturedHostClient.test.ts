@@ -1,11 +1,11 @@
 // @vitest-environment node
-import { isDeepStrictEqual } from 'node:util';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 import { DEFAULT_HOST_LIMITS } from '@agent-teams/legacy-agent-host/contracts';
 import { RetainedWindowsCustody } from '@agent-teams/legacy-agent-host/owned-process';
@@ -32,8 +32,8 @@ import {
 import { addLogSink } from '../../../src/shared/utils/logger';
 
 import {
-  retainedNativeCustodyInputs,
   assertRetainedServiceCapacity,
+  retainedNativeCustodyInputs,
   retainedNativeHostSource,
   retainedNativeInputCompletionGate,
   retainedNativeInputPressureHostSource,
@@ -485,8 +485,10 @@ describe('captured legacy host client over real subprocess stdio', () => {
         createPort: () => primitive.port,
       });
       const original = client(profile, owner);
+      let phase = 'start';
       try {
         await original.start();
+        phase = 'launch-work-barrier';
         const launching = original.request('launch');
         await Promise.race([
           primitive.workFull,
@@ -496,6 +498,7 @@ describe('captured legacy host client over real subprocess stdio', () => {
         ]);
         expect(primitive.calls.prepared).toBe(24);
         primitive.releaseWork();
+        phase = 'launch-complete';
         expect(await launching).toBe(48);
         expect(primitive.calls).toMatchObject({
           allocated: 48,
@@ -503,6 +506,7 @@ describe('captured legacy host client over real subprocess stdio', () => {
           resumed: 48,
           written: 48,
         });
+        phase = 'cleanup-control-barrier';
         const closing =
           mode === 'graceful'
             ? original.shutdown()
@@ -515,6 +519,7 @@ describe('captured legacy host client over real subprocess stdio', () => {
         ]);
         expect(primitive.calls.stopped).toBe(32);
         if (mode === 'expired') {
+          phase = 'expire-queued-stop';
           expect(await original.request('expireOne', undefined, { control: true })).toBe('unknown');
           expect(
             primitive.calls.stopped,
@@ -523,14 +528,19 @@ describe('captured legacy host client over real subprocess stdio', () => {
         }
         primitive.releaseControl();
         if (mode === 'expired') {
+          phase = 'cleanup-complete';
           expect(await closing).toBe(32);
+          phase = 'finish-explicit';
           expect(await original.request('finishExplicit', undefined, { control: true })).toEqual({
             count: 48,
             originalExpired: 'unknown',
           });
         }
+        phase = 'shutdown';
         expect((await original.shutdown()).childExit).toBe('confirmed');
+        phase = 'owner-close';
         expect(await owner.close()).toBe(true);
+        phase = 'final-counts';
         expect(primitive.calls).toEqual({
           allocated: 48,
           prepared: 48,
@@ -539,6 +549,25 @@ describe('captured legacy host client over real subprocess stdio', () => {
           stopped: 48,
           released: 48,
         });
+      } catch (error) {
+        try {
+          console.error(
+            'TEST_NATIVE_PRESSURE_FAILURE',
+            JSON.stringify({
+              mode,
+              phase,
+              allocated: primitive.calls.allocated,
+              prepared: primitive.calls.prepared,
+              resumed: primitive.calls.resumed,
+              written: primitive.calls.written,
+              stopped: primitive.calls.stopped,
+              released: primitive.calls.released,
+            })
+          );
+        } catch {
+          /* Diagnostics preserve the original failure and cleanup. */
+        }
+        throw error;
       } finally {
         primitive.releaseWork();
         primitive.releaseControl();

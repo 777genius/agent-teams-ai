@@ -930,6 +930,9 @@ import type {
 } from '@shared/types';
 import type { TeamsAPI } from '@shared/types/api';
 
+// Preserve the factory implementation before afterEach restores the mock's explicit slot.
+const originalLoadView = vi.mocked(api.runtimeProviderManagement.loadView).getMockImplementation()!;
+
 async function flush(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -9840,7 +9843,6 @@ describe('LaunchTeamDialog', () => {
       provider;
     fetchCliProviderStatus.mockResolvedValue(false);
     const loadView = vi.mocked(api.runtimeProviderManagement.loadView);
-    const originalLoadView = loadView.getMockImplementation()!;
     const firstView =
       Promise.withResolvers<Awaited<ReturnType<typeof api.runtimeProviderManagement.loadView>>>();
     loadView.mockImplementationOnce(() => firstView.promise);

@@ -6020,13 +6020,13 @@ test('actual Host RPC preserves the displayed retry attempt precondition and ori
 test('launch options are durably selected before provider creation and replay survives Host restart without new allocation', async (t) => {
   const settleLaunch = observeLaunchPreparations(t);
   let persistedBeforeFactory = false;
-  let configured: { profile: Parameters<typeof PreparedRuntimeProfileIdentity.prepareDerived>[0]['profile'];
+  let configured: { profile: Parameters<typeof PreparedRuntimeProfileIdentity.prepareForOriginal>[0]['profile'];
     identity: PreparedRuntimeProfileIdentity } | undefined;
-  const prepareDerived = PreparedRuntimeProfileIdentity.prepareDerived;
-  t.mock.method(PreparedRuntimeProfileIdentity, 'prepareDerived', async function (
-    ...args: Parameters<typeof prepareDerived>
+  const prepareForOriginal = PreparedRuntimeProfileIdentity.prepareForOriginal;
+  t.mock.method(PreparedRuntimeProfileIdentity, 'prepareForOriginal', async function (
+    ...args: Parameters<typeof prepareForOriginal>
   ) {
-    const identity = await prepareDerived(...args);
+    const identity = await prepareForOriginal(...args);
     if (args[0].profile.memberId === 'alice-id' && args[0].profile.model === 'TEST-selected')
       configured = { profile: structuredClone(args[0].profile), identity };
     return identity;
@@ -6292,6 +6292,10 @@ test('selected checkpoint resumes through a new Host/generation, retains Team de
   const settleLaunch = observeLaunchPreparations(t);
   let sourceChecks = 0;
   const f = await fixture(t, {
+    changeProfile(selected) {
+      // Match the ordinary Claude member allowance for this checkpoint lifecycle.
+      selected.runtime!.members[0]!.limits.timeoutMs = 300000;
+    },
     checkpointHistory: true,
     requireCheckpointSource: true,
     onCheckpointSource(context) {
