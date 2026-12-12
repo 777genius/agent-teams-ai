@@ -95,7 +95,10 @@ const ScheduleListItem = ({
   }, [expanded, runs.length, runsLoading, fetchRunHistory, schedule.id]);
 
   return (
-    <div data-testid="schedule-list-item" className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <div
+      data-testid="schedule-list-item"
+      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]"
+    >
       {/* Main row */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         {/* Expand toggle */}
@@ -104,7 +107,9 @@ const ScheduleListItem = ({
           className="shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
           onClick={handleExpand}
           aria-expanded={expanded}
-          aria-label={schedule.label || getCronDescription(schedule.cronExpression, resolvedLanguage)}
+          aria-label={
+            schedule.label || getCronDescription(schedule.cronExpression, resolvedLanguage)
+          }
         >
           {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
         </button>
@@ -141,7 +146,9 @@ const ScheduleListItem = ({
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="shrink-0 text-xs text-[var(--color-text-muted)]">
-              {t('schedules.item.nextRun', { value: formatNextRun(schedule.nextRunAt, resolvedLanguage) })}
+              {t('schedules.item.nextRun', {
+                value: formatNextRun(schedule.nextRunAt, resolvedLanguage),
+              })}
             </span>
           </TooltipTrigger>
           {schedule.nextRunAt ? (
@@ -176,7 +183,12 @@ const ScheduleListItem = ({
 
           <Popover open={menuOpen} onOpenChange={setMenuOpen}>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="sm" className="size-7 p-0" aria-label={t('actions.moreActions')}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="size-7 p-0"
+                aria-label={t('actions.moreActions')}
+              >
                 <MoreHorizontal className="size-3.5" />
               </Button>
             </PopoverTrigger>
@@ -184,7 +196,10 @@ const ScheduleListItem = ({
               <button
                 type="button"
                 className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
-                onClick={() => { setMenuOpen(false); onEdit(schedule); }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEdit(schedule);
+                }}
               >
                 <Pencil className="mr-2 size-3.5" />
                 {t('schedules.actions.edit')}
@@ -193,7 +208,10 @@ const ScheduleListItem = ({
                 <button
                   type="button"
                   className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
-                  onClick={() => { setMenuOpen(false); onPause(schedule.id); }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onPause(schedule.id);
+                  }}
                 >
                   <Pause className="mr-2 size-3.5" />
                   {t('schedules.actions.pause')}
@@ -202,7 +220,10 @@ const ScheduleListItem = ({
                 <button
                   type="button"
                   className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
-                  onClick={() => { setMenuOpen(false); onResume(schedule.id); }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onResume(schedule.id);
+                  }}
                 >
                   <Play className="mr-2 size-3.5" />
                   {t('schedules.actions.resume')}
@@ -211,7 +232,10 @@ const ScheduleListItem = ({
               <button
                 type="button"
                 className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-red-400 hover:bg-[var(--color-surface-raised)]"
-                onClick={() => { setMenuOpen(false); onDelete(schedule.id); }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(schedule.id);
+                }}
               >
                 <Trash2 className="mr-2 size-3.5" />
                 {t('schedules.actions.delete')}
@@ -259,13 +283,7 @@ const ScheduleListItem = ({
 
 export const SchedulesView = (): React.JSX.Element => {
   const { t, resolvedLanguage } = useAppTranslation('common');
-  const {
-    schedules,
-    schedulesLoading,
-    fetchSchedules,
-    openTeamTab,
-    teamByName,
-  } = useStore(
+  const { schedules, schedulesLoading, fetchSchedules, openTeamTab, teamByName } = useStore(
     useShallow((s) => ({
       schedules: s.schedules,
       schedulesLoading: s.schedulesLoading,
@@ -515,7 +533,10 @@ export const SchedulesView = (): React.JSX.Element => {
       {/* Content */}
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {feedback ? (
-          <p role={feedback.kind === 'error' ? 'alert' : 'status'} className={`mb-3 rounded border px-3 py-2 text-xs ${feedback.kind === 'error' ? 'border-red-500/30 text-red-400' : 'border-[var(--color-border)] text-[var(--color-text-secondary)]'}`}>
+          <p
+            role={feedback.kind === 'error' ? 'alert' : 'status'}
+            className={`mb-3 rounded border px-3 py-2 text-xs ${feedback.kind === 'error' ? 'border-red-500/30 text-red-400' : 'border-[var(--color-border)] text-[var(--color-text-secondary)]'}`}
+          >
             {feedback.message}
           </p>
         ) : null}

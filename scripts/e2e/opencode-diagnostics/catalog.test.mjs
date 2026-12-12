@@ -39,21 +39,43 @@ import {
   waitForSettledDirectory,
 } from './packaged-verify.mjs';
 
-async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false, unchangedClipboard = false } = {}) {
+async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false,
+  unchangedClipboard = false, retireDuringClipboard = false, absentControl = false } = {}) {
   const source = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const start = source.indexOf("        const previousClipboard = await evaluate('navigator.clipboard.readText()');");
+  const start = source.indexOf('        let found');
   const end = source.indexOf('\n        console.log(\n', start);
-  assert(start >= 0 && end > start, 'Original Copy and clipboard-verification slice required');
+  assert(start >= 0 && end > start, 'Original diagnostic wait, Copy and clipboard-verification slice required');
   const root = '/TEST-version-copy', reportId = 'oc-' + 'a'.repeat(32);
   const report = `version_probe\nreportId: ${reportId}\ntimeoutMs: 30000\nExit code: 9`;
-  const state = { clicks: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
-  let clipboard = 'TEST previous report', label = 'Copy';
-  const button = { getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 24 }),
-    get innerText() { state.textReads++; return label; } };
-  const document = { querySelector(selector) {
-    assert.equal(selector, '[data-testid="opencode-version-diagnostics"] button'); return button;
-  } };
-  const navigator = { clipboard: { readText() { state.clipboardReads++; return clipboard; } } };
+  const state = { clicks: [], points: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
+  let clipboard = 'TEST previous report', label = 'Copy', visible = !absentControl, offset = 10;
+  const makeButton = (origin) => {
+    let scrolled = false;
+    return { isConnected: true, disabled: false,
+      scrollIntoView() { scrolled = true; },
+      getBoundingClientRect: () => ({ x: scrolled ? origin : 1000, y: scrolled ? origin + 10 : 1000, width: 100, height: 24 }),
+      get innerText() { state.textReads++; return label; } };
+  };
+  let button = makeButton(offset);
+  const makeAlert = (copyButton) => ({ innerText: 'TEST version_probe Exit code: 9', querySelector(selector) {
+    assert.equal(selector, 'button'); return copyButton;
+  } });
+  let alert = makeAlert(button);
+  const document = {
+    querySelector(selector) {
+      assert(['[data-testid="opencode-version-diagnostics"]',
+        '[data-testid="opencode-version-diagnostics"] button'].includes(selector));
+      return visible ? (selector.endsWith(' button') ? button : alert) : null;
+    },
+    querySelectorAll(selector) { assert.equal(selector, 'button'); return []; },
+    elementFromPoint(x, y) { assert.deepEqual([x, y], [offset + 50, offset + 22]); return visible ? button : null; },
+  };
+  const navigator = { clipboard: { readText() {
+    state.clipboardReads++;
+    // The original pending Refresh may retire its alert during this awaited clipboard read.
+    if (retireDuringClipboard && state.clipboardReads === 1) { visible = false; button.isConnected = false; }
+    return clipboard;
+  } } };
   const evaluate = async expression => {
     const value = runInNewContext(expression, { document, navigator });
     // Model the existing badge expiring after its successful original read, before any later read.
@@ -61,15 +83,20 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
     return value;
   };
   const send = async (method, input) => {
-    assert.equal(method, 'Input.dispatchMouseEvent'); state.clicks.push(input.type);
+    assert.equal(method, 'Input.dispatchMouseEvent'); state.clicks.push(input.type); state.points.push([input.x, input.y]);
     if (input.type === 'mouseReleased') {
       label = neverCopied ? 'Copy' : 'Copied';
       if (!unchangedClipboard) clipboard = report;
     }
   };
   const run = runInNewContext(`(async () => {${source.slice(start, end)}\n})`, {
-    assert, root, scenario: 'version-exit', path, evaluate, send,
-    delay: async ms => { state.pauses.push(ms); },
+    assert, root, scenario: 'version-exit', afterRestart: false, path, evaluate, send,
+    delay: async ms => {
+      state.pauses.push(ms);
+      if (ms === 1000 && retireDuringClipboard && !visible && !absentControl) {
+        offset = 30; button = makeButton(offset); alert = makeAlert(button); visible = true;
+      }
+    },
     readFile: async (file, encoding) => {
       assert.equal(file, path.join(root, 'user-data/logs/app-errors.ndjson')); assert.equal(encoding, 'utf8');
       state.logReads++; return reportId;
@@ -97,6 +124,25 @@ test('original version Copy still refuses missing acknowledgement and unchanged 
     assert.equal(h.state.clipboardReads, options.neverCopied ? 1 : 2);
     assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
   }
+});
+
+test('original version Copy waits for the current alert after clipboard-time retirement and uses its post-scroll point', async () => {
+  const h = await actualVersionCopy({ retireDuringClipboard: true });
+  await h.run();
+  assert.deepEqual(h.state.pauses, [1000]);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.points, [[80, 52], [80, 52]]);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.textReads, 1);
+  assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('original version Copy exhausts only its existing wait when the current control is absent without sending input', async () => {
+  const h = await actualVersionCopy({ absentControl: true });
+  await assert.rejects(h.run, /Version diagnostic alert not visible/);
+  assert.deepEqual(h.state.pauses, Array(90).fill(1000));
+  assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+  assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
 });
 
 function readyConnectionView({ text = 'OpenCode · Providers: 3 connected',

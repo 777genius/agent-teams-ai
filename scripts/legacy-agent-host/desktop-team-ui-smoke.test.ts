@@ -6344,9 +6344,9 @@ test('History source archive projection retains only bounded pre-import file cat
   assert.equal(result.directoriesIncluded, false);
   assert.equal(result.absence, 'unknown');
   assert.deepEqual(result.rows, [
-    { role: 'logical', observed: [] },
-    { role: 'project-a', observed: ['work-sync', 'launch-state', 'launch', 'runtime'] },
-    { role: 'project-b', observed: [] },
+    { role: 'logical', observed: [], workSyncRootFiles: [] },
+    { role: 'project-a', observed: ['work-sync', 'launch-state', 'launch', 'runtime'], workSyncRootFiles: ['replica'] },
+    { role: 'project-b', observed: [], workSyncRootFiles: [] },
   ]);
   assert.deepEqual([...Map.prototype.entries.call(archive)], before);
   const windows = (value: string) => 'C:' + value.replaceAll('/', '\\');
@@ -6375,6 +6375,37 @@ test('History source archive projection retains only bounded pre-import file cat
   assert.equal(projectHistorySourceArchiveFailure(new Map([['é'.repeat(4097), privateValue]]), roots).snapshotState, 'overflow');
   assert.equal(projectHistorySourceArchiveFailure(new Map([[roots[0] + '/../outside/launch-state.json', privateValue]]), roots).snapshotState, 'unavailable');
   assert.doesNotMatch(JSON.stringify(result), /TEST-private|alice|sqlite|\.json|copy-a|copy-b|digest/);
+  assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') < 2048);
+});
+
+test('History source archive separates only exact known WorkSync root files without reading values', () => {
+  const roots = ['/TEST-private/source', '/TEST-private/copy-a', '/TEST-private/copy-b'] as const;
+  const privateValue = { toJSON() { throw new Error('TEST-private values must remain unread'); } };
+  const names = ['sqlite-fallback-replica.json', 'report-token-secret.json', 'status.json',
+    'pending-reports.json', 'outbox.json', 'indexes/metrics.json',
+    'indexes/pending-reports-index.json', 'indexes/outbox-index.json'];
+  const archive = new Map(names.map(name => [roots[1] + '/.member-work-sync/' + name, privateValue] as const));
+  for (const name of ['TEST-private-unrecognized.json', 'indexes/TEST-private-unknown.json',
+    'sqlite-fallback-replica.json/TEST-private-child'])
+    archive.set(roots[1] + '/.member-work-sync/' + name, privateValue);
+  archive.set(roots[0] + '/.member-work-sync-suffix/report-token-secret.json', privateValue);
+  archive.set(roots[0] + '/.member-work-sync', privateValue);
+  archive.set(roots[2] + '/members/TEST-private-member/.member-work-sync/status.json', privateValue);
+  archive.set(roots[2] + '/members/TEST-private-member/.member-work-sync/journal.jsonl', privateValue);
+  archive.set(roots[1] + '-lookalike/.member-work-sync/report-token-secret.json', privateValue);
+  const before = [...archive];
+  const result = projectHistorySourceArchiveFailure(archive, roots);
+  assert.equal(result.snapshotState, 'available');
+  assert.equal(result.atomicWithFailedWait, false);
+  assert.equal(result.establishesCustodyOrCause, false);
+  assert.equal(result.directoriesIncluded, false);
+  assert.equal(result.absence, 'unknown');
+  assert.deepEqual(result.rows.map(row => row.workSyncRootFiles), [[],
+    ['replica', 'report-token', 'status', 'pending-reports', 'outbox', 'metrics-index',
+      'pending-reports-index', 'outbox-index', 'other'], []]);
+  assert.deepEqual([...archive], before);
+  assert.deepEqual(projectHistorySourceArchiveFailure(new Map(), roots).rows.map(row => row.workSyncRootFiles), [[], [], []]);
+  assert.doesNotMatch(JSON.stringify(result), /TEST-private|sqlite|\.json|journal|copy-a|copy-b|digest/);
   assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') < 2048);
 });
 

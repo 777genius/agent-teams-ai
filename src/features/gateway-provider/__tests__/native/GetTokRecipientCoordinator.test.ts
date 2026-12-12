@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GetTokRecipientCoordinator } from '../../main/application/GetTokRecipientCoordinator';
 import { createGatewayProviderFeature } from '../../main/composition/createGatewayProviderFeature';
+import { JsonGatewayProviderStore } from '../../main/infrastructure/JsonGatewayProviderStore';
 
 import { deferred, fixture, status } from './fixtures';
 
@@ -1101,6 +1102,69 @@ describe('native recipient lifecycle through the gateway owner', () => {
       phase: 'bound',
       revision: first.managed!.revision,
     });
+  });
+  it('retains the selected profile after reusing a legacy managed source and reopening', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    const storePath = join(f.directory, 'gateway.json');
+    const gatewayStore = new JsonGatewayProviderStore(storePath);
+    await gatewayStore.mutate((state) => {
+      const managed = state.sources[0].managed!;
+      delete managed.groupId;
+      delete managed.subscriptionId;
+    });
+    const legacy = (await f.gateway.listGatewayBindings(request.teamName))[0];
+    expect(legacy.managed?.groupId).toBeUndefined();
+    expect(legacy.managed?.subscriptionId).toBeUndefined();
+
+    const rebound = await f.coordinator.ensure(request);
+    expect(rebound.gatewayUsageRef).toBe(first.gatewayUsageRef);
+    expect(rebound.managed).toEqual({
+      ...legacy.managed,
+      groupId: request.groupId,
+      subscriptionId: request.subscriptionId,
+    });
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
+    expect(f.receipts.size).toBe(1);
+    expect(f.managed.values.size).toBe(1);
+    expect(f.ordinary.save).not.toHaveBeenCalled();
+
+    const reopened = createGatewayProviderFeature({
+      storePath,
+      apiKeys: f.ordinary,
+      managedKeys: f.managed,
+      validateManagedBinding: (receipt) => f.controller.validateBinding(receipt),
+    });
+    const restored = (await reopened.listGatewayBindings(request.teamName))[0];
+    expect(restored).toEqual(rebound);
+    expect((await new JsonGatewayProviderStore(storePath).read()).sources).toHaveLength(1);
+
+    const persisted = await gatewayStore.read();
+    const profile = (await reopened.listGatewayProfiles())[0];
+    const remote = f.receipts.get(rebound.managed!.bindingId)!;
+    for (const foreignOwner of [
+      { accountId: 'another-account' },
+      { bindingId: 'another-binding' },
+    ]) {
+      await expect(
+        reopened.bindManagedGetTokMember(
+          {
+            teamName: request.teamName,
+            memberName: request.memberName,
+            profileId: profile.id,
+            apiKey: remote.credential,
+          },
+          { ...rebound.managed!, ...foreignOwner },
+          undefined,
+          restored,
+          undefined,
+          profile.baseUrl
+        )
+      ).rejects.toThrow('different managed owner');
+      expect(await gatewayStore.read()).toEqual(persisted);
+    }
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
   });
   it('retires a first dispatch receipt when publication rejects before any remote call', async () => {
     const f = await setup();

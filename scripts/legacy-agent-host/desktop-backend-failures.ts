@@ -568,7 +568,8 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
 export function projectHistorySourceArchiveFailure(archive: unknown, roots: readonly string[]) {
   const unavailable = { schemaVersion: 1, source: 'existing-pre-import-file-census',
     atomicWithFailedWait: false, establishesCustodyOrCause: false, directoriesIncluded: false,
-    absence: 'unknown', snapshotState: 'unavailable', rows: [] as { role: string; observed: string[] }[] };
+    absence: 'unknown', snapshotState: 'unavailable',
+    rows: [] as { role: string; observed: string[]; workSyncRootFiles: string[] }[] };
   try {
     if (!(archive instanceof Map) || roots.length !== 3 ||
         roots.some(root => typeof root !== 'string' || !root.length || root.length > 8192 ||
@@ -579,7 +580,15 @@ export function projectHistorySourceArchiveFailure(archive: unknown, roots: read
     const prefixes = roots.map(root => normalize(root).replace(/\/+$/u, '') + '/');
     if (prefixes.some((prefix, index) => prefixes.some((other, at) => at !== index &&
         (prefix.startsWith(other) || other.startsWith(prefix))))) return unavailable;
-    const rows = ['logical', 'project-a', 'project-b'].map(role => ({ role, observed: [] as string[] }));
+    const rows = ['logical', 'project-a', 'project-b'].map(role => ({
+      role, observed: [] as string[], workSyncRootFiles: [] as string[],
+    }));
+    const workSyncFiles = [
+      ['sqlite-fallback-replica.json', 'replica'], ['report-token-secret.json', 'report-token'],
+      ['status.json', 'status'], ['pending-reports.json', 'pending-reports'], ['outbox.json', 'outbox'],
+      ['indexes/metrics.json', 'metrics-index'], ['indexes/pending-reports-index.json', 'pending-reports-index'],
+      ['indexes/outbox-index.json', 'outbox-index'],
+    ] as const;
     let count = 0, bytes = 0;
     for (const file of Map.prototype.keys.call(archive) as IterableIterator<unknown>) {
       if (typeof file !== 'string') return unavailable;
@@ -596,6 +605,12 @@ export function projectHistorySourceArchiveFailure(archive: unknown, roots: read
       if (relative.split('/').some(part => !part || part === '.' || part === '..')) return unavailable;
       const name = relative.split('/')[0];
       if (!name) return unavailable;
+      // Only filenames under this exact team-root namespace; member directories are not inferred.
+      if (relative.startsWith('.member-work-sync/')) {
+        const suffix = relative.slice('.member-work-sync/'.length);
+        const category = workSyncFiles.find(([file]) => file === suffix)?.[1] ?? 'other';
+        if (!row.workSyncRootFiles.includes(category)) row.workSyncRootFiles.push(category);
+      }
       if (relative === 'launch-state.json' && !row.observed.includes('launch-state')) row.observed.push('launch-state');
       for (const [prefix, category] of [
         ['launch-', 'launch'], ['bootstrap-', 'bootstrap'], ['stop-', 'stop'],

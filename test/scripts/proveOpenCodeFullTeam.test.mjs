@@ -1024,14 +1024,16 @@ test('FULL guard stages stay private and preserve refusal when diagnostic output
         const original = fs.readFileSync(manifest, 'utf8');
         let throwOutput = false;
         const refusal = { message: 'Live proof requires an intact wrapper-owned isolated environment' };
-        const rejected = (candidate, stage, sinkFails = false) => {
+        const rejected = (candidate, stage, sinkFails = false, detail, site = 'unspecified') => {
           output.length = 0; throwOutput = sinkFails;
           try {
             process.env = candidate;
-            assert.throws(() => assertOwnedSmokeEnvironment(process.env, 'FULL'), refusal);
+            assert.throws(() => assertOwnedSmokeEnvironment(process.env, 'FULL', site), refusal);
           } finally { process.env = previousEnv; }
-          assert.deepEqual(output, ['TEST_FULL_ENVIRONMENT_GUARD ' + stage]);
+          assert.deepEqual(output, ['TEST_FULL_ENVIRONMENT_GUARD ' + stage,
+            ...(detail && !sinkFails ? ['TEST_FULL_WORKER_REJECTION ' + detail] : [])]);
           assert(!output.join('\n').includes(secret));
+          assert(!output.join('\n').includes('TEST_PRIVATE_KEY'));
         };
         try {
           console.error = (line) => { output.push(line); if (throwOutput) throw new Error(secret); };
@@ -1044,7 +1046,18 @@ test('FULL guard stages stay private and preserve refusal when diagnostic output
           fs.writeFileSync(manifest, original);
           rejected({ ...owned, HOME: root }, 'isolated-paths');
           rejected({ ...owned, OPENCODE_E2E_MODEL: 'private/model' }, 'saved-env-equality');
-          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping');
+          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping', false,
+            'unspecified unknown-key other-string');
+          rejected({ ...owned, FORCE_TTY: 'true' }, 'worker-bookkeeping', false,
+            'before-each FORCE_TTY boolean-word', 'before-each');
+          rejected({ ...owned, FORCE_COLOR: '4' }, 'worker-bookkeeping', false,
+            'setup FORCE_COLOR digits', 'setup');
+          rejected({ ...owned, VITEST_MODE: '' }, 'worker-bookkeeping', false,
+            'test-entry VITEST_MODE empty', 'test-entry');
+          rejected({ ...owned, NODE_ENV: secret }, 'worker-bookkeeping', false,
+            'unspecified NODE_ENV other-string', secret);
+          rejected({ ...owned, SSR: {} }, 'worker-bookkeeping', false,
+            'unspecified SSR non-string');
           rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping', true);
         } finally {
           process.env = previousEnv; console.error = previousError;
@@ -1054,4 +1067,49 @@ test('FULL guard stages stay private and preserve refusal when diagnostic output
       }, spawn: () => assert.fail('guard observation never starts a live child'),
     });
   } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('FULL worker refusal projection accepts only finite tuples and retains conflicting observations', async () => {
+  const secret = 'TEST_PRIVATE_WORKER_VALUE', prefix = 'TEST_FULL_WORKER_REJECTION ';
+  const guard = 'Error: Live proof requires an intact wrapper-owned isolated environment\n';
+  const detail = { site: 'before-each', key: 'FORCE_TTY', valueShape: 'boolean-word' };
+  const marker = prefix + 'before-each FORCE_TTY boolean-word\n';
+  const cases = [
+    { stderr: guard + marker, stdout: '', detail, conflicting: false },
+    { stderr: guard + marker.repeat(128), stdout: marker, detail, conflicting: false },
+    { stderr: guard + marker, stdout: prefix + 'test-entry unknown-key other-string', detail, conflicting: true },
+    { stderr: guard + prefix + 'setup unknown-key other-string', stdout: '',
+      detail: { site: 'setup', key: 'unknown-key', valueShape: 'other-string' }, conflicting: false },
+    { stderr: guard + prefix + 'setup ' + secret + ' other-string\n' +
+        prefix + secret + ' FORCE_TTY boolean-word\n' + prefix + 'setup FORCE_TTY ' + secret + '\n' +
+        prefix + 'setup FORCE_TTY boolean-word ' + secret + '\n' + prefix + 'setup  FORCE_TTY boolean-word', stdout: '' },
+    { stderr: (guard + marker).padEnd(65537), stdout: guard },
+    { stderr: guard, stdout: (marker + secret).padEnd(65537) },
+    { stderr: guard, stdout: { toString() { throw new Error(secret); } } },
+    { stderr: 'AssertionError: ' + secret + '\n' + marker, stdout: '' },
+  ];
+  for (const entry of cases) {
+    const { root, env } = fixture(), logs = [];
+    let input, spawns = 0;
+    try {
+      assert.equal(await runFullTeamSmoke({ sourceEnv: env,
+        vitestEntryPath: path.join(root, 'vitest.mjs'), log: line => logs.push(line),
+        preflight: value => { input = value; return { ok: true }; },
+        spawn: (_command, _args, options) => {
+          spawns++; assert.equal(options.timeout, 40 * 60_000); assert.equal(options.maxBuffer, 8 * 1024 * 1024);
+          return { status: 7, stdout: entry.stdout, stderr: entry.stderr };
+        },
+      }), 7);
+      assert.equal(spawns, 1);
+      const lines = logs.filter(line => line.startsWith('TEST_FULL_CHILD_FAILURE '));
+      assert.equal(lines.length, 1);
+      const result = JSON.parse(lines[0].slice('TEST_FULL_CHILD_FAILURE '.length));
+      assert.deepEqual(result.environmentGuardObservation?.workerRejection, entry.detail);
+      assert.equal(result.environmentGuardObservation?.workerRejectionConflicting, entry.conflicting);
+      assert.equal(lines[0].includes(secret), false);
+      assert.ok(Buffer.byteLength(lines[0], 'utf8') <= 1024);
+      assert.ok(fs.existsSync(input.env.OPENCODE_E2E_OWNED_ROOT));
+    } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
+  }
 });

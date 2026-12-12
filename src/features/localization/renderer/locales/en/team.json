@@ -1022,6 +1022,11 @@
     }
   },
   "modelSelector": {
+    "getTokUsageMode": "Usage mode",
+    "getTokApplyMode": "Choose a model to apply this mode.",
+    "getTokProfileNamesUnavailable": "Profile names are unavailable. Refresh the catalog before choosing a model.",
+    "getTokProfileReselect": "Choose a usage mode, then select a model for this participant.",
+    "getTokProfileNoModels": "No eligible models are available for this mode.",
     "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove GetTok funding. Confirm to switch providers.",
     "getTokOrdinaryActivate": "Use {{provider}}",
     "codexCatalogFallbackMessage": "Showing a fallback model list. Account-specific and newly released models may be missing.",

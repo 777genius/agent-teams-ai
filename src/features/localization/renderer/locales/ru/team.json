@@ -978,6 +978,11 @@
     }
   },
   "modelSelector": {
+    "getTokUsageMode": "Режим использования",
+    "getTokApplyMode": "Выберите модель, чтобы применить этот режим.",
+    "getTokProfileNamesUnavailable": "Названия режимов недоступны. Обновите каталог перед выбором модели.",
+    "getTokProfileReselect": "Выберите режим, затем модель для этого участника.",
+    "getTokProfileNoModels": "В этом режиме нет доступных моделей.",
     "getTokOrdinaryInspection": "Просмотр {{provider}} не отключает финансирование GetTok. Подтвердите смену провайдера.",
     "getTokOrdinaryActivate": "Использовать {{provider}}",
     "codexCatalogFallbackMessage": "Показан резервный список моделей. В нем могут отсутствовать модели для вашего аккаунта и недавно выпущенные модели.",

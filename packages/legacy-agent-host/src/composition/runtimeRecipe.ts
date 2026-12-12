@@ -262,7 +262,13 @@ export async function prepareRuntimeSourcePublicationIdentity(
     const captured = structuredClone(input);
     const stable = () => {
       state.assertOriginal(entry, true);
-      entry.predecessorMaterial?.assertCurrent();
+      // Published material proves its own candidate; live placement still checks the predecessor.
+      if (
+        !entry.record ||
+        entry.receipt?.phase !== 'published' ||
+        entry.receipt.resourceHeld !== false
+      )
+        entry.predecessorMaterial?.assertCurrent();
       proof.assertCurrent();
       if (!isDeepStrictEqual(input, captured)) fail();
       state.assertOriginal(entry, true);
@@ -287,6 +293,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
   }
   const material = entry.sourceMaterial;
   const assertCurrent = () => {
+    state.assertSourceReleased(input.grant.targetId, input.commandId);
     entry.predecessorMaterial?.assertCurrent();
     material.seed.assertMatches(seed, proof.fingerprintKdf);
     if (

@@ -35,8 +35,8 @@ import {
   finalizeProof,
   hasExecution,
   hasMessage,
-  hasTaskCompletion,
   hasTaskComment,
+  hasTaskCompletion,
   relayMetadata,
   successfulTools,
 } from './openCodeMixedTeamEvidence';
@@ -45,8 +45,8 @@ import {
   classifyTeamTranscriptGeneration,
   hasV2CommandInvocationWithOuterMarker,
   hasV2Message,
-  hasV2TaskCompletion,
   hasV2TaskComment,
+  hasV2TaskCompletion,
   readV2TeamInvocationEvidence,
 } from './openCodeV2TeamEvidence';
 
@@ -69,7 +69,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
   it(
     'executes cooperative board work, semantic peer replies, and fresh work after relaunch',
     async () => {
-      await assertOwnedSmokeEnvironment(process.env, 'FULL');
+      await assertOwnedSmokeEnvironment(process.env, 'FULL', 'test-entry');
       const projectPath = requiredEnv('OPENCODE_E2E_PROJECT_PATH');
       const model = requiredEnv('OPENCODE_E2E_MODEL');
       const proofDirectory = requiredEnv('OPENCODE_E2E_PROOF_DIRECTORY');

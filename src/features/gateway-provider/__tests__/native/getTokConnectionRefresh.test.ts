@@ -78,6 +78,7 @@ describe('GetTok model selection projection', () => {
         id: 'server-unavailable',
         displayName: model.displayName,
         groupId: model.groupId,
+        groupName: model.groupName,
         subscriptionId: model.subscriptionId,
         runtimeId: 'opencode',
         available: false,

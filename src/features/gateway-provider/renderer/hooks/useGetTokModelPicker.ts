@@ -548,6 +548,7 @@ export function useGetTokModelPicker(input: {
     // Cancellation must remain available while the initial sign-in call is pending.
     cancel: connection.cancel,
     active: inspected ?? managed,
+    participantKey: context,
     managed,
     managedGroupId,
     managedSubscriptionId,

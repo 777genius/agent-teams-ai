@@ -785,7 +785,9 @@ if (mode === 'seed-packaged') {
         await verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses: ownedProcesses,
           captureCountModule: () => countModules.capture(send) });
       } else {
-        let found;
+        let found, point;
+        const previousClipboard = scenario === 'ready' ? undefined
+          : await evaluate('navigator.clipboard.readText()');
         let refreshClicked = false;
         let refreshStarted;
         let recovered = false;
@@ -814,9 +816,26 @@ if (mode === 'seed-packaged') {
               });
             }
           }
-          found = await evaluate(
-            `document.querySelector('[data-testid="opencode-version-diagnostics"]')?.innerText`
-          );
+          if (scenario === 'ready') {
+            found = await evaluate(
+              `document.querySelector('[data-testid="opencode-version-diagnostics"]')?.innerText`
+            );
+          } else {
+            const diagnostic = await evaluate(`(() => {
+              const alert = document.querySelector('[data-testid="opencode-version-diagnostics"]');
+              const text = alert?.innerText ?? '', button = alert?.querySelector('button');
+              if (!button?.isConnected || button.disabled || !text.includes('version_probe') ||
+                (${JSON.stringify(scenario)} === 'version-timeout' && !text.includes('timed out'))) return null;
+              button.scrollIntoView({block:'center'});
+              const r = button.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+              if (![x, y, r.width, r.height].every(Number.isFinite) || r.width <= 0 || r.height <= 0) return null;
+              const hit = document.elementFromPoint(x, y);
+              if (hit !== button && !button.contains(hit)) return null;
+              return { text, point: { x, y } };
+            })()`);
+            found = diagnostic?.text;
+            point = diagnostic?.point;
+          }
           if (scenario === 'ready' && afterRestart) {
             const observation = await observe('globalThis.__packagedCatalogObservation');
             connectedCountReady = !found && isDiagnosticRestartReady(observation, verifyStarted)
@@ -846,7 +865,7 @@ if (mode === 'seed-packaged') {
           if (
             scenario === 'ready'
               ? recovered || restart
-              : found && (scenario !== 'version-timeout' || found.includes('timed out'))
+              : found && point && (scenario !== 'version-timeout' || found.includes('timed out'))
           )
             break;
           await delay(1000);
@@ -889,13 +908,7 @@ if (mode === 'seed-packaged') {
         }
         assert(found, 'Version diagnostic alert not visible');
         assert.match(found, /version_probe/);
-        await evaluate(
-          `document.querySelector('[data-testid="opencode-version-diagnostics"] button').scrollIntoView({block:'center'})`
-        );
-        const previousClipboard = await evaluate('navigator.clipboard.readText()');
-        const point = await evaluate(
-          `(() => { const r = document.querySelector('[data-testid="opencode-version-diagnostics"] button').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`
-        );
+        assert(point, 'Current version diagnostic Copy control unavailable');
         await send('Input.dispatchMouseEvent', {
           type: 'mousePressed',
           button: 'left',

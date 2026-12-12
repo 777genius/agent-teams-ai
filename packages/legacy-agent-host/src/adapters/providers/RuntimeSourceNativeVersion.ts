@@ -4,7 +4,7 @@ import { CapturedProcess } from './CapturedProcess.js';
 import { runtimeSourceVersionProfile } from './runtimeSourceVersionProfile.js';
 import { RuntimeSourceAdmissionError } from '../../composition/runtimeSourceQualification.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
-import { managementValuesEqual } from '../../management/identity.js';
+import { managementValuesEqualToProven } from '../../management/identity.js';
 import { runtimeSourceNativeIdentityMatches } from '../../composition/runtimeSourceGrantAuthority.js';
 import {
   captureOpenCodeConfigurationSource,
@@ -68,6 +68,11 @@ export interface RuntimeSourceCustody {
   closing?: Promise<boolean>;
 }
 
+/** Current is a fresh private JSON/schema read; captured may retain caller aliases. */
+function sameSourceValue(current: unknown, captured: unknown): boolean {
+  return managementValuesEqualToProven(captured, current);
+}
+
 /** Validate the owning Index's originals without adopting any newly observed state. */
 export function assertRuntimeSourceOriginal(
   entry: RuntimeSourceCustody,
@@ -89,12 +94,12 @@ export function assertRuntimeSourceOriginal(
       ? entry.projectFamily(records)
       : records.filter((row) => row.grant.targetId === entry.grant.targetId);
     if (
-      !managementValuesEqual(ports.receipt() ?? null, entry.receipt ?? null) ||
-      !managementValuesEqual(
+      !sameSourceValue(ports.receipt() ?? null, entry.receipt ?? null) ||
+      !sameSourceValue(
         records.find((row) => row.commandId === entry.commandId) ?? null,
         entry.record ?? null
       ) ||
-      !managementValuesEqual(
+      !sameSourceValue(
         entry.record ? family.slice(0, entry.family.length) : family,
         entry.family
       )

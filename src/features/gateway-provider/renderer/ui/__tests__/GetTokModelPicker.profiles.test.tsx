@@ -1,11 +1,15 @@
 import React, { act } from 'react';
+import { I18nextProvider } from 'react-i18next';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createI18nextInstance } from '@features/localization/renderer/composition/createI18nextInstance';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GetTokModelPane } from '../GetTokModelPicker';
 
-import type { GetTokModelPicker } from '../../hooks/useGetTokModelPicker';
 import type { GetTokModelOption, GetTokSnapshot } from '../../../contracts';
+import type { GetTokModelPicker } from '../../hooks/useGetTokModelPicker';
+import type { Root } from 'react-dom/client';
 
 vi.mock('../GetTokSubscriptionStatus', () => ({
   GetTokSubscriptionStatus: () => <div data-testid="gettok-subscription-status" />,
@@ -26,7 +30,7 @@ function model(overrides: Partial<GetTokModelOption> = {}): GetTokModelOption {
 }
 
 function picker(
-  models: GetTokModelOption[],
+  models: readonly GetTokModelOption[],
   selection: { groupId?: string; subscriptionId?: string; modelId?: string; managed?: boolean } = {}
 ) {
   const snapshot: GetTokSnapshot = {
@@ -34,7 +38,7 @@ function picker(
     phase: 'connected',
     accountId: '1',
     status: null,
-    models,
+    models: [...models],
     refreshing: false,
     stale: false,
     message: null,
@@ -58,37 +62,56 @@ function picker(
   } as unknown as GetTokModelPicker;
 }
 
+const mountedRoots: Root[] = [];
+
 function render(componentPicker: GetTokModelPicker) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() => root.render(<GetTokModelPane picker={componentPicker} />));
-  return { container, root };
+  mountedRoots.push(root);
+  const i18n = createI18nextInstance('en');
+  const view = (value: GetTokModelPicker) => (
+    <I18nextProvider i18n={i18n}>
+      <GetTokModelPane picker={value} />
+    </I18nextProvider>
+  );
+  act(() => root.render(view(componentPicker)));
+  return {
+    container,
+    root,
+    i18n,
+    rerender: (next: GetTokModelPicker) => act(() => root.render(view(next))),
+  };
 }
 
 function buttons(container: HTMLElement, selector: string): HTMLButtonElement[] {
   return Array.from(container.querySelectorAll<HTMLButtonElement>(selector));
 }
 
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+});
+
 afterEach(() => {
+  for (const root of mountedRoots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = '';
+  vi.unstubAllGlobals();
 });
 
 describe('GetTok native profile selection', () => {
   it('uses a single profile as the hidden default, including for an older catalog without labels', () => {
     const selected = picker([model({ groupName: undefined })]);
-    const { container, root } = render(selected);
+    const { container } = render(selected);
     expect(container.querySelector('[data-testid="gettok-profile-selector"]')).toBeNull();
     expect(buttons(container, '[data-testid="gettok-model-option"]')).toHaveLength(1);
     expect(container.textContent).toContain('Same model');
-    act(() => root.unmount());
   });
 
   it('restores a named profile and filters identical model IDs by exact group', async () => {
     const economy = model({ groupId: '10', groupName: 'Economy', subscriptionId: '100' });
     const standard = model({ groupId: '20', groupName: 'Standard', subscriptionId: '200' });
     const selected = picker([economy, standard], { groupId: '20', subscriptionId: '200' });
-    const { container, root } = render(selected);
+    const { container } = render(selected);
     expect(container.querySelector('[data-testid="gettok-profile-selector"]')).not.toBeNull();
     expect(container.textContent).toContain('Economy');
     expect(container.textContent).toContain('Standard');
@@ -97,38 +120,167 @@ describe('GetTok native profile selection', () => {
       (button) => button.textContent?.trim() === 'Economy'
     );
     expect(economyTab).toBeDefined();
-    await act(async () => economyTab!.click());
+    await act(async () =>
+      economyTab!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    );
     const options = buttons(container, '[data-testid="gettok-model-option"]');
     expect(options).toHaveLength(1);
     expect(options[0].dataset.groupId).toBe('10');
     expect(options[0].dataset.subscriptionId).toBe('100');
     await act(async () => options[0].click());
     expect(selected.choose).toHaveBeenCalledWith(economy);
-    act(() => root.unmount());
+  });
+
+  it('keeps an explicit browsing mode when the catalog refreshes', () => {
+    const economy = model();
+    const standard = model({ groupId: '20', groupName: 'Standard' });
+    const saved = { managed: true, groupId: '20', subscriptionId: '100', modelId: 'same-model' };
+    const selected = picker([economy, standard], saved);
+    const { container, rerender } = render(selected);
+    const tab = buttons(container, '[data-testid="gettok-profile-option"]')[0];
+    act(() => tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('10');
+    const refreshed = picker([{ ...economy }, { ...standard }], saved);
+    rerender(refreshed);
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('10');
+    expect(selected.choose).not.toHaveBeenCalled();
+    expect(refreshed.choose).not.toHaveBeenCalled();
+  });
+
+  it('restores a late legacy receipt when its model identifies one profile', () => {
+    const economy = model({ id: 'economy-model' });
+    const standard = model({ id: 'standard-model', groupId: '20', groupName: 'Standard' });
+    const initial = picker([economy, standard]);
+    const { container, rerender } = render(initial);
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('10');
+    const restored = picker([economy, standard], { managed: true, modelId: 'standard-model' });
+    rerender(restored);
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('20');
+    expect(restored.choose).not.toHaveBeenCalled();
   });
 
   it('requires an explicit profile choice when a legacy receipt matches multiple groups', () => {
     const economy = model({ groupId: '10', groupName: 'Economy', subscriptionId: '100' });
     const standard = model({ groupId: '20', groupName: 'Standard', subscriptionId: '200' });
     const selected = picker([economy, standard], { managed: true, modelId: 'same-model' });
-    const { container, root } = render(selected);
+    const { container } = render(selected);
 
     expect(container.querySelector('[data-testid="gettok-profile-reselect"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="gettok-profile-selector"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="gettok-model-list"]')).toBeNull();
+  });
 
-    act(() => root.unmount());
+  it('applies a deliberate choice after an ambiguous legacy receipt without changing funding on tab selection', () => {
+    const economy = model();
+    const standard = model({ groupId: '20', groupName: 'Standard' });
+    const selected = picker([economy, standard], { managed: true, modelId: 'same-model' });
+    const { container } = render(selected);
+    const tab = buttons(container, '[data-testid="gettok-profile-option"]')[1];
+    act(() => tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(selected.choose).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="gettok-profile-reselect"]')).toBeNull();
+    const choice = buttons(container, '[data-testid="gettok-model-option"]')[0];
+    expect(choice.dataset.groupId).toBe('20');
+    expect(choice.dataset.subscriptionId).toBe('100');
+    act(() => choice.click());
+    expect(selected.choose).toHaveBeenCalledWith(standard);
+  });
+
+  it('requires a new choice when the saved exact profile disappears from a multi-profile catalog', () => {
+    const economy = model();
+    const standard = model({ groupId: '20', groupName: 'Standard' });
+    const saved = { managed: true, groupId: '20', subscriptionId: '100', modelId: 'same-model' };
+    const { container, rerender } = render(picker([economy, standard], saved));
+    const changed = picker([economy, model({ groupId: '30', groupName: 'Batch' })], saved);
+    rerender(changed);
+    expect(container.querySelector('[data-testid="gettok-profile-reselect"]')).not.toBeNull();
+    expect(buttons(container, '[data-testid="gettok-model-option"]')).toHaveLength(0);
+    expect(changed.choose).not.toHaveBeenCalled();
+  });
+
+  it('restores the next participant preference instead of carrying over a browsing choice', () => {
+    const models = [model(), model({ groupId: '20', groupName: 'Standard' })];
+    const saved = { managed: true, groupId: '20', subscriptionId: '100', modelId: 'same-model' };
+    const first = { ...picker(models, saved), participantKey: 'team:first' };
+    const { container, rerender } = render(first);
+    const tab = buttons(container, '[data-testid="gettok-profile-option"]')[0];
+    act(() => tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    const second = { ...picker(models, saved), participantKey: 'team:second' };
+    rerender(second);
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('20');
+    expect(second.choose).not.toHaveBeenCalled();
+  });
+
+  it('waits for participant funding before accepting a mode choice', () => {
+    const models = [model(), model({ groupId: '20', groupName: 'Standard' })];
+    const initial = { ...picker(models), bindingsReady: false, canChoose: false };
+    const { container, rerender } = render(initial);
+    expect(
+      buttons(container, '[data-testid="gettok-profile-option"]').every((tab) => tab.disabled)
+    ).toBe(true);
+    const restored = picker(models, {
+      managed: true,
+      groupId: '20',
+      subscriptionId: '100',
+      modelId: 'same-model',
+    });
+    rerender(restored);
+    expect(
+      buttons(container, '[data-testid="gettok-profile-option"]').some((tab) => tab.disabled)
+    ).toBe(false);
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('20');
+    expect(initial.choose).not.toHaveBeenCalled();
+    expect(restored.choose).not.toHaveBeenCalled();
+  });
+
+  it('localizes mode guidance while preserving backend profile names', async () => {
+    const selected = picker([
+      model({ groupName: 'Budget route' }),
+      model({ groupId: '20', groupName: 'Premium route' }),
+    ]);
+    const { container, i18n } = render(selected);
+    expect(container.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(
+      'Usage mode'
+    );
+    await act(async () => i18n.changeLanguage('ru'));
+    expect(container.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(
+      'Режим использования'
+    );
+    expect(container.textContent).toContain('Budget route');
+    expect(container.textContent).toContain('Premium route');
+    expect(container.textContent).toContain('Выберите модель, чтобы применить этот режим.');
+  });
+
+  it('keeps unavailable models disabled in the chosen profile', () => {
+    const selected = picker([model({ available: false, reason: 'Plan expired.' })]);
+    const { container } = render(selected);
+    const option = buttons(container, '[data-testid="gettok-model-option"]')[0];
+    expect(option.disabled).toBe(true);
+    expect(container.textContent).toContain('Plan expired.');
+    act(() => option.click());
+    expect(selected.choose).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['missing', [model({ groupName: undefined }), model({ groupId: '20', subscriptionId: '200', groupName: undefined })]],
-    ['duplicate', [model({ groupName: 'Same' }), model({ groupId: '20', subscriptionId: '200', groupName: ' same ' })]],
+    [
+      'missing',
+      [
+        model({ groupName: undefined }),
+        model({ groupId: '20', subscriptionId: '200', groupName: undefined }),
+      ],
+    ],
+    [
+      'duplicate',
+      [
+        model({ groupName: 'Same' }),
+        model({ groupId: '20', subscriptionId: '200', groupName: ' same ' }),
+      ],
+    ],
   ] as const)('fails closed when multiple profile labels are %s or ambiguous', (_kind, models) => {
     const selected = picker(models);
-    const { container, root } = render(selected);
+    const { container } = render(selected);
     expect(container.querySelector('[data-testid="gettok-profile-unavailable"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="gettok-model-list"]')).toBeNull();
     expect(buttons(container, '[data-testid="gettok-model-option"]')).toHaveLength(0);
-    act(() => root.unmount());
   });
 });
