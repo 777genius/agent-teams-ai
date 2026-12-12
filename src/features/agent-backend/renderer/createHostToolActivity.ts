@@ -268,6 +268,10 @@ export function createHostToolActivity(options: {
     }[] = [];
     return {
       hasWork: permits.size > 0,
+      /** Without staged items the commit only retires presentation and reads no proof. */
+      get hasStaged(): boolean {
+        return staged.length > 0;
+      },
       tracks(handleId: string): boolean {
         const permit = permits.get(handleId);
         if (!permit) return false;

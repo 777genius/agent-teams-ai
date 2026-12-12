@@ -145,6 +145,7 @@ export function createHostTeamsApi(
     captureScope,
     selectionKey: hostTeamSelectionKey,
     readOrder,
+    onLaunchProgress: (handleId) => approvals.expedite(handleId),
   });
   async function connections(
     check: CurrentScope,
@@ -734,7 +735,10 @@ export function createHostTeamsApi(
             return Reflect.apply(original, legacy, args);
           }
           if (property === 'launchTeam')
-            return launchTeam(args[0] as Parameters<TeamsAPI['launchTeam']>[0]);
+            // Any outcome may have started a launch; its approvals must not wait for the idle read.
+            return launchTeam(args[0] as Parameters<TeamsAPI['launchTeam']>[0]).finally(() =>
+              approvals.expedite()
+            );
           if (property === 'showMessageNotification')
             return supported.showMessageNotification(
               args[0] as Parameters<TeamsAPI['showMessageNotification']>[0]

@@ -23,6 +23,8 @@ export function createHostTeamChanges(options: {
   captureScope(): () => boolean;
   selectionKey(handleId: string): string;
   readOrder: TeamProductReadOrder;
+  /** Presentation hint only: a started launch changed its observed progress. */
+  onLaunchProgress?(handleId: string): void;
 }) {
   const listeners = new Map<symbol, Listener>();
   const progressListeners = new Map<symbol, ProgressListener>();
@@ -125,6 +127,11 @@ export function createHostTeamChanges(options: {
                 }
                 assertCurrent();
                 progressSignatures.set(handleId, signature);
+                try {
+                  options.onLaunchProgress?.(handleId);
+                } catch {
+                  /* A hint cannot change the delivered progress. */
+                }
               }
             }
           } catch {

@@ -32,6 +32,13 @@ import type { ToolApprovalEvent, ToolApprovalRequest } from '@shared/types/team'
 
 type Listener = (event: unknown, request: ToolApprovalEvent) => void;
 type Connection = BackendConnectionSnapshot['bindings'][number];
+const HOST_APPROVAL_POLL_MS = 1000;
+/**
+ * A Team without a launch has no runtime that could hold an interaction, so it
+ * is re-read less often. Local launches and observed launch progress expedite
+ * the next read; interactions stay pending far longer than this interval.
+ */
+export const HOST_APPROVAL_IDLE_POLL_MS = 5000;
 type Current = () => boolean;
 interface Resource {
   key: string;
@@ -70,9 +77,13 @@ export function createHostToolApprovals(options: {
   const pending = new Map<string, Pending>();
   const requestByInteraction = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timerDueAt = 0;
   let polling = false;
+  let expedited = false;
   let epoch = 0;
   let priorScope: Current | undefined;
+  // Handles whose last successful read had no launch, with the time of their next read.
+  const idleUntil = new Map<string, number>();
   const tools = createHostToolActivity({ ...options, wake });
   const hasListeners = () => listeners.size > 0 || tools.hasWork();
   function wake(): void {
@@ -81,6 +92,32 @@ export function createHostToolApprovals(options: {
       if (timer) clearTimeout(timer);
       timer = undefined;
     } else if (!timer && !polling) void poll();
+  }
+  function schedule(delay: number): void {
+    timerDueAt = Date.now() + delay;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void poll();
+    }, delay);
+  }
+  function idleDelay(): number {
+    const now = Date.now();
+    let delay = HOST_APPROVAL_IDLE_POLL_MS;
+    for (const due of idleUntil.values()) delay = Math.min(delay, due - now);
+    return Math.max(HOST_APPROVAL_POLL_MS, delay);
+  }
+  /** A launch may have started: read the hinted handle (or all) without the idle wait. */
+  function expedite(handleId?: string): void {
+    if (handleId === undefined) idleUntil.clear();
+    else idleUntil.delete(handleId);
+    if (polling) {
+      // Reads already in flight may predate the launch; the finally reschedules promptly.
+      expedited = true;
+      return;
+    }
+    if (!hasListeners() || (timer && timerDueAt - Date.now() <= HOST_APPROVAL_POLL_MS)) return;
+    if (timer) clearTimeout(timer);
+    schedule(0);
   }
 
   function emit(event: ToolApprovalEvent): void {
@@ -268,11 +305,14 @@ export function createHostToolApprovals(options: {
     const capturedEpoch = epoch;
     const check = options.captureScope();
     const active = () => check() && capturedEpoch === epoch && hasListeners();
+    // Only a fully observed cycle without any launch or failed read may slow down.
+    let quiet = false;
     try {
       if (priorScope && !priorScope()) {
         for (const entry of [...pending.values()]) forget(entry);
         resources.clear();
         tools.clear();
+        idleUntil.clear();
       }
       priorScope = check;
       for (const entry of [...pending.values()])
@@ -286,9 +326,16 @@ export function createHostToolApprovals(options: {
       }
       const toolCycle = tools.begin(connections, active);
       const retained = new Set<string>();
+      let busy = false;
+      const present = new Set(connections.bindings.map((row) => row.handle.handleId));
+      for (const handleId of idleUntil.keys())
+        if (!present.has(handleId)) idleUntil.delete(handleId);
       for (const connection of connections.bindings) {
         if (!active()) return;
         if (!listeners.size && !toolCycle.tracks(connection.handle.handleId)) continue;
+        // Its last read had no launch, so no resource or presentation is retained for it.
+        if ((idleUntil.get(connection.handle.handleId) ?? 0) > Date.now()) continue;
+        let staged = false;
         try {
           const launch = await read(
             {
@@ -299,7 +346,12 @@ export function createHostToolApprovals(options: {
             },
             active
           );
-          if (launch === null) continue;
+          if (launch === null) {
+            idleUntil.set(connection.handle.handleId, Date.now() + HOST_APPROVAL_IDLE_POLL_MS);
+            continue;
+          }
+          busy = true;
+          idleUntil.delete(connection.handle.handleId);
           if (!('launchId' in launch) || !('members' in launch))
             throw new Error('Invalid Host launch');
           for (const member of launch.members) {
@@ -368,6 +420,7 @@ export function createHostToolApprovals(options: {
                   )
                     throw new Error('Changed tool activity generation');
                   toolCycle.stage(toolResource, observed.view, runtime, observed.resynced);
+                  staged = true;
                 } catch {
                   if (!active()) return;
                   // Graph evidence is optional; the independently observed approval remains pending.
@@ -378,7 +431,9 @@ export function createHostToolApprovals(options: {
               for (const entry of pending.values()) if (entry.resource.key === key) hide(entry);
             }
           }
-          if (toolCycle.tracks(connection.handle.handleId)) {
+          // The confirming read only guards staged items; with none, rejecting the
+          // permit could not change this cycle's presentation.
+          if (staged && toolCycle.tracks(connection.handle.handleId)) {
             try {
               const latest = await read(
                 {
@@ -412,6 +467,7 @@ export function createHostToolApprovals(options: {
             }
           }
         } catch {
+          busy = true;
           if (!active()) return;
           toolCycle.reject(connection.handle.handleId);
           // Failed reads grant nothing and never resolve the original user decision.
@@ -423,7 +479,10 @@ export function createHostToolApprovals(options: {
         }
       }
       if (!active()) return;
-      if (toolCycle.hasWork) {
+      quiet = !busy;
+      // An empty commit only retires prior presentation and never reads the final snapshot.
+      if (toolCycle.hasWork && !toolCycle.hasStaged) toolCycle.commit(connections);
+      else if (toolCycle.hasWork) {
         try {
           const finalConnections = await options.backend.getConnections();
           if (!active()) return;
@@ -440,16 +499,18 @@ export function createHostToolApprovals(options: {
           resources.delete(key);
         }
     } catch {
+      quiet = false;
       if (active()) for (const entry of pending.values()) hide(entry);
       tools.clear();
     } finally {
       polling = false;
       if (!check()) tools.clear();
-      if (hasListeners())
-        timer = setTimeout(() => {
-          timer = undefined;
-          void poll();
-        }, 1000);
+      if (expedited) {
+        expedited = false;
+        idleUntil.clear();
+        quiet = false;
+      }
+      if (hasListeners()) schedule(quiet ? idleDelay() : HOST_APPROVAL_POLL_MS);
     }
   }
   function subscribe(listener: Listener): () => void {
@@ -458,7 +519,10 @@ export function createHostToolApprovals(options: {
     for (const entry of pending.values())
       if (entry.visible && entry.current() && entry.fact.expiresAt > Date.now())
         listener(undefined, structuredClone(entry.request));
-    if (!timer && !polling) void poll();
+    if (!timer && !polling) {
+      idleUntil.clear();
+      void poll();
+    } else expedite();
     return () => {
       listeners.delete(token);
       if (hasListeners()) return;
@@ -681,6 +745,7 @@ export function createHostToolApprovals(options: {
   }
   return {
     subscribe,
+    expedite,
     subscribeActivity: tools.subscribe,
     setToolActivityTracking: tools.setTracking,
     respond,
