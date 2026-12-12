@@ -175,23 +175,19 @@ test('protected member binding retains the full private selection across a new g
   }), captured, 'sealed closing projects the same protected marker without another KDF or grant');
 });
 
-test('a retained markerless selection uses its exact historical digest but cannot grant a fresh request', testOptions, async t => {
+test('a retained checkpoint without a protected member selection cannot grant any native request', testOptions, async t => {
   const f = await fixture(t), before = f.bytes();
   const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({
     request: f.request, readCheckpoint: f.read, credential: f.credential, assertCurrent: f.check,
   });
   const options = { ...bindingOptions(f), checkpoint };
   forbidCrypto(t);
-  const binding = await PreparedOpenCodeV2MemberBinding.prepare(options);
-  assert.equal(binding.read(options.profile, options.binding, f.request),
-    runtimeDigest(openCodeV2MemberBindingSelection(options.profile, options.binding)));
-  assert.equal(binding.checkpointMarker(), undefined);
+  assert.equal(readOpenCodeV2EmbeddedCheckpoint(JSON.parse(before)).kind, 'credential');
+  await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare(options), unavailable);
   const { checkpointRef: _reference, ...fresh } = f.request;
-  assert.throws(() => binding.read(options.profile, options.binding, fresh), unavailable);
   await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare({ ...options, request: fresh }), unavailable);
   const { checkpoint: _checkpoint, ...withoutCheckpoint } = options;
   await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare(withoutCheckpoint), unavailable);
-  assert.equal(PreparedOpenCodeV2MemberBinding.is({ ...binding }), false);
   assert.equal(f.bytes(), before);
 });
 
@@ -298,7 +294,15 @@ for (const present of [true, false]) {
 }
 
 test('sealed closing capture retains already-issued nominal evidence without renewing owner authority', testOptions, async t => {
-  const f = await fixture(t), expected = JSON.parse(f.bytes()) as unknown;
+  const f = await fixture(t);
+  const { checkpointRef: _reference, ...fresh } = f.request;
+  const originalBinding = await PreparedOpenCodeV2MemberBinding.prepare(bindingOptions(f, fresh));
+  const captured = captureOpenCodeV2EmbeddedCheckpoint({ result: { ok: true, value: nativeCheckpoint },
+    credential: f.credential, binding: originalBinding,
+    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest });
+  assert.ok(captured.ok);
+  const expected = captured.value;
+  f.write(expected);
   const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({ request: f.request,
     readCheckpoint: f.read, credential: f.credential, assertCurrent: f.check });
   const binding = await PreparedOpenCodeV2MemberBinding.prepare({ ...bindingOptions(f), checkpoint });
@@ -554,12 +558,11 @@ for (const version of [1, 2] as const) {
     assert.ok(prepared.fileKeyOriginal instanceof AcceptedOpenCodeV2FileKey);
     assert.deepEqual(prepared.selectedFile.descriptor, originalSource.descriptor);
     assert.equal(DeferredOpenCodeV2FileKey.isLegacyRestore(prepared.selectedFile), version === 1);
-    const binding = await PreparedOpenCodeV2MemberBinding.prepare({ ...bindingOptions(f), checkpoint: prepared });
-    assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({
-      result: { ok: true, value: nativeCheckpoint }, source: prepared.selectedFile,
-      binding,
-      proof: prepared.fileKeyOriginal, nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: proof.scopeDigest,
-    }), { ok: true, value: original });
+    const reads = f.reads();
+    await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare({
+      ...bindingOptions(f), checkpoint: prepared,
+    }), unavailable);
+    assert.equal(f.reads(), reads, 'a protected file leaf cannot replace member selection before another checkpoint read');
     assert.equal(f.bytes(), before);
     f.write({ ...original, version: version === 1 ? 2 : 1 });
     await assert.rejects(prepareOpenCodeV2EmbeddedCheckpoint({

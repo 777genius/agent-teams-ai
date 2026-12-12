@@ -597,7 +597,7 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
             .map(name => readinessReference(join(workspace, name), workspace)),
           providers: [{ providerId: 'test-local', baseUrl: 'https://example.test/v1', preset: 'custom', hasConfiguredApiKey: true }],
         }, global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' },
-      }, assertCurrent) };
+      }, () => { assertCurrent(); identity.assertCurrent(); }) };
     },
     opens: () => opens,
     spends: () => spends,
@@ -744,22 +744,28 @@ test('legacy seed probe receipts remain cancellable after the first source publi
         ...(selection.context === undefined ? {} : { modelContext: selection.context }),
       });
     } finally { f.seedLegacyTarget(undefined); }
-    const original = f.store.read(initial.probes[0]!.commandId)!;
+    const commandId = initial.probes[0]!.commandId;
+    const path = join(f.root, 'management-commands', managementDigest(commandId) + '.json');
+    const bytes = readFileSync(path);
+    const original = f.store.read(commandId)!;
     assert.ok(original.kind === 'model.probe');
     assert.equal(original.selectionFingerprintKdf, undefined);
     assert.equal(original.readinessScope, undefined);
-    const originalPath = join(f.root, 'management-commands', managementDigest(original.commandId) + '.json');
-    const originalBytes = readFileSync(originalPath);
-    assert.equal(f.probes.readContextual(original.commandId, context)!.phase, 'running');
-    assert.throws(() => f.probes.readContextual(original.commandId, context + '-changed'), { code: 'conflict' });
+    assert.equal(f.probes.readContextual(commandId, context)!.phase, 'running');
+    assert.throws(() => f.probes.readContextual(commandId, context + '-changed'), { code: 'conflict' });
     await assert.rejects(f.coordinator.prepare('read', f.input), { code: 'held' });
     await assert.rejects(f.coordinator.prepare('start', f.input), { code: 'held' });
-    assert.deepEqual(f.store.read(original.commandId), original, 'read authority cannot upgrade the old material target');
-    assert.deepEqual(readFileSync(originalPath), originalBytes);
+    assert.deepEqual(f.store.read(commandId), original);
+    assert.deepEqual(readFileSync(path), bytes, 'live replay refusal cannot relabel the old receipt');
+    assert.equal(f.probes.readContextual(commandId, context)!.phase, 'running');
     assert.equal(f.spends(), 1);
+    assert.equal(f.opens(), 0);
     await f.sources!.publish('TEST-legacy-to-B');
     assert.equal((await f.coordinator.prepare('cancel', f.input)).probes[0]!.phase, 'cancelled');
+    assert.equal(f.store.read(commandId)!.selectionFingerprintKdf, undefined);
+    assert.equal(f.probes.readContextual(commandId, context)!.phase, 'cancelled');
     assert.equal(f.spends(), 1);
+    assert.equal(f.opens(), 0);
   } finally { await f.close(); }
 });
 

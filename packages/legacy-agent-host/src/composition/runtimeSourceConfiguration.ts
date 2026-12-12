@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { beginRuntimeSourceTiming, markRuntimeSourceTiming, completeRuntimeSourceTiming } from '../diagnostics/runtimeSourceTiming.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { PreparedOpenCodeConfigurationSource, captureOpenCodeConfigurationSource, prepareOpenCodeConfigurationSource, OpenCodeConfigurationError } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { completedRuntimeSourceReplay, readLegacyRuntimeSourceCurrent } from './createRuntimeSourceMethods.js';
@@ -96,17 +97,20 @@ export async function refreshRuntimeSourceConfiguration(
   const input = refreshRuntimeConfigurationInputSchema.parse(raw);
   input.grant = state.bindGrant(input.grant, input.commandId);
   const entry = state.custody(input.grant, input.commandId);
-  return state.operation(entry, async () => {
+  const finishTiming = beginRuntimeSourceTiming(entry);
+  const operation = state.operation(entry, async () => {
     const prior = state.commands.read(input.commandId);
     const publishedOriginal =
       'sourceAuthority' in input.grant &&
       prior?.kind === 'runtime.source' &&
       prior.phase === 'published' &&
       Object.hasOwn(prior, 'sourceIdentity');
-    if (!publishedOriginal)
-      await state.preparation.prepare(input.grant, input.commandId, true, () =>
+    if (!publishedOriginal) {
+      markRuntimeSourceTiming(entry, 'preparation', 'entered');
+      await completeRuntimeSourceTiming(entry, 'preparation', state.preparation.prepare(input.grant, input.commandId, true, () =>
         state.assertOriginal(entry)
-      );
+      ));
+    }
     const seed = state.seed(input.grant);
     if (prior) {
       if (prior.kind !== 'runtime.source') fail('conflict');
@@ -197,4 +201,8 @@ export async function refreshRuntimeSourceConfiguration(
       admit
     );
   });
+  try {
+    if (finishTiming) void operation.then(finishTiming, finishTiming).catch(() => {});
+  } catch { /* Diagnostic settlement cannot replace the original Promise. */ }
+  return operation;
 }

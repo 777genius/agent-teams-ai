@@ -16,6 +16,7 @@ import {
   connectedCountEvidence,
   connectedCountPublication,
   connectedCountModuleUrl,
+  createConnectedCountModuleObservation,
   readConnectedCountSnapshot,
   nativeCatalogRequests,
   nativeFailureEvidence,
@@ -461,6 +462,92 @@ test('connected count imports only the exact already loaded root-frame module UR
     (tree) => { tree.frameTree.resources[0].url = countModule.replace('localhost', 'user@localhost'); },
     (tree) => { tree.frameTree.childFrames = [structuredClone(tree.frameTree)]; tree.frameTree.resources = []; },
   ]) { const tree = resourceTree(); change(tree); assert.throws(() => connectedCountModuleUrl(tree)); }
+});
+
+function parsedCountModuleFixture(change = () => {}, closing = () => {}) {
+  const observer = createConnectedCountModuleObservation(), calls = [];
+  const context = { id: 7, uniqueId: 'TEST-current-root', origin: 'http://localhost:5173',
+    auxData: { isDefault: true, type: 'default', frameId: 'TEST-root' } };
+  const frame = { id: 'TEST-root', loaderId: 'TEST-loader', url: 'http://localhost:5173/' };
+  const script = { scriptId: 'TEST-module', executionContextId: context.id,
+    executionContextAuxData: { ...context.auxData }, isModule: true, hasSourceURL: false, url: countModule };
+  const emit = (method, params) => observer.observe({ method, params });
+  emit('Runtime.executionContextCreated', { context });
+  const send = async (method, params) => {
+    calls.push({ method, params });
+    if (method === 'Page.getResourceTree') return { frameTree: { frame: { ...frame }, resources: [] } };
+    if (method === 'Debugger.enable') {
+      const scripts = [{ ...script }];
+      change({ context, frame, scripts, emit });
+      for (const value of scripts) emit('Debugger.scriptParsed', value);
+      return {};
+    }
+    if (method === 'Debugger.disable') { closing({ context, script, emit }); return {}; }
+    assert.equal(method, 'Runtime.evaluate');
+    assert.equal(params.uniqueContextId, context.uniqueId);
+    return { result: { value: 'TEST original getter result' } };
+  };
+  return { observer, send, calls, context, emit };
+}
+
+test('parsed module discovery uses the original live root ESM when the resource cache omitted it', async () => {
+  const f = parsedCountModuleFixture();
+  const module = await f.observer.capture(f.send);
+  assert.equal(module.url, countModule, 'the already parsed query string is retained');
+  assert.deepEqual(f.calls.map(call => call.method), [
+    'Page.getResourceTree', 'Debugger.enable', 'Page.getResourceTree', 'Debugger.disable',
+  ], 'discovery never loads, reloads or evaluates a substitute module');
+  assert.equal(await module.evaluate('TEST original getter expression'), 'TEST original getter result');
+  assert.equal(f.calls.at(-1).params.expression, 'TEST original getter expression');
+});
+
+test('parsed module discovery refuses ambiguity, injected or foreign modules and retired observations', async () => {
+  for (const change of [
+    ({ scripts }) => { scripts.length = 0; },
+    ({ scripts }) => { scripts.push({ ...scripts[0], scriptId: 'TEST-second' }); },
+    ({ scripts }) => { scripts[0].isModule = false; },
+    ({ scripts }) => { scripts[0].hasSourceURL = true; },
+    ({ scripts }) => { scripts[0].url = countModule.replace(':5173', ':5174'); },
+    ({ scripts }) => { scripts[0].url = countModule.replace('localhost', 'example.com'); },
+    ({ scripts }) => { scripts[0].url = countModule.replace('/src/features/', '/other/'); },
+    ({ scripts }) => { scripts[0].url += '#foreign'; },
+    ({ scripts }) => { scripts[0].url = countModule.replace('localhost', 'user@localhost'); },
+    ({ scripts }) => { scripts[0].executionContextId = 8; },
+    ({ scripts }) => { scripts[0].executionContextAuxData = { isDefault: false, type: 'isolated', frameId: 'TEST-root' }; },
+    ({ scripts }) => { scripts[0].executionContextAuxData = { isDefault: true, type: 'default', frameId: 'TEST-child' }; },
+    ({ frame }) => { frame.loaderId = 'TEST-next-loader'; },
+    ({ context, emit }) => emit('Runtime.executionContextDestroyed', { executionContextId: context.id }),
+    ({ emit }) => emit('Runtime.executionContextsCleared', {}),
+    ({ context, emit }) => emit('Runtime.executionContextCreated', { context: { ...context, uniqueId: 'TEST-replacement' } }),
+  ]) {
+    const f = parsedCountModuleFixture(change);
+    await assert.rejects(f.observer.capture(f.send));
+    assert.equal(f.calls.at(-1).method, 'Debugger.disable', 'the exact observation is cleaned up');
+    assert.equal(f.calls.some(call => call.method === 'Runtime.evaluate'), false);
+  }
+});
+
+test('parsed module closing still observes duplicate scripts and preserves the original protocol error', async () => {
+  const late = parsedCountModuleFixture(undefined, ({ script, emit }) =>
+    emit('Debugger.scriptParsed', { ...script, scriptId: 'TEST-late-duplicate' }));
+  await assert.rejects(late.observer.capture(late.send), /one already loaded/);
+  const original = new Error('TEST original discovery failure'), cleanup = new Error('TEST cleanup failure');
+  const failed = parsedCountModuleFixture(() => { throw original; }, () => { throw cleanup; });
+  await assert.rejects(failed.observer.capture(failed.send), error => error === original);
+  assert.equal(failed.calls.at(-1).method, 'Debugger.disable');
+});
+
+test('a captured module cannot be read after its root context is replaced or cleared', async () => {
+  for (const retire of [
+    f => f.emit('Runtime.executionContextDestroyed', { executionContextId: f.context.id }),
+    f => f.emit('Runtime.executionContextsCleared', {}),
+    f => f.emit('Runtime.executionContextCreated', { context: { ...f.context, uniqueId: 'TEST-next-root' } }),
+  ]) {
+    const f = parsedCountModuleFixture(), module = await f.observer.capture(f.send);
+    retire(f);
+    await assert.rejects(module.evaluate('TEST original getter expression'), /context retired/);
+    assert.equal(f.calls.some(call => call.method === 'Runtime.evaluate'), false);
+  }
 });
 
 function countTransition(fixture) {

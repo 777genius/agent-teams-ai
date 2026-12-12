@@ -1,11 +1,12 @@
 import { lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
-import { captureExtensionRoots } from '../management/captureExtensionRoots.js';
+import { captureExtensionReadRoots, captureExtensionRoots } from '../management/captureExtensionRoots.js';
 import { skillDigest } from './skillPolicy.js';
 
 import type {
   CapturedExtensionRoots,
+  CapturedExtensionRootPaths,
   CapturedSkillRootKind,
   ExtensionManagementIdentity,
 } from '../management/captureExtensionRoots.js';
@@ -15,17 +16,52 @@ export interface CapturedSkillRoots extends CapturedExtensionRoots {
   /** Only an original admitted mutation may create its captured missing root ancestors. */
   createRootDirectory(path: string): void;
 }
+type SkillRootSelection = { scope: 'user' | 'project'; rootKind: CapturedSkillRootKind };
+
 /** Retained target grant, not a resolver/cache: never adopts a replacement descendant inode. */
 export function captureSkillRoots(
   profile: ProviderManagementProfile,
-  selection: {
-    scope: 'user' | 'project';
-    rootKind: CapturedSkillRootKind;
-  },
+  selection: SkillRootSelection,
   assertOwner: () => void,
   identity: ExtensionManagementIdentity
 ): CapturedSkillRoots {
   const base = captureExtensionRoots(profile, { ...selection, panel: 'skills' }, assertOwner, identity);
+  const { paths, expected } = captureSkillRootPaths(profile, selection, base);
+  const targetId = skillDigest({ namespace: base.targetId, originalDescendants: [...expected] });
+  const assertCurrent = paths.assertCurrent;
+  assertCurrent();
+  return Object.freeze({ targetId, ...paths,
+    createRootDirectory(path: string) {
+      assertCurrent();
+      if (!expected.has(path) || expected.get(path) !== null)
+        throw new Error('Original Skills directory creation is unavailable');
+      mkdirSync(path, { mode: 0o700 }); // Exclusive; a newly appeared directory is not adopted.
+      const stat = lstatSync(path);
+      if (!stat.isDirectory() || stat.isSymbolicLink())
+        throw new Error('Original Skills root changed');
+      expected.set(path, { dev: stat.dev, ino: stat.ino });
+      assertCurrent();
+    },
+  });
+}
+
+/** Historical cleanup observes the same descendants without issuing a material target. */
+export function captureSkillReadRoots(
+  profile: ProviderManagementProfile,
+  selection: SkillRootSelection,
+  assertOwner: () => void
+): CapturedExtensionRootPaths {
+  const base = captureExtensionReadRoots(profile, { ...selection, panel: 'skills' }, assertOwner);
+  const { paths } = captureSkillRootPaths(profile, selection, base);
+  paths.assertCurrent();
+  return paths;
+}
+
+function captureSkillRootPaths(
+  profile: ProviderManagementProfile,
+  selection: SkillRootSelection,
+  base: CapturedExtensionRootPaths
+) {
   const anchor =
     selection.scope === 'project'
       ? profile.cwd
@@ -48,7 +84,6 @@ export function captureSkillRoots(
       expected.set(cursor, null);
     }
   }
-  const targetId = skillDigest({ namespace: base.targetId, originalDescendants: [...expected] });
   const assertCurrent = () => {
     base.assertCurrent();
     for (const [path, original] of expected) {
@@ -69,9 +104,7 @@ export function captureSkillRoots(
         throw new Error('Original Skills root changed');
     }
   };
-  assertCurrent();
-  return Object.freeze({
-    targetId,
+  return { expected, paths: Object.freeze({
     rootPath: base.rootPath,
     projectRoot: base.projectRoot,
     assertCurrent,
@@ -79,16 +112,5 @@ export function captureSkillRoots(
       assertCurrent();
       base.assertDescendant(path);
     },
-    createRootDirectory(path: string) {
-      assertCurrent();
-      if (!expected.has(path) || expected.get(path) !== null)
-        throw new Error('Original Skills directory creation is unavailable');
-      mkdirSync(path, { mode: 0o700 }); // Exclusive; a newly appeared directory is not adopted.
-      const stat = lstatSync(path);
-      if (!stat.isDirectory() || stat.isSymbolicLink())
-        throw new Error('Original Skills root changed');
-      expected.set(path, { dev: stat.dev, ino: stat.ino });
-      assertCurrent();
-    },
-  });
+  }) };
 }

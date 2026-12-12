@@ -371,7 +371,7 @@ export class ExtensionMutationOwner {
 
   private observeRead(input: Selection, original?: StoredManagementCommand) {
     const capture = this.options.captureRead;
-    if (!capture || (original && original.selectionFingerprintKdf === undefined)) return undefined;
+    if (!capture) return undefined;
     if (
       original &&
       (original.kind !== 'extension.mutation' ||

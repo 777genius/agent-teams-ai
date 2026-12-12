@@ -93,3 +93,15 @@ The plan was published as `7a66b8eb58d2ab46a98a5a6a8dce082561681d86` before impl
 - After including the concurrent ModelProbe fix and the separately documented process-unregister repair, Host build and the finite nine-file process/ModelProbe strict check passed; all **60/60** runtime cases passed without skips. These checks exercise the combined shared custody code but do not replace current-head CI.
 
 All execution used the existing pinned Node 24.21.0/native TypeScript 7.0.2 dependencies and TEST roots. No full-compiler retry, dependency install, native acceptance run, workflow control or main merge was performed. Current-head required CI must still finish before overall qualification. Family B and the exact CodeQL source-coordinate mapping remain separate open work; this candidate does not claim that the entire CodeQL finding is closed.
+
+
+## 12 December 2026 — narrow private-proof compatibility supersession
+
+The owner's delegated security decision and Stage 1 §0 amendment supersede this
+plan's historical acceptance of private markerless secret-bearing proofs as
+material/Resume authority. See [J117](private-secret-proof-retirement-2026-12-12.md)
+and PRE J117 in the continuation ledger for exact consumers and qualification.
+Preserve original bytes/keys/history and Stop/cleanup, current fully protected
+KDF Resume, protected witness-v1-over-prehash, and new explicit current operations
+with unchanged keys. No converter or in-place upgrade is introduced. Historical
+execution evidence above remains historical; this amendment is not a new PASS.

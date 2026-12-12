@@ -31,6 +31,7 @@ import {
 } from './opencode-diagnostics/real-runtime.mjs';
 import {
   catalogScenarios,
+  createConnectedCountModuleObservation,
   enterProviderSettings,
   hasReadyCatalogConnection,
   verifyCatalog,
@@ -584,10 +585,12 @@ if (mode === 'seed-packaged') {
   };
   ws.on('close', () => failTransport(new Error('CDP connection closed')));
   ws.on('error', () => failTransport(new Error('CDP connection error')));
+  const countModules = createConnectedCountModuleObservation();
   const preloadScripts = [];
   const scriptMetadata = [];
   ws.on('message', (raw) => {
     const response = JSON.parse(String(raw));
+    countModules.observe(response);
     if (
       (data.packaged || data.fixture) &&
       response.method === 'Debugger.scriptParsed' &&
@@ -779,7 +782,8 @@ if (mode === 'seed-packaged') {
       } else if (scenario === cleanupScenario) {
         await verifyStartupCleanup({ root, evaluate, send });
       } else if (catalogScenarios.includes(scenario)) {
-        await verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses: ownedProcesses });
+        await verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses: ownedProcesses,
+          captureCountModule: () => countModules.capture(send) });
       } else {
         let found;
         let refreshClicked = false;

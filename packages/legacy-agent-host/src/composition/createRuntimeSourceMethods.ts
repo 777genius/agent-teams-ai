@@ -1,4 +1,5 @@
 export { refreshRuntimeSourceConfiguration } from './runtimeSourceConfiguration.js';
+import { markRuntimeSourceTiming, completeRuntimeSourceTiming } from '../diagnostics/runtimeSourceTiming.js';
 import { assertRuntimeSourceConfigurationAdmission } from './runtimeSourceConfiguration.js';
 import {
   RuntimeSourceNativeVersion,
@@ -361,10 +362,12 @@ export async function publishRuntimeSourceCandidate(
   state.assertOriginal(entry);
   const completed = completedRuntimeSourceReplay(state, requested, entry);
   if (completed) return completed;
-  await prepareRuntimeSourcePredecessor(state, requested, entry);
-  await state.preparation.prepare(requested.grant, requested.commandId, true, () =>
+  markRuntimeSourceTiming(entry, 'predecessor', 'entered');
+  await completeRuntimeSourceTiming(entry, 'predecessor', prepareRuntimeSourcePredecessor(state, requested, entry));
+  markRuntimeSourceTiming(entry, 'publication-preparation', 'entered');
+  await completeRuntimeSourceTiming(entry, 'publication-preparation', state.preparation.prepare(requested.grant, requested.commandId, true, () =>
     state.assertOriginal(entry)
-  );
+  ));
   state.assertOriginal(entry);
   const seed = state.seed(requested.grant);
   assertRuntimeSourceConfigurationAdmission(state, requested, seed, entry);
@@ -374,12 +377,13 @@ export async function publishRuntimeSourceCandidate(
       requested.expectedRevision
   )
     fail('conflict');
+  markRuntimeSourceTiming(entry, 'candidate-identity', 'entered');
   const {
     input,
     fingerprint,
     record,
     assertCurrent: assertPreparedMaterial,
-  } = await prepareRuntimeSourcePublicationIdentity(state, requested, seed, entry);
+  } = await completeRuntimeSourceTiming(entry, 'candidate-identity', prepareRuntimeSourcePublicationIdentity(state, requested, seed, entry));
   const originalConfiguration = entry.configuration?.prepared
     ? captureOpenCodeConfigurationSource(seed, input.candidate.openCodeConfiguration ?? fail('held'),
         undefined, undefined, undefined, entry.configuration.prepared)
@@ -466,7 +470,8 @@ export async function publishRuntimeSourceCandidate(
     const saved = state.commands.read(input.commandId);
     if (!saved || saved.kind !== 'runtime.source') fail('held');
   }
-  return qualifyRuntimeSourcePublication(
+  markRuntimeSourceTiming(entry, 'qualification', 'entered');
+  return completeRuntimeSourceTiming(entry, 'qualification', qualifyRuntimeSourcePublication(
     entry,
     seed,
     input.candidate,
@@ -499,6 +504,7 @@ export async function publishRuntimeSourceCandidate(
     (assertQualifiedCurrent) => {
       const known = state.lookupPrepared({ grant: entry.grant, commandId: input.commandId }, entry);
       if (known?.phase === 'published') return known;
+      markRuntimeSourceTiming(entry, 'final-publication', 'entered');
       // No await separates original fd/path checks from the existing atomic publication.
       // Admission preserves auth/config bindings and cannot replace an admitted profile ID.
       assertQualifiedCurrent();
@@ -516,13 +522,15 @@ export async function publishRuntimeSourceCandidate(
       const { reason: _reason, ...ack } = entry.receipt ?? fail('held');
       state.writeReceipt(entry, { ...ack, phase: 'published', resourceHeld: false });
       assertQualifiedCurrent();
-      return {
+      const result: RuntimeSourcePublication = {
         commandId: input.commandId,
         phase: 'published',
         selection: state.summary(input.grant, seed, record),
       };
+      markRuntimeSourceTiming(entry, 'final-publication', 'completed');
+      return result;
     }
-  );
+  ));
 }
 
 export function captureRuntimeSourcePublicationInput(

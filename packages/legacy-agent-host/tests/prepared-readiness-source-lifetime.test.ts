@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { assertPreparedMemberModelReadiness, capturePreparedModelReference } from '../dist/composition/prepareTeamModelReadiness.js';
@@ -14,14 +18,19 @@ import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProb
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
-import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
+import { managementDigest } from '../dist/management/identity.js';
+import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 
 const options = { concurrency: false, timeout: 15_000 };
 const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
 const forbidden = (): never => { throw new Error('TEST readonly retained source must not prepare fresh authority'); };
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, legacy = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-readiness-source-lifetime-')));
+  let ownedProbes: ModelProbeOwner | undefined;
+  t.after(async () => {
+    try { await ownedProbes?.close(); } finally { rmSync(root, { recursive: true, force: true }); }
+  });
   const home = join(root, 'home'), data = join(root, 'data'), config = join(root, 'config');
   const cache = join(root, 'cache'), cwd = join(root, 'workspace');
   for (const path of [home, data, config, cache, cwd]) mkdirSync(path, { mode: 0o700 });
@@ -45,29 +54,45 @@ async function fixture(t: TestContext) {
   const mechanism = teamModelProbeMechanism(profile);
   assert.ok(mechanism.provider === 'opencode');
   const selected = { ...mechanism, profileId: 'TEST-probe-profile', configRevision: 'TEST-probe-revision' };
-  const prepared = await prepareOpenCodeTestAccount(selected,
-    { providerId: 'TEST-provider', modelId: 'TEST-model' });
-  assert.ok(prepared.account.hasAccount());
-  const target = prepared.target.target;
+  const coordinates = captureOpenCodeManagementCoordinates(selected);
+  const identity = legacy ? undefined : new FileHostFingerprintIdentity(root,
+    { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {}).createInitial(() => {});
+  const assertCurrent = () => { identity?.assertCurrent(); };
+  const preparedTarget = identity && await PreparedManagementTarget.create(selected, coordinates,
+    identity.value.fingerprintKdf, assertCurrent);
+  const preparedAccount = preparedTarget && await prepareOpenCodeProbeAccount({ profile: selected,
+    input: { providerId: 'TEST-provider', modelId: 'TEST-model' }, target: preparedTarget,
+    isCurrent: () => { assertCurrent(); return true; }, assertOperationOriginal: assertCurrent });
+  if (preparedAccount) assert.ok(preparedAccount.digest);
+  const target = preparedTarget?.target ?? { profileId: selected.profileId, configRevision: selected.configRevision,
+    resourceId: coordinates.resourceId, selectionDigest: managementDigest({
+      profile: selected, directories: coordinates.directories,
+    }) };
   const original = storedModelProbeSchema.parse({
     schemaVersion: 1, ...target, kind: 'model.probe', commandId: 'TEST-original-probe',
     providerId: 'TEST-provider', modelId: 'TEST-model', fingerprint: 'b'.repeat(64), context: 'c'.repeat(64),
     phase: 'completed', ok: true, resourceHeld: false, expiresAt: Date.now() + 60_000,
     readinessScope: { schemaVersion: 1, kind: 'native', teamBindingDigest: 'd'.repeat(64),
       actionDigest: 'e'.repeat(64), selectionDigest: 'f'.repeat(64), sourceRevision: 'TEST-source',
-      rosterRevision: 'TEST-roster', mechanismDigest: prepared.target.mechanismDigest, workspace: cwd,
+      rosterRevision: 'TEST-roster', mechanismDigest: preparedTarget?.mechanismDigest ?? modelReadinessMechanismDigest(selected), workspace: cwd,
       cutoff: Date.now() + 60_000, destinationKeys: ['TEST-member'],
-      accountDigest: prepared.account.digest,
+      accountDigest: preparedAccount?.digest ?? managementDigest({ binding: profile.accountBinding, key: null,
+        configuredKey: 'TEST-original-configured-key' }),
     },
   });
   const store = new FileManagementCommandStore(root);
   store.write(original);
   const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
     assertWriter: () => {}, select: () => target, prepare: forbidden });
+  ownedProbes = probes;
   const management: ReadinessManagement = {
-    probes, readinessTarget: value => { prepared.target.assertMatches(value); return target; },
-    prepareProfileTarget: async (value, assertOperation) => {
-      assertOperation(); prepared.target.assertMatches(value); return prepared.target;
+    probes, readinessTarget: value => { preparedTarget?.assertMatches(value); return target; },
+    prepareProfileTarget: async (value, current) => {
+      current();
+      if (!preparedTarget) return forbidden();
+      preparedTarget.assertMatches(value);
+      current();
+      return preparedTarget;
     },
     captureFingerprintIdentity: forbidden,
   };
@@ -77,7 +102,6 @@ async function fixture(t: TestContext) {
   const check = (prepared: Awaited<ReturnType<typeof capture>>) =>
     assertPreparedMemberModelReadiness({ management, profile, prepared, isCurrent: current });
   const read = () => probes.readRetainedProbe(original.commandId, original.context!);
-  t.after(async () => { await probes.close(); rmSync(root, { recursive: true, force: true }); });
   return { management, profile, store, original, capture, check, read };
 }
 
@@ -119,3 +143,12 @@ test('independent unchanged captures can both use their own original readonly so
     assert.doesNotThrow(() => f.check(second));
     assert.deepEqual(f.read(), f.original);
   });
+
+test('an old account proof remains unchanged and cannot issue a readiness source', options, async t => {
+  const f = await fixture(t, true);
+  const original = JSON.stringify(f.read());
+  const configPath = join(f.profile.cwd, 'opencode.json'), config = readFileSync(configPath, 'utf8');
+  await assert.rejects(f.capture(), held);
+  assert.equal(JSON.stringify(f.read()), original);
+  assert.equal(readFileSync(configPath, 'utf8'), config);
+});

@@ -426,6 +426,7 @@ export async function initialRuntimeModelProbeScope(options: {
     originalMember = structuredClone(member);
   const target = parsed.targets.find((row) => row.memberId === member.memberId);
   if (
+    parsed.schemaVersion !== 2 ||
     !(prepared instanceof PreparedManagementTarget) ||
     !parsed.sourceFingerprintKdf ||
     !target ||
@@ -555,6 +556,8 @@ async function prepareInitialSources(
     )
   )
     held();
+  const admission = first.admission;
+  if (admission.schemaVersion !== 2) held();
   const assertOriginal = () => {
     for (const row of selected) row.record.assertCurrent();
   };
@@ -579,8 +582,6 @@ async function prepareInitialSources(
   };
   preparing();
   if (selected.every((row) => row.existing)) return;
-  const admission = first.admission;
-  if (admission.schemaVersion !== 2) held();
   const descriptor = admission.sourceFingerprintKdf;
   const aggregate = await prepareInitialRuntimeProfileFingerprint(
     first.record.parent,

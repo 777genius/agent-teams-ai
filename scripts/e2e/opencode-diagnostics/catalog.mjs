@@ -189,6 +189,82 @@ export function connectedCountModuleUrl(tree) {
   return matches[0].url;
 }
 
+/** Fresh parsed ESM discovery; context retirement is observed on the existing CDP transport. */
+export function createConnectedCountModuleObservation() {
+  const contexts = new Map();
+  let limited = false, collecting;
+  const text = (value, cap) => typeof value === 'string' && value.length > 0 && value.length <= cap;
+  const observe = ({ method, params = {} }) => {
+    if (method === 'Runtime.executionContextsCleared') contexts.clear();
+    if (method === 'Runtime.executionContextDestroyed') contexts.delete(params.executionContextId);
+    if (method === 'Runtime.executionContextCreated') {
+      const c = params.context;
+      contexts.delete(c?.id);
+      if (c?.auxData?.isDefault === true && c.auxData.type === 'default') {
+        if (!Number.isSafeInteger(c.id) || c.id <= 0 || !text(c.uniqueId, 256) ||
+            !text(c.origin, 8192) || !text(c.auxData.frameId, 256) || contexts.size >= 64) limited = true;
+        else contexts.set(c.id, { id: c.id, uniqueId: c.uniqueId, origin: c.origin, frameId: c.auxData.frameId });
+      }
+    }
+    if (method !== 'Debugger.scriptParsed' || !collecting ||
+        params.executionContextId !== collecting.context.id || !text(params.url, 8192)) return;
+    try {
+      if (!decodeURIComponent(new URL(params.url).pathname)
+        .endsWith('/src/features/runtime-provider-management/renderer/runtimeProviderDirectoryCache.ts')) return;
+    } catch { return; }
+    if (params.isModule !== true || params.hasSourceURL === true || !text(params.scriptId, 128) ||
+        params.executionContextAuxData?.isDefault !== true || params.executionContextAuxData.type !== 'default' ||
+        params.executionContextAuxData.frameId !== collecting.context.frameId ||
+        (collecting.scripts.has(params.scriptId) && collecting.scripts.get(params.scriptId) !== params.url) ||
+        (!collecting.scripts.has(params.scriptId) && collecting.scripts.size >= 2)) collecting.invalid = true;
+    else collecting.scripts.set(params.scriptId, params.url);
+  };
+  return {
+    observe,
+    async capture(send) {
+      assert(!collecting && !limited, 'Parsed module observation unavailable');
+      const tree = await send('Page.getResourceTree'), frame = tree?.frameTree?.frame;
+      assert(!collecting && !limited, 'Parsed module observation unavailable');
+      assert(text(frame?.id, 256) && text(frame?.loaderId, 256), 'Original renderer frame unavailable');
+      const page = new URL(frame.url);
+      assert(['http:', 'https:'].includes(page.protocol) &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(page.hostname), 'Expected the owned dev renderer');
+      const matches = [...contexts.values()].filter(c => c.frameId === frame.id && c.origin === page.origin);
+      assert.equal(matches.length, 1, 'Expected one current root default execution context');
+      const context = matches[0], sample = { context, scripts: new Map(), invalid: false };
+      const current = () => assert(!limited && contexts.get(context.id) === context, 'Original renderer context retired');
+      let failed = false;
+      collecting = sample;
+      try {
+        await send('Debugger.enable');
+        const after = (await send('Page.getResourceTree'))?.frameTree?.frame;
+        current();
+        assert(after?.id === frame.id && after.loaderId === frame.loaderId &&
+          after.url === frame.url, 'Original parsed module observation changed');
+      } catch (error) {
+        failed = true;
+        throw error;
+      } finally {
+        try { await send('Debugger.disable'); } catch (error) { if (!failed) throw error; }
+        finally { collecting = undefined; }
+      }
+      current();
+      assert(!sample.invalid, 'Original parsed module observation changed');
+      // The existing selector receives only ESM records proven in the current root realm.
+      const url = connectedCountModuleUrl({ frameTree: { frame, resources: [...sample.scripts.values()]
+        .map(value => ({ type: 'Script', url: value })) } });
+      return { url, async evaluate(expression) {
+        current();
+        const result = await send('Runtime.evaluate', { expression, uniqueContextId: context.uniqueId,
+          returnByValue: true, awaitPromise: true, userGesture: true });
+        current();
+        if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
+        return result.result?.value;
+      } };
+    },
+  };
+}
+
 /** One synchronous projection after import; getters do not start reads or change cache state. */
 export function readConnectedCountSnapshot(document, cache) {
   const pages = [...document.querySelectorAll('[data-testid="provider-settings-page"]')]
@@ -398,7 +474,7 @@ export function correlateReport(copied, logs) {
   return ids;
 }
 
-export async function verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses }) {
+export async function verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses, captureCountModule }) {
   const save = (name, value) => writeFile(path.join(root, `${scenario}-${name}`), value);
   const screenshot = async (name) => {
     const shot = await send('Page.captureScreenshot');
@@ -414,9 +490,9 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
   const timeoutOwners = new Map();
   const started = Date.now();
   try {
-    const cacheModuleUrl = scenario === 'connected-summary'
-      ? connectedCountModuleUrl(await send('Page.getResourceTree')) : null;
-    const readCount = () => evaluate('(async () => { const cache = await import(' +
+    const countModule = scenario === 'connected-summary' ? await captureCountModule() : null;
+    const cacheModuleUrl = countModule?.url ?? null;
+    const readCount = () => countModule.evaluate('(async () => { const cache = await import(' +
       JSON.stringify(cacheModuleUrl) + '); return (' + readConnectedCountSnapshot.toString() +
       ')(document, cache); })()');
     await observation(observe);

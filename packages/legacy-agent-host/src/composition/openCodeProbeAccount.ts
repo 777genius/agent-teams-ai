@@ -682,8 +682,6 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
     options.assertOperationOriginal();
     lifetime();
   };
-  const withinAccount = <T>(read: () => T): T =>
-    options.withAccountRead ? options.withAccountRead(read) : read();
   check();
   const expected = [
     original.readiness?.evidence.accountDigest,
@@ -738,43 +736,8 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
     if (expected.some((value) => !secretFingerprintsEqual(value, digest))) held();
     account = prepared;
   } else {
-    if (options.target) held();
-    const retained =
-      provenance ??
-      RetainedOpenCodeProbeOriginal.capture(profile, original, options.readOriginal, current);
-    fileKey = await prepareOpenCodeProbeFileKey({
-      profile,
-      original,
-      readOriginal: options.readOriginal,
-      isCurrent: current,
-      retained,
-      ...(provenance ? { provenance } : {}),
-      ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
-      assertOperationOriginal: check,
-    });
-    check();
-    const configurationSource = profile.embedded?.configurationSource
-      ? await prepareOpenCodeConfigurationSource(profile, profile.embedded.configurationSource, current, check)
-      : undefined;
-    check();
-    const captured = withinAccount(() =>
-      captureOpenCodeProbeAccountMaterial(
-        profile,
-        original,
-        current,
-        original,
-        original.localModelReadinessOrigin,
-        undefined,
-        fileKey,
-        undefined,
-        undefined,
-        'model',
-        retained,
-        configurationSource?.prepared
-      )
-    );
-    if (!captured) held();
-    account = RetainedOpenCodeAccount.capture(profile, original, captured.source, retained);
+    // An old account proof cannot authorize fresh file, credential or native preparation.
+    held();
   }
   check();
   const result = Object.freeze({ account, ...(fileKey ? { fileKey } : {}) });

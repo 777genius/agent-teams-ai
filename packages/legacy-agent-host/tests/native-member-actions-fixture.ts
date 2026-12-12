@@ -253,26 +253,26 @@ export async function fixture(t: TestContext, openTarget = true,
       },
     },
   });
-  for (const profile of profiles.values()) {
-    const entry = await qualify(profile);
-    entries.set(digest(entry.binding), entry);
-  }
-  const launchEntries = [...entries.values()];
-  // Runnable originals retain the actual protected pairs prepared before launch publication.
-  let launch = setup.freshAggregate ? undefined : new TeamLaunchOwner({
+  // Publish the controlled launch only after its actual profiles have qualified protected pairs.
+  let launch: TeamLaunchOwner | undefined;
+  const createControlledLaunch = () => new TeamLaunchOwner({
     definition: {
       launchId: 'TEST-run',
       rosterRevision: 'TEST-roster',
-      members: launchEntries.map(entry => ({
-        memberId: entry.binding.memberId,
-        binding: normalizeBinding(entry.delivery),
-        runtimeGeneration: 1,
-        ...readMemberProfilePairs(entry),
-        contextDigest: digest({ member: entry.binding.memberId }),
-        configRevision: entry.config.configRevision,
-        skipped: false,
-        timeoutMs: 10000,
-      })),
+      members: members.map(member => {
+        const entry = [...entries.values()].find(row => row.binding.memberId === member.memberId);
+        assert.ok(entry);
+        return {
+          memberId: member.memberId,
+          binding: normalizeBinding(member.delivery),
+          runtimeGeneration: 1,
+          ...readMemberProfilePairs(entry),
+          contextDigest: digest({ member: member.memberId }),
+          configRevision: profiles.get(member.memberId)!.configRevision,
+          skipped: false,
+          timeoutMs: 10000,
+        };
+      }),
     },
     store,
     hostIncarnation: 'TEST-host',
@@ -309,6 +309,11 @@ export async function fixture(t: TestContext, openTarget = true,
       },
     },
   });
+  for (const profile of profiles.values()) {
+    const entry = await qualify(profile);
+    entries.set(digest(entry.binding), entry);
+  }
+  const launchEntries = [...entries.values()];
   if (setup.freshAggregate)
     launch = createRuntimeTeamLaunch({
       root, team, entries: launchEntries, principalId: 'profile-admin',
@@ -317,6 +322,7 @@ export async function fixture(t: TestContext, openTarget = true,
       trackOpening: pending => typeof pending === 'function' ? pending() : pending,
       onProgress() {},
     });
+  else launch = createControlledLaunch();
   assert.ok(launch);
   for (const entry of entries.values())
     if (openTarget || entry.binding.memberId !== 'A')

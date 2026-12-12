@@ -119,12 +119,12 @@ function fixture(t: TestContext, mode: Mode = 'ordinary', present = true) {
   });
   const seed = (options: {
     target?: PreparedManagementTarget; accountDigest?: string; file?: Readonly<{ encoded: string; scopeDigest: string }>;
-    omitAccount?: boolean; origin?: LocalModelReadinessOrigin;
+    omitAccount?: boolean; origin?: LocalModelReadinessOrigin; commandId?: string;
   } = {}) => {
     const target = options.target?.target ?? { profileId: profile.profileId, configRevision: profile.configRevision,
       resourceId: coordinates.resourceId, selectionDigest: managementDigest({ profile, directories }) };
     const row = storedModelProbeSchema.parse({
-      schemaVersion: 1, ...target, kind: 'model.probe', commandId: 'TEST-original-probe',
+      schemaVersion: 1, ...target, kind: 'model.probe', commandId: options.commandId ?? 'TEST-original-probe',
       providerId, modelId, fingerprint: 'c'.repeat(64), context: 'd'.repeat(64),
       phase: 'completed', ok: true, resourceHeld: false, expiresAt: Date.now() + 60_000,
       readinessScope: {
@@ -272,8 +272,15 @@ for (const mode of ['v1', 'ordinary', 'configured', 'matching', 'managed'] as co
   test('retired ' + mode + ' raw account proof refuses without a header, KDF or journal update', testOptions, async t => {
     const f = fixture(t, mode), original = f.seed(), before = f.bytes();
     if (mode === 'v1') writeFileSync(f.authPath, '{ TEST auth must not be read', { mode: 0o600 });
+    let materialReads = 0;
+    const open = fs.openSync;
+    t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+      if ([f.authPath, f.configPath, f.managedPath].includes(String(args[0]))) materialReads++;
+      return Reflect.apply(open, fs, args) as ReturnType<typeof fs.openSync>;
+    });
     forbidCrypto(t);
     await assert.rejects(original.prepare(), held);
+    assert.equal(materialReads, 0, 'retired account authority is refused before source material preparation');
     assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
     assert.deepEqual(f.bytes(), before);
     assert.equal([...f.store.list()].length, 1);
@@ -287,25 +294,32 @@ for (const mode of ['v1', 'ordinary', 'configured', 'matching', 'managed'] as co
   });
 }
 
-test('an absent ordinary credential retains its original absence and still requires an exact native handoff', testOptions, async t => {
-  const f = fixture(t, 'ordinary', false), original = f.seed(), before = f.bytes();
-  const absent = await PreparedOpenCodeV2Credential.fresh(
-    new OpenCodeV2CredentialScope(f.profile, providerId, f.isCurrent).capture(),
-    f.check, { version: 1, salt: '5'.repeat(32) });
-  assert.equal(absent.present, false);
-  forbidCrypto(t);
-  const value = await original.prepare();
-  const inspected = captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
-    original.original, undefined, undefined, value.fileKey, undefined, value.account);
-  assert.ok(inspected?.account.assertPreparedCredential);
-  assert.equal(inspected.account.nativeCredentialScopeDigest, undefined);
-  assert.equal(inspected.account.isCurrent(), true);
-  assert.doesNotThrow(() => inspected.account.assertPreparedCredential!(absent));
-  assert.throws(() => inspected.account.assertPreparedCredential!(undefined), held);
-  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
-  f.writeAuth('TEST-newly-present-key');
-  assert.equal(inspected.account.isCurrent(), false);
-  assert.deepEqual(f.bytes(), before);
+for (const present of [false, true])
+test('a retired account refuses while a new explicit protected operation keeps the same native store; present=' + present, testOptions, async t => {
+  const f = fixture(t, 'ordinary', present), original = f.seed(), before = f.bytes(), auth = readFileSync(f.authPath);
+  const mock = t.mock.method(crypto, 'scrypt', () => assert.fail('retired account cannot derive'));
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(original.prepare(), held);
+    assert.equal(mock.mock.callCount(), 0);
+    assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    assert.deepEqual(f.bytes(), before);
+  } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  const target = await f.prepareTarget();
+  const fresh = await prepareOpenCodeProbeAccount({ profile: f.profile, input: { providerId, modelId }, target,
+    isCurrent: f.isCurrent, assertOperationOriginal: f.check });
+  assert.ok(fresh.credential);
+  assert.ok(fresh.digest);
+  assert.equal(fresh.credential.present, present);
+  const next = f.seed({ target, accountDigest: fresh.digest, commandId: 'TEST-explicit-new-probe' });
+  const value = await next.prepare();
+  assert.ok(value.account instanceof PreparedOpenCodeAccount);
+  assert.equal(value.account.digest, fresh.digest);
+  assert.deepEqual(original.read(), original.original, 'fresh admission never rewrites the old immutable command');
+  assert.deepEqual(readFileSync(f.authPath), auth);
+  await assert.rejects(original.prepare(), held);
+  f.writeAuth('TEST-replaced-original-key');
+  assert.throws(() => value.account!.assertCurrent(), held);
 });
 
 for (const omitAccount of [false, true]) {
@@ -325,28 +339,28 @@ for (const omitAccount of [false, true]) {
     });
 }
 
-test('public absence handoff compares the same real prepared credential without returning a weak native digest',
+test('protected absence handoff compares the same native capture without returning a weak digest',
   testOptions, async t => {
-    const f = fixture(t, 'ordinary', false), original = f.seed(), value = await original.prepare();
+    const f = fixture(t, 'ordinary', false), target = await f.prepareTarget();
+    const fresh = await prepareOpenCodeProbeAccount({ profile: f.profile, input: { providerId, modelId }, target,
+      isCurrent: f.isCurrent, assertOperationOriginal: f.check });
+    assert.ok(fresh.digest);
+    const original = f.seed({ target, accountDigest: fresh.digest }), value = await original.prepare();
+    assert.ok(value.account instanceof PreparedOpenCodeAccount);
     const inspected = captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
       original.original, undefined, undefined, value.fileKey, undefined, value.account);
-    assert.ok(inspected?.account.assertPreparedCredential);
+    assert.ok(inspected);
     assert.equal(inspected.account.nativeCredentialScopeDigest, undefined);
-    const freshProfile = structuredClone(f.profile), target = await f.prepareTarget(freshProfile);
-    const fresh = await prepareOpenCodeProbeAccount({
-      profile: freshProfile, input: { providerId, modelId }, target,
-      isCurrent: f.isCurrent, assertOperationOriginal: f.check,
-    });
-    const credential = fresh.credential;
+    assert.equal(inspected.account.assertPreparedCredential, undefined);
+    const credential = value.account.credential;
     assert.ok(credential);
-    const before = f.bytes();
-    inspected.account.assertPreparedCredential(credential);
-    assert.throws(() => inspected.account.assertPreparedCredential!(undefined), held);
-    assert.throws(() => inspected.account.assertPreparedCredential!(Object.create(credential)), held);
-    const other = await PreparedOpenCodeV2Credential.fresh(
-      new OpenCodeV2CredentialScope(f.profile, 'TEST-other-provider', f.isCurrent).capture(),
-      f.check, { ...target.fingerprintKdf });
-    assert.throws(() => inspected.account.assertPreparedCredential!(other), held);
+    const before = f.bytes(), capture = new OpenCodeV2CredentialScope(f.profile, providerId, f.isCurrent).capture();
+    credential.assertMatches(capture);
+    assert.equal(PreparedOpenCodeV2Credential.is(undefined), false);
+    assert.equal(PreparedOpenCodeV2Credential.is(Object.create(credential)), false);
+    assert.throws(() => credential.assertMatches(Object.create(capture)), held);
+    const other = new OpenCodeV2CredentialScope(f.profile, 'TEST-other-provider', f.isCurrent).capture();
+    assert.throws(() => credential.assertMatches(other), held);
     assert.deepEqual(f.bytes(), before);
   });
 
@@ -435,8 +449,8 @@ for (const mode of ['ordinary', 'manual'] as const) {
 
 test('full original replacement remains sticky for the readonly account even after old journal bytes return',
   testOptions, async t => {
-    const f = fixture(t, 'ordinary', false), original = f.seed(), value = await original.prepare();
-    assert.ok(value.account instanceof RetainedOpenCodeAccount);
+    const { f, original } = await historicalFixture(t, true), value = await original.prepare();
+    assert.ok(value.account instanceof PreparedOpenCodeAccount);
     const replacement = { ...original.original, expiresAt: original.original.expiresAt + 1 };
     f.store.write(replacement);
     assert.throws(() => value.account!.assertCurrent(), held);
@@ -587,7 +601,7 @@ async function historicalFixture(t: TestContext, protectedOriginal: boolean) {
 }
 
 for (const protectedOriginal of [false, true]) {
-  const format = protectedOriginal ? 'protected' : 'markerless-public-absence';
+  const format = protectedOriginal ? 'protected' : 'retired-markerless-metadata';
   test('historical ' + format + ' account permits one observed retirement but never fresh admission or rollback',
     testOptions, async t => {
       const { f, original } = await historicalFixture(t, protectedOriginal);
@@ -595,6 +609,24 @@ for (const protectedOriginal of [false, true]) {
         f.profile, original.original, original.read, f.isCurrent);
       const strict = protectedOriginal ? undefined : RetainedOpenCodeProbeOriginal.capture(
         f.profile, original.original, original.read, f.isCurrent);
+      if (!protectedOriginal) {
+        await assert.rejects(original.prepare({ provenance }), held);
+        const retired = { ...original.original, readinessRetired: true } satisfies typeof original.original;
+        f.store.write(retired);
+        assert.doesNotThrow(() => provenance.assertCurrent(original.read));
+        assert.doesNotThrow(() => provenance.assertIdentity(f.profile, original.original));
+        assert.throws(() => strict!.assertCurrent(), held);
+        const alreadyRetired = RetainedOpenCodeProbeOriginal.captureHistorical(f.profile, retired, original.read, f.isCurrent);
+        await assert.rejects(original.prepare({ original: retired, input: retired, provenance: alreadyRetired }), held);
+        const before = f.bytes();
+        f.store.write(original.original);
+        try { assert.throws(() => provenance.assertCurrent(), held); assert.throws(() => alreadyRetired.assertCurrent(), held); }
+        finally { f.store.write(retired); }
+        assert.throws(() => provenance.assertCurrent(), held);
+        assert.deepEqual(f.bytes(), before);
+        assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+        return;
+      }
       const value = await original.prepare({ provenance });
       assert.ok(value.account);
       assert.equal(value.account instanceof PreparedOpenCodeAccount, protectedOriginal);
@@ -649,13 +681,17 @@ for (const protectedOriginal of [false, true]) {
         };
         const current = () => authorized && f.isCurrent();
         const provenance = RetainedOpenCodeProbeOriginal.captureHistorical(f.profile, retired, read, current);
-        const value = await original.prepare({ original: retired, input: retired, readOriginal: read, provenance });
-        assert.ok(value.account);
+        const request = { original: retired, input: retired, readOriginal: read, provenance };
+        const value = protectedOriginal ? await original.prepare(request) : undefined;
+        if (!protectedOriginal) await assert.rejects(original.prepare(request), held);
+        else assert.ok(value?.account);
         const observe = () => provenance.assertCurrent(() => {
           const saved = read();
-          const inspected = captureOpenCodeProbeAccountInspection(f.profile, saved, current,
-            saved, undefined, undefined, value.fileKey, undefined, value.account);
-          if (!inspected?.account.isCurrent()) throw new ManagementCommandError('held');
+          if (value) {
+            const inspected = captureOpenCodeProbeAccountInspection(f.profile, saved, current,
+              saved, undefined, undefined, value.fileKey, undefined, value.account);
+            if (!inspected?.account.isCurrent()) throw new ManagementCommandError('held');
+          }
           return saved;
         });
         assert.doesNotThrow(observe);
@@ -665,19 +701,22 @@ for (const protectedOriginal of [false, true]) {
         else if (loss === 'record') f.store.write({ ...retired, expiresAt: retired.expiresAt + 1 });
         else if (loss === 'profile') f.profile.accountBinding = 'TEST-replaced-binding';
         else f.writeAuth('TEST-replaced-auth-key');
-        try { assert.throws(observe, held); }
+        try { if (protectedOriginal || loss !== 'account') assert.throws(observe, held); else assert.doesNotThrow(observe); }
         finally {
           authorized = true; readable = true; f.profile.accountBinding = binding;
           if (loss === 'account') f.writeAuth(protectedOriginal ? authKey : undefined);
           if (loss === 'record') f.store.write(retired);
         }
-        assert.throws(observe, held, 'restoring the original source cannot revive its observing proof');
+        if (protectedOriginal || loss !== 'account') assert.throws(observe, held, 'restoration cannot revive a lost proof');
+        else assert.doesNotThrow(observe, 'metadata observation does not compare native credential material');
         const replacement = RetainedOpenCodeProbeOriginal.captureHistorical(f.profile, retired, read, current);
-        const recaptured = await original.prepare({ original: retired, input: retired,
-          readOriginal: read, provenance: replacement });
-        assert.ok(recaptured.account);
-        assert.doesNotThrow(() => recaptured.account!.assertCurrent(),
-          'the fixture source is restored; only the original lost proof must remain refused');
+        const next = { original: retired, input: retired, readOriginal: read, provenance: replacement };
+        if (protectedOriginal) {
+          const recaptured = await original.prepare(next);
+          assert.ok(recaptured.account);
+          assert.doesNotThrow(() => recaptured.account!.assertCurrent(),
+            'the fixture source is restored; only the original lost proof must remain refused');
+        } else await assert.rejects(original.prepare(next), held);
         assert.deepEqual(f.bytes(), before);
       });
   }

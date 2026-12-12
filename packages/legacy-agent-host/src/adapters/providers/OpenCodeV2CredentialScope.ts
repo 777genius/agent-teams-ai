@@ -12,7 +12,7 @@ import { managementDigest, managementValuesEqual } from '../../management/identi
 import { deriveSecretFingerprint, secretFingerprintsEqual } from '../../management/secretFingerprint.js';
 import type { SecretFingerprint, SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 import type { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
-import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
+import { DeferredOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
 import type { CapturedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
 import type { BigIntStats } from 'node:fs';
@@ -160,29 +160,6 @@ class CapturedKey implements CapturedOpenCodeV2Key {
     }
     return managementDigest({ ...selected, auth: managementDigest(legacyCredentialMaterial(auth)),
       ...(historicalFile === undefined ? {} : { file: historicalFile }) });
-  }
-
-  /** The result belongs only to this actual released legacy probe, never a fresh key capture. */
-  static retainedAccount(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>,
-    source: CapturedOpenCodeAccount): string {
-    if (source.key && source.fileProof) held();
-    if (source.key && (!(source.key instanceof CapturedKey) ||
-        source.key.#namespace !== namespace(profile, original.providerId))) held();
-    if (source.fileProof && (!source.configuration?.selectedFile ||
-        !AcceptedOpenCodeV2FileKey.matches(source.fileProof, source.configuration.selectedFile) ||
-        source.fileProof.encoded !== original.nativeFileKeyWitness)) held();
-    // Retained public absence may be inspected; raw credential material no longer requalifies.
-    if (source.key?.present || typeof source.configuredKey === 'string') held();
-    const expected = [original.readiness?.evidence.accountDigest, original.readinessScope?.accountDigest]
-      .filter((value): value is string => value !== undefined);
-    if (new Set(expected).size > 1 || !expected.length && !source.fileProof) held();
-    const observed = managementDigest({ binding: profile.accountBinding,
-      key: source.fileProof?.scopeDigest ?? (source.key ? this.historicalDigest(source.key) : null),
-      configuredKey: typeof source.configuredKey === 'string' ? source.configuredKey : null });
-    if (expected.length && !secretFingerprintsEqual(expected[0]!, observed)) held();
-    // Deferred native-file originals can contain only their accepted witness. Its scope is
-    // already retained; this branch never hashes an ordinary raw credential.
-    return expected[0] ?? observed;
   }
 
   static retainedFile(auth: CapturedOpenCodeV2Key,
@@ -637,12 +614,8 @@ export class RetainedOpenCodeProbeOriginal {
         !managementValuesEqual(profile.environment, this.#profile.environment)) held();
   }
 
-  accountDigest(source: CapturedOpenCodeAccount): string {
-    if (this.#lost || this.#original.selectionFingerprintKdf !== undefined) held();
-    const modelId = this.#profile.nativeGeneration === 'v2' ? this.#original.modelId
-      : this.#original.modelId.startsWith(this.#original.providerId + '/')
-        ? this.#original.modelId.slice(this.#original.providerId.length + 1) : this.#original.modelId;
-    if (source.selection.providerId !== this.#original.providerId || source.selection.modelId !== modelId) held();
-    return CapturedKey.retainedAccount(this.#profile, this.#original, source);
+  accountDigest(_source: CapturedOpenCodeAccount): string {
+    // Historical records remain readable, but cannot issue an unversioned account authority.
+    return held();
   }
 }

@@ -19,7 +19,8 @@ import { managementDigest } from '../dist/management/identity.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { claudeManagementProfileSchema } from '../dist/management/profile.js';
-import { readLegacyManagementTarget } from '../dist/management/readLegacyManagementTarget.js';
+import { captureOriginalManagementRead, observeManagementNamespace, readLegacyManagementTarget } from '../dist/management/readLegacyManagementTarget.js';
+import type { CaptureManagementCommandRead } from '../dist/management/readLegacyManagementTarget.js';
 import { captureSkillRoots } from '../dist/skills/CapturedSkillRoots.js';
 import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
 import { skillDigest } from '../dist/skills/skillPolicy.js';
@@ -64,10 +65,24 @@ function fixture(t: TestContext) {
   };
   const open = () => {
     const cold = new FileManagementCommandStore(root), fence = new ManagementResourceFence(cold.list());
+    const identity = new ManagementFingerprintIdentity(root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' }, assertCurrent, cold);
+    const captureRead: CaptureManagementCommandRead = (input, original) => {
+      if (original) beforeRetained?.(original);
+      const namespace = observeManagementNamespace(profile, () => ({
+        resourceId: coordinates.resourceId,
+        directories: directories.map(([path]) => {
+          const { dev, ino } = lstatSync(path);
+          return [path, { dev, ino }];
+        }),
+      }), assertCurrent);
+      return captureOriginalManagementRead({ input, ...(original ? { original } : {}), namespace,
+        store: cold, identity, assertCurrent });
+    };
     return {
-      skills: new SkillCoordinator([profile], { store: cold, fence, assertCurrent, managementTarget: target }),
+      skills: new SkillCoordinator([profile], { store: cold, fence, assertCurrent, captureRead, managementTarget: target }),
       extensions: new NativeExtensionCoordinator([profile], {
-        store: cold, fence, assertCurrent, managementTarget: target,
+        store: cold, fence, assertCurrent, captureRead, managementTarget: target,
         createProcess: () => {
           effects++;
           return { run: async () => ({ ok: true, settled: true }), close: async () => true };
@@ -317,7 +332,7 @@ test(
 );
 
 for (const format of ['protected', 'markerless'] as const)
-for (const relation of ['absent', 'present', 'token', 'nested-path', 'parent'] as const) {
+for (const relation of ['absent', 'present', 'token', 'nested-path', 'parent', 'root'] as const) {
   test(
     'cold ' + format + ' Skill trash completion retains the actual ' + relation + ' relation',
     { timeout: 15000 },
@@ -362,6 +377,8 @@ for (const relation of ['absent', 'present', 'token', 'nested-path', 'parent'] a
         renameSync(dirname(saved.trash.path), dirname(saved.trash.path) + '.original');
         mkdirSync(dirname(saved.trash.path));
       }
+      if (relation === 'root')
+        renameSync(dirname(dirname(saved.trash.path)), dirname(dirname(saved.trash.path)) + '.original');
       const bytes = f.bytes();
       await assert.rejects(f.fresh.close(), { code: 'held' });
       if (format === 'markerless') unlinkSync(join(f.root, '.host-fingerprint-identity.json'));
@@ -416,9 +433,9 @@ test('fresh Skill and Extension locators use the same protected target without e
 test('cold markerless Skill lookup, pending and identical replay keep the exact original without a header or new grant',
   async t => {
     const f = fixture(t), { input, selection, row } = f.seedSkill(), before = f.bytes(), owner = f.open();
-    assert.throws(() => owner.skills.lookup({ ...selection, commandId: input.commandId }), held);
-    assert.throws(() => owner.skills.pending({ ...selection, command: input.command }), held);
-    await assert.rejects(owner.skills.mutate(input), held);
+    assert.equal(owner.skills.lookup({ ...selection, commandId: input.commandId })?.phase, 'held');
+    assert.equal(owner.skills.pending({ ...selection, command: input.command })?.commandId, input.commandId);
+    assert.equal((await owner.skills.mutate(input)).receipt.commandId, input.commandId);
     assert.deepEqual(f.store.read(input.commandId), row);
     assert.deepEqual(f.bytes(), before);
     await assert.rejects(owner.skills.mutate({ ...input, commandId: 'TEST-new-command' }), held);
@@ -430,12 +447,12 @@ test('cold markerless Skill lookup, pending and identical replay keep the exact 
     await owner.extensions.close();
   });
 
-test('legacy Skill cleanup with only a retired target retains its exact original custody', t => {
+test('a noncanonical historical Skill trash locator retains its exact original custody', t => {
   const f = fixture(t), { selection, input, row } = f.seedSkill(true), owner = f.open();
   const bytes = f.bytes();
   for (let replay = 0; replay < 2; replay++)
     assert.throws(() => owner.skills.finishTrash({ ...selection, commandId: input.commandId,
-      token: row.trash!.token, nativeCompleted: true }), held);
+      token: row.trash!.token, nativeCompleted: true }), { code: 'conflict' });
   assert.deepEqual(f.store.read(input.commandId), row);
   assert.equal(row.resourceHeld, true);
   assert.deepEqual(f.bytes(), bytes);
@@ -445,9 +462,9 @@ test('legacy Skill cleanup with only a retired target retains its exact original
 
 test('cold markerless Extension lookup, pending and replay never dispatch or acquire a fresh identity', async t => {
   const f = fixture(t), { input, selection, row } = f.seedExtension(), before = f.bytes(), owner = f.open();
-  assert.throws(() => owner.extensions.mutations.lookup({ ...selection, commandId: input.commandId }), held);
-  await assert.rejects(owner.extensions.mutations.pending({ ...selection, command: input.command }), held);
-  await assert.rejects(owner.extensions.mutations.execute(input), held);
+  assert.equal(owner.extensions.mutations.lookup({ ...selection, commandId: input.commandId })?.phase, 'held');
+  assert.equal((await owner.extensions.mutations.pending({ ...selection, command: input.command }))?.commandId, input.commandId);
+  assert.equal((await owner.extensions.mutations.execute(input)).commandId, input.commandId);
   assert.deepEqual(f.store.read(input.commandId), row);
   assert.deepEqual(f.bytes(), before);
   await assert.rejects(owner.extensions.mutations.execute({ ...input, commandId: 'TEST-new-extension' }), held);
@@ -458,7 +475,10 @@ test('cold markerless Extension lookup, pending and replay never dispatch or acq
 
 test('a new Extension command copies the original protected descriptor and cannot reuse an old locator',
   { timeout: 15_000 }, async t => {
-    const f = fixture(t), proof = await f.prepare(), owner = f.open();
+    const f = fixture(t), { row } = f.seedExtension();
+    f.store.write({ ...row, phase: 'completed', resourceHeld: false, finishedAtMs: 1 });
+    const originalBytes = f.bytes();
+    const proof = await f.prepare(), owner = f.open();
     const selection = owner.extensions.capture({ profileId: f.profile.profileId,
       configRevision: f.profile.configRevision, panel: 'plugins', scope: 'user' });
     const command = { action: 'plugin.uninstall' as const, qualifiedName: 'TEST-plugin@TEST-market', scope: 'user' as const };
@@ -473,10 +493,12 @@ test('a new Extension command copies the original protected descriptor and canno
       ...input, commandId: 'TEST-old-locator-new-intent', targetId: f.extensionSelection().targetId,
     }), { code: 'conflict' });
     assert.equal(f.effects(), 1);
+    assert.deepEqual(f.bytes().filter(([name]) => originalBytes.some(([original]) => original === name)), originalBytes);
     await owner.extensions.close();
   });
 
-test('protected retained comparisons refuse a full-row replacement even when target and fingerprint remain equal', async t => {
+for (const format of ['protected', 'markerless'] as const)
+test(format + ' retained comparisons refuse a full-row replacement even when target and fingerprint remain equal', async t => {
   const skill = fixture(t);
   await skill.prepare();
   const skillOwner = skill.open();
@@ -491,6 +513,7 @@ test('protected retained comparisons refuse a full-row replacement even when tar
   await skillOwner.skills.mutate(input);
   const row = skill.store.read(input.commandId);
   assert.ok(row?.kind === 'skill.mutation' && row.selectionFingerprintKdf);
+  if (format === 'markerless') { delete row.selectionFingerprintKdf; skill.store.write(row); }
   const changedSkill: StoredSkillCommand = { ...row, phase: 'held', resourceHeld: true };
   let skillReplaced = false;
   skill.replaceDuringSelection(() => {
@@ -498,7 +521,7 @@ test('protected retained comparisons refuse a full-row replacement even when tar
     skillReplaced = true;
     skill.store.write(changedSkill);
   });
-  assert.throws(() => skillOwner.skills.lookup({ ...selection, commandId: input.commandId }), { code: 'conflict' });
+  assert.throws(() => skillOwner.skills.lookup({ ...selection, commandId: input.commandId }), held);
   assert.equal(skillReplaced, true);
   assert.deepEqual(skill.store.read(input.commandId), changedSkill);
   assert.equal(skill.effects(), 0);
@@ -513,6 +536,7 @@ test('protected retained comparisons refuse a full-row replacement even when tar
   await extensionOwner.extensions.mutations.execute(extensionInput);
   const extensionRow = extension.store.read(extensionInput.commandId);
   assert.ok(extensionRow?.kind === 'extension.mutation' && extensionRow.selectionFingerprintKdf);
+  if (format === 'markerless') { delete extensionRow.selectionFingerprintKdf; extension.store.write(extensionRow); }
   const changedExtension: StoredExtensionCommand = { ...extensionRow, phase: 'failed', resourceHeld: false, finishedAtMs: 1 };
   const effects = extension.effects();
   let extensionReplaced = false;
@@ -523,7 +547,7 @@ test('protected retained comparisons refuse a full-row replacement even when tar
   });
   assert.throws(() => extensionOwner.extensions.mutations.lookup({
     ...extensionSelection, commandId: extensionInput.commandId,
-  }), { code: 'conflict' });
+  }), held);
   assert.equal(extensionReplaced, true);
   assert.deepEqual(extension.store.read(extensionInput.commandId), changedExtension);
   assert.equal(extension.effects(), effects, 'row replacement cannot dispatch another native effect');
@@ -546,18 +570,18 @@ test('a fresh root refuses an added original command or null without adopting it
     assert.equal(f.effects(), 0);
   });
 
-test('a retained markerless root refuses removal of its original command', t => {
+test('a retained markerless row cannot grant material roots before or after its original is removed', t => {
   const f = fixture(t), { row } = f.seedSkill(), before = f.bytes();
   const identity: { target: ManagementTarget; original?: StoredManagementCommand } = {
     target: f.legacyTarget(), original: row,
   };
-  const roots = captureSkillRoots(f.profile, { scope: 'user', rootKind: 'claude' },
+  const capture = () => captureSkillRoots(f.profile, { scope: 'user', rootKind: 'claude' },
     () => assert.deepEqual(f.store.read(row.commandId), row), identity);
-  assert.doesNotThrow(() => roots.assertCurrent());
+  assert.throws(capture, held);
   delete identity.original;
-  assert.throws(() => roots.assertCurrent(), held);
-  assert.throws(() => roots.assertDescendant(join(roots.rootPath, 'TEST-file')), held);
+  assert.throws(capture, { code: 'conflict' });
   assert.deepEqual(f.bytes(), before);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
   assert.equal(f.effects(), 0);
 });
 

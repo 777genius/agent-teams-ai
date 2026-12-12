@@ -262,3 +262,15 @@ required `accepted.encoded` refusal. The nominal retained proof is obtained only
 by `original.prepare()` after the actual successful, completed, resource-released
 original record exists; the structural seeder is neither a retained capability
 nor an allocation grant.
+
+
+## 12 December 2026 — narrow private-proof compatibility supersession
+
+The owner's delegated security decision and Stage 1 §0 amendment supersede this
+plan's historical acceptance of private markerless secret-bearing proofs as
+material/Resume authority. See [J117](private-secret-proof-retirement-2026-12-12.md)
+and PRE J117 in the continuation ledger for exact consumers and qualification.
+Preserve original bytes/keys/history and Stop/cleanup, current fully protected
+KDF Resume, protected witness-v1-over-prehash, and new explicit current operations
+with unchanged keys. No converter or in-place upgrade is introduced. Historical
+execution evidence above remains historical; this amendment is not a new PASS.

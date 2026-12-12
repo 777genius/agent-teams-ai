@@ -64,6 +64,7 @@ interface ScheduleListItemProps {
   onTriggerNow: (id: string) => void;
   onTeamClick: (teamName: string) => void;
   teamColor: string;
+  teamLabel: string;
 }
 
 const ScheduleListItem = ({
@@ -75,6 +76,7 @@ const ScheduleListItem = ({
   onTriggerNow,
   onTeamClick,
   teamColor,
+  teamLabel,
 }: ScheduleListItemProps): React.JSX.Element => {
   const { t, resolvedLanguage } = useAppTranslation('common');
   const [expanded, setExpanded] = useState(false);
@@ -132,7 +134,7 @@ const ScheduleListItem = ({
           onClick={() => onTeamClick(schedule.teamName)}
         >
           <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: teamColor }} />
-          <span className="min-w-0 truncate">{schedule.teamName}</span>
+          <span className="min-w-0 truncate">{teamLabel}</span>
         </button>
 
         {/* Next run */}
@@ -283,6 +285,11 @@ export const SchedulesView = (): React.JSX.Element => {
     [teamByName]
   );
 
+  const getTeamLabel = useCallback(
+    (teamName: string): string => teamByName[teamName]?.displayName || teamName,
+    [teamByName]
+  );
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ScheduleStatus | 'all'>('all');
   const [teamFilter, setTeamFilter] = useState<string | null>(null);
@@ -322,6 +329,7 @@ export const SchedulesView = (): React.JSX.Element => {
         (s) =>
           (s.label ?? '').toLowerCase().includes(query) ||
           s.teamName.toLowerCase().includes(query) ||
+          getTeamLabel(s.teamName).toLowerCase().includes(query) ||
           s.launchConfig.prompt.toLowerCase().includes(query) ||
           getCronDescription(s.cronExpression, resolvedLanguage).toLowerCase().includes(query)
       );
@@ -342,7 +350,7 @@ export const SchedulesView = (): React.JSX.Element => {
       if (b.nextRunAt) return 1;
       return 0;
     });
-  }, [schedules, statusFilter, teamFilter, searchQuery, resolvedLanguage]);
+  }, [schedules, statusFilter, teamFilter, searchQuery, resolvedLanguage, getTeamLabel]);
 
   // Counts per status
   const statusCounts = useMemo(() => {
@@ -460,7 +468,7 @@ export const SchedulesView = (): React.JSX.Element => {
                           className="size-2 shrink-0 rounded-full"
                           style={{ backgroundColor: getTeamColor(teamFilter) }}
                         />
-                        {teamFilter}
+                        {getTeamLabel(teamFilter)}
                       </>
                     ) : (
                       t('schedules.filters.allTeams')
@@ -494,7 +502,7 @@ export const SchedulesView = (): React.JSX.Element => {
                         className="size-2 shrink-0 rounded-full"
                         style={{ backgroundColor: getTeamColor(name) }}
                       />
-                      {name}
+                      {getTeamLabel(name)}
                     </button>
                   ))}
                 </PopoverContent>
@@ -564,6 +572,7 @@ export const SchedulesView = (): React.JSX.Element => {
                 onTriggerNow={(id) => void actOnSchedule('run', id)}
                 onTeamClick={handleTeamClick}
                 teamColor={getTeamColor(schedule.teamName)}
+                teamLabel={getTeamLabel(schedule.teamName)}
               />
             ))}
           </div>

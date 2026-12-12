@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 import WebSocket from 'ws';
 
+import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+
 import { processes } from './opencode-diagnostics/platform.mjs';
 import { extendOwnedHistory, remainingOwned } from './teams-create-page-owned-processes.mjs';
 import {
@@ -1255,6 +1257,12 @@ async function exerciseScheduleUx(client, fixture, log, inspectorWebSocketDebugg
   log('select the fixture team and review its saved one-time startup prompt');
   await client.click("document.querySelector('[role=dialog] button[role=combobox]')");
   await observeScheduleTeamSelection(client, fixture.teamName);
+  // The UI prepares the import once; lookup observes that exact original without preparing again.
+  const imported = await client.evaluate('window.electronAPI.agentBackend.stoppedImport(' +
+    JSON.stringify({ teamName: fixture.teamName, action: 'lookup' }) + ')');
+  assert.equal(imported?.ok, true, 'The selected fixture has no original stopped-import receipt');
+  const selectedTeam = imported.selection;
+  parseHostTeamSelectionKey(selectedTeam);
   await captureScreenshot(client, fixture, 'schedules-old-prompt-review');
 
   await client.fill('#schedule-label', scheduleLabel);
@@ -1279,8 +1287,14 @@ async function exerciseScheduleUx(client, fixture, log, inspectorWebSocketDebugg
     'schedule saved through the actual UI', 45_000);
   const savedSchedules = await client.evaluate('window.electronAPI.schedules.list()');
   const scheduled = savedSchedules.find(s => s.label === scheduleLabel);
-  assert(scheduled?.taskFirst === true && scheduled.teamName === fixture.teamName,
-    'New UI schedule did not persist its selected team and task-first mode');
+  assert.equal(scheduled?.taskFirst, true, 'New UI schedule did not persist task-first mode');
+  assert.equal(scheduled.teamName, selectedTeam, 'New UI schedule changed its original selected Host team');
+  assert.equal(await client.evaluate(`(() => {
+    const row = [...document.querySelectorAll('[data-testid=schedule-list-item]')]
+      .find(item => item.textContent?.includes(${JSON.stringify(scheduleLabel)}));
+    return !!row && [...row.querySelectorAll('button')]
+      .some(button => button.textContent?.trim() === ${JSON.stringify(fixture.teamName)});
+  })()`), true, 'Saved schedule does not display the selected team name');
   assert.equal(scheduled.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone,
     'Schedule changed the selected local IANA timezone');
   const invalidEditResult = await client.evaluate(

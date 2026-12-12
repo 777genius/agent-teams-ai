@@ -369,23 +369,25 @@ test(
 );
 
 test(
-  'historical pairs retain original metadata but cannot qualify private material without companions',
+  'actual historical pairs remain readable but cannot qualify an undefined generation selection',
   options,
   async (t) => {
     const f = memberFixture(t);
     historicalMember(f, true);
     const before = JSON.stringify(f.record()),
-      observation = f.observe();
+      path = join(f.store.directory, 'launches', runtimeDigest(f.delivery.runId) + '.json'),
+      bytes = readFileSync(path), observation = f.observe();
     assert.equal(observation.selection, undefined);
     assert.equal(observation.profilePairs?.configurationDigest, runtimeDigest(f.base));
     assert.equal(Object.hasOwn(observation.profilePairs!, 'configurationIdentity'), false);
     assert.doesNotThrow(() => observation.assertOriginal());
     await assert.rejects(f.qualify(), held);
-    assert.doesNotThrow(() => observation.assertOriginal(), 'material refusal preserves independent original custody');
+    assert.doesNotThrow(() => observation.assertOriginal());
+    assert.deepEqual(readFileSync(path), bytes);
     assert.equal(
       JSON.stringify(f.record()),
       before,
-      'refused qualification cannot relabel old stored bytes'
+      'qualification cannot relabel old stored bytes'
     );
     assert.equal(f.opens(), 0);
   }
@@ -431,8 +433,8 @@ test(
       readOriginal: entry.readProfileOriginal,
     });
     assert.equal(change.pairs.baseConfigurationDigest, base.baseConfigurationDigest);
-    assert.ok(base.baseConfigurationIdentity);
     assert.deepEqual(change.pairs.baseConfigurationIdentity, base.baseConfigurationIdentity);
+    assert.ok(change.pairs.baseConfigurationIdentity);
     assert.ok(change.pairs.configurationIdentity);
     const result = adoptMemberProfiles({
       changes: [change],
@@ -564,7 +566,7 @@ test(
         generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
       };
       let active = true,
-        receipt: string | undefined = undefined;
+        receipt: string | undefined;
       const guard = () => {
         if (!active) throw new TeamLaunchError('hold', 'TEST-retired-action');
         f.team.owner.withLaunchAuthority(f.principalId, 'control', () => {
@@ -674,7 +676,7 @@ for (const loss of ['profile', 'pair', 'binding', 'source', 'guard'] as const) {
 }
 
 test(
-  'a retained weak action target stays readable while a fresh target uses protected material',
+  'a retained legacy action target is refused without rewriting it while a fresh target stays protected',
   options,
   async (t) => {
     const f = memberFixture(t),
@@ -687,8 +689,8 @@ test(
       ...entry.binding,
       generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
     };
-    const source = actions.source(profile.memberId);
-    const { configurationIdentity: _effectiveProof, ...historicalTarget } = source;
+    const { configurationIdentity: originalIdentity, ...source } = actions.source(profile.memberId);
+    assert.ok(originalIdentity);
     const saved = actions.prepare(
       {
         commandId,
@@ -699,13 +701,15 @@ test(
         action: 'restart',
       },
       {
-        ...historicalTarget,
+        ...source,
         binding,
         runtimeGeneration: profile.generation,
         configurationDigest: runtimeDigest(profile),
         skipped: false,
       }
     ).record;
+    const path = join(f.store.directory, 'launches', runtimeDigest(f.delivery.runId) + '.json');
+    const bytes = readFileSync(path);
     const guard = () => assert.deepEqual(actions.lookup(commandId), saved);
     const readRetainedTarget = (): MemberProfilePairs => {
       const selected = actions.lookup(commandId)!.selected;
@@ -720,9 +724,8 @@ test(
           : {}),
       };
     };
-    const retained = readRetainedTarget(), before = JSON.stringify(f.record());
-    assert.equal(Object.hasOwn(retained, 'configurationIdentity'), false);
-    assert.deepEqual(retained.baseConfigurationIdentity, source.baseConfigurationIdentity);
+    assert.equal(Object.hasOwn(readRetainedTarget(), 'configurationIdentity'), false);
+    assert.deepEqual(readRetainedTarget().baseConfigurationIdentity, source.baseConfigurationIdentity);
     await assert.rejects(prepareMemberProfile({
       entry,
       profile,
@@ -732,7 +735,7 @@ test(
       readOriginal: entry.readProfileOriginal,
     }), held);
     guard();
-    assert.equal(JSON.stringify(f.record()), before, 'material refusal does not rewrite historical action bytes');
+    assert.deepEqual(readFileSync(path), bytes);
     const fresh = await prepareMemberProfile({
       entry,
       profile,
@@ -741,9 +744,9 @@ test(
       readOriginal: entry.readProfileOriginal,
     });
     assert.ok(fresh.pairs.configurationIdentity);
-    assert.notEqual(fresh.pairs.configurationDigest, retained.configurationDigest);
+    assert.notEqual(fresh.pairs.configurationDigest, readRetainedTarget().configurationDigest);
     guard();
-    assert.equal(JSON.stringify(f.record()), before, 'fresh material cannot silently replace the retained action target');
+    assert.deepEqual(readFileSync(path), bytes);
     await assert.rejects(
       Reflect.apply(prepareMemberProfile, undefined, [
         {

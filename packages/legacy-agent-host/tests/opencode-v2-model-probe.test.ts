@@ -342,6 +342,7 @@ test(
       const f = await fixture();
       t.after(f.cleanup);
       const manual = change.startsWith('manual-');
+      let current = true;
       if (manual) f.management.environment.USERPROFILE = f.root;
       if (change === 'configuration' || manual) {
         writeFileSync(join(f.root, 'opencode.json'), JSON.stringify({
@@ -351,9 +352,8 @@ test(
             models: { 'TEST-model': { name: 'TEST-model' } } } } } : {}),
         }), { mode: 0o600 });
         f.management.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
-          f.management, f.identity.value.fingerprintKdf, () => true, f.identity.assertCurrent)).reference;
+          f.management, f.identity.value.fingerprintKdf, () => current, f.identity.assertCurrent)).reference;
       }
-      let current = true;
       const prepared = await prepareOpenCodeTestAccount(f.management, f.input, () => current, { inputMode: 'probe' });
       if (change === 'owner')
         assert.throws(() => createOpenCodeV2ModelProbe(f.management, f.input, () => false, prepared),

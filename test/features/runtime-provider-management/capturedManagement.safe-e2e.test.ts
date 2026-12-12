@@ -13,6 +13,7 @@ import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/
 import { treeHash } from '../../../packages/legacy-agent-host/tests/fixtures/native-host';
 import { DesktopBackendManagementTargets } from '../../../src/features/agent-backend/main/composition/DesktopBackendManagementTargets';
 import { CapturedHostClient } from '../../../src/features/agent-backend/main/infrastructure/CapturedHostClient';
+import * as capturedHostDiagnostics from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import {
   RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST,
   RUNTIME_PROVIDER_MANAGEMENT_CLEAR_PROJECT_DEFAULT,
@@ -135,6 +136,22 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   type LimitsOutcome = 'entered' | 'fulfilled' | 'rejected' | 'threw';
   const limitsEvents: { boundary: LimitsBoundary; call: number; outcome: LimitsOutcome; elapsedMs: number }[] = [];
   let limitsIpcOrdinal: number | undefined, limitsOverflow = false;
+  const timingPhases = ['preparation', 'predecessor', 'publication-preparation',
+    'candidate-identity', 'qualification', 'final-publication',
+    'candidate-verification', 'publication-recheck'] as const;
+  type TimingPhase = typeof timingPhases[number];
+  type TimingEdge = 'entered' | 'completed' | 'failed';
+  type TimingRecord = [stream: number, ipc: number, span: number, phase: TimingPhase, edge: TimingEdge, elapsedMs: number];
+  const timingRecords: TimingRecord[] = [];
+  const timingTotals = new Map<TimingPhase, [number, number, number]>(timingPhases.map(value => [value, [0, 0, 0]]));
+  const timingPartials = new Map<number, number>();
+  let timingStreams = 0, timingObserved = 0, timingPending = 0, timingTruncated = false, timingOverflow = false;
+  const timingObservation = () => ({ inclusive: true, ipcCorrelation: 'stderr-receipt-time', streams: timingStreams, observed: timingObserved,
+    unmatchedStages: timingPending, partialStreams: [...timingPartials.values()].filter(value => value > 0).length,
+    truncated: timingTruncated, overflow: timingOverflow,
+    fields: ['stream', 'ipc', 'span', 'phase', 'edge', 'elapsedMs'], records: timingRecords.map(row => [...row]),
+    totalFields: ['phase', 'count', 'totalMs', 'maxMs'], totals: [...timingTotals].map(([name, row]) => [name, ...row]) });
+  let timeoutTiming: ReturnType<typeof timingObservation> | undefined;
   type SourceMethod = 'recover' | 'current' | 'refreshConfiguration' | 'lookup';
   type SourceRequest = [ipc: number, method: SourceMethod, enteredMs: number,
     outcome: 'pending' | Exclude<LimitsOutcome, 'entered'>, durationMs: number | null];
@@ -178,6 +195,13 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       if (Buffer.byteLength(line) <= 4096) console.log(line);
     }
     catch { /* Preserve the original timeout/assertion even if observation fails. */ }
+  });
+  onTestFailed(() => {
+    try {
+      const line = JSON.stringify({ kind: 'TEST_RUNTIME_SOURCE_TIMING', diagnosticOnly: true,
+        ...(timeoutTiming ?? timingObservation()) });
+      if (Buffer.byteLength(line) <= 4096) console.log(line);
+    } catch { /* Timing cannot replace the original refusal or its existing diagnostic. */ }
   });
   const repo = resolve(import.meta.dirname, '../../..');
   reportPhase('source-capture');
@@ -284,6 +308,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
           cwd: join(root, 'workspace'),
           env: {
             ...environment,
+            LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1',
             LEGACY_AGENT_HOST_PROFILE_PATH: nativeProfilePath,
             LEGACY_AGENT_HOST_PROFILE_SHA256: hash(nativeBytes),
           },
@@ -413,8 +438,84 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       failurePhase ??= phase;
       try { timeoutObservation ??= observation(); }
       catch { /* Diagnostic failure cannot prevent original cleanup. */ }
+      try { timeoutTiming ??= timingObservation(); } catch { /* Keep the original cutoff. */ }
     }
     return cleanup();
+  });
+  const originalDiagnostics = capturedHostDiagnostics.createCapturedHostDiagnostics;
+  const diagnosticsSpy = vi.spyOn(capturedHostDiagnostics, 'createCapturedHostDiagnostics');
+  const installedDiagnostics = capturedHostDiagnostics.createCapturedHostDiagnostics;
+  onTestFinished(() => {
+    if (capturedHostDiagnostics.createCapturedHostDiagnostics === installedDiagnostics) diagnosticsSpy.mockRestore();
+  });
+  diagnosticsSpy.mockImplementation(function (this: unknown, ...args: Parameters<typeof originalDiagnostics>) {
+    const original = originalDiagnostics.apply(this, args), stream = ++timingStreams;
+    if (stream > 8) { timingTruncated = true; return original; }
+    const prefix = 'legacy-agent-host: runtime-source-timing/v1 ';
+    const active = new Map<string, { ipc: number; entered: number }>();
+    let partial = Buffer.alloc(0), discard = false, observed = 0;
+    timingPartials.set(stream, 0);
+    const retain = (line: Buffer) => {
+      const text = line.toString('utf8');
+      if (!text.startsWith(prefix)) return;
+      if (++observed > 256) { timingTruncated = true; return; }
+      const value: unknown = JSON.parse(text.slice(prefix.length));
+      if (Array.isArray(value) && value.length === 2 && value[0] === 0 && value[1] === 'truncated') {
+        timingTruncated = true; return;
+      }
+      if (!Array.isArray(value) || value.length !== 4) { timingTruncated = true; return; }
+      const [span, phase, edge, at] = value;
+      if (typeof span !== 'number' || !Number.isSafeInteger(span) || span < 1 || span > 32 ||
+        typeof phase !== 'string' || !timingPhases.includes(phase as TimingPhase) ||
+        (edge !== 'entered' && edge !== 'completed' && edge !== 'failed') ||
+        typeof at !== 'number' || !Number.isSafeInteger(at) || at < 0) { timingTruncated = true; return; }
+      timingObserved++;
+      const key = String(span) + ':' + phase;
+      let sample = active.get(key);
+      if (edge === 'entered') {
+        if (sample) { timingTruncated = true; return; }
+        const row = pending.size === 1 && dispatched - settled === 1 ? pending.values().next().value : undefined;
+        const names = ['view', 'clear-project-default', 'set-default-model', 'set-default-model', 'models', 'configure-model-limits'];
+        sample = { ipc: row && names[row.ordinal - 17] === row.stage ? row.ordinal : 0, entered: at };
+        active.set(key, sample);
+        if (sample.ipc) timingPending++;
+      } else {
+        if (!sample || at < sample.entered) { timingTruncated = true; return; }
+        active.delete(key);
+        if (sample.ipc) {
+          timingPending--;
+          const totals = timingTotals.get(phase as TimingPhase)!, duration = at - sample.entered;
+          if (!Number.isSafeInteger(totals[1] + duration)) timingTruncated = true;
+          else { totals[0]++; totals[1] += duration; totals[2] = Math.max(totals[2], duration); }
+        }
+      }
+      if (sample.ipc) {
+        timingRecords.push([stream, sample.ipc, span, phase as TimingPhase, edge, at]);
+        if (timingRecords.length > 24) { timingRecords.shift(); timingOverflow = true; }
+      }
+    };
+    return function (this: unknown, chunk: Buffer) {
+      const result = original.call(this, chunk);
+      try {
+        let offset = 0;
+        while (offset < chunk.length) {
+          const newline = chunk.indexOf(10, offset), end = newline < 0 ? chunk.length : newline;
+          if (!discard) {
+            if (partial.length + end - offset > 512) {
+              const head = Buffer.concat([partial, chunk.subarray(offset, Math.min(end, offset + prefix.length))]);
+              if (head.subarray(0, prefix.length).toString('utf8') === prefix) timingTruncated = true;
+              partial = Buffer.alloc(0); discard = true;
+            }
+            else partial = Buffer.concat([partial, chunk.subarray(offset, end)]);
+          }
+          if (newline < 0) break;
+          if (!discard) { try { retain(partial); } catch { timingTruncated = true; } }
+          partial = Buffer.alloc(0); discard = false; offset = newline + 1;
+        }
+        timingPartials.set(stream, partial.length);
+      } catch { timingTruncated = true; }
+      return result;
+    };
   });
   try {
     connect();

@@ -4,8 +4,7 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
-import { captureSkillRoots } from './CapturedSkillRoots.js';
-import { captureExtensionReadRoots } from '../management/captureExtensionRoots.js';
+import { captureSkillReadRoots, captureSkillRoots } from './CapturedSkillRoots.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
 import { SkillFilesystem } from './SkillFilesystem.js';
 import {
@@ -435,7 +434,7 @@ export class SkillCoordinator {
     )
       throw new ManagementCommandError('conflict');
     // Completion uses the existing namespace/whole-row reader, never a new material target.
-    const read = this.observeRead(input, saved, true);
+    const read = this.observeRead(input, saved);
     const original = read ? undefined : this.resolve(input, saved);
     if (original) assertManagementTarget(saved, original.target);
     if (saved.phase === 'completed') return this.receipt(saved);
@@ -461,9 +460,9 @@ export class SkillCoordinator {
     return this.receipt(saved);
   }
 
-  private observeRead(input: Selection, original?: StoredManagementCommand, finishingTrash = false) {
+  private observeRead(input: Selection, original?: StoredManagementCommand) {
     const capture = this.options.captureRead;
-    if (!capture || original && original.selectionFingerprintKdf === undefined && !finishingTrash) return undefined;
+    if (!capture) return undefined;
     const profile = this.readProfile(input);
     if (original && (original.kind !== 'skill.mutation' || original.targetId !== input.targetId ||
         original.scope !== input.scope || original.rootKind !== input.rootKind || original.providerId !== profile.provider))
@@ -484,7 +483,7 @@ export class SkillCoordinator {
     const trash = saved.trash;
     if (!trash) throw new ManagementCommandError('conflict');
     const profile = this.readProfile(input);
-    const roots = captureExtensionReadRoots(profile, { panel: 'skills', scope: input.scope, rootKind: input.rootKind }, () => {
+    const roots = captureSkillReadRoots(profile, { scope: input.scope, rootKind: input.rootKind }, () => {
       read.assertOriginal();
       if (this.readProfile(input) !== profile) throw new ManagementCommandError('held');
     });

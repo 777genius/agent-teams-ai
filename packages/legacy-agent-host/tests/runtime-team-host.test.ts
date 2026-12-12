@@ -36,17 +36,16 @@ import { ProviderManagementCoordinator } from '../dist/composition/ProviderManag
 import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
-import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
-import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint, readOpenCodeV2EmbeddedCheckpoint } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
-import { openCodeV2MemberBindingSelection, PreparedOpenCodeV2MemberBinding } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
+import { PreparedOpenCodeV2MemberBinding } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
 import { FileHostFingerprintIdentity, captureExistingHostFingerprintIdentityReader } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
@@ -1367,7 +1366,7 @@ for (const catchInner of [false, true]) {
 
 
 for (const fileVersion of [1, 2] as const)
-  test('the actual Runtime restore completes selected-file checkpoint v' + fileVersion + ' before opening custody is claimed',
+  test('actual Runtime selected-file checkpoint v' + fileVersion + ' requires its protected member selection before opening custody',
   // Open and Restore each retain their own 30s operation budget; allow the remaining
   // fixture, checkpoint, Stop, cold restart and cleanup work within the full lifecycle.
   { timeout: 120000 }, async t => {
@@ -1477,6 +1476,7 @@ for (const fileVersion of [1, 2] as const)
     await f.restart();
     markPhase('cold-restart-returned');
     const originalWithFileKey = PreparedOpenCodeAccount.prototype.withFileKey;
+    const sourceRecords = new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
     const assertBeforeClaim = () => {
       const records = new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
       assert.ok(records.length > 0);
@@ -1503,17 +1503,35 @@ for (const fileVersion of [1, 2] as const)
       expectedGeneration: originalContext.endpoint.binding.generation, reference: checkpoint.value.reference,
     }, { commandId: 'TEST-file-original-restore' }) as { ok: boolean };
     markPhase('restore-returned');
-    assert.equal(resumed.ok, true, JSON.stringify(resumed));
-    assert.equal(completedAccounts, 1); assert.equal(f.opens(), 2);
-    assert.equal(f.contexts[1]!.isCurrent(), true);
-    const restoredContext = f.contexts[1]!, restoredBinding = restoredContext.preparedOpenCodeBinding;
-    assert.ok(restoredBinding);
-    assert.notEqual(restoredContext.request.generation, originalContext.request.generation);
-    assert.deepEqual(restoredContext.preparedOpenCodeAccount?.fingerprintKdf, account.fingerprintKdf);
-    assert.deepEqual(restoredBinding.checkpointMarker(), fileVersion === 1 ? undefined : originalSelection);
-    if (fileVersion === 1) assert.equal(restoredBinding.read(restoredContext.profile,
-      restoredContext.endpoint.binding, restoredContext.request),
-      runtimeDigest(openCodeV2MemberBindingSelection(restoredContext.profile, restoredContext.endpoint.binding)));
+    assert.equal(completedAccounts, 1, 'the protected file leaf remains valid in either historical transport');
+    if (fileVersion === 1) {
+      const launch = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName, { createNamespace: false })
+        .read<TeamLaunchRecord>('launches/' + runtimeDigest(f.binding.scope.runId) + '.json');
+      assert.ok(launch);
+      const member = launch.members.find(row => row.memberId === f.target.memberId)!;
+      const attempt = member.attempts.find(row => row.attemptId === member.currentAttemptId)!;
+      const selected = launch.definition.members.find(row => row.memberId === f.target.memberId)!;
+      assert.ok(selected.binding);
+      assert.deepEqual(resumed, { ok: true, value: { memberId: f.target.memberId,
+        generation: selected.binding.generation, phase: 'unopened', sealed: false, custody: 'released',
+        nativeReady: false, attached: false, inputs: [], interactions: [] } },
+      'the acknowledged projection cannot turn a protected file leaf into member-selection authority');
+      assert.equal(attempt.status, 'failed'); assert.equal(attempt.reason, 'preparation-unavailable');
+      assert.equal(attempt.claimed, false); assert.equal(attempt.noAllocation, true);
+      assertBeforeClaim();
+      assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), sourceRecords,
+        'refusal preserves the original released Runtime record without publishing a new generation');
+      assert.equal(f.contexts.length, 1, 'no second native factory is reached');
+    } else {
+      assert.equal(resumed.ok, true, JSON.stringify(resumed));
+      assert.equal(f.opens(), 2);
+      assert.equal(f.contexts[1]!.isCurrent(), true);
+      const restoredContext = f.contexts[1]!, restoredBinding = restoredContext.preparedOpenCodeBinding;
+      assert.ok(restoredBinding);
+      assert.notEqual(restoredContext.request.generation, originalContext.request.generation);
+      assert.deepEqual(restoredContext.preparedOpenCodeAccount?.fingerprintKdf, account.fingerprintKdf);
+      assert.deepEqual(restoredBinding.checkpointMarker(), originalSelection);
+    }
     assert.equal(JSON.stringify(retained.readCheckpointPayload(checkpoint.value.reference)), originalOpaque);
     markPhase('body-completed');
   });
@@ -1540,55 +1558,100 @@ test('a cold protected absent-key consumer reaches the actual Runtime factory wi
     assert.equal(consumer.initialProfile, undefined);
   });
 
-test('a cold markerless absent-key consumer remains held before any Runtime allocation',
+test('a cold markerless absent-key consumer remains readable but cannot reach the actual Runtime factory',
   { timeout: 30000 }, async t => {
     const f = await retainedAbsentKeyRuntimeFixture(t, false);
     const before = JSON.stringify([...f.probeStore.list()]);
+    const launch = f.readLaunch();
     const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean; code?: string };
     assert.equal(opened.ok, false, JSON.stringify(opened));
     assert.equal(opened.code, 'hold');
     assert.equal(f.opens(), 0); assert.equal(f.seedRuns(), 1);
+    assert.equal(JSON.stringify([...f.probeStore.list()]), before, 'refusal cannot replace or renew the historical probe');
     assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
-    assert.equal(JSON.stringify([...f.probeStore.list()]), before,
-      'a weak retained selection cannot renew its probe or acquire native custody');
+    assert.equal(f.contexts.length, 0);
+    const consumer = f.readLaunch().readiness!.consumers[0]!;
+    assert.equal(consumer.consumerId, f.consumerId);
+    assert.equal(consumer.groupCommandId, f.reference.commandId);
+    assert.equal(consumer.cutoff, f.cutoff);
+    assert.notEqual(consumer.disposition, 'consumed');
+    assert.deepEqual(f.readLaunch().readiness!.groups, launch.readiness!.groups);
+    assert.equal(consumer.initialProfile, undefined);
   });
 
 for (const change of ['source', 'stop'] as const)
-  test('cold retained readiness refuses ' + change + ' while its original verification is pending',
+  test('cold protected readiness refuses ' + change + ' while its original verification is pending',
     { timeout: 30000 }, async t => {
-      const f = await retainedAbsentKeyRuntimeFixture(t);
+      const f = await openCodeInitialFixture(t);
+      await f.restart();
+      const store = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName, { createNamespace: false });
+      const readLaunch = () => {
+        const launch = store.read<TeamLaunchRecord>('launches/' + runtimeDigest(f.binding.scope.runId) + '.json');
+        assert.ok(launch); return launch;
+      };
+      const readConsumer = () => {
+        const consumer = readLaunch().readiness?.consumers.find(row => row.actionId === f.command.commandId);
+        assert.ok(consumer?.initialProfile);
+        return consumer;
+      };
+      const rows = () => new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
+      const expected = { ok: true, value: { memberId: f.target.memberId, generation: f.runtimeBinding.generation,
+        phase: change === 'stop' ? 'closed' : 'unopened', sealed: change === 'stop', custody: 'released',
+        nativeReady: false, attached: false, inputs: [], interactions: [] } };
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-      const originalPrepare = PreparedModelReadinessSource.prepare;
-      t.mock.method(PreparedModelReadinessSource, 'prepare', async function (
-        ...args: Parameters<typeof originalPrepare>
+      const originalPrepare = PreparedOpenCodeAccount.fresh;
+      t.mock.method(PreparedOpenCodeAccount, 'fresh', async function (
+        this: typeof PreparedOpenCodeAccount, ...args: Parameters<typeof originalPrepare>
       ) {
         try {
-          const prepared = await originalPrepare(...args);
+          const prepared = await originalPrepare.apply(this, args);
           entered.resolve(); await release.promise;
           return prepared;
         } catch (error) { entered.reject(error); throw error; }
       });
-      const before = JSON.stringify([...f.probeStore.list()]);
+      const before = JSON.stringify(f.selected.runtime!.initialModelAdmissions);
       const pending = f.rpc('runtime.open', f.target, f.command);
       const drained = Promise.allSettled([pending]);
       try {
         await Promise.race([entered.promise, pending.then(() => assert.fail('the original source verification must reach the barrier'))]);
         assert.equal(f.opens(), 0);
-        assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
+        assert.deepEqual(rows(), []);
+        const consumer = readConsumer();
+        assert.equal(consumer.disposition, 'pending');
+        const member = readLaunch().members.find(row => row.memberId === f.target.memberId)!;
+        const originalAttempt = member.attempts.find(row => row.attemptId === consumer.sourceAttemptId)!;
+        assert.ok(originalAttempt);
+        let stoppedRows: ReturnType<typeof rows> | undefined;
         if (change === 'source') writeFileSync(join(f.root, 'opencode.json'), '{}');
         else {
-          const stopped = await f.rpc('runtime.stop', f.target) as { ok: boolean };
-          assert.equal(stopped.ok, false, 'no absent Runtime session is reported as successfully stopped');
-          assert.equal(f.readLaunch().readiness!.consumers[0]!.disposition, 'retired');
+          assert.deepEqual(await f.rpc('runtime.stop', f.target), expected,
+            'Stop retires actual pending preparation and publishes its sealed no-allocation tombstone');
+          assert.equal(readConsumer().disposition, 'retired');
+          stoppedRows = rows(); assert.equal(stoppedRows.length, 1);
+          const stopped = stoppedRows[0]!;
+          assert.deepEqual(stopped.binding, f.runtimeBinding);
+          assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+          assert.equal(stopped.sealed, true); assert.equal(stopped.nativeReady, false);
+          assert.equal(stopped.config, null); assert.equal(stopped.openFingerprint, null);
+          assert.deepEqual(stopped.inputs, []); assert.deepEqual(stopped.interactions, []);
         }
         release.resolve();
-        assert.equal((await pending as { ok: boolean }).ok, false);
-        assert.equal(f.opens(), 0); assert.equal(f.seedRuns(), 1);
-        assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
-        assert.equal([...f.probeStore.list()].length, 1);
-        if (change === 'source') assert.equal(JSON.stringify([...f.probeStore.list()]), before);
-        else assert.equal((await f.rpc('runtime.open', f.target, f.command) as { ok: boolean }).ok, false,
-          'a retired original consumer cannot be revived by replay');
+        assert.deepEqual(await pending, expected, 'the acknowledged state never claims native readiness');
+        assert.equal(f.opens(), 0); assert.equal(f.contexts.length, 0);
+        assert.deepEqual(rows(), stoppedRows ?? []);
+        assert.deepEqual(readConsumer(), { ...consumer, disposition: change === 'stop' ? 'retired' : 'pending' });
+        const failed = readLaunch().members.find(row => row.memberId === f.target.memberId)!
+          .attempts.find(row => row.attemptId === originalAttempt.attemptId)!;
+        assert.equal(failed.status, 'failed'); assert.equal(failed.reason, 'preparation-unavailable');
+        assert.equal(failed.claimed, false); assert.equal(failed.noAllocation, true);
+        assert.equal(failed.startedAtMs, originalAttempt.startedAtMs); assert.equal(failed.deadlineMs, originalAttempt.deadlineMs);
+        assert.equal(JSON.stringify(f.selected.runtime!.initialModelAdmissions), before);
+        if (change === 'stop') {
+          assert.deepEqual(await f.rpc('runtime.open', f.target, f.command), expected,
+            'replay observes the sealed original without reviving a retired consumer');
+          assert.deepEqual(rows(), stoppedRows); assert.equal(f.opens(), 0); assert.equal(f.contexts.length, 0);
+          assert.deepEqual(readConsumer(), { ...consumer, disposition: 'retired' });
+        }
       } finally { release.resolve(); await drained; }
     });
 
@@ -3516,7 +3579,7 @@ async function fixtureOpenCodeConfigurationSource(selected: TeamHostProfile, mem
 
 async function openCodeInitialFixture(t: TestContext, options: {
   freshRoot?: string;
-  key?: string; fileContent?: string; initial?: boolean; legacyConfiguration?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
+  key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
   liveRemove?: boolean;
   liveRestore?: boolean;
 } = {}) {
@@ -3549,9 +3612,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         embedded: { directory: join(root, 'engine'), manifestSha256: 'e'.repeat(64), version: '2.1.4',
           platform, arch, externalDirectory: 'deny' },
       };
-      member.embedded!.configurationSource = options.legacyConfiguration
-        ? captureOpenCodeConfigurationSource(member).reference
-        : await fixtureOpenCodeConfigurationSource(selected, member);
+      member.embedded!.configurationSource = await fixtureOpenCodeConfigurationSource(selected, member);
       if (options.liveRemove) {
         original.limits = { ...original.limits, timeoutMs: 30000 };
         const team = selected.teams[0]!;
@@ -4082,7 +4143,7 @@ async function retainedAbsentKeyRuntimeFixture(t: TestContext, protectedOriginal
   ): T { observed.owner = this; return originalAuthority.call(this, actor, action, callback) as T; });
   let f: Awaited<ReturnType<typeof openCodeInitialFixture>>;
   try {
-    f = await openCodeInitialFixture(t, { initial: false, legacyConfiguration: !protectedOriginal, onOpen(context) {
+    f = await openCodeInitialFixture(t, { initial: false, onOpen(context) {
       const account = context.preparedOpenCodeAccount;
       assert.ok(account?.configuration); assert.ok(account.credential);
       assert.equal(account.credential.present, false); assert.equal(context.canAllocate(), true);

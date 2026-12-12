@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { markRuntimeSourceTiming } from '../../diagnostics/runtimeSourceTiming.js';
 import { CapturedProcess } from './CapturedProcess.js';
 import { runtimeSourceVersionProfile } from './runtimeSourceVersionProfile.js';
 import { RuntimeSourceAdmissionError } from '../../composition/runtimeSourceQualification.js';
@@ -272,11 +273,14 @@ export async function qualifyRuntimeSourcePublication(
       (candidate.nativeCli && !runtimeSourceNativeIdentityMatches(seed, candidate, receipt)))
   )
     return { commandId: entry.commandId, phase: 'held', reason: 'native-outcome-unknown' };
+  markRuntimeSourceTiming(entry, 'candidate-verification', 'entered');
   try {
     const configuration = await verifyRuntimeSourceCandidate(seed, candidate, assertCurrent, entry.configuration);
     if (configuration) entry.configuration = configuration;
     else delete entry.configuration;
+    markRuntimeSourceTiming(entry, 'candidate-verification', 'completed');
   } catch (error) {
+    markRuntimeSourceTiming(entry, 'candidate-verification', 'failed');
     if (receipt.resourceHeld || !['prepared', 'verified'].includes(receipt.phase)) throw error;
     ports.assertCurrent(true);
     const reason = error instanceof OpenCodeConfigurationError ? error.reason : 'source-changed';
@@ -308,6 +312,7 @@ export async function qualifyRuntimeSourcePublication(
     };
   qualifiedCurrent();
   const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
+  markRuntimeSourceTiming(entry, 'publication-recheck', 'entered');
   try {
     checks.push(await verifyRuntimeSourceExecutable(candidate.executable, qualifiedCurrent));
     if (candidate.nativeCli)
@@ -318,7 +323,9 @@ export async function qualifyRuntimeSourcePublication(
     if (candidate.openCodeConfiguration)
       captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration, undefined,
         undefined, undefined, configuration?.prepared);
+    markRuntimeSourceTiming(entry, 'publication-recheck', 'completed');
   } catch (error) {
+    markRuntimeSourceTiming(entry, 'publication-recheck', 'failed');
     for (const check of checks) check.close();
     ports.assertCurrent(true);
     const reason = error instanceof OpenCodeConfigurationError ? error.reason : 'source-changed';

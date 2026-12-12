@@ -69,6 +69,7 @@ export function captureExtensionRoots(
         !managementValuesEqual({ selectionFingerprintKdf: retained.selectionFingerprintKdf },
           { selectionFingerprintKdf: target.selectionFingerprintKdf })))
     throw new ManagementCommandError('conflict');
+  if (legacy) throw new ManagementCommandError('held');
   const observed = captureRootPaths(profile, selection, captured, assertOwner, () => {
     if (!managementValuesEqual(selectedTarget(), target) ||
         !managementValuesEqual({ original: identity.original }, { original: retained }))
@@ -76,9 +77,7 @@ export function captureExtensionRoots(
   });
   const { rootPath } = observed.paths;
   const targetId = createHash('sha256')
-    .update(JSON.stringify(legacy
-      ? { captured, roots: observed.roots, rootPath }
-      : { version: 2, target, selection: captured.selection, roots: observed.roots, rootPath }))
+    .update(JSON.stringify({ version: 2, target, selection: captured.selection, roots: observed.roots, rootPath }))
     .digest('hex');
   return Object.freeze({ targetId, ...observed.paths });
 }

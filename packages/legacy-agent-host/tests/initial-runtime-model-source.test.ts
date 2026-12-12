@@ -565,6 +565,7 @@ test('legacy ordinary qualification refuses the old profile proof without new cr
   body.targets[0]!.accountDigest = managementDigest({ binding: f.member.accountBinding, providerId,
     home: f.home, data: f.data, key: oldKey, deferred: null });
   const legacy = initialRuntimeModelAdmissionSchema.parse({ ...body, captureDigest: managementDigest(body) });
+  const installed = await f.install(legacy);
   const before = files(f.root), original = structuredClone(legacy), actual = crypto.scrypt;
   let calls = 0;
   const spy = t.mock.method(crypto, 'scrypt',
@@ -574,7 +575,9 @@ test('legacy ordinary qualification refuses the old profile proof without new cr
   syncBuiltinESMExports();
   try {
     assert.deepEqual(initialRuntimeModelAdmissionSchema.parse(legacy), original);
-    assert.throws(() => assertInitialParent(f.profile, legacy, f.member), held);
+    assert.doesNotThrow(() => assertInitialParent(f.profile, legacy, f.member));
+    await assert.rejects(installed.attach(), held);
+    await assert.rejects(prepareInitialRuntimeModelAdmissionSource(installed.entry, legacy.captureDigest, () => {}), held);
     assert.deepEqual(legacy, original);
     assert.deepEqual(files(f.root), before);
     assert.equal(calls, 0, 'a retired profile proof does not mint a replacement KDF witness');
@@ -585,6 +588,7 @@ test('legacy ordinary qualification refuses the old profile proof without new cr
 test('retained schema1 profile material remains retired even when its source has a protected descriptor', options, async t => {
   const f = fixture(t, 'v1');
   const admission = originalV1(f, await captureInitialRuntimeModelAdmission(f.profile, f.action));
+  const installed = await f.install(admission);
   const before = files(f.root), original = structuredClone(admission), actual = crypto.scrypt, domains: string[] = [];
   const spy = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
     domains.push(JSON.parse(args[0].toString()).domain); actual(...args);
@@ -593,7 +597,9 @@ test('retained schema1 profile material remains retired even when its source has
   try {
     assert.ok(admission.sourceFingerprintKdf);
     assert.deepEqual(initialRuntimeModelAdmissionSchema.parse(admission), original);
-    assert.throws(() => assertInitialParent(f.profile, admission, f.member), held);
+    assert.doesNotThrow(() => assertInitialParent(f.profile, admission, f.member));
+    await assert.rejects(installed.attach(), held);
+    await assert.rejects(prepareInitialRuntimeModelAdmissionSource(installed.entry, admission.captureDigest, () => {}), held);
     assert.deepEqual(domains, []);
     assert.deepEqual(admission, original);
     assert.deepEqual(files(f.root), before);
@@ -647,8 +653,15 @@ test('new scoped readiness requires the nominal exact target and preserves its o
   await assert.rejects(initialRuntimeModelProbeScope({ ...request, prepared: foreign }), held);
   const { captureDigest: _captureDigest, sourceFingerprintKdf: _descriptor, ...legacyBody } = originalV1(f, admission);
   const legacy = initialRuntimeModelAdmissionSchema.parse({ ...legacyBody, captureDigest: managementDigest(legacyBody) });
-  await assert.rejects(initialRuntimeModelProbeScope({ ...request, admission: legacy }), held,
-    'the new authoring API cannot mint an old markerless scope');
+  for (const old of [legacy, originalV1(f, admission)]) {
+    const parent = structuredClone(f.profile);
+    parent.runtime!.initialModelAdmissions = [old];
+    const originalParent = structuredClone(parent);
+    assert.doesNotThrow(() => assertInitialParent(parent, old, f.member));
+    await assert.rejects(initialRuntimeModelProbeScope({ ...request, profile: parent, admission: old,
+      assertParentCurrent: () => { if (!managementValuesEqual(parent, originalParent)) refuse(); } }), held,
+    'schema1 cannot mint a scope, with or without a source KDF');
+  }
 });
 
 test('V2 verifies one whole-parent aggregate and each selected recipe before actual group attachment', options, async t => {

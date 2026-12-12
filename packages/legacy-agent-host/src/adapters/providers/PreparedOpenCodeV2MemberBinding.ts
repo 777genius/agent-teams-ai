@@ -6,7 +6,6 @@ import {
   secretFingerprintKdfSchema,
   secretFingerprintsEqual,
 } from '../../management/secretFingerprint.js';
-import { runtimeDigest } from '../../runtime/identity.js';
 import { PreparedOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
 
 import type { RuntimeMemberProfile } from '../../composition/runtimeProfile.js';
@@ -21,7 +20,7 @@ export interface OpenCodeV2SelectionBinding {
 }
 function unavailable(): never { throw new Error('OpenCode V2 member binding unavailable'); }
 
-/** Preserve the original selection and property order for retained JSON/SHA checkpoint comparisons. */
+/** Preserve the original selection and property order for protected checkpoint comparisons. */
 export function openCodeV2MemberBindingSelection(profile: RuntimeMemberProfile, binding: MemberBinding) {
   if (profile.provider !== 'opencode') return unavailable();
   const embedded = profile.protocolRevision === '2.1.4' ? profile.embedded : undefined;
@@ -81,6 +80,7 @@ export class PreparedOpenCodeV2MemberBinding {
     const serialized = JSON.stringify(selection), originalRequest = structuredClone(request);
     const descriptor = secretFingerprintKdfSchema.parse(options.fingerprintKdf);
     const retained = checkpoint?.selectionBinding;
+    if (checkpoint && !retained) return unavailable();
     if (retained && !managementValuesEqual(retained.fingerprintKdf, descriptor)) return unavailable();
     let lost = false;
     const current = () => {
@@ -99,20 +99,13 @@ export class PreparedOpenCodeV2MemberBinding {
       await checkpoint.readCheckpoint(request.checkpointRef!, request);
       preparing();
     }
-    let marker: OpenCodeV2SelectionBinding | undefined;
-    let value: string;
-    if (checkpoint && !retained) {
-      // Only a nominal, fully retained original can select its historical fast comparison.
-      value = runtimeDigest(selection);
-    } else {
-      const proof = await deriveSecretFingerprint({
-        domain: 'agent-teams/opencode-v2-member-binding/v1', selection,
-      }, descriptor);
-      preparing();
-      if (retained && !secretFingerprintsEqual(proof.fingerprint, retained.fingerprint)) return unavailable();
-      value = proof.fingerprint;
-      marker = { version: 1, fingerprint: value, fingerprintKdf: proof.fingerprintKdf };
-    }
+    const proof = await deriveSecretFingerprint({
+      domain: 'agent-teams/opencode-v2-member-binding/v1', selection,
+    }, descriptor);
+    preparing();
+    if (retained && !secretFingerprintsEqual(proof.fingerprint, retained.fingerprint)) return unavailable();
+    const value = proof.fingerprint;
+    const marker: OpenCodeV2SelectionBinding = { version: 1, fingerprint: value, fingerprintKdf: proof.fingerprintKdf };
     if (checkpoint) {
       await checkpoint.readCheckpoint(request.checkpointRef!, request);
       preparing();

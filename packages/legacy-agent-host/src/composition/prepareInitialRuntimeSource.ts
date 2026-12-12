@@ -254,7 +254,6 @@ export function assertInitialParent(
   );
   const delivery = team.members.find((row) => row.memberId === member.memberId)?.delivery;
   if (
-    admission.schemaVersion !== 2 ||
     !target ||
     !originalMember ||
     !delivery ||

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -8,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { managementDigest } from '../dist/management/identity.js';
@@ -292,6 +295,45 @@ test(
     assert.deepEqual(readFileSync(f.file), bytes);
   }
 );
+
+test('cold markerless credential metadata uses its actual namespace and receipt without requalifying material', async t => {
+  const f = fixture(t), profile = readProfile(f.root), store = new FileManagementCommandStore(f.root);
+  if (profile.provider !== 'opencode') assert.fail('TEST OpenCode profile required');
+  const coordinates = captureOpenCodeManagementCoordinates(profile);
+  const command = { commandId: 'TEST-markerless-credential', profileId: profile.profileId,
+    configRevision: profile.configRevision, providerId: 'TEST-provider', kind: 'credential.set', key: 'TEST-same-key' };
+  const row = storedManagementCommandSchema.parse({
+    schemaVersion: 1, commandId: command.commandId, profileId: profile.profileId,
+    configRevision: profile.configRevision, providerId: command.providerId, kind: command.kind,
+    selectionDigest: managementDigest({ profile, directories: coordinates.directories }),
+    resourceId: coordinates.resourceId, fingerprint: managementDigest(command), phase: 'held', resourceHeld: true,
+  });
+  store.write(row);
+  const path = join(f.root, 'management-commands', managementDigest(row.commandId) + '.json');
+  const bytes = readFileSync(path);
+  const derive = t.mock.method(crypto, 'scrypt', () => assert.fail('historical metadata cannot derive material'));
+  syncBuiltinESMExports();
+  t.after(() => { derive.mock.restore(); syncBuiltinESMExports(); });
+  const coordinator = new ProviderManagementCoordinator([profile], current, f.root, {
+    captureFingerprintIdentity: () => assert.fail('historical metadata cannot mint a Header'),
+    createProcess: () => assert.fail('historical metadata cannot launch native work'),
+  });
+  t.after(() => assert.rejects(coordinator.close(), { code: 'held' }));
+  const input = { commandId: row.commandId, profileId: row.profileId, configRevision: row.configRevision };
+  const receipt = coordinator.credentials.lookup(input);
+  assert.equal(receipt?.phase, 'held');
+  assert.deepEqual(coordinator.credentials.pending({ profileId: row.profileId,
+    configRevision: row.configRevision, providerId: row.providerId }), receipt);
+  await assert.rejects(coordinator.credentials.resume(command), { code: 'held' });
+  assert.deepEqual(readFileSync(path), bytes);
+  assert.equal(existsSync(f.file), false);
+  store.write({ ...row, resourceId: 'f'.repeat(64) });
+  const foreign = readFileSync(path);
+  assert.throws(() => coordinator.credentials.lookup(input), { code: 'conflict' });
+  assert.deepEqual(readFileSync(path), foreign, 'a different namespace is not rewritten or adopted');
+  assert.equal(existsSync(f.file), false);
+  assert.equal(derive.mock.callCount(), 0);
+});
 
 test('original read observation keeps receipt loss local and namespace progress separate', (t) => {
   const f = physicalFixture(t),
