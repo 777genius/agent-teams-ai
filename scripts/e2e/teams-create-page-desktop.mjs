@@ -2755,20 +2755,29 @@ async function main() {
       await cdp.click("document.querySelector('[data-testid=create-team-page] #launch-team')");
     }
     await cdp.click(createButtonExpression('Create'));
-    // Config-only Create closes before the asynchronous list refresh. Wait for its
-    // exact row so that refresh cannot insert a preceding option during selection.
+    // Wait for the editor and its unique labeled row, then bind that row to the
+    // original saved Host selection before checking organization membership.
     await cdp.waitFor(
       "!document.querySelector('[data-testid=create-team-page]') && " +
-        "window.__agentTeamsDevStore.getState().teamByName[" + JSON.stringify(orgTeamName) +
-        "]?.teamName === " + JSON.stringify(orgTeamName),
+        "Object.values(window.__agentTeamsDevStore.getState().teamByName)" +
+        ".filter(team => team.displayName === " + JSON.stringify(orgTeamName) + ").length === 1",
       'organization team saved and editor closed', 45_000
     );
+    const orgCreated = await readSavedHost(orgTeamName);
+    const orgSelection = orgCreated.selection;
+    const orgRow = await cdp.evaluate(`(() => {
+      const row = window.__agentTeamsDevStore.getState().teamByName[${JSON.stringify(orgSelection)}];
+      return row && { teamName: row.teamName, displayName: row.displayName };
+    })()`);
+    assert.equal(orgRow?.teamName, orgSelection, 'Created team row lost its original Host selection');
+    assert.equal(orgRow?.displayName, orgTeamName, 'Created team row lost its original display name');
     const structure = await cdp.evaluate(
       "window.electronAPI.organizations.getOrganizationStructure()"
     );
     assert(
       structure.units.some(u => u.kind === 'team' &&
-        u.teamName === orgTeamName && u.organizationId === organization.id),
+        u.teamName === orgSelection && u.organizationId === organization.id &&
+        u.label === orgTeamName),
       'Created team was not assigned to the requested organization'
     );
     await captureScreenshot(cdp, fixture, 'organization-created');

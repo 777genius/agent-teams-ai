@@ -8,6 +8,7 @@ import { isLeadMember } from '../../src/shared/utils/leadDetection.ts';
 import { Cdp, waitFor } from '../e2e/release-updater/cdp.mts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import { bounded } from './desktop-proof-bounds.ts';
+import { prepareRetainedOpenCodeAppProfile } from './desktop-retained-opencode-app-profile.ts';
 import type { startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts';
 
 export function linuxProcessIdentity(pid: number) {
@@ -83,11 +84,8 @@ export async function startRetainedOpenCodeApp(input: {
   assert.equal(process.platform, 'linux');
   // The caller has freshly built the exact source before importing compiled custody.
   const { CapturedProcess } = await import('../../packages/legacy-agent-host/dist/adapters/providers/CapturedProcess.js');
-  const executable = await realpath(join(input.repo, 'node_modules/electron/dist/electron'));
-  const capture = new CapturedProcess({ provider: 'opencode', cwd: input.repo,
-    executable: { path: input.node, sha256: await fileHash(input.node) },
-    environment: { ...input.env, AGENT_TEAMS_DISABLE_SOURCEMAPS: '1' },
-  });
+  const { executable, profile } = await prepareRetainedOpenCodeAppProfile(input);
+  const capture = new CapturedProcess(profile);
   const child = capture.launch({ command: input.node, cwd: input.repo,
     args: ['--max-old-space-size=8192', join(input.repo, 'node_modules/electron-vite/bin/electron-vite.js'), 'dev',
       // electron-vite rewrites ELECTRON_CLI_ARGS from its parsed passthrough.

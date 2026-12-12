@@ -123,6 +123,7 @@ jobs:
             const metadata = { schemaVersion: 1, kind: 'reinterpret-existing-results', maxPaths: 24,
               status: 'unavailable', cliVersion: null, provenance: null, originalStatus: 'unavailable',
               originalOmitted: null, projectionStatus: null, projectionOmitted: null, rawCleanup: 'unconfirmed' };
+            let projected;
             function readReport(file) {
               const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
               try {
@@ -160,7 +161,7 @@ jobs:
               execFileSync(process.execPath, ['scripts/ci/codeql-password-hash-locations.mjs'],
                 { env: { ...env, RUNNER_TEMP: directory, CODEQL_SARIF_DIRECTORY: raw, CODEQL_FLOW_OUTPUT: join(directory, filename) },
                   timeout: 30000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, stdio: 'pipe' });
-              const projected = readReport(join(directory, filename));
+              projected = readReport(join(directory, filename));
               if (projected.schemaVersion !== 1 || projected.ruleId !== original.ruleId ||
                   projected.provenance?.checkoutSha !== p.checkoutSha || projected.provenance?.treeSha !== p.treeSha ||
                   !['complete', 'partial'].includes(projected.status) ||
@@ -173,6 +174,8 @@ jobs:
               catch { process.exitCode = 1; metadata.status = 'unavailable'; }
               writeFileSync(join(directory, 'interpretation-metadata.json'), JSON.stringify(metadata, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
             }
+            if (metadata.status === 'collected' && metadata.rawCleanup === 'removed')
+              console.log(JSON.stringify({ diagnostic: 'codeql-paths24', baseline: 'not-compared', report: projected }));
           }
           try { main(); }
           catch { process.exitCode = 1; console.log('CodeQL paths24 diagnostic unavailable'); }

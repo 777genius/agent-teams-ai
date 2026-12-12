@@ -14,6 +14,11 @@ import { ownedKeyringReady } from './keyring-readiness.ts';
 const exec = promisify(execFile);
 const deviceFlow = process.argv.includes('--device-flow');
 const projectHistory = process.argv.includes('--project-team-history');
+const retainedOpenCode = process.argv.includes('--retained-opencode-coexistence');
+if (retainedOpenCode) {
+  assert.equal(process.env.OPENCODE_V1_V2_COEXISTENCE_GO, '1');
+  assert.deepEqual(process.argv.slice(2), ['--retained-opencode-coexistence']);
+}
 if (process.platform !== 'linux') throw new Error('This harness requires Linux.');
 if (!process.env.DBUS_SESSION_BUS_ADDRESS)
   throw new Error('Start this harness with dbus-run-session.');
@@ -24,6 +29,7 @@ const env = {
   XDG_DATA_HOME: path.join(root, 'data'),
   XDG_CONFIG_HOME: path.join(root, 'config'),
   XDG_CURRENT_DESKTOP: 'GNOME',
+  ...(retainedOpenCode ? { DESKTOP_SESSION: 'gnome' } : {}),
   GNOME_KEYRING_CONTROL: path.join(root, 'runtime'),
   DISPLAY: process.env.DISPLAY,
 };
@@ -109,7 +115,10 @@ try {
     if (!ready) await pause(100);
   }
   if (!ready) throw new Error('Private system keyring was not ready.');
-  const harness = start(process.execPath, [
+  const harness = start(process.execPath, retainedOpenCode ? [
+    '--test',
+    fileURLToPath(new URL('../../legacy-agent-host/desktop-retained-opencode-coexistence.native.ts', import.meta.url)),
+  ] : [
     ...(projectHistory ? ['--import', 'tsx'] : []),
     fileURLToPath(new URL(projectHistory ? '../project-scoped-team-history-desktop.ts' : '../pr-monitor-desktop.ts', import.meta.url)),
     ...(deviceFlow ? ['--device-flow'] : []),
