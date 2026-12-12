@@ -457,6 +457,7 @@ test('History projects one original-window native refusal and finite guard facts
   assert.deepEqual(projectHistoryImportDiagnostics({ main: ordinary + historyLine(), rotated: ordinary }, historyWindow),
     historyObserved);
   for (const nativeCustody of [
+    { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' },
     { ...historyFacts, firstBlockingArtifact: 'other-native' },
     { ...historyFacts, nativeIdentityEmpty: false, firstBlockingArtifact: 'not-read' },
     { ...historyFacts, launchAbsent: false, originalReleasePresent: true, firstBlockingArtifact: 'not-read' },
@@ -481,6 +482,9 @@ test('History missing stale duplicate malformed and unrelated records remain unk
     [historyLine({ nativeCustody: { ...historyFacts, launchAbsent: 'PRIVATE' } }), 'invalid-log'],
     [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
     [historyLine({ nativeCustody: { ...historyFacts, PRIVATE: 'secret' } }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'TEST-private' } }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: { stage: 'work-sync-root' } } }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'other-native', emptyWorkSyncStage: 'work-sync-root' } }), 'invalid-log'],
     [historyLine({ nativeCustody: undefined }), 'invalid-log'],
     [historyLine({ outcome: 'unknown' }), 'invalid-log'],
     [historyLine({ prepareBoundary: 'PRIVATE' }), 'invalid-log'],

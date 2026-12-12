@@ -632,7 +632,10 @@ if (mode === 'seed-packaged') {
       }, 15000);
       pending.set(key, { resolve, reject, timer });
       try {
-        ws.send(JSON.stringify({ id: key, method, params }), (error) => {
+        const wireParams = method === 'Runtime.evaluate' && typeof params.expression === 'string'
+          ? { ...params, expression: params.expression + '\n//# sourceURL=TEST-owned-opencode-diagnostics-evaluation' }
+          : params;
+        ws.send(JSON.stringify({ id: key, method, params: wireParams }), (error) => {
           if (error) failTransport(new Error('CDP connection error'));
           else onWritten?.();
         });
@@ -899,25 +902,17 @@ if (mode === 'seed-packaged') {
           clickCount: 1,
           ...point,
         });
+        let copiedLabelObserved = false;
         for (let attempt = 0; attempt < 30; attempt++) {
-          if (
-            (
-              await evaluate(
-                `document.querySelector('[data-testid="opencode-version-diagnostics"] button').innerText`
-              )
-            ).includes('Copied')
-          )
-            break;
+          copiedLabelObserved = (
+            await evaluate(
+              `document.querySelector('[data-testid="opencode-version-diagnostics"] button')?.innerText ?? ''`
+            )
+          ).includes('Copied');
+          if (copiedLabelObserved) break;
           await delay(100);
         }
-        assert(
-          (
-            await evaluate(
-              `document.querySelector('[data-testid="opencode-version-diagnostics"] button').innerText`
-            )
-          ).includes('Copied'),
-          'Copy did not complete'
-        );
+        assert(copiedLabelObserved, 'Copy did not complete');
         const copied = await evaluate('navigator.clipboard.readText()');
         assert.notEqual(copied, previousClipboard, 'Clipboard retained a previous report');
         assert.match(copied, /version_probe/);

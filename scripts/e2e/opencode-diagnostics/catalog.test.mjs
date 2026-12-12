@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { Session } from 'node:inspector';
 import { createServer } from 'node:net';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -612,6 +613,53 @@ test('observer timestamps before dispatch while preserving the original call, th
 });
 
 test('development observer refuses mismatched or duplicate preload bytes and reuses only a verified context', async () => {
+  const desktopSource = await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8');
+  const sendStart = desktopSource.indexOf('  const send = (method, params = {}, onWritten) =>');
+  const sendEnd = desktopSource.indexOf('\n  const evaluate = async', sendStart);
+  const selectStart = desktopSource.indexOf('    if (\n      (data.packaged || data.fixture)');
+  const selectEnd = desktopSource.indexOf('\n    if (\n      data.packaged &&', selectStart);
+  assert(sendStart >= 0 && sendEnd > sendStart && selectStart >= 0 && selectEnd > selectStart);
+  const candidates = [], parsed = [], commands = [], timerBudgets = [], pending = new Map();
+  const select = runInNewContext(`(response) => {${desktopSource.slice(selectStart, selectEnd)}}`,
+    { data: { fixture: true }, preloadScripts: candidates });
+  const protocol = new Session(); protocol.connect();
+  const post = (method, params = {}) => new Promise((resolve, reject) =>
+    protocol.post(method, params, (error, result) => error ? reject(error) : resolve(result)));
+  protocol.on('Debugger.scriptParsed', event => { parsed.push(event.params); select(event); });
+  try {
+    await post('Debugger.enable');
+    const ws = { readyState: 1, send(bytes, written) {
+      const command = JSON.parse(bytes); commands.push(command); written();
+      post(command.method, command.params).then(result => {
+        const entry = pending.get(command.id); pending.delete(command.id); entry.resolve(result);
+      }, error => {
+        const entry = pending.get(command.id); pending.delete(command.id); entry.reject(error);
+      });
+    } };
+    const wireSend = runInNewContext(desktopSource.slice(sendStart, sendEnd) + '\nsend', {
+      ws, pending, id: 0, transportError: null, WebSocket: { OPEN: 1 },
+      setTimeout: (_callback, ms) => { timerBudgets.push(ms); return 0; },
+      failTransport: error => { throw error; },
+    });
+    candidates.length = 0; parsed.length = 0;
+    const expression = '(() => 42)() // original trailing comment';
+    const params = Object.freeze({ expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    let writes = 0;
+    assert.equal((await wireSend('Runtime.evaluate', params, () => writes++)).result.value, 42);
+    assert.deepEqual({ ...commands[0].params, expression }, params);
+    assert.equal(commands[0].params.expression,
+      expression + '\n//# sourceURL=TEST-owned-opencode-diagnostics-evaluation');
+    const failure = await wireSend('Runtime.evaluate', {
+      expression: '(() => { throw new Error("TEST-original-expression-failure"); })()', returnByValue: true,
+    });
+    assert.match(failure.exceptionDetails.exception.description, /^Error: TEST-original-expression-failure\b/);
+    await wireSend('Runtime.getIsolateId', {});
+    assert.deepEqual(commands[2].params, {}); assert.equal(writes, 1);
+    assert.deepEqual(timerBudgets, [15000, 15000, 15000]); assert.equal(commands.length, 3);
+    assert.equal(parsed.filter(row => row.url === 'TEST-owned-opencode-diagnostics-evaluation').length, 2);
+    assert.equal(candidates.length, 0, 'Our named expressions are not anonymous preload candidates');
+    assert.equal(pending.size, 0);
+  } finally { protocol.disconnect(); }
   const expected = "contextBridge.exposeInMainWorld('electronAPI', api);";
   const script = { scriptId: '1', executionContextId: 7, hash: 'TEST-hash' };
   let installed = false, reloads = 0;
@@ -632,6 +680,12 @@ test('development observer refuses mismatched or duplicate preload bytes and reu
     ? { scriptSource: 'different preload' } : {}, [script], expected, { reuse: true }), /exact packaged preload/);
   await assert.rejects(installObservedCatalogBridge(send, [script, { ...script, scriptId: '2' }], expected,
     { reuse: true }), /exact packaged preload/);
+  for (let index = 0; index < 31; index++) select({ method: 'Debugger.scriptParsed', params: {
+    url: '', scriptId: String(index), executionContextId: 7, hash: 'TEST-unknown',
+  } });
+  assert.equal(candidates.length, 31);
+  await assert.rejects(installObservedCatalogBridge(send, candidates, expected, { reuse: true }),
+    /Too many preload candidates/);
 });
 
 test('Retry observer preserves both original calls and promises and keeps only bounded public fields', async () => {

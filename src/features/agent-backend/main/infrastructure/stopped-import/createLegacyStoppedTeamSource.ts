@@ -12,7 +12,10 @@ import {
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
-import { readLegacyEmptyWorkSyncCensus } from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
+import {
+  readLegacyEmptyWorkSyncCensus,
+  readLegacyEmptyWorkSyncFailureStage,
+} from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
 
 import { rosterSettings } from '../../adapters/rosterValues';
@@ -326,6 +329,7 @@ export function createLegacyStoppedTeamSource(
         boundary = 'native-release';
         const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
         let emptyWorkSync: unknown;
+        let emptyWorkSyncStage: LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
         let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
           'not-read';
         if (
@@ -341,7 +345,8 @@ export function createLegacyStoppedTeamSource(
                   try {
                     emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
                     return false;
-                  } catch {
+                  } catch (error) {
+                    emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
                     // Unknown or changed WorkSync remains the original native custody refusal.
                   }
                 }
@@ -357,6 +362,7 @@ export function createLegacyStoppedTeamSource(
             nativeIdentityEmpty: nativeIdentity === 'empty',
             originalReleasePresent: Boolean(nativeRelease),
             firstBlockingArtifact,
+            ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }),
           };
           return hold('native-custody-unverified');
         }

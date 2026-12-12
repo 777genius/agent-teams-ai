@@ -28,12 +28,24 @@ export function buildAndStageBroker(
     throw new Error('Provide an absolute installed cmake.exe path');
   }
   const source = join(repository, 'tools/owned-process-broker');
-  const run = (args: string[]): void => {
+  const run = (phase: 'configure' | 'build', args: string[]): void => {
     const result = spawnSync(cmakeExecutable, args, { stdio: 'inherit', timeout: 120000 });
-    if (result.error || result.status !== 0) throw new Error('Native build failed');
+    if (result.error || result.status !== 0) {
+      try {
+        const signals = ['SIGTERM', 'SIGKILL', 'SIGINT', 'SIGABRT', 'SIGSEGV', 'SIGBREAK'];
+        const codes = ['EACCES', 'EAGAIN', 'EBUSY', 'EINVAL', 'ENOENT', 'ENOEXEC', 'ENOMEM', 'ENOBUFS', 'EPERM', 'ETIMEDOUT'];
+        const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+        console.error('HOST_NATIVE_BROKER_BUILD_FAILURE ' + JSON.stringify({ phase,
+          status: Number.isSafeInteger(result.status) ? result.status : null,
+          signal: result.signal ? signals.includes(result.signal) ? result.signal : 'other' : null,
+          errorCode: result.error ? codes.includes(code ?? '') ? code : 'other' : null,
+        }));
+      } catch { /* Diagnostics cannot replace the original build refusal. */ }
+      throw new Error('Native build failed');
+    }
   };
-  run(['-S', source, '-B', buildDir, '-A', arch === 'x64' ? 'x64' : 'ARM64']);
-  run(['--build', buildDir, '--config', 'Release']);
+  run('configure', ['-S', source, '-B', buildDir, '-A', arch === 'x64' ? 'x64' : 'ARM64']);
+  run('build', ['--build', buildDir, '--config', 'Release']);
   const targetName = capability === 'service-scopes-v1' ? 'owned-process-broker-service-scopes' : 'owned-process-broker';
   const built = join(buildDir, `Release/${targetName}.exe`);
   const bytes = readFileSync(built); verifyBrokerArchitecture(bytes, arch);

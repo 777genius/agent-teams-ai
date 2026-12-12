@@ -17,16 +17,40 @@ test('startup failure receipt projects closed observations without exporting pri
   const privateValue = 'TEST-private-credential-and-path';
   assert.deepEqual(projectWindowsHostStartupLogs(`${privateValue}\n${staging} Native build failed\n${prefix} { reason: 'selection-failed' }\n`), {
     diagnosticOnly: true, hostUnavailableReason: 'selection-failed',
-    nativeStagingFailureObserved: true, nativeStagingError: 'broker-build',
+    nativeStagingFailureObserved: true, nativeStagingError: 'broker-build', nativeBrokerBuildFailure: null,
   });
   const unknown = projectWindowsHostStartupLogs(`${prefix} { reason: 'node-missing' }\n${staging} ${privateValue}\n${prefix} { reason: '${privateValue}' }\n`);
   assert.deepEqual(unknown, { diagnosticOnly: true, hostUnavailableReason: null,
-    nativeStagingFailureObserved: true, nativeStagingError: 'unclassified' });
+    nativeStagingFailureObserved: true, nativeStagingError: 'unclassified', nativeBrokerBuildFailure: null });
   assert(!JSON.stringify(unknown).includes(privateValue));
   const absent = { diagnosticOnly: true, hostUnavailableReason: null,
-    nativeStagingFailureObserved: false, nativeStagingError: null };
+    nativeStagingFailureObserved: false, nativeStagingError: null, nativeBrokerBuildFailure: null };
   assert.deepEqual(projectWindowsHostStartupLogs(''), absent);
   assert.deepEqual(projectWindowsHostStartupLogs(`${prefix} { reason: 'node-missing' }\n` + 'x'.repeat(28_000)), absent);
+});
+
+test('native broker failure diagnostics retain only the exact closed original spawn fields', () => {
+  const prefix = 'HOST_NATIVE_BROKER_BUILD_FAILURE ';
+  const staging = 'Host native staging could not finish; opening the desktop to report resource availability: Native build failed';
+  const privateValue = 'TEST-private-message-path-and-credential';
+  const read = value => projectWindowsHostStartupLogs(`${prefix}${JSON.stringify(value)}\n${staging}\n`);
+  const configure = { phase: 'configure', status: 1, signal: null, errorCode: null };
+  const build = { phase: 'build', status: null, signal: 'SIGTERM', errorCode: 'ETIMEDOUT' };
+  for (const value of [configure, build]) assert.deepEqual(read(value).nativeBrokerBuildFailure, value);
+  for (const value of [null, [], { ...configure, status: 0 },
+    { ...build, phase: privateValue }, { ...build, status: privateValue },
+    { ...build, signal: privateValue }, { ...build, errorCode: privateValue }, { ...build, message: privateValue }]) {
+    const result = read(value);
+    assert.equal(result.nativeBrokerBuildFailure, null);
+    assert(!JSON.stringify(result).includes(privateValue));
+  }
+  for (const text of [
+    `${prefix}{\n${staging}\n`, `${prefix}${'x'.repeat(513)}\n${staging}\n`,
+    `${prefix}${JSON.stringify(build)}\n${prefix}{\n${staging}\n`,
+    `${prefix}${JSON.stringify(build)}\n${staging}\n${staging}\n`,
+    `${staging}\n${prefix}${JSON.stringify(build)}\n`,
+    `${prefix}${JSON.stringify(build)}\n${staging}\n${'x'.repeat(28_000)}`,
+  ]) assert.equal(projectWindowsHostStartupLogs(text).nativeBrokerBuildFailure, null);
 });
 
 function fixture() {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 
 import { retainedOpenCodeLaunchExpression, RETAINED_OPENCODE_LAUNCH_TIMEOUT_MS } from './desktop-retained-opencode-launch.ts';
 import { retainedOpenCodeAppEnvironment } from './desktop-retained-opencode-app-profile.ts';
@@ -60,7 +60,7 @@ const savedRequest = { ...input.request, members: [{ name: 'bob', role: 'Develop
   model: 'test-legacy/TEST-model', mcpPolicy: { mode: 'appOnly' } }] };
 
 // Execute the actual Main admission state machine; only its captured authority ports are finite fixtures.
-// Node's transformer handles parameter properties without a build/install. Resolve the real
+// The existing TypeScript dependency transforms parameter properties. Resolve the real
 // runtime contract from its file URL because a data URL has no relative module base.
 const contractUrl = new URL(
   '../../src/features/agent-backend/contracts/retainedLegacyLaunch.ts', import.meta.url);
@@ -71,8 +71,20 @@ interface Coordinator {
   request(request: Row): Promise<Row>;
   shutdown(): Promise<void>;
 }
+const coordinatorModule = ts.transpileModule(coordinatorSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
+  fileName: 'RetainedLegacyLaunchCoordinator.ts',
+  reportDiagnostics: true,
+});
+assert.deepEqual(
+  (coordinatorModule.diagnostics ?? [])
+    .filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)
+    .map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+  [],
+  'The actual retained launch Coordinator must transpile without errors'
+);
 const { RetainedLegacyLaunchCoordinator, RetainedLegacyLaunchRefusal } = await import(
-  'data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(coordinatorSource, { mode: 'transform' })).toString('base64')
+  'data:text/javascript;base64,' + Buffer.from(coordinatorModule.outputText).toString('base64')
 ) as {
   RetainedLegacyLaunchCoordinator: new (ports: {
     capture(): Promise<object>; createId(): string; now(): number;

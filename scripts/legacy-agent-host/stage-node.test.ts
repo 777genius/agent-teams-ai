@@ -172,6 +172,7 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const systemRoot = process.env.SystemRoot;
   const discovery = t.mock.method(childProcess, 'execFileSync', () => `${selected}\r\n`);
+  const diagnostic = t.mock.method(console, 'error', () => {});
   const configure = t.mock.method(childProcess, 'spawnSync', () => ({
     pid: 0, status: 1, signal: null, output: [null, Buffer.alloc(0), Buffer.alloc(0)],
     stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
@@ -188,6 +189,7 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
     await assert.rejects(stageWindowsBroker('win32-x64', selected + String.fromCharCode(0)), /null bytes/);
     assert.equal(discovery.mock.callCount(), 0);
     assert.equal(configure.mock.callCount(), 0);
+    assert.equal(diagnostic.mock.callCount(), 0);
 
     // The actual builder validates the file, then its original configuration refusal must survive.
     await assert.rejects(stageWindowsBroker('win32-x64', selected), /^Error: Native build failed$/);
@@ -205,8 +207,33 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
       win32.join(process.env.SystemRoot, 'System32', 'where.exe'), ['cmake.exe'],
       { encoding: 'utf8', timeout: 10_000, maxBuffer: 8192, windowsHide: true },
     ]);
+    assert.equal(diagnostic.mock.callCount(), 2);
+    assert.deepEqual(diagnostic.mock.calls.map(call => JSON.parse(String(call.arguments[0])
+      .slice('HOST_NATIVE_BROKER_BUILD_FAILURE '.length))), [0, 1].map(() => ({
+      phase: 'configure', status: 1, signal: null, errorCode: null,
+    })));
+    const refused = configure.mock.calls[0]!.result!;
+    let stages = 0;
+    configure.mock.mockImplementation(() => ++stages === 1 ? { ...refused, status: 0 } : {
+      ...refused, status: null, signal: 'SIGTERM',
+      error: Object.assign(new Error('TEST-private-error-message-and-path'), { code: 'ETIMEDOUT' }),
+    });
+    await assert.rejects(stageWindowsBroker('win32-x64', selected), /^Error: Native build failed$/);
+    assert.equal(stages, 2);
+    assert.deepEqual(configure.mock.calls[2]!.arguments, configure.mock.calls[0]!.arguments);
+    assert.deepEqual(configure.mock.calls[3]!.arguments, [selected,
+      ['--build', join(repository, '.legacy-host-download', 'windows-broker-build', 'x64'), '--config', 'Release'],
+      { stdio: 'inherit', timeout: 120000 }]);
+    assert.deepEqual(JSON.parse(String(diagnostic.mock.calls[2]!.arguments[0])
+      .slice('HOST_NATIVE_BROKER_BUILD_FAILURE '.length)), {
+      phase: 'build', status: null, signal: 'SIGTERM', errorCode: 'ETIMEDOUT',
+    });
+    assert(!JSON.stringify(diagnostic.mock.calls.map(call => call.arguments)).includes('TEST-private'));
+    configure.mock.mockImplementation(() => refused);
+    diagnostic.mock.mockImplementation(() => { throw new Error('TEST diagnostic sink failed'); });
+    await assert.rejects(stageWindowsBroker('win32-x64', selected), /^Error: Native build failed$/);
   } finally {
-    discovery.mock.restore(); configure.mock.restore();
+    discovery.mock.restore(); configure.mock.restore(); diagnostic.mock.restore();
     Object.defineProperty(process, 'platform', platform);
     if (systemRoot === undefined) delete process.env.SystemRoot;
     else process.env.SystemRoot = systemRoot;

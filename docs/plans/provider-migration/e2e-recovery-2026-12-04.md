@@ -7246,3 +7246,87 @@ The two Node26 default-spec commands originally received recorder INCOMPLETE bec
 Final import sorting preserves all21 complete import declarations and the entire fixture-through-EOF body (SHA256075dc78a2ec8e1e5d6399da952d9ba982e6a868a3fee365795e546be38bded81); ci_audit independently approves final OAuth blob5d815d0d. Final fast lint, preload syntax and full source-size guard actually pass in2.435s, logd206f2c2956c89b31ba3d9d8f11dd435b7be6f6dab33db3542d80f98e5a502d2:5889production files,139unchanged frozen exceptions,800line cap. All completed command snapshots record240720 inputs with no unexpected before/after changes. The earlier lint failure remains recorded, not replaced by a pass.
 
 Independent source approvals cover each exact candidate; final Darwin preload/test also have ci_audit approval. These receipts qualify their stated local files, not a complete workspace or native E2E. Final-import OAuth, full current strict graphs, incoming GetTok cohort, remaining Host/Main ownership and all original native/Desktop/History/P7/security/Full checks remain required. History work-sync refusal, Windows broker staging cause and CodeQL HIGH remain unresolved; no protection, guard, timeout, native denominator or required check was changed. Publish by ordinary successor of the latest observed9c07; re-read and preserve any concurrent successor rather than force-update. Original required merge method remains merge, never squash.
+
+
+### J96 PRE — bind catalog observations to their original events
+
+M15/P8; main314f7aff, currentf8bbcc3f. Original2d8 Windows catalog job150610150741/run48967380024 fails on a second transient Copy-button innerText read after the original polling loop. Retain only whether that loop actually observed Copied and assert it; a missing button is unsatisfied. Preserve its single click,30x100ms budget and fresh clipboard/report/scenario/privacy/cleanup assertions. The old failure does not prove that its loop had observed success. One harness hunk,+8/-16; complexity1/10, reliability9/10, source confidence9/10. Root exact-source review approves candidate089e81f4.
+
+The Linux catalog fails the existing30-candidate preload bound. Source proves our own anonymous CDP Runtime.evaluate expressions enter that same candidate list; the original artifact does not retain the complete overflowing composition. Add a fixed TEST-owned sourceURL only to those existing evaluation wire expressions, preserving expression prefixes, parameter values, call counts,15000ms request budgets and failures. Existing catalog regression exercises the actual Node inspector: original return/throw behavior, parsed metadata, three original calls/budgets, no caller mutation, and31 genuinely unknown candidates still refuse. No cap increase, general unknown filtering or native PASS claim. Two existing files,+58/-1; complexity2/10, reliability9/10, source confidence9/10. Root and independent restore_review approve exact patch8b386fce; combine its disjoint harness hunk with Copy, preserving J94 catalog settlement. Require the original full platform/catalog/startup-cleanup cohort and actual Linux/Windows native catalog lanes.
+
+### J97 PRE — retain the original Windows broker refusal fields
+
+M15/P8; same baseline. Actual2d8 teammate job150610152520/run48967380276 refuses native broker staging before Host publication; later ENOENT is secondary. Originalartifact16614565481 lacks CMake/MSBuild details, so configure/build/status/signal/cause remain unknown. In the existing failing spawnSync branch only, emit a fixed four-field diagnostic: phase,integer-or-null status,finite signal,finite errorCode. Preserve exact CMake argv,stdio,120000ms budget and original Native build failed exception, even if the diagnostic sink throws. Collector uses its existing28k private buffer, an exact four-key512UTF8-byte record, finite enums, original staging association and rejects impossible successful records. Old-record/old-failure/new-failure remains unclassified. No raw errors, messages, paths, command output, fallback, retry or build workaround.
+
+Four existing files,+90/-9; complexity2/10, diagnostic reliability9/10, source confidence9/10. Root and non-author ci_audit approve final patch14434eec, superseding earlier stale-association candidates. Require complete existing stage-node and Windows native-identity tests, both affected script type graphs, lint/format/source guard and the original Windows owning job. This is diagnostic availability only, not a correction of the still-unknown native compiler cause.
+
+### J98 PRE — identify the already-failed empty WorkSync census stage
+
+M02/M15/P8; same baseline. Actual Linux/Windows History refuses stopped import at work-sync before Schedules; its precise original census predicate is unknown. Add a private WeakMap observation on the original thrown object with nine closed stage literals. Wrap the existing census body once, rethrow the same object, and leave reused-error attribution unknown. The diagnostic source and closed projector add that optional field only when the first blocking artifact is work-sync. The original filesystem reads, budgets, authority/currentness/custody predicates, evaluation order and return data are unchanged; no additional census or fallback. The data-only contract has no Main alias dependency.
+
+Seven existing files,+198/-81 including the necessary original-body indentation (net117;76diagnostic/41test). Production owners remain666/439/130/133/431 lines, within the unchanged800cap and139frozen exceptions. Complexity3/10, diagnostic reliability9/10, source confidence9/10. Root read the whole final patchc3e8c625; independent restore_review approved exact bytes and inverse normalization restores the original census body. Existing real SQLite/refusal/privacy tests plus the frozen original-error identity/reuse control qualify only diagnostic correctness. Require whole legacyStoppedImportSource and desktop-retained-open-diagnostics files, full affected strict graphs and actual native History. Apply only scoped formatter output if required, record its exact effect before final validation. No claim that this diagnostic resolves the actual custody refusal.
+
+J98 PRE supplement: the actual first static run passes all changed source formatting, then fails only the new named-import ordering in legacyStoppedImportSource.test.ts; loga9fe96e8 remains retained. Apply exactly the ESLint fix-dry-run move of the same type-only specifier ahead of the two unchanged value specifiers. No import binding, runtime statement or test body changes. Candidate SHA256c1c9540dc219445ca3ddfd74cb624172204c1b6a375c6f8f939659065ca25867; complexity1/10,reliability10/10,confidence10/10. The two existing diagnostic-file lint warnings are not promoted to zero warnings. Recheck final static gates and execute whole owners on these final bytes.
+
+
+### J99 PRE — retained launch fixture TypeScript transform
+
+Scope: original existing `scripts/legacy-agent-host/desktop-retained-opencode-launch.test.ts` only.
+Product Coordinator, dependencies, timers, guards and assertions remain unchanged; root applies the independently reviewed test-only candidate.
+
+## Concrete failure
+
+The completed `f8-j96-j98-script-owners` cohort recorded the original file-level error:
+`ERR_INVALID_ARG_VALUE: options.mode must be one of: strip; Received transform`.
+The owning repository pins Node26.12.1 in `.node-version`. The failure occurs at the test's
+top-level preparation of the actual Main Coordinator; it does not establish a failure of
+the Coordinator state machine. The previous358-pass/1-file-fail/2-platform-skip result remains preserved.
+
+Baseline test SHA256:
+`4f47cb3532b0980bd1bfd4d96c375ad36e5e3bc2e06ec8d7f3bf7eb5452722ed`;
+Git blob `8c271b9a1a085b9af89e0ae6f8873877110b252a`.
+Actual Coordinator SHA256:
+`391b2fa76ed54f8b7804ceb18c33141a20a0170746db45e07db198dfb5ffc08e`.
+
+## Bounded correction
+
+Replace only the unavailable Node transform seam with the existing development dependency
+`typescript` default import and `transpileModule` on the same complete, already-read
+Coordinator source. Retain the existing single contract-import file-URL replacement,
+data-URL module import and all actual Coordinator/serialized helper fixtures.
+
+Set only module=ESNext,target=ESNext, a diagnostic source filename and reportDiagnostics=true.
+Assert zero Error-category diagnostics before importing outputText. This is a test fixture
+transformation, not a product build or semantic typecheck. No constructor/parameter-property
+regex rewriting, source stand-ins or skipped original cases.
+
+The root package already declares typescript^5.9.3; installed package is5.9.3.
+The sibling desktop-retained-original-stop.test.ts already uses its default import.
+Installed typescript.d.ts declares transpileModule,TranspileOptions.reportDiagnostics,
+TranspileOutput.outputText/diagnostics, ModuleKind.ESNext and ScriptTarget.ESNext.
+The existing tsconfig.legacy-agent-host-scripts.json includes this original test.
+
+Estimated delta:12–18 added /4–6 removed lines,2–3 hunks, one existing file.
+Complexity2/10; reliability9/10; confidence9/10 in correction of the observed API mismatch.
+Actual execution/type/lint validation is pending and belongs to root after exact review.
+
+## Verification before handoff
+
+Save baseline/candidate/portable diff plus source/API hashes outside Git.
+Prove inverse replacement recovers the entire baseline and that from function fixture to EOF
+all executable test/negative-control bytes remain identical. No Node/TypeScript import,
+transpile invocation, tests, build, Git/index mutation or primary edit during preparation.
+
+
+J99 integration: current2a45f7a7 is the ordinary sole-parent successor of f8bbcc3f and changes only the separate continuation note plus the exact strict Cancel identity test. Those incoming bytes are preserved. Root and independent restore_review approved candidate52bb3dc9, patchc7881bc7; no production source or dependency changes.
+
+
+### J96–J99 POST — exact controlled qualification; remaining gates explicit
+
+The actual2a45 worktree with these reviewed changes completes the original18-file script cohort:389tests,387PASS,0FAIL,2originalWindows-onlySKIP in59.116s; logSHA2567963b116e6518e223d98852caf34679ce272f5f95e2fbb2a791e9dfa0b6b17ac. This includes full catalog/platform/cleanup, Windows staging/identity, retained diagnostics/launch/keyring and all10GetTok files. The prior358PASS/1fileFAIL/2SKIP is retained; J99 corrects the real unsupported Node26 transform mode and executes its original remaining cases. No assertion, test filter or deadline increase.
+
+On preceding f8 inputs, the exact three Main files complete125PASS (OAuth71 and real-SQLite stopped-import54) plus1FAIL in capturedManagement.safe-e2e.test.ts at its original60000ms. Rawlog172f4a127f1b1b17f8ea36d7ccc267ccc2aa0ebd4bf5a2c4c81192186142e131. Its actual22IPC/21settled/1pending snapshot stops during configure-model-limits; individual default-model IPCs took13.792s/6.129s. The invocation is not a pass and no CPU/KDF/root-cause attribution is inferred from duration. Final native cleanup receipt is absent; later visible PID namespace differs, so cleanup remains unqualified.
+
+The root strict graph attempt records compiler SIGKILL after510.388s, without TypeScript diagnostics. Outer runner records exit1/FAIL, preserved verbatim; the graph itself is INCOMPLETE, not a proven type error or OOM. Subsequent strict projects in that fail-fast command were not executed. Rawlogcd725c46303fb9b954c43e79b20f93c63b0006abbdc02bec25bd0dbbd5c01d5d. Final static attempt does actually pass in4.797s: changed-source Prettier, scoped lint0errors/2existingwarnings, source guard5889production/139frozen/800cap and original provisioning architecture guard; logf82e84ee6c81141670846a9ea3059dbdb86546d4669a09eef93c9e94616a9aa5. All completed attempts record stable source/dependency/runtime inputs, and original failures remain retained.
+
+Preserve the ordinary incoming2a45→d54b2084→803d34f3→5b48e608 chain and all11disjoint files verbatim. Those new renderer/Host read-coalescing bytes are not qualified by the preceding local receipts; independent source review and final common-source verification remain required. Publication is an ordinary successor of5b48, not force integration. Native/Desktop/History/P7, remaining strict graphs, security and Full qualification remain open; no merge readiness is claimed.

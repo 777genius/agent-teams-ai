@@ -56,7 +56,11 @@ import {
   captureLegacyNativeStop,
   readLegacyNativeStopRelease,
 } from '../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
-import { readLegacyEmptyWorkSyncCensus } from '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
+import {
+  type LegacyEmptyWorkSyncFailureStage,
+  readLegacyEmptyWorkSyncCensus,
+  readLegacyEmptyWorkSyncFailureStage,
+} from '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { TeamBackupService } from '../../../src/main/services/team/TeamBackupService';
 import { TeamConfigReader } from '../../../src/main/services/team/TeamConfigReader';
 import { TeamDataService } from '../../../src/main/services/team/TeamDataService';
@@ -383,12 +387,15 @@ function seedEmptyWorkSyncReplica(f: ReturnType<typeof fixture>) {
   return { directory, path, value };
 }
 
-async function expectEmptyWorkSyncHold(f: ReturnType<typeof fixture>) {
+async function expectEmptyWorkSyncHold(
+  f: ReturnType<typeof fixture>, emptyWorkSyncStage?: LegacyEmptyWorkSyncFailureStage
+) {
   const error = await f.source.fenced(() => f.source.describe()).catch((caught: unknown) => caught);
   expect(error).toMatchObject({ reason: 'native-custody-unverified' });
   expect(readLegacyStoppedNativeCustody(error)).toEqual({
     launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
     firstBlockingArtifact: 'work-sync',
+    ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }),
   });
 }
 
@@ -518,7 +525,8 @@ describe('actual legacy source owners and existing fences', () => {
       })),
     ]) {
       writeFileSync(replica.path, typeof value === 'string' ? value : JSON.stringify(value));
-      await expectEmptyWorkSyncHold(f);
+      await expectEmptyWorkSyncHold(f,
+        typeof value === 'string' && value.length > 1024 * 1024 ? 'replica-read' : 'replica-record');
     }
   });
 
@@ -538,11 +546,39 @@ describe('actual legacy source owners and existing fences', () => {
         mkdirSync(join(f.team, 'members'));
         fs.symlinkSync(replica.directory, join(f.team, 'members/team-lead'), 'junction');
       }
-      await expectEmptyWorkSyncHold(f);
+      await expectEmptyWorkSyncHold(f, {
+        'extra-file': 'work-sync-root', prefix: undefined, nested: 'member-tree',
+        'hard-link': 'replica-read', 'directory-link': 'work-sync-root', 'member-link': 'member-tree',
+      }[kind] as LegacyEmptyWorkSyncFailureStage | undefined);
     }
     const f = fixture();
     seedEmptyWorkSyncReplica(f);
     expect(() => readLegacyEmptyWorkSyncCensus(`${f.team}/.`)).toThrow();
+  });
+
+  it('records a frozen original census error without replacing it and leaves reuse unclassified', () => {
+    const f = fixture(), original = Object.freeze(new Error('TEST-private-original'));
+    const ownKeys = Reflect.ownKeys(original);
+    const realpath = vi.spyOn(fs, 'realpathSync').mockImplementation(() => { throw original; });
+    const capture = () => {
+      try { return readLegacyEmptyWorkSyncCensus(f.team); } catch (error) { return error; }
+    };
+    syncBuiltinESMExports();
+    try {
+      const first = capture();
+      expect(first).toBe(original);
+      expect(readLegacyEmptyWorkSyncFailureStage(first)).toBe('team-path');
+      expect(capture()).toBe(original);
+      expect(readLegacyEmptyWorkSyncFailureStage(first)).toBeUndefined();
+      expect(readLegacyEmptyWorkSyncFailureStage(new Error('TEST-private-original'))).toBeUndefined();
+      expect(readLegacyEmptyWorkSyncFailureStage('TEST-private-original')).toBeUndefined();
+      expect(Reflect.ownKeys(original)).toEqual(ownKeys);
+      expect(original.message).toBe('TEST-private-original');
+      expect(realpath).toHaveBeenCalledTimes(2);
+    } finally {
+      realpath.mockRestore();
+      syncBuiltinESMExports();
+    }
   });
 
   it('refuses replacement of an empty WorkSync file during its original bounded read', async () => {
@@ -560,7 +596,7 @@ describe('actual legacy source owners and existing fences', () => {
     });
     syncBuiltinESMExports();
     try {
-      await expectEmptyWorkSyncHold(f);
+      await expectEmptyWorkSyncHold(f, 'replica-read');
       expect(replaced).toBe(true);
       expect(readFileSync(replica.path)).toEqual(bytes);
     } finally {
@@ -659,7 +695,7 @@ describe('actual legacy source owners and existing fences', () => {
       expect(held).toBeInstanceOf(LegacyStoppedImportHold);
       expect(readLegacyStoppedNativeCustody(held)).toEqual({
         launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-        firstBlockingArtifact: 'work-sync',
+        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root',
       });
       expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
     } finally {
@@ -709,6 +745,7 @@ describe('actual legacy source owners and existing fences', () => {
           launchAbsent: kind !== 'launch', nativeIdentityEmpty: kind !== 'identity',
           originalReleasePresent: false,
           firstBlockingArtifact: kind === 'work-sync' || kind === 'other-native' ? kind : 'not-read',
+          ...(kind === 'work-sync' ? { emptyWorkSyncStage: 'work-sync-root' } : {}),
         });
         expect(Object.isFrozen(facts)).toBe(true);
         expect(Object.hasOwn(error as object, 'nativeCustody')).toBe(false);

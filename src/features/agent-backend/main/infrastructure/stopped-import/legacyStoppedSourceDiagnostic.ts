@@ -1,4 +1,7 @@
-import { LEGACY_STOPPED_OWNER_FACT_NAMES } from './retainedLegacyOpenDiagnosticContract.js';
+import {
+  LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES,
+  LEGACY_STOPPED_OWNER_FACT_NAMES,
+} from './retainedLegacyOpenDiagnosticContract.js';
 
 import type {
   LegacyStoppedOwnerFact,
@@ -10,6 +13,7 @@ export interface LegacyStoppedNativeCustodyFacts {
   readonly nativeIdentityEmpty: boolean;
   readonly originalReleasePresent: boolean;
   readonly firstBlockingArtifact: 'not-read' | 'work-sync' | 'other-native';
+  readonly emptyWorkSyncStage?: (typeof LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES)[number];
 }
 interface SourceObservation {
   boundary: LegacyStoppedSourceDiagnosticBoundary;
@@ -29,13 +33,19 @@ function nativeCustodyFacts(value: unknown): LegacyStoppedNativeCustodyFacts | u
     const nativeIdentityEmpty = own('nativeIdentityEmpty');
     const originalReleasePresent = own('originalReleasePresent');
     const firstBlockingArtifact = own('firstBlockingArtifact');
+    const emptyWorkSyncStage = own(
+      'emptyWorkSyncStage'
+    ) as LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
     if (
       typeof launchAbsent !== 'boolean' ||
       typeof nativeIdentityEmpty !== 'boolean' ||
       typeof originalReleasePresent !== 'boolean' ||
       (firstBlockingArtifact !== 'not-read' &&
         firstBlockingArtifact !== 'work-sync' &&
-        firstBlockingArtifact !== 'other-native')
+        firstBlockingArtifact !== 'other-native') ||
+      (emptyWorkSyncStage !== undefined &&
+        (firstBlockingArtifact !== 'work-sync' ||
+          !LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES.includes(emptyWorkSyncStage)))
     )
       return;
     return Object.freeze({
@@ -43,6 +53,7 @@ function nativeCustodyFacts(value: unknown): LegacyStoppedNativeCustodyFacts | u
       nativeIdentityEmpty,
       originalReleasePresent,
       firstBlockingArtifact,
+      ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }),
     });
   } catch {
     return;

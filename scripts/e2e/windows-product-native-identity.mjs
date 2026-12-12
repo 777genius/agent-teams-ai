@@ -28,10 +28,28 @@ export function projectWindowsHostStartupLogs(log) {
     ['Staged Node version mismatch', 'node-version'],
     ['Unsupported Node artifact profile', 'node-artifact'],
   ]);
+  const brokerPrefix = 'HOST_NATIVE_BROKER_BUILD_FAILURE ', brokerAt = text.lastIndexOf(brokerPrefix);
+  const previousStagingAt = stagingAt > 0 ? text.lastIndexOf(stagingPrefix, stagingAt - 1) : -1;
+  let nativeBrokerBuildFailure = null;
+  if (stagingError === 'Native build failed' && brokerAt >= 0 && brokerAt > previousStagingAt && brokerAt < stagingAt) {
+    const line = text.slice(brokerAt + brokerPrefix.length).split(/\r?\n/, 1)[0];
+    try {
+      const value = Buffer.byteLength(line, 'utf8') <= 512 ? JSON.parse(line) : null;
+      const signals = [null, 'SIGTERM', 'SIGKILL', 'SIGINT', 'SIGABRT', 'SIGSEGV', 'SIGBREAK', 'other'];
+      const codes = [null, 'EACCES', 'EAGAIN', 'EBUSY', 'EINVAL', 'ENOENT', 'ENOEXEC', 'ENOMEM', 'ENOBUFS', 'EPERM', 'ETIMEDOUT', 'other'];
+      if (value && Object.keys(value).sort().join('|') === 'errorCode|phase|signal|status' &&
+          ['configure', 'build'].includes(value.phase) && (value.status === null || Number.isSafeInteger(value.status)) &&
+          signals.includes(value.signal) && codes.includes(value.errorCode) &&
+          (value.status !== 0 || value.errorCode !== null)) {
+        nativeBrokerBuildFailure = { phase: value.phase, status: value.status, signal: value.signal, errorCode: value.errorCode };
+      }
+    } catch { /* Missing or malformed diagnostics remain unclassified. */ }
+  }
   return { diagnosticOnly: true,
     hostUnavailableReason: reasons.includes(reason) ? reason : null,
     nativeStagingFailureObserved: stagingAt >= 0,
-    nativeStagingError: stagingAt < 0 ? null : stagingReasons.get(stagingError) ?? 'unclassified' };
+    nativeStagingError: stagingAt < 0 ? null : stagingReasons.get(stagingError) ?? 'unclassified',
+    nativeBrokerBuildFailure };
 }
 
 async function digest(file) {

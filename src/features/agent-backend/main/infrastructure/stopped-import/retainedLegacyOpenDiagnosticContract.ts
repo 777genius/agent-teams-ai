@@ -1,5 +1,17 @@
 import type { StoppedImportDiagnosticCategory } from './createStoppedImportDiagnostic.js';
 
+export const LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES = [
+  'team-path',
+  'work-sync-root',
+  'team-root',
+  'member-tree',
+  'replica-read',
+  'replica-record',
+  'directory-recheck',
+  'file-recheck',
+  'census-identity',
+] as const;
+
 export const RETAINED_LEGACY_OPEN_DIAGNOSTIC_NAMESPACE = 'RetainedLegacyOpen';
 export const RETAINED_LEGACY_OPEN_DIAGNOSTIC_PHASES = [
   'ipc-shell',

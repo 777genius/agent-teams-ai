@@ -5,6 +5,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { TextDecoder } from 'node:util';
 import {
+  LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES,
   LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES,
   LEGACY_STOPPED_OWNER_FACT_NAMES,
   RETAINED_LEGACY_OPEN_DIAGNOSTIC_CATEGORIES,
@@ -285,6 +286,7 @@ interface HistoryNativeCustodyFacts {
   readonly nativeIdentityEmpty: boolean;
   readonly originalReleasePresent: boolean;
   readonly firstBlockingArtifact: 'not-read' | 'work-sync' | 'other-native';
+  readonly emptyWorkSyncStage?: (typeof LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES)[number];
 }
 interface HistoryObservedProjection {
   readonly status: 'observed';
@@ -327,15 +329,20 @@ function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow):
     if (JSON.stringify(payload) !== message || payload.category !== 'native-custody-unverified' ||
         payload.outcome !== 'not-dispatched' || boundary !== undefined && !oneOf(boundary, importPrepareBoundaries))
       refuse('invalid-log');
+    const emptyWorkSyncStage = own(payload.nativeCustody, 'emptyWorkSyncStage');
     const facts = exactObject(payload.nativeCustody,
-      ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact']);
+      ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact',
+        ...(emptyWorkSyncStage === undefined ? [] : ['emptyWorkSyncStage'])]);
     const { launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact } = facts;
     if (typeof launchAbsent !== 'boolean' || typeof nativeIdentityEmpty !== 'boolean' ||
         typeof originalReleasePresent !== 'boolean' ||
-        !oneOf(firstBlockingArtifact, ['not-read', 'work-sync', 'other-native'] as const)) refuse('invalid-log');
+        !oneOf(firstBlockingArtifact, ['not-read', 'work-sync', 'other-native'] as const) ||
+        emptyWorkSyncStage !== undefined && (firstBlockingArtifact !== 'work-sync' ||
+          !oneOf(emptyWorkSyncStage, LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES))) refuse('invalid-log');
     selected = Object.freeze({ status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
       outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
-      nativeCustody: Object.freeze({ launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact }) });
+      nativeCustody: Object.freeze({ launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact,
+        ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }) }) });
   }
   return selected ?? unknown('record-absent');
 }
