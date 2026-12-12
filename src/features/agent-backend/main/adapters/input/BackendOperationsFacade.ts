@@ -9,6 +9,8 @@ import { projectBackendResult } from '../output/projectBackendResult';
 import { isBackendReviewOperation } from './reviewValues';
 import { parseBackendOperation } from './validateBackendOperation';
 
+import type { BackendHandle } from '../../../contracts';
+import type { BackendLaunchModelSelection } from '../../../contracts/launch';
 import type {
   BackendHostRecoveryRequest,
   BackendHostRecoveryResult,
@@ -41,8 +43,25 @@ export class BackendOperationsFacade {
       >,
       guard: BackendRequestGuard | undefined,
       work: () => Promise<BackendOperationResult>
-    ) => Promise<BackendOperationResult>
+    ) => Promise<BackendOperationResult>,
+    private readonly probeSources?: (
+      handle: BackendHandle,
+      selections: readonly BackendLaunchModelSelection[],
+      guard: BackendRequestGuard
+    ) => Promise<void>
   ) {}
+
+  /** Main-only model check preparation; never a renderer operation or a Host dispatch. */
+  async prepareProbeSources(
+    handle: BackendHandle,
+    selections: readonly BackendLaunchModelSelection[],
+    guard: BackendRequestGuard
+  ): Promise<void> {
+    assertBackendRequestGuard(guard);
+    if (!this.probeSources || !selections.length) return;
+    await this.probeSources({ ...handle }, structuredClone(selections), guard);
+    assertBackendRequestGuard(guard);
+  }
 
   validate(value: unknown): BackendOperationRequest {
     return parseBackendOperation(value);

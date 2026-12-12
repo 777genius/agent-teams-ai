@@ -4,15 +4,11 @@ import {
   HostClientError,
   projectTeamLifecycle,
 } from '@features/agent-backend/main';
-import {
-  buildOpenCodeGatewayArtifactConfigureInput,
-  buildOpenCodeGatewayModelRoute,
-  getManagedModelRoute,
-} from '@features/gateway-provider/main';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
 import { createHostCreationCaptureObserver } from './HostGatewayCreationCapture';
+import { resolveHostGatewayArtifact } from './HostGatewayMemberArtifact';
 import {
   gatewayModel,
   hasRetainedOrdinaryHostCreation,
@@ -32,6 +28,7 @@ import {
   createHostMetadataOperation,
   publishHostDispatch,
 } from './HostGatewayPreparationCleanup';
+import { createHostGatewayProbeSources } from './HostGatewayProbeSources';
 import { createHostGatewayRosterConfiguration } from './HostGatewayRosterConfiguration';
 import { withHostGatewaySavedCreation } from './HostGatewaySavedCreation';
 import {
@@ -573,65 +570,23 @@ export function createHostGatewayRuntime(deps: {
               await snapshotMember(member);
               continue;
             }
-            // Provider IDs are user-controlled OpenCode configuration. The
-            // reserved-looking ID shape alone is not proof of GetTok ownership:
-            // require the exact saved member route receipt before treating it as paid.
             if (!routeSnapshot)
               throw new Error('The original Gateway source observation is unavailable.');
-            const { bindings, sources } = routeSnapshot;
             selected.current();
-            const managedSource = isManagedHostModel(member.model, sources);
-            managed ||= managedSource;
-            const exactManagedBinding = bindings.find(
-              (binding) =>
-                binding.teamName === selected.teamName &&
-                binding.memberName === member.name &&
-                [binding.gatewayUsageRef, binding.draftChange?.previous?.gatewayUsageRef].some(
-                  (ref) =>
-                    ref &&
-                    getManagedModelRoute(
-                      sources.find((source) => source.gatewayUsageRef === ref)
-                    ) === member.model
-                )
+            managed ||= isManagedHostModel(member.model, routeSnapshot.sources);
+            const artifact = await resolveHostGatewayArtifact(
+              deps,
+              operation,
+              selected,
+              member,
+              routeSnapshot
             );
-            if (!exactManagedBinding) {
-              if (managedSource)
-                throw new Error('This participant no longer owns its saved gateway route.');
+            if (!artifact) {
               await snapshotMember(member);
               continue;
             }
-            if (member.provider !== 'opencode')
-              throw new Error('This GetTok model requires OpenCode.');
-            const artifactOwner = await deps.assertArtifactOwner?.(operation, route.sourceId);
-            const assertArtifactCurrent =
-              typeof artifactOwner === 'function' ? artifactOwner : undefined;
-            selected.current();
-            const connection = await deps.feature.resolveMemberConnection(
-              selected.teamName,
-              member.name,
-              route.modelId,
-              {
-                submittedManagedRoute: member.model,
-                ownershipSelection: selected.ownershipSelection,
-                ...(operation.method === 'team.roster.replace'
-                  ? { observeCommittedRoster: true }
-                  : {}),
-              }
-            );
-            selected.current();
-            if (!connection)
-              throw new Error('This participant no longer owns its saved gateway route.');
-            const artifact = buildOpenCodeGatewayArtifactConfigureInput(connection);
-            if (!artifact || buildOpenCodeGatewayModelRoute(artifact.input) !== member.model)
-              throw new Error('This participant no longer owns its saved gateway route.');
-            await snapshotMember(member, connection);
-            await deps.feature.markRuntimeArtifactActive(connection.gatewayUsageRef);
-            await deps.connector.configureGatewayProvider(artifact.input, artifact.target, () => {
-              selected.current();
-              assertArtifactCurrent?.();
-            });
-            assertArtifactCurrent?.();
-            selected.current();
+            await snapshotMember(member, artifact.connection);
+            await artifact.materialize();
           }
         } catch (error) {
           await cleanupHostPreparations(
@@ -791,6 +746,7 @@ export function createHostGatewayRuntime(deps: {
       withHostGatewaySavedCreation(withHostRosterBindingRetirement(operations, deps), deps),
       {
         withRosterConfiguration: createHostGatewayRosterConfiguration(deps),
+        prepareProbeSources: createHostGatewayProbeSources(deps),
       }
     ),
     reconcile,

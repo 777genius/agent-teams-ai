@@ -277,6 +277,24 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     });
   });
 
+  it('leaves the pinned config untouched when existing routes are prepared again', async () => {
+    const source = (ref: string) => ({ ...target, gatewayUsageRef: ref });
+    await connector.configureGatewayProvider(input(), target);
+    await connector.configureGatewayProvider(input('source-2'), source('source-2'));
+    // A Launch model check pins this physical identity and these exact bytes.
+    const observe = async () => {
+      const stat = await fs.lstat(configPath, { bigint: true });
+      const identity = [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeNs];
+      return [...identity, stat.ctimeNs, stat.nlink, await fs.readFile(configPath, 'utf8')];
+    };
+    const pinned = await observe();
+    await connector.configureGatewayProvider(input(), target);
+    await connector.configureGatewayProvider(input('source-2'), source('source-2'));
+    expect(await observe()).toEqual(pinned);
+    await connector.configureGatewayProvider(input('source-3'), source('source-3'));
+    expect(await observe()).not.toEqual(pinned);
+  });
+
   it('retire deletes only owned entry and credential and remains idempotent after restart', async () => {
     await connector.configureGatewayProvider(input(), target);
     const reference = (await readConfig()).provider[providerId()].options.apiKey;

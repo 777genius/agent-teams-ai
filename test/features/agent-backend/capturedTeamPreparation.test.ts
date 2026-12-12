@@ -507,6 +507,46 @@ describe('exact member model choices', () => {
   );
 });
 
+describe('serialized OpenCode checks', () => {
+  it('prepares every selected route before the first check pins the shared config', async () => {
+    const f = fixture();
+    const lead = f.view.members[0];
+    lead.selected = { ...lead.selected!, provider: 'opencode', model: 'gateway-lead/TEST-model' };
+    f.view.members.push({
+      memberId: 'TEST-bob',
+      label: 'Bob',
+      role: 'member',
+      selected: { ...lead.selected, model: 'gateway-bob/TEST-model' },
+    });
+    const events: string[] = [];
+    const invoke = f.backend.invoke;
+    const prepareProbeSources = vi.fn((selections: readonly { memberId: string }[]) => {
+      events.push(`sources:${selections.map((row) => row.memberId).join(',')}`);
+      // A refused route is reported by its own check, which still runs.
+      return Promise.reject(new Error('TEST route refused'));
+    });
+    const prepared = await prepareCapturedTeamModels({
+      ...f.options,
+      backend: {
+        invoke: async (request) => {
+          if (request.operation === 'team.launch.probe.start')
+            events.push(`start:${request.payload.memberId}`);
+          return invoke(request);
+        },
+        prepareProbeSources,
+      },
+      request: {
+        cwd: '/TEST/workspace',
+        providerId: 'opencode',
+        providerIds: ['opencode'],
+        modelChecks: [],
+      },
+    });
+    expect(prepared.ready).toBe(true);
+    expect(events).toEqual(['sources:TEST-member,TEST-bob', 'start:TEST-member', 'start:TEST-bob']);
+  });
+});
+
 describe('explicit Team check renewal', () => {
   let directory: string;
   beforeEach(async () => {

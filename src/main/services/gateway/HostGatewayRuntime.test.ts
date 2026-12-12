@@ -744,6 +744,52 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     });
   });
 
+  it('prepares every route of a serialized check up front without funding or Host dispatch', async () => {
+    const f = await fixture();
+    const probe = (memberId: string, model: string): HostTeamOperation => ({
+      ...f.operation('team.launch.probe.start'),
+      commandId: `TEST-check-${memberId}`,
+      handle: f.team.connection.handle,
+      payload: {
+        memberId,
+        model,
+        launchId: 'TEST-launch',
+        rosterRevision: f.team.human.readRoster().revision,
+      },
+    });
+    const prepare = f.runtime.operations.prepareProbeSources;
+    // A refused participant does not leave the remaining routes to be written between checks.
+    await expect(
+      prepare([probe('alice', f.models['team-lead']), probe('lead', f.models['team-lead'])])
+    ).rejects.toThrow('saved gateway route');
+    await prepare([probe('lead', f.models['team-lead']), probe('alice', f.models.alice)]);
+    expect(
+      f.connector.configureGatewayProvider.mock.calls.map(([input, target]) => [
+        input.apiKey,
+        target.memberName,
+      ])
+    ).toEqual([
+      ['TEST-secret-team-lead', 'team-lead'],
+      ['TEST-secret-team-lead', 'team-lead'],
+      ['TEST-secret-alice', 'alice'],
+    ]);
+    const sources = await f.feature.listGatewayUsageSources();
+    for (const ref of [f.lead.gatewayUsageRef, f.alice.gatewayUsageRef])
+      expect(sources.find((source) => source.gatewayUsageRef === ref)?.hasRuntimeArtifact).toBe(
+        true
+      );
+    expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
+    for (const memberId of ['lead', 'alice'])
+      expect(
+        await f.metadata.readHostOperation(
+          'TEST-owner',
+          f.host.scope.contextId,
+          'member-probe',
+          `TEST-check-${memberId}`
+        )
+      ).toEqual([]);
+  });
+
   it('leaves same-provider Default probes to the Host V1 private default', async () => {
     const f = await fixture();
     const checks = f.validate.mock.calls.length;

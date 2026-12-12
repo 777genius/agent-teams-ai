@@ -548,6 +548,8 @@ export class DesktopBackendFeature {
             input.operation === 'team.launch.probe.cancel' ? undefined : guard,
             readiness
           ),
+        prepareProbeSources: (selections) =>
+          this.facade.prepareProbeSources(handle, selections, guard),
       },
     });
   }

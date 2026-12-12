@@ -86,6 +86,8 @@ export async function prepareCapturedTeamModels(options: {
       input: Parameters<AgentBackendApi['invoke']>[0],
       readiness?: LocalModelReadinessContext
     ): ReturnType<AgentBackendApi['invoke']>;
+    /** Writes every selected route's source before the first probe pins it. */
+    prepareProbeSources?(selections: readonly BackendLaunchModelSelection[]): Promise<void>;
   };
   handle: BackendHandle;
   request: CapturedTeamModelRequest;
@@ -370,6 +372,22 @@ export async function prepareCapturedTeamModels(options: {
     }
     if (choices.some((choice) => !represented.has(checkKey(choice))))
       return unavailable('Some selected model checks have no Team member destination.');
+    const connected = (selection: BackendLaunchModelSelection) =>
+      selection.draft
+        ? selection.draft.providerId === 'opencode'
+        : view.members.find((row) => row.memberId === selection.memberId)?.selected?.provider ===
+          'opencode';
+    // Every OpenCode check pins the shared config it reads. Write all selected routes before
+    // the first check, so a later member's route cannot change it under a finished check.
+    const sourced = selected.filter(connected);
+    if (sourced.length > 1 && options.backend.prepareProbeSources) {
+      try {
+        await options.backend.prepareProbeSources(sourced);
+      } catch {
+        // Each check still prepares its own route and reports that refusal itself.
+      }
+      if (!alive()) throw new Error('Team context changed.');
+    }
     for (const selection of selected) {
       if (!alive()) throw new Error('Team context changed.');
       const rootId = capturedTeamModelProbeRootId(handle, selection);
@@ -422,11 +440,9 @@ export async function prepareCapturedTeamModels(options: {
       }
       if (!result.ok)
         return unavailable('The original Team model check is unavailable. It was not resubmitted.');
-      const member = view.members.find((row) => row.memberId === selection.memberId);
-      const connected = selection.draft
-        ? selection.draft.providerId === 'opencode'
-        : member?.selected?.provider === 'opencode';
-      const preparationDeadline = connected ? Date.now() + LAUNCH_CAPTURE_BUDGET_MS : undefined;
+      const preparationDeadline = connected(selection)
+        ? Date.now() + LAUNCH_CAPTURE_BUDGET_MS
+        : undefined;
       if (result.value === null) {
         // Current Host durable absence proves this exact intent has not been admitted.
         result = await invoke(

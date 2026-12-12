@@ -7,6 +7,7 @@ import {
   ownerKey,
 } from '../application/backendBinding';
 import { runHostTeamOperation } from '../application/HostTeamOperations';
+import { capturedTeamModelProbeRootId } from '../application/prepareCapturedTeamModels';
 import { requestWithLocalModelReadiness } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedRosterCommands } from '../infrastructure/CapturedRosterCommands';
 
@@ -180,6 +181,24 @@ export function createDesktopBackendFacade(
           return work();
         }
       );
+    },
+    async (handle, selections, guard) => {
+      const integrate = context.options.teamOperations?.();
+      if (!integrate?.prepareProbeSources) return;
+      const router = await target(handle, guard);
+      const definition = context.definitions().find((row) => row.handleId === handle.handleId);
+      if (!definition) throw new BackendRoutingError('unavailable');
+      await integrate.prepareProbeSources(
+        selections.map((selection) => ({
+          ownerResourceRef: router.ownerDisplayRef(definition.owner),
+          contextId: definition.contextId,
+          handle: { ...handle },
+          commandId: capturedTeamModelProbeRootId(handle, selection),
+          method: 'team.launch.probe.start',
+          payload: captureBackendPayload(selection),
+        }))
+      );
+      if (context.sealed || context.router !== router) throw new BackendRoutingError('unavailable');
     }
   );
 }

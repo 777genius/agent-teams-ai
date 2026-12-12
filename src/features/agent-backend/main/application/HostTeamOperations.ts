@@ -36,6 +36,11 @@ export interface HostTeamOperationIntegration {
   ): Promise<T>;
   /** Acquire the existing configuration owner before entering the roster ledger fence. */
   withRosterConfiguration?<T>(operation: HostTeamOperation, work: () => Promise<T>): Promise<T>;
+  /**
+   * Prepare the sources of one serialized model check before its first probe captures them.
+   * Each listed `team.launch.probe.start` is still admitted and prepared on its own later.
+   */
+  prepareProbeSources?(operations: readonly HostTeamOperation[]): Promise<void>;
 }
 
 export function runHostTeamOperation<T>(
