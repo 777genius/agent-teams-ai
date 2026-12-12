@@ -152,6 +152,12 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     truncated: timingTruncated, overflow: timingOverflow,
     fields: ['stream', 'ipc', 'span', 'phase', 'edge', 'elapsedMs'], records: timingRecords.map(row => [...row]),
     totalFields: ['phase', 'count', 'totalMs', 'maxMs'], totals: [...timingTotals].map(([name, row]) => [name, ...row]) });
+  // Keep the same bounded original stderr observation for the fixed initial catalog IPCs too.
+  const timingIpcStages = new Map<number, string>([
+    [1, 'status'], [2, 'status'], [3, 'directory'], [4, 'models'], [5, 'setup-form'],
+    [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
+    [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
+  ]);
   let timeoutTiming: ReturnType<typeof timingObservation> | undefined;
   type SourceMethod = 'recover' | 'current' | 'refreshConfiguration' | 'lookup';
   type PreferenceMethod = SourceMethod | 'catalog' | 'probe.start' | 'probe.read' | 'probe.cancel';
@@ -490,8 +496,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       if (edge === 'entered') {
         if (sample) { timingTruncated = true; return; }
         const row = pending.size === 1 && dispatched - settled === 1 ? pending.values().next().value : undefined;
-        const names = ['view', 'clear-project-default', 'set-default-model', 'set-default-model', 'models', 'configure-model-limits'];
-        sample = { ipc: row && names[row.ordinal - 17] === row.stage ? row.ordinal : 0, entered: at };
+        sample = { ipc: row && timingIpcStages.get(row.ordinal) === row.stage ? row.ordinal : 0, entered: at };
         active.set(key, sample);
         if (sample.ipc) timingPending++;
       } else {
