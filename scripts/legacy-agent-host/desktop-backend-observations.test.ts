@@ -8,6 +8,7 @@ import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import type { TestContext } from 'node:test';
 import { digest } from './desktop-backend-fixture.ts';
@@ -150,6 +151,70 @@ test('Linux TEST display admission accepts only the original local form or canon
   process.env.LEGACY_DESKTOP_BACKEND_GO = '1';
   process.env.LEGACY_DESKTOP_CLAUDE_PATH = '/TEST-refused-vendor';
   assert.throws(() => assertDesktopProofEnvironment(false), /provider-emulation refuses LEGACY_DESKTOP_CLAUDE_PATH/);
+});
+
+test('only the original Linux Skills app inherits the private session and keeps its isolated environment', (t) => {
+  const session = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/TEST/private-bus',
+    XDG_CURRENT_DESKTOP: 'GNOME', DESKTOP_SESSION: 'gnome' };
+  const donor = { ...session, HOME: '/TEST/foreign-home', XDG_CONFIG_HOME: '/TEST/foreign-config',
+    XDG_DATA_HOME: '/TEST/foreign-data', XDG_CACHE_HOME: '/TEST/foreign-cache',
+    XDG_RUNTIME_DIR: '/TEST/private-runtime', GNOME_KEYRING_CONTROL: '/TEST/private-keyring',
+    DISPLAY: ':foreign', XAUTHORITY: '/TEST/foreign-auth', PATH: '/TEST/foreign-path',
+    NODE_OPTIONS: '--require=/TEST/foreign.cjs', TEST_PRIVATE_CREDENTIAL: 'TEST-not-inherited' };
+  const controlled = (key: string) => {
+    const normalized = key.toUpperCase();
+    return normalized.startsWith('LEGACY_DESKTOP_') || Object.hasOwn(donor, normalized);
+  };
+  const original = Object.fromEntries(Object.entries(process.env).filter(([key]) => controlled(key)));
+  for (const key of Object.keys(original)) delete process.env[key];
+  t.after(() => {
+    for (const key of Object.keys(process.env)) if (controlled(key)) delete process.env[key];
+    Object.assign(process.env, original);
+  });
+  Object.assign(process.env, { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_PROOF_MODE: 'skills-ui', LEGACY_DESKTOP_TEST_DISPLAY: ':97',
+    LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/original-auth' });
+  const environment = () => desktopBackendEnvironment('/TEST/skills', '/TEST/node', '/TEST/descriptor.json', 'a'.repeat(64));
+  const before = environment();
+  Object.assign(process.env, donor);
+  assert.deepEqual(environment(), { ...before, ...(process.platform === 'linux' ? session : {}) });
+  for (const mode of ['team-ui', 'task-board-cross-team-ui', 'skills-ui ']) {
+    process.env.LEGACY_DESKTOP_PROOF_MODE = mode;
+    assert.deepEqual(environment(), before);
+  }
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'skills-ui';
+  for (const key of ['LEGACY_DESKTOP_BACKEND_GO', 'LEGACY_DESKTOP_EMULATED_ONLY']) {
+    delete process.env[key];
+    for (const name of Object.keys(session)) assert.equal(Object.hasOwn(environment(), name), false);
+    process.env[key] = '1';
+  }
+  for (const name of Object.keys(session)) process.env[name] = '';
+  assert.deepEqual(environment(), before, 'empty session fields cannot replace the original app environment');
+});
+
+test('the real Skills session entrypoint rejects competing targets and incomplete original context before resources', () => {
+  const script = fileURLToPath(new URL('../e2e/pr-monitor/linux-session.ts', import.meta.url));
+  const admitted = { ...process.env, LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_PROOF_MODE: 'skills-ui', LEGACY_DESKTOP_TEST_DISPLAY: ':97', DISPLAY: ':97',
+    LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/original-auth', XAUTHORITY: '/TEST/original-auth',
+    DBUS_SESSION_BUS_ADDRESS: '' };
+  const cases: Array<{ extra?: string; env?: Record<string, string>; message: string }> = [
+    { extra: '--device-flow', message: 'Skills session accepts only its fixed target.' },
+    { env: { LEGACY_DESKTOP_BACKEND_GO: '' }, message: 'Skills session requires original Desktop authorization.' },
+    { env: { LEGACY_DESKTOP_EMULATED_ONLY: '' }, message: 'Skills session requires provider emulation.' },
+    { env: { LEGACY_DESKTOP_PROOF_MODE: 'task-board-cross-team-ui' }, message: 'Skills session requires its original proof mode.' },
+    { env: { LEGACY_DESKTOP_TEST_DISPLAY: '' }, message: 'Skills session requires its original display.' },
+    { env: { LEGACY_DESKTOP_TEST_XAUTHORITY: '' }, message: 'Skills session requires its original display authorization.' },
+    { env: { DISPLAY: ':98' }, message: 'Skills display must match its original.' },
+    { env: { XAUTHORITY: '/TEST/other-auth' }, message: 'Skills display authorization must match its original.' },
+  ];
+  for (const row of cases) {
+    const result = childProcess.spawnSync(process.execPath, [script, '--host-emulated-skills', ...(row.extra ? [row.extra] : [])],
+      { env: { ...admitted, ...row.env }, encoding: 'utf8', timeout: 3000, maxBuffer: 64 * 1024 });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(row.message), row.message);
+  }
 });
 
 const finiteEmulatedUiModes = [

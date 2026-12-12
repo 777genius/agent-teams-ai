@@ -7,7 +7,7 @@ import {
 } from '../../../src/renderer/store/slices/teamSlice';
 
 import type { AppState } from '../../../src/renderer/store/types';
-import type { TeamSummary } from '../../../src/shared/types';
+import type { TeamAggregateRead, TeamSummary } from '../../../src/shared/types';
 
 const apiMock = vi.hoisted(() => ({
   teams: {
@@ -88,6 +88,70 @@ describe('coalesced Team store reads', () => {
     expect(apiMock.teams.list).toHaveBeenCalledTimes(2);
     expect(store.getState().teams.map((row) => row.teamName)).toEqual(['TEST-after']);
   });
+
+  it.each(['rows', 'empty', 'failure'] as const)(
+    'fences an ordinary stale %s result until the latest bounded successor publishes',
+    async (outcome) => {
+      const store = createSliceStore();
+      const result = (name: string): TeamAggregateRead<TeamSummary> => ({
+        items: [team(name)],
+        unavailable: [{ kind: 'owner', ownerResourceRef: name, code: 'busy', outcome: 'rejected' }],
+      });
+      const visible = result('TEST-visible'),
+        fresh = result('TEST-fresh');
+      store.setState({
+        teams: visible.items,
+        teamsUnavailable: visible.unavailable,
+        teamsError: 'TEST-visible-error',
+      });
+      const first = deferred<TeamAggregateRead<TeamSummary>>();
+      const second = deferred<TeamAggregateRead<TeamSummary>>();
+      const third = deferred<TeamAggregateRead<TeamSummary>>();
+      apiMock.teams.list
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise)
+        .mockReturnValueOnce(third.promise);
+      const updates: unknown[] = [];
+      const unsubscribe = store.subscribe((s) => updates.push([s.teams, s.teamsUnavailable]));
+      const calls = [store.getState().fetchTeams(), store.getState().fetchTeams()];
+      try {
+        expect(apiMock.teams.list).toHaveBeenCalledTimes(1);
+        if (outcome === 'failure') first.reject(new Error('TEST-obsolete'));
+        else
+          first.resolve({
+            ...result('TEST-obsolete'),
+            items: outcome === 'empty' ? [] : [team('TEST-obsolete')],
+          });
+        await vi.waitFor(() => expect(apiMock.teams.list).toHaveBeenCalledTimes(2));
+        if (outcome === 'failure') {
+          expect(vi.mocked(console.error).mock.calls.flat().map(String).join(' ')).toContain(
+            'TEST-obsolete'
+          );
+          vi.mocked(console.error).mockClear();
+        }
+        expect(store.getState().teams).toBe(visible.items);
+        expect(store.getState().teamsUnavailable).toBe(visible.unavailable);
+        expect(store.getState().teamsError).toBe('TEST-visible-error');
+        calls.push(store.getState().fetchTeams(), store.getState().fetchTeams());
+        expect(apiMock.teams.list).toHaveBeenCalledTimes(2);
+        second.resolve(result('TEST-intermediate'));
+        await vi.waitFor(() => expect(apiMock.teams.list).toHaveBeenCalledTimes(3));
+        expect(updates).toEqual([]);
+        third.resolve(fresh);
+        await Promise.all(calls);
+        expect(apiMock.teams.list).toHaveBeenCalledTimes(3);
+        expect(updates).toEqual([[fresh.items, fresh.unavailable]]);
+        expect(store.getState().teamsError).toBeNull();
+      } finally {
+        unsubscribe();
+        first.resolve(visible);
+        second.resolve(visible);
+        third.resolve(visible);
+        await Promise.allSettled(calls);
+        if (outcome === 'failure') vi.mocked(console.error).mockClear();
+      }
+    }
+  );
 
   it('does not let a failed Team list settle or block later refreshes', async () => {
     const store = createSliceStore();

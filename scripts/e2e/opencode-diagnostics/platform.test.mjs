@@ -156,6 +156,12 @@ test('restart pins preserve the private profile, fixture, shims, manifest and se
       platformPackage: 'diagnostics-fixture', integrity: 'disposable-fixture', binaryPath: data.opencode }));
     const before = await diagnosticRestartPins(data);
     assert.deepEqual(await diagnosticRestartPins({ ...data, launcher: { pid: 42 } }), before);
+    const present = windowsBuildEnvironmentPresence(process.env);
+    const captured = await diagnosticRestartPins({ ...data, windowsBuildEnvironment: present });
+    assert.notDeepEqual(before, captured, 'Captured build presence cannot be removed from the profile');
+    assert.notDeepEqual(await diagnosticRestartPins({ ...data, windowsBuildEnvironment: {
+      ...present, programdata: !present.programdata,
+    } }), captured, 'Changed build presence must still invalidate the original pins');
     for (const key of ['fixture', 'opencode', 'orchestrator', 'node', 'openCodeManifest']) {
       const original = readFileSync(data[key]); await writeFile(data[key], key === 'openCodeManifest' ?
         JSON.stringify({ ...JSON.parse(original), installedAt: 'changed' }) : 'changed');
@@ -701,6 +707,10 @@ test('real diagnostic seed stages its closed peer in the normal private vendor s
   try {
     const data = JSON.parse(readFileSync(path.join(root, 'manifest.json'), 'utf8'));
     assert.equal(data.root, root);
+    if (process.platform === 'win32')
+      assert.deepEqual(data.windowsBuildEnvironment,
+        windowsBuildEnvironmentPresence(isolatedEnvironment(data)));
+    else assert.equal(data.windowsBuildEnvironment, undefined);
     assert.equal(
       data.orchestrator,
       path.join(

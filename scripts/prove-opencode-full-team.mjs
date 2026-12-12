@@ -291,8 +291,12 @@ export function isCompleteSmokeProof(proof, kind, models) {
 function projectFullChildFailure(stdout, stderr) {
   const result = { diagnosticOnly: true, reportedClass: 'unknown', frame: null };
   let guardStage = 'unknown', guardRecords = 0, guardComplete = true;
-  for (const raw of [stderr, stdout]) {
-    if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 65536) {
+  const streamScan = { stderr: 'non-string', stdout: 'non-string' };
+  let additionalFrame = null;
+  for (const [name, raw] of [['stderr', stderr], ['stdout', stdout]]) {
+    streamScan[name] = typeof raw !== 'string' ? 'non-string'
+      : Buffer.byteLength(raw, 'utf8') > 65536 ? 'oversized' : 'scanned';
+    if (streamScan[name] !== 'scanned') {
       guardComplete = false;
       continue;
     }
@@ -314,17 +318,29 @@ function projectFullChildFailure(stdout, stderr) {
         [/^Error: (?:Test timed out|Hook timed out|Timed out waiting)\b/m, 'timeout'],
       ]) if (pattern.test(text)) { result.reportedClass = kind; break; }
     }
-    if (result.frame) continue;
+    if (result.frame && additionalFrame) continue;
     const frames = /^[ \t]*(?:at (?:async )?(?:[A-Za-z_$][A-Za-z0-9_$. ]{0,79} \()?|❯ (?:[A-Za-z_$][A-Za-z0-9_$.]{0,79} )?)(?:file:\/\/\/|\/)?(?:[^()\r\n]{1,1024}\/)?(test\/opencode-proof\.setup\.ts|test\/main\/services\/team\/(?:OpenCodeFullTeamCollaboration\.live\.test|openCodeMixedTeamHarness|openCodeMixedTeamEvidence)\.ts|scripts\/prove-opencode-full-team\.mjs):([1-9]\d{0,5}):([1-9]\d{0,4})\)?\r?$/gm;
     for (const match of text.matchAll(frames)) {
       const line = match[0].trimEnd();
       if (line.includes(' (') !== line.endsWith(')')) continue;
-      result.frame = { owner: match[1].split('/').at(-1), line: Number(match[2]), column: Number(match[3]) };
-      break;
+      const frame = { owner: match[1].split('/').at(-1), line: Number(match[2]), column: Number(match[3]) };
+      if (!result.frame) result.frame = frame;
+      else if (result.frame.owner !== frame.owner || result.frame.line !== frame.line ||
+          result.frame.column !== frame.column) {
+        additionalFrame = frame;
+        break;
+      }
     }
   }
-  if (result.reportedClass === 'environment-guard')
+  if (result.reportedClass === 'environment-guard') {
     result.environmentGuardStage = guardComplete && guardRecords === 1 ? guardStage : 'unknown';
+    result.environmentGuardObservation = {
+      streamScan,
+      observedMarker: guardRecords === 0 ? 'none' : guardRecords > 1 ? 'multiple'
+        : guardStage === 'unknown' ? 'single-invalid' : 'single-valid',
+      additionalFrame,
+    };
+  }
   return result;
 }
 

@@ -6,11 +6,12 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { expect, it, onTestFailed, vi } from 'vitest';
+import { expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 
 import { FileRuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore';
 import { treeHash } from '../../../packages/legacy-agent-host/tests/fixtures/native-host';
+import { DesktopBackendManagementTargets } from '../../../src/features/agent-backend/main/composition/DesktopBackendManagementTargets';
 import {
   RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST,
   RUNTIME_PROVIDER_MANAGEMENT_CLEAR_PROJECT_DEFAULT,
@@ -32,6 +33,8 @@ import {
   registerRuntimeProviderManagementIpc,
   removeRuntimeProviderManagementIpc,
 } from '../../../src/features/runtime-provider-management/main';
+import { CapturedModelProbe } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedModelProbe';
+import { FileManagedProviderPreferences } from '../../../src/features/runtime-provider-management/main/infrastructure/FileManagedProviderPreferences';
 import {
   getDesktopProviderManagementPort,
   getDesktopProviderStatusPort,
@@ -127,6 +130,10 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   type Pending = { ordinal: number; stage: string; startedMs: number };
   const pending = new Map<number, Pending>();
   const recent: (Pending & { elapsedMs: number; outcome: 'fulfilled' | 'rejected' | 'threw' })[] = [];
+  type LimitsBoundary = 'target-capture' | 'model-probe' | 'preferences-write';
+  type LimitsOutcome = 'entered' | 'fulfilled' | 'rejected' | 'threw';
+  const limitsEvents: { boundary: LimitsBoundary; call: number; outcome: LimitsOutcome; elapsedMs: number }[] = [];
+  let limitsIpcOrdinal: number | undefined, limitsOverflow = false;
   const observation = () => ({ phase: failurePhase ?? phase, elapsedMs: elapsed(),
     dispatched, settled, rejected, pendingCount: dispatched - settled, pendingLimited,
     pending: [...pending.values()].map(row => ({ ...row, elapsedMs: elapsed() - row.startedMs })),
@@ -152,7 +159,11 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   };
   onTestFailed(() => {
     try {
-      const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_IPC_FAILURE', diagnosticOnly: true, ...observation() });
+      const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_IPC_FAILURE', diagnosticOnly: true, ...observation(),
+        ...(limitsIpcOrdinal === undefined ? {} : { limitsObservation: {
+          ipcOrdinal: limitsIpcOrdinal, overflow: limitsOverflow, events: [...limitsEvents],
+        } }),
+      });
       if (Buffer.byteLength(line) <= 4096) console.log(line);
     }
     catch { /* Preserve the original timeout/assertion even if observation fails. */ }
@@ -770,6 +781,77 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(
       preferenceModels.models?.models.find((model) => model.modelId === 'TEST-api/TEST-model')
     ).toMatchObject({ default: true, managedContextTokens: 2048, managedOutputTokens: 256 });
+    // Original CI completed configure in 12.459/12.612s: pending at 9.7s does not prove a hang.
+    // Observe only natural owner boundaries of this one request; preserve its original budgets.
+    const restoreLimitsObservers: (() => void)[] = [];
+    const restoreLimits = () => {
+      for (const restore of restoreLimitsObservers.splice(0)) {
+        try { restore(); } catch { /* Observation cleanup cannot replace the original result. */ }
+      }
+    };
+    onTestFinished(restoreLimits);
+    const limitsOrdinal = dispatched + 1, limitsWorkspace = join(root, 'workspace');
+    limitsIpcOrdinal = limitsOrdinal;
+    let limitsCall = 0;
+    const recordLimits = (boundary: LimitsBoundary, call: number, outcome: LimitsOutcome) => {
+      try {
+        if (limitsEvents.length < 12) limitsEvents.push({ boundary, call, outcome, elapsedMs: elapsed() });
+        else limitsOverflow = true;
+      } catch { /* Observation cannot change the original call or settlement. */ }
+    };
+    const observeLimits = <T extends Promise<unknown>>(boundary: LimitsBoundary, call: () => T): T => {
+      const ordinal = ++limitsCall;
+      recordLimits(boundary, ordinal, 'entered');
+      let original: T;
+      try { original = call(); }
+      catch (error) { recordLimits(boundary, ordinal, 'threw'); throw error; }
+      try {
+        void original.then(() => recordLimits(boundary, ordinal, 'fulfilled'),
+          () => recordLimits(boundary, ordinal, 'rejected')).catch(() => undefined);
+      } catch { /* Return the exact original Promise even if observation fails. */ }
+      return original;
+    };
+    const inLimitsWindow = () => pending.get(limitsOrdinal)?.stage === 'configure-model-limits';
+    const matchesLimits = (read: () => boolean) => {
+      try { return inLimitsWindow() && read(); } catch { return false; }
+    };
+    const originalCapture = DesktopBackendManagementTargets.prototype.captureCurrentManagementTarget;
+    let captureRecord:
+      | { owner: DesktopBackendManagementTargets; row: Parameters<typeof originalCapture>[0] }
+      | undefined;
+    const captureObserver = vi.spyOn(DesktopBackendManagementTargets.prototype, 'captureCurrentManagementTarget')
+      .mockImplementation(function (this: DesktopBackendManagementTargets, ...args: Parameters<typeof originalCapture>) {
+        const selected = args[0];
+        if (matchesLimits(() => selected?.runtimeId === 'opencode' &&
+          selected.contextId === 'local' && selected.projectPath === limitsWorkspace &&
+          selected.profileId === 'TEST-management' && selected.configRevision === 'TEST-config' &&
+          selected.owner.ownerId === ref.ownerId && selected.owner.revision === ref.revision &&
+          (!captureRecord || (captureRecord.owner === this && captureRecord.row === selected)))) {
+          captureRecord = { owner: this, row: selected };
+          return observeLimits('target-capture', () => originalCapture.apply(this, args));
+        }
+        return originalCapture.apply(this, args);
+      });
+    restoreLimitsObservers.push(() => captureObserver.mockRestore());
+    const originalProbe = CapturedModelProbe.prototype.test;
+    const probeObserver = vi.spyOn(CapturedModelProbe.prototype, 'test')
+      .mockImplementation(function (this: CapturedModelProbe, ...args: Parameters<typeof originalProbe>) {
+        const [input, limits] = args;
+        const call = () => originalProbe.apply(this, args);
+        return matchesLimits(() => input.runtimeId === 'opencode' && input.providerId === 'TEST-api' &&
+          input.modelId === 'TEST-api/TEST-model' && input.projectPath === limitsWorkspace &&
+          limits?.contextTokens === 3072 && limits.outputTokens === 192)
+          ? observeLimits('model-probe', call) : call();
+      });
+    restoreLimitsObservers.push(() => probeObserver.mockRestore());
+    const originalSetLimits = FileManagedProviderPreferences.prototype.setLimits;
+    const preferencesObserver = vi.spyOn(FileManagedProviderPreferences.prototype, 'setLimits')
+      .mockImplementation(function (this: FileManagedProviderPreferences, ...args: Parameters<typeof originalSetLimits>) {
+        const call = () => originalSetLimits.apply(this, args);
+        return matchesLimits(() => args[0] === 'TEST-api/TEST-model' && args[1] === 3072 && args[2] === 192)
+          ? observeLimits('preferences-write', call) : call();
+      });
+    restoreLimitsObservers.push(() => preferencesObserver.mockRestore());
     reportPhase('model-limits-configure');
     const configured = await invoke<Dto.RuntimeProviderManagementModelLimitsResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_CONFIGURE_MODEL_LIMITS,
@@ -782,6 +864,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         outputTokens: 192,
       }
     );
+    restoreLimits();
     expect(configured.result).toMatchObject({
       saved: true,
       verified: true,

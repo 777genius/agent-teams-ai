@@ -10,6 +10,9 @@ on:
       - 'packages/legacy-agent-host/**'
       - 'packages/task-change-ledger/**'
       - 'scripts/legacy-agent-host/**'
+      - 'scripts/e2e/pr-monitor/linux-session.ts'
+      - 'scripts/e2e/pr-monitor/keyring-readiness.ts'
+      - 'scripts/e2e/pr-monitor/keyring-readiness.test.ts'
       - 'tools/owned-process-broker/fixtures/**'
       - 'tools/linux-node-exec/**'
       - 'scripts/build/buildLinuxNodeExec.mjs'
@@ -116,6 +119,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y xvfb xauth lsof
+          if [[ "$HOST_EMULATED_LANE" == skills ]]; then
+            sudo apt-get install -y dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin
+          fi
       - name: Install frozen workspace and Electron
         run: |
           set -euo pipefail
@@ -136,6 +142,9 @@ jobs:
           pnpm --filter agent-teams-mcp build
           node --test scripts/legacy-agent-host/desktop-backend-observations.test.ts scripts/legacy-agent-host/desktop-file-digest.test.ts scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/test-child-process-trace.test.ts scripts/legacy-agent-host/desktop-emulated-settings.test.ts scripts/legacy-agent-host/desktop-emulated-codex-catalog.test.ts scripts/legacy-agent-host/desktop-resume-records.test.ts scripts/legacy-agent-host/desktop-captured-app-exit.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-records.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts
           node --test test/scripts/installDependenciesWithRetry.test.mjs
+          if [[ "$HOST_EMULATED_LANE" == skills ]]; then
+            node --test scripts/e2e/pr-monitor/keyring-readiness.test.ts
+          fi
       - name: Verify finite legacy bootstrap ownership and refusal boundaries
         if: matrix.lane == 'import-lifecycle'
         run: node --test scripts/legacy-agent-host/desktop-finite-stopped-import.test.ts
@@ -389,10 +398,19 @@ jobs:
           xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
             bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts' \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-task-board-ui.log"
-      - name: Exercise original Skills and cross-Team controls
-        if: contains(fromJSON('["skills", "cross-team"]'), matrix.lane)
+      - name: Exercise original Skills controls with the private keyring
+        if: matrix.lane == 'skills'
         env:
-          LEGACY_DESKTOP_PROOF_MODE: ${{ matrix.lane == 'skills' && 'skills-ui' || 'task-board-cross-team-ui' }}
+          LEGACY_DESKTOP_PROOF_MODE: skills-ui
+        run: |
+          set -euo pipefail
+          xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
+            bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --host-emulated-skills' \
+            2>&1 | tee "$RUNNER_TEMP/host-emulated-$LEGACY_DESKTOP_PROOF_MODE.log"
+      - name: Exercise original cross-Team controls
+        if: matrix.lane == 'cross-team'
+        env:
+          LEGACY_DESKTOP_PROOF_MODE: task-board-cross-team-ui
         run: |
           set -euo pipefail
           xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \

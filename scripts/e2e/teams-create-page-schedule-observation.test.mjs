@@ -359,10 +359,15 @@ function actualScheduleClick(options = {}) {
   option.textContent = teamName;
   const paragraph = new Element('P', option), foreign = new Element('DIV', popup), label = new Element('INPUT', dialog);
   const review = new Element('INPUT', dialog);
+  if (options.foreignSameLabel) {
+    foreign.attributes = { role: 'option', 'data-value': 'host-foreign-same-label' };
+    foreign.textContent = teamName;
+    foreign.getBoundingClientRect = () => ({ ...c.rect, top: c.rect.top - 28, height: 28 });
+  }
   Object.assign(c, { option, trigger, popup, dialog, foreign });
   const document = {
     visibilityState: 'visible', activeElement: label, hasFocus: () => true,
-    querySelectorAll() { return [c.option]; },
+    querySelectorAll() { return options.foreignSameLabel ? [foreign, c.option] : [c.option]; },
     querySelector(selector) {
       if (selector === '#schedule-saved-prompt-reviewed') return c.selected === teamName ? review : null;
       if (selector.includes('#schedule-label')) return label;
@@ -372,6 +377,10 @@ function actualScheduleClick(options = {}) {
     getElementById(id) { return id === 'TEST-popup' ? c.popup : null; },
     elementFromPoint(x, y) {
       if (c.finalReadActive) c.finalPointReads.hits++;
+      if (options.foreignSameLabel) {
+        const f = foreign.getBoundingClientRect();
+        if (x >= f.left && x < f.left + f.width && y >= f.top && y < f.top + f.height) return foreign;
+      }
       const r = c.rect;
       return !c.blockedHit && option.isConnected && x >= r.left && x < r.left + r.width && y >= r.top && y < r.top + r.height
         ? paragraph : foreign;
@@ -496,6 +505,23 @@ test('actual schedule click prepares hover and distinct render samples before it
   assert.ok(h.c.calls.slice(press).every(row => row.method !== 'Runtime.callFunctionOn' && row.params.type !== 'mouseMoved'));
 });
 
+test('actual schedule click selects the original identity when a foreign same-label option is first', async () => {
+  const h = actualScheduleClick({ foreignSameLabel: true });
+  assert.equal(h.c.foreign.textContent, h.c.option.textContent);
+  assert.notEqual(h.c.foreign.getAttribute('data-value'), teamName);
+  await h.select();
+  assert.equal(h.c.selected, teamName);
+  assert.equal(h.c.clicks, 1); assert.equal(h.c.presses, 1); assert.equal(h.c.releases, 1);
+  assert.equal(h.c.uiMutations, 0);
+  assert.equal(h.c.referenceReleases, 1); assert.equal(h.c.handles.size, 0);
+  assert.equal(h.c.waits.at(-1).timeoutMs, 45_000);
+  const snapshot = JSON.parse(h.c.writes.at(-1)).snapshot;
+  assert.equal(snapshot.setup, 'armed'); assert.equal(snapshot.events.length, 6);
+  assert.ok(snapshot.events.every(row => row.targetInOption));
+  assert.equal(snapshot.after.state.triggerTextMatches, true);
+  assert.equal(snapshot.cleanupComplete, true); assert.equal(h.c.listeners.length, 0);
+});
+
 test('actual click retains the post-final-sample 28px wrong-row failure without another input', async () => {
   const h = actualScheduleClick({ beforeFinal(c) {
     c.placementRows = [c.option]; c.popup.querySelectorAll = () => c.placementRows;
@@ -521,7 +547,10 @@ test('actual click retains the post-final-sample 28px wrong-row failure without 
 
 test('schedule preparation refuses replacement of its original node, popup or dialog owner after hover', async () => {
   for (const key of ['option', 'popup', 'dialog', 'trigger']) {
-    const h = actualScheduleClick({ afterHover(c) { c[key] = { ...c[key], isConnected: true }; } });
+    const h = actualScheduleClick({ afterHover(c) {
+      const original = c[key];
+      c[key] = Object.create(Object.getPrototypeOf(original), Object.getOwnPropertyDescriptors(original));
+    } });
     await assert.rejects(h.select(), /Original schedule option or owner changed/);
     assert.equal(h.c.presses, 0); assert.equal(h.c.releases, 0);
     assert.equal(h.c.referenceReleases, 1); assert.equal(h.c.handles.size, 0);

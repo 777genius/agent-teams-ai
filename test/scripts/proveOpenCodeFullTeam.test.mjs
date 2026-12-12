@@ -859,9 +859,15 @@ test('FULL child failures expose only a closed captured location and preserve th
   const native = 'SyntaxError: ' + secret + '\n    at privateOwner (file:///TEST/' + secret + '/test/main/services/team/' + owner + ':70:6)\n';
   const unknown = { reportedClass: 'unknown', frame: null };
   const guard = 'Error: Live proof requires an intact wrapper-owned isolated environment\n ❯ assertOwnedSmokeEnvironment scripts/prove-opencode-full-team.mjs:227:11\n';
+  const observation = (stdout = 'non-string', stderr = 'scanned', observedMarker = 'none', additionalFrame = null) =>
+    ({ streamScan: { stderr, stdout }, observedMarker, additionalFrame });
   const guardExpected = { reportedClass: 'environment-guard',
-    frame: { owner: 'prove-opencode-full-team.mjs', line: 227, column: 11 } };
+    frame: { owner: 'prove-opencode-full-team.mjs', line: 227, column: 11 },
+    environmentGuardObservation: observation() };
   const guardPrefix = 'TEST_FULL_ENVIRONMENT_GUARD ';
+  const setupFrame = { owner: 'opencode-proof.setup.ts', line: 8, column: 7 };
+  const setup = '\n    at privateOwner (file:///TEST/' + secret + '/test/opencode-proof.setup.ts:8:7)\n';
+  const next = ' ❯ ' + secret + '/test/main/services/team/' + owner + ':70:6\n';
   const stages = ['opt-ins', 'root-project-identity', 'manifest', 'isolated-paths',
     'saved-env-equality', 'worker-bookkeeping'];
   const cases = [
@@ -870,20 +876,25 @@ test('FULL child failures expose only a closed captured location and preserve th
     { stderr: guard, expected: { ...guardExpected, environmentGuardStage: 'unknown' } },
     ...stages.flatMap(stage => [
       { stderr: guard + guardPrefix + stage + '\n', stdout: '',
-        expected: { ...guardExpected, environmentGuardStage: stage } },
+        expected: { ...guardExpected, environmentGuardStage: stage,
+          environmentGuardObservation: observation('scanned', 'scanned', 'single-valid') } },
       { stderr: guard, stdout: '\u001b[31m  ' + guardPrefix + stage + '\u001b[0m\n',
-        expected: { ...guardExpected, environmentGuardStage: stage } },
+        expected: { ...guardExpected, environmentGuardStage: stage,
+          environmentGuardObservation: observation('scanned', 'scanned', 'single-valid') } },
     ]),
-    ...[guardPrefix + secret, guardPrefix + 'worker-bookkeeping\n' + guardPrefix + 'worker-bookkeeping',
-      guardPrefix + 'opt-ins\nTEST_FULL_ENVIRONMENT_GUARD',
-      'TEST_FULL_ENVIRONMENT_GUARD\n' + guardPrefix + 'opt-ins',
-      guardPrefix + 'manifest\n' + guardPrefix + 'isolated-paths',
-      guardPrefix + 'opt-ins\n' + 'x'.repeat(65536),
-      { toString() { throw new Error(secret); } },
-    ].map(stdout => ({ stderr: guard, stdout,
-      expected: { ...guardExpected, environmentGuardStage: 'unknown' } })),
+    ...[[guardPrefix + secret, 'single-invalid', 'scanned'],
+      [guardPrefix + 'worker-bookkeeping\n' + guardPrefix + 'worker-bookkeeping', 'multiple', 'scanned'],
+      [guardPrefix + 'opt-ins\nTEST_FULL_ENVIRONMENT_GUARD', 'multiple', 'scanned'],
+      ['TEST_FULL_ENVIRONMENT_GUARD\n' + guardPrefix + 'opt-ins', 'multiple', 'scanned'],
+      [guardPrefix + 'manifest\n' + guardPrefix + 'isolated-paths', 'multiple', 'scanned'],
+      [guardPrefix + 'opt-ins\n' + 'x'.repeat(65536), 'none', 'oversized'],
+      [{ toString() { throw new Error(secret); } }, 'none', 'non-string'],
+    ].map(([stdout, marker, scan]) => ({ stderr: guard, stdout,
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation(scan, 'scanned', marker) } })),
     { stderr: guard + guardPrefix + 'opt-ins', stdout: guardPrefix + 'opt-ins',
-      expected: { ...guardExpected, environmentGuardStage: 'unknown' } },
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'multiple') } },
     { stderr: vitest, stdout: guardPrefix + 'opt-ins',
       expected: { reportedClass: 'assertion', frame } },
     ...[undefined, null, { toString() { throw new Error(secret); } }, secret,
@@ -897,6 +908,31 @@ test('FULL child failures expose only a closed captured location and preserve th
     { stderr: vitest, throwMarker: true, expected: { reportedClass: 'assertion', frame } },
     { stderr: vitest, error: new Error(secret), expected: { reportedClass: 'assertion', frame } },
     { stderr: vitest, status: null, expected: { reportedClass: 'assertion', frame } },
+    { stderr: guard + guardPrefix + 'opt-ins', stdout: 'x'.repeat(65536),
+      expected: { ...guardExpected, environmentGuardStage: 'opt-ins',
+        environmentGuardObservation: observation('scanned', 'scanned', 'single-valid') } },
+    { stderr: guard + guardPrefix + 'opt-ins', stdout: 'x'.repeat(65537),
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('oversized', 'scanned', 'single-valid') } },
+    { stderr: 'x'.repeat(65537), stdout: guard + guardPrefix + 'manifest' + setup,
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'oversized', 'single-valid', setupFrame) } },
+    { stderr: { toString() { throw new Error(secret); } }, stdout: guard + guardPrefix + 'manifest',
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'non-string', 'single-valid') } },
+    { stderr: guard + setup, stdout: '', expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', setupFrame) } },
+    { stderr: guard, stdout: setup, expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', setupFrame) } },
+    { stderr: setup, stdout: guard, expected: { ...guardExpected, frame: setupFrame,
+        environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', guardExpected.frame) } },
+    { stderr: guard + guard + setup.replace('opencode-proof.setup.ts', 'foreign.ts') +
+        setup.replace(':8:7)', ':0:7)') + setup.replace(':8:7)', ':8:100000)') +
+        setup.replace(':8:7)', ':8:7') + setup + next,
+      stdout: next, expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', setupFrame) } },
+    { stderr: vitest + setup, stdout: guard, expected: { reportedClass: 'assertion', frame } },
     { stderr: vitest, status: 0, expected: null },
   ];
   for (const entry of cases) {

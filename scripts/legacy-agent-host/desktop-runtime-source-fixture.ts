@@ -277,6 +277,12 @@ export function desktopBackendEnvironment(
     ...(process.platform === 'linux' ? {
       DISPLAY: process.env.LEGACY_DESKTOP_TEST_DISPLAY ?? '',
       XAUTHORITY: process.env.LEGACY_DESKTOP_TEST_XAUTHORITY ?? '',
+      ...(process.env.LEGACY_DESKTOP_BACKEND_GO === '1' &&
+        process.env.LEGACY_DESKTOP_EMULATED_ONLY === '1' &&
+        process.env.LEGACY_DESKTOP_PROOF_MODE === 'skills-ui'
+        ? Object.fromEntries(['DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP', 'DESKTOP_SESSION']
+          .flatMap(key => process.env[key] ? [[key, process.env[key]!] as const] : []))
+        : {}),
       ...(process.env.LEGACY_DESKTOP_EMULATED_ONLY === '1' ? { LEGACY_DESKTOP_TEST_CHILD_TRACE: '1' } : {}),
     } : {}),
     ...(process.env.LEGACY_DESKTOP_COREPACK_HOME ? { COREPACK_HOME: process.env.LEGACY_DESKTOP_COREPACK_HOME } : {}),

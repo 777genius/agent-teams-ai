@@ -306,6 +306,8 @@ if (mode === 'seed-packaged') {
       installedAt: new Date().toISOString(),
     })
   );
+  if (process.platform === 'win32')
+    data.windowsBuildEnvironment = windowsBuildEnvironmentPresence(isolatedEnvironment(data));
   await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(data, null, 2));
   console.log(dir);
 } else if (mode === 'stop') {

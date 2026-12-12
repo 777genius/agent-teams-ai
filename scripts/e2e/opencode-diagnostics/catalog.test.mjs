@@ -38,6 +38,66 @@ import {
   waitForSettledDirectory,
 } from './packaged-verify.mjs';
 
+async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false, unchangedClipboard = false } = {}) {
+  const source = await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf("        const previousClipboard = await evaluate('navigator.clipboard.readText()');");
+  const end = source.indexOf('\n        console.log(\n', start);
+  assert(start >= 0 && end > start, 'Original Copy and clipboard-verification slice required');
+  const root = '/TEST-version-copy', reportId = 'oc-' + 'a'.repeat(32);
+  const report = `version_probe\nreportId: ${reportId}\ntimeoutMs: 30000\nExit code: 9`;
+  const state = { clicks: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
+  let clipboard = 'TEST previous report', label = 'Copy';
+  const button = { getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 24 }),
+    get innerText() { state.textReads++; return label; } };
+  const document = { querySelector(selector) {
+    assert.equal(selector, '[data-testid="opencode-version-diagnostics"] button'); return button;
+  } };
+  const navigator = { clipboard: { readText() { state.clipboardReads++; return clipboard; } } };
+  const evaluate = async expression => {
+    const value = runInNewContext(expression, { document, navigator });
+    // Model the existing badge expiring after its successful original read, before any later read.
+    if (expiresAfterWitness && value === 'Copied') label = 'Copy';
+    return value;
+  };
+  const send = async (method, input) => {
+    assert.equal(method, 'Input.dispatchMouseEvent'); state.clicks.push(input.type);
+    if (input.type === 'mouseReleased') {
+      label = neverCopied ? 'Copy' : 'Copied';
+      if (!unchangedClipboard) clipboard = report;
+    }
+  };
+  const run = runInNewContext(`(async () => {${source.slice(start, end)}\n})`, {
+    assert, root, scenario: 'version-exit', path, evaluate, send,
+    delay: async ms => { state.pauses.push(ms); },
+    readFile: async (file, encoding) => {
+      assert.equal(file, path.join(root, 'user-data/logs/app-errors.ndjson')); assert.equal(encoding, 'utf8');
+      state.logReads++; return reportId;
+    },
+    writeFile: async (file, text) => { state.writes.push({ file, text }); },
+  });
+  return { run, state, report };
+}
+
+test('original version Copy retains its observed success after the badge expires and verifies the actual clipboard', async () => {
+  const h = await actualVersionCopy({ expiresAfterWitness: true });
+  await h.run();
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.equal(h.state.textReads, 1); assert.deepEqual(h.state.pauses, []);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('original version Copy still refuses missing acknowledgement and unchanged clipboard', async () => {
+  for (const options of [{ neverCopied: true }, { unchangedClipboard: true }]) {
+    const h = await actualVersionCopy(options);
+    await assert.rejects(h.run, options.neverCopied ? /Copy did not complete/ : /Clipboard retained a previous report/);
+    assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+    assert.deepEqual(h.state.pauses, options.neverCopied ? Array(30).fill(100) : []);
+    assert.equal(h.state.clipboardReads, options.neverCopied ? 1 : 2);
+    assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
+  }
+});
+
 function readyConnectionView({ text = 'OpenCode · Providers: 3 connected',
   pagePresent = true, pageVisible = true, countPresent = true, countVisible = true,
   pending = false } = {}) {

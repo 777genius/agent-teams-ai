@@ -2046,8 +2046,8 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       return;
     }
     const requestScope = captureContextRequestScope(get);
+    const requestId = ++latestTeamsFetchRequestId;
     const read = async (): Promise<void> => {
-      const requestId = ++latestTeamsFetchRequestId;
       const noticesAtStart = get().teamManagementNoticeByTeam;
       // Only show loading spinner on initial load — avoids flickering when refreshing
       const isInitialLoad = get().teams.length === 0;

@@ -338,7 +338,8 @@ export function scheduleOptionObservationSource(teamName) {
 
 export async function observeScheduleTeamSelection(client, teamName) {
   const teamOption = "Array.from(document.querySelectorAll('[cmdk-item]'))" +
-    ".find(option => option.textContent?.includes(" + JSON.stringify(teamName) + "))";
+    ".find(option => option.getAttribute('data-value') === " + JSON.stringify(teamName) +
+    " && option.textContent?.includes(" + JSON.stringify(teamName) + "))";
   let outcome = 'failure';
   try {
     await client.click(teamOption, null, teamName);
