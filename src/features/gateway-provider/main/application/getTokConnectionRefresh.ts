@@ -199,6 +199,13 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
             id: model.id,
             displayName: model.displayName,
             groupId: model.groupId,
+            groupName:
+              typeof model.groupName === 'string' &&
+              model.groupName.trim().length > 0 &&
+              model.groupName.trim().length <= 120 &&
+              !/[\\x00-\\x1f]/.test(model.groupName)
+                ? model.groupName.trim()
+                : undefined,
             subscriptionId: model.subscriptionId,
             runtimeId: 'opencode',
             available: model.available && supported,

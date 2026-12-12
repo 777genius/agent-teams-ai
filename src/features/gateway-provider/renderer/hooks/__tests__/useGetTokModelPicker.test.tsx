@@ -53,6 +53,8 @@ const receipt: GatewayMemberBindingDto = {
     revision: 1,
     runtimeId: 'opencode',
     modelId: 'fixture-model',
+    groupId: '1',
+    subscriptionId: '10',
   },
 };
 const model: GetTokModelOption = {
@@ -190,6 +192,8 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     expect(latest.active).toBe(true);
     expect(latest.managed).toBe(true);
+    expect(latest.managedGroupId).toBe('1');
+    expect(latest.managedSubscriptionId).toBe('10');
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
   });

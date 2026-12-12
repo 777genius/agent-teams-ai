@@ -40,6 +40,8 @@ function hasManagedReceipt(
       item.managedModelRoute === receipt.managedModelRoute &&
       item.managed?.kind === 'gettok' &&
       item.managed.accountId === receipt.managed?.accountId &&
+      item.managed.groupId === receipt.managed?.groupId &&
+      item.managed.subscriptionId === receipt.managed?.subscriptionId &&
       item.managedDraftChange !== 'detach'
   );
 }
@@ -120,6 +122,8 @@ export function useGetTokModelPicker(input: {
   }, [context, input, connection.snapshot]);
   const appliedReconciliation = useRef<string | null>(null);
   const ownedRoute = managed ? binding?.managedModelRoute : undefined;
+  const managedGroupId = managed ? binding?.managed?.groupId : undefined;
+  const managedSubscriptionId = managed ? binding?.managed?.subscriptionId : undefined;
   const detachStaged =
     binding?.managedDraftChange === 'detach' ||
     Boolean(binding && target?.bindings.isDetachStaged?.(binding));
@@ -544,6 +548,8 @@ export function useGetTokModelPicker(input: {
     cancel: connection.cancel,
     active: inspected ?? managed,
     managed,
+    managedGroupId,
+    managedSubscriptionId,
     busy,
     error:
       ownedRoute && bindingsReady && !hasManagedAuthority(connection.snapshot, binding)

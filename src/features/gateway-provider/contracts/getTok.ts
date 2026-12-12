@@ -34,6 +34,8 @@ export interface GetTokModelOption {
   id: string;
   displayName: string;
   groupId: string;
+  /** Backend-owned display label for the permitted routing group. */
+  groupName?: string;
   subscriptionId: string;
   runtimeId: 'opencode';
   available: boolean;

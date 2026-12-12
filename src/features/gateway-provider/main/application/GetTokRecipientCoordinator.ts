@@ -300,6 +300,8 @@ export class GetTokRecipientCoordinator {
               revision: result.revision,
               runtimeId: request.runtimeId,
               modelId: result.modelId,
+              groupId: request.groupId,
+              subscriptionId: request.subscriptionId,
             },
             draftOwner,
             currentReceipt

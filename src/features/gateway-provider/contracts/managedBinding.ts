@@ -13,6 +13,9 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
   for (const key of ['accountId', 'grantId', 'bindingId', 'keyId', 'modelId'])
     if (typeof v[key] !== 'string' || !v[key] || v[key].length > 512)
       throw new Error('Invalid GetTok ownership receipt.');
+  for (const key of ['groupId', 'subscriptionId'])
+    if (v[key] !== undefined && (typeof v[key] !== 'string' || !/^[1-9][0-9]{0,63}$/.test(v[key])))
+      throw new Error('Invalid GetTok profile identity.');
   return {
     kind: 'gettok',
     accountId: v.accountId as string,
@@ -22,5 +25,7 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
     revision: v.revision,
     runtimeId: 'opencode',
     modelId: v.modelId as string,
+    ...(typeof v.groupId === 'string' ? { groupId: v.groupId } : {}),
+    ...(typeof v.subscriptionId === 'string' ? { subscriptionId: v.subscriptionId } : {}),
   };
 }
