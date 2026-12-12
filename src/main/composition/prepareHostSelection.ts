@@ -18,6 +18,7 @@ import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/run
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { staticCodexDefaultLaunchModel } from '@features/codex-model-catalog/main';
 import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
+import { getAutoDetectedClaudeBasePath, getClaudeBasePath } from '@main/utils/pathDecoder';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
 import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
@@ -346,6 +347,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   const configuredCodexHome = hostCodexHome(home);
   if (input.codexPath) mkdirSync(configuredCodexHome, { recursive: true, mode: 0o700 });
   const codexHome = input.codexPath ? realpathSync(configuredCodexHome) : configuredCodexHome;
+  const configuredClaudeRoot = input.claudePath ? getClaudeBasePath() : undefined;
   const node = pin(input.nodePath);
   const version = execFileSync(node.path, ['--version'], { env: {}, encoding: 'utf8' }).trim();
   const facts: HostProfileFacts = {
@@ -489,11 +491,18 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
           claude: {
             executable: pin(input.claudePath),
             sdkRevision: '0.3.305',
-            environment: claudeHostEnvironment({
-              home,
-              tmp: join(root, 'tmp'),
-              path: hostProcessPath(node.path),
-            }),
+            environment: {
+              ...claudeHostEnvironment({
+                home,
+                tmp: join(root, 'tmp'),
+                path: hostProcessPath(node.path),
+              }),
+              // The default Claude root must not change the native Keychain namespace.
+              ...(configuredClaudeRoot !== undefined &&
+              configuredClaudeRoot !== getAutoDetectedClaudeBasePath()
+                ? { CLAUDE_CONFIG_DIR: configuredClaudeRoot }
+                : {}),
+            },
             model: input.model ?? 'claude-sonnet-4-6',
             accountBinding: 'desktop-claude-account',
           },

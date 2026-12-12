@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { captureProfileOriginal } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { prepareHostSelection } from '@main/composition/prepareHostSelection';
+import { setClaudeBasePathOverride } from '@main/utils/pathDecoder';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import lock from '../../../legacy-host.lock.json';
@@ -160,4 +161,47 @@ it('limits changed account roots to a scoped notice without replacing the last s
   const appended = read(prepare({}, true));
   expect(appended.descriptor.management.find((row: { profileId: string }) => row.profileId === oldManaged.profileId))
     .toEqual(oldManaged);
+});
+
+it('captures an explicit Claude namespace only in its own new provider seeds', () => {
+  const configuredRoot = join(root, 'configured-claude');
+  mkdirSync(configuredRoot, { recursive: true, mode: 0o700 });
+  setClaudeBasePathOverride(configuredRoot);
+  try {
+    const original = read(prepare({}, true)).profile;
+    const management = original.management!.find((row) => row.provider === 'claude');
+    const template = original.runtime!.providerTemplates!.find((row) => row.provider === 'claude');
+    expect(management).toMatchObject({
+      configNamespace: 'custom-directory',
+      environment: { CLAUDE_CONFIG_DIR: configuredRoot },
+    });
+    expect(template).toMatchObject({
+      configNamespace: 'custom-directory',
+      environment: { CLAUDE_CONFIG_DIR: configuredRoot },
+    });
+    for (const row of original.management!.filter((row) => row.provider !== 'claude'))
+      expect(row.environment.CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(read(prepare({}, true)).profile).toEqual(original);
+  } finally {
+    setClaudeBasePathOverride(null);
+  }
+});
+
+it('omits the default Claude root and refuses to retarget a retained account', () => {
+  setClaudeBasePathOverride(null);
+  const first = prepare({}, true);
+  const original = read(first);
+  const bytes = readFileSync(original.path, 'utf8');
+  const management = original.profile.management!.find((row) => row.provider === 'claude');
+  expect(management).toMatchObject({ configNamespace: 'native-default' });
+  expect(management?.environment.CLAUDE_CONFIG_DIR).toBeUndefined();
+  const different = join(root, 'different-claude');
+  mkdirSync(different, { recursive: true, mode: 0o700 });
+  setClaudeBasePathOverride(different);
+  try {
+    expect(() => prepare({}, true)).toThrow('Existing Host provider settings changed.');
+    expect(readFileSync(original.path, 'utf8')).toBe(bytes);
+  } finally {
+    setClaudeBasePathOverride(null);
+  }
 });

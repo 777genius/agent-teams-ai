@@ -134,7 +134,9 @@ function claudeTemplate(facts: HostProfileFacts) {
     sessionId: TEMPLATE_ID,
     generation: 1,
     configRevision: revision(facts, 'claude', 'session'),
-    configNamespace: 'native-default' as const,
+    configNamespace: Object.hasOwn(claude.environment, 'CLAUDE_CONFIG_DIR')
+      ? ('custom-directory' as const)
+      : ('native-default' as const),
     cwd: facts.cwd,
     model: claude.model,
     accountBinding: claude.accountBinding,
@@ -155,7 +157,9 @@ function claudeManagement(facts: HostProfileFacts) {
     sdkRevision: claude.sdkRevision,
     profileId: managementProfileId(facts, 'claude'),
     configRevision: revision(facts, 'claude', 'management'),
-    configNamespace: 'native-default' as const,
+    configNamespace: Object.hasOwn(claude.environment, 'CLAUDE_CONFIG_DIR')
+      ? ('custom-directory' as const)
+      : ('native-default' as const),
     accountBinding: claude.accountBinding,
     cwd: facts.cwd,
     executable: { ...claude.executable },
