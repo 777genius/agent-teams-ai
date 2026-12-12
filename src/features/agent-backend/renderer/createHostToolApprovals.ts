@@ -71,6 +71,8 @@ export function createHostToolApprovals(options: {
   backend: AgentBackendApi;
   captureScope(): Current;
   readOrder: TeamProductReadOrder;
+  /** Presentation hint only: a captured Team currently has a launch. */
+  onLaunchObserved?(handleId: string): void;
 }) {
   const listeners = new Map<symbol, Listener>();
   const resources = new Map<string, Resource>();
@@ -352,6 +354,11 @@ export function createHostToolApprovals(options: {
           }
           busy = true;
           idleUntil.delete(connection.handle.handleId);
+          try {
+            options.onLaunchObserved?.(connection.handle.handleId);
+          } catch {
+            /* A presentation hint cannot change this observation. */
+          }
           if (!('launchId' in launch) || !('members' in launch))
             throw new Error('Invalid Host launch');
           for (const member of launch.members) {

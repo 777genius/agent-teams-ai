@@ -16,6 +16,12 @@ import type { TeamChangeEvent, TeamProvisioningProgress } from '@shared/types/te
 
 type Listener = (event: unknown, change: TeamChangeEvent) => void;
 type ProgressListener = (event: unknown, progress: TeamProvisioningProgress) => void;
+/**
+ * A handle whose launch configuration has no started launch projects no
+ * progress, so its configuration is re-read less often. Local launches and an
+ * observed launch clear the wait; product changes keep the normal cadence.
+ */
+export const HOST_PROGRESS_IDLE_READ_MS = 6000;
 
 /** One bounded, non-overlapping read loop shared by all ordinary Team subscribers. */
 export function createHostTeamChanges(options: {
@@ -29,6 +35,11 @@ export function createHostTeamChanges(options: {
   const listeners = new Map<symbol, Listener>();
   const progressListeners = new Map<symbol, ProgressListener>();
   const progressSignatures = new Map<string, string>();
+  // Handles whose last configuration read had no started launch, with their next read time.
+  const progressIdleUntil = new Map<string, number>();
+  let allProgressHints = 0;
+  const progressHints = new Map<string, number>();
+  const hintsFor = (handleId: string) => `${allProgressHints}:${progressHints.get(handleId) ?? 0}`;
   const conversationSignatures = new Map<string, string>();
   const hasListeners = () => listeners.size > 0 || progressListeners.size > 0;
   const cursors = new Map<string, string>();
@@ -48,6 +59,7 @@ export function createHostTeamChanges(options: {
       resync.clear();
       delivered.clear();
       progressSignatures.clear();
+      progressIdleUntil.clear();
       conversationSignatures.clear();
       resyncAll = true;
     }
@@ -67,6 +79,9 @@ export function createHostTeamChanges(options: {
       for (const key of cursors.keys()) if (!retained.has(key)) cursors.delete(key);
       for (const key of progressSignatures.keys())
         if (!retained.has(key)) progressSignatures.delete(key);
+      for (const key of progressIdleUntil.keys())
+        if (!retained.has(key)) progressIdleUntil.delete(key);
+      for (const key of progressHints.keys()) if (!retained.has(key)) progressHints.delete(key);
       for (const key of conversationSignatures.keys())
         if (!retained.has(key)) conversationSignatures.delete(key);
       for (const binding of snapshot.bindings) {
@@ -82,12 +97,20 @@ export function createHostTeamChanges(options: {
           options.selectionKey(handleId),
           options.selectionKey(family.logical.handle.handleId),
         ]);
-        if (progressListeners.size) {
+        if (progressListeners.size && (progressIdleUntil.get(handleId) ?? 0) <= Date.now()) {
           const readFence = options.readOrder.launchReadFence(handleId);
+          const hints = hintsFor(handleId);
           try {
             const configuration = await readHostLaunchConfiguration(options.backend, { handleId });
             if (!active()) return;
             readFence();
+            // A hint received during this read may describe a launch the read predates.
+            if (
+              (!configuration || configuration.launch.startedAtMs === null) &&
+              hints === hintsFor(handleId)
+            )
+              progressIdleUntil.set(handleId, Date.now() + HOST_PROGRESS_IDLE_READ_MS);
+            else progressIdleUntil.delete(handleId);
             if (configuration && configuration.launch.startedAtMs !== null) {
               const members = projectHostMemberSpawnStatuses(handleId, configuration);
               const assertCurrent = () => {
@@ -231,6 +254,7 @@ export function createHostTeamChanges(options: {
     resync.clear();
     delivered.clear();
     progressSignatures.clear();
+    progressIdleUntil.clear();
     conversationSignatures.clear();
   }
   function startIfNeeded(): void {
@@ -241,12 +265,23 @@ export function createHostTeamChanges(options: {
       }, 0);
   }
   return {
+    /** A launch may have started: the next cycle reads its configuration without the idle wait. */
+    expedite(handleId?: string): void {
+      if (handleId === undefined) {
+        allProgressHints++;
+        progressIdleUntil.clear();
+      } else {
+        progressHints.set(handleId, (progressHints.get(handleId) ?? 0) + 1);
+        progressIdleUntil.delete(handleId);
+      }
+    },
     subscribeProgress(listener: ProgressListener): () => void {
       const token = Symbol();
       progressListeners.set(token, listener);
       epoch++;
       resyncAll = true;
       progressSignatures.clear();
+      progressIdleUntil.clear();
       startIfNeeded();
       return () => {
         progressListeners.delete(token);

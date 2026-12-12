@@ -137,7 +137,12 @@ export function createHostTeamsApi(
     readOrder,
     lifecycle,
   });
-  const approvals = createHostToolApprovals({ backend, captureScope, readOrder });
+  const approvals = createHostToolApprovals({
+    backend,
+    captureScope,
+    readOrder,
+    onLaunchObserved: (handleId) => changes.expedite(handleId),
+  });
   const provisioning = createHostTeamProvisioning(backend, captureScope, readOrder);
   const getMemberSpawnStatuses = createHostMemberSpawnStatuses(backend, captureScope, readOrder);
   const changes = createHostTeamChanges({
@@ -735,10 +740,11 @@ export function createHostTeamsApi(
             return Reflect.apply(original, legacy, args);
           }
           if (property === 'launchTeam')
-            // Any outcome may have started a launch; its approvals must not wait for the idle read.
-            return launchTeam(args[0] as Parameters<TeamsAPI['launchTeam']>[0]).finally(() =>
-              approvals.expedite()
-            );
+            // Any outcome may have started a launch; its approvals and progress skip the idle read.
+            return launchTeam(args[0] as Parameters<TeamsAPI['launchTeam']>[0]).finally(() => {
+              approvals.expedite();
+              changes.expedite();
+            });
           if (property === 'showMessageNotification')
             return supported.showMessageNotification(
               args[0] as Parameters<TeamsAPI['showMessageNotification']>[0]
