@@ -12,6 +12,7 @@ import { FileRuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore';
 import { treeHash } from '../../../packages/legacy-agent-host/tests/fixtures/native-host';
 import { DesktopBackendManagementTargets } from '../../../src/features/agent-backend/main/composition/DesktopBackendManagementTargets';
+import { CapturedHostClient } from '../../../src/features/agent-backend/main/infrastructure/CapturedHostClient';
 import {
   RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST,
   RUNTIME_PROVIDER_MANAGEMENT_CLEAR_PROJECT_DEFAULT,
@@ -134,10 +135,18 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   type LimitsOutcome = 'entered' | 'fulfilled' | 'rejected' | 'threw';
   const limitsEvents: { boundary: LimitsBoundary; call: number; outcome: LimitsOutcome; elapsedMs: number }[] = [];
   let limitsIpcOrdinal: number | undefined, limitsOverflow = false;
+  type SourceMethod = 'recover' | 'current' | 'refreshConfiguration' | 'lookup';
+  type SourceRequest = [ipc: number, method: SourceMethod, enteredMs: number,
+    outcome: 'pending' | Exclude<LimitsOutcome, 'entered'>, durationMs: number | null];
+  const sourceRequests: SourceRequest[] = [];
+  let sourceRequestsOverflow = false;
   const observation = () => ({ phase: failurePhase ?? phase, elapsedMs: elapsed(),
     dispatched, settled, rejected, pendingCount: dispatched - settled, pendingLimited,
     pending: [...pending.values()].map(row => ({ ...row, elapsedMs: elapsed() - row.startedMs })),
-    recent: [...recent] });
+    recent: [...recent], sourceRequests: {
+      fields: ['ipc', 'method', 'enteredMs', 'outcome', 'durationMs'],
+      overflow: sourceRequestsOverflow, records: sourceRequests.map(row => [...row]),
+    } });
   let timeoutObservation: ReturnType<typeof observation> | undefined;
   const observe = <T>(channel: string, call: () => T): T => {
     context.signal.throwIfAborted();
@@ -707,6 +716,48 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const preservedLimits = {
       'TEST-api/TEST-model': { contextTokens: 2048, outputTokens: 256, updatedAt: null },
     };
+    // Correlate only one original preference IPC; omit payloads and preserve the original Promise.
+    const sourceMethods = new Map<string, SourceMethod>([
+      ['runtime.source.recover', 'recover'], ['runtime.source.current', 'current'],
+      ['runtime.source.refreshConfiguration', 'refreshConfiguration'], ['runtime.source.lookup', 'lookup'],
+    ]);
+    const preferenceStages = new Map([
+      [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
+      [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
+    ]);
+    const requestOwner = CapturedHostClient.prototype, originalRequest = requestOwner.request;
+    function requestObserver(this: CapturedHostClient, ...args: Parameters<typeof originalRequest>): ReturnType<typeof originalRequest> {
+      let record: SourceRequest | undefined;
+      try {
+        const method = sourceMethods.get(args[0]), row = pending.values().next().value;
+        if (method && pending.size === 1 && dispatched - settled === 1 && row &&
+          preferenceStages.get(row.ordinal) === row.stage) {
+          record = [row.ordinal, method, elapsed(), 'pending', null];
+          sourceRequests.push(record);
+          if (sourceRequests.length > 8) { sourceRequests.shift(); sourceRequestsOverflow = true; }
+        }
+      } catch { /* Diagnostic correlation cannot change the original request. */ }
+      const finish = (outcome: Exclude<LimitsOutcome, 'entered'>) => {
+        try {
+          if (record) { record[3] = outcome; record[4] = Math.max(0, elapsed() - record[2]); }
+        } catch { /* Settlement observation cannot replace the original result. */ }
+      };
+      let original: ReturnType<typeof originalRequest>;
+      try { original = originalRequest.apply(this, args); }
+      catch (error) { finish('threw'); throw error; }
+      if (record) {
+        try {
+          void original.then(() => finish('fulfilled'), () => finish('rejected')).catch(() => undefined);
+        } catch { /* Return the same original Promise if observation itself fails. */ }
+      }
+      return original;
+    }
+    const restoreSourceRequests = () => {
+      try { if (requestOwner.request === requestObserver) requestOwner.request = originalRequest; }
+      catch { /* Never replace another observer or the original cleanup result. */ }
+    };
+    onTestFinished(restoreSourceRequests);
+    requestOwner.request = requestObserver;
     reportPhase('preferences-save');
     await writeFile(
       globalPreferencePath,
@@ -879,6 +930,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         outputTokens: 192,
       }
     );
+    restoreSourceRequests();
     restoreLimits();
     expect(configured.result).toMatchObject({
       saved: true,

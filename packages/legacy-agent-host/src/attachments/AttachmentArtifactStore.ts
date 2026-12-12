@@ -51,6 +51,32 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 const fail = (): never => {
   throw new TeamOwnerError('hold');
 };
+/** The original owner manifest checks, shared with attachment-only backup recovery. */
+export function readAttachmentManifest(
+  value: unknown, binding: TeamBinding, reference: AttachmentReference
+): Manifest {
+  const manifest = value as Manifest | undefined;
+  if (
+    !manifest ||
+    manifest.schemaVersion !== 1 ||
+    digest(manifest.binding) !== digest(binding) ||
+    digest(manifest.reference) !== digest(reference)
+  )
+    return fail();
+  attachmentMetadataSchema.parse(manifest.attachment);
+  attachmentUploadSchema.shape.purpose.parse(manifest.purpose);
+  if (
+    digest([manifest.uploadId, manifest.attachment.id]) !== reference.artifactId ||
+    manifest.attachment.size !== reference.byteLength ||
+    manifest.attachment.mimeType !== reference.mimeType ||
+    !Number.isSafeInteger(manifest.nextOffset) ||
+    manifest.nextOffset < 0 ||
+    manifest.nextOffset > reference.byteLength ||
+    typeof manifest.completed !== 'boolean'
+  )
+    return fail();
+  return manifest;
+}
 /** Existing agent-attachments storage, selected by a Team root; no ambient appData or native paths on wire. */
 export class AttachmentArtifactStore {
   constructor(
@@ -61,26 +87,7 @@ export class AttachmentArtifactStore {
   private manifest(reference: AttachmentReference): Manifest {
     attachmentReferenceSchema.parse(reference);
     const manifest = this.store.read<Manifest>(`attachments/${reference.artifactId}.json`);
-    if (
-      !manifest ||
-      manifest.schemaVersion !== 1 ||
-      digest(manifest.binding) !== digest(this.binding) ||
-      digest(manifest.reference) !== digest(reference)
-    )
-      return fail();
-    attachmentMetadataSchema.parse(manifest.attachment);
-    attachmentUploadSchema.shape.purpose.parse(manifest.purpose);
-    if (
-      digest([manifest.uploadId, manifest.attachment.id]) !== reference.artifactId ||
-      manifest.attachment.size !== reference.byteLength ||
-      manifest.attachment.mimeType !== reference.mimeType ||
-      !Number.isSafeInteger(manifest.nextOffset) ||
-      manifest.nextOffset < 0 ||
-      manifest.nextOffset > reference.byteLength ||
-      typeof manifest.completed !== 'boolean'
-    )
-      return fail();
-    return manifest;
+    return readAttachmentManifest(manifest, this.binding, reference);
   }
   private path(manifest: Manifest, create = false): string {
     const target = resolveAgentAttachmentArtifactPath({

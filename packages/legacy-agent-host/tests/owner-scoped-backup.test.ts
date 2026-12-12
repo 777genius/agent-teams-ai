@@ -1,6 +1,13 @@
 import { createTeamBackupComposition } from '../dist/composition/createTeamBackupComposition.js';
 import { pruneDeletedTeamBackups } from '../dist/adapters/lifecycle/pruneDeletedTeamBackups.js';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { AttachmentArtifactStore } from '../dist/attachments/AttachmentArtifactStore.js';
+import { ATTACHMENT_CHUNK_BYTES } from '../dist/attachments/contracts.js';
+import { digest } from '../dist/team/identity.js';
+import { teamCommandPath } from '../dist/team/commandEntries.js';
+import type { TeamGrant } from '../dist/team/contracts.js';
+import { NATIVE_MESSAGE_PNG } from './fixtures/native-message-image.ts';
 import fs from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -31,12 +38,12 @@ test('backup directory walk creates nested native paths and refuses an intermedi
   assert.equal(existsSync(join(root, 'backups', 'TEST-unowned-leaf')), false);
 });
 
-async function fixture(t: import('node:test').TestContext) {
+async function fixture(t: import('node:test').TestContext, extraGrants: TeamGrant[] = []) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-owner-scoped-backup-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = { backendId: 'TEST-owner', teamId: 'TEST-team-id', teamName: 'TEST-team' }, store = new TeamOwnerStore(root, binding.teamName);
   const owner = createFilesystemTeamOwner({ root, binding, store, members: [{ memberId: 'lead', name: 'team-lead', role: 'lead' }],
-    grants: [{ principalId: 'human', memberName: 'user', permissions: ['read', 'admin', 'task.write'] }] });
+    grants: [{ principalId: 'human', memberName: 'user', permissions: ['read', 'admin', 'task.write'] }, ...extraGrants] });
   const roots = { teams: join(root, 'teams'), tasks: join(root, 'tasks'), appData: join(root, 'appData'), backups: join(root, 'backups') };
   for (const directory of Object.values(roots)) mkdirSync(directory, { recursive: true });
   const backupDirectory = join(roots.backups, 'teams', binding.teamName);
@@ -54,8 +61,71 @@ async function fixture(t: import('node:test').TestContext) {
     withIdentityFence: operation => coordinator.withTeamIdentityFence(binding.teamName, operation), assertPublicationCurrent: identity.assertProductPublicationCurrent });
   const api = owner.connect('human'), receipt = api.execute({ commandId: 'TEST-create', operation: 'task.create', payload: { subject: 'original task' } });
   const taskId = (receipt.result as { id: string }).id;
-  return { root, store, owner, api, roots, backup, registry, coordinator, identity, taskId, taskPath: join(root, 'tasks', binding.teamName, `${taskId}.json`) };
+  return { root, binding, store, owner, api, roots, backup, registry, coordinator, identity, taskId, taskPath: join(root, 'tasks', binding.teamName, `${taskId}.json`) };
 }
+for (const kind of ['task', 'message'] as const) {
+  for (const missing of ['payload', 'manifest', 'both', 'both-and-product'] as const) {
+    test(`completed ${kind} attachment backup restores ${missing} through the original read API`, async t => {
+      const f = await fixture(t, kind === 'message'
+        ? [{ principalId: 'TEST-lead-author', memberName: 'team-lead', permissions: ['read', 'message.write'] }]
+        : []);
+      const artifacts = new AttachmentArtifactStore(f.root, f.binding, f.store);
+      const purpose = kind === 'task'
+        ? { kind: 'task' as const, taskId: f.taskId }
+        : { kind: 'message' as const, member: 'user' };
+      const request = { uploadId: 'TEST-backup-upload', purpose,
+        attachment: { id: 'TEST-backup-image', filename: 'original.png', mimeType: 'image/png', size: NATIVE_MESSAGE_PNG.length },
+        digest: createHash('sha256').update(NATIVE_MESSAGE_PNG).digest('hex'),
+        offset: 0, base64: NATIVE_MESSAGE_PNG.toString('base64') };
+      const uploaded = artifacts.upload(request);
+      assert.equal(uploaded.nextOffset, null); assert.ok(uploaded.reference);
+      const reference = uploaded.reference, payloadPath = artifacts.resolve(reference).nativePath;
+      assert.equal(payloadPath, join(f.roots.appData, 'attachments', f.binding.teamName,
+        request.uploadId, reference.artifactId, 'payload'));
+      const receipt = kind === 'task'
+        ? f.api.execute({ commandId: 'TEST-attach', operation: 'task.attachment.add',
+          payload: { taskId: f.taskId, attachment: reference } })
+        : f.owner.connect('TEST-lead-author').execute({ commandId: 'TEST-send', operation: 'message.send',
+          payload: { to: 'user', text: 'TEST completed attachment', attachments: [reference] } });
+      assert.equal(receipt.phase, 'completed');
+      const productPath = kind === 'task' ? f.taskPath : join(f.roots.teams, f.binding.teamName, 'inboxes', 'user.json');
+      const metadata = () => {
+        if (kind === 'task') return f.api.getTask(f.taskId).attachments;
+        const rows = JSON.parse(readFileSync(productPath, 'utf8')) as { messageId: string; attachments?: unknown }[];
+        const matches = rows.filter(row => row.messageId === receipt.effects.messageId);
+        assert.equal(matches.length, 1);
+        return matches[0]!.attachments;
+      };
+      const originalMetadata = artifacts.metadata([reference], purpose);
+      assert.deepEqual(metadata(), originalMetadata, 'the completed command published this exact artifact metadata');
+      assert.deepEqual((metadata() as { artifactId: string }[]).map(row => row.artifactId), [reference.artifactId]);
+      const manifestPath = join(f.store.directory, 'attachments', `${reference.artifactId}.json`);
+      const originalManifest = readFileSync(manifestPath), originalProduct = readFileSync(productPath);
+      const controls = () => ['state.json', ...['commands', 'task-plans', `attachment-chunks/${reference.artifactId}`]
+        .flatMap(directory => fs.readdirSync(join(f.store.directory, directory)).sort().map(name => `${directory}/${name}`))]
+        .map(path => [path, readFileSync(join(f.store.directory, path))]);
+      const originalControls = controls();
+      assert.equal(artifacts.read(metadata(), request.attachment.id, 0, request.digest)?.base64, request.base64);
+      assert.deepEqual((await f.backup.snapshot()).held, []);
+      if (missing !== 'manifest') unlinkSync(payloadPath);
+      if (missing !== 'payload') unlinkSync(manifestPath);
+      if (missing === 'both-and-product') unlinkSync(productPath);
+      assert.equal(existsSync(payloadPath), missing === 'manifest');
+      assert.equal(existsSync(manifestPath), missing === 'payload');
+      const restored = await f.backup.restoreMissing();
+      assert.deepEqual(restored.held, []);
+      assert.deepEqual(readFileSync(productPath), originalProduct);
+      assert.deepEqual(metadata(), originalMetadata);
+      const read = artifacts.read(metadata(), request.attachment.id, 0, request.digest);
+      assert.ok(read, 'the original public read must recover the completed attachment');
+      assert.equal(read.nextOffset, null); assert.equal(read.sha256, request.digest);
+      assert.deepEqual(Buffer.from(read.base64, 'base64'), NATIVE_MESSAGE_PNG);
+      assert.deepEqual(readFileSync(manifestPath), originalManifest);
+      assert.deepEqual(controls(), originalControls, 'backup cannot replay or restore private owner controls');
+    });
+  }
+}
+
 test('existing backup manifest and canonical resource proof restore missing product files without replacing control state', async t => {
   const f = await fixture(t), controls = f.store.read('state.json'), commands = f.store.list('commands');
   assert.deepEqual((await f.backup.snapshot()).held, []);
@@ -292,3 +362,238 @@ test('selected Host backup retains the profile owner marker without granting res
   assert.equal(result.restored, 0);
   assert.equal(existsSync(markerPath), false);
 });
+
+async function completedAttachmentFixture(t: import('node:test').TestContext, comment = false) {
+  const f = await fixture(t), artifacts = new AttachmentArtifactStore(f.root, f.binding, f.store);
+  const request = { uploadId: 'TEST-owned-upload', purpose: { kind: 'task' as const, taskId: f.taskId },
+    attachment: { id: 'TEST-owned-image', filename: 'original.png', mimeType: 'image/png', size: NATIVE_MESSAGE_PNG.length },
+    digest: createHash('sha256').update(NATIVE_MESSAGE_PNG).digest('hex'), offset: 0, base64: NATIVE_MESSAGE_PNG.toString('base64') };
+  const uploaded = artifacts.upload(request);
+  assert.equal(uploaded.nextOffset, null); assert.ok(uploaded.reference);
+  const reference = uploaded.reference, payloadPath = artifacts.resolve(reference).nativePath;
+  const manifestKey = `attachments/${reference.artifactId}.json`, manifestPath = join(f.store.directory, manifestKey);
+  const receipt = f.api.execute(comment
+    ? { commandId: 'TEST-comment-file', operation: 'task.comment', payload: { taskId: f.taskId, text: 'TEST original comment', attachments: [reference] } }
+    : { commandId: 'TEST-task-file', operation: 'task.attachment.add', payload: { taskId: f.taskId, attachment: reference } });
+  assert.equal(receipt.phase, 'completed');
+  const metadata = () => {
+    const task = f.api.getTask(f.taskId);
+    if (!comment) return task.attachments;
+    const matches = (task.comments as { id: string; attachments?: unknown }[]).filter(row => row.id === receipt.effects.commentId);
+    assert.equal(matches.length, 1); return matches[0]!.attachments;
+  };
+  assert.deepEqual(metadata(), artifacts.metadata([reference], request.purpose));
+  const read = () => artifacts.read(metadata(), request.attachment.id, 0, request.digest);
+  assert.equal(read()?.base64, request.base64);
+  const controls = () => ['state.json', ...['commands', 'task-plans', `attachment-chunks/${reference.artifactId}`]
+    .flatMap(directory => fs.readdirSync(join(f.store.directory, directory)).sort().map(name => `${directory}/${name}`))]
+    .map(name => [name, readFileSync(join(f.store.directory, name))]);
+  return { ...f, artifacts, request, reference, receipt, payloadPath, manifestPath, manifestKey, metadata, read, controls };
+}
+
+test('completed task comment attachment restores its original effect and bytes after product loss', async t => {
+  const f = await completedAttachmentFixture(t, true), controls = f.controls(), product = readFileSync(f.taskPath);
+  assert.deepEqual((await f.backup.snapshot()).held, []);
+  unlinkSync(f.payloadPath); unlinkSync(f.manifestPath); unlinkSync(f.taskPath);
+  assert.deepEqual((await f.backup.restoreMissing()).held, []);
+  assert.deepEqual(readFileSync(f.taskPath), product);
+  assert.equal(f.read()?.base64, f.request.base64);
+  assert.deepEqual(f.controls(), controls);
+});
+
+test('completed same-id deduplication does not authorize the unused attachment artifact', async t => {
+  const f = await completedAttachmentFixture(t), originalMetadata = f.metadata();
+  const other = f.artifacts.upload({ ...f.request, uploadId: 'TEST-deduplicated-upload' });
+  assert.ok(other.reference); assert.notEqual(other.reference.artifactId, f.reference.artifactId);
+  const otherPath = f.artifacts.resolve(other.reference).nativePath;
+  const otherManifest = join(f.store.directory, 'attachments', `${other.reference.artifactId}.json`);
+  const completed = f.api.execute({ commandId: 'TEST-deduplicated-add', operation: 'task.attachment.add',
+    payload: { taskId: f.taskId, attachment: other.reference } });
+  assert.equal(completed.phase, 'completed'); assert.deepEqual(f.metadata(), originalMetadata);
+  await f.backup.snapshot(); const controls = f.controls();
+  unlinkSync(f.payloadPath); unlinkSync(f.manifestPath); unlinkSync(otherPath); unlinkSync(otherManifest);
+  await f.backup.restoreMissing();
+  assert.equal(f.read()?.base64, f.request.base64);
+  assert.equal(existsSync(otherPath), false); assert.equal(existsSync(otherManifest), false);
+  assert.deepEqual(f.metadata(), originalMetadata); assert.deepEqual(f.controls(), controls);
+});
+
+test('unreferenced completed uploads and unfinished chunks grant no backup recovery', async t => {
+  const f = await completedAttachmentFixture(t);
+  const unused = f.artifacts.upload({ ...f.request, uploadId: 'TEST-unused-upload',
+    attachment: { ...f.request.attachment, id: 'TEST-unused-image' } });
+  assert.ok(unused.reference);
+  const unusedPath = f.artifacts.resolve(unused.reference).nativePath;
+  const unusedManifest = join(f.store.directory, 'attachments', `${unused.reference.artifactId}.json`);
+  const bytes = Buffer.alloc(ATTACHMENT_CHUNK_BYTES + 1, 65), uploadId = 'TEST-incomplete-upload', id = 'TEST-incomplete-file';
+  const incomplete = f.artifacts.upload({ uploadId, purpose: f.request.purpose,
+    attachment: { id, filename: 'partial.bin', mimeType: 'application/octet-stream', size: bytes.length },
+    digest: createHash('sha256').update(bytes).digest('hex'), offset: 0,
+    base64: bytes.subarray(0, ATTACHMENT_CHUNK_BYTES).toString('base64') });
+  assert.equal(incomplete.nextOffset, ATTACHMENT_CHUNK_BYTES); assert.equal(incomplete.reference, undefined);
+  const incompleteId = digest([uploadId, id]), incompleteManifest = join(f.store.directory, 'attachments', `${incompleteId}.json`);
+  const chunkPath = join(f.store.directory, 'attachment-chunks', incompleteId, '0.json'), chunk = readFileSync(chunkPath);
+  assert.equal(f.store.read<{ completed: boolean }>(`attachments/${incompleteId}.json`)?.completed, false);
+  await f.backup.snapshot(); const controls = f.controls();
+  unlinkSync(unusedPath); unlinkSync(unusedManifest); unlinkSync(incompleteManifest);
+  await f.backup.restoreMissing();
+  assert.equal(existsSync(unusedPath), false); assert.equal(existsSync(unusedManifest), false);
+  assert.equal(existsSync(incompleteManifest), false);
+  assert.equal(existsSync(join(f.roots.appData, 'attachments', f.binding.teamName, uploadId, incompleteId, 'payload')), false);
+  assert.deepEqual(readFileSync(chunkPath), chunk); assert.deepEqual(f.controls(), controls);
+});
+
+for (const decision of ['detach', 'delete', 'update'] as const) {
+  test(`later completed ${decision} defeats the old attachment archive`, async t => {
+    const f = await completedAttachmentFixture(t); await f.backup.snapshot();
+    const receipt = f.api.execute(decision === 'detach'
+      ? { commandId: 'TEST-newer-decision', operation: 'task.attachment.remove', payload: { taskId: f.taskId, attachmentId: f.request.attachment.id } }
+      : decision === 'delete'
+        ? { commandId: 'TEST-newer-decision', operation: 'task.lifecycle', payload: { taskId: f.taskId, action: 'delete' } }
+        : { commandId: 'TEST-newer-decision', operation: 'task.update', payload: { taskId: f.taskId, description: 'TEST newer task decision' } });
+    assert.equal(receipt.phase, 'completed');
+    const product = readFileSync(f.taskPath), controls = f.controls();
+    unlinkSync(f.payloadPath); unlinkSync(f.manifestPath);
+    assert.ok((await f.backup.restoreMissing()).held.length > 0);
+    assert.equal(existsSync(f.payloadPath), false); assert.equal(existsSync(f.manifestPath), false);
+    assert.deepEqual(readFileSync(f.taskPath), product); assert.deepEqual(f.controls(), controls);
+  });
+}
+
+for (const fault of ['missing-receipt', 'held-receipt', 'malformed-receipt', 'purpose', 'binding', 'metadata'] as const) {
+  test(`attachment recovery refuses ${fault} without replacing current evidence`, async t => {
+    const f = await completedAttachmentFixture(t); await f.backup.snapshot();
+    const commandKey = teamCommandPath(f.receipt.commandId);
+    if (fault === 'missing-receipt') unlinkSync(join(f.store.directory, commandKey));
+    else if (fault === 'held-receipt') f.store.write(commandKey, { ...f.receipt, phase: 'held' });
+    else if (fault === 'malformed-receipt') f.store.write(commandKey, { ...f.receipt, fingerprint: 'TEST-corrupt' });
+    else if (fault === 'metadata') {
+      const task = JSON.parse(readFileSync(f.taskPath, 'utf8')) as { attachments: { filename: string }[] };
+      task.attachments[0]!.filename = 'TEST-current-name.png'; writeFileSync(f.taskPath, JSON.stringify(task));
+    } else {
+      const manifest = f.store.read<Record<string, unknown>>(f.manifestKey)!;
+      f.store.write(f.manifestKey, fault === 'purpose'
+        ? { ...manifest, purpose: { kind: 'task', taskId: 'TEST-another-task' } }
+        : { ...manifest, binding: { ...f.binding, teamId: 'TEST-another-owner' } });
+    }
+    const keepManifest = fault === 'purpose' || fault === 'binding';
+    const manifest = keepManifest ? readFileSync(f.manifestPath) : undefined;
+    const product = readFileSync(f.taskPath), controls = f.controls();
+    unlinkSync(f.payloadPath); if (!keepManifest) unlinkSync(f.manifestPath);
+    assert.ok((await f.backup.restoreMissing()).held.length > 0);
+    assert.equal(existsSync(f.payloadPath), false); assert.equal(existsSync(f.manifestPath), keepManifest);
+    if (manifest) assert.deepEqual(readFileSync(f.manifestPath), manifest);
+    assert.deepEqual(readFileSync(f.taskPath), product); assert.deepEqual(f.controls(), controls);
+  });
+}
+
+for (const conflict of ['payload', 'manifest', 'archive-payload'] as const) {
+  test(`attachment recovery preserves conflicting ${conflict} bytes and creates no counterpart`, async t => {
+    const f = await completedAttachmentFixture(t); await f.backup.snapshot();
+    let target = conflict === 'payload' ? f.payloadPath : f.manifestPath;
+    if (conflict === 'archive-payload') {
+      const directory = join(f.roots.backups, 'teams', f.binding.teamName, 'host-attachments', f.reference.artifactId);
+      const payloads = fs.readdirSync(directory).filter(name => name.endsWith('.bin'));
+      assert.equal(payloads.length, 1); target = join(directory, payloads[0]!);
+    }
+    const bytes = Buffer.from('TEST conflicting bytes'); writeFileSync(target, bytes);
+    if (conflict !== 'payload') unlinkSync(f.payloadPath);
+    if (conflict !== 'manifest') unlinkSync(f.manifestPath);
+    assert.ok((await f.backup.restoreMissing()).held.length > 0);
+    assert.deepEqual(readFileSync(target), bytes);
+    assert.equal(existsSync(f.payloadPath), conflict === 'payload');
+    assert.equal(existsSync(f.manifestPath), conflict === 'manifest');
+  });
+}
+
+for (const change of ['hardlink', 'junction', 'replaced-ancestor'] as const) {
+  test(`attachment recovery refuses ${change} custody without publishing into a replacement`, async t => {
+    const f = await completedAttachmentFixture(t); await f.backup.snapshot();
+    const parent = dirname(f.payloadPath), detached = join(f.root, 'TEST-detached-artifact'), outside = join(f.root, 'TEST-outside');
+    unlinkSync(f.manifestPath); let replaced = false;
+    if (change === 'hardlink') fs.linkSync(f.payloadPath, outside);
+    else {
+      unlinkSync(f.payloadPath);
+      if (change === 'junction') { renameSync(parent, detached); mkdirSync(outside); symlinkSync(outside, parent, 'junction'); }
+      else {
+        const open = fs.openSync;
+        t.mock.method(fs, 'openSync', ((path, flags, mode) => {
+          const exclusive = flags === 'wx' || (typeof flags === 'number' && (flags & fs.constants.O_EXCL) !== 0);
+          if (!replaced && typeof path === 'string' && dirname(path) === parent && exclusive) {
+            replaced = true; renameSync(parent, detached); mkdirSync(parent);
+            writeFileSync(join(parent, 'TEST-current-owner'), 'TEST preserve replacement');
+          }
+          return open(path, flags, mode);
+        }) as typeof fs.openSync); syncBuiltinESMExports();
+      }
+    }
+    try { assert.ok((await f.backup.restoreMissing()).held.length > 0); }
+    finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+    assert.equal(existsSync(f.manifestPath), false);
+    if (change === 'hardlink') {
+      assert.deepEqual(readFileSync(outside), NATIVE_MESSAGE_PNG);
+      assert.deepEqual(readFileSync(f.payloadPath), NATIVE_MESSAGE_PNG); assert.equal(fs.lstatSync(f.payloadPath).nlink, 2);
+    }
+    else {
+      assert.equal(existsSync(f.payloadPath), false);
+      if (change === 'junction') assert.deepEqual(fs.readdirSync(outside), []);
+      else { assert.equal(replaced, true); assert.equal(readFileSync(join(parent, 'TEST-current-owner'), 'utf8'), 'TEST preserve replacement'); }
+    }
+  });
+}
+
+for (const fault of ['payload-sync', 'publication-loss'] as const) {
+  test(`attachment recovery keeps a partial ${fault} publication uncompleted`, async t => {
+    const f = await completedAttachmentFixture(t); await f.backup.snapshot();
+    const controls = f.controls(), originalConfig = f.store.read<Record<string, unknown>>('../config.json')!;
+    unlinkSync(f.payloadPath); unlinkSync(f.manifestPath);
+    const open = fs.openSync, sync = fs.fsyncSync, close = fs.closeSync;
+    let payloadFd: number | undefined, flushes = 0, refuse = true;
+    t.mock.method(fs, 'openSync', ((path, flags, mode) => {
+      const fd = open(path, flags, mode);
+      if (path === f.payloadPath && typeof flags === 'number' && (flags & fs.constants.O_RDWR) !== 0) payloadFd = fd;
+      return fd;
+    }) as typeof fs.openSync);
+    t.mock.method(fs, 'closeSync', ((fd: number) => { try { close(fd); } finally { if (fd === payloadFd) payloadFd = undefined; } }) as typeof fs.closeSync);
+    t.mock.method(fs, 'fsyncSync', ((fd: number) => {
+      if (fd !== payloadFd) return sync(fd);
+      flushes++;
+      if (fault === 'payload-sync' && refuse) throw Object.assign(new Error('TEST payload fsync failure'), { code: 'EIO' });
+      sync(fd);
+      if (fault === 'publication-loss') f.store.write('../config.json', { ...originalConfig, _backupIdentityId: 'TEST-replaced-owner' });
+    }) as typeof fs.fsyncSync); syncBuiltinESMExports();
+    try {
+      assert.ok((await f.backup.restoreMissing()).held.length > 0);
+      assert.equal(flushes, 1); assert.deepEqual(readFileSync(f.payloadPath), NATIVE_MESSAGE_PNG);
+      assert.equal(existsSync(f.manifestPath), false);
+      if (fault === 'payload-sync') {
+        assert.ok((await f.backup.restoreMissing()).held.length > 0);
+        assert.equal(flushes, 2); assert.equal(existsSync(f.manifestPath), false);
+        refuse = false;
+        assert.deepEqual((await f.backup.restoreMissing()).held, []);
+        assert.equal(flushes, 3); assert.equal(f.read()?.base64, f.request.base64);
+      } else {
+        await assert.rejects(f.backup.restoreMissing());
+        assert.equal(f.store.read<{ _backupIdentityId: string }>('../config.json')?._backupIdentityId, 'TEST-replaced-owner');
+      }
+      assert.deepEqual(f.controls(), controls);
+    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  });
+}
+
+for (const changed of [false, true]) {
+  test(`a missing source retains its prior attachment archive only with unchanged authority (${changed})`, async t => {
+    const f = await completedAttachmentFixture(t); await f.backup.snapshot();
+    unlinkSync(f.payloadPath); unlinkSync(f.manifestPath);
+    if (changed) assert.equal(f.api.execute({ commandId: 'TEST-new-version', operation: 'task.update',
+      payload: { taskId: f.taskId, description: 'TEST changed before next snapshot' } }).phase, 'completed');
+    const controls = f.controls(), product = readFileSync(f.taskPath);
+    await f.backup.snapshot();
+    const result = await f.backup.restoreMissing();
+    if (changed) {
+      assert.ok(result.held.length > 0);
+      assert.equal(existsSync(f.payloadPath), false); assert.equal(existsSync(f.manifestPath), false);
+    } else { assert.deepEqual(result.held, []); assert.equal(f.read()?.base64, f.request.base64); }
+    assert.deepEqual(readFileSync(f.taskPath), product); assert.deepEqual(f.controls(), controls);
+  });
+}

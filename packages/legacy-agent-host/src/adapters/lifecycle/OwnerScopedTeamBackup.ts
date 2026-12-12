@@ -6,6 +6,8 @@ import { digest } from '../../team/identity.js';
 import { teamBackupResourceVersion } from '../../team/teamBackupResourceVersion.js';
 import { atomicWriteSync } from './atomicWriteSync.js';
 import { OwnerBackupResourceAccess } from './OwnerBackupResourceAccess.js';
+import { OwnerBackupAttachments } from './OwnerBackupAttachments.js';
+import type { OwnedAttachmentBackups } from './OwnerBackupAttachments.js';
 import { collectOwnerTeamBackupFiles } from './ownerTeamBackupCensus.js';
 import { getBackupManifestPath, readBackupManifestStrictSync } from './teamBackupManifest.js';
 import type { BackupManifest } from './teamBackupManifest.js';
@@ -17,7 +19,7 @@ import type { createImportPublication } from '../../stopped-team-import/importPu
 import type { LifecycleDirectories } from './lifecycleRoots.js';
 
 interface OwnerBackupManifest extends BackupManifest {
-  hostOwner: { schemaVersion: 1; binding: TeamBinding; resources: Record<string, OwnedBackupResourceProof>; held: string[]; importArchive?: { path: 'import-publication.json'; sha256: string } };
+  hostOwner: { schemaVersion: 1; binding: TeamBinding; resources: Record<string, OwnedBackupResourceProof>; held: string[]; importArchive?: { path: 'import-publication.json'; sha256: string }; attachments?: OwnedAttachmentBackups };
 }
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export function ensureOwnerBackupDirectories(path: string, create: boolean): void {
@@ -43,6 +45,7 @@ function readPlain(path: string, limit = 20 * 1024 * 1024): Buffer {
 /** Existing manifest/census/publication adapter; scheduling and retention remain with their existing owner. */
 export class OwnerScopedTeamBackup {
   private readonly resources: OwnerBackupResourceAccess;
+  private readonly attachments: OwnerBackupAttachments;
   constructor(private readonly options: {
     binding: TeamBinding; store: TeamOwnerStore; roots: LifecycleDirectories;
     /** Existing owner-qualified backup directory; never a human-name lookup across owners. */
@@ -55,7 +58,13 @@ export class OwnerScopedTeamBackup {
     importPublication?: ReturnType<typeof createImportPublication>;
     publishRegistryEntry(entry: BackupRegistryEntryPort, assertCurrent: () => void): Promise<void>;
 
-  }) { this.resources = new OwnerBackupResourceAccess(options.store, options.binding); }
+  }) {
+    this.resources = new OwnerBackupResourceAccess(options.store, options.binding);
+    this.attachments = new OwnerBackupAttachments(options.store, options.binding,
+      options.backupDirectory, this.resources, () => {
+        options.assertWriter(); options.assertPublicationCurrent();
+      });
+  }
   private resourcePath(relative: string): string | undefined {
     if (relative.startsWith('tasks/') && /^[A-Za-z0-9_-]+\.json$/.test(relative.slice(6))) return `tasks/${this.options.binding.teamName}/${relative.slice(6)}`;
     if (relative.includes('..') || relative.startsWith('/') || relative.includes('\\')) return undefined;
@@ -70,6 +79,7 @@ export class OwnerScopedTeamBackup {
       digest(value.hostOwner.binding) !== digest(this.options.binding) || !value.hostOwner.resources || typeof value.hostOwner.resources !== 'object' || Array.isArray(value.hostOwner.resources) || !Array.isArray(value.hostOwner.held) || value.hostOwner.held.some(path => typeof path !== 'string' || path.includes('..') || path.includes('\\') || path.startsWith('/'))) throw new TeamOwnerError('hold');
     for (const [relative, proof] of Object.entries(value.hostOwner.resources)) if (!relative || relative.includes('..') || relative.includes('\\') || relative.startsWith('/') ||
       !proof || !/^[a-f0-9]{64}$/.test(proof.sha256) || !/^[a-f0-9]{64}$/.test(proof.ownerVersion)) throw new TeamOwnerError('hold');
+    this.attachments.validate(value.hostOwner.attachments);
     return value;
   }
   async snapshot(): Promise<{ copied: number; held: string[] }> {
@@ -99,6 +109,8 @@ export class OwnerScopedTeamBackup {
           copied++;
         } catch { held.push(file.relPath); }
       }
+      const attachments = this.attachments.snapshot(resources, previous?.hostOwner.attachments);
+      copied += attachments.copied; held.push(...attachments.held);
       let importArchive: OwnerBackupManifest['hostOwner']['importArchive'];
       if (this.options.importPublication) {
         const archive = Buffer.from(JSON.stringify(this.options.importPublication.capture()));
@@ -110,7 +122,8 @@ export class OwnerScopedTeamBackup {
       const timestamp = new Date().toISOString();
       const manifest: OwnerBackupManifest = { teamName: this.options.binding.teamName, identityId: this.options.binding.teamId,
         status: 'active', firstBackupAt: previous?.firstBackupAt ?? timestamp, lastBackupAt: timestamp, fileStats,
-        hostOwner: { schemaVersion: 1, binding: structuredClone(this.options.binding), resources, held, ...(importArchive ? { importArchive } : {}) } };
+        hostOwner: { schemaVersion: 1, binding: structuredClone(this.options.binding), resources, held, ...(importArchive ? { importArchive } : {}),
+          ...(Object.keys(attachments.entries).length ? { attachments: attachments.entries } : {}) } };
       this.options.assertWriter(); this.options.assertPublicationCurrent();
       atomicWriteSync(getBackupManifestPath(this.options.backupDirectory), JSON.stringify(manifest, null, 2), { mode: 0o600 });
       return { copied, held, entry: { teamName: manifest.teamName, identityId: manifest.identityId,
@@ -149,7 +162,10 @@ export class OwnerScopedTeamBackup {
           if (result === 'held') held.push(relative); else if (result === 'restored') restored++;
         } catch { held.push(relative); }
       }
-      return { restored, held };
+      const attachments = this.attachments.restoreMissing(manifest.hostOwner.attachments, manifest.hostOwner.resources);
+      const attempted = new Set(attachments.attempted);
+      return { restored: restored + attachments.restored,
+        held: [...held.filter(path => !attempted.has(path)), ...attachments.held] };
     }));
   }
 }
