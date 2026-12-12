@@ -49,6 +49,14 @@ function nativeAgentPermission(agent: Record<string, unknown>): Record<string, u
   return permission;
 }
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+const launchedPort = (launch: CapturedProcessLaunch | undefined): string => {
+  assert.ok(launch, 'a native call requires a launched dedicated server');
+  const port = launch.args[launch.args.indexOf('--port') + 1];
+  assert.match(port ?? '', /^[1-9]\d{0,4}$/);
+  return port!;
+};
+const launchedOrigin = (launches: readonly CapturedProcessLaunch[]) =>
+  `http://127.0.0.1:${launchedPort(launches.at(-1))}`;
 class ControlledChild extends ChildProcess {
   override stdin = new PassThrough();
   override stdout = new PassThrough();
@@ -263,6 +271,9 @@ function fixture(
       }
       const request = new Request(input, init);
       const url = new URL(request.url);
+      // A real fetch reports the server URL it answered from.
+      const fromServer = (response: Response) =>
+        Object.defineProperty(response, 'url', { value: request.url });
       if (request.method === 'GET') reads.push(url.pathname);
       if (failingReads && request.method === 'GET' && url.pathname === failingReads.path) {
         failingReads.since ??= Date.now();
@@ -271,7 +282,8 @@ function fixture(
             ? `OpenCode request timed out after 15000ms for ${url.pathname}`
             : 'TEST native read refused');
       }
-      assert.equal(url.origin, profile.endpoint);
+      // Native calls name the shared account endpoint but reach only this member's own server.
+      assert.equal(url.origin, launchedOrigin(launches));
       assert.equal(request.headers.get('x-opencode-directory'), encodeURIComponent(profile.cwd));
       assert.equal(decodeURIComponent(request.headers.get('x-opencode-directory')!), profile.cwd);
       assert.equal(
@@ -294,7 +306,7 @@ function fixture(
         writes.push({ path: url.pathname, body: payload });
         if (url.pathname === '/session') {
           if (options.failedCreation)
-            return Response.json({ error: 'TEST uncertain creation' }, { status: 500 });
+            return fromServer(Response.json({ error: 'TEST uncertain creation' }, { status: 500 }));
           body = { id: 'ses_TESTowned', directory: profile.cwd, version: profile.protocolRevision };
         } else if (url.pathname.endsWith('/prompt_async')) {
           const id = String(payload.messageID),
@@ -349,7 +361,7 @@ function fixture(
               },
             ],
           });
-          return new Response(null, { status: 204 });
+          return fromServer(new Response(null, { status: 204 }));
         } else if (url.pathname.endsWith('/abort')) body = true;
         else throw new Error('Unexpected TEST mutation');
       } else if (url.pathname === '/config') {
@@ -398,7 +410,7 @@ function fixture(
       else if (url.pathname === '/session/status') body = { ses_TESTowned: { type: 'idle' } };
       else if (url.pathname === '/permission' || url.pathname === '/question') body = [];
       else throw new Error('Unexpected TEST read ' + url.pathname);
-      return Response.json(body);
+      return fromServer(Response.json(body));
     },
   });
   return {
@@ -498,7 +510,7 @@ test(
         '--hostname',
         '127.0.0.1',
         '--port',
-        '14321',
+        launchedPort(f.launches[0]),
       ]);
       const config = record(
         JSON.parse(f.captured().environment.OPENCODE_CONFIG_CONTENT!) as unknown
@@ -841,18 +853,45 @@ test('captured OpenCode ordered argv reaches selected serve without replacing ma
       '--hostname',
       '127.0.0.1',
       '--port',
-      '14321',
+      launchedPort(f.launches[0]),
       '--log-level',
       'INFO',
       '--print-logs=false',
       '--log-level=DEBUG',
     ]);
+    assert.notEqual(launchedPort(f.launches[0]), '9999');
     assert.equal(f.launches[0]!.command, '/TEST-opencode');
     assert.equal(f.launches[0]!.cwd, '/TEST-workspace');
     assert.ok((await opened.driver.checkReadiness()).ok);
   } finally {
     await opened.driver.close();
     await f.provider.cleanup();
+  }
+});
+
+// Regression: every V1 member of one account shares the account's member endpoint. A second
+// concurrent member serving on that same port exited at once, so its open was held as unknown.
+test('concurrent members of one account each serve on a private port behind the shared endpoint', async () => {
+  const lead = fixture(),
+    member = fixture();
+  assert.equal(lead.profile.endpoint, member.profile.endpoint);
+  const opened = await Promise.all([
+    lead.provider.factory.open(lead.context.request),
+    member.provider.factory.open(member.context.request),
+  ]);
+  try {
+    const ports = [lead, member].map((f) => {
+      assert.equal(f.launches.length, 1);
+      return launchedPort(f.launches[0]);
+    });
+    assert.notEqual(ports[0], ports[1]);
+    for (const port of ports) assert.notEqual(port, new URL(lead.profile.endpoint).port);
+    for (const driver of opened) assert.equal((await driver.driver.checkReadiness()).ok, true);
+    assert.ok(lead.provider.isReady() && member.provider.isReady());
+  } finally {
+    for (const driver of opened) await driver.driver.close();
+    await lead.provider.cleanup();
+    await member.provider.cleanup();
   }
 });
 

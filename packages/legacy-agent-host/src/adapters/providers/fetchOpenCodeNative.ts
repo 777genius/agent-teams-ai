@@ -22,10 +22,12 @@ export async function fetchOpenCodeNative(
   fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
   request: Request,
   headers: Headers,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  /** The actual server URL when the request names a logical endpoint; defaults to the request URL. */
+  url: string = request.url
 ): Promise<Response> {
   const body = request.body === null ? undefined : await request.arrayBuffer();
-  return fetchImpl(request.url, {
+  return fetchImpl(url, {
     method: request.method,
     headers,
     redirect: 'error',

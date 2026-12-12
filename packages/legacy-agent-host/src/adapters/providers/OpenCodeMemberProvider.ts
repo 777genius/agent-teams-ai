@@ -26,6 +26,7 @@ import {
 } from './nativeLaunchEnvironment.js';
 import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
 import { requiredOpenCodeToolsAllowed } from './openCodeAgentPolicy.js';
+import { reserveLoopbackPort } from './reserveLoopbackPort.js';
 import {
   verifyOpenCodeMcpPolicyPlugin,
   openCodeMcpServers,
@@ -174,6 +175,10 @@ export function createOpenCodeMemberProvider(
   const nativeMediaSubmits = new Set<Input>();
   const abort = new AbortController();
   const current = () => !sealed && context.isCurrent() && custody.isRunning();
+  // The account endpoint stays this member's logical identity (configuration, checkpoint
+  // compatibility). Every member of that account shares it, so its dedicated server listens
+  // on a private loopback port; only this transport maps the logical endpoint onto it.
+  let serverOrigin: string | undefined;
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     if (
@@ -181,16 +186,25 @@ export function createOpenCodeMemberProvider(
       new URL(request.url).origin !== profile.endpoint
     )
       throw new Error('Foreign OpenCode endpoint');
+    if (!serverOrigin) throw new Error('OpenCode server unavailable');
+    const target = new URL(request.url);
     const headers = new Headers(request.headers);
     headers.set('authorization', 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64'));
     // Native V1 decodes this header once, including literal percent and Unicode paths.
     headers.set('x-opencode-directory', encodeURIComponent(profile.cwd));
-    return fetchOpenCodeNative(
+    const response = await fetchOpenCodeNative(
       options.fetchImpl ?? fetch,
       request,
       headers,
-      openCodeCallerSignal(input, init)
+      openCodeCallerSignal(input, init),
+      serverOrigin + target.pathname + target.search
     );
+    // Redirects are refused above; the reply is presented under the logical endpoint it answered.
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   };
   const client = (signal: AbortSignal, deadline: number): OpenCodeClient =>
     new OpenCodeClientFactory({ fetchImpl }).create(profile.endpoint, {
@@ -281,19 +295,14 @@ export function createOpenCodeMemberProvider(
   const startServer = (): Promise<void> =>
     (starting ??= (async () => {
       openingStage = 'server-launch';
+      const port = String(await reserveLoopbackPort());
       verifyNamespaces();
       const child = custody.launch({
         command: profile.executable.path,
         cwd: profile.cwd,
-        args: [
-          'serve',
-          '--hostname',
-          '127.0.0.1',
-          '--port',
-          new URL(profile.endpoint).port,
-          ...extraArgs,
-        ],
+        args: ['serve', '--hostname', '127.0.0.1', '--port', port, ...extraArgs],
       });
+      serverOrigin = `http://127.0.0.1:${port}`;
       child.stdout.on('data', () => {});
       const deadline = Date.now() + profile.limits.timeoutMs;
       const api = client(abort.signal, deadline);
