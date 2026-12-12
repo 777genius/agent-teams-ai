@@ -626,7 +626,8 @@ export async function launchOwnedTeam(
   team: string,
   mode: 'saved-draft' | 'existing-team',
   qualification: 'gettok' | 'ordinary-claude' = 'gettok',
-  reportStage: (stage: string) => void = () => {}
+  reportStage: (stage: string) => void = (name) =>
+    console.error(`[launch-stage ${new Date().toISOString()}] ${name}`)
 ): Promise<string> {
   const page = desktop.page;
   parseHostTeamSelectionKey(team);
