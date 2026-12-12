@@ -1,9 +1,11 @@
 import type { RuntimePlanLimit, RuntimePlanLimitWindow } from '@shared/types/runtimePlanLimit';
 
 /** Stable GetTok code for a confirmed exhausted paid allowance (HTTP 402). */
-export const GETTOK_ALLOWANCE_EXHAUSTED_CODE = 'native_subscription_allowance_exhausted';
-/** Older servers only send the generic code; it counts only with GetTok wording. */
-const GETTOK_LEGACY_LIMIT_CODE = 'usage_limit_exceeded';
+const GETTOK_ALLOWANCE_EXHAUSTED_CODE = 'native_subscription_allowance_exhausted';
+/** 429 capacity refusal (outstanding work), not an exhausted plan: never offer an upgrade. */
+const GETTOK_CAPACITY_REFUSAL_CODE = 'native_allowance_unavailable';
+/** GetTok keeps this lowercase phrase in every exhaustion message. */
+const USAGE_LIMIT_PHRASE = 'usage limit exceeded';
 
 const MAX_SCAN_CHARS = 64 * 1024;
 const MAX_JSON_CANDIDATES = 16;
@@ -12,20 +14,24 @@ const MAX_CHILDREN = 32;
 const MAX_URL_CHARS = 2048;
 const MAX_PLAN_CHARS = 80;
 const MAX_DETAIL_CHARS = 400;
+/** Keeps the summary below the 500-char diagnostic bound so the link survives intact. */
+const MAX_SUMMARY_LINK_CHARS = 300;
 
-const WINDOW_PHRASE = /\b(daily|weekly|monthly)\s+usage\s+limit\s+exceeded\b/i;
-const GETTOK_WORD = /\bget-?tok\b/i;
-// "Your Lite plan reached..." (gateway message) and "GetTok Lite plan: ..." (our summary).
-const PLAN_PHRASE = /\b(?:GetTok|Your)\s+([^\n:.;,]{1,60}?)\s+plan\b/;
-const GETTOK_PLAN_PREFIX = /^GetTok\s+/i;
+// Text patterns run on whitespace-collapsed text, so every quantified run is bounded.
+const WINDOW_PHRASE = /\b(daily|weekly|monthly) usage limit exceeded\b/i;
+/** Our own summary, so an already normalized advisory parses back to the same facts. */
+const SUMMARY_PHRASE =
+  /\bGetTok (?:(.{1,80}?) )?plan: (?:(daily|weekly|monthly) )?usage limit exceeded\b/;
+/** GetTok's message: "Your Lite plan reached its limit: ...". */
+const GATEWAY_PLAN_PHRASE = /\bYour (.{1,80}?) plan reached its\b/;
 const GETTOK_UPGRADE_PATH = '/subscriptions';
 const GETTOK_UPGRADE_INTENT = 'upgrade';
-const RESET_MARKER = /\bresets?\s+(?:on|at)\s+/i;
-const RESET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]{5,15})?(?:Z|\s?UTC|[+-][\d:]{4,5})?/i;
+const RESET_MARKER = /\bresets? (?:on|at) /i;
+const RESET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]{5,15})?(?:Z| ?UTC|[+-][\d:]{4,5})?/i;
 const URL_PATTERN = /https?:\/\/[^\s"'<>\\)\]]+/gi;
 const TRAILING_URL_PUNCTUATION = '.,;:!?';
 const RUNTIME_ERROR_PREFIX =
-  /^(?:Latest assistant message\s+\S+\s+failed with\s+)?(?:[A-Za-z][A-Za-z0-9_.]*Error\s*[-:]\s*)?/;
+  /^(?:Latest assistant message \S+ failed with )?(?:[A-Za-z][A-Za-z0-9_.]*Error ?[-:] ?)?/;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -33,12 +39,23 @@ function isRecord(value: unknown): value is JsonRecord {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Zero-width and bidi controls can disguise text and links. */
+function isInvisibleFormatChar(code: number): boolean {
+  return (
+    (code >= 0x200b && code <= 0x200f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2060 && code <= 0x2069) ||
+    code === 0xfeff
+  );
+}
+
 /** Provider text must not carry terminal escapes or other control bytes into the UI. */
 function withoutControlChars(value: string): string {
   let result = '';
   for (const char of value) {
     const code = char.charCodeAt(0);
-    result += code < 0x20 || code === 0x7f ? ' ' : char;
+    if (isInvisibleFormatChar(code)) continue;
+    result += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? ' ' : char;
   }
   return result;
 }
@@ -179,10 +196,6 @@ function textDetail(text: string): string | undefined {
   return plainText(text.trim().replace(RUNTIME_ERROR_PREFIX, ''), MAX_DETAIL_CHARS);
 }
 
-function planFromText(text: string): string | undefined {
-  return plainText(PLAN_PHRASE.exec(text)?.[1]?.replace(GETTOK_PLAN_PREFIX, ''), 60);
-}
-
 /** GetTok's cabinet link (`/subscriptions?intent=upgrade`) attributes a bare usage-limit message. */
 function isGetTokUpgradeLink(value: string | undefined): boolean {
   if (!value) return false;
@@ -194,32 +207,42 @@ function isGetTokUpgradeLink(value: string | undefined): boolean {
 
 /**
  * Recognizes GetTok's exhausted-allowance error in whatever form survives the
- * runtime: the structured OpenAI-style body, or only its human message. Returns
- * null for transient capacity refusals and for other providers' quota errors.
+ * runtime: the structured OpenAI-style body, only its human message (attributed
+ * by the `/subscriptions?intent=upgrade` link), or our own summary. Returns null
+ * for the 429 capacity refusal, for older servers' generic `USAGE_LIMIT_EXCEEDED`
+ * and for other providers' quota errors.
  */
 export function parseGetTokPlanLimitError(
   text: string | null | undefined
 ): RuntimePlanLimit | null {
   if (typeof text !== 'string' || !text) return null;
   const scan = text.length > MAX_SCAN_CHARS ? text.slice(0, MAX_SCAN_CHARS) : text;
-  const hasCode = scan.toLowerCase().includes(GETTOK_ALLOWANCE_EXHAUSTED_CODE);
-  const windowPhrase = WINDOW_PHRASE.exec(scan);
-  if (!hasCode && !windowPhrase) return null;
-  const textUrl = urlFromText(scan);
-  if (!hasCode && !GETTOK_WORD.test(scan) && !isGetTokUpgradeLink(textUrl)) return null;
+  const flat = withoutControlChars(scan).replace(/\s+/g, ' ');
+  const lower = flat.toLowerCase();
+  const hasCode = lower.includes(GETTOK_ALLOWANCE_EXHAUSTED_CODE);
+  if (
+    !hasCode &&
+    (!lower.includes(USAGE_LIMIT_PHRASE) || lower.includes(GETTOK_CAPACITY_REFUSAL_CODE))
+  )
+    return null;
+  const summary = hasCode ? null : SUMMARY_PHRASE.exec(flat);
+  const windowPhrase = WINDOW_PHRASE.exec(flat);
+  const textUrl = urlFromText(flat);
+  if (!hasCode && !summary && !(windowPhrase && isGetTokUpgradeLink(textUrl))) return null;
 
   const record = hasCode ? findStructuredError(scan) : null;
   const details = isRecord(record?.gettok) ? record.gettok : {};
   const plan = isRecord(details.plan) ? details.plan.name : details.plan_name;
-  const planLimit: RuntimePlanLimit = {
-    source: 'gettok',
-    code: hasCode ? GETTOK_ALLOWANCE_EXHAUSTED_CODE : GETTOK_LEGACY_LIMIT_CODE,
-  };
-  const window = normalizeWindow(details.reason) ?? normalizeWindow(windowPhrase?.[1]);
-  const resetsAt = normalizeTimestamp(details.resets_at) ?? resetFromText(scan);
-  const planName = plainText(plan, MAX_PLAN_CHARS) ?? planFromText(scan);
+  const textPlan = summary ? summary[1] : GATEWAY_PLAN_PHRASE.exec(flat)?.[1];
+  const planLimit: RuntimePlanLimit = { source: 'gettok' };
+  const window =
+    normalizeWindow(details.reason) ?? normalizeWindow(windowPhrase?.[1] ?? summary?.[2]);
+  const resetsAt = normalizeTimestamp(details.resets_at) ?? resetFromText(flat);
+  const planName = plainText(plan, MAX_PLAN_CHARS) ?? plainText(textPlan, MAX_PLAN_CHARS);
   const upgradeUrl = normalizeUrl(details.upgrade_url) ?? textUrl;
-  const detail = plainText(record?.message, MAX_DETAIL_CHARS) ?? textDetail(scan);
+  // Our own summary is not GetTok's wording, so it never fills "details".
+  const detail =
+    plainText(record?.message, MAX_DETAIL_CHARS) ?? (summary ? undefined : textDetail(flat));
   if (window) planLimit.window = window;
   if (resetsAt) planLimit.resetsAt = resetsAt;
   if (planName) planLimit.planName = planName;
@@ -230,14 +253,22 @@ export function parseGetTokPlanLimitError(
 
 /**
  * Deterministic English summary for diagnostics and member tooltips; the team
- * notice localizes its own copy. It omits the provider link and re-parses to the
- * same window, plan and reset, so repeated classification stays stable.
+ * notice localizes its own copy. Runtime diagnostics travel as strings, so the
+ * summary keeps the upgrade link and re-parses to the same window, plan, reset
+ * and link. Tooltips pass `link: false`.
  */
-export function formatGetTokPlanLimitSummary(limit: RuntimePlanLimit): string {
+export function formatGetTokPlanLimitSummary(
+  limit: RuntimePlanLimit,
+  options: { link?: boolean } = {}
+): string {
   const plan = limit.planName ? `GetTok ${limit.planName} plan` : 'GetTok plan';
   const window = limit.window ? `${limit.window} ` : '';
   const reset = limit.resetsAt
     ? ` Resets at ${limit.resetsAt.slice(0, 16).replace('T', ' ')} UTC.`
     : '';
-  return `${plan}: ${window}usage limit exceeded.${reset} Upgrade the plan in GetTok to continue.`;
+  const link =
+    options.link !== false && limit.upgradeUrl && limit.upgradeUrl.length <= MAX_SUMMARY_LINK_CHARS
+      ? `: ${limit.upgradeUrl}`
+      : '.';
+  return `${plan}: ${window}usage limit exceeded.${reset} Upgrade the plan in GetTok to continue${link}`;
 }

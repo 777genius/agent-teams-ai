@@ -5,34 +5,16 @@ import { Button } from '@renderer/components/ui/button';
 import { AlertTriangle, ExternalLink, X } from 'lucide-react';
 
 import { useGetTokConnection } from '../hooks/useGetTokConnection';
+import { useGetTokPlanLimitNoticeState } from '../hooks/useGetTokPlanLimitNoticeState';
 import {
   buildGetTokPlanLimitNotice,
+  isGetTokAllowanceRestored,
   type PlanLimitNoticeMember,
 } from '../view-models/getTokPlanLimitNotice';
-
-import type { GetTokSnapshot } from '../../contracts';
 
 type Props = Readonly<{
   members: readonly PlanLimitNoticeMember[];
 }>;
-
-interface UpgradeAttempt {
-  key: string;
-  openedAtMs: number;
-}
-
-/** A status read after the browser upgrade flow that shows allowance available again. */
-function isAllowanceRestored(snapshot: GetTokSnapshot, attempt: UpgradeAttempt): boolean {
-  const status = snapshot.status;
-  const observedAtMs = status ? Date.parse(status.observedAt) : Number.NaN;
-  return (
-    snapshot.phase === 'connected' &&
-    !snapshot.stale &&
-    !snapshot.refreshing &&
-    status?.available === true &&
-    observedAtMs > attempt.openedAtMs
-  );
-}
 
 /**
  * Team-level "plan limit reached" notice. It deduplicates every blocked agent into
@@ -44,25 +26,26 @@ export const GetTokPlanLimitBanner = ({ members }: Props): React.JSX.Element | n
   const connection = useGetTokConnection();
   const { refresh, snapshot } = connection;
   const notice = useMemo(() => buildGetTokPlanLimitNotice(members, Date.now()), [members]);
+  const [noticeState, updateNoticeState] = useGetTokPlanLimitNoticeState(notice?.key ?? null);
   const [expanded, setExpanded] = useState(false);
-  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const [openFailed, setOpenFailed] = useState(false);
-  const [upgradeAttempt, setUpgradeAttempt] = useState<UpgradeAttempt | null>(null);
+  const { upgradeSequence } = noticeState;
+  const restored =
+    upgradeSequence !== null &&
+    isGetTokAllowanceRestored(snapshot, notice?.window, upgradeSequence);
+  const awaitingReturn = upgradeSequence !== null && !restored;
 
   // Coming back from the browser re-reads the native status, the source of truth for plans.
   useEffect(() => {
-    if (!upgradeAttempt) return undefined;
+    if (!awaitingReturn) return undefined;
     const onFocus = (): void => {
-      void Promise.resolve(refresh()).catch(() => undefined);
+      void refresh().catch(() => undefined);
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [refresh, upgradeAttempt]);
+  }, [awaitingReturn, refresh]);
 
-  if (!notice || notice.key === dismissedKey) return null;
-  if (upgradeAttempt?.key === notice.key && isAllowanceRestored(snapshot, upgradeAttempt)) {
-    return null;
-  }
+  if (!notice || noticeState.dismissed || restored) return null;
 
   const windowLabel = notice.window ? t(`planLimit.window.${notice.window}`) : null;
   const resetText = notice.resetsAt ? formatters.dateTime(notice.resetsAt) : null;
@@ -74,9 +57,9 @@ export const GetTokPlanLimitBanner = ({ members }: Props): React.JSX.Element | n
 
   const openUpgrade = (): void => {
     setOpenFailed(false);
-    const attempt = { key: notice.key, openedAtMs: Date.now() };
+    const sequence = snapshot.sequence;
     void Promise.resolve(connection.openUpgrade(notice.upgradeUrl))
-      .then(() => setUpgradeAttempt(attempt))
+      .then(() => updateNoticeState({ upgradeSequence: sequence }))
       .catch(() => setOpenFailed(true));
   };
 
@@ -123,7 +106,7 @@ export const GetTokPlanLimitBanner = ({ members }: Props): React.JSX.Element | n
             variant="ghost"
             className="size-6"
             aria-label={t('planLimit.dismiss')}
-            onClick={() => setDismissedKey(notice.key)}
+            onClick={() => updateNoticeState({ dismissed: true })}
           >
             <X className="size-3.5" aria-hidden="true" />
           </Button>

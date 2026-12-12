@@ -1,12 +1,9 @@
 import {
-  formatGetTokPlanLimitSummary,
-  parseGetTokPlanLimitError,
-} from '@features/gateway-provider/contracts';
-
-import {
   formatOpenCodeFreeTierVersionFailure,
   parseOpenCodeFreeTierRequiredVersion,
 } from '../opencode/readiness/OpenCodeFailureDiagnostics';
+
+import { summarizeRuntimePlanLimit } from './RuntimePlanLimitAdvisory';
 
 import type { MemberRuntimeAdvisory } from '@shared/types';
 
@@ -254,16 +251,14 @@ const RUNTIME_DIAGNOSTIC_RULES: readonly RuntimeDiagnosticRule[] = [
     normalizeMessage: () => DISK_FULL_MESSAGE,
   },
   {
-    // GetTok's exhausted paid allowance: the summary drops the provider payload
-    // and the unverified link; UI offers the vetted upgrade action instead.
+    // GetTok's exhausted paid allowance. The summary drops the provider payload but
+    // keeps window, plan, reset and the upgrade link, because delivery diagnostics
+    // reach the advisory only as this string; main re-checks the link before opening.
     reasonCode: 'quota_exhausted',
-    match: (message) => parseGetTokPlanLimitError(message) !== null,
+    match: (message) => summarizeRuntimePlanLimit(message) !== null,
     priority: 96,
     actionRequired: true,
-    normalizeMessage: (message) => {
-      const planLimit = parseGetTokPlanLimitError(message);
-      return planLimit ? formatGetTokPlanLimitSummary(planLimit) : message;
-    },
+    normalizeMessage: (message) => summarizeRuntimePlanLimit(message) ?? message,
   },
   {
     reasonCode: 'quota_exhausted',

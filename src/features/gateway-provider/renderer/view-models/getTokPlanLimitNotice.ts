@@ -1,3 +1,4 @@
+import type { GetTokAllowanceWindow, GetTokSnapshot } from '../../contracts';
 import type {
   MemberRuntimeAdvisory,
   RuntimePlanLimit,
@@ -87,4 +88,41 @@ export function buildGetTokPlanLimitNotice(
   if (upgradeUrl) notice.upgradeUrl = upgradeUrl;
   if (planLimit.detail) notice.detail = planLimit.detail;
   return notice;
+}
+
+const STATUS_WINDOW: Record<RuntimePlanLimitWindow, GetTokAllowanceWindow['kind']> = {
+  monthly: 'paid_period',
+  weekly: 'weekly',
+  daily: 'daily',
+};
+
+function hasAllowance(window: GetTokAllowanceWindow): boolean {
+  if (window.unlimited) return true;
+  const remaining = window.remaining === null ? Number.NaN : Number(window.remaining);
+  return Number.isFinite(remaining) && remaining > 0;
+}
+
+/**
+ * True once a GetTok status read after the upgrade click (a later snapshot
+ * sequence, so no clock comparison) shows the exhausted window with a non-zero
+ * remaining allowance. Without window data the notice stays until it expires.
+ */
+export function isGetTokAllowanceRestored(
+  snapshot: GetTokSnapshot,
+  window: RuntimePlanLimitWindow | undefined,
+  sinceSequence: number
+): boolean {
+  const status = snapshot.status;
+  if (
+    snapshot.sequence <= sinceSequence ||
+    snapshot.phase !== 'connected' ||
+    snapshot.stale ||
+    snapshot.refreshing ||
+    !status?.available
+  ) {
+    return false;
+  }
+  const kind = window ? STATUS_WINDOW[window] : undefined;
+  const relevant = kind ? status.windows.filter((item) => item.kind === kind) : status.windows;
+  return relevant.length > 0 && relevant.every(hasAllowance);
 }

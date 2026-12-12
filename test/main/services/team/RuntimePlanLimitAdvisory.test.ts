@@ -20,8 +20,7 @@ const GATEWAY_FAILURE = `Latest assistant message msg_1 failed with APIError - P
     },
   }
 )}`;
-const SUMMARY =
-  'GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.';
+const SUMMARY = `GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`;
 
 describe('GetTok plan-limit runtime advisories', () => {
   it('classifies the gateway refusal as action-required quota without the provider payload', () => {

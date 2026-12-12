@@ -35,7 +35,6 @@ describe('parseGetTokPlanLimitError', () => {
       )
     ).toEqual({
       source: 'gettok',
-      code: 'native_subscription_allowance_exhausted',
       window: 'monthly',
       resetsAt: '2027-01-12T10:00:00.000Z',
       planName: 'Lite',
@@ -60,7 +59,6 @@ describe('parseGetTokPlanLimitError', () => {
       )
     ).toEqual({
       source: 'gettok',
-      code: 'usage_limit_exceeded',
       window: 'monthly',
       resetsAt: '2027-01-12T10:00:00.000Z',
       planName: 'Lite',
@@ -70,33 +68,37 @@ describe('parseGetTokPlanLimitError', () => {
   });
 
   it('ignores transient capacity refusals and other providers quota errors', () => {
-    expect(
-      parseGetTokPlanLimitError(
-        '{"error":{"message":"allowance temporarily unavailable","type":"rate_limit_error","code":"NATIVE_ALLOWANCE_UNAVAILABLE"}}'
-      )
-    ).toBeNull();
-    expect(
-      parseGetTokPlanLimitError(
-        '{"error":{"message":"monthly usage limit exceeded","type":"insufficient_quota","code":"USAGE_LIMIT_EXCEEDED"}}'
-      )
-    ).toBeNull();
-    expect(
-      parseGetTokPlanLimitError(
-        'Your Pro plan reached its limit: monthly usage limit exceeded. Upgrade at https://other.example/billing'
-      )
-    ).toBeNull();
-    expect(parseGetTokPlanLimitError('You exceeded your current quota')).toBeNull();
+    for (const unrelated of [
+      '{"error":{"message":"allowance temporarily unavailable","type":"rate_limit_error","code":"NATIVE_ALLOWANCE_UNAVAILABLE"}}',
+      // A 429 capacity refusal stays a capacity refusal even with window wording and the link.
+      `API Error: 429 {"error":{"message":"daily usage limit exceeded ${UPGRADE_URL}","code":"NATIVE_ALLOWANCE_UNAVAILABLE"}}`,
+      // Older servers: generic code, nothing that ties it to GetTok.
+      '{"error":{"message":"monthly usage limit exceeded","type":"insufficient_quota","code":"USAGE_LIMIT_EXCEEDED"}}',
+      'provider gettok/gpt-5: upstream weekly usage limit exceeded',
+      'openrouter: daily usage limit exceeded (config get-tok.json)',
+      'Your Pro plan reached its limit: monthly usage limit exceeded. Upgrade at https://other.example/billing',
+      'You exceeded your current quota',
+    ]) {
+      expect(parseGetTokPlanLimitError(unrelated)).toBeNull();
+    }
     expect(parseGetTokPlanLimitError(undefined)).toBeNull();
+  });
+
+  it('stays linear on long whitespace runs', () => {
+    const started = performance.now();
+    parseGetTokPlanLimitError(`Your${' '.repeat(60_000)}x usage limit exceeded ${UPGRADE_URL}`);
+    parseGetTokPlanLimitError(`GetTok${' '.repeat(60_000)}plan: usage limit exceeded`);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it('drops unsafe links and control bytes instead of passing them on', () => {
     const body = JSON.stringify({
       error: {
         code: 'native_subscription_allowance_exhausted',
-        message: 'limit\u001b[31m reached',
+        message: 'limit\u001b[31m reached\u202e',
         gettok: {
           reason: 'daily',
-          plan: { name: 'Pro\u0007' },
+          plan: { name: 'Pro\u0007\u200b' },
           upgrade_url: SCRIPT_URL,
         },
       },
@@ -115,18 +117,25 @@ describe('parseGetTokPlanLimitError', () => {
     ).toBeUndefined();
   });
 
-  it('keeps its own summary stable when the summary is classified again', () => {
+  it('round-trips its own summary, link included, because diagnostics travel as text', () => {
     const parsed = parseGetTokPlanLimitError(CONTRACT_BODY)!;
     const summary = formatGetTokPlanLimitSummary(parsed);
     expect(summary).toBe(
-      'GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.'
+      `GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`
     );
     expect(summary).not.toContain('{');
-    expect(parseGetTokPlanLimitError(summary)).toMatchObject({
+    // Our own wording is not GetTok's message, so it never fills "details".
+    expect(parseGetTokPlanLimitError(summary)).toEqual({
+      source: 'gettok',
       window: 'monthly',
       planName: 'Lite',
       resetsAt: parsed.resetsAt,
+      upgradeUrl: UPGRADE_URL,
     });
+    expect(formatGetTokPlanLimitSummary(parsed, { link: false })).not.toContain('https://');
+
+    const punctuated = { source: 'gettok', planName: 'Pro 2.0, annual: EU' } as const;
+    expect(parseGetTokPlanLimitError(formatGetTokPlanLimitSummary(punctuated))).toEqual(punctuated);
   });
 });
 
@@ -163,7 +172,6 @@ describe('buildGetTokPlanLimitNotice', () => {
     reasonCode: 'quota_exhausted',
     planLimit: {
       source: 'gettok',
-      code: 'native_subscription_allowance_exhausted',
       window,
       resetsAt,
     },

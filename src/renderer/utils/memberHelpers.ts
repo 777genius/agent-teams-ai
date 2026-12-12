@@ -620,7 +620,7 @@ function formatRuntimeAdvisoryTitle(
   model?: string
 ): string {
   if (advisory.planLimit) {
-    return formatGetTokPlanLimitSummary(advisory.planLimit);
+    return formatGetTokPlanLimitSummary(advisory.planLimit, { link: false });
   }
   const providerLabel = getRuntimeAdvisoryProviderLabel(providerId, model);
   if (advisory.kind === 'api_error') {

@@ -63,6 +63,17 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** Module-level so effects can depend on it without re-subscribing every render. */
+async function refreshSnapshot(): Promise<void> {
+  const native = api.gatewayProvider?.nativeGetTok;
+  if (!native) return;
+  const generation = subscriptionGeneration;
+  await native.refresh();
+  if (generation !== subscriptionGeneration || !listeners.size) return;
+  const next = await native.getSnapshot();
+  if (generation === subscriptionGeneration && listeners.size) publish(next);
+}
+
 /** Every card, picker and the single header indicator observes the same main-owned snapshot. */
 export function useGetTokConnection() {
   const current = useSyncExternalStore(
@@ -77,14 +88,7 @@ export function useGetTokConnection() {
     signIn: () => native?.signIn(),
     cancel: () => native?.cancelSignIn(),
     disconnect: () => native?.disconnect(current.accountId ?? ''),
-    refresh: async () => {
-      if (!native) return;
-      const generation = subscriptionGeneration;
-      await native.refresh();
-      if (generation !== subscriptionGeneration || !listeners.size) return;
-      const next = await native.getSnapshot();
-      if (generation === subscriptionGeneration && listeners.size) publish(next);
-    },
+    refresh: refreshSnapshot,
     openPortal: () => native?.openPortal(),
     /** Main opens the provider link only on the configured GetTok origin. */
     openUpgrade: (upgradeUrl?: string) => native?.openPortal(upgradeUrl ? { upgradeUrl } : {}),

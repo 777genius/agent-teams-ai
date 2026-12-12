@@ -2782,7 +2782,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       return (
         <div className="size-full overflow-auto p-6">
           <div ref={provisioningBannerRef}>
-            <TeamProvisioningBanner teamName={logicalTeamName ?? teamName} />
+            <TeamProvisioningBanner teamName={teamName} logicalTeamName={logicalTeamName} />
           </div>
           <div className="flex min-h-[calc(100vh-12rem)] items-center justify-center">
             <div className="max-w-md text-center">
@@ -2831,7 +2831,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       return (
         <div className="size-full overflow-auto p-4">
           <div ref={provisioningBannerRef}>
-            <TeamProvisioningBanner teamName={logicalTeamName ?? teamName} />
+            <TeamProvisioningBanner teamName={teamName} logicalTeamName={logicalTeamName} />
           </div>
           <div className="flex flex-1 items-center justify-center p-6 text-sm text-[var(--color-text-muted)]">
             {t('detail.waitingForProvisioning')}
@@ -3092,7 +3092,7 @@ export const TeamDetailView = memo(function TeamDetailView({
               ) : null}
 
               <div ref={provisioningBannerRef}>
-                <TeamProvisioningBanner teamName={logicalTeamName ?? teamName} />
+                <TeamProvisioningBanner teamName={teamName} logicalTeamName={logicalTeamName} />
               </div>
 
               {data.warnings?.some((warning) => warning.toLowerCase().includes('kanban')) ? (

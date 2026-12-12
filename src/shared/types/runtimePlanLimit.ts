@@ -11,8 +11,6 @@ export type RuntimePlanLimitWindow = 'monthly' | 'weekly' | 'daily';
 export interface RuntimePlanLimit {
   /** Funding source that owns the plan and its upgrade page. */
   source: 'gettok';
-  /** Stable machine code reported by the source. */
-  code: string;
   window?: RuntimePlanLimitWindow;
   /** ISO timestamp when the exhausted window refills. */
   resetsAt?: string;
