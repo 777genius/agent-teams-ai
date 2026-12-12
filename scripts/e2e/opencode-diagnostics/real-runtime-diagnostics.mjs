@@ -5,10 +5,55 @@ import path from 'node:path';
 const maxBytes = 2 * 1024 * 1024;
 const codes = new Set(['invalid', 'conflict', 'busy', 'held', 'unavailable']);
 
+const nativePhases = new Set(['admission', 'start-admission', 'launch', 'config-poll',
+  'config-witness', 'config-deadline', 'verify-config', 'catalog-action', 'final-current']);
+const nativeCodes = new Set(['invalid-profile', 'unavailable', 'profile-changed', 'held',
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOENT', 'EACCES', 'ABORT_ERR',
+  'transport_failure', 'http_failure', 'invalid_response', 'disposed', 'body_limit', 'media_type',
+  'request_timeout', 'operation_deadline', 'body_byte_limit', 'json_depth_token_limit', 'json_list_limit']);
+
+/** Validate the existing Main records, then omit every identity and free-form field. */
+function projectHostStage(row) {
+  if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
+      typeof row.message !== 'string') return;
+  const catalog = row.namespace === 'Host:OpenCodeCatalog';
+  const prefix = catalog ? 'OpenCode catalog request stage ' : 'OpenCode metadata stage ';
+  if ((!catalog && row.namespace !== 'Host:OpenCodeMetadata') || !row.message.startsWith(prefix)) return;
+  const value = JSON.parse(row.message.slice(prefix.length));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const keys = Object.keys(value).sort().join(',');
+  const hash = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  const hostPid = Number.isSafeInteger(value.hostPid) && value.hostPid > 1;
+  if (catalog) {
+    const main = value.phase === 'main-admitted';
+    if (keys !== (main ? 'inputKind,phase,requestIdHash' : 'hostPid,inputKind,phase,requestIdHash') ||
+        !hash(value.requestIdHash) ||
+        !['directory', 'include-models', 'explicit-provider'].includes(value.inputKind) ||
+        (!main && (!hostPid || !['queued', 'started', 'returned'].includes(value.phase)))) return;
+    return { kind: 'catalog', phase: value.phase, inputKind: value.inputKind };
+  }
+  if (keys !== 'code,column,hostPid,line,mode,phase,profileHash,providerHash,source,stage,status' ||
+      !hostPid || !hash(value.profileHash) ||
+      !['directory', 'provider'].includes(value.mode) ||
+      !(value.providerHash === null || hash(value.providerHash)) ||
+      (value.mode === 'directory') !== (value.providerHash === null) ||
+      value.stage !== 'native-failed' || !nativePhases.has(value.phase) ||
+      !(value.code === null || nativeCodes.has(value.code)) ||
+      !(value.status === null || (Number.isSafeInteger(value.status) && value.status >= 100 && value.status <= 599)) ||
+      ![null, 'OpenCodeManagementHost', 'readOpenCodeCatalog'].includes(value.source) ||
+      ![value.line, value.column].every(n => n === null ||
+        (Number.isSafeInteger(n) && n >= 0 && n <= 9_999_999)) ||
+      (value.line === null) !== (value.column === null) ||
+      (value.source === null) !== (value.line === null && value.column === null)) return;
+  return { kind: 'metadata', stage: 'native-failed', mode: value.mode, phase: value.phase,
+    code: value.code, status: value.status, source: value.source, line: value.line, column: value.column };
+}
+
 /** Observe existing redacted Host outcomes only; never issue another provider request. */
 export async function retainRealRuntimeManagementDiagnostics(root) {
   if (!path.isAbsolute(root) || !path.basename(root).startsWith('opencode-diagnostics-e2e-')) return;
-  const receipt = { schemaVersion: 1, observationOnly: true, files: [], outcomes: [], truncated: false };
+  const receipt = { schemaVersion: 1, observationOnly: true, files: [], outcomes: [], truncated: false,
+    hostStages: [], hostStagesTruncated: false };
   try {
     // The same finite contract used by Main's Management outcome producer.
     const { runtimeSourceRefusalSchema } = await import(
@@ -32,6 +77,13 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
           if (line.length > 16_384) continue;
           try {
             const row = JSON.parse(line);
+            const stage = projectHostStage(row);
+            if (stage) {
+              receipt.hostStages.push(stage);
+              if (receipt.hostStages.length > 64) {
+                receipt.hostStages.shift(); receipt.hostStagesTruncated = true;
+              }
+            }
             if (row?.namespace !== 'RuntimeProvider:Management' || row.level !== 'diagnostic' ||
                 typeof row.message !== 'string' || !row.message.startsWith('Management outcome ')) continue;
             const value = JSON.parse(row.message.slice('Management outcome '.length));

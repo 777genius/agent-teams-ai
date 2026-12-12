@@ -4,7 +4,7 @@ import {
   managementValuesEqual,
   managementValuesEqualToProven,
 } from '../management/identity.js';
-import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { verificationFence } from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -87,7 +87,7 @@ export class ManagementFingerprintIdentity {
     const assertCurrent = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
-        withVerificationPass(() => {
+        verificationFence(() => {
           this.assertIdentityCurrent();
           existing.assertCurrent();
         });
@@ -110,7 +110,7 @@ export class ManagementFingerprintIdentity {
     const assertOriginal = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
-        withVerificationPass(() => {
+        verificationFence(() => {
           this.assertIdentityCurrent();
           header.assertCurrent();
           const current = this.commands.readCanonical

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
+
 import {
   closeProviderManageDialog,
   hasOneVisibleOpenCodeConnection,
@@ -137,6 +139,99 @@ test('cold failure preserves its assertion and writes finite evidence without ne
   assert.equal(receipt.connected, null);
   assert.deepEqual(receipt.managementOutcomes, { status: 'observed', records: [finiteOutcome] });
   assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
+
+function hostStageLog(value, metadata = false, overrides = {}) {
+  return outcomeLog(value, { namespace: `Host:OpenCode${metadata ? 'Metadata' : 'Catalog'}`,
+    message: `OpenCode ${metadata ? 'metadata stage' : 'catalog request stage'} ${JSON.stringify(value)}`, ...overrides });
+}
+const catalogStage = (phase = 'main-admitted', extra = {}) => ({ requestIdHash: 'a'.repeat(64),
+  inputKind: 'directory', phase, ...(phase === 'main-admitted' ? {} : { hostPid: 23 }), ...extra });
+const nativeStage = { profileHash: 'b'.repeat(64), mode: 'directory', providerHash: null,
+  stage: 'native-failed', phase: 'config-witness', code: 'held', status: null,
+  source: 'OpenCodeManagementHost', line: 270, column: 10, hostPid: 23 };
+
+test('retained Host stages preserve finite producer facts and original outcomes without identities', async t => {
+  const { root, logs } = await logFixture(t);
+  const catalog = { ...finiteOutcome, operation: 'catalog' };
+  const empty = { ...nativeStage, phase: 'admission', code: null, source: null, line: null, column: null };
+  const http = { ...nativeStage, mode: 'provider', providerHash: 'c'.repeat(64), phase: 'catalog-action',
+    code: 'http_failure', source: 'readOpenCodeCatalog', line: 0, column: 9_999_999 };
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), outcomeLog(finiteOutcome) +
+    hostStageLog(catalogStage()) + hostStageLog(catalogStage('queued', { inputKind: 'include-models' })));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), outcomeLog(catalog) +
+    hostStageLog(catalogStage('started', { inputKind: 'explicit-provider' })) + hostStageLog(catalogStage('returned')) +
+    [nativeStage, empty, { ...http, status: 100 }, { ...http, status: 599 }].map(v => hostStageLog(v, true)).join(''));
+  const receipt = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.outcomes, [finiteOutcome, catalog]);
+  assert.deepEqual(receipt.hostStages, [
+    { kind: 'catalog', phase: 'main-admitted', inputKind: 'directory' },
+    { kind: 'catalog', phase: 'queued', inputKind: 'include-models' },
+    { kind: 'catalog', phase: 'started', inputKind: 'explicit-provider' },
+    { kind: 'catalog', phase: 'returned', inputKind: 'directory' },
+    { kind: 'metadata', stage: 'native-failed', mode: 'directory', phase: 'config-witness',
+      code: 'held', status: null, source: 'OpenCodeManagementHost', line: 270, column: 10 },
+    { kind: 'metadata', stage: 'native-failed', mode: 'directory', phase: 'admission',
+      code: null, status: null, source: null, line: null, column: null },
+    ...[100, 599].map(status => ({ kind: 'metadata', stage: 'native-failed', mode: 'provider', phase: 'catalog-action',
+      code: 'http_failure', status, source: 'readOpenCodeCatalog', line: 0, column: 9_999_999 })),
+  ]);
+  assert.equal(receipt.truncated, false); assert.equal(receipt.hostStagesTruncated, false);
+  const stored = await readFile(path.join(root, 'real-runtime-management.json'), 'utf8');
+  assert.deepEqual(JSON.parse(stored), receipt);
+  for (const privateField of ['Hash', 'hostPid', 'TEST-private', 'a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)])
+    assert(!stored.includes(privateField));
+});
+
+test('retained Host stages reject wrong provenance, private fields and malformed producer boundaries', async t => {
+  const { root, logs } = await logFixture(t);
+  const invalidMetadata = [{ phase: 'TEST-private' }, { code: 'TEST-private' }, { stage: 'ready' },
+    { status: 99 }, { status: 600 }, { status: 100.5 }, { line: -1 }, { line: 10_000_000 }, { line: 1.5 },
+    { column: null }, { source: null }, { source: 'TEST-private-path' }, { mode: 'provider' },
+    { providerHash: 'c'.repeat(64) }, { profileHash: 'bad' }, { hostPid: 1 }, { hostPid: 2 ** 53 },
+    { token: 'TEST-private' }].map(extra => hostStageLog({ ...nativeStage, ...extra }, true));
+  const invalidCatalog = [{ inputKind: 'TEST-private' }, { requestIdHash: 'bad' },
+    { hostPid: 23 }, { token: 'TEST-private' }].map(extra => hostStageLog(catalogStage('main-admitted', extra)));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), '{malformed\n' +
+    [...invalidMetadata, ...invalidCatalog, hostStageLog(catalogStage('unknown')),
+      hostStageLog(catalogStage('queued', { hostPid: undefined })),
+      ...[{ v: 2 }, { process: 'renderer' }, { level: 'error' }, { namespace: 'TEST-private' },
+        { message: 'TEST-private' }].map(extra => hostStageLog(nativeStage, true, extra)),
+      outcomeLog({ ...finiteOutcome, token: 'TEST-private' }), outcomeLog(finiteOutcome)].join(''));
+  const receipt = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.hostStages, []); assert.equal(receipt.hostStagesTruncated, false);
+  assert.deepEqual(receipt.outcomes, [finiteOutcome]); assert.equal(receipt.truncated, false);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
+test('retained Host stages keep independent rotation caps and the original file and line bounds', async t => {
+  const { root, logs } = await logFixture(t);
+  const row = hostStageLog(catalogStage());
+  await writeFile(path.join(logs, 'app-errors.2.ndjson'), row);
+  const missing = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(missing.files, [{ kind: 'rotated', state: 'missing' }, { kind: 'current', state: 'missing' }]);
+  assert.deepEqual(missing.hostStages, []); assert.deepEqual(missing.outcomes, []);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), row.repeat(64) + outcomeLog(finiteOutcome));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), hostStageLog(catalogStage('returned')));
+  const overflow = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(overflow.hostStages, [...Array(63).fill({ kind: 'catalog', phase: 'main-admitted', inputKind: 'directory' }),
+    { kind: 'catalog', phase: 'returned', inputKind: 'directory' }]);
+  assert.equal(overflow.hostStagesTruncated, true); assert.equal(overflow.truncated, false);
+  assert.deepEqual(overflow.outcomes, [finiteOutcome]);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), row + outcomeLog(finiteOutcome).repeat(65));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), row.trimEnd().padEnd(16_384) + '\n' +
+    row.trimEnd().padEnd(16_385) + '\n');
+  const lines = await retainRealRuntimeManagementDiagnostics(root);
+  assert.equal(lines.hostStages.length, 2); assert.equal(lines.hostStagesTruncated, false);
+  assert.deepEqual(lines.outcomes, Array(64).fill(finiteOutcome)); assert.equal(lines.truncated, true);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  const exact = Buffer.alloc(2 * 1024 * 1024, 32); exact.write(row);
+  await writeFile(path.join(logs, 'app-errors.ndjson'), exact);
+  const bounded = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(bounded.files, [{ kind: 'rotated', state: 'refused' }, { kind: 'current', state: 'read' }]);
+  assert.deepEqual(bounded.hostStages, [{ kind: 'catalog', phase: 'main-admitted', inputKind: 'directory' }]);
+  assert.deepEqual(bounded.outcomes, []); assert.equal(bounded.hostStagesTruncated, false);
 });
 
 test('real V2 zero count rejects unknown, pending, malformed and stale identities', () => {

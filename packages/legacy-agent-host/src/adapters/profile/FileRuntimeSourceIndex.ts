@@ -31,7 +31,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
-import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
+import { passObservation, verificationBarrier, verificationInterval } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -696,7 +696,7 @@ export function captureRuntimeSourceStructuralHistory(ports: {
         memo.signature = before;
         memo.at = monotonicMs();
         memo.value = result;
-      }
+      } else verificationInterval();
       return result;
     } catch (error) {
       if (ports.memo) ports.memo.value = undefined;

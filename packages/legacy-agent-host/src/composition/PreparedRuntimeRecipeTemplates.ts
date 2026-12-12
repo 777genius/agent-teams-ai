@@ -7,7 +7,7 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import { passGuard, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -409,8 +409,10 @@ export class PreparedRuntimeProfileIdentity {
     entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
     readMetadata: () => MemberProfilePairs
   ): MemberProfilePairs {
-    // One synchronous verification pass: repeated original observations are shared, never cached.
-    return withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata));
+    // Public reads and original callbacks cannot borrow another read's active observations.
+    return verificationFence(() =>
+      withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
+    );
   }
 
   static #readPairs(
@@ -432,7 +434,7 @@ export class PreparedRuntimeProfileIdentity {
     });
     if (profile.#original !== base || base.#original !== undefined) {
       digests(entry);
-      const selected = normalizeMemberProfilePairs(readMetadata());
+      const selected = normalizeMemberProfilePairs(verificationFence(readMetadata));
       if (entry.baseProfileIdentity !== base || entry.profileIdentity !== profile) profileHeld();
       assertMemberProfilePairsMatch(entry, selected, digests(entry));
       return selected;
@@ -467,7 +469,7 @@ export class PreparedRuntimeProfileIdentity {
     let selected: MemberProfilePairs | undefined, failure: { error: unknown } | undefined;
     try {
       inspect(observation);
-      selected = normalizeMemberProfilePairs(readMetadata());
+      selected = normalizeMemberProfilePairs(verificationFence(readMetadata));
       const current = inspect(observation);
       assertMemberProfilePairsMatch(current.raw, selected, current.fresh);
     } catch (error) {
@@ -536,9 +538,7 @@ export class PreparedRuntimeProfileIdentity {
           if (observation === undefined) original.assertCurrent();
           else original.#current(observation);
         } else if (!ProfilePairObservation.includes(observation, issued)) {
-          // The launch's this-free team guard closure runs once per verification pass for every
-          // member identity that shares it.
-          passGuard(originalCurrent, () => checkTemplateGuard(originalCurrent.call(options)));
+          verificationFence(() => checkTemplateGuard(originalCurrent.call(options)));
         }
         assertParent();
         if (
@@ -583,23 +583,25 @@ export class PreparedRuntimeProfileIdentity {
 
   assertCurrent(): void {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    withVerificationPass(() => this.#current());
+    verificationFence(() => withVerificationPass(() => this.#current()));
   }
 
   /** A copied descriptor cannot transfer a proof to another physical Header owner. */
   assertHeader(identity: CapturedHostFingerprintIdentity): void {
-    withVerificationPass(() => {
-      this.assertCurrent();
-      identity.assertCurrent();
-      if (identity.value !== this.#header.value) profileHeld();
-      this.assertCurrent();
-      identity.assertCurrent();
-    });
+    verificationFence(() =>
+      withVerificationPass(() => {
+        this.assertCurrent();
+        identity.assertCurrent();
+        if (identity.value !== this.#header.value) profileHeld();
+        this.assertCurrent();
+        identity.assertCurrent();
+      })
+    );
   }
 
   digest(profile: RuntimeMemberProfile): string {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    return withVerificationPass(() => this.#digest(profile));
+    return verificationFence(() => withVerificationPass(() => this.#digest(profile)));
   }
 
   #digest(profile: RuntimeMemberProfile, observation?: ProfilePairObservation): string {

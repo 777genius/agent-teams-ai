@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 
 import {
   captureRuntimeSourceStructuralHistory,
@@ -69,4 +70,20 @@ test('a state that changes while the history is being read is not remembered', (
   history.assertCurrent();
   assert.equal(p.value.memo.value, undefined);
   assert.equal(p.calls.list, 2);
+});
+
+test('a state that changes while the history is being read is not remembered inside one verification pass', () => {
+  let reads = 0;
+  const p = ports(() => `state-${reads}`);
+  p.value.read = () => {
+    reads++;
+    return { schemaVersion: 1 as const, records: [], current: [] };
+  };
+  withVerificationPass(() => {
+    const history = captureRuntimeSourceStructuralHistory(p.value);
+    assert.equal(p.value.memo.value, undefined);
+    history.assertCurrent();
+    assert.equal(p.value.memo.value, undefined);
+    assert.equal(p.calls.list, 2);
+  });
 });
