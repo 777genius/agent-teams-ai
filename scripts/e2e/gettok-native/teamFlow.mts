@@ -54,6 +54,8 @@ export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
 export const exhaustionMember = 'exhaustion';
 export const ordinaryMember = 'ordinary';
+
+const LAUNCH_DIALOG_FAILURE_GRACE_MS = 60_000;
 export async function configureOrdinaryRuntime(
   desktop: DesktopFixture,
   fixture: NativeFixture,
@@ -682,7 +684,7 @@ export async function launchOwnedTeam(
   reportStage('prepare-launch-roster');
   // The Host checks the participants' models one after another, each within one Launch check budget.
   const prepareTimeoutMs = (1 + saved.members.length) * LAUNCH_CAPTURE_BUDGET_MS + 60_000;
-  let failedReads = 0;
+  let failureSince: number | null = null;
   let dialogFailure: string | null = null;
   await poll(
     'original Host Launch dialog prepares its saved roster',
@@ -695,14 +697,15 @@ export async function launchOwnedTeam(
         await experimental.click();
       const ui = await readLaunchDialog(page);
       const failure = launchDialogError(ui);
-      // A failed check or error notice is final for this preparation. A second read rules out a
-      // single render that swaps one state for the next.
+      // Provider status refreshes (for example a stale model catalog) show an error notice that
+      // clears by itself. Only a notice that stays for a whole minute is final for this preparation.
       if (failure) {
-        if (++failedReads < 2) return false;
+        failureSince ??= Date.now();
+        if (Date.now() - failureSince < LAUNCH_DIALOG_FAILURE_GRACE_MS) return false;
         dialogFailure = failure;
         throw new Error(`The Launch dialog reported a failure before launch: ${failure}`);
       }
-      failedReads = 0;
+      failureSince = null;
       // While any model check runs, an enabled submit only queues the click behind the checks.
       if (launchDialogChecking(ui)) return false;
       // The submit button is replaced by 'Skip preflight and launch' while the model checks run.
