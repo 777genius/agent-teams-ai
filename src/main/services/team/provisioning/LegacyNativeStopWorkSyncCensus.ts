@@ -345,6 +345,10 @@ function directoryIdentity(value: Stats) {
 export type LegacyEmptyWorkSyncFailureStage =
   | 'team-path'
   | 'work-sync-root'
+  | 'work-sync-root-stat'
+  | 'work-sync-root-identity'
+  | 'work-sync-root-entries'
+  | 'work-sync-root-shape'
   | 'team-root'
   | 'member-tree'
   | 'replica-read'
@@ -370,9 +374,13 @@ export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
     const files = new Map<string, Stats>();
     let entries = 0;
     const directory = (relative: string): string[] => {
-      const path = join(teamDir, relative),
-        stat = lstatSync(path);
+      const rootObservation = stage === 'work-sync-root' && relative === ROOT;
+      const path = join(teamDir, relative);
+      if (rootObservation) stage = 'work-sync-root-stat';
+      const stat = lstatSync(path);
+      if (rootObservation) stage = 'work-sync-root-identity';
       if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) refuse();
+      if (rootObservation) stage = 'work-sync-root-entries';
       const names = readdirSync(path).sort();
       entries += names.length;
       if (entries > MAX_ENTRIES) refuse();
@@ -398,6 +406,7 @@ export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
     // Reject an unrelated shape before taking another census of the team root.
     stage = 'work-sync-root';
     const names = directory(ROOT);
+    stage = 'work-sync-root-shape';
     if (names.length !== 1 || names[0] !== 'sqlite-fallback-replica.json') refuse();
     stage = 'team-root';
     const roots = directory('');

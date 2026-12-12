@@ -566,7 +566,7 @@ test(
         generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
       };
       let active = true,
-        receipt: string | undefined;
+        receipt: string | undefined = undefined;
       const guard = () => {
         if (!active) throw new TeamLaunchError('hold', 'TEST-retired-action');
         f.team.owner.withLaunchAuthority(f.principalId, 'control', () => {

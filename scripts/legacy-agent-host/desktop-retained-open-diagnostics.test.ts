@@ -459,6 +459,8 @@ test('History projects one original-window native refusal and finite guard facts
     historyObserved);
   for (const nativeCustody of [
     { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' },
+    ...['work-sync-root-stat', 'work-sync-root-identity', 'work-sync-root-entries', 'work-sync-root-shape']
+      .map(emptyWorkSyncStage => ({ ...historyFacts, emptyWorkSyncStage })),
     { ...historyFacts, firstBlockingArtifact: 'other-native' },
     { ...historyFacts, nativeIdentityEmpty: false, firstBlockingArtifact: 'not-read' },
     { ...historyFacts, launchAbsent: false, originalReleasePresent: true, firstBlockingArtifact: 'not-read' },
@@ -484,6 +486,7 @@ test('History missing stale duplicate malformed and unrelated records remain unk
     [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
     [historyLine({ nativeCustody: { ...historyFacts, PRIVATE: 'secret' } }), 'invalid-log'],
     [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'TEST-private' } }), 'invalid-log'],
+    [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root-stat/PRIVATE' } }), 'invalid-log'],
     [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: { stage: 'work-sync-root' } } }), 'invalid-log'],
     [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'other-native', emptyWorkSyncStage: 'work-sync-root' } }), 'invalid-log'],
     [historyLine({ nativeCustody: undefined }), 'invalid-log'],
@@ -507,13 +510,16 @@ const historyStreamLine = (fields: Record<string, unknown> = {}, outer: Record<s
     atMs: Date.parse('2026-11-18T10:00:00.000Z'), observation: { ...historyPayload, ...fields }, ...outer }) + '\n';
 
 test('History accepts one finite original stderr observation on Windows without reading or accepting a Windows file', () => {
-  const text = 'PRIVATE-output-before\n' + historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' } });
-  for (const platform of ['linux', 'darwin', 'win32'] as const) {
-    const output = projectHistoryImportOutput({ text, overflow: false }, { ...historyWindow, platform });
-    assert.deepEqual(output, { ...historyObserved, nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' } });
-    assert.ok(Object.isFrozen(output));
-    assert.ok(Object.isFrozen('nativeCustody' in output && output.nativeCustody));
-    assert.doesNotMatch(JSON.stringify(output), /PRIVATE|TEST-private|2026|1763460000000/);
+  for (const emptyWorkSyncStage of ['work-sync-root', 'work-sync-root-stat', 'work-sync-root-identity',
+    'work-sync-root-entries', 'work-sync-root-shape']) {
+    const text = 'PRIVATE-output-before\n' + historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage } });
+    for (const platform of ['linux', 'darwin', 'win32'] as const) {
+      const output = projectHistoryImportOutput({ text, overflow: false }, { ...historyWindow, platform });
+      assert.deepEqual(output, { ...historyObserved, nativeCustody: { ...historyFacts, emptyWorkSyncStage } });
+      assert.ok(Object.isFrozen(output));
+      assert.ok(Object.isFrozen('nativeCustody' in output && output.nativeCustody));
+      assert.doesNotMatch(JSON.stringify(output), /PRIVATE|TEST-private|2026|1763460000000/);
+    }
   }
   assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine({}, { platform: 'win32' }) },
     { ...historyWindow, platform: 'win32' }), { status: 'diagnostic-unknown', reason: 'unsafe-log' });
@@ -532,6 +538,7 @@ test('History stderr projection refuses clipped duplicate malformed overflow or 
     [historyStreamLine({ PRIVATE: 'token' }), 'invalid-log'],
     [historyStreamLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
     [historyStreamLine({ nativeCustody: { ...historyFacts, PRIVATE: 'path' } }), 'invalid-log'],
+    [historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root-shape/PRIVATE' } }), 'invalid-log'],
     [historyStreamLine({}, { PRIVATE: 'path' }), 'invalid-log'],
     [historyStreamLine({}, { schemaVersion: 2 }), 'invalid-log'],
     [historyStreamLine({}, { atMs: 'PRIVATE' }), 'invalid-log'],

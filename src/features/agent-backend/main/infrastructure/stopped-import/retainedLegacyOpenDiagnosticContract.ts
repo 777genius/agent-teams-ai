@@ -3,6 +3,10 @@ import type { StoppedImportDiagnosticCategory } from './createStoppedImportDiagn
 export const LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES = [
   'team-path',
   'work-sync-root',
+  'work-sync-root-stat',
+  'work-sync-root-identity',
+  'work-sync-root-entries',
+  'work-sync-root-shape',
   'team-root',
   'member-tree',
   'replica-read',

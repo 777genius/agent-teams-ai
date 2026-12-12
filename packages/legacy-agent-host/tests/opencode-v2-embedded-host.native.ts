@@ -1,6 +1,6 @@
 /** TEST-only complete native V2 turn through the original Host/Runtime/MCP composition. */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,6 @@ import type { NativeCoordinationFixture } from './fixtures/native-opencode-team/
 import { record } from './fixtures/native-claude-team/model.ts';
 import { fileHash, nativeHostEnvironment, startHost, treeHash, writeNativeFailureReceipt } from './fixtures/native-host.ts';
 import { CONTEXT_MARKER, startOpenCodeModel } from './fixtures/native-opencode-team/model.ts';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
 import { readNativeMessageMedia, uploadNativeMessageMedia } from './fixtures/native-message-media.ts';
 
@@ -141,6 +140,8 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     typeof import('../dist/composition/launchConfiguration.js');
   const { applyOpenCodeRuntimeSource } = await import(pathToFileURL(join(pkg, 'dist/composition/applyOpenCodeRuntimeSource.js')).href) as
     typeof import('../dist/composition/applyOpenCodeRuntimeSource.js');
+  const { PreparedOpenCodeConfigurationSource } = await import(pathToFileURL(join(pkg, 'dist/adapters/providers/OpenCodeConfigurationSource.js')).href) as
+    typeof import('../dist/adapters/providers/OpenCodeConfigurationSource.js');
   const node = packaged ? packaged.node : await realpath(process.execPath);
   const entry = packaged ? packaged.entry : join(pkg, 'dist/cli.js');
   assert.equal(await realpath(process.execPath), node, 'scenario and Host must use the selected original Node');
@@ -272,7 +273,10 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     }), { mode: 0o600 });
     const member = profile.runtime!.members[0]!;
     assert(member.provider === 'opencode' && member.embedded);
-    member.embedded.configurationSource = captureOpenCodeConfigurationSource(member).reference;
+    member.embedded.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+      member, { version: 1, salt: randomBytes(16).toString('hex') }, () => true,
+      () => signal?.throwIfAborted()
+    )).reference;
     profile.runtime!.members[0] = applyLaunchConfiguration(applyOpenCodeRuntimeSource(member, {
       sourceKind: 'captured', executable: member.executable,
       openCodeDefault: { providerId: 'TEST-local', modelId: 'TEST-model' },

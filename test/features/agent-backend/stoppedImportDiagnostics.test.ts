@@ -91,10 +91,10 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     const getter = vi.fn(() => { throw new Error('PRIVATE-getter'); });
     const facts = { launchAbsent: true, nativeIdentityEmpty: true,
       originalReleasePresent: false, firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root' };
-    const original = () => {
+    const original = (emptyWorkSyncStage = facts.emptyWorkSyncStage) => {
       const error = new LegacyStoppedImportHold('native-custody-unverified');
       rememberLegacyStoppedSourceBoundary(error, 'native-release',
-        Object.defineProperty({ ...facts }, 'PRIVATE', { get: getter }));
+        Object.defineProperty({ ...facts, emptyWorkSyncStage }, 'PRIVATE', { get: getter }));
       return error;
     };
     const refuseOriginal = async () => {
@@ -128,6 +128,14 @@ describe('stopped import refusal diagnostics at the actual application boundary'
           outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: facts } }));
       write.mockImplementationOnce(() => { throw new Error('PRIVATE-stream'); });
       await refuseOriginal();
+      for (const emptyWorkSyncStage of ['work-sync-root-stat', 'work-sync-root-identity',
+        'work-sync-root-entries', 'work-sync-root-shape']) {
+        const count = chunks.length;
+        createStoppedImportDiagnostic('application', vi.fn())('prepare', original(emptyWorkSyncStage), 'not-dispatched');
+        expect(chunks).toHaveLength(count + 1);
+        expect(chunks[count]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000,
+          observation: { ...observation, nativeCustody: { ...facts, emptyWorkSyncStage } } }));
+      }
       for (let index = 0; index < 40; index++)
         createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'not-dispatched');
       expect(write).toHaveBeenCalledTimes(33);

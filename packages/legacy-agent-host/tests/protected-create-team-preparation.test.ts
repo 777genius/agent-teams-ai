@@ -840,6 +840,8 @@ test('a partially completed weak Create cannot authorize a new group or change i
   const before = JSON.stringify(f.rows()), counts = f.counts();
   const configPath = join(f.template.cwd, 'opencode.json'), config = readFileSync(configPath, 'utf8');
   const read = await f.coordinator.prepare('read', f.input);
+  assert.equal(f.counts().headerReads, counts.headerReads);
+  assert.equal(read.probes[0]!.commandId, original.commandId);
   assert.equal(read.draftDigest, draftDigest);
   assert.equal(read.probes[0]!.phase, 'completed');
   assert.equal(read.probes[1]!.phase, 'not-started');

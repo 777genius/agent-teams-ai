@@ -36,6 +36,7 @@ import { ProviderManagementCoordinator } from '../dist/composition/ProviderManag
 import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
+import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
@@ -1578,6 +1579,45 @@ test('a cold markerless absent-key consumer remains readable but cannot reach th
     assert.deepEqual(f.readLaunch().readiness!.groups, launch.readiness!.groups);
     assert.equal(consumer.initialProfile, undefined);
   });
+
+for (const change of ['source', 'stop'] as const)
+  test('cold retained readiness refuses ' + change + ' while its original verification is pending',
+    { timeout: 30000 }, async t => {
+      const f = await retainedAbsentKeyRuntimeFixture(t);
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      const originalPrepare = PreparedModelReadinessSource.prepare;
+      t.mock.method(PreparedModelReadinessSource, 'prepare', async function (
+        ...args: Parameters<typeof originalPrepare>
+      ) {
+        try {
+          const prepared = await originalPrepare(...args);
+          entered.resolve(); await release.promise;
+          return prepared;
+        } catch (error) { entered.reject(error); throw error; }
+      });
+      const before = JSON.stringify([...f.probeStore.list()]);
+      const pending = f.rpc('runtime.open', f.target, f.command);
+      const drained = Promise.allSettled([pending]);
+      try {
+        await Promise.race([entered.promise, pending.then(() => assert.fail('the original source verification must reach the barrier'))]);
+        assert.equal(f.opens(), 0);
+        assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
+        if (change === 'source') writeFileSync(join(f.root, 'opencode.json'), '{}');
+        else {
+          const stopped = await f.rpc('runtime.stop', f.target) as { ok: boolean };
+          assert.equal(stopped.ok, false, 'no absent Runtime session is reported as successfully stopped');
+          assert.equal(f.readLaunch().readiness!.consumers[0]!.disposition, 'retired');
+        }
+        release.resolve();
+        assert.equal((await pending as { ok: boolean }).ok, false);
+        assert.equal(f.opens(), 0); assert.equal(f.seedRuns(), 1);
+        assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
+        assert.equal([...f.probeStore.list()].length, 1);
+        if (change === 'source') assert.equal(JSON.stringify([...f.probeStore.list()]), before);
+        else assert.equal((await f.rpc('runtime.open', f.target, f.command) as { ok: boolean }).ok, false,
+          'a retired original consumer cannot be revived by replay');
+      } finally { release.resolve(); await drained; }
+    });
 
 for (const change of ['source', 'stop'] as const)
   test('cold protected readiness refuses ' + change + ' while its original verification is pending',

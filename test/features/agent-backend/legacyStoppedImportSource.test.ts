@@ -547,8 +547,8 @@ describe('actual legacy source owners and existing fences', () => {
         fs.symlinkSync(replica.directory, join(f.team, 'members/team-lead'), 'junction');
       }
       await expectEmptyWorkSyncHold(f, {
-        'extra-file': 'work-sync-root', prefix: undefined, nested: 'member-tree',
-        'hard-link': 'replica-read', 'directory-link': 'work-sync-root', 'member-link': 'member-tree',
+        'extra-file': 'work-sync-root-shape', prefix: undefined, nested: 'member-tree',
+        'hard-link': 'replica-read', 'directory-link': 'work-sync-root-identity', 'member-link': 'member-tree',
       }[kind] as LegacyEmptyWorkSyncFailureStage | undefined);
     }
     const f = fixture();
@@ -556,30 +556,44 @@ describe('actual legacy source owners and existing fences', () => {
     expect(() => readLegacyEmptyWorkSyncCensus(`${f.team}/.`)).toThrow();
   });
 
-  it('records a frozen original census error without replacing it and leaves reuse unclassified', () => {
-    const f = fixture(), original = Object.freeze(new Error('TEST-private-original'));
-    const ownKeys = Reflect.ownKeys(original);
-    const realpath = vi.spyOn(fs, 'realpathSync').mockImplementation(() => { throw original; });
-    const capture = () => {
-      try { return readLegacyEmptyWorkSyncCensus(f.team); } catch (error) { return error; }
-    };
-    syncBuiltinESMExports();
-    try {
-      const first = capture();
-      expect(first).toBe(original);
-      expect(readLegacyEmptyWorkSyncFailureStage(first)).toBe('team-path');
-      expect(capture()).toBe(original);
-      expect(readLegacyEmptyWorkSyncFailureStage(first)).toBeUndefined();
-      expect(readLegacyEmptyWorkSyncFailureStage(new Error('TEST-private-original'))).toBeUndefined();
-      expect(readLegacyEmptyWorkSyncFailureStage('TEST-private-original')).toBeUndefined();
-      expect(Reflect.ownKeys(original)).toEqual(ownKeys);
-      expect(original.message).toBe('TEST-private-original');
-      expect(realpath).toHaveBeenCalledTimes(2);
-    } finally {
-      realpath.mockRestore();
+  it.each(['team-path', 'work-sync-root-stat', 'work-sync-root-identity', 'work-sync-root-entries'] as const)(
+    'records a frozen original %s census error without replacing it and leaves reuse unclassified',
+    (stage) => {
+      const f = fixture();
+      seedEmptyWorkSyncReplica(f);
+      const original = Object.freeze(new Error('TEST-private-original'));
+      const ownKeys = Reflect.ownKeys(original), originalRealpath = fs.realpathSync;
+      const realpath = vi.spyOn(fs, 'realpathSync'), stat = vi.spyOn(fs, 'lstatSync'),
+        entries = vi.spyOn(fs, 'readdirSync');
+      const fail = () => { throw original; };
+      const capture = () => {
+        if (stage === 'team-path') realpath.mockImplementationOnce(fail);
+        else if (stage === 'work-sync-root-stat') stat.mockImplementationOnce(fail);
+        else if (stage === 'work-sync-root-identity')
+          realpath.mockImplementationOnce(() => originalRealpath(f.team)).mockImplementationOnce(fail);
+        else entries.mockImplementationOnce(fail);
+        try { return readLegacyEmptyWorkSyncCensus(f.team); } catch (error) { return error; }
+      };
       syncBuiltinESMExports();
+      try {
+        const first = capture();
+        expect(first).toBe(original);
+        expect(readLegacyEmptyWorkSyncFailureStage(first)).toBe(stage);
+        expect(capture()).toBe(original);
+        expect(readLegacyEmptyWorkSyncFailureStage(first)).toBeUndefined();
+        expect(readLegacyEmptyWorkSyncFailureStage(new Error('TEST-private-original'))).toBeUndefined();
+        expect(readLegacyEmptyWorkSyncFailureStage('TEST-private-original')).toBeUndefined();
+        expect(Reflect.ownKeys(original)).toEqual(ownKeys);
+        expect(original.message).toBe('TEST-private-original');
+        expect(realpath).toHaveBeenCalledTimes(stage === 'team-path' || stage === 'work-sync-root-stat' ? 2 : 4);
+        expect(stat).toHaveBeenCalledTimes(stage === 'team-path' ? 0 : 2);
+        expect(entries).toHaveBeenCalledTimes(stage === 'work-sync-root-entries' ? 2 : 0);
+      } finally {
+        realpath.mockRestore(); stat.mockRestore(); entries.mockRestore();
+        syncBuiltinESMExports();
+      }
     }
-  });
+  );
 
   it('refuses replacement of an empty WorkSync file during its original bounded read', async () => {
     const f = fixture(), replica = seedEmptyWorkSyncReplica(f), originalOpen = fs.openSync;
@@ -695,7 +709,7 @@ describe('actual legacy source owners and existing fences', () => {
       expect(held).toBeInstanceOf(LegacyStoppedImportHold);
       expect(readLegacyStoppedNativeCustody(held)).toEqual({
         launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root',
+        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-shape',
       });
       expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
     } finally {
@@ -745,7 +759,7 @@ describe('actual legacy source owners and existing fences', () => {
           launchAbsent: kind !== 'launch', nativeIdentityEmpty: kind !== 'identity',
           originalReleasePresent: false,
           firstBlockingArtifact: kind === 'work-sync' || kind === 'other-native' ? kind : 'not-read',
-          ...(kind === 'work-sync' ? { emptyWorkSyncStage: 'work-sync-root' } : {}),
+          ...(kind === 'work-sync' ? { emptyWorkSyncStage: 'work-sync-root-shape' } : {}),
         });
         expect(Object.isFrozen(facts)).toBe(true);
         expect(Object.hasOwn(error as object, 'nativeCustody')).toBe(false);
