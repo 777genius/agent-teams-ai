@@ -20,6 +20,7 @@ import {
   getOpenCodeRuntimeLaneIndexPath,
   type OpenCodeRuntimeLaneIndex,
 } from '../../../../src/main/services/team/opencode/store/OpenCodeRuntimeManifestEvidenceReader';
+import { resolveAgentTeamsMcpLaunchSpec } from '../../../../src/main/services/team/TeamMcpConfigBuilder';
 import {
   getTeamsBasePath,
   setClaudeBasePathOverride,
@@ -1661,6 +1662,14 @@ async function prepareLocalProviderLiveCase(
     'prepare test project',
     () => fs.mkdir(projectPath, { recursive: true }),
     10_000
+  );
+  // Build current source before the lifecycle setup clock starts. The harness
+  // resolves it again, including the existing source/output fingerprint checks.
+  await runLiveCaseStage(
+    owned,
+    'prepare current MCP bundle',
+    () => resolveAgentTeamsMcpLaunchSpec(),
+    120_000
   );
   const fakeServer = await runLiveCaseStage(
     owned,

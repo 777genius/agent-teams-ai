@@ -12,6 +12,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
@@ -33,16 +34,18 @@ import { normalizeBinding, runtimeDigest } from '../dist/runtime/identity.js';
 import { ClaudeManagementCoordinator } from '../dist/composition/ClaudeManagementCoordinator.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
+import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
+import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint, readOpenCodeV2EmbeddedCheckpoint } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
-import { openCodeV2MemberBindingSelection } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
+import { openCodeV2MemberBindingSelection, PreparedOpenCodeV2MemberBinding } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
 import { FileHostFingerprintIdentity, captureExistingHostFingerprintIdentityReader } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
@@ -901,6 +904,182 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   await initial.restart();
   assert.equal(initial.opens(), 1, 'cold reconstruction performs no initial admission or native work');
   assert.equal(JSON.stringify(launchStore.read<TeamLaunchRecord>(launchPath)), originalLaunch);
+  type RestorePhase = 'prepare' | 'prepare-throw' | 'prepared' | 'prepare-reject' |
+    'profile-start' | 'profile-ready' | 'profile-reject' |
+    'account-start' | 'account-ready' | 'account-reject' |
+    'binding-start' | 'binding-ready' | 'binding-reject' |
+    'settled' | 'settlement-reject' | 'current' | 'current-throw' |
+    'open' | 'opened' | 'open-throw' | 'open-reject';
+  const restoreEvents: Record<string, string | number | boolean | null>[] = [];
+  const observedPhases = new Set<RestorePhase>();
+  const preparedDeadlines = new WeakMap<RuntimeSessionPreparation, number | null>();
+  const modelProofDeadlines = new WeakMap<PreparedTeamModelIdentity, number | null>();
+  let restorePreparation: { binding: RuntimeBinding; config: RuntimeSessionPreparationRequest['config'];
+    deadline: number | null } | undefined;
+  let modelProfile: { profileId: string; configRevision: string; deadline: number | null } | undefined;
+  const observeRestore = (phase: RestorePhase, deadline: number | null, error?: unknown, confirmed?: boolean) => {
+    try {
+      // Deduplicate repeat guards; a successful three-stage path uses all twelve slots.
+      if (restoreEvents.length >= 12 || observedPhases.has(phase)) return;
+      const code = error instanceof RuntimeOwnerError || error instanceof TeamLaunchError ? error.code : null;
+      const reason = error instanceof TeamLaunchError && /^[a-z-]{1,64}$/u.test(error.reason) ? error.reason : null;
+      const stack = error instanceof Error ? error.stack?.slice(0, 8192).replaceAll('\\', '/') : undefined;
+      const sites = stack ? [...stack.matchAll(/\/legacy-agent-host\/(dist\/[\w/.-]{1,160}\.js:\d{1,7}:\d{1,7})/gu)]
+        .slice(0, 3).map(match => match[1]).join('|') || null : null;
+      restoreEvents.push({ phase, at: Date.now(), deadline, code, reason, sites, confirmed: confirmed ?? null });
+      observedPhases.add(phase);
+    } catch { /* Observation must preserve the original result or throw. */ }
+  };
+  const prepareRestore = RuntimeOwner.prototype.prepareSession;
+  t.mock.method(RuntimeOwner.prototype, 'prepareSession', function (
+    this: RuntimeOwner, ...args: Parameters<typeof prepareRestore>
+  ) {
+    const input = args[0];
+    let selected = false, deadline: number | null = null;
+    try {
+      selected = input.kind === 'restore' && input.reference === checkpoint.value.reference &&
+        input.binding.memberId === target.memberId && input.binding.backendId === originalBinding.backendId &&
+        input.binding.teamId === originalBinding.teamId && input.binding.runId === originalBinding.runId &&
+        isDeepStrictEqual(input.sourceBinding, normalizeBinding(originalBinding));
+      if (selected && typeof args[2]?.deadlineMs === 'number') deadline = args[2].deadlineMs;
+    } catch { /* Selection is observation only. */ }
+    if (!selected) return prepareRestore.apply(this, args);
+    try { restorePreparation = { binding: structuredClone(input.binding), config: structuredClone(input.config), deadline }; }
+    catch { /* Observation only. */ }
+    observeRestore('prepare', deadline);
+    try {
+      const flight = prepareRestore.apply(this, args);
+      void flight.result.then(prepared => {
+        try { preparedDeadlines.set(prepared, deadline); } catch { /* Observation only. */ }
+        observeRestore('prepared', deadline);
+      }, error => observeRestore('prepare-reject', deadline, error));
+      void flight.settlement.then(settlement => {
+        try { observeRestore('settled', deadline, undefined, settlement.confirmed); }
+        catch { /* Reading diagnostic settlement fields cannot reject an observer. */ }
+      },
+        error => observeRestore('settlement-reject', deadline, error));
+      return flight;
+    } catch (error) {
+      observeRestore('prepare-throw', deadline, error);
+      throw error;
+    }
+  });
+  const matchesRestoreProfile = (profile: Parameters<typeof PreparedOpenCodeV2MemberBinding.prepare>[0]['profile']) =>
+    restorePreparation && profile.provider === 'opencode' && profile.nativeGeneration === 'v2' &&
+    profile.teamId === restorePreparation.binding.teamId && profile.memberId === restorePreparation.binding.memberId &&
+    profile.sessionId === restorePreparation.config.sessionId && profile.generation === restorePreparation.config.generation &&
+    profile.configRevision === restorePreparation.config.configRevision;
+  const prepareModelIdentity = PreparedTeamModelIdentity.prepare;
+  t.mock.method(PreparedTeamModelIdentity, 'prepare', function (
+    this: typeof PreparedTeamModelIdentity, ...args: Parameters<typeof prepareModelIdentity>
+  ) {
+    let selected = false, deadline: number | null = null;
+    try {
+      const input = args[0];
+      selected = Boolean(restorePreparation && this === PreparedTeamModelIdentity &&
+        input.purpose === 'team-model-profile-v2' && input.profiles.length === 1 && matchesRestoreProfile(input.profiles[0]!) &&
+        input.identity.value.ownerId === initial.selected.owner.ownerId && input.identity.value.profileId === initial.selected.owner.profileId);
+      if (selected) deadline = restorePreparation!.deadline;
+    } catch { /* Observation only. */ }
+    if (!selected) return prepareModelIdentity.apply(this, args);
+    observeRestore('profile-start', deadline);
+    try {
+      const result = prepareModelIdentity.apply(this, args);
+      void result.then(proof => {
+        try { modelProofDeadlines.set(proof, deadline); } catch { /* Observation only. */ }
+      }, error => observeRestore('profile-reject', deadline, error));
+      return result;
+    } catch (error) { observeRestore('profile-reject', deadline, error); throw error; }
+  });
+  const modelIdentityToken = PreparedTeamModelIdentity.prototype.token;
+  t.mock.method(PreparedTeamModelIdentity.prototype, 'token', function (
+    this: PreparedTeamModelIdentity, ...args: Parameters<typeof modelIdentityToken>
+  ) {
+    const deadline = modelProofDeadlines.get(this);
+    if (deadline === undefined || args[0] !== 'team-probe-') return modelIdentityToken.apply(this, args);
+    try {
+      const value = modelIdentityToken.apply(this, args);
+      // The actual producer assigns this returned token to both management profile coordinates.
+      try { modelProfile = { profileId: value, configRevision: value, deadline }; }
+      catch { /* Observation only. */ }
+      observeRestore('profile-ready', deadline);
+      return value;
+    } catch (error) { observeRestore('profile-reject', deadline, error); throw error; }
+  });
+  const prepareAccount = PreparedOpenCodeAccount.fresh;
+  t.mock.method(PreparedOpenCodeAccount, 'fresh', function (
+    this: typeof PreparedOpenCodeAccount, ...args: Parameters<typeof prepareAccount>
+  ) {
+    let selected = false, deadline: number | null = null;
+    try {
+      selected = Boolean(modelProfile && args[0].profileId === modelProfile.profileId &&
+        args[0].configRevision === modelProfile.configRevision && args[2].target.profileId === modelProfile.profileId &&
+        args[2].target.configRevision === modelProfile.configRevision);
+      if (selected) deadline = modelProfile!.deadline;
+    } catch { /* Observation only. */ }
+    if (!selected) return prepareAccount.apply(this, args);
+    observeRestore('account-start', deadline);
+    try {
+      const result = prepareAccount.apply(this, args);
+      void result.then(() => observeRestore('account-ready', deadline),
+        error => observeRestore('account-reject', deadline, error));
+      return result;
+    } catch (error) { observeRestore('account-reject', deadline, error); throw error; }
+  });
+  const prepareMemberBinding = PreparedOpenCodeV2MemberBinding.prepare;
+  t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
+    this: typeof PreparedOpenCodeV2MemberBinding, ...args: Parameters<typeof prepareMemberBinding>
+  ) {
+    let selected = false, deadline: number | null = null;
+    try {
+      const input = args[0];
+      selected = Boolean(restorePreparation && matchesRestoreProfile(input.profile) &&
+        isDeepStrictEqual(input.binding, restorePreparation.binding) && input.request.checkpointRef === checkpoint.value.reference &&
+        input.request.sessionId === restorePreparation.config.sessionId && input.request.generation === restorePreparation.config.generation &&
+        input.request.configRevision === restorePreparation.config.configRevision);
+      if (selected) deadline = restorePreparation!.deadline;
+    } catch { /* Observation only. */ }
+    if (!selected) return prepareMemberBinding.apply(this, args);
+    observeRestore('binding-start', deadline);
+    try {
+      const result = prepareMemberBinding.apply(this, args);
+      void result.then(() => observeRestore('binding-ready', deadline),
+        error => observeRestore('binding-reject', deadline, error));
+      return result;
+    } catch (error) { observeRestore('binding-reject', deadline, error); throw error; }
+  });
+  const assertPrepared = RuntimeSessionPreparation.prototype.assertCurrent;
+  t.mock.method(RuntimeSessionPreparation.prototype, 'assertCurrent', function (
+    this: RuntimeSessionPreparation, ...args: Parameters<typeof assertPrepared>
+  ) {
+    const deadline = preparedDeadlines.get(this);
+    if (deadline === undefined) return assertPrepared.apply(this, args);
+    try {
+      const result = assertPrepared.apply(this, args);
+      observeRestore('current', deadline);
+      return result;
+    } catch (error) {
+      observeRestore('current-throw', deadline, error);
+      throw error;
+    }
+  });
+  const openRestore = RuntimeSessionPreparation.prototype.open;
+  t.mock.method(RuntimeSessionPreparation.prototype, 'open', function (
+    this: RuntimeSessionPreparation, ...args: Parameters<typeof openRestore>
+  ) {
+    const deadline = preparedDeadlines.get(this);
+    if (deadline === undefined) return openRestore.apply(this, args);
+    observeRestore('open', deadline);
+    try {
+      const result = openRestore.apply(this, args);
+      void result.then(() => observeRestore('opened', deadline),
+        error => observeRestore('open-reject', deadline, error));
+      return result;
+    } catch (error) {
+      observeRestore('open-throw', deadline, error);
+      throw error;
+    }
+  });
   const resumed = await initial.rpc('runtime.restore', { ...target, expectedGeneration: originalBinding.generation,
     reference: checkpoint.value.reference }, { commandId: 'TEST-original-checkpoint-restore' }) as { ok: boolean; value: { generation: string } };
   assert.equal(resumed.ok, true, JSON.stringify(resumed));
@@ -908,7 +1087,7 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   const restoreAttempt = launchStore.read<TeamLaunchRecord>(launchPath)?.members
     .find(row => row.memberId === target.memberId)?.attempts.at(-1);
   assert.equal(initial.opens(), 2, 'the existing validated checkpoint continuation needs no fresh model preparation: ' +
-    JSON.stringify({ observedAt: Date.now(), readiness: readiness(), attempt: restoreAttempt && {
+    JSON.stringify({ observedAt: Date.now(), readiness: readiness(), restoreEvents, attempt: restoreAttempt && {
       status: restoreAttempt.status, reason: restoreAttempt.reason,
       claimed: restoreAttempt.claimed, noAllocation: restoreAttempt.noAllocation,
       startedAt: restoreAttempt.startedAtMs, deadline: restoreAttempt.deadlineMs,

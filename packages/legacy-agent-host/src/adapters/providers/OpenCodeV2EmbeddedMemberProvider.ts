@@ -153,6 +153,23 @@ export function createOpenCodeV2EmbeddedMemberProvider(
     if (!current()) unavailable();
   };
   function captureClient(signal: AbortSignal, deadline: number) {
+    if (!observePrepared) return readClient(signal, deadline);
+    const body: { failure?: { error: unknown } } = {};
+    try {
+      return observePrepared(() => {
+        try {
+          return readClient(signal, deadline);
+        } catch (error) {
+          body.failure = { error };
+          throw error;
+        }
+      });
+    } catch {
+      if (body.failure) throw body.failure.error;
+      return unavailable();
+    }
+  }
+  function readClient(signal: AbortSignal, deadline: number) {
     assertCurrent();
     signal.throwIfAborted();
     if (!nativeSessionId || !server || !nativePin || !Number.isSafeInteger(deadline))

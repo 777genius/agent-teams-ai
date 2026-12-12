@@ -101,7 +101,7 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-async function fixture(image = true) {
+async function fixture(image = true, observeCapture = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-attachment-owner-')));
   roots.push(root);
   const executablePath = join(root, 'TEST-unused-bun');
@@ -113,6 +113,24 @@ async function fixture(image = true) {
     permissions: [],
   };
   let live = true, ownerCurrent = true, mcpReads = 0;
+  const observation = {
+    depth: 0, outer: 0, nested: 0, clients: 0, clientDepth: 0, nativeReads: 0, nativeDepth: 0,
+    failureClosings: 0, guardClosings: 0,
+    firstLive: undefined as { depth: number; outer: number; nested: number } | undefined,
+    onLive: undefined as (() => void) | undefined,
+    closeError: undefined as Error | undefined,
+    failureClosingError: undefined as Error | undefined,
+  };
+  const resetObservation = () => {
+    expect(observation.depth).toBe(0);
+    Object.assign(observation, { outer: 0, nested: 0, clients: 0, clientDepth: 0,
+      nativeReads: 0, nativeDepth: 0, failureClosings: 0, guardClosings: 0,
+      firstLive: undefined, onLive: undefined, closeError: undefined, failureClosingError: undefined });
+  };
+  const nativeRead = () => {
+    observation.nativeReads++;
+    observation.nativeDepth = Math.max(observation.nativeDepth, observation.depth);
+  };
   const ready = Object.freeze({ endpoint: 'http://127.0.0.1:12345', pid: 10, startIdentity: 'TEST-birth' });
   const stop = vi.fn(async () => { live = false; return true; }),
     resolve = vi.fn(async (binding: unknown) => ({ binding, bytes: new Uint8Array([1]) }));
@@ -129,6 +147,7 @@ async function fixture(image = true) {
       return selection;
     },
     async readSession() {
+      nativeRead();
       return selection;
     },
     async savedPermissionsEmpty() {
@@ -162,13 +181,24 @@ async function fixture(image = true) {
       if (disposalFailure) throw new Error('TEST disposal failed');
     },
   };
-  controlled.client = vi.fn(() => client);
+  controlled.client = vi.fn(() => {
+    observation.clients++;
+    observation.clientDepth = Math.max(observation.clientDepth, observation.depth);
+    return client;
+  });
   controlled.server = vi.fn(() => ({
     async start() {
       return ready;
     },
-    isOriginalLive: (capture: unknown) => capture === ready && live,
+    isOriginalLive: (capture: unknown) => {
+      observation.firstLive ??= { depth: observation.depth, outer: observation.outer, nested: observation.nested };
+      const callback = observation.onLive;
+      observation.onLive = undefined;
+      callback?.();
+      return capture === ready && live;
+    },
     async readNativeCustody() {
+      nativeRead();
       return live ? { pid: ready.pid, startIdentity: ready.startIdentity, version: '2.1.4',
         executablePath, executableSha256: 'a'.repeat(64) } : undefined;
     },
@@ -241,6 +271,28 @@ async function fixture(image = true) {
       resolve,
     },
   } as unknown as MemberProviderContext;
+  // TEST authority port for the real consumer; physical Header/Team proofs are tested by Host composition.
+  if (observeCapture) context.observePreparedOpenCode = <T>(read: () => T): T => {
+    const outer = observation.depth === 0;
+    if (outer) observation.outer++;
+    else observation.nested++;
+    if (outer && !ownerCurrent) throw new Error('TEST original observation owner unavailable');
+    observation.depth++;
+    let value!: T, failure: { error: unknown } | undefined;
+    try { value = read(); } catch (error) { failure = { error }; }
+    finally { observation.depth--; }
+    // An outer close may also fail after its callback throws; the consumer must retain that callback error.
+    if (outer && failure && observation.failureClosingError) {
+      observation.failureClosings++;
+      throw observation.failureClosingError;
+    }
+    if (outer && (!ownerCurrent || observation.closeError)) {
+      observation.guardClosings++;
+      throw observation.closeError ?? new Error('TEST original observation owner unavailable');
+    }
+    if (failure) throw failure.error;
+    return value;
+  };
   const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
   const management = await teamModelProbeProfile(context.profile, fingerprintIdentity, () => {
     if (!context.isCurrent()) throw new Error('TEST original owner revoked');
@@ -270,6 +322,9 @@ async function fixture(image = true) {
     resolve,
     canAllocate,
     getCatalogReceipt,
+    observation,
+    resetObservation,
+    readPermissions: (signal: AbortSignal) => ownedSession!.readNativeEffectivePermissions(signal),
     mcpReads: () => mcpReads,
     reattest: () => ownedSession!.probe(new AbortController().signal),
     attachments: () => delegateContext!.attachments!,
@@ -298,6 +353,73 @@ async function fixture(image = true) {
     },
   };
 }
+
+test('synchronous client capture brackets native reference reads before creating a client', async () => {
+  const f = await fixture(true, true);
+  try {
+    await f.provider.factory.open(f.request);
+    for (let index = 0; index < 2; index++) {
+      f.resetObservation();
+      const result = await f.readPermissions(new AbortController().signal);
+      expect(result?.nativeSessionId).toBe('ses_TEST');
+      expect(f.observation.firstLive).toMatchObject({ outer: 1, depth: 1 });
+      expect(f.observation.firstLive!.nested).toBeGreaterThanOrEqual(2);
+      expect(f.observation.clients).toBe(1);
+      expect(f.observation.clientDepth).toBe(0);
+      expect(f.observation.nativeReads).toBeGreaterThan(0);
+      expect(f.observation.nativeDepth).toBe(0);
+    }
+  } finally {
+    f.resetObservation();
+    expect(await f.provider.cleanup()).toBe(true);
+  }
+});
+
+test.each(['owner', 'outer guard'] as const)(
+  'synchronous client capture refuses %s loss at the actual native reference read', async mode => {
+    const f = await fixture(true, true), guardFailure = new Error('TEST outer observation refused');
+    try {
+      await f.provider.factory.open(f.request);
+      f.resetObservation();
+      f.observation.onLive = () => {
+        if (mode === 'owner') f.revokeOwner();
+        else f.observation.closeError = guardFailure;
+      };
+      await expect(f.readPermissions(new AbortController().signal))
+        .rejects.toMatchObject({ message: 'OpenCode V2 embedded session unavailable' });
+      expect(f.observation.firstLive).toMatchObject({ outer: 1, depth: 1 });
+      expect(f.observation.guardClosings).toBe(1);
+      expect(f.observation.clients).toBe(0);
+      expect(f.observation.nativeReads).toBe(0);
+    } finally {
+      f.resetObservation();
+      expect(await f.provider.cleanup()).toBe(true);
+    }
+  }
+);
+
+test.each(['callback', 'abort'] as const)(
+  'synchronous client capture preserves its exact %s error when outer closing also fails', async mode => {
+    const f = await fixture(true, true), controller = new AbortController();
+    const primary = mode === 'abort'
+      ? new DOMException('TEST original aborted capture', 'AbortError')
+      : new Error('TEST original capture callback failure');
+    try {
+      await f.provider.factory.open(f.request);
+      f.resetObservation();
+      f.observation.failureClosingError = new Error('TEST secondary closing failure');
+      if (mode === 'abort') controller.abort(primary);
+      else f.observation.onLive = () => { throw primary; };
+      await expect(f.readPermissions(controller.signal)).rejects.toBe(primary);
+      expect(f.observation.failureClosings).toBe(1);
+      expect(f.observation.clients).toBe(0);
+      expect(f.observation.nativeReads).toBe(0);
+    } finally {
+      f.resetObservation();
+      expect(await f.provider.cleanup()).toBe(true);
+    }
+  }
+);
 
 test('a replaced prepared binding cannot reach the delegate or change its closing selection', async () => {
   const f = await fixture();
