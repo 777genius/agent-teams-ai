@@ -8,8 +8,13 @@ import {
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
-import { managementValuesEqual } from '../management/identity.js';
+import {
+  canonicalManagementValue,
+  managementValuesEqual,
+  managementValuesEqualToProven,
+} from '../management/identity.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
@@ -180,12 +185,15 @@ export class PreparedRuntimeSourceSeed {
   ): Promise<PreparedRuntimeSourceSeed> {
     const originalSeed = structuredClone(seed);
     const originalDescriptor = secretFingerprintKdfSchema.parse(descriptor);
+    // Both private originals are proven canonical once; later checks compare against them.
+    canonicalManagementValue(originalSeed);
+    canonicalManagementValue(originalDescriptor);
     const lifetimeCurrent = (read?: OriginalProofRead) => {
       checkOriginal(assertOriginal, read);
       if (read !== undefined) assertRuntimeSourcePlainData(seed, descriptor);
       if (
-        !managementValuesEqual(seed, originalSeed) ||
-        !managementValuesEqual(descriptor, originalDescriptor)
+        !managementValuesEqualToProven(seed, originalSeed) ||
+        !managementValuesEqualToProven(descriptor, originalDescriptor)
       )
         held();
     };
@@ -684,7 +692,8 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     stable(read);
   };
   let recipeLost = false;
-  const assertRecipeCurrent = () => {
+  const assertRecipeCurrent = () => withVerificationPass(checkRecipeCurrent);
+  const checkRecipeCurrent = () => {
     if (Object.hasOwn(receipt, 'sourceIdentity') ||
         (Object.hasOwn(receipt, 'selectionFingerprintKdf') && receipt.selectionFingerprintKdf === undefined)) {
       checkVoid(options.assertOriginal);

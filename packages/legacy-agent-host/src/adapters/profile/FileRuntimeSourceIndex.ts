@@ -31,6 +31,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -379,6 +380,7 @@ export class FileRuntimeSourceIndex {
 
   publish(record: RuntimeSourceRecord, seedRevision: string): void {
     if (this.readOnly) held();
+    verificationBarrier();
     const index = this.read();
     const protectedInput = protectedRecord(record);
     const selected = protectedInput
@@ -427,6 +429,7 @@ export class FileRuntimeSourceIndex {
       this.check();
       if (runtimeDigest(this.read()) !== runtimeDigest(index)) held();
       renameSync(temporary, join(this.directory, 'index.json'));
+      verificationBarrier();
       this.observedDigest = runtimeDigest(next);
       if (process.platform !== 'win32') {
         const directory = openSync(
@@ -645,7 +648,11 @@ export function captureRuntimeSourceStructuralHistory(ports: {
   assertOriginal(): void;
   loseOriginal(): void;
 }) {
-  const read = () => {
+  // Same owner history: one complete (isolated, bracketed) observation per verification pass.
+  const observation = ports.memo ?? {};
+  const read = (): NonNullable<RuntimeSourceHistoryMemo['value']> =>
+    passObservation(observation, 'history', readHistory);
+  const readHistory = (): NonNullable<RuntimeSourceHistoryMemo['value']> => {
     ports.assertOriginal();
     // An identical, just re-proven file state needs no second listing, decode and validation.
     // The signature is taken before and after the full read, so a snapshot is only kept when
@@ -680,7 +687,11 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       for (const record of index.records)
         if (!rows.some((row) => row.commandId === record.commandId)) held();
       ports.assertOriginal();
-      const result = { index, rows };
+      const fresh = { index, rows };
+      // Content equal to the shared snapshot keeps that snapshot object, so later comparisons
+      // against frames taken from it are identity checks instead of re-walking equal records.
+      const result =
+        memo?.value !== undefined && isDeepStrictEqual(memo.value, fresh) ? memo.value : fresh;
       if (before !== undefined && memo !== undefined && ports.stateSignature?.() === before) {
         memo.signature = before;
         memo.at = monotonicMs();
@@ -696,6 +707,8 @@ export function captureRuntimeSourceStructuralHistory(ports: {
   const frame = read();
   const assertCurrent = () => {
     const next = read();
+    // Deep strict equality is reflexive: the same snapshot trivially satisfies every check below.
+    if (next === frame) return next.index;
     try {
       for (const record of frame.index.records)
         if (
@@ -709,7 +722,8 @@ export function captureRuntimeSourceStructuralHistory(ports: {
         const current = next.rows.find((value) => value.commandId === row.commandId);
         if (
           !current ||
-          !isDeepStrictEqual(immutableSourceCommand(current), immutableSourceCommand(row))
+          (current !== row &&
+            !isDeepStrictEqual(immutableSourceCommand(current), immutableSourceCommand(row)))
         )
           held();
         if (

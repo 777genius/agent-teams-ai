@@ -34,6 +34,7 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 
 export interface PreparedRuntimeMemberLaunch {
   readonly entry: MemberEntry;
@@ -203,16 +204,17 @@ export function prepareRuntimeOpenCodeMember(
     return result;
   };
   let assertReadinessOriginal = () => {};
-  const assertPreparationCurrent = () => {
-    assertCurrent();
-    if (
-      preparation.launch !== launchAdmission ||
-      launchAdmission?.deadlineMs !== originalDeadlineMs
-    )
-      throw new RuntimeOwnerError('hold');
-    assertReadinessOriginal();
-    preparation.assertCurrent();
-  };
+  const assertPreparationCurrent = () =>
+    withVerificationPass(() => {
+      assertCurrent();
+      if (
+        preparation.launch !== launchAdmission ||
+        launchAdmission?.deadlineMs !== originalDeadlineMs
+      )
+        throw new RuntimeOwnerError('hold');
+      assertReadinessOriginal();
+      preparation.assertCurrent();
+    });
   const prepareLauncher = async (
     deadlineMs?: number
   ): Promise<PreparedRuntimeMemberLaunch | undefined> => {

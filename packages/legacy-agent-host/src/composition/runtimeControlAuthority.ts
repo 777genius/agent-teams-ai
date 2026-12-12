@@ -19,6 +19,7 @@ import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import type { CapturedProviderCurrent, TeamOwner } from '../team/TeamOwner.js';
 
 /** A no-Launch Team may still own initial sessions. Inspect originals without preparing material. */
@@ -678,18 +679,20 @@ export function assertRuntimeMemberCurrent(
   entry: MemberEntry,
   requireLiveEndpoint = true
 ): void {
-  ports.options.assertWriter();
-  ports.assertAvailable(entry.binding.teamId);
-  ports.readMemberProfilePairs(entry);
-  ports.assertCapturedRosterCurrent(entry.team, entry.profile.principalId);
-  if (
-    ports.isSealed() ||
-    (requireLiveEndpoint &&
-      entry.endpointExpiresAtMs !== undefined &&
-      Date.now() >= entry.endpointExpiresAtMs) ||
-    !entry.team.owner.authorizeMemberBinding(entry.binding, 'dispatch')
-  )
-    throw new RuntimeOwnerError('forbidden');
+  withVerificationPass(() => {
+    ports.options.assertWriter();
+    ports.assertAvailable(entry.binding.teamId);
+    ports.readMemberProfilePairs(entry);
+    ports.assertCapturedRosterCurrent(entry.team, entry.profile.principalId);
+    if (
+      ports.isSealed() ||
+      (requireLiveEndpoint &&
+        entry.endpointExpiresAtMs !== undefined &&
+        Date.now() >= entry.endpointExpiresAtMs) ||
+      !entry.team.owner.authorizeMemberBinding(entry.binding, 'dispatch')
+    )
+      throw new RuntimeOwnerError('forbidden');
+  });
 }
 
 export function readRuntimeProviderAuthority(

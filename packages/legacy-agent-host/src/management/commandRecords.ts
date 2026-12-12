@@ -107,6 +107,8 @@ export const storedModelProbeCancellationSchema = z
 export type StoredModelProbeCancellation = z.infer<typeof storedModelProbeCancellationSchema>;
 export interface ManagementCommandStore {
   read(commandId: string): StoredManagementCommand | undefined;
+  /** canonicalManagementValue() of exactly what read() returns now; undefined when absent. */
+  readCanonical?(commandId: string): string | undefined;
   write(record: StoredManagementCommand): void;
   list(): Iterable<StoredManagementCommand>;
   readCancellation?(commandId: string): StoredModelProbeCancellation | undefined;

@@ -13,7 +13,16 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
-import { runtimeSourceNativeIdentityMatches } from './runtimeSourceQualification.js';
+import {
+  verificationBarrier,
+  verificationFence,
+  verificationInterval,
+  withVerificationPass,
+} from '../adapters/fs/verificationPass.js';
+import {
+  assertRuntimeSourceQualification,
+  runtimeSourceNativeIdentityMatches,
+} from './runtimeSourceQualification.js';
 export { runtimeSourceNativeIdentityMatches } from './runtimeSourceQualification.js';
 import { readStoredRuntimeSourcePublication } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import {
@@ -387,7 +396,10 @@ export function captureRuntimeSourceRecipeOriginalInput(
       if (!isDeepStrictEqual(selected, record)) held();
     }
   };
-  const metadataCurrent = () => {
+  const metadataCurrent = () => withVerificationPass(checkMetadata);
+  const checkMetadata = () => {
+    // Both sides of every qualification bracket below observe the originals themselves.
+    if (record) verificationInterval();
     stable();
     if (!record) return;
     if (!seed || !receipt || receipt.phase !== 'published' || receipt.resourceHeld)
@@ -398,7 +410,15 @@ export function captureRuntimeSourceRecipeOriginalInput(
       if (!isDeepStrictEqual(selectedHeader.value.fingerprintKdf, receipt.selectionFingerprintKdf))
         held();
     }
-    ports.assertQualification(seed, record.candidate);
+    if (ports.assertQualification === assertRuntimeSourceQualification) {
+      // The Host's own qualification is a pure in-memory comparison.
+      ports.assertQualification(seed, record.candidate);
+      verificationInterval();
+    } else {
+      // Any other injected qualification may have effects and is never shared by a pass.
+      verificationFence(() => ports.assertQualification(seed, record.candidate));
+      verificationBarrier();
+    }
     stable();
     if (
       record.candidate.nativeCli &&

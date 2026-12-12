@@ -29,6 +29,7 @@ export {
   runtimeSourceManagementProfile,
 } from './runtimeRecipe.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { passGuard, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { managementValuesEqual } from '../management/identity.js';
 import {
   PreparedRuntimeSourceBase,
@@ -392,7 +393,7 @@ export class RuntimeSourceRecipeOriginal {
     if (this.#lost) held();
     const prepared = this.#prepared ?? held();
     try {
-      prepared();
+      withVerificationPass(() => passGuard(this, prepared));
     } catch (error) {
       this.#lost = true;
       throw error;

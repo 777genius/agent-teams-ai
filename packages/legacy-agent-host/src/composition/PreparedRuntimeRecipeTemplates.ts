@@ -7,6 +7,7 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
+import { passGuard, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -408,6 +409,14 @@ export class PreparedRuntimeProfileIdentity {
     entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
     readMetadata: () => MemberProfilePairs
   ): MemberProfilePairs {
+    // One synchronous verification pass: repeated original observations are shared, never cached.
+    return withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata));
+  }
+
+  static #readPairs(
+    entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
+    readMetadata: () => MemberProfilePairs
+  ): MemberProfilePairs {
     const base = entry.baseProfileIdentity,
       profile = entry.profileIdentity;
     if (!PreparedRuntimeProfileIdentity.is(base) || !PreparedRuntimeProfileIdentity.is(profile))
@@ -527,7 +536,9 @@ export class PreparedRuntimeProfileIdentity {
           if (observation === undefined) original.assertCurrent();
           else original.#current(observation);
         } else if (!ProfilePairObservation.includes(observation, issued)) {
-          checkTemplateGuard(originalCurrent.call(options));
+          // The launch's this-free team guard closure runs once per verification pass for every
+          // member identity that shares it.
+          passGuard(originalCurrent, () => checkTemplateGuard(originalCurrent.call(options)));
         }
         assertParent();
         if (
@@ -572,21 +583,23 @@ export class PreparedRuntimeProfileIdentity {
 
   assertCurrent(): void {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    this.#current();
+    withVerificationPass(() => this.#current());
   }
 
   /** A copied descriptor cannot transfer a proof to another physical Header owner. */
   assertHeader(identity: CapturedHostFingerprintIdentity): void {
-    this.assertCurrent();
-    identity.assertCurrent();
-    if (identity.value !== this.#header.value) profileHeld();
-    this.assertCurrent();
-    identity.assertCurrent();
+    withVerificationPass(() => {
+      this.assertCurrent();
+      identity.assertCurrent();
+      if (identity.value !== this.#header.value) profileHeld();
+      this.assertCurrent();
+      identity.assertCurrent();
+    });
   }
 
   digest(profile: RuntimeMemberProfile): string {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    return this.#digest(profile);
+    return withVerificationPass(() => this.#digest(profile));
   }
 
   #digest(profile: RuntimeMemberProfile, observation?: ProfilePairObservation): string {

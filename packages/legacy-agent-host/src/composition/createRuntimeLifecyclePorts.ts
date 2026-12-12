@@ -21,6 +21,7 @@ import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort, TeamBinding } from '../team/contracts.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { ModelProbeOwner } from '../management/ModelProbeOwner.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 
 /** Revoke and join the exact existing member endpoint; no replacement is constructed. */
 export async function closeRuntimeEndpoint(entry: MemberEntry): Promise<void> {
@@ -369,19 +370,20 @@ export function createRuntimeLaunchOpeningPorts(
         input = request(entry, launch);
       const profile = structuredClone(entry.profile),
         pairs = readMemberProfilePairs(entry);
-      const stable = () => {
-        options.assertWriter();
-        if (
-          options.entries !== entries ||
-          options.runtime !== runtime ||
-          selected(memberId) !== entry ||
-          readLaunch() !== launch ||
-          !isDeepStrictEqual(entry.profile, profile) ||
-          !isDeepStrictEqual(request(entry, launch), input) ||
-          !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
-        )
-          throw new RuntimeOwnerError('hold');
-      };
+      const stable = () =>
+        withVerificationPass(() => {
+          options.assertWriter();
+          if (
+            options.entries !== entries ||
+            options.runtime !== runtime ||
+            selected(memberId) !== entry ||
+            readLaunch() !== launch ||
+            !isDeepStrictEqual(entry.profile, profile) ||
+            !isDeepStrictEqual(request(entry, launch), input) ||
+            !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
+          )
+            throw new RuntimeOwnerError('hold');
+        });
       const assertAttempt: typeof original.assertAttempt = (before, current) => {
         stable();
         const phase = original.assertAttempt(before, current);

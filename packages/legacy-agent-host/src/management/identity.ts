@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 export function canonicalManagementValue(value: unknown): string {
   const canonical = (entry: unknown): unknown => {
@@ -20,6 +21,15 @@ export function canonicalManagementValue(value: unknown): string {
 /** Compare private captured values without creating a fingerprint of their credentials. */
 export function managementValuesEqual(left: unknown, right: unknown): boolean {
   return canonicalManagementValue(left) === canonicalManagementValue(right);
+}
+
+/**
+ * managementValuesEqual() against a private original that was already canonicalized successfully
+ * and is never mutated. A strictly deep-equal value has exactly the same canonical form, so the
+ * serialization only runs when the cheap structural comparison differs.
+ */
+export function managementValuesEqualToProven(value: unknown, proven: unknown): boolean {
+  return isDeepStrictEqual(value, proven) || managementValuesEqual(value, proven);
 }
 
 /** Stable matching for private management intents. Raw auth inputs are never journaled. */

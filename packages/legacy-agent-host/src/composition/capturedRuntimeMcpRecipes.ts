@@ -39,6 +39,7 @@ import type {
   PreparedHostLauncher,
 } from '../owned-process/HostWindowsLaunch.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import { passObservation } from '../adapters/fs/verificationPass.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u);
 const id = z
@@ -243,6 +244,8 @@ function preparedBasePair(
   return { baseRecipeDigest: identity.digest(base), baseRecipeIdentity: identity.identity };
 }
 
+const mcpArtifactReads = {};
+
 /** Original artifact integrity only; this never supplies an executable recipe or current authority. */
 export function validateCapturedRuntimeMcpRecipe(
   store: TeamOwnerStore,
@@ -250,8 +253,14 @@ export function validateCapturedRuntimeMcpRecipe(
   reference: CapturedRuntimeMcpReference,
   cwd: string
 ): void {
-  const original = capturedRuntimeMcpReferencesSchema.element.parse(reference);
-  const artifact = readArtifact(store, id.parse(commandId), original.memberId, original.digest);
+  const original = capturedRuntimeMcpReferencesSchema.element.parse(reference),
+    selected = id.parse(commandId);
+  // One artifact observation per verification pass for the same store, command, member and digest.
+  const artifact = passObservation<ReturnType<typeof readArtifact>>(
+    mcpArtifactReads,
+    JSON.stringify([store.directory, selected, original.memberId, original.digest]),
+    () => readArtifact(store, selected, original.memberId, original.digest)
+  );
   if (!artifact || artifact.cwd !== cwd) return held();
 }
 

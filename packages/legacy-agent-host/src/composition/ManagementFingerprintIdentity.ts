@@ -1,5 +1,10 @@
 import { FileHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import { managementValuesEqual } from '../management/identity.js';
+import {
+  canonicalManagementValue,
+  managementValuesEqual,
+  managementValuesEqualToProven,
+} from '../management/identity.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -82,9 +87,12 @@ export class ManagementFingerprintIdentity {
     const assertCurrent = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
-        this.assertIdentityCurrent();
-        existing.assertCurrent();
-        if (!managementValuesEqual(descriptor, expected)) throw new ManagementCommandError('held');
+        withVerificationPass(() => {
+          this.assertIdentityCurrent();
+          existing.assertCurrent();
+        });
+        if (!managementValuesEqualToProven(descriptor, expected))
+          throw new ManagementCommandError('held');
       } catch (error) { lost = true; throw error; }
     };
     assertCurrent();
@@ -97,15 +105,21 @@ export class ManagementFingerprintIdentity {
     if (original.selectionFingerprintKdf === undefined) throw new ManagementCommandError('held');
     const header = this.observeExistingHeader(original.selectionFingerprintKdf);
     let lost = false;
+    // The private original never changes; its canonical form is prepared once.
+    const originalForm = canonicalManagementValue(original);
     const assertOriginal = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
-        this.assertIdentityCurrent();
-        header.assertCurrent();
-        const current = this.commands.read(original.commandId);
-        if (!current || !managementValuesEqual(saved, original) || !managementValuesEqual(current, original))
-          throw new ManagementCommandError('held');
-        header.assertCurrent();
+        withVerificationPass(() => {
+          this.assertIdentityCurrent();
+          header.assertCurrent();
+          const current = this.commands.readCanonical
+            ? this.commands.readCanonical(original.commandId)
+            : canonicalOf(this.commands.read(original.commandId));
+          if (current !== originalForm || !managementValuesEqualToProven(saved, original))
+            throw new ManagementCommandError('held');
+          header.assertCurrent();
+        });
       } catch (error) {
         lost = true;
         // A receipt failure may be local, but observed physical namespace loss is not.
@@ -141,4 +155,8 @@ export class ManagementFingerprintIdentity {
     }
     return this.file;
   }
+}
+
+function canonicalOf(value: unknown): string | undefined {
+  return value === undefined ? undefined : canonicalManagementValue(value);
 }

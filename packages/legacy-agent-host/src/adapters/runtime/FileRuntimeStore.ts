@@ -12,6 +12,7 @@ import type {
 } from '../../runtime/contracts.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../runtime/identity.js';
 import { FileCheckpointStorage } from './FileCheckpointStorage.js';
+import { verificationBarrier, verificationFence } from '../fs/verificationPass.js';
 import { FileRuntimeEventStorage } from './FileRuntimeEventStorage.js';
 import { validateConversationMarker } from '../../runtime/runtimeConversation.js';
 import type {
@@ -272,8 +273,9 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
         throw new RuntimeOwnerError('hold');
       }
     };
+    // The lock fence is a verification boundary (no outer pass observation is reused inside).
     return locks.withFileLockSync(join(directory, 'member'), () =>
-      action({
+      verificationFence(() => action({
         get: () => read(path),
         metadata: () => {
           try {
@@ -303,8 +305,9 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
           if (bytes > (purpose === 'growth' ? this.growthLimit : this.maxStateBytes))
             throw new RuntimeOwnerError(purpose === 'growth' ? 'busy' : 'hold');
           atomic.writeJsonFileSync(path, record);
+          verificationBarrier();
         },
-      })
+      }))
     );
   }
 

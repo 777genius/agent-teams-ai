@@ -19,6 +19,7 @@ import { digest, safeSegment } from '../../team/identity.js';
 
 import type { TeamStore } from '../../team/ports.js';
 import { withTeamFileFence, writeTeamJson } from './ControllerAdapter.js';
+import { passObservation } from '../fs/verificationPass.js';
 
 type DirectoryIdentity = Readonly<{
   path: string;
@@ -109,6 +110,8 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
   return directories;
 }
 
+const namespaceWalks = {};
+
 export class TeamOwnerStore implements TeamStore {
   readonly directory: string;
   private readonly teamName: string;
@@ -124,18 +127,24 @@ export class TeamOwnerStore implements TeamStore {
     // Trusted composition chooses the namespace. Never follow a symlink into ambient data.
     this.directory = join(root, 'teams', safeSegment(teamName), '.host-owner');
     this.teamName = teamName;
-    let part = parse(this.directory).root;
-    for (const segment of this.directory.slice(part.length).split(sep)) {
-      part = join(part, segment);
-      try {
-        const stat = lstatSync(part);
-        if (stat.isSymbolicLink() || !stat.isDirectory()) throw new TeamOwnerError('invalid');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        if (options.createNamespace === false) throw new TeamOwnerError('hold');
-        mkdirSync(part);
+    const walk = (): true => {
+      let part = parse(this.directory).root;
+      for (const segment of this.directory.slice(part.length).split(sep)) {
+        part = join(part, segment);
+        try {
+          const stat = lstatSync(part);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) throw new TeamOwnerError('invalid');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          if (options.createNamespace === false) throw new TeamOwnerError('hold');
+          mkdirSync(part);
+        }
       }
-    }
+      return true;
+    };
+    // A read-only open checks each path component once per verification pass; creation never shares.
+    if (options.createNamespace === false) passObservation(namespaceWalks, this.directory, walk);
+    else walk();
   }
 
   fenced<T>(action: () => T): T {

@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { managementDigest, managementValuesEqual } from '../../management/identity.js';
+import {
+  canonicalManagementValue,
+  managementDigest,
+  managementValuesEqual,
+} from '../../management/identity.js';
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -17,6 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { BigIntStats } from 'node:fs';
 
@@ -109,9 +114,30 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   }
 
   read(commandId: string): StoredManagementCommand | undefined {
-    const original = this.readRecord(commandId);
-    if (original?.kind === 'model.probe.cancelled') throw new ManagementCommandError('conflict');
-    return original;
+    return this.observeReceipt(commandId, (seen) => seen && structuredClone(seen.record));
+  }
+
+  readCanonical(commandId: string): string | undefined {
+    return this.observeReceipt(commandId, (seen) =>
+      seen === undefined ? undefined : (seen.form ??= canonicalManagementValue(seen.record))
+    );
+  }
+
+  /** One receipt observation per verification pass; the shared record is never handed out. */
+  private observeReceipt<T>(
+    commandId: string,
+    reuse: (seen: { record: StoredManagementCommand; form?: string } | undefined) => T
+  ): T {
+    return passObservation(
+      this,
+      'read:' + commandId,
+      () => {
+        const record = this.readRecord(commandId);
+        if (record?.kind === 'model.probe.cancelled') throw new ManagementCommandError('conflict');
+        return record && { record };
+      },
+      reuse
+    );
   }
 
   readCancellation(commandId: string): StoredModelProbeCancellation | undefined {
@@ -186,6 +212,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
 
   private persist(body: StoredCommand): void {
     if (this.readOnly) throw new ManagementCommandError('held');
+    verificationBarrier();
     this.checkDirectory();
     this.dropVerified();
     const path = this.path(body.commandId);
@@ -212,6 +239,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       }
       this.checkDirectory();
       renameSync(temporary, path);
+      verificationBarrier();
       this.syncDirectory();
     } finally {
       try {

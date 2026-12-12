@@ -18,6 +18,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { secretFingerprintKdfSchema } from '../../management/secretFingerprint.js';
+import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import type { BigIntStats } from 'node:fs';
 import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 
@@ -168,6 +169,7 @@ export class FileHostFingerprintIdentity {
         constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
         0o600
       );
+      verificationBarrier();
       const opened = fstatSync(fd, { bigint: true });
       const named = lstatSync(this.path, { bigint: true });
       this.checkDirectory();
@@ -209,6 +211,7 @@ export class FileHostFingerprintIdentity {
         }
     }
     this.syncDirectory();
+    verificationBarrier();
     const original = this.read();
     if (!original || !original.bytes.equals(bytes)) this.fail();
     return this.capture(original);
@@ -224,6 +227,13 @@ export class FileHostFingerprintIdentity {
   }
 
   private read(): Original | undefined {
+    if (this.lost) throw new HostFingerprintIdentityUnavailable();
+    // A pinned original is observed (directory, file, directory) once per verification pass.
+    if (this.original !== undefined) return passObservation(this, 'read', () => this.observe());
+    return this.observe();
+  }
+
+  private observe(): Original | undefined {
     this.checkDirectory();
     let fd: number | undefined;
     try {

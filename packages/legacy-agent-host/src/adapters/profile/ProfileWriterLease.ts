@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { passObservation } from '../fs/verificationPass.js';
 
 const require = createRequire(import.meta.url);
 const locks = require('agent-teams-controller/src/internal/fileLock.js') as {
@@ -91,8 +92,8 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
       acquireTimeoutMs: 0,
     });
     let released = false;
-    const assertCurrent = (): void => {
-      if (released) throw new ProfileWriterUnavailable();
+    const observation = {};
+    const observe = (): true => {
       const current = lstatSync(root);
       if (
         !current.isDirectory() ||
@@ -102,11 +103,18 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         recentRealpathSync(root) !== root
       )
         throw new ProfileWriterUnavailable();
+      return true;
+    };
+    const assertCurrent = (): void => {
+      if (released) throw new ProfileWriterUnavailable();
+      // One store-root identity observation per verification pass; fresh in every other context.
+      passObservation(observation, 'root', observe);
     };
     return new AcquiredProfileWriterLease(acquiredLeaseToken, root, assertCurrent, () => {
       if (released) return;
       try {
-        assertCurrent();
+        // Releasing the lock is an effect: always observe the root freshly first.
+        observe();
         unlock();
         released = true;
       } catch {

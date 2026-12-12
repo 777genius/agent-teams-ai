@@ -11,6 +11,7 @@ import { RuntimeOwnerError } from '../../runtime/contracts.js';
 
 import type { JsonValue } from '../../contracts.js';
 import type { TaskBoardPolicy, TeamBoardReadPolicy, TeamPolicyPort } from '../../team/ports.js';
+import { verificationFence } from '../fs/verificationPass.js';
 
 const require = createRequire(import.meta.url);
 
@@ -92,7 +93,12 @@ export function isCallerFacingTaskRefusal(error: unknown): error is Error {
   );
 }
 
-export const withTeamFileFence = lock.withFileLockSync;
+/** A lock fence is a verification boundary: its body never reuses outer pass observations. */
+export const withTeamFileFence = <T>(
+  scope: string,
+  action: () => T,
+  options?: { createParent?: boolean }
+): T => lock.withFileLockSync(scope, () => verificationFence(action), options);
 export const writeTeamJson = atomic.writeJsonFileSync;
 
 export function createTeamPolicy(root: string, teamName: string, reviewFlowDefaultsDirectory = root): TeamPolicyPort {
