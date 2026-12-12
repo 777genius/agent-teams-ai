@@ -24,12 +24,14 @@ const hostExecution = hostTeamSelectionKey('project-owner');
 const hostRun = hostTeamRunId('project-owner', 'launch', 'roster');
 
 /** The real launch helper must accept through the existing dialog before observing a run. */
-const preparedDialog = { dialogOpen: true, text: 'Launch team', errorNotice: null };
+type DialogDom = { dialogOpen: boolean; text: string; errorNotice: string | null };
+const preparedDialog: DialogDom = { dialogOpen: true, text: 'Launch team', errorNotice: null };
 
 function hostRenderer(
   api: Api,
   submitError?: Error,
-  dialog: { dialogOpen: boolean; text: string; errorNotice: string | null } = preparedDialog
+  dialog: DialogDom | (() => DialogDom) = preparedDialog,
+  observations?: { dialogs: unknown[]; submissions: number }
 ): Page {
   let accepted = false;
   const locator = (name: string): Locator =>
@@ -45,6 +47,7 @@ function hostRenderer(
       waitFor: async () => undefined,
       click: async () => {
         if (name !== 'Launch team') return;
+        if (observations) observations.submissions++;
         if (submitError) throw submitError;
         accepted = true;
       },
@@ -58,7 +61,19 @@ function hostRenderer(
         assert(accepted, 'A Host run can only be observed after the rendered launch intent');
         return hostRun;
       }
-      if (typeof fn === 'string' && fn.includes('errorNotice')) return structuredClone(dialog);
+      if (typeof fn === 'string' && fn.includes('errorNoticePresent')) {
+        const current = typeof dialog === 'function' ? dialog() : dialog;
+        const realm = { document: { querySelector: () => current.dialogOpen ? {
+          innerText: current.text,
+          querySelectorAll: () => current.errorNotice ? [{ innerText: current.errorNotice }] : [],
+        } : null } };
+        // Exercise the actual renderer projection with private text in the real input channel.
+        // eslint-disable-next-line sonarjs/code-eval
+        const value: unknown = runInNewContext(fn, realm, { timeout: 1000 });
+        const projected: unknown = JSON.parse(JSON.stringify(value));
+        observations?.dialogs.push(projected);
+        return projected;
+      }
       return undefined;
     },
   } as unknown as Page;
@@ -410,52 +425,121 @@ await test('a rejected launch before acceptance does not query another latest pa
   assert.equal(reads, 0);
 });
 
-await test('a failed model check in the dialog fails before Launch with the visible dialog text', async () => {
-  const failure =
-    'Runtime environment is not available - launch is blocked The captured Team selection or model evidence changed during preflight.';
-  const evidence: { name: string; value: unknown }[] = [];
-  const page = hostRenderer(
-    {
-      gatewayProvider: {
-        listGatewayBindings: () => [
-          {
-            memberName: 'team-lead',
-            managed: { modelId: 'gateway/model' },
-            managedModelRoute: 'gateway/model',
-          },
-        ],
+for (const clearsBeforeExpiry of [false, true]) {
+  await test(clearsBeforeExpiry
+    ? 'an error-free checking read restarts the full Launch failure grace without exporting private text'
+    : 'a failed model check fails before Launch without exporting private dialog text', async (t) => {
+    const privateValues = [secret, hostTeam, hostExecution, hostRun];
+    const failure =
+      'Runtime environment is not available - launch is blocked ' + privateValues.join(' ');
+    const evidence: { name: string; value: unknown }[] = [];
+    const observations = { dialogs: [] as unknown[], submissions: 0 };
+    let clock = 1000;
+    t.mock.method(Date, 'now', () => clock);
+    // The final observation in each sequence is the existing failure-evidence read.
+    const offsets = clearsBeforeExpiry
+      ? [0, 59_999, 60_000, 60_001, 120_000, 120_001, 120_001]
+      : [0, 59_999, 60_000, 60_000];
+    let reads = 0;
+    const page = hostRenderer(
+      {
+        gatewayProvider: {
+          listGatewayBindings: () => [
+            {
+              memberName: 'team-lead',
+              managed: { modelId: 'gateway/model' },
+              managedModelRoute: 'gateway/model',
+            },
+          ],
+        },
+        teams: {
+          getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
+          getTeamAgentRuntime: () => ({ members: {} }),
+        },
       },
-      teams: {
-        getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
-        getTeamAgentRuntime: () => ({ members: {} }),
+      new Error('Launch must not be clicked after a failed model check'),
+      () => {
+        const index = reads++, offset = offsets[index];
+        assert.ok(offset !== undefined, 'The dialog must settle within the bounded unit observations');
+        assert.equal(observations.submissions, 0);
+        clock = 1000 + offset;
+        return { dialogOpen: true, errorNotice: null,
+          text: clearsBeforeExpiry && index === 2
+            ? 'Checking providers... ' + privateValues.join(' ') : failure };
       },
-    },
-    new Error('Launch must not be clicked after a failed model check'),
-    { dialogOpen: true, text: failure, errorNotice: null }
-  );
-  const desktop = {
-    page,
-    dirs: { sandbox: '/TEST-owned-project' },
-    evidence: async (name: string, value: unknown) => {
-      evidence.push({ name, value });
-    },
-  } as unknown as DesktopFixture;
-  await assert.rejects(
-    () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
-    /model evidence changed during preflight/
-  );
-  const captured = evidence.find((row) => row.name === 'launch-dialog-prepare-error.json');
-  assert.deepEqual((captured?.value as { dialog?: unknown } | undefined)?.dialog, {
-    dialogOpen: true,
-    text: failure,
-    errorNotice: null,
+      observations
+    );
+    const desktop = {
+      page,
+      dirs: { sandbox: '/TEST-owned-project' },
+      evidence: async (name: string, value: unknown) => {
+        evidence.push({ name, value });
+      },
+    } as unknown as DesktopFixture;
+    let rejection: unknown;
+    await assert.rejects(
+      () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
+      (error) => {
+        rejection = error;
+        return error instanceof Error &&
+          error.message === 'The Launch dialog reported a failure before launch (blocked).';
+      }
+    );
+    const captured = evidence.find((row) => row.name === 'launch-dialog-prepare-error.json');
+    assert.deepEqual((captured?.value as { dialog?: unknown } | undefined)?.dialog, {
+      dialogOpen: true,
+      checking: false,
+      errorNoticePresent: false,
+      failure: 'blocked',
+    });
+    assert(!evidence.some((row) => row.name === 'launch-dialog-prepare-timeout.json'));
+    assert.equal(observations.submissions, 0);
+    assert.equal(reads, offsets.length);
+    assert.equal(clock - 1000, clearsBeforeExpiry ? 120_001 : 60_000);
+    assert.equal(observations.dialogs.length, offsets.length, 'bounded polls and one failure evidence read');
+    assert.deepEqual(observations.dialogs, offsets.map((_, index) => ({
+      dialogOpen: true, checking: clearsBeforeExpiry && index === 2, errorNoticePresent: false,
+      failure: clearsBeforeExpiry && index === 2 ? null : 'blocked',
+    })));
+    const exported = JSON.stringify({ evidence, returned: observations.dialogs,
+      thrown: rejection instanceof Error ? rejection.message : rejection });
+    for (const value of privateValues) assert(!exported.includes(value));
   });
-  assert(!evidence.some((row) => row.name === 'launch-dialog-prepare-timeout.json'));
+}
+
+await test('dialog checking still waits before exactly one Launch click without exporting private text', async () => {
+  const privateValues = [secret, hostTeam, hostExecution, hostRun];
+  const original = new Error('TEST original submit boundary');
+  const observations = { dialogs: [] as unknown[], submissions: 0 };
+  const evidence: unknown[] = [];
+  let reads = 0;
+  const page = hostRenderer({
+    gatewayProvider: { listGatewayBindings: () => [{ memberName: 'team-lead',
+      managed: { modelId: 'gateway/model' }, managedModelRoute: 'gateway/model' }] },
+    teams: { getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
+      getTeamAgentRuntime: () => ({ members: {} }) },
+  }, original, () => ++reads < 3
+    ? { dialogOpen: true, text: 'Checking providers... ' + privateValues.join(' '), errorNotice: null }
+    : preparedDialog, observations);
+  const desktop = { page, dirs: { sandbox: '/TEST-owned-project' },
+    evidence: async (_name: string, value: unknown) => { evidence.push(value); },
+  } as unknown as DesktopFixture;
+  await assert.rejects(() => launchOwnedTeam(desktop, hostTeam, 'saved-draft'), error => error === original);
+  assert.equal(reads, 3);
+  assert.equal(observations.submissions, 1);
+  assert.deepEqual(observations.dialogs, [
+    { dialogOpen: true, checking: true, errorNoticePresent: false, failure: null },
+    { dialogOpen: true, checking: true, errorNoticePresent: false, failure: null },
+    { dialogOpen: true, checking: false, errorNoticePresent: false, failure: null },
+  ]);
+  const exported = JSON.stringify({ evidence, returned: observations.dialogs, thrown: original.message });
+  for (const value of privateValues) assert(!exported.includes(value));
 });
 
-await test('failed acceptance observes UI, runtime and the visible dialog once without exporting identities', async () => {
+await test('failed acceptance observes UI, runtime and closed dialog facts once without exporting identities', async () => {
   let reads = 0;
   const outputs: unknown[] = [];
+  const privateValues = [secret, hostTeam, hostExecution, hostRun];
   const realm = {
     window: {
       __agentTeamsDevStore: {
@@ -473,12 +557,12 @@ await test('failed acceptance observes UI, runtime and the visible dialog once w
     },
     document: {
       querySelector: () => ({
-        innerText: 'Launch team\n  The checks took too long',
+        innerText: 'Launch team\n  The checks took too long ' + privateValues.join(' '),
         querySelector: (selector: string) =>
           selector.startsWith('button')
             ? { disabled: true, querySelector: () => ({ textContent: secret }) }
             : { textContent: secret },
-        querySelectorAll: () => [{ innerText: 'The checks took too long' }],
+        querySelectorAll: () => [{ innerText: 'The checks took too long ' + privateValues.join(' ') }],
       }),
     },
   };
@@ -509,8 +593,9 @@ await test('failed acceptance observes UI, runtime and the visible dialog once w
           runtime: { runIdPresent: true, runIdChanged: true },
           dialog: {
             dialogOpen: true,
-            text: 'Launch team The checks took too long',
-            errorNotice: 'The checks took too long',
+            checking: false,
+            errorNoticePresent: true,
+            failure: 'notice',
           },
         });
       },
@@ -522,4 +607,5 @@ await test('failed acceptance observes UI, runtime and the visible dialog once w
   assert.equal(outputs.length, 3);
   assert(!JSON.stringify(outputs).includes(secret));
   assert(!JSON.stringify(outputs).includes(hostRun));
+  for (const value of privateValues) assert(!JSON.stringify(outputs).includes(value));
 });

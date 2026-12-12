@@ -166,7 +166,8 @@ async function fixture(t: TestContext) {
             outputBytes: 8192,
             outputEvents: 128,
             pendingInteractions: 8,
-            timeoutMs: 1000,
+            // Match the normal Desktop member allowance from buildHostProfile.ts.
+            timeoutMs: 300_000,
           },
         },
       ],
@@ -460,7 +461,7 @@ test('actual capture persists worktree intent before Git, then captures real tar
   assert.deepEqual(live.connection.readRoster(), roster);
   assert.equal(live.observed.length, 1, 'only the original lead has an allocated provider');
   const pending = await invoke({ phase: 'capture', remainingMs: 100_000 });
-  assert.ok(pending.ok && 'liveRosterPending' in pending);
+  assert.deepEqual(pending, response, 'duplicate capture retains the exact original private view');
   const wrong = await invoke({ phase: 'continue', captureDigest: 'f'.repeat(64), remainingMs: 100_000 });
   assert.deepEqual(wrong, pending);
   assert.equal(live.observed.length, 1);

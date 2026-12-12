@@ -226,10 +226,9 @@ export async function captureNativeLaunchDiagnostics(
 
 export interface LaunchDialogUi {
   dialogOpen: boolean;
-  /** Visible dialog text: UI labels and Host messages, never credentials. */
-  text: string;
-  /** Red error notices (local error, funding error) and alerts of the open dialog. */
-  errorNotice: string | null;
+  checking: boolean;
+  errorNoticePresent: boolean;
+  failure: 'notice' | 'blocked' | 'provider-preparation' | 'provider-error' | null;
 }
 
 function readLaunchDialogUi(): LaunchDialogUi {
@@ -244,14 +243,18 @@ function readLaunchDialogUi(): LaunchDialogUi {
         .map(visible)
         .filter(Boolean)
     : [];
-  return {
-    dialogOpen: Boolean(dialog),
-    text: dialog ? visible(dialog).slice(0, 1800) : '',
-    errorNotice: notices.length ? [...new Set(notices)].join(' | ').slice(0, 600) : null,
+  // Arbitrary UI/Host messages stay in the renderer; only closed facts cross evaluate.
+  const text = dialog ? visible(dialog).slice(0, 1800) : '';
+  return { dialogOpen: Boolean(dialog), checking: /checking/i.test(text),
+    errorNoticePresent: notices.length > 0,
+    failure: notices.length > 0 ? 'notice'
+      : /\bis blocked\b/.test(text) ? 'blocked'
+        : /Failed to prepare selected providers/.test(text) ? 'provider-preparation'
+          : /\bERR\b/.test(text) ? 'provider-error' : null,
   };
 }
 
-/** One bounded read of the open Launch dialog. */
+/** One bounded read returning closed facts about the open Launch dialog. */
 export function readLaunchDialog(page: Pick<Page, 'evaluate'>): Promise<LaunchDialogUi> {
   return withDeadline(
     'launch dialog observation',
@@ -262,21 +265,21 @@ export function readLaunchDialog(page: Pick<Page, 'evaluate'>): Promise<LaunchDi
 
 /** Model checks still running: a 'checking...' row or the in-progress provider summary. */
 export function launchDialogChecking(ui: LaunchDialogUi): boolean {
-  return /checking/i.test(ui.text);
+  return ui.checking === true;
 }
 
 /**
- * A definitive dialog failure, or null. The harness runs the English UI: a failed preparation reads
- * 'Runtime environment is not available - launch is blocked', a failed provider row shows 'ERR'.
+ * A fixed dialog failure classification, or null. Raw notices never become a harness error.
  */
-export function launchDialogError(ui: LaunchDialogUi): string | null {
-  if (ui.errorNotice) return ui.errorNotice;
-  return /\bis blocked\b|Failed to prepare selected providers|\bERR\b/.test(ui.text)
-    ? ui.text
-    : null;
+export function launchDialogError(ui: LaunchDialogUi): LaunchDialogUi['failure'] {
+  switch (ui.failure) {
+    case 'notice': case 'blocked': case 'provider-preparation': case 'provider-error':
+      return ui.failure;
+    default: return null;
+  }
 }
 
-/** Diagnostic only: the dialog as the user saw it when a Launch step failed. */
+/** Diagnostic only: closed dialog facts when a Launch step failed. */
 export async function captureLaunchDialogEvidence(
   desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
   file: string,
@@ -343,7 +346,7 @@ export async function captureNativeLaunchAcceptanceFailure(
       () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceRuntime)})(${input})`),
       5_000
     ).catch(() => null),
-    // The same dialog capture as a failed preparation: its text and the local error notice.
+    // The same closed dialog facts as a failed preparation; never raw text or notices.
     readLaunchDialog(desktop.page).catch(() => null),
   ]);
   await desktop.evidence('launch-acceptance-failure.json', { ui, runtime, dialog });

@@ -685,7 +685,7 @@ export async function launchOwnedTeam(
   // The Host checks the participants' models one after another, each within one Launch check budget.
   const prepareTimeoutMs = (1 + saved.members.length) * LAUNCH_CAPTURE_BUDGET_MS + 60_000;
   let failureSince: number | null = null;
-  let dialogFailure: string | null = null;
+  let dialogFailure: ReturnType<typeof launchDialogError> = null;
   await poll(
     'original Host Launch dialog prepares its saved roster',
     async () => {
@@ -703,7 +703,7 @@ export async function launchOwnedTeam(
         failureSince ??= Date.now();
         if (Date.now() - failureSince < LAUNCH_DIALOG_FAILURE_GRACE_MS) return false;
         dialogFailure = failure;
-        throw new Error(`The Launch dialog reported a failure before launch: ${failure}`);
+        throw new Error(`The Launch dialog reported a failure before launch (${failure}).`);
       }
       failureSince = null;
       // While any model check runs, an enabled submit only queues the click behind the checks.
@@ -714,7 +714,7 @@ export async function launchOwnedTeam(
     },
     prepareTimeoutMs
   ).catch(async (error: unknown) => {
-    // Diagnostic only: visible dialog text (UI labels, no credentials) when the roster never prepares.
+    // Diagnostic only: closed dialog facts when the roster never prepares.
     await captureLaunchDialogEvidence(
       desktop,
       dialogFailure ? 'launch-dialog-prepare-error.json' : 'launch-dialog-prepare-timeout.json',

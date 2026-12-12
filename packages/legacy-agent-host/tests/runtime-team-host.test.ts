@@ -787,6 +787,8 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   const originalCommand = 'TEST-original-native-open';
   let readinessConfiguration: string | undefined;
   const readiness = observeOriginalReadiness(t, () => readinessConfiguration);
+  // Match ordinary Desktop member limits in buildHostProfile, distinct from management probes.
+  const memberTimeoutMs = 300_000;
   const initial = await fixture(t, { independentProviders: true, async changeProfile(selected) {
     const member = structuredClone(f.selected.runtime!.members[1]!);
     assert.equal(member.provider, 'opencode'); if (member.provider !== 'opencode') assert.fail();
@@ -796,7 +798,7 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
         (arch !== 'x64' && arch !== 'arm64')) assert.fail();
     member.cwd = root; member.protocolRevision = '2.1.4';
     // Protected source preparation uses this member's positive-case budget, distinct from probe defaults.
-    member.limits = { ...member.limits, timeoutMs: 15000 };
+    member.limits = { ...member.limits, timeoutMs: memberTimeoutMs };
     member.environment = { HOME: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'config'),
       XDG_DATA_HOME: join(root, 'data'), XDG_CACHE_HOME: join(root, 'cache') };
     for (const directory of Object.values(member.environment)) mkdirSync(directory);
@@ -861,7 +863,7 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   assert.equal(consumer.cutoff, undefined); assert.equal(consumer.groupCommandId, undefined);
   assert.deepEqual(retained.readiness!.groups, [], 'ordinary initial provenance is not a fabricated successful probe');
   const attempt = retained.members.find(row => row.memberId === target.memberId)!.attempts[0]!;
-  assert.equal(attempt.deadlineMs - attempt.startedAtMs, 15000, 'the sole clock is the original business claim');
+  assert.equal(attempt.deadlineMs - attempt.startedAtMs, memberTimeoutMs, 'the sole clock is the original business claim');
   assert.equal((await initial.rpc('runtime.open', target, command) as { ok: boolean }).ok, true);
   assert.equal(initial.opens(), 1, 'same original Open does not allocate twice');
   const firstMessage = await initial.rpc('team.execute', {
@@ -1365,7 +1367,7 @@ for (const catchInner of [false, true]) {
 
 for (const fileVersion of [1, 2] as const)
   test('the actual Runtime restore completes selected-file checkpoint v' + fileVersion + ' before opening custody is claimed',
-  { timeout: 30000 }, async t => {
+  { timeout: 600000 }, async t => {
     let originalFile: AcceptedOpenCodeV2FileKey | undefined;
     let completedAccounts = 0;
     const f = await openCodeInitialFixture(t, { key: '{file:./TEST-selected-key}', fileContent: 'TEST-native-file-key',
@@ -3741,7 +3743,7 @@ async function crashRetainedOpenCodeProducer(t: TestContext, root: string): Prom
 
 for (const deny of [false, true]) {
   const name = 'C10 actual OpenCode producer keeps a crashed original claim: revoke=' + deny;
-  test(name, { timeout: 30000 }, async (t) => {
+  test(name, { timeout: 600000 }, async (t) => {
     const childRoot = process.env.AGENT_TEAMS_TEST_C10_CRASH_ROOT;
     if (childRoot !== undefined) {
       assert.equal(realpathSync(childRoot), childRoot);

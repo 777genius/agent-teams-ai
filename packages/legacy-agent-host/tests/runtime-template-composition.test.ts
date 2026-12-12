@@ -17,6 +17,8 @@ import { createHostProviderManagementComposition } from '../dist/composition/cre
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
+import { RuntimeTeamInitialization } from '../dist/composition/RuntimeTeamInitialization.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { SecretFingerprintError } from '../dist/management/secretFingerprint.js';
@@ -24,6 +26,7 @@ import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
+import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 
 const options = { concurrency: false, timeout: 15_000 };
 const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
@@ -454,7 +457,7 @@ for (const loss of ['writer', 'original'] as const) {
       if (loss === 'writer') f.revoke();
       else f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-replaced';
       release.resolve();
-      await assert.rejects(pending, held);
+      await assert.rejects(pending, loss === 'writer' ? HostFingerprintIdentityUnavailable : held);
       assert.throws(() => composition.captureTemplates(), held);
       assert.deepEqual(readFileSync(f.header), header);
       if (loss === 'original') {
@@ -475,62 +478,65 @@ for (const loss of ['writer', 'original'] as const) {
 
 test('Host initialization retains original owner loss after restoration without provider allocation', options, async t => {
   const f = fixture(t), composition = f.create(), revision = f.profile.owner.revision;
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const runtimeHeld = (error: unknown) => error instanceof RuntimeOwnerError && error.code === 'hold';
-  let providerCalls = 0, sourcePreparations = 0;
-  const create = (initializeSources: () => Promise<void>) => new RuntimeTeamCoordinator({
-    profile: f.profile, teams: new Map(), initializeSources,
-    captureFingerprintIdentity: composition.captureFingerprintIdentity,
-    captureTemplates: composition.captureTemplates,
-    assertWriter: () => {
-      t.signal.throwIfAborted();
-      composition.captureFingerprintIdentity().assertCurrent();
-    },
-    createProvider() {
-      providerCalls++;
-      return assert.fail('TEST metadata initialization cannot allocate a provider');
-    },
-  });
-  const original = create(async () => {
-    sourcePreparations++;
-    await composition.initialize();
-    entered.resolve();
-    await release.promise;
-  });
-  const pending = original.initialize(), drained = Promise.allSettled([pending]);
-  let fresh: RuntimeTeamCoordinator | undefined;
-  try {
-    await Promise.race([entered.promise, pending.then(() =>
-      assert.fail('TEST initialization must wait at its original source boundary'))]);
-    assert.ok(composition.captureTemplates(), 'the real source preparation completed before the pause');
-    const header = readFileSync(f.header);
-    assert.equal(sourcePreparations, 1);
-    assert.equal(providerCalls, 0);
+  const identity = composition.captureFingerprintIdentity(), header = readFileSync(f.header);
+  await composition.initialize();
+  assert.throws(() => composition.captureTemplates(), held);
+  let restorations = 0, materialCalls = 0;
+  const current = () => { t.signal.throwIfAborted(); identity.assertCurrent(); };
+  const unexpected = (): never => {
+    materialCalls++;
+    return assert.fail('TEST metadata initialization cannot qualify or install a provider entry');
+  };
+  const create = () => {
+    const teams = new Map<string, HostedTeam>(), entries = new Map<string, MemberEntry>();
+    const captures = new RuntimeTeamCaptures({
+      profile: f.profile, hostIncarnation: 'TEST-metadata-host', teams,
+      assertCurrent: current, assertOriginal: current,
+      captureFingerprintIdentity: composition.captureFingerprintIdentity,
+      readRuntimeSiblings: unexpected, readQualified: unexpected,
+      install: unexpected, installMetadata: unexpected,
+    });
+    const initialization = new RuntimeTeamInitialization({
+      profile: f.profile, teams, captures, entries, install: unexpected, assertCurrent: current,
+    });
+    return { captures, entries, initialization };
+  };
+  const original = create(), restore = original.captures.restore;
+  t.mock.method(original.captures, 'restore', function (this: RuntimeTeamCaptures, ...args: Parameters<typeof restore>) {
+    const value = restore.apply(this, args);
+    restorations++;
     f.profile.owner.revision = 'TEST-replaced-owner-during-initialization';
-    release.resolve();
+    return value;
+  });
+  const pending = original.initialization.initialize(), drained = Promise.allSettled([pending]);
+  let fresh: ReturnType<typeof create> | undefined;
+  try {
     await assert.rejects(pending, runtimeHeld);
+    assert.equal(original.initialization.ready, false);
+    assert.equal(original.entries.size, 0);
+    assert.equal(restorations, 1, 'loss follows the actual original metadata restoration');
+    assert.equal(materialCalls, 0);
     f.profile.owner.revision = revision;
-    await assert.rejects(original.initialize(), runtimeHeld,
+    assert.equal(original.initialization.initialize(), pending);
+    await assert.rejects(original.initialization.initialize(), runtimeHeld,
       'restoring the original profile cannot retry its refused initialization');
-    assert.equal(sourcePreparations, 1, 'the original initializer does not repeat source preparation');
-    fresh = create(() => composition.initialize());
-    await fresh.initialize();
-    await assert.rejects(original.initialize(), runtimeHeld,
-      'a fresh valid coordinator cannot revive the previous refused initializer');
-    assert.equal(sourcePreparations, 1);
-    assert.equal(providerCalls, 0);
+    await original.initialization.settlePreparations();
+    assert.equal(original.initialization.initialize(), pending, 'draining cannot renew the original promise');
+    fresh = create();
+    await fresh.initialization.initialize();
+    assert.equal(fresh.initialization.ready, true);
+    assert.equal(fresh.entries.size, 0);
+    await assert.rejects(original.initialization.initialize(), runtimeHeld,
+      'a fresh valid initializer cannot revive the previous refused initializer');
+    assert.equal(restorations, 1);
+    assert.equal(materialCalls, 0);
+    identity.assertCurrent();
     assert.deepEqual(readFileSync(f.header), header, 'source restoration cannot create a replacement identity');
   } finally {
     f.profile.owner.revision = revision;
-    release.resolve();
     await drained;
-    // Both schedulers are disposed; the refused initializer still reports its original hold.
-    const closed = await Promise.allSettled([
-      original.close(), fresh?.close(), composition.sources?.close(), composition.management?.close(),
-    ]);
-    assert.equal(closed[0]!.status, 'rejected');
-    if (closed[0]!.status === 'rejected') assert.ok(runtimeHeld(closed[0]!.reason));
-    for (const result of closed.slice(1)) if (result.status === 'rejected') throw result.reason;
+    await Promise.all([original.initialization.settlePreparations(), fresh?.initialization.settlePreparations()]);
   }
 });
 
@@ -603,66 +609,115 @@ function managementProfile(root: string) {
   });
 }
 
-test('composition settlement never initializes fresh work and joins its actual started template callback', options, async t => {
-  const f = fixture(t), composition = f.create();
-  const original = PreparedRuntimeRecipeTemplates.prepare;
+test('composition settlement never initializes fresh work and joins its actual started metadata callback', options, async t => {
+  const f = fixture(t);
+  f.profile.management = [managementProfile(f.root)];
+  const composition = f.create(), original = RuntimeSourceIndex.prototype.initializeMetadata;
+  assert.ok(composition.sources);
+  composition.captureFingerprintIdentity();
+  const bytes = readFileSync(f.header);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let calls = 0;
-  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', async (...args: Parameters<typeof original>) => {
+  t.mock.method(RuntimeSourceIndex.prototype, 'initializeMetadata', async function (this: RuntimeSourceIndex, ...args: Parameters<typeof original>) {
     calls++;
-    const proof = await original(...args);
+    const value = original.apply(this, args);
     entered.resolve();
     await release.promise;
-    return proof;
+    return value;
   });
-  await composition.settlePreparations();
-  assert.equal(calls, 0, 'draining alone cannot start template preparation');
-  const preparing = composition.initialize(), refused = assert.rejects(preparing, held);
-  await entered.promise;
-  const bytes = readFileSync(f.header);
-  f.revoke();
-  let settled = false;
-  const draining = composition.settlePreparations().then(() => { settled = true; });
+  const material = t.mock.method(PreparedRuntimeRecipeTemplates, 'prepareSelected', () =>
+    assert.fail('TEST metadata initialization cannot start selected proof preparation'));
+  let preparing: Promise<void> | undefined, draining: Promise<void> | undefined;
+  let cleanup: PromiseSettledResult<void | undefined>[] = [];
   try {
+    await composition.settlePreparations();
+    assert.equal(calls, 0, 'draining alone cannot start metadata preparation');
+    assert.equal(material.mock.callCount(), 0);
+    preparing = composition.initialize(); void preparing.catch(() => {});
+    await Promise.race([entered.promise, preparing.then(() =>
+      assert.fail('TEST initialization must wait at its actual metadata callback'))]);
+    f.revoke();
+    let settled = false;
+    draining = composition.settlePreparations().then(() => { settled = true; });
     await new Promise<void>(done => setImmediate(done));
     assert.equal(settled, false);
+    release.resolve();
+    await assert.rejects(preparing, held);
+    await draining;
+    assert.equal(calls, 1);
+    assert.equal(composition.initialize(), preparing);
+    await assert.rejects(composition.initialize(), held);
+    assert.equal(material.mock.callCount(), 0);
+    assert.throws(() => composition.captureTemplates(), held);
+    assert.deepEqual(readFileSync(f.header), bytes);
   } finally {
     release.resolve();
-    await Promise.all([refused, draining]);
+    await Promise.allSettled([preparing, draining]);
+    cleanup = await Promise.allSettled([composition.sources?.close(), composition.management?.close()]);
   }
-  assert.equal(calls, 1);
-  assert.equal(composition.initialize(), preparing);
-  assert.deepEqual(readFileSync(f.header), bytes);
+  const [sourceCleanup, managementCleanup] = cleanup;
+  assert.equal(sourceCleanup?.status, 'rejected', 'source close retains the revoked cleanup writer');
+  if (sourceCleanup?.status === 'rejected') assert.ok(held(sourceCleanup.reason));
+  assert.equal(managementCleanup?.status, 'fulfilled', 'empty management cleanup still drains');
 });
 
 for (const started of [false, true]) {
-  test('Runtime close joins only its ' + (started ? 'already started' : 'absent') + ' initialization', options, async t => {
+  test('Runtime close joins only its ' + (started ? 'already started' : 'absent') + ' opening callback', options, async t => {
     const f = fixture(t), composition = f.create();
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    let preparations = 0, native = 0;
+    const runtimeHeld = (error: unknown) => error instanceof RuntimeOwnerError && error.code === 'hold';
+    let preparations = 0, callbacks = 0, native = 0;
     const runtime = new RuntimeTeamCoordinator({
       profile: f.profile, teams: new Map(),
       captureFingerprintIdentity: composition.captureFingerprintIdentity,
       captureTemplates: composition.captureTemplates, assertWriter() {},
-      async initializeSources() { preparations++; entered.resolve(); await release.promise; },
+      async initializeSources() { preparations++; assert.fail('TEST metadata startup cannot start source material'); },
       createProvider() { native++; return assert.fail('TEST cleanup cannot allocate a provider'); },
     });
-    const preparing = started ? runtime.initialize() : undefined;
-    const observed = preparing ? assert.rejects(preparing, { code: 'hold' }) : Promise.resolve();
-    if (started) await entered.promise;
-    let closed = false;
-    const closing = runtime.close().finally(() => { closed = true; });
-    const heldClose = assert.rejects(closing, { code: 'hold' });
+    let preparing: Promise<unknown> | undefined, closing: Promise<void> | undefined;
     try {
+      const readActiveTeam = RuntimeTeamCaptures.prototype.readActiveTeam;
+      const lookup = t.mock.method(RuntimeTeamCaptures.prototype, 'readActiveTeam', function (this: RuntimeTeamCaptures, ...args: Parameters<typeof readActiveTeam>) {
+        return readActiveTeam.apply(this, args);
+      });
+      const teamId = f.template.teamId, input = { memberId: f.template.memberId };
+      await assert.rejects(runtime.execute(teamId, 'read', input), error =>
+        error instanceof RuntimeOwnerError && error.code === 'invalid');
+      const beforeLookup = lookup.mock.callCount();
+      assert.ok(beforeLookup > 0, 'the pre-seal control reaches the actual target lookup');
+      const beforeOperation = RuntimeTeamInitialization.prototype.beforeOperation;
+      t.mock.method(RuntimeTeamInitialization.prototype, 'beforeOperation', async function (this: RuntimeTeamInitialization, ...args: Parameters<typeof beforeOperation>) {
+        const value = await beforeOperation.apply(this, args);
+        callbacks++;
+        if (started && callbacks === 1) { entered.resolve(); await release.promise; }
+        return value;
+      });
+      if (started) {
+        preparing = runtime.execute(teamId, 'open', input, 'TEST-close-original-opening');
+        void preparing.catch(() => {});
+        await Promise.race([entered.promise, preparing.then(() =>
+          assert.fail('TEST the owned opening must wait at its actual callback'))]);
+      }
+      let closed = false;
+      closing = runtime.close().finally(() => { closed = true; }); void closing.catch(() => {});
       await new Promise<void>(done => setImmediate(done));
-      assert.equal(preparations, started ? 1 : 0, 'close never invokes initialize');
+      assert.equal(preparations, 0, 'close never invokes removed source initialization');
+      assert.equal(callbacks, started ? 1 : 0, 'only the actual opening starts an operation callback');
       assert.equal(closed, !started, 'only an actual existing callback delays cleanup');
+      assert.equal(native, 0);
+      release.resolve();
+      if (preparing) await assert.rejects(preparing, runtimeHeld);
+      await closing;
+      assert.equal(closed, true);
+      assert.equal(lookup.mock.callCount(), beforeLookup, 'the sealed opening refuses before target lookup');
+      await assert.rejects(runtime.execute(teamId, 'open', input, 'TEST-close-later-opening'), runtimeHeld);
+      assert.equal(lookup.mock.callCount(), beforeLookup, 'a fresh post-seal request cannot use missing-target refusal');
+      assert.equal(native, 0);
+      assert.equal(preparations, 0);
     } finally {
       release.resolve();
-      await Promise.all([observed, heldClose]);
+      await Promise.allSettled([preparing, closing ?? runtime.close()]);
     }
-    assert.equal(native, 0);
-    assert.equal(preparations, started ? 1 : 0);
   });
 }
 

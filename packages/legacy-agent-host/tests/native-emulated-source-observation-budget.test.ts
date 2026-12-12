@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../dist/management/readinessEpoch.js';
 import { executeTeamLaunch } from '../dist/composition/executeTeamLaunch.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import type { TeamLaunchDefinition } from '../dist/team-launch/contracts.js';
@@ -119,7 +120,7 @@ async function fixture(input: {
     },
   };
   const context = {
-    ...common, provider, client, evidence, team: 0, action: 'A', image: 'A', launchId: 'TEST-launch',
+    ...common, LAUNCH_CAPTURE_BUDGET_MS, provider, client, evidence, team: 0, action: 'A', image: 'A', launchId: 'TEST-launch',
     capturedDefinition: original?.definition, selectedLaunch: original?.selected,
     startedLaunch: original?.started, commandId: original?.commandId,
     source: { sourceId: 'TEST-source', revision: 'TEST-revision' }, sourceRef: (value: Row) => value,
