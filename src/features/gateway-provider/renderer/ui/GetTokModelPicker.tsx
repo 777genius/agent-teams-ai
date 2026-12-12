@@ -1,5 +1,5 @@
 // GetTokModelPicker.tsx renders native model selection inside the existing GetTok provider tab.
-// Profile choices come from the authorized catalog and keep exact paid group identity through selection.
+// Profile choices come from the authorized catalog and preserve exact paid group identity through selection.
 import { useEffect, useMemo, useState } from 'react';
 
 import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
@@ -70,6 +70,12 @@ export function GetTokPickerFeedback({ picker }: { readonly picker: GetTokModelP
  * Switching the profile only filters the catalog. The existing recipient operation persists the
  * exact group and subscription after the user explicitly chooses a model.
  */
+/**
+ * GetTokModelPane presents qualified models without exposing their upstream providers.
+ * One authorized group is the implicit default; multiple groups require unique backend labels.
+ * Switching the profile only filters the catalog. The existing recipient operation persists the
+ * exact group and subscription after the user explicitly chooses a model.
+ */
 export function GetTokModelPane({
   picker,
   disabledReason,
@@ -88,7 +94,7 @@ export function GetTokModelPane({
       const key = JSON.stringify([model.groupId, model.subscriptionId]);
       const existing = byIdentity.get(key);
       if (existing) existing.models.push(model);
-      else
+      else {
         byIdentity.set(key, {
           key,
           groupId: model.groupId,
@@ -96,6 +102,7 @@ export function GetTokModelPane({
           name: model.groupName,
           models: [model],
         });
+      }
     }
     return Array.from(byIdentity.values());
   }, [snapshot.models]);
@@ -122,22 +129,30 @@ export function GetTokModelPane({
     preferredKey ?? legacyKey ?? (legacyProfileAmbiguous ? null : profiles[0]?.key ?? null)
   );
   const [profileChoiceExplicit, setProfileChoiceExplicit] = useState(false);
+  const managedIdentity = JSON.stringify([
+    picker.managedGroupId ?? null,
+    picker.managedSubscriptionId ?? null,
+    picker.managedModelId ?? null,
+  ]);
   useEffect(() => {
-    setProfileChoiceExplicit(false);
     setSelectedProfileKey((current) => {
       if (preferredKey && profiles.some((profile) => profile.key === preferredKey)) return preferredKey;
-      if (legacyKey && profiles.some((profile) => profile.key === legacyKey)) return legacyKey;
-      if (legacyProfileAmbiguous) return null;
       if (current && profiles.some((profile) => profile.key === current)) return current;
+      if (legacyProfileAmbiguous) return null;
+      if (legacyKey && profiles.some((profile) => profile.key === legacyKey)) return legacyKey;
       return profiles[0]?.key ?? null;
     });
   }, [profiles, preferredKey, legacyKey, legacyProfileAmbiguous]);
-  const activeProfileKey =
-    legacyProfileAmbiguous && !profileChoiceExplicit
-      ? null
-      : profiles.some((profile) => profile.key === selectedProfileKey)
-        ? selectedProfileKey
-        : profiles[0]?.key ?? null;
+  useEffect(() => {
+    setProfileChoiceExplicit(false);
+  }, [managedIdentity]);
+  const activeProfileKey = legacyProfileAmbiguous
+    ? profileChoiceExplicit && profiles.some((profile) => profile.key === selectedProfileKey)
+      ? selectedProfileKey
+      : null
+    : profiles.some((profile) => profile.key === selectedProfileKey)
+      ? selectedProfileKey
+      : profiles[0]?.key ?? null;
   const visibleModels = profiles.find((profile) => profile.key === activeProfileKey)?.models ?? [];
   const profileSelectionUnavailable = profiles.length > 1 && !labelsAreUsable;
   return (
@@ -204,35 +219,6 @@ export function GetTokModelPane({
                   Select the profile used for this participant before continuing. The existing model binding will remain unchanged.
                 </p>
               ) : visibleModels.length === 0 ? (
-                <p role="status" className="text-xs">No eligible models are available for this profile.</p>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2" data-testid="gettok-model-list">
-                  {visibleModels.map((model) => (
-                    <button
-                      key={`${model.groupId}:${model.subscriptionId}:${model.id}`}
-                      type="button"
-                      data-testid="gettok-model-option"
-                      data-model-id={model.id}
-                      data-group-id={model.groupId}
-                      data-subscription-id={model.subscriptionId}
-                      disabled={!model.available || !picker.canChoose || picker.busy || Boolean(disabledReason)}
-                      onClick={() => {
-                        setProfileChoiceExplicit(true);
-                        setSelectedProfileKey(JSON.stringify([model.groupId, model.subscriptionId]));
-                        void picker.choose(model);
-                      }}
-                      className="rounded-md border border-border p-3 text-left text-sm hover:bg-surface-raised disabled:opacity-50"
-                    >
-                      <span className="block font-medium">{model.displayName}</span>
-                      <span className="mt-1 block text-xs text-text-muted">
-                        {model.available ? 'OpenCode · GetTok subscription' : (model.reason ?? 'Unavailable')}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}              {visibleModels.length === 0 ? (
                 <p role="status" className="text-xs">No eligible models are available for this profile.</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2" data-testid="gettok-model-list">
