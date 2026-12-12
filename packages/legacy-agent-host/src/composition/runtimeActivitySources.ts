@@ -2,6 +2,7 @@ import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
+import { displayVerdict } from './displayReadCache.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.js';
@@ -21,11 +22,30 @@ const MAX_ACTIVITY_SOURCES_PER_ENTRY = 128;
 const MAX_TEAM_ACTIVITY_SOURCES = MAX_TEAM_ACTIVITY_ENTRIES * MAX_ACTIVITY_SOURCES_PER_ENTRY;
 function fail(): never { throw new RuntimeOwnerError('hold'); }
 
-/** Project only selections already validated by the original launch owner; no runnable entries. */
+/**
+ * Project only selections already validated by the original launch owner; no runnable entries.
+ * A display read reuses this exact entry's recent complete projection (displayReadCache).
+ */
 export function readEntryActivitySources(
   entry: RuntimeActivityEntry,
   launches: Launches,
   currentSessionOnly = false
+): RuntimeActivitySource[] {
+  return displayVerdict(
+    entry,
+    `activity-sources:${currentSessionOnly}:${launches.size}`,
+    () => readCurrentEntryActivitySources(entry, launches, currentSessionOnly),
+    {
+      deadlineMs: 'endpointExpiresAtMs' in entry ? entry.endpointExpiresAtMs : undefined,
+      reuse: (rows) => rows.map((row) => ({ ...row, binding: structuredClone(row.binding) })),
+    }
+  );
+}
+
+function readCurrentEntryActivitySources(
+  entry: RuntimeActivityEntry,
+  launches: Launches,
+  currentSessionOnly: boolean
 ): RuntimeActivitySource[] {
   const observation = 'assertOriginal' in entry ? entry : undefined;
   observation?.assertProfileIdentity();

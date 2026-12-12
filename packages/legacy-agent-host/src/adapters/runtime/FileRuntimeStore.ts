@@ -305,7 +305,7 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
           if (bytes > (purpose === 'growth' ? this.growthLimit : this.maxStateBytes))
             throw new RuntimeOwnerError(purpose === 'growth' ? 'busy' : 'hold');
           atomic.writeJsonFileSync(path, record);
-          verificationBarrier();
+          verificationBarrier('runtime-session');
         },
       }))
     );

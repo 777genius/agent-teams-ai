@@ -580,7 +580,7 @@ export class PreparedRuntimeProfileIdentity {
           });
         } else if (!ProfilePairObservation.includes(observation, issued)) {
           verificationFence(() => checkTemplateGuard(originalCurrent.call(options)));
-          verificationBarrier();
+          verificationBarrier('opaque-check');
         }
         assertParent();
         if (

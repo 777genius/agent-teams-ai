@@ -45,7 +45,10 @@ export function parseTeamLaunchStart(raw: unknown) {
 interface TeamLaunchExecution {
   launch: TeamLaunchOwner;
   entries: MemberEntry[];
-  observations?: readonly RuntimeMemberObservation[];
+  /** A function is read lazily, once, and only when a selected member has no live entry. */
+  observations?:
+    | readonly RuntimeMemberObservation[]
+    | (() => readonly RuntimeMemberObservation[]);
   operation: 'start' | 'read' | 'retry' | 'configuration.read';
   members: readonly { memberId: string; name: string; role: 'lead' | 'member' }[];
   commandId: string;
@@ -71,6 +74,9 @@ export function executeTeamLaunch(options: TeamLaunchExecution): JsonValue | Pro
     const summary = launch.read(); // Current Team read authority precedes any selected choices.
     if (operation === 'read') return json(summary);
     const selectable = new Set(launch.readModelProbeSelection('read').memberIds);
+    let observed = typeof options.observations === 'function' ? undefined : options.observations;
+    const observations = () =>
+      (observed ??= typeof options.observations === 'function' ? options.observations() : []);
     return json({
       launch: summary,
       members: summary.members.map(({ memberId, binding }) => {
@@ -80,7 +86,7 @@ export function executeTeamLaunch(options: TeamLaunchExecution): JsonValue | Pro
               candidate.profile.memberId === memberId &&
               runtimeDigest(candidate.binding) === runtimeDigest(binding)
           ) ??
-          options.observations?.find(
+          observations().find(
             (candidate) =>
               candidate.profile.memberId === memberId &&
               runtimeDigest(candidate.binding) === runtimeDigest(binding)

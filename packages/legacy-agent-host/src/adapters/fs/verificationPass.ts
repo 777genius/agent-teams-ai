@@ -110,10 +110,31 @@ export function passGuard(owner: object, run: () => void): void {
   row.set(GUARD, true);
 }
 
-/** A write or other effect on an observed original: later checks in this pass observe again. */
-export function verificationBarrier(): void {
+/** In-process writes to authority originals (Runtime session journals excluded). */
+let originalWrites = 0;
+
+/**
+ * A write or other effect on an observed original: later checks in this pass observe again.
+ * Only `write` advances {@link originalWriteEpoch}: `runtime-session` is a Runtime session journal
+ * write (never a member custody input) and `opaque-check` marks effect-free foreign verification
+ * that a pass must not share; both still end the pass memo.
+ */
+export function verificationBarrier(
+  kind: 'write' | 'runtime-session' | 'opaque-check' = 'write'
+): void {
   writes++;
+  if (kind === 'write') originalWrites++;
   if (memo !== undefined) memo = new Map();
+}
+
+/** Record an in-process write to a Team/Host authority file outside a verification pass. */
+export function noteOriginalWrite(): void {
+  originalWrites++;
+}
+
+/** Monotonic count of in-process authority writes; display read caches key on it. */
+export function originalWriteEpoch(): number {
+  return originalWrites;
 }
 
 /** The two sides of a guard's bracket around other work: every later check observes again. */

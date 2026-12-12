@@ -19,7 +19,7 @@ import { digest, safeSegment } from '../../team/identity.js';
 
 import type { TeamStore } from '../../team/ports.js';
 import { withTeamFileFence, writeTeamJson } from './ControllerAdapter.js';
-import { passObservation } from '../fs/verificationPass.js';
+import { noteOriginalWrite, passObservation } from '../fs/verificationPass.js';
 
 type DirectoryIdentity = Readonly<{
   path: string;
@@ -430,7 +430,11 @@ export class TeamOwnerStore implements TeamStore {
   }
 
   write(name: string, value: unknown): void {
-    writeTeamJson(join(this.directory, name), value);
+    try {
+      writeTeamJson(join(this.directory, name), value);
+    } finally {
+      noteOriginalWrite(); // Even a failed atomic write may have replaced the original.
+    }
   }
 
   list<T>(directory: string): T[] {

@@ -67,6 +67,7 @@ import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.
 
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
+import { displayCurrent, inDisplayRead } from './displayReadCache.js';
 export type { HostedTeam } from './MemberEntry.js';
 
 type RuntimeOperations = ReturnType<typeof createCoordinatedRuntimeOperations>;
@@ -763,7 +764,15 @@ export class RuntimeTeamCoordinator {
   }
   private isCurrent(entry: MemberEntry): boolean {
     try {
-      this.assertCurrent(entry);
+      if (!inDisplayRead()) this.assertCurrent(entry);
+      else {
+        // Display polling reuses a recent full verdict; the cheap prelude is always fresh.
+        if (this.sealed) return false;
+        this.options.assertWriter();
+        this.assertAvailable(entry.binding.teamId);
+        const check = () => this.assertCurrent(entry);
+        return displayCurrent(entry, 'runtime-member', check, entry.endpointExpiresAtMs);
+      }
       return true;
     } catch {
       return false;

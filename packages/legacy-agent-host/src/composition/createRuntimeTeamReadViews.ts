@@ -16,6 +16,7 @@ import { readLeadObservation } from './readLeadObservation.js';
 import { readRuntimeActivitySources } from './runtimeActivitySources.js';
 import type { RuntimeActivityEntry } from './runtimeActivitySources.js';
 import { readTeamConversation } from './readTeamConversation.js';
+import { displayCurrent, displayVerdict } from './displayReadCache.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamConversationReadPort } from '../team/ownerMessageReads.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
@@ -44,19 +45,16 @@ export function createRuntimeTeamReadViews(options: {
   isSealed(): boolean;
 }) {
   const sessionHistoryPageKey = randomUUID();
+  // Display reads reuse the same recent observation witnesses, so their own verdicts are reused too.
   const readEntries = (teamId: string): readonly RuntimeActivityEntry[] =>
     options.readObservations
-      ? options.readObservations(teamId)
+      ? displayVerdict(options, `observations:${teamId}`, () => options.readObservations!(teamId),
+        { reuse: (rows) => [...rows] })
       : [...options.entries.values()].filter((entry) => entry.binding.teamId === teamId);
-  const isCurrent = (entry: RuntimeActivityEntry): boolean => {
-    if (!('assertOriginal' in entry)) return options.isCurrent(entry);
-    try {
-      entry.assertOriginal();
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const isCurrent = (entry: RuntimeActivityEntry): boolean =>
+    'assertOriginal' in entry
+      ? displayCurrent(entry, 'observation-original', () => entry.assertOriginal())
+      : options.isCurrent(entry);
   const assertCurrent = () => {
     options.assertWriter();
     if (options.isSealed()) throw new RuntimeOwnerError('hold');

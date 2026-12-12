@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parsePreparationEnvelope, selectBoundHostTeam, json } from './teamHostEnvelope.js';
 import { executeTeamModelProbe } from './teamLaunchModelProbe.js';
+import { withDisplayRead } from './displayReadCache.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
@@ -87,7 +88,11 @@ export function createTeamLaunchMethods(options: {
                 preparation: input.localModelReadinessOrigin, owner: profile.owner,
                 handleId: input.binding.handleId, scope: input.binding.scope,
               } : undefined)
-            )) : runtime.executeLaunch(selected.definition.binding.teamId, operation, input.commandId, input.payload)),
+            )) : operation === 'read' || operation === 'configuration.read'
+              // Display reads: launch decisions never run here, so recent custody verdicts are reused.
+              ? withDisplayRead(() => runtime!.executeLaunch(
+                selected.definition.binding.teamId, operation, input.commandId, input.payload))
+              : runtime.executeLaunch(selected.definition.binding.teamId, operation, input.commandId, input.payload)),
             ...(input.localModelReadinessCapture ? { localModelReadinessCapture: json(
               runtime.readModelReadinessCapture(selected.definition.binding.teamId, input.localModelReadinessCapture)) } : {}),
           };

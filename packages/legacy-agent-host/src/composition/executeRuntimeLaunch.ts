@@ -529,12 +529,14 @@ export function executeRuntimeLaunch(
         launch,
         members: runtimeLaunchMembers(team, launchEntries),
         entries: launchEntries,
-        ...(options.readObservations
+        // A summary read never uses observations; configuration reads only for missing entries.
+        ...(options.readObservations && operation !== 'read'
           ? {
-              observations: options.readObservations(
-                teamId,
-                team.launchId ?? team.definition.scope.runId
-              ),
+              observations: (() => {
+                const read = () =>
+                  options.readObservations!(teamId, team.launchId ?? team.definition.scope.runId);
+                return operation === 'configuration.read' ? read : read();
+              })(),
             }
           : {}),
         operation,

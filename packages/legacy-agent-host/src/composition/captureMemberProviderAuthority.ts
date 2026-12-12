@@ -1,5 +1,6 @@
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { displayCurrent, inDisplayRead } from './displayReadCache.js';
 import type { MemberEntry } from './MemberEntry.js';
 import type { RuntimeSessionRecord } from '../runtime/contracts.js';
 import type { CapturedProviderCurrent } from '../team/TeamOwner.js';
@@ -80,6 +81,17 @@ export function captureMemberProviderAuthority(options: {
     )) throw new RuntimeOwnerError('forbidden');
   }
   function isCurrent() {
+    if (inDisplayRead()) {
+      // Readiness polled by a display read reuses this exact authority's recent full verdict.
+      try {
+        assertOriginal();
+        assertWriter?.();
+      } catch {
+        return false;
+      }
+      return displayCurrent(original, 'member-provider', () => assertCurrent(),
+        entry.endpointExpiresAtMs);
+    }
     try {
       assertCurrent();
       return true;

@@ -19,6 +19,7 @@ import {
   parseLiveRosterPrivateInput,
 } from '../team/liveRosterMembership.js';
 import type { HostedTeam } from './MemberEntry.js';
+import { withDisplayRead } from './displayReadCache.js';
 import { teamRegistryScopeSchema } from '../team-registry/contracts.js';
 import type { JsonValue } from '../contracts.js';
 
@@ -257,8 +258,15 @@ export function parseTeamTaskListQuery(raw: unknown) {
   return query;
 }
 
-/** Read projections consume the exact Team/connection selected by the already-authorized Host route. */
+/** Read projections are display reads: recent custody verdicts may be reused (displayReadCache). */
 export function projectTeamHostRead(
+  ...args: Parameters<typeof projectTeamHostReadNow>
+): JsonValue | undefined {
+  return withDisplayRead(() => projectTeamHostReadNow(...args));
+}
+
+/** Read projections consume the exact Team/connection selected by the already-authorized Host route. */
+function projectTeamHostReadNow(
   operation: string,
   input: z.infer<typeof preparationEnvelopeSchema>,
   context: {

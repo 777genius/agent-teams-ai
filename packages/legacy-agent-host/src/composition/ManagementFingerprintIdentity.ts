@@ -119,7 +119,7 @@ export class ManagementFingerprintIdentity {
           if (current !== originalForm || !managementValuesEqualToProven(saved, original))
             throw new ManagementCommandError('held');
           // Opaque store/caller work cannot be reused by an enclosing composite guard.
-          verificationBarrier();
+          verificationBarrier('opaque-check');
           header.assertCurrent();
         });
       } catch (error) {

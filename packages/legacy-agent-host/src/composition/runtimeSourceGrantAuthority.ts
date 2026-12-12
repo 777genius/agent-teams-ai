@@ -417,7 +417,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
     } else {
       // Any other injected qualification may have effects and is never shared by a pass.
       verificationFence(() => ports.assertQualification(seed, record.candidate));
-      verificationBarrier();
+      verificationBarrier('opaque-check');
     }
     stable();
     if (

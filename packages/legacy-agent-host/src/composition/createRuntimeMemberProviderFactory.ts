@@ -55,6 +55,7 @@ import {
   consumeMemberModelReadiness,
   takeMemberModelReadinessFileKey,
 } from './prepareTeamModelReadiness.js';
+import { displayCurrent, inDisplayRead } from './displayReadCache.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { CapturedProviderCurrent } from '../team/TeamOwner.js';
@@ -490,7 +491,10 @@ export function createRuntimeMemberProviderFactory(options: {
           isCurrent: prepared
             ? () => {
                 try {
-                  prepared.assertRuntimeCurrent();
+                  // Display polling reuses this prepared source's recent full proof.
+                  if (!inDisplayRead()) prepared.assertRuntimeCurrent();
+                  else if (!displayCurrent(prepared, 'runtime-source', () =>
+                    prepared.assertRuntimeCurrent(), entry.endpointExpiresAtMs)) return false;
                   return authority.isCurrent();
                 } catch {
                   return false;
