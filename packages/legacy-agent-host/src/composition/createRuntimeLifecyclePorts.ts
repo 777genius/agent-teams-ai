@@ -15,6 +15,7 @@ import {
   readMemberProfilePairs,
 } from './createMemberEntry.js';
 import { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
+import { ProfileGuardBracket } from './profileGuardBrackets.js';
 import { readRuntimeCaptureRecord } from './retainedRuntimeCapture.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
@@ -334,7 +335,7 @@ export function createRuntimeLaunchOpeningPorts(
     'entries' | 'runtime' | 'team' | 'isCurrent' | 'isSealed' | 'assertWriter' | 'trackOpening'
   >,
   readLaunch: () => TeamLaunchOwner
-): Pick<RuntimeLaunchPort, 'prepareMember' | 'open'> {
+): Pick<RuntimeLaunchPort, 'prepareMember' | 'open' | 'readProjection'> {
   const { entries, runtime } = options;
   const selected = (memberId: string) => {
     const entry = entries.find((row) => row.profile.memberId === memberId);
@@ -445,5 +446,6 @@ export function createRuntimeLaunchOpeningPorts(
         }
       );
     },
+    readProjection: (project) => ProfileGuardBracket.read(project),
   };
 }
