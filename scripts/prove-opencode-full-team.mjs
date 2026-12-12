@@ -291,6 +291,7 @@ export function isCompleteSmokeProof(proof, kind, models) {
 function projectFullChildFailure(stdout, stderr) {
   const result = { diagnosticOnly: true, reportedClass: 'unknown', frame: null };
   let guardStage = 'unknown', guardRecords = 0, guardComplete = true;
+  const observedGuardStages = new Set();
   const streamScan = { stderr: 'non-string', stdout: 'non-string' };
   let additionalFrame = null;
   for (const [name, raw] of [['stderr', stderr], ['stdout', stdout]]) {
@@ -306,8 +307,9 @@ function projectFullChildFailure(stdout, stderr) {
       if (!marker.startsWith(prefix.trimEnd())) continue;
       guardRecords++;
       const stage = marker.startsWith(prefix) ? marker.slice(prefix.length) : '';
-      guardStage = guardRecords === 1 && /^(?:opt-ins|root-project-identity|manifest|isolated-paths|saved-env-equality|worker-bookkeeping)$/.test(stage)
-        ? stage : 'unknown';
+      const validStage = /^(?:opt-ins|root-project-identity|manifest|isolated-paths|saved-env-equality|worker-bookkeeping)$/.test(stage);
+      if (validStage) observedGuardStages.add(stage);
+      guardStage = guardRecords === 1 && validStage ? stage : 'unknown';
     }
     if (result.reportedClass === 'unknown') {
       for (const [pattern, kind] of [
@@ -339,6 +341,7 @@ function projectFullChildFailure(stdout, stderr) {
       observedMarker: guardRecords === 0 ? 'none' : guardRecords > 1 ? 'multiple'
         : guardStage === 'unknown' ? 'single-invalid' : 'single-valid',
       additionalFrame,
+      observedGuardStages: [...observedGuardStages],
     };
   }
   return result;

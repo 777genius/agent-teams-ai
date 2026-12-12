@@ -84,6 +84,64 @@ function fixture() {
 }
 
 describe('stopped import refusal diagnostics at the actual application boundary', () => {
+  it('copies finite original custody facts to a bounded TEST stream without changing the refusal or sink', async () => {
+    const saved = process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, chunks: string[] = [];
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { chunks.push(String(chunk)); return true; });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const getter = vi.fn(() => { throw new Error('PRIVATE-getter'); });
+    const facts = { launchAbsent: true, nativeIdentityEmpty: true,
+      originalReleasePresent: false, firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root' };
+    const original = () => {
+      const error = new LegacyStoppedImportHold('native-custody-unverified');
+      rememberLegacyStoppedSourceBoundary(error, 'native-release',
+        Object.defineProperty({ ...facts }, 'PRIVATE', { get: getter }));
+      return error;
+    };
+    const refuseOriginal = async () => {
+      const f = fixture(); prepared.mockRejectedValue(original());
+      expect(await importStoppedLegacyTeam(f.options))
+        .toEqual({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' });
+      expect(f.observeFailure).toHaveBeenCalledTimes(1);
+      expect(f.client.publish).not.toHaveBeenCalled(); expect(f.client.retry).not.toHaveBeenCalled();
+    };
+    const observation = { source: 'application', phase: 'prepare', category: 'native-custody-unverified',
+      outcome: 'not-dispatched', nativeCustody: facts };
+    const marker = (value: unknown) => '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify(value) + '\n';
+    try {
+      delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
+      await refuseOriginal();
+      process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = 'true';
+      await refuseOriginal(); expect(write).not.toHaveBeenCalled();
+      process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', new LegacyStoppedImportHold('native-custody-unverified'), 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'unknown');
+      expect(write).not.toHaveBeenCalled();
+      await refuseOriginal();
+      expect(chunks).toEqual([marker({ schemaVersion: 1, atMs: 1_700_000_000_000, observation })]);
+      const sink = vi.fn(value => { value.category = 'unknown'; value.PRIVATE = 'PRIVATE-sink'; });
+      const observe = createStoppedImportDiagnostic('application', sink);
+      observe('prepare', original(), 'not-dispatched', undefined, { boundary: 'source-describe' });
+      observe('prepare', original(), 'not-dispatched');
+      expect(sink).toHaveBeenCalledTimes(1);
+      expect(chunks[1]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000,
+        observation: { source: 'application', phase: 'prepare', category: 'native-custody-unverified',
+          outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: facts } }));
+      write.mockImplementationOnce(() => { throw new Error('PRIVATE-stream'); });
+      await refuseOriginal();
+      for (let index = 0; index < 40; index++)
+        createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'not-dispatched');
+      expect(write).toHaveBeenCalledTimes(33);
+      expect(chunks.filter(line => line.includes('"truncated":true')))
+        .toEqual([marker({ schemaVersion: 1, atMs: 1_700_000_000_000, truncated: true })]);
+      expect(chunks.every(line => line.length <= 1062)).toBe(true);
+      expect(chunks.join('')).not.toMatch(/PRIVATE|TEST-private/); expect(getter).not.toHaveBeenCalled();
+    } finally {
+      if (saved === undefined) delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
+      else process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = saved;
+      clock.mockRestore(); write.mockRestore();
+    }
+  });
+
   it('keeps successful publication and registration silent', async () => {
     const f = fixture();
     expect(await importStoppedLegacyTeam(f.options)).toEqual({

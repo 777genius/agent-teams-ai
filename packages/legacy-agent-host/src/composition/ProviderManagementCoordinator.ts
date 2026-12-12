@@ -226,14 +226,6 @@ export class ProviderManagementCoordinator {
           managementDigest({ profileId: row.profileId, configRevision: row.configRevision })
         );
     const fence = (this.fence = new ManagementResourceFence(store.list()));
-    this.credentialHistory = new OpenCodeV2CredentialHistory({
-      store,
-      assertCurrent: () => this.assertCurrent(),
-      select: (id, revision) => this.select(id, revision),
-      target: (profile, original) => this.credentialTarget(profile, original),
-      prepare: (profile, current, original) =>
-        this.prepareSelection(profile.profileId, profile.configRevision, current, original),
-    });
     const originalIdentity =
       options.originalFingerprintIdentity ??
       (options.captureFingerprintIdentity ? undefined : identity);
@@ -249,6 +241,15 @@ export class ProviderManagementCoordinator {
       assertCurrent: () => this.assertCurrent(),
       prepare: (id, revision, current) => this.prepareSelection(id, revision, current),
       pendingCredential: (raw) => this.credentials.pending(raw),
+    });
+    this.credentialHistory = new OpenCodeV2CredentialHistory({
+      store,
+      captureRead: reads.captureRead,
+      assertCurrent: () => this.assertCurrent(),
+      select: (id, revision) => this.select(id, revision),
+      target: (profile, original) => this.credentialTarget(profile, original),
+      prepare: (profile, current, original) =>
+        this.prepareSelection(profile.profileId, profile.configRevision, current, original),
     });
     this.prepareCredentialRead = reads.prepareCredentialRead;
     this.prepareCommandRead = reads.prepareCommandRead;

@@ -472,11 +472,7 @@ export class CredentialCommandOwner {
     if (!capture) return undefined;
     const read = capture(input, original);
     read.assertOriginal();
-    if (original && original.selectionFingerprintKdf === undefined)
-      assertManagementTarget(
-        original,
-        this.options.select(input.profileId, input.configRevision, original)
-      );
+    // Exact receipt and namespace reads do not select a private material target.
     return read;
   }
 

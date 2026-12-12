@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeTestFingerprintIdentity } from './fixtures/prepared-opencode-account.ts';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import * as configurationSelection from '../dist/composition/openCodeSelectedProviderConfiguration.js';
 
@@ -15,7 +16,7 @@ const limit = 256 * 1024;
 const selection = { providerId: 'TEST-provider', modelId: 'TEST-first' };
 const invalid = { reason: 'configuration-invalid' };
 
-function fixture(
+async function fixture(
   t: TestContext,
   models: Record<string, unknown>,
   baseline?: NonNullable<OpenCodeManagementProfile['embedded']>['providerConfiguration']
@@ -28,7 +29,12 @@ function fixture(
   writeFileSync(path, JSON.stringify({ provider: { [selection.providerId]: { models } } }), { mode: 0o600 });
   const input = { cwd: project, environment: { HOME: home, XDG_CONFIG_HOME: xdg } };
   const original = readFileSync(path, 'utf8');
-  const source = captureOpenCodeConfigurationSource(input);
+  let current = true;
+  const identity = captureOpenCodeTestFingerprintIdentity(root);
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(
+    input, identity.value.fingerprintKdf, () => current, () => identity.assertCurrent());
+  const source = captureOpenCodeConfigurationSource(input, prepared.reference, () => current,
+    undefined, undefined, prepared);
   const profile: OpenCodeManagementProfile = {
     ...input,
     provider: 'opencode', profileId: 'TEST-profile', accountBinding: 'TEST-account',
@@ -43,13 +49,12 @@ function fixture(
       ...(baseline ? { providerConfiguration: baseline } : {}),
     },
   };
-  let current = true;
   return {
     original,
     bytes: () => readFileSync(path, 'utf8'),
     revoke: () => { current = false; },
     capture: (purpose: 'model' | 'catalog' = 'catalog') =>
-      captureOpenCodeV2Configuration(profile, selection, () => current, purpose),
+      captureOpenCodeV2Configuration(profile, selection, () => current, purpose, { source, config: source.read() }),
   };
 }
 
@@ -93,7 +98,7 @@ test('catalog keeps original selected-key validation ahead of model expansion', 
   assert.equal(modelReads, 0);
 });
 
-test('captured catalogs retain special own model keys and the original baseline metadata', t => {
+test('captured catalogs retain special own model keys and the original baseline metadata', async t => {
   const models = Object.fromEntries([
     ['TEST-first', { name: 'TEST first' }],
     ['__proto__', { name: 'TEST own proto model' }],
@@ -105,7 +110,7 @@ test('captured catalogs retain special own model keys and the original baseline 
     settings: { baseURL: 'https://example.invalid/v1' },
     models: { 'TEST-baseline': { name: 'TEST retained baseline' } },
   };
-  const f = fixture(t, models, baseline);
+  const f = await fixture(t, models, baseline);
   const captured = f.capture();
   assert.deepEqual(captured.configuration, {
     ...baseline, models: { ...baseline.models, ...models },
@@ -120,7 +125,7 @@ test('captured catalogs retain special own model keys and the original baseline 
   assert.equal(captured.isCurrent(), false);
 });
 
-test('the actual merged catalog preserves the exact UTF8 JSON limit and refuses its next byte', t => {
+test('the actual merged catalog preserves the exact UTF8 JSON limit and refuses its next byte', async t => {
   const second = 'TEST-"quoted\\model-水';
   for (const unit of ['x', '水', '\u0001']) {
     const empty = { models: { 'TEST-first': { name: '' }, [second]: { name: '' } } };
@@ -134,12 +139,12 @@ test('the actual merged catalog preserves the exact UTF8 JSON limit and refuses 
     };
     const expected = { models };
     assert.equal(Buffer.byteLength(JSON.stringify(expected)), limit);
-    const accepted = fixture(t, models), captured = accepted.capture();
+    const accepted = await fixture(t, models), captured = accepted.capture();
     assert.deepEqual(captured.configuration, expected);
     assert.equal(Buffer.byteLength(JSON.stringify(captured.configuration)), limit);
     assert.equal(accepted.bytes(), accepted.original);
 
-    const excessive = fixture(t, {
+    const excessive = await fixture(t, {
       ...models, [second]: { name: models[second]!.name + 'x' },
     });
     assert.throws(() => excessive.capture(), invalid);
@@ -147,8 +152,8 @@ test('the actual merged catalog preserves the exact UTF8 JSON limit and refuses 
   }
 });
 
-test('ordinary model capture still ignores unrelated catalog entries', t => {
-  const f = fixture(t, {
+test('ordinary model capture still ignores unrelated catalog entries', async t => {
+  const f = await fixture(t, {
     'TEST-first': { name: 'TEST selected only' },
     'TEST-unselected': { unsupported: 'TEST invalid unselected declaration' },
   });

@@ -161,6 +161,26 @@ function category(error: unknown): StoppedImportDiagnosticCategory {
   }
 }
 
+let capturedNativeCustody = 0;
+/** TEST opt-in only; one bounded scalar copy, never the exception or custody authority. */
+function captureNativeCustodyForTest(observation: StoppedImportDiagnostic): void {
+  try {
+    if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' ||
+        observation.source !== 'application' || observation.phase !== 'prepare' ||
+        observation.category !== 'native-custody-unverified' ||
+        observation.outcome !== 'not-dispatched' || !observation.nativeCustody ||
+        capturedNativeCustody > 32) return;
+    const atMs = Date.now();
+    if (!Number.isSafeInteger(atMs) || atMs < 0) return;
+    const record = capturedNativeCustody++ === 32
+      ? { schemaVersion: 1, atMs, truncated: true }
+      : { schemaVersion: 1, atMs, observation };
+    const line = JSON.stringify(record);
+    if (line.length > 1024) return;
+    process.stderr.write('\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + line + '\n');
+  } catch { /* A failed TEST observation cannot suppress the original sink or refusal. */ }
+}
+
 /** One private observation; no request identifiers, exception text or admission authority. */
 export function createStoppedImportDiagnostic(
   source: StoppedImportDiagnosticSource,
@@ -212,6 +232,7 @@ export function createStoppedImportDiagnostic(
           : { prepareBoundary: boundary as StoppedImportPrepareBoundary }),
         ...(nativeCustody ? { nativeCustody } : {}),
       };
+      captureNativeCustodyForTest(observation);
       void Promise.resolve(sink(observation)).catch(() => {
         // Diagnostics cannot replace the original refusal or its uncertainty.
       });

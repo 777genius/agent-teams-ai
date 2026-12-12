@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { OpenCodeV2CredentialScope, deriveCapturedOpenCodeV2Credential } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { ManagementCommandError } from '../dist/management/commandIdentity.js';
 import { managementDigest } from '../dist/management/identity.js';
+import { matchesOpenCodeV2AuthWitness } from '../dist/management/openCodeV2AuthWitness.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
@@ -37,7 +38,7 @@ function testProfile(root: string) {
 // now take longer than 30 seconds in total; native and product deadlines stay unchanged.
 for (const encoding of ['protected', 'legacy', 'wrapped-legacy'] as const)
 for (const scenario of ['same-account', 'account-changed', 'home-changed', 'key-changed', 'later-success', 'unknown'] as const)
-await test(`new and legacy rejected publications admit corrected Connect only across the same account source revisions [${encoding}/${scenario}]`, { concurrency: false, timeout: 30_000 }, async t => {
+await test(`credential recovery preserves protected account evidence and original history [${encoding}/${scenario}]`, { concurrency: false, timeout: 30_000 }, async t => {
   const startedAt = Date.now(), phases: { encoding: string; scenario: string; phase: string; at: number }[] = [];
   let completed = false;
   t.after(() => {
@@ -132,6 +133,20 @@ await test(`new and legacy rejected publications admit corrected Connect only ac
     const originalReceipt = await executeOriginal(originalCommand);
     mark('original-settled');
     const originalRecord = store.read(originalCommand.commandId);
+    assert.ok(originalRecord?.kind === 'credential.set');
+    if (encoding !== 'protected') {
+      assert.equal(originalRecord.selectionFingerprintKdf, undefined, 'historical target stays unchanged');
+      assert.equal(Boolean(originalRecord.openCodeV2?.authWitnessKdf), encoding === 'wrapped-legacy');
+      const auth = new OpenCodeV2CredentialScope(profile, originalCommand.providerId, () => !t.signal.aborted).capture();
+      const sameOriginal = () => {
+        assertCurrent();
+        assert.deepEqual(store.read(originalCommand.commandId), originalRecord);
+      };
+      assert.equal(await matchesOpenCodeV2AuthWitness(auth, originalRecord, sameOriginal),
+        encoding === 'wrapped-legacy' && scenario !== 'unknown',
+        'only a settled actual protected historical witness authenticates the retained account');
+      sameOriginal();
+    }
     const selected = { ...profile, profileId: 'runtime-source:' + 'c'.repeat(64), configRevision: 'c'.repeat(64) };
     if (scenario === 'account-changed') selected.accountBinding = 'TEST-other-account';
     if (scenario === 'home-changed') {
@@ -146,13 +161,14 @@ await test(`new and legacy rejected publications admit corrected Connect only ac
       assert.equal((await executeOriginal({ ...originalCommand, commandId: 'TEST-later-success' })).phase, 'completed');
       mark('later-success-settled');
     }
+    const originalAuthBytes = readFileSync(join(root, 'opencode/auth.json'));
     // A cold Coordinator restores the original retained profile alongside the newly selected source profile.
     owner = new ProviderManagementCoordinator([profile, selected], assertCurrent, root);
     admissions = 0;
     const command = { ...originalCommand, profileId: selected.profileId, configRevision: selected.configRevision,
       commandId: 'TEST-new-explicit-connect', key: scenario === 'unknown' ? originalCommand.key : 'TEST-corrected-key' };
     mark('corrected-connect-execute');
-    if (scenario === 'same-account') {
+    if (scenario === 'same-account' && encoding !== 'legacy') {
       assert.equal((await owner.credentials.execute(command)).phase, 'held', 'TEST stops before any native effect');
       assert.equal(admissions, 1, 'both validation and effect admission preserve original rejection authority');
     } else {
@@ -167,6 +183,8 @@ await test(`new and legacy rejected publications admit corrected Connect only ac
     assert.deepEqual(owner.credentials.lookup({ profileId: profile.profileId, configRevision: profile.configRevision,
       commandId: originalCommand.commandId }), originalReceipt);
     assert.deepEqual(store.read(originalCommand.commandId), originalRecord, 'new source never rewrites the original receipt');
+    assert.deepEqual(readFileSync(join(root, 'opencode/auth.json')), originalAuthBytes,
+      'history reads and refused native admission never rewrite original auth bytes');
     assert.equal(new OpenCodeV2CredentialScope(profile, originalCommand.providerId, () => true).capture().readKey(),
       scenario === 'key-changed' ? 'TEST-independent-key' : originalCommand.key);
   } finally {
@@ -454,7 +472,13 @@ test('catalog compatibility preserves original credential, configuration and own
           ...(mode === 'source-changed' ? {} : { apiKey: mode === 'file-key' ? '{file:original.key}' : 'TEST-config-key' }) },
       } } }), { mode: 0o600 });
       if (mode === 'file-key') writeFileSync(join(root, 'original.key'), 'TEST-manual-key', { mode: 0o600 });
-      profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
+      const preparation = new ProviderManagementCoordinator([profile], () => {}, root);
+      try {
+        const identity = preparation.captureFingerprintIdentity();
+        profile.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+          profile, identity.value.fingerprintKdf, () => true, () => identity.assertCurrent()
+        )).reference;
+      } finally { await preparation.close(); }
     }
     let current = true;
     const management = new ProviderManagementCoordinator([profile], () => {}, root);

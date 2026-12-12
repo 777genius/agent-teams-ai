@@ -20,6 +20,7 @@ import { canonicalManagementValue, managementDigest } from '../dist/management/i
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { secretFingerprintKdfSchema } from '../dist/management/secretFingerprint.js';
 import type { OpenCodeV2KeyOperation } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
+import type { OpenCodeV2CredentialHistory } from '../dist/composition/OpenCodeV2CredentialHistory.js';
 import type { StoredCredentialCommand } from '../dist/management/commandRecords.js';
 import type { createOpenCodeV2OwnedSessionClient } from '@agent-teams/provider-implementations/opencode';
 
@@ -292,14 +293,14 @@ function catalogFixture(t: TestContext) {
 }
 
 for (const legacy of [true, false]) {
-  test('public catalog matches ' + (legacy ? 'legacy' : 'historical scrypt') + ' originals without journal or auth writes', async t => {
+  test('public catalog ' + (legacy ? 'leaves direct weak originals disconnected' : 'matches historical scrypt originals') + ' without journal or auth writes', async t => {
     const f = catalogFixture(t), calls = catalogBoundary(t, f);
     const records = ['TEST-provider', 'TEST-second'].map(id => retainedSuccess(f, id, legacy));
     const auth = readFileSync(f.authPath, 'utf8');
     const journals = records.map(row => readFileSync(join(f.root, 'management-commands', managementDigest(row.commandId) + '.json'), 'utf8'));
     try {
       const result = await bounded(f.owner.catalog(f.request), 'read-only original catalog');
-      assert.deepEqual(result.providers.map(row => [row.providerId, row.connected]), [['TEST-provider', true], ['TEST-second', true]]);
+      assert.deepEqual(result.providers.map(row => [row.providerId, row.connected]), [['TEST-provider', !legacy], ['TEST-second', !legacy]]);
       assert.equal(calls.directory, 1); assert.equal(calls.disposed, 1);
       assert.equal(readFileSync(f.authPath, 'utf8'), auth);
       records.forEach((row, index) => assert.equal(readFileSync(join(f.root, 'management-commands', managementDigest(row.commandId) + '.json'), 'utf8'), journals[index]));
@@ -309,6 +310,28 @@ for (const legacy of [true, false]) {
     } finally { await f.owner.close(); }
   });
 }
+
+test('historical catalog evidence holds without its original read port instead of selecting a weak target', async t => {
+  const f = catalogFixture(t), calls = catalogBoundary(t, f);
+  const row = retainedSuccess(f, 'TEST-provider', false);
+  const path = join(f.root, 'management-commands', managementDigest(row.commandId) + '.json');
+  const original = readFileSync(path, 'utf8'), auth = readFileSync(f.authPath, 'utf8');
+  const ports = Reflect.get(Reflect.get(f.owner, 'credentialHistory'), 'ports') as
+    ConstructorParameters<typeof OpenCodeV2CredentialHistory>[0];
+  const read = ports.captureRead, target = ports.target;
+  assert.ok(typeof read === 'function', 'the actual Coordinator wires its checking-only original-read port');
+  delete ports.captureRead;
+  ports.target = (profile, saved) => {
+    assert.equal(saved, undefined, 'missing read authority cannot fall back to legacy material selection');
+    return target(profile, saved);
+  };
+  try {
+    await assert.rejects(bounded(f.owner.catalog(f.request), 'hold missing original history observation'), { code: 'held' });
+    assert.equal(calls.directory, 1); assert.equal(calls.disposed, 1);
+    assert.equal(readFileSync(path, 'utf8'), original);
+    assert.equal(readFileSync(f.authPath, 'utf8'), auth);
+  } finally { ports.captureRead = read; ports.target = target; await f.owner.close(); }
+});
 
 for (const drift of ['none', 'earlier-receipt', 'earlier-auth', 'dispose-receipt', 'dispose-auth',
   'deadline-after-proof', 'deadline-after-dispose'] as const) {

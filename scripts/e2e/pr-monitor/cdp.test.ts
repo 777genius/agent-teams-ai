@@ -115,13 +115,19 @@ const transport = await import(new URL('../comment-notification/cdp.mjs', import
 const history = stripTypeScriptTypes(readFileSync(
   new URL('../project-scoped-team-history-desktop.ts', import.meta.url), 'utf8'), { mode: 'strip' });
 // Execute the actual private wait and observation bodies without importing the app launcher.
-const declarations = ['observeEvaluations', 'observeRendererBridge', 'waitFor'].map(name => {
+const bridgeExpressionDeclaration = history.match(/^const rendererBridgeExpression =[\s\S]*?;$/m);
+assert.ok(bridgeExpressionDeclaration, 'fixed renderer bridge expression');
+const declarations = bridgeExpressionDeclaration[0] + '\n' + [
+  'readRendererBridgeResult', 'noteStage', 'observeEvaluations', 'failureDiagnostics', 'observeRendererBridge', 'waitFor',
+].map(name => {
   const found = history.match(new RegExp(`^(?:async )?function ${name}\\b[\\s\\S]*?^}`, 'm'));
   assert.ok(found, 'original history declaration: ' + name); return found[0];
 }).join('\n');
-const reply = (socket: EventEmitter, request: WireRequest, error?: string) => socket.emit('message',
+const readyBridge = { teams: true, store: true, storeObserved: true, ready: true };
+const missingStore = { teams: true, store: false, storeObserved: true, ready: false };
+const reply = (socket: EventEmitter, request: WireRequest, error?: string, value = readyBridge) => socket.emit('message',
   JSON.stringify({ id: request.id, ...(error ? { error: { message: error } }
-    : { result: { result: { type: 'boolean', value: true } } }) }));
+    : { result: { result: { type: 'object', value } } }) }));
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 
 function bridgeFixture(t: TestContext) {
@@ -131,13 +137,21 @@ function bridgeFixture(t: TestContext) {
   let onSend = (_socket: EventEmitter, _request: WireRequest, _client: TimedClient): void => {};
   const context = { assert, Date, isCdpCommandTimeout: transport.isCdpCommandTimeout,
     observedConnectionCount: 0,
+    importOutput: [] as string[], importOutputBytes: 0, importOutputOverflow: false,
     cdp: null as TimedClient | null, lastReconnectMs: 0, lastEvaluation: null, diagnosticOperations: [],
+    lastCompletedRendererBridge: null, diagnosticStage: { label: 'startup', startedAtMs: Date.now() },
     pause: async (ms: number) => { pauses.push(ms); t.mock.timers.tick(ms); },
     reconnectRenderer: async () => false };
-  const actual = new Script(declarations + '\n({ waitFor, observeRendererBridge, observeEvaluations })')
+  const actual = new Script(declarations + '\n({ waitFor, observeRendererBridge, observeEvaluations, ' +
+    'rendererBridgeExpression, failureDiagnostics, noteStage })')
     .runInNewContext(context) as {
       waitFor(expression: string, label: string, timeoutMs: number, probe?: BridgeProbe): Promise<void>;
       observeRendererBridge: BridgeProbe; observeEvaluations(client: TimedClient): TimedClient;
+      rendererBridgeExpression: string; noteStage(label: 'native-history' | 'schedules'): void;
+      failureDiagnostics(): {
+        operation: Record<string, unknown> | null;
+        lastCompletedRendererBridge: Record<string, boolean | number> | null;
+      };
     };
   const client = () => {
     let budget: number | undefined;
@@ -164,8 +178,7 @@ test('first bridge local timer remains pending, forwards remaining budget and ig
   const pending = f.wait(); t.mock.timers.tick(30_000); await pending;
   assert.equal(reconnects, 0); assert.deepEqual(f.calls.map(c => c.budget), [30_000, 29_925]);
   assert.ok(f.calls.every(c => c.client === f.context.cdp && c.request.method === 'Runtime.evaluate'));
-  assert.ok(f.calls.every(c => c.request.params.expression ===
-    '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()'));
+  assert.ok(f.calls.every(c => c.request.params.expression === f.rendererBridgeExpression));
   assert.equal(f.context.cdp!.pending.size, 0); reply(...first); assert.equal(f.context.cdp!.pending.size, 0);
 });
 
@@ -183,8 +196,7 @@ test('readiness at the cutoff is not accepted and the last passive pause is clam
   const failure = assert.rejects(f.wait(20), /Timed out: renderer bridge/);
   t.mock.timers.setTime(1020); reply(...original); await failure;
   assert.equal(f.calls.length, 1); assert.deepEqual(f.pauses, []);
-  f.onSend((socket, request) => socket.emit('message', JSON.stringify({ id: request.id,
-    result: { result: { type: 'boolean', value: false } } })));
+  f.onSend((socket, request) => reply(socket, request, undefined, missingStore));
   await assert.rejects(f.wait(20), /Timed out: renderer bridge/);
   assert.deepEqual(f.pauses, [20]); assert.equal(Date.now(), 1040);
 });
@@ -253,4 +265,104 @@ test('only the initial bridge call opts in and existing platform startup budgets
     assert.equal(calls[0]![0], 'window.electronAPI?.teams && window.__agentTeamsDevStore');
     assert.ok(calls.every(call => call[2] === (platform === 'linux' ? 60_000 : 180_000)));
   }
+});
+
+
+test('bridge projection preserves the original awaited conjunction and short-circuit property reads', async t => {
+  const f = bridgeFixture(t);
+  const original = '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()';
+  for (const sample of [
+    { teams: undefined, store: true }, { teams: null, store: true }, { teams: false, store: true },
+    { teams: 0, store: true }, { teams: '', store: true }, { teams: {}, store: undefined },
+    { teams: {}, store: false }, { teams: {}, store: 0 }, { teams: {}, store: '' },
+    { teams: {}, store: { privateValue: 'never serialize this' } },
+    { teams: Promise.resolve(false), store: true },
+    { teams: true, store: Promise.resolve(false) }, { teams: true, store: Promise.resolve(true) },
+  ]) {
+    const execute = async (expression: string) => {
+      const reads: string[] = [];
+      const window = {
+        get electronAPI() { reads.push('api'); return {
+          get teams() { reads.push('teams'); return sample.teams; },
+        }; },
+        get __agentTeamsDevStore() {
+          reads.push('store'); assert.ok(sample.teams, 'right operand must be short-circuited'); return sample.store;
+        },
+      };
+      const context = { window, get Boolean() {
+        reads.push('boolean-lookup'); return (value: unknown) => { reads.push('boolean-call'); return Boolean(value); };
+      } };
+      return { value: await new Script(expression).runInNewContext(context) as unknown, reads };
+    };
+    const before = await execute(original), after = await execute(f.rendererBridgeExpression);
+    assert.deepEqual(after.reads, before.reads);
+    assert.deepEqual(JSON.parse(JSON.stringify(after.value)), {
+      teams: !!sample.teams, store: !!(sample.teams && sample.store), storeObserved: !!sample.teams, ready: before.value,
+    });
+  }
+});
+
+test('completed finite bridge flags survive the next pending timeout and ignore its late reply', async t => {
+  const f = bridgeFixture(t); let pending!: [EventEmitter, WireRequest];
+  f.onSend((socket, request) => {
+    if (f.calls.length === 1) reply(socket, request, undefined, missingStore);
+    else pending = [socket, request];
+  });
+  const failure = assert.rejects(f.wait(100), /Timed out: renderer bridge/);
+  await turn();
+  const completed = { ...missingStore, connectionOrdinal: 1, attemptNumber: 1, startedAtMs: 1000, finishedAtMs: 1000 };
+  assert.equal(f.failureDiagnostics().operation?.outcome, 'pending');
+  assert.equal(f.failureDiagnostics().operation?.attemptNumber, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.failureDiagnostics().lastCompletedRendererBridge)), completed);
+  assert.deepEqual(f.calls.map(c => c.budget), [100, 25]);
+  t.mock.timers.tick(25); await failure;
+  assert.equal(f.failureDiagnostics().operation?.outcome, 'rejected');
+  reply(...pending); await turn();
+  assert.deepEqual(JSON.parse(JSON.stringify(f.failureDiagnostics().lastCompletedRendererBridge)), completed);
+  assert.equal(f.calls.length, 2); assert.equal(f.context.cdp!.pending.size, 0);
+  assert.equal(Date.now(), 1100); assert.deepEqual(f.pauses, [75]);
+});
+
+test('retained bridge observation keeps its original connection and is cleared at the next stage', async t => {
+  const f = bridgeFixture(t), original = f.context.cdp!, next = f.client(); let reconnects = 0;
+  f.context.reconnectRenderer = async () => {
+    reconnects++; t.mock.timers.tick(10); f.context.cdp = next; return true;
+  };
+  f.onSend((socket, request) => {
+    if (f.calls.length === 1) reply(socket, request, undefined, missingStore);
+    else if (f.calls.length === 2) socket.emit('close');
+  });
+  const failure = assert.rejects(f.wait(200), /Timed out: renderer bridge/);
+  await turn();
+  const observation = f.failureDiagnostics().lastCompletedRendererBridge;
+  assert.equal(f.failureDiagnostics().operation?.connectionOrdinal, 2);
+  assert.equal(f.failureDiagnostics().operation?.attemptNumber, 1);
+  assert.equal(observation?.connectionOrdinal, 1); assert.equal(observation?.attemptNumber, 1);
+  assert.equal(observation?.startedAtMs, 1000); assert.equal(observation?.finishedAtMs, 1000);
+  t.mock.timers.tick(40); await failure;
+  assert.equal(reconnects, 1); assert.deepEqual(f.calls.map(c => c.client), [original, original, next]);
+  assert.deepEqual(f.calls.map(c => c.budget), [200, 125, 40]);
+  assert.equal(Date.now(), 1200); assert.deepEqual(f.pauses, [75, 75]);
+  f.noteStage('native-history');
+  assert.equal(f.failureDiagnostics().operation, null);
+  assert.equal(f.failureDiagnostics().lastCompletedRendererBridge, null);
+});
+
+test('entering schedules clears prior bridge and stream observations together', async t => {
+  const f = bridgeFixture(t);
+  f.onSend((socket, request) => reply(socket, request, undefined, missingStore));
+  assert.equal(await f.observeRendererBridge(f.context.cdp!, Date.now() + 1000), false);
+  assert.notEqual(f.failureDiagnostics().operation, null);
+  assert.notEqual(f.failureDiagnostics().lastCompletedRendererBridge, null);
+  f.context.importOutput.push('TEST-prior-stage');
+  f.context.importOutputBytes = 16;
+  f.context.importOutputOverflow = true;
+  f.noteStage('schedules');
+  assert.equal(f.failureDiagnostics().operation, null);
+  assert.equal(f.failureDiagnostics().lastCompletedRendererBridge, null);
+  assert.deepEqual(f.context.importOutput, []);
+  assert.equal(f.context.importOutputBytes, 0);
+  assert.equal(f.context.importOutputOverflow, false);
+  assert.equal(f.context.diagnosticStage.label, 'schedules');
+  assert.equal(f.context.diagnosticStage.startedAtMs, Date.now());
 });

@@ -13,6 +13,7 @@ import {
 } from '../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract.ts';
 import {
   projectHistoryImportDiagnostics,
+  projectHistoryImportOutput,
   projectRetainedOpenDiagnostics,
   readHistoryImportDiagnostic,
   readRetainedOpenDiagnostic,
@@ -499,6 +500,58 @@ test('History missing stale duplicate malformed and unrelated records remain unk
   assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine() }, getterWindow),
     { status: 'diagnostic-unknown', reason: 'not-correlated' });
   assert.equal(accessed, 0);
+});
+
+const historyStreamLine = (fields: Record<string, unknown> = {}, outer: Record<string, unknown> = {}) =>
+  '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify({ schemaVersion: 1,
+    atMs: Date.parse('2026-11-18T10:00:00.000Z'), observation: { ...historyPayload, ...fields }, ...outer }) + '\n';
+
+test('History accepts one finite original stderr observation on Windows without reading or accepting a Windows file', () => {
+  const text = 'PRIVATE-output-before\n' + historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' } });
+  for (const platform of ['linux', 'darwin', 'win32'] as const) {
+    const output = projectHistoryImportOutput({ text, overflow: false }, { ...historyWindow, platform });
+    assert.deepEqual(output, { ...historyObserved, nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' } });
+    assert.ok(Object.isFrozen(output));
+    assert.ok(Object.isFrozen('nativeCustody' in output && output.nativeCustody));
+    assert.doesNotMatch(JSON.stringify(output), /PRIVATE|TEST-private|2026|1763460000000/);
+  }
+  assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine({}, { platform: 'win32' }) },
+    { ...historyWindow, platform: 'win32' }), { status: 'diagnostic-unknown', reason: 'unsafe-log' });
+});
+
+test('History stderr projection refuses clipped duplicate malformed overflow or uncorrelated observations', () => {
+  const truncated = '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify({ schemaVersion: 1,
+    atMs: Date.parse('2026-11-18T10:00:00.000Z'), truncated: true }) + '\n';
+  const cases: [string, string, boolean?][] = [
+    ['PRIVATE-output\n', 'record-absent'],
+    [historyStreamLine({}, { atMs: historyWindow.startedAtMs - 1 }), 'record-absent'],
+    [historyStreamLine() + historyStreamLine(), 'duplicate-record'],
+    [historyStreamLine().trimEnd(), 'invalid-log'],
+    [historyStreamLine({ source: 'desktop' }), 'foreign-record'],
+    [historyStreamLine({ outcome: 'unknown' }), 'invalid-log'],
+    [historyStreamLine({ PRIVATE: 'token' }), 'invalid-log'],
+    [historyStreamLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
+    [historyStreamLine({ nativeCustody: { ...historyFacts, PRIVATE: 'path' } }), 'invalid-log'],
+    [historyStreamLine({}, { PRIVATE: 'path' }), 'invalid-log'],
+    [historyStreamLine({}, { schemaVersion: 2 }), 'invalid-log'],
+    [historyStreamLine({}, { atMs: 'PRIVATE' }), 'invalid-log'],
+    [truncated, 'log-limit'],
+    [historyStreamLine() + truncated, 'log-limit'],
+    [historyStreamLine({}, { atMs: historyWindow.startedAtMs - 1 }).repeat(34), 'log-limit'],
+    [historyStreamLine(), 'log-limit', true],
+    ['x'.repeat(2 * 1024 * 1024 + 1), 'log-limit'],
+    ['TEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + 'x'.repeat(1025) + '\n', 'log-limit'],
+  ];
+  for (const [text, reason, overflow = false] of cases)
+    assert.deepEqual(projectHistoryImportOutput({ text, overflow }, { ...historyWindow, platform: 'win32' }),
+      { status: 'diagnostic-unknown', reason });
+  assert.deepEqual(projectHistoryImportOutput({ text: historyStreamLine(), overflow: false }, undefined),
+    { status: 'diagnostic-unknown', reason: 'not-correlated' });
+  let reads = 0;
+  const hostile = Object.defineProperty({ overflow: false }, 'text', { get() { reads++; return historyStreamLine(); } });
+  assert.deepEqual(projectHistoryImportOutput(hostile as { text: string; overflow: boolean }, historyWindow),
+    { status: 'diagnostic-unknown', reason: 'invalid-log' });
+  assert.equal(reads, 0);
 });
 
 test('History reads only the original user-data logs under unchanged private POSIX file policy', {

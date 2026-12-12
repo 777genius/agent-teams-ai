@@ -5,9 +5,11 @@ import { matchesOpenCodeV2AuthWitness } from '../management/openCodeV2AuthWitnes
 import type { CapturedOpenCodeV2Key } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import type { ManagementCommandStore, ManagementTarget, StoredCredentialCommand } from '../management/commandRecords.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
+import type { CaptureManagementCommandRead, OriginalManagementRead } from '../management/readLegacyManagementTarget.js';
 
 type Ports = {
   store: ManagementCommandStore;
+  captureRead?: CaptureManagementCommandRead;
   assertCurrent(): void;
   select(profileId: string, configRevision: string): OpenCodeManagementProfile;
   target(profile: OpenCodeManagementProfile, original?: ManagementTarget): ManagementTarget;
@@ -18,14 +20,29 @@ type Ports = {
 export class OpenCodeV2CredentialHistory {
   constructor(private readonly ports: Ports) {}
 
-  private state(profile: OpenCodeManagementProfile, providerId: string) {
+  /** Retain the same checking-only original; a lost read never becomes a fresh target. */
+  private assertRead(profile: OpenCodeManagementProfile, row: StoredCredentialCommand,
+    reads: Map<string, OriginalManagementRead>) {
+    let read = reads.get(row.commandId);
+    if (!read) {
+      const capture = this.ports.captureRead;
+      if (typeof capture !== 'function') throw new ManagementCommandError('held');
+      read = capture({ profileId: profile.profileId, configRevision: profile.configRevision }, row);
+      reads.set(row.commandId, read);
+    }
+    read.assertOriginal();
+  }
+
+  private state(profile: OpenCodeManagementProfile, providerId: string,
+    reads: Map<string, OriginalManagementRead>) {
     this.ports.assertCurrent();
     const target = this.ports.target(profile);
     let latest: StoredCredentialCommand | undefined, pending = false;
     for (const row of this.ports.store.list()) {
       if (row.kind !== 'credential.set' || row.providerId !== providerId ||
           row.profileId !== target.profileId || row.configRevision !== target.configRevision) continue;
-      assertManagementTarget(row, this.ports.target(profile, row));
+      if (row.selectionFingerprintKdf === undefined) this.assertRead(profile, row, reads);
+      else assertManagementTarget(row, this.ports.target(profile, row));
       pending ||= row.phase !== 'completed' && row.terminalRejection !== true;
       if (row.openCodeV2?.authDigest && row.finishedAtMs !== undefined &&
           (!latest || row.finishedAtMs > latest.finishedAtMs!)) latest = row;
@@ -39,11 +56,12 @@ export class OpenCodeV2CredentialHistory {
     const rows = () => [...this.ports.store.list()].filter((row): row is StoredCredentialCommand =>
       (row.kind === 'credential.set' || row.kind === 'credential.forget' || row.kind === 'credential.refresh') &&
       row.providerId === providerId && row.resourceId === target.resourceId && row.commandId !== currentCommandId);
-    const originalRows = structuredClone(rows());
+    const originalRows = structuredClone(rows()), reads = new Map<string, OriginalManagementRead>();
     const lifetimeCurrent = () => {
       this.ports.assertCurrent();
       assertManagementTarget(target, this.ports.target(this.ports.select(profile.profileId, profile.configRevision)));
       if (!managementValuesEqual(originalRows, rows())) throw new ManagementCommandError('held');
+      for (const read of reads.values()) read.assertOriginal();
     };
     const check = () => { lifetimeCurrent(); assertOperationOriginal(); };
     check();
@@ -51,15 +69,19 @@ export class OpenCodeV2CredentialHistory {
       let original: OpenCodeManagementProfile;
       try { original = this.ports.select(row.profileId, row.configRevision); }
       catch { throw new ManagementCommandError('held'); }
-      await this.ports.prepare(original, check, row);
+      if (row.selectionFingerprintKdf === undefined) this.assertRead(original, row, reads);
+      else await this.ports.prepare(original, check, row);
       check();
-      assertManagementTarget(row, this.ports.target(original, row));
+      if (row.selectionFingerprintKdf !== undefined)
+        assertManagementTarget(row, this.ports.target(original, row));
     }
     const selectLatest = () => {
       check();
       let latest: StoredCredentialCommand | undefined;
       for (const row of originalRows) {
-        assertManagementTarget(row, this.ports.target(this.ports.select(row.profileId, row.configRevision), row));
+        const original = this.ports.select(row.profileId, row.configRevision);
+        if (row.selectionFingerprintKdf === undefined) this.assertRead(original, row, reads);
+        else assertManagementTarget(row, this.ports.target(original, row));
         if (row.resourceHeld || row.phase !== 'completed' && row.terminalRejection !== true)
           throw new ManagementCommandError('conflict');
         if (row.phase !== 'completed' && !row.openCodeV2?.authDigest) continue;
@@ -89,11 +111,13 @@ export class OpenCodeV2CredentialHistory {
   }
 
   async connection(profile: OpenCodeManagementProfile, providerId: string, source: CapturedOpenCodeV2Key) {
-    const target = this.ports.target(profile), state = structuredClone(this.state(profile, providerId));
+    const reads = new Map<string, OriginalManagementRead>();
+    const target = this.ports.target(profile), state = structuredClone(this.state(profile, providerId, reads));
     const assertCurrent = () => {
       this.ports.assertCurrent();
       assertManagementTarget(target, this.ports.target(this.ports.select(profile.profileId, profile.configRevision)));
-      if (!source.isCurrent() || !managementValuesEqual(state, this.state(profile, providerId)) ||
+      for (const read of reads.values()) read.assertOriginal();
+      if (!source.isCurrent() || !managementValuesEqual(state, this.state(profile, providerId, reads)) ||
           state.latest && !managementValuesEqual(state.latest, this.ports.store.read(state.latest.commandId) ?? null))
         throw new ManagementCommandError('held');
     };

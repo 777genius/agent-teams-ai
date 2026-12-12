@@ -24,7 +24,7 @@ import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from 
 import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHostSelection } from './windows-product-native-identity.mjs';
 import { projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from '../legacy-agent-host/desktop-backend-failures.ts';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
-import { readHistoryImportDiagnostic, type HistoryImportDiagnosticWindow } from '../legacy-agent-host/desktop-retained-open-diagnostics.ts';
+import { projectHistoryImportOutput, readHistoryImportDiagnostic, type HistoryImportDiagnosticWindow } from '../legacy-agent-host/desktop-retained-open-diagnostics.ts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import type { BackendActivitySnapshot, BackendCommandReceipt, BackendLaunchSnapshot, BackendRosterConfiguration,
@@ -37,6 +37,8 @@ import type { ConnectionInfoV1 } from '../../src/features/external-agent-connect
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const keep = process.env.PROJECT_TEAM_E2E_KEEP === '1';
 const logs: string[] = [];
+const importOutput: string[] = [];
+let importOutputBytes = 0, importOutputOverflow = false;
 let app: ChildProcess | undefined;
 let debuggerPort: number | null = null;
 let originalBrowserWebSocket: string | null = null;
@@ -77,12 +79,35 @@ interface DiagnosticEvaluation {
   outcome: 'pending' | 'fulfilled' | 'rejected';
   connectionOrdinal: number; attemptNumber: number; fulfilledBefore: number; bridgeResult?: boolean;
 }
+interface RendererBridgeResult {
+  teams: boolean; store: boolean; storeObserved: boolean; ready: boolean;
+}
+const rendererBridgeExpression =
+  '(async () => { let teams, store; const ready = Boolean(await ' +
+  '((teams = window.electronAPI?.teams) && (store = window.__agentTeamsDevStore))); ' +
+  'return { teams: !!teams, store: !!store, storeObserved: !!teams, ready }; })()';
 let lastEvaluation: DiagnosticEvaluation | null = null;
+let lastCompletedRendererBridge: (RendererBridgeResult & {
+  connectionOrdinal: number; attemptNumber: number; startedAtMs: number; finishedAtMs: number;
+}) | null = null;
 let observedConnectionCount = 0;
+
+function readRendererBridgeResult(value: unknown): RendererBridgeResult | null {
+  if (!value || typeof value !== 'object') return null;
+  const result = value as Record<string, unknown>;
+  if (Object.keys(result).length !== 4 ||
+    typeof result.teams !== 'boolean' || typeof result.store !== 'boolean' ||
+    typeof result.storeObserved !== 'boolean' || typeof result.ready !== 'boolean') return null;
+  return { teams: result.teams, store: result.store, storeObserved: result.storeObserved, ready: result.ready };
+}
 
 function noteStage(label: DiagnosticStage): void {
   diagnosticStage = { label, startedAtMs: Date.now() };
   lastEvaluation = null;
+  lastCompletedRendererBridge = null;
+  if (label === 'schedules') {
+    importOutput.length = 0; importOutputBytes = 0; importOutputOverflow = false;
+  }
 }
 
 /** Record fixed labels only: never serialize renderer expressions or IPC arguments. */
@@ -92,8 +117,7 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
   const evaluate = client.evaluate.bind(client);
   client.evaluate = async (...args: [expression: string, timeoutMs?: number]) => {
     const [expression] = args;
-    const bridge = expression ===
-      '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()';
+    const bridge = expression === rendererBridgeExpression;
     const operation: DiagnosticEvaluation = {
       label: bridge ? 'renderer-bridge' :
         diagnosticOperations.find(([prefix]) => expression.includes(prefix))?.[1]
@@ -102,11 +126,13 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
       startedAtMs: Date.now(), outcome: 'pending',
     };
     lastEvaluation = operation;
+    let bridgeResult: RendererBridgeResult | null = null;
     try {
       const result = await evaluate(...args);
       operation.outcome = 'fulfilled';
       fulfilled += 1;
-      if (bridge && typeof result === 'boolean') operation.bridgeResult = result;
+      bridgeResult = bridge ? readRendererBridgeResult(result) : null;
+      if (bridgeResult) operation.bridgeResult = bridgeResult.ready;
       return result;
     } catch (error) {
       operation.outcome = 'rejected';
@@ -114,6 +140,10 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
       throw error;
     } finally {
       operation.finishedAtMs = Date.now();
+      if (bridgeResult) lastCompletedRendererBridge = {
+        ...bridgeResult, connectionOrdinal, attemptNumber: operation.attemptNumber,
+        startedAtMs: operation.startedAtMs, finishedAtMs: operation.finishedAtMs,
+      };
     }
   };
   return client;
@@ -124,6 +154,7 @@ function failureDiagnostics() {
   return {
     stage: diagnosticStage.label,
     stageElapsedMs: Math.max(0, now - diagnosticStage.startedAtMs),
+    lastCompletedRendererBridge: lastCompletedRendererBridge ? { ...lastCompletedRendererBridge } : null,
     operation: lastEvaluation ? {
       label: lastEvaluation.label,
       outcome: lastEvaluation.outcome,
@@ -764,6 +795,7 @@ async function start(f: Fixture): Promise<void> {
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       AGENT_TEAMS_MCP_HTTP: '1',
       AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
+      LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1',
       ELECTRON_DISABLE_SANDBOX: '1',
       pnpm_config_verify_deps_before_run: 'false',
     },
@@ -775,6 +807,11 @@ async function start(f: Fixture): Promise<void> {
     stream?.on('data', (chunk: Buffer) => {
       logs.push(chunk.toString());
       if (logs.length > 300) logs.shift();
+      if (stream === app?.stderr && diagnosticStage.label === 'schedules' && !importOutputOverflow) {
+        if (importOutputBytes + chunk.length > 2 * 1024 * 1024 || importOutput.length >= 4096)
+          importOutputOverflow = true;
+        else { importOutputBytes += chunk.length; importOutput.push(chunk.toString()); }
+      }
     });
   }
   const deadline = Date.now() + 120_000;
@@ -849,10 +886,11 @@ async function observeRendererBridge(client: NonNullable<typeof cdp>, deadline: 
   const remaining = deadline - Date.now();
   if (remaining <= 0) return false;
   try {
-    return Boolean(await client.evaluate(
-      '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()',
-      Math.min(30_000, remaining)
+    const result = readRendererBridgeResult(await client.evaluate(
+      rendererBridgeExpression, Math.min(30_000, remaining)
     ));
+    assert(result, 'Invalid renderer bridge observation');
+    return result.ready;
   } catch (error) {
     if (isCdpCommandTimeout(error, client, 'Runtime.evaluate')) return false;
     throw error;
@@ -2863,6 +2901,16 @@ async function run() {
       failedAtMs: diagnosticStage.startedAtMs + diagnostics.stageElapsedMs,
       platform: process.platform,
     };
+    if (importFailureWindow) {
+      try {
+        const observation = projectHistoryImportOutput({ text: importOutput.join(''), overflow: importOutputOverflow }, importFailureWindow);
+        console.error('TEST_PROJECT_HISTORY_IMPORT_STREAM ' + JSON.stringify({
+          schemaVersion: 1, source: 'original-launcher-stderr', window: 'original-schedules-stage',
+          clocks: 'producer-and-receipt-time', atomicWithFailedWait: false,
+          mainPidBound: false, importIntentBound: false, establishesCustodyOrCause: false, ...observation,
+        }));
+      } catch { /* A fixed stream projection cannot replace the original failure or cleanup. */ }
+    }
     console.error('TEST_PROJECT_HISTORY_FAILURE ' + JSON.stringify(diagnostics));
     await cdp?.screenshot(path.join(f.screenshots, 'failure.png')).catch(() => undefined);
     const failure = {

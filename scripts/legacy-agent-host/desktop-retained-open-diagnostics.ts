@@ -309,6 +309,29 @@ function historyWindow(value: HistoryImportDiagnosticWindow | undefined): Histor
   return { startedAtMs, failedAtMs, platform };
 }
 
+function projectHistoryPayload(parsed: unknown, message: string): HistoryObservedProjection {
+  const boundary = own(parsed, 'prepareBoundary');
+  const payload = exactObject(parsed, ['source', 'phase', 'category', 'outcome',
+    ...(boundary === undefined ? [] : ['prepareBoundary']), 'nativeCustody']);
+  if (JSON.stringify(payload) !== message || payload.category !== 'native-custody-unverified' ||
+      payload.outcome !== 'not-dispatched' || boundary !== undefined && !oneOf(boundary, importPrepareBoundaries))
+    refuse('invalid-log');
+  const emptyWorkSyncStage = own(payload.nativeCustody, 'emptyWorkSyncStage');
+  const facts = exactObject(payload.nativeCustody,
+    ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact',
+      ...(emptyWorkSyncStage === undefined ? [] : ['emptyWorkSyncStage'])]);
+  const { launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact } = facts;
+  if (typeof launchAbsent !== 'boolean' || typeof nativeIdentityEmpty !== 'boolean' ||
+      typeof originalReleasePresent !== 'boolean' ||
+      !oneOf(firstBlockingArtifact, ['not-read', 'work-sync', 'other-native'] as const) ||
+      emptyWorkSyncStage !== undefined && (firstBlockingArtifact !== 'work-sync' ||
+        !oneOf(emptyWorkSyncStage, LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES))) refuse('invalid-log');
+  return Object.freeze({ status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
+    outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
+    nativeCustody: Object.freeze({ launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact,
+      ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }) }) });
+}
+
 function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow): HistoryImportDiagnosticProjection {
   let selected: HistoryObservedProjection | undefined;
   for (const record of logRecords(input)) {
@@ -323,28 +346,43 @@ function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow):
     const message = record.message.slice(prefix.length), parsed = parse(message);
     if (own(parsed, 'source') !== 'application' || own(parsed, 'phase') !== 'prepare') continue;
     if (selected) refuse('duplicate-record');
-    const boundary = own(parsed, 'prepareBoundary');
-    const payload = exactObject(parsed, ['source', 'phase', 'category', 'outcome',
-      ...(boundary === undefined ? [] : ['prepareBoundary']), 'nativeCustody']);
-    if (JSON.stringify(payload) !== message || payload.category !== 'native-custody-unverified' ||
-        payload.outcome !== 'not-dispatched' || boundary !== undefined && !oneOf(boundary, importPrepareBoundaries))
-      refuse('invalid-log');
-    const emptyWorkSyncStage = own(payload.nativeCustody, 'emptyWorkSyncStage');
-    const facts = exactObject(payload.nativeCustody,
-      ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact',
-        ...(emptyWorkSyncStage === undefined ? [] : ['emptyWorkSyncStage'])]);
-    const { launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact } = facts;
-    if (typeof launchAbsent !== 'boolean' || typeof nativeIdentityEmpty !== 'boolean' ||
-        typeof originalReleasePresent !== 'boolean' ||
-        !oneOf(firstBlockingArtifact, ['not-read', 'work-sync', 'other-native'] as const) ||
-        emptyWorkSyncStage !== undefined && (firstBlockingArtifact !== 'work-sync' ||
-          !oneOf(emptyWorkSyncStage, LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES))) refuse('invalid-log');
-    selected = Object.freeze({ status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
-      outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
-      nativeCustody: Object.freeze({ launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact,
-        ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }) }) });
+    selected = projectHistoryPayload(parsed, message);
   }
   return selected ?? unknown('record-absent');
+}
+
+/** Fixed original stderr snapshot only; receipt/producer time is not Main PID or import-intent binding. */
+export function projectHistoryImportOutput(input: { text: string; overflow: boolean },
+  window: HistoryImportDiagnosticWindow | undefined): HistoryImportDiagnosticProjection {
+  try {
+    const captured = historyWindow(window);
+    if (!captured) return unknown('not-correlated');
+    const text = own(input, 'text'), overflow = own(input, 'overflow');
+    if (typeof text !== 'string' || typeof overflow !== 'boolean') refuse('invalid-log');
+    if (overflow || Buffer.byteLength(text) > MAX_FILE_BYTES) refuse('log-limit');
+    const output = text, prefix = 'TEST_STOPPED_IMPORT_NATIVE_CUSTODY ';
+    let start = 0, records = 0, selected: HistoryObservedProjection | undefined;
+    while (start < output.length) {
+      const end = output.indexOf('\n', start), line = output.slice(start, end < 0 ? undefined : end);
+      start = end < 0 ? output.length : end + 1;
+      if (!line.startsWith(prefix)) continue;
+      if (end < 0) refuse('invalid-log');
+      if (line.length > prefix.length + 1024 || ++records > 33) refuse('log-limit');
+      const message = line.slice(prefix.length), parsed = parse(message), truncated = own(parsed, 'truncated');
+      const envelope = exactObject(parsed, ['schemaVersion', 'atMs',
+        ...(truncated === undefined ? ['observation'] : ['truncated'])]);
+      if (JSON.stringify(envelope) !== message || envelope.schemaVersion !== 1 ||
+          typeof envelope.atMs !== 'number' || !Number.isSafeInteger(envelope.atMs) || envelope.atMs < 0 ||
+          truncated !== undefined && truncated !== true) refuse('invalid-log');
+      if (Number(envelope.atMs) < captured.startedAtMs || Number(envelope.atMs) > captured.failedAtMs) continue;
+      if (truncated) refuse('log-limit');
+      if (own(envelope.observation, 'source') !== 'application' || own(envelope.observation, 'phase') !== 'prepare')
+        refuse('foreign-record');
+      if (selected) refuse('duplicate-record');
+      selected = projectHistoryPayload(envelope.observation, JSON.stringify(envelope.observation));
+    }
+    return selected ?? unknown('record-absent');
+  } catch (error) { return rejection(error); }
 }
 
 /** Original profile/time-window evidence only; no Main PID or import-intent correlation is available. */
