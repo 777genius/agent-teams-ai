@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
@@ -338,4 +339,24 @@ test('provider Manage close fails after bounded retries if the dialog stays open
     'opencode', { pollMs: 0, maxPolls: 6, retryAfterPolls: 2, maxClicks: 2 }
   ), /dialog did not close/);
   assert.equal(clicks, 2);
+});
+
+
+test('existing Host stages and finite outcomes remain available before the Host build', async t => {
+  const { root, logs } = await logFixture(t);
+  const copy = path.join(root, 'unbuilt/scripts/e2e/opencode-diagnostics/collector.mjs');
+  await mkdir(path.dirname(copy), { recursive: true });
+  await writeFile(copy, await readFile(new URL('./real-runtime-diagnostics.mjs', import.meta.url)));
+  const standalone = await import(pathToFileURL(copy).href);
+  const fallback = { ...finiteOutcome, reason: 'unavailable' };
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    hostStageLog(nativeStage, true) + outcomeLog(finiteOutcome) + outcomeLog(fallback) +
+    outcomeLog({ ...finiteOutcome, reason: 'TEST-private-secret' }) +
+    outcomeLog({ ...finiteOutcome, token: 'TEST-private-secret' }));
+  const receipt = await standalone.retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.outcomes, [finiteOutcome, fallback]);
+  assert.deepEqual(receipt.hostStages, [{ kind: 'metadata', stage: 'native-failed', mode: 'directory',
+    phase: 'config-witness', code: 'held', status: null, source: 'OpenCodeManagementHost',
+    line: 270, column: 10 }]);
+  assert.equal(receipt.hostStagesTruncated, false);
 });

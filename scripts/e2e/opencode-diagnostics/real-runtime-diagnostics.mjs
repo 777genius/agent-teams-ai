@@ -4,6 +4,12 @@ import path from 'node:path';
 
 const maxBytes = 2 * 1024 * 1024;
 const codes = new Set(['invalid', 'conflict', 'busy', 'held', 'unavailable']);
+// Closed diagnostic projection of runtimeSourceRefusalSchema plus the default
+// outcome, also used by the cold-dashboard reader. This preflight runs before
+// dependencies are installed or Host dist exists.
+const reasons = new Set(['unqualified-version', 'generation-change-unqualified',
+  'native-version-mismatch', 'native-outcome-unknown', 'cleanup-unconfirmed',
+  'source-changed', 'configuration-invalid', 'configuration-changed', 'unavailable']);
 
 const nativePhases = new Set(['admission', 'start-admission', 'launch', 'config-poll',
   'config-witness', 'config-deadline', 'verify-config', 'catalog-action', 'final-current']);
@@ -55,10 +61,6 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
   const receipt = { schemaVersion: 1, observationOnly: true, files: [], outcomes: [], truncated: false,
     hostStages: [], hostStagesTruncated: false };
   try {
-    // The same finite contract used by Main's Management outcome producer.
-    const { runtimeSourceRefusalSchema } = await import(
-      '../../../packages/legacy-agent-host/dist/management/runtimeSourceVerification.js'
-    );
     for (const [kind, name] of [
       ['rotated', 'app-errors.1.ndjson'], ['current', 'app-errors.ndjson'],
     ]) {
@@ -90,8 +92,7 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
             if (!value || Array.isArray(value) ||
                 Object.keys(value).sort().join(',') !== 'code,operation,reason,stage' ||
                 !['catalog', 'management'].includes(value.operation) || value.stage !== 'outcome' ||
-                !codes.has(value.code) ||
-                (value.reason !== 'unavailable' && !runtimeSourceRefusalSchema.safeParse(value.reason).success)) continue;
+                !codes.has(value.code) || !reasons.has(value.reason)) continue;
             receipt.outcomes.push({ operation: value.operation, stage: 'outcome', code: value.code, reason: value.reason });
             if (receipt.outcomes.length > 64) { receipt.outcomes.shift(); receipt.truncated = true; }
           } catch { /* Malformed or unrelated records provide no evidence. */ }
@@ -102,7 +103,7 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
         await file?.close().catch(() => {});
       }
     }
-  } catch { /* Missing contracts or diagnostics cannot affect the original result. */ }
+  } catch { /* Missing diagnostics cannot affect the original result. */ }
   const serialized = JSON.stringify(receipt);
   try {
     await writeFile(path.join(root, 'real-runtime-management.json'), serialized + '\n');
