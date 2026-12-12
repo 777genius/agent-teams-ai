@@ -684,7 +684,9 @@ export async function launchOwnedTeam(
         (await experimental.getAttribute('aria-checked')) !== 'true'
       )
         await experimental.click();
-      return (await submit.count()) > 0 && !(await submit.isDisabled());
+      // The submit button is replaced by 'Skip preflight and launch' while the model checks run.
+      if ((await submit.count()) === 0) return false;
+      return !(await submit.isDisabled({ timeout: 2_000 }).catch(() => true));
     },
     240_000
   ).catch(async (error: unknown) => {
