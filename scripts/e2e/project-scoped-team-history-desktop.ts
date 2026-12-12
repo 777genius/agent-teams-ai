@@ -22,7 +22,8 @@ import { startGroupChatModelServer, type Json as ModelRequest } from './group-ch
 import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from './anthropic-compatible-status/packaged-default-processes.ts';
 // @ts-expect-error Existing shared JavaScript native identity controls have no declarations.
 import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHostSelection } from './windows-product-native-identity.mjs';
-import { projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from '../legacy-agent-host/desktop-backend-failures.ts';
+import { createHistoryWorkSyncReplicaObservation, projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure,
+  type HistoryWorkSyncReplicaObservation } from '../legacy-agent-host/desktop-backend-failures.ts';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { projectHistoryImportOutput, readHistoryImportDiagnostic, type HistoryImportDiagnosticWindow } from '../legacy-agent-host/desktop-retained-open-diagnostics.ts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -327,6 +328,7 @@ async function fixture() {
     nativeA, nativeB, projectA, projectB, projectC, partnerA, partnerC,
     screenshots, contexts, host: undefined as HistoryHostFamily | undefined,
     archive: undefined as Map<string, string> | undefined,
+    workSyncReplicas: undefined as (HistoryWorkSyncReplicaObservation | null)[] | undefined,
   };
 }
 
@@ -417,9 +419,12 @@ async function captureHttpProject(): Promise<HistoryHostTeam> {
   else httpNativeChild = child;
   return child;
 }
-async function fingerprint(file: string): Promise<string> {
+async function fingerprint(file: string, observe?: (chunk: unknown) => void): Promise<string> {
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk);
+    try { observe?.(chunk); } catch { /* Optional evidence cannot change the original stream or digest. */ }
+  }
   return hash.digest('hex');
 }
 async function executable(row: ProcessIdentity): Promise<string | undefined> {
@@ -752,17 +757,27 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
 
 async function captureSourceArchive(f: Fixture): Promise<void> {
   const files = new Map<string, string>();
+  const observations = f.archive === undefined ? [null, null, null] as (HistoryWorkSyncReplicaObservation | null)[] : undefined;
+  const replicas = [f.logical, f.nativeA, f.nativeB].map(name =>
+    path.join(f.rootTeams, name, '.member-work-sync', 'sqlite-fallback-replica.json'));
   const visit = async (directory: string) => {
     for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
       const file = path.join(directory, entry.name);
       if (entry.isDirectory()) await visit(file);
-      else { assert(entry.isFile(), 'Synthetic archive cannot contain links'); files.set(file, await fingerprint(file)); }
+      else {
+        assert(entry.isFile(), 'Synthetic archive cannot contain links');
+        const index = observations ? replicas.indexOf(file) : -1;
+        const observation = index >= 0 ? createHistoryWorkSyncReplicaObservation() : undefined;
+        files.set(file, await fingerprint(file, observation?.append));
+        if (observation && observations) observations[index] = observation.finish();
+      }
     }
   };
   for (const name of [f.logical, f.nativeA, f.nativeB, f.partnerA, f.partnerC]) {
     await visit(path.join(f.rootTeams, name)); await visit(path.join(f.claudeRoot, 'tasks', name));
   }
   f.archive = files;
+  if (observations) f.workSyncReplicas = observations;
 }
 async function assertSourceArchive(f: Fixture): Promise<void> {
   assert(f.archive);
@@ -2925,6 +2940,16 @@ async function run() {
         f.archive, [f.logical, f.nativeA, f.nativeB].map(name => path.join(f.rootTeams, name))
       )));
     } catch { /* Retained file evidence cannot replace the original error. */ }
+    try {
+      const rows = ['logical', 'project-a', 'project-b'].map((role, index) =>
+        ({ role, replica: f.workSyncReplicas?.[index] ?? null }));
+      const text = JSON.stringify({ schemaVersion: 1, source: 'original-pre-import-fingerprint-stream',
+        atomicWithFailedWait: false, establishesCustodyOrCause: false, absence: 'unknown',
+        collections: ['statuses', 'reportIntents', 'outboxItems', 'metricEvents', 'filesToArchive'], rows });
+      const line = 'TEST_PROJECT_HISTORY_WORK_SYNC_REPLICA ' + text;
+      console.error(Buffer.byteLength(line, 'utf8') <= 2048 ? line :
+        'TEST_PROJECT_HISTORY_WORK_SYNC_REPLICA {"schemaVersion":1,"observation":"overflow"}');
+    } catch { /* Same-stream evidence cannot replace the original failure or cleanup. */ }
     throw error;
   } finally {
     // Existing teardown budget, with original PID/birth ownership for every observed native child.

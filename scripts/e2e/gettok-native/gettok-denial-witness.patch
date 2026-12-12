@@ -1,5 +1,5 @@
 diff --git a/backend/internal/app/native_subscription_scenario_integration_test.go b/backend/internal/app/native_subscription_scenario_integration_test.go
-index e721530184..fabf82e688 100644
+index a079af1c72ea4f6e123bf3dff15612f37e69295d..ad645229b911526a0192adf38fdcba7a6cc2025a 100644
 --- a/backend/internal/app/native_subscription_scenario_integration_test.go
 +++ b/backend/internal/app/native_subscription_scenario_integration_test.go
 @@ -20,7 +20,9 @@ import (
@@ -20,7 +20,7 @@ index e721530184..fabf82e688 100644
  	"github.com/gin-gonic/gin"
  	"github.com/stretchr/testify/require"
  	"gopkg.in/yaml.v3"
-@@ -63,6 +66,9 @@ import (
+@@ -64,6 +67,9 @@ import (
  // substitutes an insecure credential store.
  
  const (
@@ -30,7 +30,7 @@ index e721530184..fabf82e688 100644
  	// nativeJoinedInputCaptureLimit bounds private diagnostic storage independently of
  	// purchased input admission; neither the real handler nor its limit uses it.
  	nativeJoinedInputCaptureLimit = 1 << 20
-@@ -109,6 +115,25 @@ type nativeJoinedFixture struct {
+@@ -110,6 +116,25 @@ type nativeJoinedFixture struct {
  	SubscriptionID string                `json:"subscriptionId"` // evidence-issued paid grant identity
  	CheckoutOrigin string                `json:"checkoutOrigin"` // exact synthetic HTTPS origin
  	MeteredCost    bool                  `json:"meteredCost"`    // actual native settlement witness
@@ -56,7 +56,7 @@ index e721530184..fabf82e688 100644
  }
  
  // nativeJoinedPayment describes one privately started synthetic SDK payment host.
-@@ -138,6 +163,24 @@ type nativeJoinedInputCapture struct {
+@@ -139,6 +164,24 @@ type nativeJoinedInputCapture struct {
  	read int    // consumed byte count
  }
  
@@ -81,7 +81,7 @@ index e721530184..fabf82e688 100644
  // Receive delegates to the explicit test observation of the actual handler's authenticated ingress.
  func (receive nativeJoinedEvidenceReceive) Receive(ctx context.Context, raw []byte, digest, key string) (payment.NativeEvidenceReceipt, error) {
  	return receive(ctx, raw, digest, key)
-@@ -207,6 +250,7 @@ func TestNativePaymentEvidenceEmbeddedRoutes(t *testing.T) {
+@@ -208,6 +251,7 @@ func TestNativePaymentEvidenceEmbeddedRoutes(t *testing.T) {
  // source. The commercial fallback remains unqualified, while the fixture's local
  // publication must establish its exact charge amounts through ordinary billing.
  func TestNativeSubscriptionFixtureCatalog(t *testing.T) {
@@ -89,7 +89,7 @@ index e721530184..fabf82e688 100644
  	groupID := int64(1)
  	terms := billing.NativePaidTerms{
  		PlanName: "Catalog regression", OfferID: "catalog-regression", OfferVersion: "1", PolicyVersion: "1",
-@@ -343,6 +387,8 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
+@@ -344,6 +388,8 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
  	application, err := Initialize(run, cfg, BuildInfo{Version: "native-subscriptions-synthetic"}, restarter)
  	require.NoError(t, err)
  	application.Server.Handler = nativeJoinedObserveInput(application.Server.Handler, func(summary []byte) { t.Log(string(summary)) })
@@ -98,8 +98,8 @@ index e721530184..fabf82e688 100644
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -392,6 +438,342 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
- 	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
+@@ -442,6 +488,343 @@ func nativeJoinedObserveInput(next http.Handler, emit func([]byte)) http.Handler
+ 	})
  }
  
 +// nativeJoinedObserveDenials observes the original inference handler without
@@ -123,7 +123,7 @@ index e721530184..fabf82e688 100644
 +			} `json:"error"`
 +		}
 +		if json.Unmarshal(response.body, &envelope) != nil ||
-+			envelope.Error.Type != "insufficient_quota" || envelope.Error.Code != "USAGE_LIMIT_EXCEEDED" {
++			envelope.Error.Type != "insufficient_quota" || envelope.Error.Code != "native_subscription_allowance_exhausted" {
 +			return ""
 +		}
 +		return envelope.Error.Code
@@ -276,7 +276,7 @@ index e721530184..fabf82e688 100644
 +func nativeJoinedDenialWitness(t *testing.T) {
 +	const messageID = "12345678-1234-1234-1234-123456789abc"
 +	const prompt = `{"messages":[{"role":"user","content":"HOST_GETTOK_DENIAL_` + messageID + ` private-prompt"}]}`
-+	const rejected = `{"error":{"type":"insufficient_quota","code":"USAGE_LIMIT_EXCEEDED","message":"private-response","param":null}}`
++	const rejected = `{"error":{"type":"insufficient_quota","code":"native_subscription_allowance_exhausted","message":"private-response","param":null}}`
 +	const capacityRefusal = `{"error":{"type":"rate_limit_error","code":"NATIVE_ALLOWANCE_UNAVAILABLE","message":"private-response","param":null}}`
 +	const legacyRefusal = `{"code":"USAGE_LIMIT_EXCEEDED","message":"private-response"}`
 +	for _, scenario := range []struct {
@@ -289,6 +289,7 @@ index e721530184..fabf82e688 100644
 +	}{
 +		{"before body read", http.StatusPaymentRequired, rejected, prompt, false, false},
 +		{"after admission read", http.StatusPaymentRequired, rejected, prompt, true, true},
++		{"old subscription code with terminal status", http.StatusPaymentRequired, strings.Replace(rejected, "native_subscription_allowance_exhausted", "USAGE_LIMIT_EXCEEDED", 1), prompt, true, false},
 +		{"successful stream", http.StatusOK, rejected, prompt, true, false},
 +		{"retryable capacity refusal", http.StatusTooManyRequests, capacityRefusal, prompt, false, false},
 +		{"paid code with retryable status", http.StatusTooManyRequests, rejected, prompt, false, false},
@@ -340,7 +341,7 @@ index e721530184..fabf82e688 100644
 +			require.Len(t, observed, 4)
 +			require.Equal(t, messageID, observed["messageId"])
 +			require.Equal(t, float64(http.StatusPaymentRequired), observed["status"])
-+			require.Equal(t, "USAGE_LIMIT_EXCEEDED", observed["code"])
++			require.Equal(t, "native_subscription_allowance_exhausted", observed["code"])
 +			for _, private := range []string{"private-prompt", "private-response", "private-credential"} {
 +				require.NotContains(t, string(evidence), private)
 +			}
@@ -438,10 +439,10 @@ index e721530184..fabf82e688 100644
 +
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
 +
- // nativeJoinedObserveInput observes only bytes the real handler consumes from
- // the first matching requests. The tee retains a private prefix, while its
- // writer always accepts the full read and the original closer remains attached.
-@@ -619,6 +1001,7 @@ func nativeJoinedPaidTariff(t *testing.T, cfg *config.Config, fixture nativeJoin
+ // Write accepts every observed byte while retaining one bounded private prefix.
+ // Truncation affects diagnostics only; every read requested by the handler
+ // continues through its original reader, preserving reader errors and closing
+@@ -620,6 +1003,7 @@ func nativeJoinedPaidTariff(t *testing.T, cfg *config.Config, fixture nativeJoin
  	}
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())
@@ -450,7 +451,7 @@ index e721530184..fabf82e688 100644
  	require.Equal(t, fixture.GroupID, fixture.Profiles[0].GroupID)
  	require.Contains(t, paid.Terms.Models, fixture.ModelID)
 diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
-index 49d50bd7e6..6182d9668e 100644
+index 49d50bd7e63449c43aa4c24a6cd47e8785220dc2..6182d9668e357b5ce540abf2997c713f1bdf3e54 100644
 --- a/integrations/payments-host/src/test/synthetic-host.ts
 +++ b/integrations/payments-host/src/test/synthetic-host.ts
 @@ -205,7 +205,7 @@ async function main(): Promise<void> {

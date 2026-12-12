@@ -621,3 +621,76 @@ export function projectHistorySourceArchiveFailure(archive: unknown, roots: read
     return { ...unavailable, snapshotState: 'available', rows };
   } catch { return unavailable; }
 }
+
+/** Same bytes as the original History fingerprint stream; never a custody or producer proof. */
+export function createHistoryWorkSyncReplicaObservation() {
+  const unavailable = () => ({ read: 'unavailable', envelope: 'unknown', incarnationField: 'unknown',
+    collections: ['unknown', 'unknown', 'unknown', 'unknown', 'unknown'],
+    states: [] as string[], reconciledBy: [] as string[], triggers: [] as string[],
+    inactiveQueueToken: 'unknown' });
+  const states = ['caught_up', 'needs_sync', 'still_working', 'blocked', 'inactive', 'unknown', 'other'];
+  const producers = ['request', 'queue', 'report', 'absent', 'other'];
+  const triggers = ['startup_scan', 'config_changed', 'task_changed', 'inbox_changed', 'member_spawned',
+    'tool_finished', 'runtime_activity', 'turn_settled', 'proof_missing_recovery', 'manual_refresh', 'other'];
+  const fields = ['statuses', 'reportIntents', 'outboxItems', 'metricEvents', 'filesToArchive'];
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown> : undefined;
+  let chunks: Buffer[] = [], bytes = 0, stopped: 'overflow' | 'invalid' | undefined, closed = false;
+  return {
+    append(chunk: unknown): void {
+      if (closed || stopped) return;
+      try {
+        if (!Buffer.isBuffer(chunk)) { stopped = 'invalid'; chunks = []; return; }
+        bytes += chunk.byteLength;
+        if (bytes > 64 * 1024) { stopped = 'overflow'; chunks = []; return; }
+        chunks.push(Buffer.from(chunk));
+      } catch { stopped = 'invalid'; chunks = []; }
+    },
+    finish() {
+      const result = unavailable();
+      if (closed) return result;
+      closed = true;
+      try {
+        if (stopped) return { ...result, read: stopped };
+        const envelope = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
+        if (!envelope || envelope.schemaVersion !== 1 || (envelope.state !== 'clean' && envelope.state !== 'dirty'))
+          return { ...result, read: 'invalid' };
+        const snapshot = record(envelope.snapshot);
+        if (!snapshot || fields.some(field => !Array.isArray(snapshot[field])))
+          return { ...result, read: 'invalid', envelope: envelope.state };
+        const rows = snapshot.statuses as unknown[];
+        if (rows.length > 32) return { ...result, read: 'overflow' };
+        const observedStates = new Set<string>(), observedProducers = new Set<string>(), observedTriggers = new Set<string>();
+        let inactiveQueueToken = false;
+        for (const value of rows) {
+          const row = record(value), shadow = record(row?.shadow);
+          if (!row || (row.shadow !== undefined && !shadow) || !Array.isArray(row.diagnostics) ||
+              row.diagnostics.some(value => typeof value !== 'string')) return { ...result, read: 'invalid' };
+          if (row.diagnostics.length > 32) return { ...result, read: 'overflow' };
+          const reasons = shadow?.triggerReasons;
+          if (reasons !== undefined && (!Array.isArray(reasons) || reasons.some(value => typeof value !== 'string')))
+            return { ...result, read: 'invalid' };
+          if (Array.isArray(reasons) && reasons.length > 32) return { ...result, read: 'overflow' };
+          observedStates.add(typeof row.state === 'string' && states.includes(row.state) ? row.state : 'other');
+          observedProducers.add(shadow === undefined ? 'absent' : typeof shadow.reconciledBy === 'string' &&
+            producers.slice(0, 3).includes(shadow.reconciledBy) ? shadow.reconciledBy : 'other');
+          for (const reason of Array.isArray(reasons) ? reasons : [])
+            observedTriggers.add(triggers.includes(reason) ? reason : 'other');
+          if (row.state === 'inactive' && shadow?.reconciledBy === 'queue' &&
+              row.diagnostics.includes('report_token_issued') && typeof row.reportToken === 'string' && row.reportToken.length > 0)
+            inactiveQueueToken = true;
+        }
+        return { ...result, read: 'observed', envelope: envelope.state,
+          incarnationField: Object.hasOwn(envelope, 'incarnation') ? 'present' : 'absent',
+          collections: fields.map(field => (snapshot[field] as unknown[]).length === 0 ? 'empty' : 'nonempty'),
+          states: states.filter(value => observedStates.has(value)),
+          reconciledBy: producers.filter(value => observedProducers.has(value)),
+          triggers: triggers.filter(value => observedTriggers.has(value)),
+          inactiveQueueToken: inactiveQueueToken ? 'recorded' : 'not-recorded' };
+      } catch { return { ...result, read: 'invalid' }; }
+      finally { chunks = []; }
+    },
+  };
+}
+export type HistoryWorkSyncReplicaObservation = ReturnType<ReturnType<typeof createHistoryWorkSyncReplicaObservation>['finish']>;

@@ -21,7 +21,7 @@ import { runDesktopTaskBoardAttachmentsUi } from './desktop-task-board-attachmen
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import { captureDesktopCodexCostReply } from './desktop-native-commands-ui-proof.ts';
 import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.ts';
-import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure,
+import { createHistoryWorkSyncReplicaObservation, projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure,
   projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from './desktop-backend-failures.ts';
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { createDesktopStandaloneScheduleHistoryObservation,
@@ -6569,4 +6569,139 @@ test('standalone history uses only the existing incomplete Claude failure envelo
     assert.equal('standaloneScheduleHistoryFailure' in projectDesktopProofReceiptSummary({ ...evidence, status }, options), false);
   for (const mode of ['emulated-codex-runtime-ui', 'emulated-codex-login-ui', 'emulated-claude-lifecycle-ui'])
     assert.equal('standaloneScheduleHistoryFailure' in projectDesktopProofReceiptSummary(evidence, { ...options, mode }), false);
+});
+
+
+test('History replica observation retains only fixed fields from the original bounded byte stream', () => {
+  const secret = 'TEST-private-report-token-secret', row = { teamName: secret, memberName: secret,
+    state: 'inactive', reportToken: secret, diagnostics: [secret, 'report_token_issued'],
+    shadow: { reconciledBy: 'queue', triggerReasons: ['config_changed', 'task_changed', secret] },
+    agenda: { fingerprint: secret, items: [{ subject: secret }] } };
+  const raw = Buffer.from(JSON.stringify({ schemaVersion: 1, state: 'clean', incarnation: secret,
+    updatedAt: secret, snapshot: { statuses: [row], reportIntents: [], outboxItems: [],
+      metricEvents: [{ id: secret }], filesToArchive: [secret] } }));
+  const before = Buffer.from(raw), capture = createHistoryWorkSyncReplicaObservation();
+  for (let offset = 0; offset < raw.length; offset += 7) capture.append(raw.subarray(offset, offset + 7));
+  const value = capture.finish();
+  assert.deepEqual(value, { read: 'observed', envelope: 'clean', incarnationField: 'present',
+    collections: ['nonempty', 'empty', 'empty', 'nonempty', 'nonempty'], states: ['inactive'],
+    reconciledBy: ['queue'], triggers: ['config_changed', 'task_changed', 'other'], inactiveQueueToken: 'recorded' });
+  assert.deepEqual(raw, before, 'observing chunks must not alter the original hashed bytes');
+  assert.doesNotMatch(JSON.stringify(value), /TEST-private|token-secret|fingerprint|subject|teamName|memberName/);
+  const project = (status: unknown, state = 'dirty') => {
+    const observation = createHistoryWorkSyncReplicaObservation();
+    observation.append(Buffer.from(JSON.stringify({ schemaVersion: 1, state,
+      snapshot: { statuses: status, reportIntents: [], outboxItems: [], metricEvents: [], filesToArchive: [] } })));
+    return observation.finish();
+  };
+  assert.deepEqual(project([]), { read: 'observed', envelope: 'dirty', incarnationField: 'absent',
+    collections: ['empty', 'empty', 'empty', 'empty', 'empty'], states: [], reconciledBy: [], triggers: [],
+    inactiveQueueToken: 'not-recorded' });
+  for (const changed of [{ ...row, state: 'caught_up' }, { ...row, shadow: { reconciledBy: 'request' } },
+    { ...row, diagnostics: [] }, { ...row, reportToken: undefined }])
+    assert.equal(project([changed]).inactiveQueueToken, 'not-recorded', 'joint facts belong to the same stored row');
+  assert.equal(project([{ ...row, state: secret, shadow: { reconciledBy: secret, triggerReasons: [secret] } }]).states[0], 'other');
+  assert.equal(project(null).read, 'invalid'); assert.equal(project([null]).read, 'invalid');
+  assert.equal(project(Array.from({ length: 32 }, () => row)).read, 'observed');
+  assert.equal(project(Array.from({ length: 33 }, () => row)).read, 'overflow');
+  assert.equal(project([{ ...row, diagnostics: Array(33).fill('report_token_issued') }]).read, 'overflow');
+  assert.equal(project([{ ...row, shadow: { reconciledBy: 'queue', triggerReasons: Array(33).fill('config_changed') } }]).read, 'overflow');
+  const empty = JSON.stringify({ schemaVersion: 1, state: 'clean', snapshot: {
+    statuses: [], reportIntents: [], outboxItems: [], metricEvents: [], filesToArchive: [] } });
+  for (const extra of [0, 1]) {
+    const bounded = createHistoryWorkSyncReplicaObservation();
+    bounded.append(Buffer.from(empty + ' '.repeat(64 * 1024 - Buffer.byteLength(empty) + extra)));
+    assert.equal(bounded.finish().read, extra ? 'overflow' : 'observed');
+  }
+  for (const input of [Buffer.from('{'), Buffer.from([0xff]), { toString() { throw new Error(secret); } }]) {
+    const invalid = createHistoryWorkSyncReplicaObservation(); invalid.append(input);
+    const result = invalid.finish(); assert.equal(result.read, 'invalid'); assert.doesNotMatch(JSON.stringify(result), /TEST-private/);
+  }
+});
+
+test('History archive observes only exact selected replicas through each original fingerprint read', async () => {
+  const { stripTypeScriptTypes } = await import('node:module'), { default: path } = await import('node:path');
+  const source = (await readFile(new URL('../e2e/project-scoped-team-history-desktop.ts', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
+  const bounds = ['async function fingerprint(', 'async function executable(', 'async function captureSourceArchive(', 'async function start('];
+  for (const marker of bounds) assert.equal(source.split(marker).length, 2);
+  const actual = stripTypeScriptTypes(source.slice(source.indexOf(bounds[0]!), source.indexOf(bounds[1]!)) +
+    source.slice(source.indexOf(bounds[2]!), source.indexOf(bounds[3]!)));
+  const root = '/TEST-private-history', rootTeams = path.join(root, 'teams'), claudeRoot = root;
+  const names = ['logical', 'a', 'b', 'partner-a', 'partner-c'];
+  const contents = new Map<string, Buffer>(), directories = new Map<string, string[]>();
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, state: 'clean', snapshot: {
+    statuses: [], reportIntents: [], outboxItems: [], metricEvents: [], filesToArchive: [] } }));
+  for (const name of names) {
+    const team = path.join(rootTeams, name), work = path.join(team, '.member-work-sync');
+    directories.set(team, ['config.json', '.member-work-sync']);
+    directories.set(work, ['sqlite-fallback-replica.json', 'report-token-secret.json']);
+    directories.set(path.join(claudeRoot, 'tasks', name), []);
+    contents.set(path.join(team, 'config.json'), Buffer.from('TEST-private-config'));
+    contents.set(path.join(work, 'sqlite-fallback-replica.json'), bytes);
+    contents.set(path.join(work, 'report-token-secret.json'), Buffer.from('TEST-private-secret-not-JSON'));
+  }
+  const opened: string[] = [], observed: Buffer[][] = []; let fail: unknown, link = false;
+  const capture = () => {
+    const chunks: Buffer[] = []; observed.push(chunks);
+    const collector = createHistoryWorkSyncReplicaObservation();
+    return { append(value: unknown) { assert.ok(Buffer.isBuffer(value)); chunks.push(Buffer.from(value)); collector.append(value); },
+      finish: collector.finish };
+  };
+  const functions = Function('environment', 'const {assert,path,createHash,createReadStream,readdir,createHistoryWorkSyncReplicaObservation}=environment;\n' +
+    actual + '\nreturn {fingerprint,captureSourceArchive,assertSourceArchive};')({ assert, path, createHash,
+    createHistoryWorkSyncReplicaObservation: capture,
+    createReadStream(file: string) {
+      opened.push(file); const data = contents.get(file); assert.ok(data);
+      return (async function* () { yield data.subarray(0, 3); if (fail !== undefined) throw fail; yield data.subarray(3); })();
+    },
+    async readdir(directory: string) {
+      const entries = directories.get(directory); assert.ok(entries);
+      return entries.map(name => ({ name, isDirectory: () => directories.has(path.join(directory, name)), isFile: () => !link }));
+    },
+  }) as { fingerprint(file: string, observe?: (chunk: unknown) => void): Promise<string>;
+    captureSourceArchive(f: typeof fixture): Promise<void>; assertSourceArchive(f: typeof fixture): Promise<void> };
+  const fixture = { rootTeams, claudeRoot, logical: names[0]!, nativeA: names[1]!, nativeB: names[2]!,
+    partnerA: names[3]!, partnerC: names[4]!, archive: undefined as Map<string, string> | undefined,
+    workSyncReplicas: undefined as ReturnType<ReturnType<typeof createHistoryWorkSyncReplicaObservation>['finish']>[] | undefined };
+  await functions.captureSourceArchive(fixture);
+  assert.equal(opened.length, contents.size); assert.equal(new Set(opened).size, contents.size);
+  assert.deepEqual(fixture.archive, new Map(opened.map(file => [file, createHash('sha256').update(contents.get(file)!).digest('hex')])));
+  assert.equal(observed.length, 3); for (const chunks of observed) assert.deepEqual(Buffer.concat(chunks), bytes);
+  assert.deepEqual(fixture.workSyncReplicas?.map(value => value.read), ['observed', 'observed', 'observed']);
+  const retained = fixture.workSyncReplicas;
+  await functions.assertSourceArchive(fixture); assert.equal(observed.length, 3); assert.equal(fixture.workSyncReplicas, retained);
+  assert.equal(opened.length, contents.size * 2, 'verification keeps one complete original stream per archived file');
+  const first = opened[0]!, original = new Error('TEST original stream error');
+  assert.equal(await functions.fingerprint(first, () => { throw new Error('TEST diagnostic unavailable'); }),
+    createHash('sha256').update(contents.get(first)!).digest('hex'));
+  fail = original; await assert.rejects(functions.fingerprint(first), error => error === original); fail = undefined;
+  contents.set(first, Buffer.from('TEST changed original'));
+  await assert.rejects(functions.assertSourceArchive(fixture), /Detached Host work must leave the complete original source family unchanged/u);
+  assert.equal(fixture.workSyncReplicas, retained);
+  link = true; await assert.rejects(functions.captureSourceArchive(fixture), /Synthetic archive cannot contain links/u);
+});
+
+test('History same-stream failure frame stays bounded and cannot replace the original failure', async () => {
+  const { stripTypeScriptTypes } = await import('node:module');
+  const source = (await readFile(new URL('../e2e/project-scoped-team-history-desktop.ts', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
+  const begin = "    try {\n      const rows = ['logical', 'project-a', 'project-b']", end = '\n    throw error;';
+  const start = source.indexOf(begin), finish = source.indexOf(end, start); assert.ok(start > 0 && finish > start);
+  const actual = stripTypeScriptTypes(source.slice(start, finish + end.length));
+  const run = Function('f', 'console', 'Buffer', 'error', actual) as
+    (f: unknown, console: { error(value: string): void }, buffer: typeof Buffer, error: unknown) => never;
+  const original = new Error('TEST original schedule failure'), lines: string[] = [];
+  const empty = createHistoryWorkSyncReplicaObservation();
+  empty.append(Buffer.from(JSON.stringify({ schemaVersion: 1, state: 'clean', snapshot: {
+    statuses: [], reportIntents: [], outboxItems: [], metricEvents: [], filesToArchive: [] } })));
+  const projection = empty.finish(), f = { workSyncReplicas: [projection, projection, projection] };
+  assert.throws(() => run(f, { error(line) { lines.push(line); } }, Buffer, original), error => error === original);
+  assert.equal(lines.length, 1); assert.ok(Buffer.byteLength(lines[0]!) <= 2048);
+  const value = JSON.parse(lines[0]!.slice('TEST_PROJECT_HISTORY_WORK_SYNC_REPLICA '.length));
+  assert.equal(value.atomicWithFailedWait, false); assert.equal(value.establishesCustodyOrCause, false);
+  assert.equal(value.absence, 'unknown'); assert.deepEqual(value.rows.map((row: { role: string }) => row.role), ['logical', 'project-a', 'project-b']);
+  assert.throws(() => run({ get workSyncReplicas() { throw new Error('TEST-private'); } },
+    { error(line) { lines.push(line); } }, Buffer, original), error => error === original);
+  assert.equal(lines.length, 1);
+  assert.throws(() => run(f, { error() { throw new Error('TEST-private'); } }, Buffer, original), error => error === original);
+  assert.doesNotMatch(lines.join(''), /TEST-private|TEST original|secret|teamName|memberName|\.json/);
 });

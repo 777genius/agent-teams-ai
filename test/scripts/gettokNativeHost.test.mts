@@ -128,7 +128,7 @@ await test('allowance proof requires the exact failed Host delivery, never nearb
   );
 });
 
-await test('server witness requires the current public tag, actual 402 and the exact paid-limit code', async (t) => {
+await test('server witness requires the current public tag, actual 402 and the exact native paid-limit code', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'native-denial-proof-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const filename = path.join(directory, 'denial.json');
@@ -136,7 +136,7 @@ await test('server witness requires the current public tag, actual 402 and the e
   const valid = {
     messageId,
     status: 402,
-    code: 'USAGE_LIMIT_EXCEEDED',
+    code: 'native_subscription_allowance_exhausted',
     observedAt: new Date(since).toISOString(),
   };
   const publish = (value: unknown) => writeFile(filename, JSON.stringify(value), { mode: 0o600 });
@@ -145,7 +145,7 @@ await test('server witness requires the current public tag, actual 402 and the e
   assert.deepEqual(await readNativeDenialWitness(filename, messageId, since), valid);
   assert.equal(
     (await readNativeDenialWitness(filename, messageId, since))?.code,
-    'USAGE_LIMIT_EXCEEDED'
+    'native_subscription_allowance_exhausted'
   );
   await publish({ ...valid, messageId: 'older-message' });
   assert.equal(await readNativeDenialWitness(filename, messageId, since), null);
@@ -157,6 +157,7 @@ await test('server witness requires the current public tag, actual 402 and the e
     { ...valid, status: 200 },
     { ...valid, status: 429 },
     { ...valid, status: 429, code: 'NATIVE_ALLOWANCE_UNAVAILABLE' },
+    { ...valid, code: 'USAGE_LIMIT_EXCEEDED' },
     { ...valid, code: 'provider-failure' },
     { ...valid, code: 'NATIVE_ALLOWANCE_UNAVAILABLE' },
     { ...valid, code: 'RATE_LIMIT' },

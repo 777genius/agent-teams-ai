@@ -134,7 +134,7 @@ test('original version Copy still refuses missing acknowledgement and unchanged 
     assert.equal(h.state.logReads, 0);
     if (options.neverCopied) {
       assert.equal(h.state.writes.length, 1);
-      assert.equal(h.state.writes[0].file, '/TEST-version-copy/version-copy-failure.json');
+      assert.equal(h.state.writes[0].file, path.join('/TEST-version-copy', 'version-copy-failure.json'));
       const diagnostic = JSON.parse(h.state.writes[0].text);
       assert.equal(diagnostic.available, true); assert.equal(diagnostic.copyLabel, 'copy');
     } else assert.deepEqual(h.state.writes, []);

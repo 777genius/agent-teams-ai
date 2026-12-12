@@ -128,6 +128,30 @@ await test('native error facts omit credentials, URLs, messages and request payl
   assert.equal(unknown.requestValuesBytes, null);
 });
 
+await test('native and ordinary subscription refusal codes remain finite diagnostic facts', () => {
+  const privateValue = 'PRIVATE_NATIVE_REFUSAL_SENTINEL';
+  for (const [code, expected] of [
+    ['native_subscription_allowance_exhausted', 'native_subscription_allowance_exhausted'],
+    ['USAGE_LIMIT_EXCEEDED', 'USAGE_LIMIT_EXCEEDED'],
+    [privateValue, null],
+  ] as const) {
+    const error = {
+      name: 'AI_APICallError',
+      statusCode: 402,
+      responseBody: JSON.stringify({ error: { code, message: privateValue } }),
+    };
+    const source = line('stream error', `error=${JSON.stringify(JSON.stringify(error))}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    );
+    const event = nativeLifecycleSummary(source).events[0];
+    assert.equal(event.errorClass, 'AI_APICallError');
+    assert.equal(event.httpStatus, 402);
+    assert.equal(event.admissionCode, expected);
+    assert(!JSON.stringify(event).includes(privateValue));
+  }
+});
+
 // Structured fields expose bounded facts; flattened wrappers expose only a fixed leading class.
 // These cases ensure free-form messages, request payloads and later labels never enter diagnostic evidence.
 await test('structured and flattened native errors retain only fixed diagnostic facts', () => {

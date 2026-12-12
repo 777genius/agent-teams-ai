@@ -51,8 +51,8 @@ export async function readNativeDenialWitness(
   );
   assert.equal(
     observed.code,
-    'USAGE_LIMIT_EXCEEDED',
-    'Only the pinned subscription-limit refusal can witness the paid-period rejection'
+    'native_subscription_allowance_exhausted',
+    'Only the pinned native subscription refusal can witness the paid-period rejection'
   );
   assert(
     typeof observed.observedAt === 'string' && Number.isFinite(Date.parse(observed.observedAt))

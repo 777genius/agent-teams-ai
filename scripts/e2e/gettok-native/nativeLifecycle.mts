@@ -38,6 +38,7 @@ const admissionCodes = [
   'NATIVE_ALLOWANCE_UNAVAILABLE',
   'NATIVE_REQUEST_UNSUPPORTED',
   'USAGE_LIMIT_EXCEEDED',
+  'native_subscription_allowance_exhausted',
 ] as const;
 const labels = {
   'creating instance': 'instance_create',
