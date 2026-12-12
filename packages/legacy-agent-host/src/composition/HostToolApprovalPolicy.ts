@@ -56,6 +56,11 @@ export class HostToolApprovalPolicy {
     for (const entry of entries) {
       if (this.disposed) break;
       try {
+        // Without a live pending request there is nothing to decide, retain or answer, so this
+        // entry needs no custody proof; any request found below is still read between two.
+        const { record } = this.options.runtime.readSession(entry.binding);
+        if (!record?.interactions.some((fact) => fact.phase === 'pending' && fact.expiresAt > now))
+          continue;
         const policy = this.settings(entry.team);
         const authorityRevision = entry.team.owner.withLaunchAuthority(this.options.principalId, 'control', revision => revision);
         const assertCurrent = () => {
