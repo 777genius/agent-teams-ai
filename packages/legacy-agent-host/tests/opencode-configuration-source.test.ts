@@ -58,6 +58,15 @@ function fixture(t: { after(cleanup: () => void): void }) {
   return { root, home, project, xdg, input, write };
 }
 
+async function freshV2Source(profile: OpenCodeManagementProfile, current: () => boolean = () => true) {
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(profile, testOpenCodeFingerprintKdf,
+    current, () => { assert.equal(current(), true); });
+  profile.embedded!.configurationSource = prepared.reference;
+  const source = captureOpenCodeConfigurationSource(profile, prepared.reference, current,
+    undefined, undefined, prepared);
+  return { source, config: source.read() };
+}
+
 test('protected configuration references retain complete raw material and expose no independent fast witness', async (t) => {
   const f = fixture(t), path = join(f.project, 'opencode.json');
   f.write(path, { provider: { 'TEST-local': { options: { apiKey: 'TEST-protected-reference-key' } } } });
@@ -300,21 +309,24 @@ test('captured OpenCode config keeps donor precedence and stores only original s
   assert.equal(keyOrigin.path, join(f.home, '.config/opencode/opencode.json'),
     'later model-only documents retain the actual original key leaf');
   assert.ok(!JSON.stringify(captured.reference).includes('TEST-private-key'));
-  assert.equal(
-    captureOpenCodeConfigurationSource(f.input, captured.reference).digest,
-    captured.digest
-  );
+  assert.throws(() => captureOpenCodeConfigurationSource(f.input, captured.reference),
+    { reason: 'configuration-changed' }, 'historical metadata cannot authorize the private donor');
+  const protectedCapture = await PreparedOpenCodeConfigurationSource.fresh(f.input,
+    testOpenCodeFingerprintKdf, () => current, () => { assert.equal(current, true); });
+  const retained = await prepareOpenCodeConfigurationSource(f.input, protectedCapture.reference,
+    () => current, () => { assert.equal(current, true); });
+  assert.equal(retained.digest, managementDigest(protectedCapture.reference));
+  assert.deepEqual(retained.read(), captured.read());
   const global = captureOpenCodeConfigurationSource(f.input, undefined, () => true, 'global');
   assert.equal(global.reference.files.length, 5);
-  assert.equal(
-    captureOpenCodeConfigurationSource({ ...f.input, cwd: f.home }, global.reference).digest,
-    global.digest,
-    'global sources cannot import the caller project'
-  );
-  assert.throws(
-    () => captureOpenCodeConfigurationSource({ ...f.input, cwd: f.home }, captured.reference),
-    { reason: 'configuration-changed' }
-  );
+  const protectedGlobal = await PreparedOpenCodeConfigurationSource.fresh(f.input,
+    testOpenCodeFingerprintKdf, () => current, () => { assert.equal(current, true); }, 'global');
+  assert.equal((await prepareOpenCodeConfigurationSource({ ...f.input, cwd: f.home },
+    protectedGlobal.reference, () => current, () => { assert.equal(current, true); })).digest,
+    managementDigest(protectedGlobal.reference), 'global sources cannot import the caller project');
+  await assert.rejects(prepareOpenCodeConfigurationSource({ ...f.input, cwd: f.home },
+    protectedCapture.reference, () => current, () => { assert.equal(current, true); }),
+    { reason: 'configuration-changed' });
   const data = join(f.root, 'data'), auth = join(data, 'opencode', 'auth.json');
   mkdirSync(data, { mode: 0o700 });
   const selection = { providerId: 'TEST-local', modelId: 'TEST-model' };
@@ -326,19 +338,19 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     nativeGeneration: 'v2', protocolRevision: '2.1.4', nativeModel: selection,
     embedded: { version: '2.1.4', directory: f.root, manifestSha256: 'b'.repeat(64),
       platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
-      arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny',
-      configurationSource: captured.reference },
+      arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
   };
+  const profileSource = await freshV2Source(profile, () => current);
   const writeKey = (key: string) => f.write(auth, { 'TEST-local': { type: 'api', key } });
   writeKey('TEST-conflicting-key');
   const originalAuth = readFileSync(auth);
-  const explicit = captureOpenCodeV2Configuration(profile, selection, () => current);
+  const explicit = captureOpenCodeV2Configuration(profile, selection, () => current, 'model', profileSource);
   assert.equal(explicit.key?.readKey(), 'TEST-private-key', 'original explicit config wins same-account plain auth');
   assert.deepEqual(readFileSync(auth), originalAuth, 'selecting a config key cannot rewrite auth');
   assert.equal(capturedOpenCodeV2KeysEqual(explicit.key,
     new OpenCodeV2CredentialScope(profile, selection.providerId, () => current).capture()), false);
   writeKey('TEST-private-key');
-  const configuration = captureOpenCodeV2Configuration(profile, selection, () => current);
+  const configuration = captureOpenCodeV2Configuration(profile, selection, () => current, 'model', profileSource);
   assert.equal(capturedOpenCodeV2KeysEqual(configuration.key,
     new OpenCodeV2CredentialScope(profile, selection.providerId, () => current).capture()), true,
     'matching literal key retains the original auth-only material');
@@ -359,7 +371,7 @@ test('captured OpenCode config keeps donor precedence and stores only original s
   writeKey('TEST-private-key');
   assert.equal(configuration.isCurrent(), true);
 
-  const running = captureOpenCodeV2Configuration(profile, selection, () => current);
+  const running = captureOpenCodeV2Configuration(profile, selection, () => current, 'model', profileSource);
   running.bindRunningSession();
   assert.ok(running.key);
   const runningKey = await PreparedOpenCodeV2Credential.fresh(running.key, () => {}, testOpenCodeFingerprintKdf);
@@ -419,7 +431,7 @@ test('captured OpenCode config keeps donor precedence and stores only original s
       ...(mode === 'inline' ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(declaration) } : {}) };
     if (mode !== 'inline') v.write(leaf, declaration);
     const keyProfile = { ...profile, ...v.input, environment, embedded: { ...profile.embedded! } };
-    keyProfile.embedded.configurationSource = captureOpenCodeConfigurationSource(keyProfile).reference;
+    const keySource = await freshV2Source(keyProfile);
     const authPath = join(dataRoot, 'opencode/auth.json');
     v.write(authPath, { 'TEST-foreign': { type: 'api', key: 'TEST-unselected' },
       ...(mode === 'legacy' || mode === 'env' ? { [selection.providerId]: {
@@ -427,7 +439,7 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     const authBytes = readFileSync(authPath);
     if (mode === 'manual' || mode === 'relative') {
       const preparedAuth = await prepareOpenCodeTestAuth(keyProfile, selection.providerId);
-      const deferred = captureOpenCodeV2Configuration(keyProfile, selection, () => true, 'model', undefined, preparedAuth);
+      const deferred = captureOpenCodeV2Configuration(keyProfile, selection, () => true, 'model', keySource, preparedAuth);
       assert.ok(deferred.selectedFile, 'the original manual leaf is deferred without reading its missing file');
       assert.equal(deferred.key, undefined); assert.equal(deferred.selectedFile.isCurrent(), true);
       assert.equal(Object.hasOwn(deferred.selectedFile, 'readKey'), false);
@@ -436,13 +448,13 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     }
     const accepted = mode === 'absolute' || mode === 'legacy' || mode === 'env';
     if (!accepted) {
-      assert.throws(() => captureOpenCodeV2Configuration(keyProfile, selection, () => true), { code: 'held' }, mode);
+      assert.throws(() => captureOpenCodeV2Configuration(keyProfile, selection, () => true, 'model', keySource), { code: 'held' }, mode);
       assert.deepEqual(readFileSync(authPath), authBytes);
       continue;
     }
-    const actual = captureOpenCodeV2Configuration(keyProfile, selection, () => true);
+    const actual = captureOpenCodeV2Configuration(keyProfile, selection, () => true, 'model', keySource);
     assert.equal(actual.key?.readKey(), keyValue, mode);
-    assert.equal(capturedOpenCodeV2KeysEqual(captureOpenCodeV2Configuration(keyProfile, selection, () => true).key, actual.key), true,
+    assert.equal(capturedOpenCodeV2KeysEqual(captureOpenCodeV2Configuration(keyProfile, selection, () => true, 'model', keySource).key, actual.key), true,
       'cold recapture of the unchanged source/key has the same private material');
     if (mode === 'env') assert.equal(capturedOpenCodeV2KeysEqual(actual.key,
       new OpenCodeV2CredentialScope(keyProfile, selection.providerId, () => true).capture()), true,
@@ -499,10 +511,10 @@ test('captured OpenCode config keeps donor precedence and stores only original s
       TEST_DIRECTORY: v.project, ...(mode === 'inline' ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(declaration) } : {}) };
     if (mode !== 'inline') v.write(leaf, declaration);
     const manualProfile = { ...profile, ...v.input, environment, embedded: { ...profile.embedded! } };
-    manualProfile.embedded.configurationSource = captureOpenCodeConfigurationSource(manualProfile).reference;
     let ownerCurrent = true;
+    const manualSource = await freshV2Source(manualProfile, () => ownerCurrent);
     const preparedAuth = await prepareOpenCodeTestAuth(manualProfile, selection.providerId, () => ownerCurrent);
-    const original = captureOpenCodeV2Configuration(manualProfile, selection, () => ownerCurrent, 'model', undefined, preparedAuth),
+    const original = captureOpenCodeV2Configuration(manualProfile, selection, () => ownerCurrent, 'model', manualSource, preparedAuth),
       deferred = original.selectedFile;
     assert.ok(deferred); assert.equal(original.key, undefined);
     assert.equal(DeferredOpenCodeV2FileKey.is({ ...deferred }), false);
@@ -538,7 +550,7 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     assert.equal((await AcceptedOpenCodeV2FileKey.retained(deferred, encoded, () => { retainedChecks++; })).scopeDigest, accepted.scopeDigest);
     assert.equal(retainedChecks, 3);
     await assert.rejects(AcceptedOpenCodeV2FileKey.retained(deferred, encoded, () => { throw Error('TEST unreleased original probe'); }));
-    const cold = captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', undefined, preparedAuth);
+    const cold = captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', manualSource, preparedAuth);
     assert.ok(cold.selectedFile); assert.equal(cold.selectedFile.descriptor.digest, deferred.descriptor.digest);
     assert.equal((await AcceptedOpenCodeV2FileKey.retained(cold.selectedFile, encoded, () => {})).scopeDigest, accepted.scopeDigest);
     for (const invalid of ['', encoded + '=', 'a'.repeat(65537), Buffer.from(JSON.stringify({ ...JSON.parse(
@@ -564,12 +576,12 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     const manualProfile = { ...profile, ...v.input,
       environment: { ...v.input.environment, USERPROFILE: v.home, XDG_DATA_HOME: dataRoot, TEST_KEY: '{file:' + file + '}' },
       embedded: { ...profile.embedded! } };
-    manualProfile.embedded.configurationSource = captureOpenCodeConfigurationSource(manualProfile).reference;
+    const manualSource = await freshV2Source(manualProfile);
     if (mode === 'env-file' || mode === 'malformed') {
-      assert.throws(() => captureOpenCodeV2Configuration(manualProfile, selection, () => true)); continue;
+      assert.throws(() => captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', manualSource)); continue;
     }
     const preparedAuth = await prepareOpenCodeTestAuth(manualProfile, selection.providerId);
-    const deferred = captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', undefined, preparedAuth).selectedFile;
+    const deferred = captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', manualSource, preparedAuth).selectedFile;
     assert.ok(deferred, 'file contents are not read by parent capture');
     const policy = originalOpenCodeV2FilePolicy(deferred, 'fresh'); assert.ok(policy);
     const materializer = createOpenCodeV2FileMaterialization(deferred.descriptor, () => {}, policy);

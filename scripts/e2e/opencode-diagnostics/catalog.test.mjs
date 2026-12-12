@@ -40,7 +40,8 @@ import {
 } from './packaged-verify.mjs';
 
 async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false,
-  unchangedClipboard = false, retireDuringClipboard = false, absentControl = false } = {}) {
+  unchangedClipboard = false, retireDuringClipboard = false, absentControl = false,
+  missingPointReads = 0 } = {}) {
   const source = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const start = source.indexOf('        let found');
   const end = source.indexOf('\n        console.log(\n', start);
@@ -58,7 +59,9 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
   };
   let button = makeButton(offset);
   const makeAlert = (copyButton) => ({ innerText: 'TEST version_probe Exit code: 9', querySelector(selector) {
-    assert.equal(selector, 'button'); return copyButton;
+    assert.equal(selector, 'button');
+    if (missingPointReads > 0) { missingPointReads--; return null; }
+    return copyButton;
   } });
   let alert = makeAlert(button);
   const document = {
@@ -142,6 +145,26 @@ test('original version Copy exhausts only its existing wait when the current con
   await assert.rejects(h.run, /Version diagnostic alert not visible/);
   assert.deepEqual(h.state.pauses, Array(90).fill(1000));
   assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+  assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
+});
+
+test('original version Copy waits through a missing point within its original observations', async () => {
+  const h = await actualVersionCopy({ missingPointReads: 1 });
+  await h.run();
+  assert.deepEqual(h.state.pauses, [1000]);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.points, [[60, 32], [60, 32]]);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.textReads, 1);
+  assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('original version Copy refuses a permanently missing point after its original ninety observations', async () => {
+  const h = await actualVersionCopy({ missingPointReads: 90 });
+  await assert.rejects(h.run, /Current version diagnostic Copy control unavailable/);
+  assert.deepEqual(h.state.pauses, Array(90).fill(1000));
+  assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+  assert.equal(h.state.clipboardReads, 1); assert.equal(h.state.textReads, 0);
   assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
 });
 

@@ -1,3 +1,18 @@
+const openCodeCatalogPhases = new Set([
+  'queued',
+  'started',
+  'returned',
+  'capture-failed',
+  'initialize-failed',
+  'prepare-failed',
+  'admission-failed',
+  'v1-read-failed',
+  'v1-result-failed',
+  'failure-truncated',
+]);
+
+export const isOpenCodeCatalogPhase = (value: string): boolean => openCodeCatalogPhases.has(value);
+
 const metadataReadReasons = new Set([
   'held',
   'conflict',

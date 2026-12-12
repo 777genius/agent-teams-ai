@@ -362,11 +362,16 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     ...(input.windowsBroker
       ? {
           windowsBroker: { ...input.windowsBroker },
-          hostEnvironment: hostProcessEnvironment({
-            home,
-            tmp: join(root, 'tmp'),
-            path: hostProcessPath(node.path),
-          }),
+          hostEnvironment: {
+            ...hostProcessEnvironment({
+              home,
+              tmp: join(root, 'tmp'),
+              path: hostProcessPath(node.path),
+            }),
+            ...(process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1'
+              ? { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' }
+              : {}),
+          },
         }
       : {}),
     cwd: home,

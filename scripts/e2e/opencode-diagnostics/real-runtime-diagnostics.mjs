@@ -35,7 +35,9 @@ function projectHostStage(row) {
     if (keys !== (main ? 'inputKind,phase,requestIdHash' : 'hostPid,inputKind,phase,requestIdHash') ||
         !hash(value.requestIdHash) ||
         !['directory', 'include-models', 'explicit-provider'].includes(value.inputKind) ||
-        (!main && (!hostPid || !['queued', 'started', 'returned'].includes(value.phase)))) return;
+        (!main && (!hostPid || !['queued', 'started', 'returned',
+          'capture-failed', 'initialize-failed', 'prepare-failed', 'admission-failed',
+          'v1-read-failed', 'v1-result-failed', 'failure-truncated'].includes(value.phase)))) return;
     return { kind: 'catalog', phase: value.phase, inputKind: value.inputKind };
   }
   if (keys !== 'code,column,hostPid,line,mode,phase,profileHash,providerHash,source,stage,status' ||

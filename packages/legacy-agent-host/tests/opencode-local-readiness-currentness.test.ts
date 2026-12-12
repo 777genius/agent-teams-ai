@@ -6,13 +6,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, parse as parsePath, sep } from 'node:path';
 import { test } from 'node:test';
 
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { managementDigest } from '../dist/management/identity.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference } from '../dist/management/commandRecords.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import type { TestContext } from 'node:test';
-import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
+import { prepareOpenCodeTestAccount, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 
 const providerId = 'test-provider', modelId = 'TEST-model', baseUrl = 'http://127.0.0.1:12345/v1';
 type Mode = 'fallback' | 'absent' | 'configured' | 'manual' | 'v1';
@@ -81,9 +82,12 @@ async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = tru
       ...(mode === 'absent' ? { providerConfiguration: { package: 'aisdk:@ai-sdk/openai-compatible',
         settings: { baseURL: baseUrl, apiKey: 'TEST-baseline-key' }, models: { [modelId]: { name: modelId } } } } : {}) },
   };
+  let ownerCurrent = true, ownerThrows = false, ownerReads = 0, ordinaryRuns = 0;
+  const assertPreparing = () => { assert.equal(ownerCurrent && !ownerThrows, true); };
   if (mode === 'v1') { delete profile.nativeGeneration; delete profile.protocolRevision; delete profile.embedded; }
-  else profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile, undefined,
-    () => true, mode === 'absent' ? 'project' : 'global').reference;
+  else profile.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+    profile, testOpenCodeFingerprintKdf, () => ownerCurrent && !ownerThrows, assertPreparing,
+    mode === 'absent' ? 'project' : 'global')).reference;
   const scope = (global: boolean) => {
     const names = global ? ['opencode.json', 'opencode.jsonc'].map(name => join(home, '.config', 'opencode', name))
       : ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map(name => join(cwd, name));
@@ -91,7 +95,7 @@ async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = tru
       selectedPath: names[0]!, invalid: false,
       providers: global || mode === 'absent' ? [] : [{ providerId, baseUrl, preset: 'custom' as const, hasConfiguredApiKey: configured }] };
   };
-  const origin: LocalModelReadinessOrigin = {
+  const originalOrigin: LocalModelReadinessOrigin = {
     schemaVersion: 1, kind: 'team', ownerDigest: managementDigest({ owner: 'TEST-owner' }),
     contextId: 'TEST-context', commandId: 'TEST-preflight', selectionDigest: managementDigest({ selection: 'TEST' }),
     workspaces: [{ path: cwd, project: scope(false), global: mode === 'absent'
@@ -99,7 +103,7 @@ async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = tru
     approval: mode === 'absent' ? { notConsulted: 'no-private-target' }
       : { source: reference(paths.approval, root), approved },
   };
-  let ownerCurrent = true, ownerThrows = false, ownerReads = 0, ordinaryRuns = 0;
+  const origin = withOrigin ? await protectRetainedReadinessOrigin(originalOrigin, assertPreparing) : originalOrigin;
   let current: () => boolean = () => assert.fail('ordinary adapter must receive the production currentness callback');
   // Preparation uses the same lifetime flag without counting the later canonical source bracket.
   const prepared = await prepareOpenCodeTestAccount(profile, { providerId, modelId },
@@ -160,23 +164,26 @@ test('initial V2 fallback preflight keeps policy before auth and uses only its f
   const f = await fixture(t), seen = observations(t, f.paths); f.resetOwnerReads();
   for (let call = 1; call <= 2; call++) {
     assert.equal(f.current(), true);
-    assert.deepEqual(seen.reads, { configuration: 2 * call, policy: call, approval: call, authentication: call, manual: 0 });
-    assert.deepEqual(seen.events.slice((call - 1) * 5), ['policy', 'approval', 'configuration', 'authentication', 'configuration']);
-    assert.equal(f.ownerReads(), 6 * call, 'policy and both source observations retain opening and closing owner fences');
+    assert.deepEqual(seen.reads, { configuration: 4 * call, policy: call, approval: call, authentication: call, manual: 0 });
+    assert.deepEqual(seen.events.slice((call - 1) * 7), ['policy', 'approval', 'configuration', 'configuration', 'authentication', 'configuration', 'configuration']);
+    assert.equal(f.ownerReads(), 4 * call, 'policy and both completed protected source observations call their actual owner fences');
   }
 });
 
 test('initial V2 Resume preflight freshly observes absent config and auth with the original policy origin', async t => {
   const f = await fixture(t, 'absent'), seen = observations(t, f.paths);
   const source = f.profile.embedded!.configurationSource!;
-  assert.ok(!('version' in source), 'this fixture retains the exact markerless original');
-  assert.equal(source.files.length, 6); assert.equal(source.inlineDigest, null);
-  assert.ok(source.files.every(file => !fs.existsSync(file.path)));
+  assert.ok('version' in source && source.version === 2, 'fresh absent sources use the protected producer');
+  const absent = captureOpenCodeConfigurationSource(f.profile).reference;
+  assert.equal(absent.files.length, 6); assert.equal(absent.inlineDigest, null);
+  assert.ok(absent.files.every(file => !fs.existsSync(file.path)));
+  assert.throws(() => captureOpenCodeConfigurationSource(f.profile, absent), { reason: 'configuration-changed' },
+    'a structural markerless snapshot never replaces the completed protected source');
   assert.equal(fs.existsSync(f.paths.authentication), false);
   f.resetOwnerReads();
   for (let call = 1; call <= 2; call++) {
     assert.equal(f.current(), true);
-    assert.equal(f.ownerReads(), 6 * call, 'the original absent policy and both source sides remain fresh');
+    assert.equal(f.ownerReads(), 4 * call, 'the original absent policy and both protected source sides remain fresh');
     assert.deepEqual(seen.events, []);
   }
   writeFileSync(f.paths.authentication, JSON.stringify({ [providerId]: { type: 'api', key: 'TEST-new-auth' } }), { mode: 0o600 });

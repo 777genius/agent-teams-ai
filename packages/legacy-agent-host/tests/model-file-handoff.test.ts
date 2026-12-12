@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
@@ -184,7 +184,12 @@ async function fixture(
     });
     assert.equal(profile.provider, 'opencode');
     if (profile.provider !== 'opencode') assert.fail();
-    profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
+    profile.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+      profile,
+      identity.value.fingerprintKdf,
+      () => { assertOriginal(); identity.assertCurrent(); return true; },
+      assertOriginal
+    )).reference;
     const readOriginal = () =>
       owner.withLaunchAuthority('TEST-human', 'read', () =>
         bindings.profileOriginal(member.delivery)

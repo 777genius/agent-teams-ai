@@ -758,28 +758,6 @@ test('historical capture remains readable while a fresh cold launch captures the
   const cold = readCold();
   assert.ok(cold && typeof cold === 'object' && !Array.isArray(cold));
   assert.equal(cold.launchId, original.definition.launchId);
-  const originalOwner = f.team.owner;
-  const storedOwner = originalOwner.withLaunchAuthority(f.profile.principalId, 'read',
-    (_revision, original) => original.read<OwnerState>('state.json'));
-  assert.ok(storedOwner);
-  const otherOwner = createFilesystemTeamOwner({ root: f.profile.owner.storageRoot,
-    binding: f.team.definition.binding, members: storedOwner.members,
-    grants: storedOwner.grants });
-  assert.notEqual(otherOwner, originalOwner);
-  let foreignAuthorityCalls = 0;
-  const foreign = t.mock.method(otherOwner, 'withLaunchAuthority', () => {
-    foreignAuthorityCalls++;
-    assert.fail('a replaced base owner must be refused before entering its different store fence');
-  });
-  try {
-    f.team.owner = otherOwner;
-    assert.throws(readCold, { code: 'hold' });
-    assert.equal(foreignAuthorityCalls, 0);
-    assert.equal(f.observed.length, 0);
-  } finally {
-    f.team.owner = originalOwner;
-    foreign.mock.restore();
-  }
   const historical = await f.prepareCapture(command);
   assert.ok(
     historical.profiles.every((profile) => profile.capturedMcpServers?.['TEST-project-tool'])
@@ -854,6 +832,38 @@ test('historical capture remains readable while a fresh cold launch captures the
   assert.throws(() => fresh.assertStableOriginal(), { code: 'hold' },
     'restoring artifact bytes cannot revive the captured recipe owner');
   assert.equal(f.observed.length, 0, 'proof and artifact verification allocate no native member');
+
+  // Observe the original launch once more before intentionally losing its captured owner.
+  // The fresh launch's proof and artifact controls above do not replace this old original.
+  const beforeOwnerLoss = readCold();
+  assert.ok(beforeOwnerLoss && typeof beforeOwnerLoss === 'object' && !Array.isArray(beforeOwnerLoss));
+  assert.equal(beforeOwnerLoss.launchId, original.definition.launchId);
+  const originalOwner = f.team.owner;
+  const storedOwner = originalOwner.withLaunchAuthority(f.profile.principalId, 'read',
+    (_revision, original) => original.read<OwnerState>('state.json'));
+  assert.ok(storedOwner);
+  const otherOwner = createFilesystemTeamOwner({ root: f.profile.owner.storageRoot,
+    binding: f.team.definition.binding, members: storedOwner.members,
+    grants: storedOwner.grants });
+  assert.notEqual(otherOwner, originalOwner);
+  let foreignAuthorityCalls = 0;
+  const foreign = t.mock.method(otherOwner, 'withLaunchAuthority', () => {
+    foreignAuthorityCalls++;
+    assert.fail('a replaced base owner must be refused before entering its different store fence');
+  });
+  try {
+    f.team.owner = otherOwner;
+    assert.throws(readCold, { code: 'hold' });
+    assert.equal(foreignAuthorityCalls, 0);
+    assert.equal(f.observed.length, 0);
+  } finally {
+    f.team.owner = originalOwner;
+    foreign.mock.restore();
+  }
+  assert.throws(readCold, { code: 'hold' },
+    'restoring the original owner cannot revive the captured launch after observed loss');
+  assert.equal(foreignAuthorityCalls, 0);
+  assert.equal(f.observed.length, 0);
 });
 
 test('captured original checks close each row and then all rows after actual member callbacks', async (t) => {

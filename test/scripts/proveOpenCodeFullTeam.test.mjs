@@ -871,7 +871,8 @@ test('FULL child failures expose only a closed captured location and preserve th
   const setup = '\n    at privateOwner (file:///TEST/' + secret + '/test/opencode-proof.setup.ts:8:7)\n';
   const next = ' ❯ ' + secret + '/test/main/services/team/' + owner + ':70:6\n';
   const stages = ['opt-ins', 'root-project-identity', 'manifest', 'isolated-paths',
-    'saved-env-equality', 'worker-bookkeeping'];
+    'saved-env-equality', 'worker-bookkeeping',
+    'worker-bookkeeping-unknown-key', 'worker-bookkeeping-invalid-known-value'];
   const cases = [
     { stderr: '\u001b[31m' + vitest + '\u001b[39m', expected: { reportedClass: 'assertion', frame } },
     { stdout: native, expected: { reportedClass: 'syntax', frame } },
@@ -970,7 +971,8 @@ test('FULL child failures retain unique finite guard observations without a sing
   const prefix = 'TEST_FULL_ENVIRONMENT_GUARD ', privateText = 'TEST_PRIVATE_GUARD_VALUE';
   const guard = 'Error: Live proof requires an intact wrapper-owned isolated environment\n';
   const stages = ['opt-ins', 'root-project-identity', 'manifest', 'isolated-paths',
-    'saved-env-equality', 'worker-bookkeeping'];
+    'saved-env-equality', 'worker-bookkeeping',
+    'worker-bookkeeping-unknown-key', 'worker-bookkeeping-invalid-known-value'];
   const locations = ['OpenCodeFullTeamCollaboration.live.test.ts', 'openCodeMixedTeamHarness.ts']
     .map(owner => ' ❯ ' + privateText + '/test/main/services/team/' + owner + ':999999:99999\n').join('');
   const cases = [
@@ -1046,19 +1048,19 @@ test('FULL guard stages stay private and preserve refusal when diagnostic output
           fs.writeFileSync(manifest, original);
           rejected({ ...owned, HOME: root }, 'isolated-paths');
           rejected({ ...owned, OPENCODE_E2E_MODEL: 'private/model' }, 'saved-env-equality');
-          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping', false,
+          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping-unknown-key', false,
             'unspecified unknown-key other-string');
-          rejected({ ...owned, FORCE_TTY: 'true' }, 'worker-bookkeeping', false,
+          rejected({ ...owned, FORCE_TTY: 'true' }, 'worker-bookkeeping-invalid-known-value', false,
             'before-each FORCE_TTY boolean-word', 'before-each');
-          rejected({ ...owned, FORCE_COLOR: '4' }, 'worker-bookkeeping', false,
+          rejected({ ...owned, FORCE_COLOR: '4' }, 'worker-bookkeeping-invalid-known-value', false,
             'setup FORCE_COLOR digits', 'setup');
-          rejected({ ...owned, VITEST_MODE: '' }, 'worker-bookkeeping', false,
+          rejected({ ...owned, VITEST_MODE: '' }, 'worker-bookkeeping-invalid-known-value', false,
             'test-entry VITEST_MODE empty', 'test-entry');
-          rejected({ ...owned, NODE_ENV: secret }, 'worker-bookkeeping', false,
+          rejected({ ...owned, NODE_ENV: secret }, 'worker-bookkeeping-invalid-known-value', false,
             'unspecified NODE_ENV other-string', secret);
-          rejected({ ...owned, SSR: {} }, 'worker-bookkeeping', false,
+          rejected({ ...owned, SSR: {} }, 'worker-bookkeeping-invalid-known-value', false,
             'unspecified SSR non-string');
-          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping', true);
+          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping-unknown-key', true);
         } finally {
           process.env = previousEnv; console.error = previousError;
           fs.writeFileSync(manifest, original);

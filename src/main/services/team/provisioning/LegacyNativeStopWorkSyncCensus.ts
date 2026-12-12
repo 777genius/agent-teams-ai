@@ -356,6 +356,8 @@ export type LegacyEmptyWorkSyncFailureStage =
   | 'work-sync-root-readdir'
   | 'work-sync-root-entry-limit'
   | 'work-sync-root-count'
+  | 'work-sync-root-empty'
+  | 'work-sync-root-excess'
   | 'work-sync-root-name'
   | 'team-root'
   | 'member-tree'
@@ -420,7 +422,10 @@ export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
     stage = 'work-sync-root';
     const names = directory(ROOT);
     stage = 'work-sync-root-count';
-    if (names.length !== 1) refuse();
+    if (names.length !== 1) {
+      stage = names.length === 0 ? 'work-sync-root-empty' : 'work-sync-root-excess';
+      refuse();
+    }
     stage = 'work-sync-root-name';
     if (names[0] !== 'sqlite-fallback-replica.json') refuse();
     stage = 'team-root';

@@ -382,6 +382,7 @@ test('environment drops inherited provider/config and runtime overrides', () => 
     CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: '/real/orchestrator',
     CLAUDE_CLI_PATH: '/real/claude',
     NODE_OPTIONS: '--require evil',
+    LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: 'TEST-inherited-value',
     APPDATA: '/real',
   });
   assert.equal(env.ProgramFiles, 'C:\\Program Files');
@@ -395,6 +396,7 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   assert.equal(env.CLAUDE_DEV_RUNTIME_ROOT, undefined);
   assert.equal(env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, undefined);
   assert.equal(env.CLAUDE_CLI_PATH, undefined);
+  assert.equal(env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, '1');
   assert.equal(env.OPENCODE_BIN_PATH, data.opencode);
   assert.equal(env.HOME, data.home);
   assert(env.APPDATA.startsWith(path.normalize(data.home)));

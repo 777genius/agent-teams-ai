@@ -27,7 +27,7 @@ const forbidden = (): never => { throw new Error('TEST readonly retained source 
 
 async function fixture(t: TestContext, legacy = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-readiness-source-lifetime-')));
-  let ownedProbes: ModelProbeOwner | undefined;
+  let ownedProbes: ModelProbeOwner | undefined = undefined;
   t.after(async () => {
     try { await ownedProbes?.close(); } finally { rmSync(root, { recursive: true, force: true }); }
   });

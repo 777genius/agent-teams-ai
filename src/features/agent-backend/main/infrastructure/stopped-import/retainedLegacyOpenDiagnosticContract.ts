@@ -14,6 +14,8 @@ export const LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES = [
   'work-sync-root-readdir',
   'work-sync-root-entry-limit',
   'work-sync-root-count',
+  'work-sync-root-empty',
+  'work-sync-root-excess',
   'work-sync-root-name',
   'team-root',
   'member-tree',

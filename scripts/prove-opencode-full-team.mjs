@@ -233,6 +233,9 @@ export function assertOwnedSmokeEnvironment(env, kind, site = 'unspecified') {
         if (!Object.hasOwn(VITEST_ENV_VALUES, key) ||
             typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) {
           const name = Object.hasOwn(VITEST_ENV_VALUES, key) ? key : 'unknown-key';
+          stage = name === 'unknown-key'
+            ? 'worker-bookkeeping-unknown-key'
+            : 'worker-bookkeeping-invalid-known-value';
           const shape = typeof value !== 'string' ? 'non-string' : value === '' ? 'empty'
             : /^(?:true|false)$/.test(value) ? 'boolean-word' : /^\d+$/.test(value) ? 'digits' : 'other-string';
           workerRejection = `${PROOF_GUARD_SITES.includes(site) ? site : 'unspecified'} ${name} ${shape}`;
@@ -331,7 +334,7 @@ function projectFullChildFailure(stdout, stderr) {
       if (!marker.startsWith(prefix.trimEnd())) continue;
       guardRecords++;
       const stage = marker.startsWith(prefix) ? marker.slice(prefix.length) : '';
-      const validStage = /^(?:opt-ins|root-project-identity|manifest|isolated-paths|saved-env-equality|worker-bookkeeping)$/.test(stage);
+      const validStage = /^(?:opt-ins|root-project-identity|manifest|isolated-paths|saved-env-equality|worker-bookkeeping(?:-unknown-key|-invalid-known-value)?)$/.test(stage);
       if (validStage) observedGuardStages.add(stage);
       guardStage = guardRecords === 1 && validStage ? stage : 'unknown';
     }
