@@ -354,7 +354,7 @@ test('selected native Desktop acceptance is required by the existing Full qualif
   assert.match(retainedSession,
     /if \(retainedOpenCode\) \{\s*assert\.equal\(process\.env\.OPENCODE_V1_V2_COEXISTENCE_GO, '1'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--retained-opencode-coexistence'\]\);/);
   assert.match(retainedSession,
-    /const harness = start\(process\.execPath, retainedOpenCode \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
+    /const harness = start\(process\.execPath, hostSkills \? \[\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-backend-smoke\.ts', import\.meta\.url\)\),\s*\] : retainedOpenCode \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
   assert.match(retainedSession,
     /const exitCode = await new Promise<number>\(\(resolve\) => \{\s*harness\.once\('error', \(\) => resolve\(1\)\);\s*harness\.once\('exit', \(code\) => resolve\(code \?\? 1\)\);\s*\}\);\s*process\.exitCode = exitCode;/);
   assert.match(job, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);

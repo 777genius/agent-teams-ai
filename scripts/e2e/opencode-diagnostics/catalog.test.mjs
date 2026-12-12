@@ -39,7 +39,7 @@ import {
 } from './packaged-verify.mjs';
 
 async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false, unchangedClipboard = false } = {}) {
-  const source = await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8');
+  const source = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const start = source.indexOf("        const previousClipboard = await evaluate('navigator.clipboard.readText()');");
   const end = source.indexOf('\n        console.log(\n', start);
   assert(start >= 0 && end > start, 'Original Copy and clipboard-verification slice required');
@@ -673,7 +673,7 @@ test('observer timestamps before dispatch while preserving the original call, th
 });
 
 test('development observer refuses mismatched or duplicate preload bytes and reuses only a verified context', async () => {
-  const desktopSource = await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8');
+  const desktopSource = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const sendStart = desktopSource.indexOf('  const send = (method, params = {}, onWritten) =>');
   const sendEnd = desktopSource.indexOf('\n  const evaluate = async', sendStart);
   const selectStart = desktopSource.indexOf('    if (\n      (data.packaged || data.fixture)');
