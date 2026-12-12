@@ -32,6 +32,37 @@ export const LAUNCH_EVIDENCE_MAX_MS = 30 * 60_000;
  * the evidence lifetime changes: a check's own run deadline, cleanup and fence keep its single budget.
  */
 export function launchEvidenceWindowMs(participants: number): number {
-  const counted = Number.isSafeInteger(participants) && participants > 0 ? participants : 1;
-  return Math.min((1 + counted) * LAUNCH_CAPTURE_BUDGET_MS, LAUNCH_EVIDENCE_MAX_MS);
+  return Math.min((1 + counted(participants)) * LAUNCH_CAPTURE_BUDGET_MS, LAUNCH_EVIDENCE_MAX_MS);
+}
+
+/**
+ * Time the Launch start has after the capture request that admitted it. The start prepares every captured
+ * participant's readiness again (the capture hands no prepared account over to it), and each participant's
+ * opening consumes that readiness before allocation, so the start gets one budget per participant of its
+ * own instead of whatever the capture left of its single request budget.
+ */
+export function launchStartWindowMs(participants: number): number {
+  return Math.min(counted(participants) * LAUNCH_CAPTURE_BUDGET_MS, LAUNCH_EVIDENCE_MAX_MS);
+}
+
+/**
+ * Cutoff of one Launch readiness capture: its own request deadline plus the start window. The captured
+ * evidence expiries and LAUNCH_EVIDENCE_MAX_MS after the capture admission stay hard bounds, so a longer
+ * start never extends how old the evidence it opens with may be.
+ */
+export function launchCaptureCutoff(input: {
+  admittedAt: number;
+  requestCutoff: number;
+  participants: number;
+  evidenceExpiresAt: readonly number[];
+}): number {
+  return Math.min(
+    input.requestCutoff + launchStartWindowMs(input.participants),
+    input.admittedAt + LAUNCH_EVIDENCE_MAX_MS,
+    ...input.evidenceExpiresAt
+  );
+}
+
+function counted(participants: number): number {
+  return Number.isSafeInteger(participants) && participants > 0 ? participants : 1;
 }

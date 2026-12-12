@@ -2086,7 +2086,9 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
 
   useEffect(() => {
-    if (!open || !effectiveTeamName || !launchInFlight) return;
+    // A launch started elsewhere moves to its tab. This dialog's own submit closes the dialog itself on
+    // success and keeps it open with the error on failure, so a failed Host start is never hidden.
+    if (!open || !effectiveTeamName || !launchInFlight || isSubmitting) return;
     if (continuationMode === 'resume' || !resumeSource.canFreshPreflight) return;
 
     openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
@@ -2097,6 +2099,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     defaultProjectPath,
     effectiveCwd,
     effectiveTeamName,
+    isSubmitting,
     launchInFlight,
     open,
     openTeamTab,

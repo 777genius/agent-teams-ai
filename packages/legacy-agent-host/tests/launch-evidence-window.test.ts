@@ -11,14 +11,21 @@ import {
   LAUNCH_CAPTURE_BUDGET_MS,
   LAUNCH_EVIDENCE_MAX_MS,
   PURPOSE_PROBE_MAX_MS,
+  launchCaptureCutoff,
   launchEvidenceWindowMs,
+  launchStartWindowMs,
 } from '../dist/management/readinessEpoch.js';
+import {
+  assertLiveReadinessCapture,
+  finishReadinessCapture,
+} from '../dist/team-launch/launchReadiness.js';
 
 import type {
   ModelReadinessProbeScope,
   NativeLocalReadinessEvidence,
   StoredModelProbe,
 } from '../dist/management/commandRecords.js';
+import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 
 const target = {
   profileId: 'TEST-profile',
@@ -177,4 +184,84 @@ test('serialized Launch checks stay evidence for their capture epoch, never past
     { code: 'held' }
   );
   assert.ok(owner.captureReadinessReference(checks[4]!.commandId, checks[4]!.context, inspect()));
+});
+
+function captureRecord(cutoff: number): TeamLaunchRecord {
+  const targets = Array.from({ length: 5 }, (_, index) => ({
+    memberId: `TEST-member-${index}`,
+    originalProbeCommandId: `TEST-launch-check-${index}`,
+    originalContext: `${index}`.repeat(64),
+    originalWorkspace: '/TEST/project',
+  }));
+  return {
+    readiness: {
+      schemaVersion: 1,
+      capture: {
+        commandId: 'TEST-capture',
+        associationDigest: 'a'.repeat(64),
+        hostIncarnation: 'TEST-host',
+        cutoff,
+        phase: 'capturing',
+        targets,
+      },
+      groups: [],
+      consumers: [],
+    },
+  } as unknown as TeamLaunchRecord;
+}
+
+test('a Launch start keeps its own window after a long capture, never past the evidence or the cutoff', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  // The stand preflight: five checks one after another, then the capture admission.
+  const participants = 5;
+  const checks = Array.from({ length: participants }, (_, index) => Date.now() + index * 16_000);
+  t.mock.timers.tick(participants * 16_000 + 4_000);
+  const admittedAt = Date.now();
+  // Main hands the capture request one budget; the transfer carries what remains of it.
+  const requestCutoff = admittedAt + LAUNCH_CAPTURE_BUDGET_MS;
+  const evidenceExpiresAt = checks.map((at) => at + launchEvidenceWindowMs(participants));
+  const cutoff = launchCaptureCutoff({ admittedAt, requestCutoff, participants, evidenceExpiresAt });
+  assert.equal(launchStartWindowMs(participants), participants * LAUNCH_CAPTURE_BUDGET_MS);
+  assert.equal(
+    cutoff,
+    Math.min(requestCutoff + launchStartWindowMs(participants), ...evidenceExpiresAt)
+  );
+  const live = { commandId: 'TEST-capture', associationDigest: 'a'.repeat(64), cutoff };
+  let record = captureRecord(cutoff);
+
+  // Readiness, worktrees, MCP recipes and profiles of five OpenCode members took 125 s on the stand.
+  t.mock.timers.tick(125_000);
+  record = finishReadinessCapture(record);
+  // Main reads the capture and admits the team budget (22 s), then the Host start prepares every
+  // member's readiness again and opens them (30 s): past the single budget capture and start shared.
+  t.mock.timers.tick(22_000 + 30_000);
+  assert.ok(Date.now() > Math.min(requestCutoff, ...evidenceExpiresAt), 'the old cutoff refused here');
+  for (let index = 0; index < participants; index++)
+    assert.doesNotThrow(() =>
+      assertLiveReadinessCapture(record, live, 'TEST-host', `TEST-member-${index}`)
+    );
+
+  // The cutoff itself still ends the capture: a late start is refused, never extended.
+  t.mock.timers.tick(cutoff - Date.now());
+  assert.throws(() => assertLiveReadinessCapture(record, live, 'TEST-host'), {
+    code: 'hold',
+    reason: 'launch-readiness-capture-not-live',
+  });
+  assert.throws(() => finishReadinessCapture(captureRecord(cutoff)), {
+    code: 'hold',
+    reason: 'launch-readiness-capture-expired',
+  });
+
+  // A longer start never makes the evidence it opens with older: the earliest expiry still bounds it.
+  const early = [admittedAt + 60_000, ...evidenceExpiresAt];
+  assert.equal(
+    launchCaptureCutoff({ admittedAt, requestCutoff, participants, evidenceExpiresAt: early }),
+    admittedAt + 60_000
+  );
+  // Nor the hard ceiling, whatever the roster size.
+  assert.equal(launchStartWindowMs(1_000), LAUNCH_EVIDENCE_MAX_MS);
+  assert.equal(
+    launchCaptureCutoff({ admittedAt, requestCutoff, participants: 1_000, evidenceExpiresAt: [] }),
+    admittedAt + LAUNCH_EVIDENCE_MAX_MS
+  );
 });

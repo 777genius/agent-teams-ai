@@ -736,8 +736,11 @@ export function captureCreatedTeamConversation(options: {
       await retain(commandId, result);
       // Host creation capture and its Main observer are already durable. From
       // this point on, an exhausted request budget is an unknown dispatched
-      // outcome, not evidence that the Host creation never happened.
-      const capturedBudget = preserveCapturedDispatchBudget(budget);
+      // outcome, not evidence that the Host creation never happened. The start
+      // gets its own request budget; the Host capture cutoff still bounds it.
+      const capturedBudget = preserveCapturedDispatchBudget(
+        captureRequestReadinessBudget(options.requestTimeoutMs)
+      );
       const execution = result.execution ?? result.creation.record;
       const handle = { handleId: execution.binding.handleId };
       const definition = {

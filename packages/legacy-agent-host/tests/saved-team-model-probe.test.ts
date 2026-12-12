@@ -31,6 +31,7 @@ import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntime
 import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
+import { launchStartWindowMs } from '../dist/management/readinessEpoch.js';
 import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
@@ -2494,13 +2495,18 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   assert.equal(transferred.groups[0]!.commandId, commandId);
   assert.equal(transferred.groups[0]!.context, captured.context);
   // A completed Launch check is evidence for its capture epoch, beyond its own 1 s run allowance;
-  // the capture itself still ends with its own remaining budget.
+  // the start gets its own window after the capture's remaining budget, never past the evidence.
   const evidenceCutoff = original.readinessScope?.evidenceCutoff;
   assert.ok(evidenceCutoff !== undefined && evidenceCutoff > original.expiresAt);
   assert.equal(transferred.groups[0]!.expiresAt, evidenceCutoff);
   assert.equal(
     transferred.capture.cutoff,
-    Math.min(options.admittedAt + transfer.remainingMs, evidenceCutoff)
+    Math.min(options.admittedAt + transfer.remainingMs + launchStartWindowMs(1), evidenceCutoff)
+  );
+  // The capture's own readiness still ends with its remaining budget.
+  await assert.rejects(
+    () => captureLaunchModelReadiness({ ...options, admittedAt: Date.now() - transfer.remainingMs }),
+    { code: 'held' }
   );
   assert.equal(transferred.capture.rosterRevision, published.revision);
   assert.equal(transferred.capture.targets[0]!.originalProbeCommandId, commandId);

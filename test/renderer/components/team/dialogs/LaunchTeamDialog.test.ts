@@ -2619,6 +2619,83 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
+  it('keeps its own failed Host launch open with the error while the store reported it in flight', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const key = 'host-team:TEST-submit';
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValueOnce({
+      teamName: key,
+      savedSettingsFingerprint: 'b'.repeat(64),
+      cwd: '/tmp/project',
+      providerId: 'anthropic',
+      model: 'sonnet',
+      fastMode: 'off',
+      skipPermissions: false,
+      syncModelsWithLead: false,
+      limitContext: false,
+      members: [],
+    });
+    let failStart!: (error: Error) => void;
+    const onLaunch = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          failStart = reject;
+        })
+    );
+    const onClose = vi.fn();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = () =>
+      root.render(
+        React.createElement(LaunchTeamDialog, {
+          mode: 'launch',
+          open: true,
+          teamName: key,
+          members: [],
+          defaultProjectPath: '/tmp/project',
+          provisioningError: null,
+          clearProvisioningError: vi.fn(),
+          activeTeams: [],
+          onClose,
+          onLaunch,
+        })
+      );
+    try {
+      await act(async () => {
+        render();
+        await flush();
+        await flush();
+      });
+      await flushCustomFolderProbe();
+      const button = await confirmLaunchPreflight(host);
+      await act(async () => {
+        button.click();
+        await flush();
+        await flush();
+      });
+      expect(onLaunch).toHaveBeenCalledTimes(1);
+      // The store marks this very submit in flight while the Host captures and starts it.
+      provisioningActivity.active = true;
+      await act(async () => {
+        render();
+        await flush();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      // The Host start fails; the store drops the pending run and keeps only its error.
+      provisioningActivity.active = false;
+      await act(async () => {
+        failStart(new Error('TEST launch result unknown'));
+        await flush();
+        await flush();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(openTeamTab).not.toHaveBeenCalled();
+      expect(host.textContent).toContain('TEST launch result unknown');
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it('holds Host prompt editing until saved settings load and preserves untouched model options through the original launch CAS', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     let resolveSaved!: (value: TeamCreateRequest) => void;

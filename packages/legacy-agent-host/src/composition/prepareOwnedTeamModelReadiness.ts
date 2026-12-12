@@ -19,6 +19,7 @@ import type {
 import type { ProjectModelReadinessTransfer } from '../team-project-context/projectReadinessTransfer.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
+import { launchCaptureCutoff } from '../management/readinessEpoch.js';
 import {
   modelProbeInputSchema,
   nativeLocalReadinessPurpose,
@@ -595,11 +596,15 @@ export async function captureLaunchModelReadiness(options: {
       isCurrent: current,
     });
   if (!targets.length || !current()) held();
-  const cutoff = Math.min(
-    creating ? transfer.cutoff : options.admittedAt + savedTransfer.remainingMs,
-    ...groups.map((row) => row.expiresAt)
-  );
-  if (Date.now() >= cutoff) held();
+  // The capture still finishes its readiness inside its own request; the start gets its own window.
+  const requestCutoff = creating ? transfer.cutoff : options.admittedAt + savedTransfer.remainingMs;
+  const cutoff = launchCaptureCutoff({
+    admittedAt: options.admittedAt,
+    requestCutoff,
+    participants: targets.length,
+    evidenceExpiresAt: groups.map((row) => row.expiresAt),
+  });
+  if (Date.now() >= Math.min(requestCutoff, cutoff)) held();
   return {
     capture: {
       commandId: source.commandId,
