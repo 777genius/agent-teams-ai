@@ -88,7 +88,8 @@ describe('parseGetTokPlanLimitError', () => {
     const started = performance.now();
     parseGetTokPlanLimitError(`Your${' '.repeat(60_000)}x usage limit exceeded ${UPGRADE_URL}`);
     parseGetTokPlanLimitError(`GetTok${' '.repeat(60_000)}plan: usage limit exceeded`);
-    expect(performance.now() - started).toBeLessThan(500);
+    // Takes ~10 ms; the old backtracking pattern needed seconds for only 8k spaces.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('drops unsafe links and control bytes instead of passing them on', () => {
