@@ -195,10 +195,19 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
           // Match the model ID bounds enforced by IPC and durable recipient receipts.
           const supported =
             model.id.trim().length > 0 && model.id.length <= 256 && !/[\x00-\x1f]/.test(model.id);
+          // The installed native SDK may predate the optional profile-label field.
+          const groupName = (model as typeof model & { groupName?: unknown }).groupName;
           return {
             id: model.id,
             displayName: model.displayName,
             groupId: model.groupId,
+            groupName:
+              typeof groupName === 'string' &&
+              groupName.trim().length > 0 &&
+              groupName.trim().length <= 120 &&
+              !/[\x00-\x1f]/.test(groupName)
+                ? groupName.trim()
+                : undefined,
             subscriptionId: model.subscriptionId,
             runtimeId: 'opencode',
             available: model.available && supported,

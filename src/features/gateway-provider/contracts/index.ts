@@ -41,6 +41,9 @@ export interface GetTokManagedBinding {
   revision: number;
   runtimeId: 'opencode';
   modelId: string;
+  /** Exact paid group and subscription restored by the native model catalog. */
+  groupId?: string;
+  subscriptionId?: string;
 }
 
 export interface GatewayMemberBindingDto {
