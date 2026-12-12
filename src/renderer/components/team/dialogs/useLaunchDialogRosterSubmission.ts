@@ -207,6 +207,10 @@ export function useLaunchDialogRosterSubmission(
             idempotencyKey: `launch:${metadata.command.commandId}`,
           },
           savedRosterCommandId: metadata.command.commandId,
+          // A per-project launch proves its roster replaced exactly this edited revision.
+          ...(metadata.configuration
+            ? { savedSettingsFingerprint: metadata.configuration.expectedRevision }
+            : {}),
         }
       : request;
     if (props.mode === 'relaunch') {

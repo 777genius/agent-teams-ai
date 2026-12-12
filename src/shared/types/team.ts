@@ -880,7 +880,7 @@ export interface TeamLaunchRequest extends TeamProvisioningTypes.LocalModelLaunc
   /** One existing-dialog launch intent, including its confirmed saved-roster operation. */
   command?: ApplicationCommandRequestIdentity;
   savedRosterCommandId?: string;
-  /** Original logical settings captured before a readonly project launch. */
+  /** Original saved settings revision this launch was prepared from (project launches verify it). */
   savedSettingsFingerprint?: string;
   modelPreparation?: TeamProvisioningTypes.CapturedTeamModelPreparation;
   cwd: string;

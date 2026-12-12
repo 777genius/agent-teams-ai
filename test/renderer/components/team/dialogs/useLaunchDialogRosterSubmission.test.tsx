@@ -111,6 +111,8 @@ describe('Host launch roster funding acknowledgement', () => {
       expect(onLaunch.mock.calls[0][0].savedRosterCommandId).toBe(
         replaceMembers.mock.calls[0][1].command.commandId
       );
+      // A per-project Launch verifies its roster replaced exactly the edited saved revision.
+      expect(onLaunch.mock.calls[0][0].savedSettingsFingerprint).toBe('a'.repeat(64));
     }
   );
 });
