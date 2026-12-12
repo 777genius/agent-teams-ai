@@ -96,7 +96,7 @@ const sourcePaths = [
   'test/features/runtime-provider-management/capturedManagement.safe-e2e.test.ts',
 ];
 
-it('actual IPC facade → captured Desktop owner → standalone Host → separate TEST native process, without Team bootstrap or fork', async () => {
+it('actual IPC facade → captured Desktop owner → standalone Host → separate TEST native process, without Team bootstrap or fork', async (context) => {
   // Observe only the original calls: fixed stages, bounded counts/timings, no IPC data.
   const startedAt = performance.now();
   const elapsed = () => Math.max(0, Math.round(performance.now() - startedAt));
@@ -138,7 +138,9 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     dispatched, settled, rejected, pendingCount: dispatched - settled, pendingLimited,
     pending: [...pending.values()].map(row => ({ ...row, elapsedMs: elapsed() - row.startedMs })),
     recent: [...recent] });
+  let timeoutObservation: ReturnType<typeof observation> | undefined;
   const observe = <T>(channel: string, call: () => T): T => {
+    context.signal.throwIfAborted();
     const row = { ordinal: ++dispatched, stage: stages.get(channel) ?? 'unknown-ipc', startedMs: elapsed() };
     if (pending.size < 4) pending.set(row.ordinal, row);
     else pendingLimited = true;
@@ -159,7 +161,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   };
   onTestFailed(() => {
     try {
-      const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_IPC_FAILURE', diagnosticOnly: true, ...observation(),
+      const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_IPC_FAILURE', diagnosticOnly: true, ...(timeoutObservation ?? observation()),
         ...(limitsIpcOrdinal === undefined ? {} : { limitsObservation: {
           ipcOrdinal: limitsIpcOrdinal, overflow: limitsOverflow, events: [...limitsEvents],
         } }),
@@ -342,7 +344,10 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   } = await import('../../../src/main/ipc/cliInstaller');
   const oauthProgress: Dto.RuntimeProviderOAuthProgressDto[] = [];
   const openedUrls: string[] = [];
+  let closing: Promise<void> | undefined;
   const connect = () => {
+    context.signal.throwIfAborted();
+    closing = undefined;
     phase = 'connection';
     registerDesktopAgentBackend({
       ipc,
@@ -383,7 +388,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const failures: unknown[] = [];
   let nativePids: number[] = [];
   let shutdowns = 0;
-  const close = async () => {
+  const close = () => (closing ??= (async () => {
     phase = 'shutdown';
     await shutdownDesktopAgentBackend();
     shutdowns++;
@@ -391,7 +396,17 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     removeCliInstallerHandlers(ipc);
     removeDesktopAgentBackendHandlers();
     phase = 'scenario';
-  };
+  })());
+  let cleanupPromise: Promise<void> | undefined;
+  const cleanup = () => (cleanupPromise ??= cleanupOnce());
+  context.onTestFinished(() => {
+    if (context.signal.aborted) {
+      failurePhase ??= phase;
+      try { timeoutObservation ??= observation(); }
+      catch { /* Diagnostic failure cannot prevent original cleanup. */ }
+    }
+    return cleanup();
+  });
   try {
     connect();
     const invokeStatus = <T>(channel: string, ...payload: unknown[]) =>
@@ -978,9 +993,12 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
 
     passed = true;
   } catch (error) {
-    failurePhase = phase;
+    failurePhase ??= phase;
     failures.push(error);
   } finally {
+    await cleanup();
+  }
+  async function cleanupOnce() {
     try {
       try {
         reportPhase('final-shutdown');
@@ -1009,7 +1027,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         join(root, 'desktop-management-receipt.json'),
         JSON.stringify(
           {
-            status: passed && failures.length === 0 ? 'PASS' : 'INCOMPLETE',
+            status: passed && !context.signal.aborted && failures.length === 0 ? 'PASS' : 'INCOMPLETE',
             scope:
               'Main IPC facade / actual Host / TEST HTTP process only; no Electron controls, vendor OAuth, real account or model proof',
             nodeSha256: owner.nodeSha256,

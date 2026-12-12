@@ -173,7 +173,7 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
   const systemRoot = process.env.SystemRoot;
   const discovery = t.mock.method(childProcess, 'execFileSync', () => `${selected}\r\n`);
   const diagnostic = t.mock.method(console, 'error', () => {});
-  const configure = t.mock.method(childProcess, 'spawnSync', () => ({
+  const configure = t.mock.method(childProcess, 'spawnSync', (): ReturnType<typeof childProcess.spawnSync> => ({
     pid: 0, status: 1, signal: null, output: [null, Buffer.alloc(0), Buffer.alloc(0)],
     stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
   }));
@@ -215,7 +215,7 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
     const refused = configure.mock.calls[0]!.result!;
     let stages = 0;
     configure.mock.mockImplementation(() => ++stages === 1 ? { ...refused, status: 0 } : {
-      ...refused, status: null, signal: 'SIGTERM',
+      ...refused, status: null, signal: 'SIGTERM' as const,
       error: Object.assign(new Error('TEST-private-error-message-and-path'), { code: 'ETIMEDOUT' }),
     });
     await assert.rejects(stageWindowsBroker('win32-x64', selected), /^Error: Native build failed$/);
