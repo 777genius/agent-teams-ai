@@ -188,6 +188,11 @@ export function createDesktopBackendFacade(
       const router = await target(handle, guard);
       const definition = context.definitions().find((row) => row.handleId === handle.handleId);
       if (!definition) throw new BackendRoutingError('unavailable');
+      const assertCurrent = () => {
+        assertBackendRequestGuard(guard);
+        if (context.sealed || context.router !== router)
+          throw new BackendRoutingError('unavailable');
+      };
       await integrate.prepareProbeSources(
         selections.map((selection) => ({
           ownerResourceRef: router.ownerDisplayRef(definition.owner),
@@ -196,9 +201,10 @@ export function createDesktopBackendFacade(
           commandId: capturedTeamModelProbeRootId(handle, selection),
           method: 'team.launch.probe.start',
           payload: captureBackendPayload(selection),
-        }))
+        })),
+        assertCurrent
       );
-      if (context.sealed || context.router !== router) throw new BackendRoutingError('unavailable');
+      assertCurrent();
     }
   );
 }

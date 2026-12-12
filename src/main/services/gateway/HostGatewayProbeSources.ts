@@ -24,35 +24,47 @@ export function createHostGatewayProbeSources(
   }
 ) {
   const readConfiguration = readHostLaunchConfiguration(deps.readOperation);
-  const prepare = async (operation: HostTeamOperation) => {
+  const prepare = async (operation: HostTeamOperation, assertCurrent: () => void) => {
     if (operation.method !== 'team.launch.probe.start' || !operation.handle)
       throw new Error('The original Host model check is unavailable.');
     const selected = await selectHostGatewayMembers(operation, deps, readConfiguration);
+    const current = () => {
+      assertCurrent();
+      selected.current();
+    };
+    current();
     const [member] = selected.members;
     if (selected.members.length !== 1 || !member || !gatewayModel(member.model)) return;
     await deps.configurationOperation(selected.teamName, async () => {
+      current();
       const snapshot = await deps.feature.readGatewayRetirementSnapshot();
       if (isManagedHostModel(member.model, snapshot.sources)) await selected.assertManagedOwner();
-      selected.current();
+      current();
       const artifact = await resolveHostGatewayArtifact(
         deps,
         operation,
-        selected,
+        { ...selected, current },
         member,
         snapshot
       );
+      current();
       await artifact?.materialize();
     });
   };
-  return async (operations: readonly HostTeamOperation[]): Promise<void> => {
+  return async (
+    operations: readonly HostTeamOperation[],
+    assertCurrent: () => void
+  ): Promise<void> => {
     // One refused participant must not leave the others to be written between probes.
     let failure: { error: unknown } | undefined;
     for (const operation of operations) {
+      assertCurrent();
       try {
-        await prepare(structuredClone(operation));
+        await prepare(structuredClone(operation), assertCurrent);
       } catch (error) {
         failure ??= { error };
       }
+      assertCurrent();
     }
     if (failure) throw failure.error;
   };

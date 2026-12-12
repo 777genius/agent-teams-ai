@@ -760,9 +760,15 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const prepare = f.runtime.operations.prepareProbeSources;
     // A refused participant does not leave the remaining routes to be written between checks.
     await expect(
-      prepare([probe('alice', f.models['team-lead']), probe('lead', f.models['team-lead'])])
+      prepare(
+        [probe('alice', f.models['team-lead']), probe('lead', f.models['team-lead'])],
+        () => undefined
+      )
     ).rejects.toThrow('saved gateway route');
-    await prepare([probe('lead', f.models['team-lead']), probe('alice', f.models.alice)]);
+    await prepare(
+      [probe('lead', f.models['team-lead']), probe('alice', f.models.alice)],
+      () => undefined
+    );
     expect(
       f.connector.configureGatewayProvider.mock.calls.map(([input, target]) => [
         input.apiKey,
@@ -788,6 +794,67 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           `TEST-check-${memberId}`
         )
       ).toEqual([]);
+  });
+
+  it('stops serialized route preparation when its foreground request changes before configuration', async () => {
+    const f = await fixture();
+    const stored = await readFile(join(f.host.root, 'gateway.json'), 'utf8');
+    const roster = f.team.human.readRoster();
+    const requests = [
+      ['lead', f.models['team-lead']],
+      ['alice', f.models.alice],
+    ].map(([memberId, model]): HostTeamOperation => ({
+      ...f.operation('team.launch.probe.start'),
+      commandId: `TEST-foreground-${memberId}`,
+      handle: f.team.connection.handle,
+      payload: { memberId, model, launchId: 'TEST-launch', rosterRevision: roster.revision },
+    }));
+    let current = true;
+    let configurationEntries = 0;
+    const superseded = new BackendRoutingError('forbidden', 'not-dispatched');
+    const assertCurrent = () => {
+      if (!current) throw superseded;
+    };
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const runtime = f.create(async (_team, action) => {
+      configurationEntries++;
+      enter();
+      await blocked;
+      return action();
+    });
+    const resolveConnection = vi.spyOn(f.feature, 'resolveMemberConnection');
+    const markArtifact = vi.spyOn(f.feature, 'markRuntimeArtifactActive');
+    const funding = vi.spyOn(f.metadata, 'snapshotHostLaunch');
+    const completed = runtime.operations.prepareProbeSources(requests, assertCurrent).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    try {
+      await entered;
+      expect(f.host.scope.isCurrent()).toBe(true);
+      current = false;
+    } finally {
+      release();
+    }
+    const failure = await completed;
+    expect(await readFile(join(f.host.root, 'gateway.json'), 'utf8')).toBe(stored);
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    expect(resolveConnection).not.toHaveBeenCalled();
+    expect(markArtifact).not.toHaveBeenCalled();
+    expect(configurationEntries).toBe(1);
+    expect(failure).toBe(superseded);
+    expect(f.host.scope.isCurrent()).toBe(true);
+    expect(f.team.human.readRoster()).toEqual(roster);
+    expect(funding).not.toHaveBeenCalled();
+    expect(f.readOperation).not.toHaveBeenCalled();
+    expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
   });
 
   it('leaves same-provider Default probes to the Host V1 private default', async () => {

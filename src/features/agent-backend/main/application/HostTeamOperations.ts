@@ -40,7 +40,10 @@ export interface HostTeamOperationIntegration {
    * Prepare the sources of one serialized model check before its first probe captures them.
    * Each listed `team.launch.probe.start` is still admitted and prepared on its own later.
    */
-  prepareProbeSources?(operations: readonly HostTeamOperation[]): Promise<void>;
+  prepareProbeSources?(
+    operations: readonly HostTeamOperation[],
+    assertCurrent: () => void
+  ): Promise<void>;
 }
 
 export function runHostTeamOperation<T>(

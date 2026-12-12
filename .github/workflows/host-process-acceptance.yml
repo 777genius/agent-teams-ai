@@ -243,8 +243,9 @@ jobs:
           $controller = "$build\Release\owned-process-gate-controller.exe"
           $node = (Get-Command node.exe -ErrorAction Stop).Source
           $runner = Join-Path $PWD 'node_modules\tsx\dist\cli.mjs'
+          $tsconfig = Join-Path $PWD 'tsconfig.json'
           $gate = Join-Path $PWD 'tools\owned-process-broker\nativeGate.ts'
-          & $controller $node $runner $gate "$env:HOST_PROCESS_NATIVE_STAGE\owned-process-broker.exe" "$build\Release\owned-process-fixture.exe" "$build\Release\owned-process-broker-birth-failure.exe" "$build\Release\owned-process-broker-accounting-failure.exe" "$build\Release\owned-process-broker-release-delay.exe" "$build\Release\owned-process-broker-debug-service.exe" 2>&1 | Tee-Object process-acceptance-evidence/windows-node24.log
+          & $controller $node $runner --tsconfig $tsconfig $gate "$env:HOST_PROCESS_NATIVE_STAGE\owned-process-broker.exe" "$build\Release\owned-process-fixture.exe" "$build\Release\owned-process-broker-birth-failure.exe" "$build\Release\owned-process-broker-accounting-failure.exe" "$build\Release\owned-process-broker-release-delay.exe" "$build\Release\owned-process-broker-debug-service.exe" 2>&1 | Tee-Object process-acceptance-evidence/windows-node24.log
           if ($LASTEXITCODE -ne 0) { throw 'Original Node fixture controller did not confirm cleanup' }
       - name: Qualify original Windows Job and control under Electron Node
         if: runner.os == 'Windows'
@@ -257,8 +258,9 @@ jobs:
           $controller = "$build\Release\owned-process-gate-controller.exe"
           $electron = Join-Path $PWD 'node_modules\electron\dist\electron.exe'
           $runner = Join-Path $PWD 'node_modules\tsx\dist\cli.mjs'
+          $tsconfig = Join-Path $PWD 'tsconfig.json'
           $gate = Join-Path $PWD 'tools\owned-process-broker\nativeGate.ts'
-          & $controller $electron $runner $gate "$env:HOST_PROCESS_NATIVE_STAGE\owned-process-broker.exe" "$build\Release\owned-process-fixture.exe" "$build\Release\owned-process-broker-birth-failure.exe" "$build\Release\owned-process-broker-accounting-failure.exe" "$build\Release\owned-process-broker-release-delay.exe" "$build\Release\owned-process-broker-debug-service.exe" 2>&1 | Tee-Object process-acceptance-evidence/windows-electron.log
+          & $controller $electron $runner --tsconfig $tsconfig $gate "$env:HOST_PROCESS_NATIVE_STAGE\owned-process-broker.exe" "$build\Release\owned-process-fixture.exe" "$build\Release\owned-process-broker-birth-failure.exe" "$build\Release\owned-process-broker-accounting-failure.exe" "$build\Release\owned-process-broker-release-delay.exe" "$build\Release\owned-process-broker-debug-service.exe" 2>&1 | Tee-Object process-acceptance-evidence/windows-electron.log
           if ($LASTEXITCODE -ne 0) { throw 'Original Electron fixture controller did not confirm cleanup' }
       - name: Qualify Windows wrappers and actual Main Host provider routes with TEST peers
         if: runner.os == 'Windows'
