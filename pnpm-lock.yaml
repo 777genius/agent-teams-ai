@@ -1826,7 +1826,7 @@ packages:
     engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
 
   '@get-tok/native-client@file:vendor/gettok/get-tok-native-client-0.1.0.tgz':
-    resolution: {integrity: sha512-fqu6uhIVGxZwJFZEY3R6Zz1lKkZnFpRFNGgKHocklTf9jyCyYrpQzCo9AGAZuCjTe7IqqujS7CH4qG+p6IPOjQ==, tarball: file:vendor/gettok/get-tok-native-client-0.1.0.tgz}
+    resolution: {integrity: sha512-vtc2XCbJUQAygU1f+ElmYrS1WyFFsV0bIbJLPJ1jP/pB5X7W5QiNTtP7YSSdOdPL9xB3WSNcb91aiGdPdiSvQQ==, tarball: file:vendor/gettok/get-tok-native-client-0.1.0.tgz}
     version: 0.1.0
     engines: {node: '>=24.22.1 <25 || >=26.12.1 <27'}
 
