@@ -124,7 +124,8 @@
       "finishSetup": "Kamilisha usanidi wa timu",
       "creating": "Inaunda...",
       "openExisting": "Fungua Timu Iliyopo",
-      "skipPreflightAndCreate": "Ruka ukaguzi wa awali na uunde"
+      "skipPreflightAndCreate": "Ruka ukaguzi wa awali na uunde",
+      "queued": "Itaundwa ukaguzi ukipita..."
     },
     "conflict": {
       "description": "Kuendesha timu mbili katika saraka ile ile ni hatari - zinaweza kugongana zikihariri faili zile zile. Fikiria kutumia saraka tofauti au git worktree kwa kutengana.",
@@ -905,6 +906,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Kuangalia {{provider}} hakuondoi ufadhili wa GetTok. Thibitisha kubadilisha mtoa huduma.",
+    "getTokOrdinaryActivate": "Tumia {{provider}}",
     "codexCatalogFallbackMessage": "Orodha mbadala ya miundo inaonyeshwa. Miundo maalum ya akaunti na iliyotolewa hivi karibuni inaweza kukosekana.",
     "codexCatalogFallbackTitle": "Miundo hai ya Codex haipatikani",
     "badges": {
@@ -1457,7 +1460,9 @@
       "relaunching": "Inazindua tena...",
       "saveChanges": "Hifadhi Mabadiliko",
       "saving": "Inahifadhi...",
-      "skipPreflightAndLaunch": "Ruka ukaguzi wa awali na uanzishe"
+      "skipPreflightAndLaunch": "Ruka ukaguzi wa awali na uanzishe",
+      "queuedLaunch": "Itazinduliwa ukaguzi ukipita...",
+      "queuedRelaunch": "Itazinduliwa upya ukaguzi ukipita..."
     },
     "workspaceTrust": {
       "description": "Amri za mradi na seva za MCP zinaweza kuendeshwa timu inapoanza."
@@ -1517,6 +1522,7 @@
       "labelPlaceholder": "k.m., Mapitio ya msimbo ya kila siku, Majaribio ya usiku...",
       "maxBudgetUsd": "Bajeti ya juu (USD)",
       "maxTurns": "Zamu za juu",
+      "executionLimitsNote": "Vikomo hivi vinatumika tu kwa utekelezaji wa kujitegemea wa mara moja. Havitumiki kwa kazi zilizopewa timu ambayo tayari inaendelea.",
       "noLimit": "Hakuna kikomo",
       "noMatches": "Hakuna timu zinazolingana na utafutaji wako.",
       "noTeams": "Hakuna timu zinazopatikana. Unda timu kwanza.",
@@ -2152,7 +2158,9 @@
     "status": {
       "active": "Hai",
       "paused": "Imesitishwa",
-      "disabled": "Imezimwa"
+      "disabled": "Imezimwa",
+      "hostUnsupported": "Upangaji wa Host haupatikani",
+      "saved": "Imehifadhiwa"
     },
     "runStatus": {
       "pending": "Inasubiri",
@@ -3322,5 +3330,9 @@
     "retryLaunch": "Jaribu kuanzisha tena",
     "recoveryProject": "Angalia uanzishaji ambao haujakamilika katika mradi “{{project}}” kabla ya kuhariri timu hii.",
     "openProject": "Fungua mradi"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Fomu imebadilika, kwa hiyo kitendo kinachosubiri kimeghairiwa. Bofya tena ili kuendelea.",
+    "timeout": "Ukaguzi ulichukua muda mrefu sana, kwa hiyo kitendo kinachosubiri kimeghairiwa. Bofya tena ili kujaribu tena."
   }
 }

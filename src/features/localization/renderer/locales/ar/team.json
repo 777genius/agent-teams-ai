@@ -124,7 +124,8 @@
       "finishSetup": "إكمال إعداد الفريق",
       "creating": "خلق...",
       "openExisting": "الفريق القائم",
-      "skipPreflightAndCreate": "الأشعة المسبقة وخلق"
+      "skipPreflightAndCreate": "الأشعة المسبقة وخلق",
+      "queued": "سيتم الإنشاء بعد اجتياز الفحوصات..."
     },
     "conflict": {
       "description": "تشغيل فريقين في الدليل نفسه خطر - قد يتضاربون في تحرير نفس الملفات. النظر في استخدام دليل مختلف أو a git worktree للعزلة.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "استعراض {{provider}} لا يلغي تمويل GetTok. أكّد تغيير المزوّد.",
+    "getTokOrdinaryActivate": "استخدام {{provider}}",
     "codexCatalogFallbackMessage": "يتم عرض قائمة احتياطية بالنماذج. قد لا تظهر النماذج الخاصة بحسابك أو النماذج التي تم إصدارها حديثًا.",
     "codexCatalogFallbackTitle": "نماذج Codex المباشرة غير متاحة",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "إعادة إطلاق...",
       "saveChanges": "إنقاذ التغييرات",
       "saving": "إنقاذ...",
-      "skipPreflightAndLaunch": "تخطي الفحص المسبق والتشغيل"
+      "skipPreflightAndLaunch": "تخطي الفحص المسبق والتشغيل",
+      "queuedLaunch": "سيتم التشغيل بعد اجتياز الفحوصات...",
+      "queuedRelaunch": "ستتم إعادة التشغيل بعد اجتياز الفحوصات..."
     },
     "workspaceTrust": {
       "description": "قد تعمل أوامر المشروع وخوادم MCP عند بدء الفريق."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "على سبيل المثال، استعراض الشفرة اليومي، اختبارات ليلية...",
       "maxBudgetUsd": "Max budget (USD)",
       "maxTurns": "(ماكس)",
+      "executionLimitsNote": "تنطبق هذه الحدود فقط على عمليات التشغيل المستقلة لمرة واحدة. ولا تنطبق على المهام المسندة إلى فريق يعمل بالفعل.",
       "noLimit": "لا حدود",
       "noMatches": "لا فرق تطابق بحثك",
       "noTeams": "لا فرق متاحة إنشاء فريق أولا.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "النشاط",
       "paused": "مدفوع",
-      "disabled": "المعوقين"
+      "disabled": "المعوقين",
+      "hostUnsupported": "جدولة Host غير متاحة",
+      "saved": "محفوظ"
     },
     "runStatus": {
       "pending": "تنتهي",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "إعادة محاولة التشغيل",
     "recoveryProject": "تحقق من التشغيل غير المكتمل في المشروع «{{project}}» قبل تعديل هذا الفريق.",
     "openProject": "فتح المشروع"
+  },
+  "queuedSubmit": {
+    "draftChanged": "تغيّر النموذج، لذا أُلغي الإجراء المنتظر. انقر مرة أخرى للمتابعة.",
+    "timeout": "استغرقت الفحوصات وقتًا طويلًا، لذا أُلغي الإجراء المنتظر. انقر مرة أخرى لإعادة المحاولة."
   }
 }

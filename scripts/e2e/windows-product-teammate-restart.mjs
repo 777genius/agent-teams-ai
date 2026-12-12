@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Product-driven Windows teammate E2E. Real published orchestrator and IPC;
-// only the model HTTP endpoint is local synthetic. No paid vendor inference.
+// Product-driven Windows teammate E2E through the ordinary Host Desktop UI.
+// The real official SDK and Windows broker use a local controlled model; no paid vendor inference.
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir,readFile,writeFile,stat} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,15 +13,15 @@ import {prepareNativeDesktopEnvironment} from './opencode-native-desktop-environ
 import {startGroupChatModelServer} from './group-chat-model-server.ts';
 import {CdpClient} from './comment-notification/cdp.mjs';
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
+import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
+readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
+import {captureWindowsNativeActor, nativeIdentityCommand,
+readDefaultWindowsHostSelection, projectWindowsHostStartupLogs} from './windows-product-native-identity.mjs';
 assert.equal(process.platform,'win32','Native Windows runner required');
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const f=await prepareNativeDesktopEnvironment();
 const out=process.env.WINDOWS_PRODUCT_CONSOLE_EVIDENCE||path.join(os.tmpdir(),'windows-product-console-'+randomUUID());
 await mkdir(out,{recursive:true});
-const cli=path.join(repo,'resources/runtime/claude-multimodel.exe');
-const lock=JSON.parse(await readFile(path.join(repo,'runtime.lock.json'),'utf8'));
-assert((await stat(cli)).isFile(),'Pinned release runtime not staged');
-assert.equal((await readFile(path.join(repo,'resources/runtime/VERSION'),'utf8')).trim(),lock.version);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const literal=value=>JSON.stringify(value);
 const quoted=value=>"'"+value.replaceAll("'","''")+"'";
@@ -49,16 +49,43 @@ await writeFile(psFile,[
 const command='powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+psFile.replaceAll('"','')+'"';
 let toolRequests=0;
 let toolsAvailable=[];
+let protocolFailure;
+const identityRequests=new Map(), identityProofs=new Set();
+const contentText=value=>typeof value==='string'?value:Array.isArray(value)?value
+  .map(part=>typeof part?.text==='string'?part.text:typeof part?.content==='string'?part.content:'').join('\n'):'';
 const model=await startGroupChatModelServer(path.join(f.root,'model.ndjson'),body=>{
-const text=JSON.stringify(body.messages??[]);
-if(!text.includes(token))return undefined;
-const names=(Array.isArray(body.tools)?body.tools:[]).map(x=>String(x.function?.name??x.name??''));
-toolsAvailable=names.slice(0,90);
-const bash=names.find(name=>/(?:^|[_-])bash$/i.test(name));
-if(!bash)return{id:'none_'+randomUUID().replaceAll('-',''),text:'NO_SHELL_TOOL'};
-if(toolRequests++===0)return{id:'toolu_'+randomUUID().replaceAll('-',''),name:bash,
-input:{command,description:'Isolated product Windows console verification',timeout:600000}};
-return{id:'done_'+randomUUID().replaceAll('-',''),text:'OWNED_TOOL_DISPATCHED'};
+  const messages=Array.isArray(body.messages)?body.messages:[];
+  const text=messages.filter(message=>message?.role==='user').map(message=>contentText(message.content)).join('\n');
+  const identity=[...text.matchAll(/WIN_NATIVE_TOOL:identity:([a-f0-9-]{36})/g)].at(-1)?.[1];
+  if(!text.includes(token)&&!identity)return undefined;
+  const names=(Array.isArray(body.tools)?body.tools:[]).map(x=>String(x.function?.name??x.name??''));
+  toolsAvailable=names.slice(0,90);
+  const bash=names.find(name=>/^(?:Bash|bash|shell|functions\.shell)$/.test(name));
+  if(!bash){protocolFailure='Original SDK did not expose its native Bash tool';return {id:'no-tool',text:'NO_SHELL_TOOL'};}
+  if(text.includes(token)){
+    if(toolRequests++===0)return {id:'toolu_'+randomUUID().replaceAll('-',''),name:bash,
+      input:{command,description:'Isolated product Windows console verification',timeout:600000}};
+    return {id:'done_'+randomUUID().replaceAll('-',''),text:'OWNED_TOOL_DISPATCHED'};
+  }
+  const request=identityRequests.get(identity);
+  if(!request){protocolFailure='Unowned native identity directive';return {id:'unowned',text:'No owned action'};}
+  const toolResult=messages.flatMap(message=>{
+    if(message?.role==='tool'&&message.tool_call_id===request.toolId)
+      return [{text:contentText(message.content),error:message.is_error===true}];
+    return Array.isArray(message?.content)?message.content
+      .filter(part=>part?.type==='tool_result'&&part.tool_use_id===request.toolId)
+      .map(part=>({text:contentText(part.content),error:part.is_error===true})):[];
+  }).at(-1);
+  if(toolResult){
+    if(toolResult.error||!toolResult.text.includes(request.marker))protocolFailure='Native identity tool result did not qualify';
+    else identityProofs.add(identity);
+    return {id:'identity-done-'+identity,text:'Native identity completed.'};
+  }
+  if(request.dispatched){protocolFailure='Duplicate native identity dispatch';return {id:'duplicate',text:'Identity result unavailable'};}
+  request.dispatched=true;
+  return {id:request.toolId,name:bash,input:{
+    command:nativeIdentityCommand(request.path,identity,request.marker),
+    description:'Disposable Windows native identity proof'}};
 });
 // Preserve only Windows installation plumbing needed for CIM module discovery,
 // as in isolatedEnvironment; keep the TEST profile and local model boundary.
@@ -66,8 +93,7 @@ const windowsModuleEnv=new Set(['programfiles','programfiles(x86)','programw6432
 'commonprogramfiles','commonprogramfiles(x86)','commonprogramw6432','psmodulepath']);
 const nativeEnv=Object.fromEntries(Object.entries(process.env)
 .filter(([key])=>windowsModuleEnv.has(key.toLowerCase())));
-const env={...nativeEnv,...f.env,CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH:cli,
-AGENT_TEAMS_REQUIRE_TEAMMATE_WRAPPER:'1',
+const env={...nativeEnv,...f.env,
 ANTHROPIC_BASE_URL:model.baseUrl,ANTHROPIC_API_KEY:'synthetic-owned-key',
 NODE_BINARY:process.execPath,CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS:'180000',
 CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS:'180000',
@@ -77,19 +103,27 @@ JSON.stringify({env:{ANTHROPIC_BASE_URL:model.baseUrl,ANTHROPIC_API_KEY:'synthet
 await writeFile(path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT,'agent-teams-config.json'),
 JSON.stringify({general:{appLocale:'en',agentLanguage:'en',theme:'dark',defaultTab:'teams'}}));
 await mkdir(path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT,'projects'),{recursive:true});
-const port=await new Promise((resolve,reject)=>{const s=createServer();s.once('error',reject);
+const reservePort=()=>new Promise((resolve,reject)=>{const s=createServer();s.once('error',reject);
 s.listen(0,'127.0.0.1',()=>{const a=s.address();s.close(e=>e?reject(e):resolve(a.port));});});
-const app=spawn(process.env.ComSpec||'cmd.exe',['/d','/s','/c','pnpm dev:mcp --inspect='+port],
+const port=await reservePort(), rendererPort=await reservePort();
+assert.notEqual(port,rendererPort);
+const app=spawn(process.execPath,[path.join(repo,'scripts/dev-with-runtime.mjs'),
+'--remoteDebuggingPort',String(rendererPort),'--inspect='+port],
 {cwd:repo,env,windowsHide:true,detached:false,stdio:['ignore','pipe','pipe']});
 let logs='';
 for(const stream of [app.stdout,app.stderr])stream?.on('data',b=>{logs=(logs+b.toString()).slice(-28000);});
-let client,inspector,teamCreated=false,workerPid,toolPid,originalLauncherIdentity;
+let client,inspector,hostUi,hostSelection,mainBirth,createdTeam,connectionReference;
+let teamCreated=false,stopAttempted=false,workerPid,toolPid,originalLauncherIdentity;
+const uiSteps=[];
 const team=f.teamName;
 const result={schemaVersion:1,kind:'real-windows-product-synthetic-model',
 team,realProductTeammateLaunch:false,realProviderInference:false,success:false,phase:'launch'};
 const save=()=>writeFile(path.join(out,'result.json'),JSON.stringify(result,null,2)+'\n');
 async function until(label,read,timeout=180000){const deadline=Date.now()+timeout;
-while(Date.now()<deadline){try{const v=await read();if(v)return v;}catch(e){
+while(Date.now()<deadline){
+if(protocolFailure)throw new Error(protocolFailure);
+assert(app.exitCode===null&&app.signalCode===null,'Original owned Desktop exited');
+try{const v=await read();if(v)return v;}catch(e){
 if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e)))throw e;
 }await delay(250);}throw new Error('Timeout: '+label);}
 async function api(exp){assert(client);return client.evaluate('(async()=>await ('+exp+'))()');}
@@ -128,8 +162,38 @@ function originalBirthsRetired(identities){
   return identities.every(expected=>!census.some(p=>
     p.pid===expected.pid&&p.birth===expected.birth));
 }
+const remaining=deadline=>{const value=deadline-Date.now();assert(value>0,'Original scenario deadline expired');return value;};
+const getProcess=async pid=>{
+  const found=processes([pid]).find(row=>row.pid===pid);
+  return found?{...found,creation:found.birth}:null;
+};
+async function retainConnection(){
+  const current=await hostSelection.readConnectionReference(f.projectPath);
+  if(connectionReference)assert.deepEqual(current,connectionReference,'Original captured project connection changed');
+  else connectionReference=current;
+}
+async function captureWorker(deadline){
+  const before=await hostUi.readTeam(createdTeam);
+  const generation=readWindowsHostMemberGeneration(before.runtime.members.worker);
+  assert.equal(before.runtime.members.worker.providerId,'anthropic');
+  assert.equal(before.runtime.members.worker.runtimeModel,'claude-sonnet-4-6');
+  await retainConnection();
+  const nonce=randomUUID(), marker='WIN_IDENTITY_'+nonce;
+  const markerPath=path.join(f.projectPath,'native-identity-'+nonce+'.json');
+  identityRequests.set(nonce,{path:markerPath,marker,toolId:'toolu_'+nonce.replaceAll('-',''),dispatched:false});
+  await hostUi.sendMember(createdTeam,'worker','WIN_NATIVE_TOOL:identity:'+nonce);
+  await until('actual addressed worker identity tool result',async()=>identityProofs.has(nonce),remaining(deadline));
+  const evidence=JSON.parse(await readFile(markerPath,'utf8'));
+  const actor=await captureWindowsNativeActor(evidence,nonce,hostSelection,mainBirth,getProcess);
+  const after=await hostUi.readTeam(createdTeam);
+  assert.equal(after.runtime.runId,before.runtime.runId,'Original roster changed during native proof');
+  assert.equal(readWindowsHostMemberGeneration(after.runtime.members.worker),generation,
+    'Original worker generation changed during native proof');
+  await retainConnection();
+  return {actor,generation,runtime:after.runtime,identity:{...actor.member,birth:actor.member.creation}};
+}
 try{
-originalLauncherIdentity=await until('original cmd launcher native identity',async()=>{
+originalLauncherIdentity=await until('original Desktop launcher native identity',async()=>{
   const observed=processes().find(p=>p.pid===app.pid);
   return observed?.birth?observed:false;
 },30000);
@@ -138,88 +202,73 @@ return m&&m[1].includes(':'+port+'/')?m[1]:false;},150000);
 inspector=await CdpClient.connect(url);
 result.mainPid=await main('process.pid');
 client=await until('owned Electron renderer',async()=>{const p=/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(logs)?.[1];
-if(!p)return false;try{const targets=await fetch('http://127.0.0.1:'+p+'/json/list').then(r=>r.json());
+if(Number(p)!==rendererPort)return false;try{const targets=await fetch('http://127.0.0.1:'+p+'/json/list').then(r=>r.json());
 const t=targets.find(x=>x.type==='page'&&x.url?.startsWith('http://localhost:'));
 return t?CdpClient.connect(t.webSocketDebuggerUrl):false;}catch{return false;}},150000);
 await client.send('Page.enable');
 await until('app startup',async()=>api('window.electronAPI?.startup?.getStatus().then(s=>s.ready)').catch(()=>false));
+const startupProcesses=processes([result.mainPid]);
+mainBirth=await getProcess(result.mainPid);
+assert(mainBirth&&ownedTree(startupProcesses,originalLauncherIdentity).some(row=>
+  row.pid===mainBirth.pid&&row.birth===mainBirth.creation),'Inspector Main must belong to the original Desktop launcher');
+hostSelection=await readDefaultWindowsHostSelection(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,model.baseUrl);
+result.hostSelection={descriptorSha256:hostSelection.descriptorSha256,profileSha256:hostSelection.profileSha256,
+  sdkVersion:hostSelection.sdkVersion,sdkSha256:hostSelection.native.sha256,brokerSha256:hostSelection.broker.sha256};
+hostUi=createWindowsProductHostUi(client,{
+  projectPath:f.projectPath,wait:until,
+  assertOwnedRenderer(){
+    assert(app.exitCode===null&&app.signalCode===null,'Original owned Desktop retired');
+    if(protocolFailure)throw new Error(protocolFailure);
+  },
+  step(value){assert(uiSteps.length<1024,'Original UI input evidence exceeded its bound');uiSteps.push(value);},
+});
 result.phase='create-real-team';
-const request={projectContextMode:'shared',teamName:team,cwd:f.projectPath,providerId:'anthropic',model:'claude-sonnet-4-6',
-skipPermissions:true,syncModelsWithLead:false,
-prompt:'TEST project only. Never access other paths or install packages.',
-members:[{name:'worker',providerId:'anthropic',model:'claude-sonnet-4-6',role:'Test worker'}]};
-await client.evaluate('(()=>{window.__winTeam={done:false};window.electronAPI.teams.createTeam('+
-literal(request)+').then(v=>{window.__winTeam={done:true,value:v}},e=>{window.__winTeam={done:true,error:String(e)}});return true;})()');
-const creation=await until('actual createTeam IPC',()=>client.evaluate('(()=>{const x=window.__winTeam;if(!x?.done)return null;if(x.error)throw Error(x.error);return x.value;})()'),240000);
-assert(typeof creation?.runId==='string'&&creation.runId.length>0,'No product createTeam runId');
+createdTeam=await hostUi.createTeam(team,{
+  memberName:'worker',prompt:'TEST project only. Never access other paths or install packages.',createTimeoutMs:240000,
+});
 teamCreated=true;
-result.originalRunId=creation.runId;
+result.originalRunId=createdTeam.runId;
+result.hostTeamKey=createdTeam.key;
 result.phase='real-member-ready';
-// A worker can bootstrap before provisioning promotes the owning run to ready.
-// Observe both public IPC surfaces within the existing launch deadline, not a fixed delay.
-const snapshot=await until('ready tracked team and live worker in runtime snapshot',async()=>{
-const progress=await api('window.electronAPI.teams.getProvisioningStatus('+literal(creation.runId)+')');
-assert.equal(progress?.runId,creation.runId,'Provisioning status belongs to a different launch');
-result.provisioningStateBeforeRestart=progress.state;
-assert(!['failed','cancelled','disconnected'].includes(progress.state),
-  'Original team provisioning ended before restart: '+progress.state);
-const x=await api('window.electronAPI.teams.getTeamAgentRuntime('+literal(team)+')');
-const m=x?.members?.worker;
-if(x?.runId!==creation.runId||!m?.alive||!m?.runtimePid||!m.historicalBootstrapConfirmed)return false;
-result.teamRunAliveBeforeRestart=await api('window.electronAPI.teams.processAlive('+literal(team)+')');
-result.aliveTeamNamesBeforeRestart=await api('window.electronAPI.teams.aliveList()');
-assert(Array.isArray(result.aliveTeamNamesBeforeRestart),'Product active team inventory unreadable');
-return progress.state==='ready'&&result.teamRunAliveBeforeRestart===true&&
-  result.aliveTeamNamesBeforeRestart.includes(team)?x:false;
-},240000);
-assert.equal(snapshot.runId,creation.runId,'Original runtime snapshot belongs to a different launch');
-assert.equal(snapshot.members.worker.backendType,'process','Original member must use direct process backend');
-assert.equal(snapshot.members.worker.providerId,'anthropic','Original member provider differs from request');
-assert.equal(snapshot.members.worker.runtimeModel,'claude-sonnet-4-6','Original member model differs from request');
-workerPid=snapshot.members.worker.runtimePid;
-assert(ownedAlive(workerPid,team),'Worker not bound to original test team');
-const originalWorkerIdentity=processes().find(p=>p.pid===workerPid);
-assert(originalWorkerIdentity?.birth,'Original native worker birth identity unavailable');
+const originalReadyDeadline=Date.now()+240000;
+await until('ready tracked Host Team and live worker',async()=>{
+  const progress=await client.evaluate(`(async()=>{const {api}=await import('/api/index.ts');return api.teams.getProvisioningStatus(${literal(createdTeam.runId)});})()`);
+  assert.equal(progress?.runId,createdTeam.runId,'Provisioning status belongs to a different launch');
+  result.provisioningStateBeforeRestart=progress.state;
+  assert(!['failed','cancelled','disconnected'].includes(progress.state),'Original provisioning ended before Restart');
+  const observed=await hostUi.readTeam(createdTeam);
+  result.teamRunAliveBeforeRestart=observed.alive;
+  result.aliveTeamNamesBeforeRestart=observed.aliveTeams;
+  return progress.state==='ready'&&observed.alive&&observed.aliveTeams.includes(createdTeam.key)&&
+    observed.runtime.members.worker?.alive===true;
+},remaining(originalReadyDeadline));
+const original=await captureWorker(originalReadyDeadline);
+workerPid=original.actor.member.pid;
+const originalWorkerIdentity=original.identity;
+const originalBrokerIdentity={...original.actor.launcher,birth:original.actor.launcher.creation};
 result.originalBootstrapConfirmed=true;
+result.bootstrapProof='ordinary addressed turn with real SDK native tool result';
 result.realProductTeammateLaunch=true;result.initialWorkerPid=workerPid;
-// Preserve the public runtime evidence before the actual restart IPC. No raw
-// process command lines or model data are included in the proof.
-result.restartRuntimeEvidence={
-  pid:snapshot.members.worker.pid??null,
-  runtimePid:workerPid,
-  pidSource:snapshot.members.worker.pidSource??null,
-  backendType:snapshot.members.worker.backendType,
-  livenessKind:snapshot.members.worker.livenessKind??null,
-  restartable:snapshot.members.worker.restartable??null,
-  birth:originalWorkerIdentity.birth
-};
-// A persisted worker PID is not proof of an active tracked team run. The
-// product restart API explicitly requires getAliveRunId(teamName).
-result.teamRunAliveBeforeRestart=await api('window.electronAPI.teams.processAlive('+literal(team)+')');
-result.aliveTeamNamesBeforeRestart=await api('window.electronAPI.teams.aliveList()');
-assert.equal(result.teamRunAliveBeforeRestart,true,
-  'Worker is alive but the product no longer tracks an active run; manual restart is unsafe');
-assert(result.aliveTeamNamesBeforeRestart.includes(team),
-  'Team is absent from product active-run inventory before manual restart');
+result.restartRuntimeEvidence={runtimeGeneration:original.generation,
+  providerId:original.runtime.members.worker.providerId,runtimeModel:original.runtime.members.worker.runtimeModel,
+  runtimePid:workerPid,birth:originalWorkerIdentity.birth,brokerPid:original.actor.launcher.pid};
 result.phase='real-manual-restart';
-await client.evaluate('(()=>{window.__winRestart={done:false};window.electronAPI.teams.restartMember('+
-literal(team)+',"worker").then(v=>{window.__winRestart={done:true,value:v}},e=>{window.__winRestart={done:true,error:String(e)}});return true;})()');
-await until('manual restart IPC',()=>client.evaluate('(()=>{const x=window.__winRestart;if(!x?.done)return null;if(x.error)throw Error(x.error);return true;})()'),240000);
-const restarted=await until('new live direct worker PID',async()=>{const x=await api('window.electronAPI.teams.getTeamAgentRuntime('+literal(team)+')');
-const m=x?.members?.worker,p=m?.runtimePid;
-return x?.runId===creation.runId&&m?.alive&&m?.historicalBootstrapConfirmed&&p&&p!==workerPid?x:false;},180000);
-assert.equal(restarted.runId,creation.runId,'Restart changed the owning team run');
-workerPid=restarted.members.worker.runtimePid;
-assert.equal(restarted.members.worker.backendType,'process','Direct process restart not exercised');
-assert(ownedAlive(workerPid,team),'Original restarted worker unavailable');
-const restartedWorkerIdentity=processes().find(p=>p.pid===workerPid);
-assert(restartedWorkerIdentity?.birth,'Restarted worker native birth identity unavailable');
+await retainConnection();
+const restarted=await hostUi.restartMember(createdTeam,'worker');
+assert.equal(restarted.generation,original.generation);
+const replacement=await captureWorker(restarted.readyDeadline);
+assert.equal(replacement.generation,restarted.newGeneration);
+readWindowsHostRestartGeneration(original.runtime,replacement.runtime,'worker');
+workerPid=replacement.actor.member.pid;
+assert.notEqual(workerPid,originalWorkerIdentity.pid,'Restart must launch a new native worker');
+const restartedWorkerIdentity=replacement.identity;
+const restartedBrokerIdentity={...replacement.actor.launcher,birth:replacement.actor.launcher.creation};
 result.restartWorkerPid=workerPid;
-// Command-line visibility can become unreadable while a Win32 process remains
-// live; only the original PID+birth disappearing from a full census proves retirement.
-assert(originalBirthsRetired([originalWorkerIdentity]),
-  'Original pre-restart worker birth survived replacement');
+result.restartGeneration=replacement.generation;
+assert(originalBirthsRetired([originalWorkerIdentity,originalBrokerIdentity]),
+  'Original pre-restart worker or broker birth survived replacement');
 result.originalWorkerRetiredDuringRestart=true;
+result.originalBrokerRetiredDuringRestart=true;
 result.phase='real-tool-turn';
 // The inspector runs in Main's global context, where bare require may be
 // undefined; use the entry-module fallback and focus only our own window.
@@ -237,8 +286,8 @@ return win.isFocused();
 })()`),30000);
 const focusBefore=await client.evaluate('document.hasFocus()');
 assert(nativeFocusBefore&&focusBefore,'Could not establish focused owned Electron window');
-await api('window.electronAPI.teams.sendMessage('+literal(team)+','+
-literal({member:'worker',from:'user',text:token+' Execute the current local TEST model shell command.'})+')');
+await retainConnection();
+await hostUi.sendMember(createdTeam,'worker',token+' Execute the current local TEST model shell command.');
 const proof=await until('original shell PID and tool receipt',async()=>{try{return JSON.parse(await readFile(proofFile,'utf8'));}
 catch(e){if(e?.code==='ENOENT')return false;throw e;}},180000);
 assert.equal(proof.token,token);assert.equal(proof.cmd,'owned-cmd');
@@ -275,33 +324,44 @@ result.phase='normal-product-stop';
 assert(Number.isFinite(Date.parse(proof.launchedAt)) &&
   Date.now()-Date.parse(proof.launchedAt)<300000,
   'Tool lifetime too old to distinguish product Stop from tool timeout');
-assert(ownedAlive(workerPid,team),'Original worker died before product Stop');
+await retainConnection();
+assert.equal(readWindowsHostMemberGeneration((await hostUi.readTeam(createdTeam)).runtime.members.worker),replacement.generation);
+sameIdentity(restartedWorkerIdentity,processes([workerPid]).find(row=>row.pid===workerPid));
 assert(ownedAlive(toolPid,psFile),'Original tool died naturally before product Stop');
-const stopCensus=strictTargetCensus([restartedWorkerIdentity,originalToolIdentity]);
-for(const identity of [restartedWorkerIdentity,originalToolIdentity])
+const stopIdentities=[restartedWorkerIdentity,restartedBrokerIdentity,originalToolIdentity];
+const stopCensus=strictTargetCensus(stopIdentities);
+for(const identity of stopIdentities)
   sameIdentity(identity,stopCensus.find(p=>p.pid===identity.pid));
 result.workerAndToolAliveImmediatelyBeforeStop=true;
-await client.evaluate('(()=>{window.__winStop={done:false};window.electronAPI.teams.stop('+
-literal(team)+').then(v=>{window.__winStop={done:true,value:v}},e=>{window.__winStop={done:true,error:String(e)}});return true;})()');
-await until('Stop IPC',()=>client.evaluate('(()=>{const x=window.__winStop;if(!x?.done)return null;if(x.error)throw Error(x.error);return true;})()'),150000);
-await until('original worker and tool births retired',()=>
-  originalBirthsRetired([restartedWorkerIdentity,originalToolIdentity]),60000);
+stopAttempted=true;
+await hostUi.stopTeam(createdTeam);
+await until('ordinary Host Stop completes',async()=>{
+  const observed=await hostUi.readTeam(createdTeam);
+  return observed.alive===false&&!observed.aliveTeams.includes(createdTeam.key);
+},150000);
+await until('original worker, broker and tool births retired',()=>originalBirthsRetired(stopIdentities),60000);
 result.originalWorkerAndToolRetired=true;
+result.originalBrokerRetiredAfterStop=true;
 result.originalBirthRetirement={
   workerPid:restartedWorkerIdentity.pid,workerBirth:restartedWorkerIdentity.birth,
+  brokerPid:restartedBrokerIdentity.pid,brokerBirth:restartedBrokerIdentity.birth,
   toolPid:originalToolIdentity.pid,toolBirth:originalToolIdentity.birth
 };
 // Physical child retirement alone is not proof that the product has cleared
 // its active-run tracking. Verify the same team through the public product IPC.
 await until('product active run retired after Stop',async()=>{
-  const active=await api('window.electronAPI.teams.processAlive('+literal(team)+')');
-  const names=await api('window.electronAPI.teams.aliveList()');
-  if(!Array.isArray(names))throw Error('Product active team inventory unreadable');
-  return active===false&&!names.includes(team);
+  const observed=await hostUi.readTeam(createdTeam);
+  return observed.alive===false&&!observed.aliveTeams.includes(createdTeam.key);
 },30000);
 result.productRunRetiredAfterStop=true;
-result.success=true;result.phase='product-local-model-qualified';
+result.connectionReference={sourceId:connectionReference.sourceId,revision:connectionReference.revision,
+  fingerprint:connectionReference.connection.fingerprint};
+result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false;
+result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
+ result.hostStartup=projectWindowsHostStartupLogs(logs);
+ try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}
+ catch{/* Preserve the original product failure. */}
  // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.
  if(result.phase==='normal-product-stop'){
    const marker='['+team+'] Regular stop failed before force stop cleanup: ';
@@ -310,10 +370,14 @@ result.success=true;result.phase='product-local-model-qualified';
        .replaceAll(f.root,'<TEST-root>').replaceAll('synthetic-owned-key','<synthetic-key>').slice(0,600)).slice(-2);
  }
  throw e;}
-finally{if(teamCreated&&client)await api('window.electronAPI.teams.stop('+literal(team)+')').catch(()=>{});
-try{client?.socket?.close();}catch{}try{inspector?.socket?.close();}catch{}
-// Kill the whole owned cmd -> pnpm -> Electron development tree, not only the
-// outer cmd.exe. Do not trust a reused PID when the original launcher has exited.
+finally{if(teamCreated&&hostUi&&!stopAttempted){
+  try{if((await hostUi.readTeam(createdTeam)).alive){stopAttempted=true;await hostUi.stopTeam(createdTeam);}}
+  catch{result.teamStopCleanup='unconfirmed';}
+}
+result.uiSteps=uiSteps;
+try{client?.socket?.close();}catch{/* Native process cleanup below remains authoritative. */}
+try{inspector?.socket?.close();}catch{/* Native process cleanup below remains authoritative. */}
+// Retire the whole owned normal Desktop launcher tree, including Electron. Do not trust a reused PID when the original launcher has exited.
 if(app?.pid){
   const launcherKnownAlive=app.exitCode===null&&app.signalCode===null;
   let currentLauncher=null,launcherCensusError=null;

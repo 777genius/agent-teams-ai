@@ -662,6 +662,7 @@ it('skips global auth only after the direct member exact gateway credential reso
     },
   }));
   service.getMemberGatewayRuntimeSeams = () => ({
+    listMemberBindings: async () => [],
     resolveMemberConnection,
     configureOpenCodeLocalProvider: async () => ({
       providerId: 'gateway',

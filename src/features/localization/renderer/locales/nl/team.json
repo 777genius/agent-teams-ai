@@ -124,7 +124,8 @@
       "finishSetup": "Teaminstellingen voltooien",
       "creating": "Aanmaken...",
       "openExisting": "Bestaand team openen",
-      "skipPreflightAndCreate": "Pre-flight overslaan en aanmaken"
+      "skipPreflightAndCreate": "Pre-flight overslaan en aanmaken",
+      "queued": "Wordt gemaakt zodra de controles slagen..."
     },
     "conflict": {
       "description": "Het uitvoeren van twee teams in dezelfde directory is riskant - ze kunnen conflicteren bij het bewerken van dezelfde bestanden. Overweeg een andere directory of een git-worktree voor isolatie te gebruiken.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Het bekijken van {{provider}} verwijdert de GetTok-financiering niet. Bevestig de wijziging van provider.",
+    "getTokOrdinaryActivate": "{{provider}} gebruiken",
     "codexCatalogFallbackMessage": "Er wordt een reservemodellenlijst weergegeven. Accountspecifieke en nieuw uitgebrachte modellen kunnen ontbreken.",
     "codexCatalogFallbackTitle": "Live Codex-modellen niet beschikbaar",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "Opnieuw starten...",
       "saveChanges": "Wijzigingen opslaan",
       "saving": "Opslaan...",
-      "skipPreflightAndLaunch": "Voorcontrole overslaan en starten"
+      "skipPreflightAndLaunch": "Voorcontrole overslaan en starten",
+      "queuedLaunch": "Wordt gestart zodra de controles slagen...",
+      "queuedRelaunch": "Wordt herstart zodra de controles slagen..."
     },
     "workspaceTrust": {
       "description": "Projectopdrachten en MCP-servers kunnen worden uitgevoerd wanneer het team start."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "bijv. Dagelijkse codereview, nachtelijke tests...",
       "maxBudgetUsd": "Max. budget (USD)",
       "maxTurns": "Max. beurten",
+      "executionLimitsNote": "Deze limieten gelden alleen voor zelfstandige eenmalige uitvoeringen. Ze gelden niet voor taken die aan een al actief team worden toegewezen.",
       "noLimit": "Geen limiet",
       "noMatches": "Geen teams komen overeen met je zoekopdracht.",
       "noTeams": "Geen teams beschikbaar. Maak eerst een team aan.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "Actief",
       "paused": "Gepauzeerd",
-      "disabled": "Uitgeschakeld"
+      "disabled": "Uitgeschakeld",
+      "hostUnsupported": "Host-planning niet beschikbaar",
+      "saved": "Opgeslagen"
     },
     "runStatus": {
       "pending": "In behandeling",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "Opnieuw starten",
     "recoveryProject": "Controleer de onvoltooide start in project “{{project}}” voordat je dit team bewerkt.",
     "openProject": "Project openen"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Het formulier is gewijzigd, dus de wachtende actie is geannuleerd. Klik opnieuw om door te gaan.",
+    "timeout": "De controles duurden te lang, dus de wachtende actie is geannuleerd. Klik opnieuw om het opnieuw te proberen."
   }
 }

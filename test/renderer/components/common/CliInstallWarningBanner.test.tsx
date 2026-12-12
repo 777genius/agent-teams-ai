@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const openDashboard = vi.fn();
@@ -32,6 +33,7 @@ const storeState = {
 };
 
 vi.mock('@renderer/api', () => ({
+  api: {},
   isElectronMode: () => true,
 }));
 

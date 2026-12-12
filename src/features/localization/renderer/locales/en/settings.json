@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} remaining",
+    "unlimitedAllowance": "Unlimited {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-user options: export/import config, reset defaults, and raw configuration editing.",
@@ -373,6 +377,9 @@
       "disabledExplanation": "The MCP HTTP bridge is disabled by the CLAUDE_TEAM_OPENCODE_MCP_HTTP environment setting. Remove the disabling value and restart the app, then return here.",
       "chooseClient": "Set up manually",
       "otherClient": "Other MCP client",
+      "copySetup": "Copy setup",
+      "codexConfigInstructions": "For Codex, copy this setup and add the TOML section to your user configuration. Keep the Authorization header private.",
+      "authenticatedOtherInstructions": "Add a Streamable HTTP server in your client using this URL and Authorization header. Copy setup to include the private connection credential.",
       "cliInstructions": "Run this command in a macOS/Linux terminal or Windows PowerShell where your agent is installed.",
       "otherInstructions": "Add an MCP server using Streamable HTTP in your client and paste this address.",
       "verifyInstructions": "Reload your agent’s MCP tools or start a new session, then ask it to call app_get_connection_info.",
@@ -1179,6 +1186,11 @@
         "geminiTitle": "Disconnect Gemini CLI?",
         "gemini": "This clears the local Gemini CLI session metadata. External ADC credentials and saved API keys are not removed."
       }
+    },
+    "nativeNextPrompt": {
+      "title": "Next-message suggestions",
+      "description": "Suggests a next message in the composer after this provider's teammates reply. Uses extra model requests on your account. On by default; turn it off here. Applies to new teammate sessions after restarting Agent Teams.",
+      "error": "Could not save the setting."
     }
   },
   "cliRuntime": {

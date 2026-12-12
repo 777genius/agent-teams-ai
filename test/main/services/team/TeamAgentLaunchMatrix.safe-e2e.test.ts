@@ -72,6 +72,7 @@ import {
   OPENCODE_RUNTIME_STORE_DESCRIPTORS,
   RuntimeStoreBatchWriter,
 } from '../../../../src/main/services/team/opencode/store/RuntimeStoreManifest';
+import * as aggregatePrimaryRestartPolicy from '../../../../src/main/services/team/provisioning/OpenCodeAggregatePrimaryRestartPolicy';
 import { createOpenCodePromptDeliveryLedger } from '../../../../src/main/services/team/provisioning/OpenCodePromptDeliveryQueries';
 import { claimTeamForThisProfile } from '../../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import {
@@ -861,7 +862,6 @@ describe(
         });
         const lifecycle = svc as unknown as {
           persistOpenCodeRuntimeAdapterLaunchResult(...args: unknown[]): Promise<unknown>;
-          clearPersistedOpenCodeLaunchStateIfOwned(...args: unknown[]): Promise<void>;
           openCodeAggregatePrimaryRestartByTeam: Map<string, { candidateRunId?: string }>;
           runtimeAdapterRunByTeam: Map<string, { runId: string }>;
           runTracking: {
@@ -884,16 +884,22 @@ describe(
             return persisted ?? originalPersist(...args);
           }
         );
-        if (preserveSuccessor) {
-          const originalClear = lifecycle.clearPersistedOpenCodeLaunchStateIfOwned.bind(svc);
-          vi.spyOn(lifecycle, 'clearPersistedOpenCodeLaunchStateIfOwned').mockImplementation(
-            async (...args: unknown[]) => {
-              markCleanupEntered();
-              await cleanupReleased;
-              return originalClear(...args);
-            }
-          );
-        }
+        const originalClear =
+          aggregatePrimaryRestartPolicy.clearPersistedAggregateLaunchStateIfOwned;
+        const cleanupSpy = preserveSuccessor
+          ? vi
+              .spyOn(aggregatePrimaryRestartPolicy, 'clearPersistedAggregateLaunchStateIfOwned')
+              .mockImplementation(async (input) => {
+                if (
+                  input.teamName === teamName &&
+                  input.lastWrittenRunIds === lifecycle.launchStateWrittenRunIdByTeam
+                ) {
+                  markCleanupEntered();
+                  await cleanupReleased;
+                }
+                return originalClear(input);
+              })
+          : undefined;
 
         const restartExpectation = expect(svc.restartMember(teamName, 'alice')).rejects.toThrow(
           'was cancelled because team "pure-opencode-untracked-restart-persist-stop-safe-e2e" is no longer running'
@@ -973,6 +979,7 @@ describe(
           releasePersistence();
           releaseCleanup();
           await Promise.allSettled([stopPromise, restartExpectation]);
+          cleanupSpy?.mockRestore();
         }
       }
     );
@@ -1410,21 +1417,34 @@ describe(
       await primaryGate.entered;
 
       const stopPromise = svc.stopTeam(teamName);
-      const stopCompletedBeforeRelease = await Promise.race([
-        stopPromise.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 250)),
-      ]);
-      primaryGate.release();
+      await runWithLaunchDrain(
+        async () => {
+          const stopCompletedBeforeRelease = await Promise.race([
+            stopPromise.then(() => true),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 250)),
+          ]);
+          primaryGate.release();
 
-      expect(stopCompletedBeforeRelease).toBe(true);
-      await restartExpectation;
-      await stopPromise;
-      await expect(
-        readOpenCodeRuntimeLaneIndex(getTeamsBasePath(), teamName)
-      ).resolves.toMatchObject({ lanes: {} });
-      await expect(
-        fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
-      ).rejects.toMatchObject({ code: 'ENOENT' });
+          expect(stopCompletedBeforeRelease).toBe(true);
+          await restartExpectation;
+          await stopPromise;
+          await expect(
+            readOpenCodeRuntimeLaneIndex(getTeamsBasePath(), teamName)
+          ).resolves.toMatchObject({ lanes: {} });
+          await expect(
+            fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
+          ).rejects.toMatchObject({ code: 'ENOENT' });
+        },
+        async () => {
+          primaryGate.release();
+          await settleLaunchOperationsWithin(
+            [restartExpectation, stopPromise],
+            5_000,
+            'the stopped primary restart'
+          );
+          await waitForLaunchStateQueueIdle(svc, teamName);
+        }
+      );
     });
 
     it('serializes aggregate primary restarts across different OpenCode members', async () => {
@@ -2049,8 +2069,13 @@ describe(
 
       secondaryStopGate.release();
       await detachPromise;
-      await primaryGate.entered;
-      primaryGate.release();
+      await runWithLaunchDrain(
+        () => waitForLaunchMilestone(primaryGate.entered, restartPromise, 'the primary restart'),
+        async () => {
+          primaryGate.release();
+          await settleLaunchOperationsWithin([restartPromise], 5_000, 'the primary restart');
+        }
+      );
       await restartPromise;
 
       const restartedPrimaryRunId = adapter.launchInputs[launchCountBeforeRestart].runId;
@@ -2749,7 +2774,7 @@ describe(
 
       const launchCountBeforeRestart = adapter.launchInputs.length;
       await svc.restartMember(teamName, 'bob');
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs).toHaveLength(launchCountBeforeRestart + 1);
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
@@ -5290,6 +5315,7 @@ describe(
         tom: 'confirmed',
       });
       const svc = new TeamProvisioningService();
+      launchStateQueuesToDrain.push({ svc, teamName });
       svc.setRuntimeAdapterRegistry(new TeamRuntimeAdapterRegistry([adapter]));
       const run = createMixedLiveRun({ teamName, projectPath });
       run.child = { kill: () => undefined };
@@ -8054,6 +8080,48 @@ describe(
         launchPhase: persistedSnapshot.launchPhase,
         teamLaunchState: persistedSnapshot.teamLaunchState,
         ...persistedSnapshot.summary,
+      });
+      // Mixed native session bindings remain authoritative for later execution-log reads.
+      const persisted: unknown = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
+      );
+      expect(persisted).toMatchObject({
+        version: 2,
+        teamName,
+        publicationRunId: `run-${teamName}`,
+        launchPhase: 'finished',
+        teamLaunchState: 'clean_success',
+        expectedMembers: ['alice', 'bob', 'tom'],
+        summary: { confirmedCount: 3, pendingCount: 0, failedCount: 0 },
+      });
+      for (const input of adapter.launchInputs) {
+        const member = input.expectedMembers[0];
+        if (!member) throw new Error('Expected original secondary member');
+        expect(persisted).toMatchObject({
+          members: {
+            [member.name]: {
+              laneId: input.laneId,
+              runtimeRunId: input.runId,
+              runtimeSessionId: `session-${member.name}`,
+              launchState: 'confirmed_alive',
+              bootstrapConfirmed: true,
+            },
+          },
+        });
+      }
+      const summary: unknown = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-summary.json'), 'utf8')
+      );
+      expect(summary).toMatchObject({
+        version: 1,
+        teamName,
+        publicationRunId: `run-${teamName}`,
+        launchPhase: 'finished',
+        teamLaunchState: 'clean_success',
+        mixedAware: true,
+        confirmedCount: 3,
+        pendingCount: 0,
+        failedCount: 0,
       });
 
       const statuses = await svc.getMemberSpawnStatuses(teamName);
@@ -19763,7 +19831,7 @@ describe(
       await svc.restartMember(teamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -19811,7 +19879,7 @@ describe(
       await svc.restartMember(teamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -19887,7 +19955,11 @@ describe(
       await svc.restartMember(secondTeamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 5);
-      expectOnlyControlledOpenCodeLaneStops(adapter, secondTeamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(
+        adapter,
+        secondTeamName,
+        'secondary:opencode:bob'
+      );
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         teamName: secondTeamName,
         laneId: 'secondary:opencode:bob',
@@ -20252,7 +20324,7 @@ describe(
       await svc.reattachOpenCodeOwnedMemberLane(teamName, 'bob', { reason: 'member_updated' });
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -22818,27 +22890,35 @@ function createStaleWatermarkStopAdapterFixture(input: {
   };
 }
 
-function expectOnlyControlledOpenCodeLaneStops(
+async function expectOnlyControlledOpenCodeLaneStops(
   adapter: FakeOpenCodeRuntimeAdapter,
   teamName: string,
   laneId: string
-): void {
-  const previousLaunch = adapter.launchInputs.find(
+): Promise<void> {
+  const launches = adapter.launchInputs.filter(
     (input) => input.teamName === teamName && input.laneId === laneId
   );
+  expect(launches).toHaveLength(2);
+  const [previousLaunch, replacementLaunch] = launches;
   expect(previousLaunch).toBeDefined();
-  // Relaunch also checks the old persisted host; both stops must retain its exact identity.
-  expect(adapter.stopInputs).toEqual(
-    ['relaunch', 'cleanup'].map((reason) =>
-      expect.objectContaining({
-        teamName,
-        laneId,
-        runId: previousLaunch?.runId,
-        cwd: previousLaunch?.cwd,
-        reason,
-      })
+  // Controlled relaunch clears its original once, then publishes a fresh owned lane.
+  expect(adapter.stopInputs).toEqual([
+    expect.objectContaining({
+      teamName,
+      laneId,
+      runId: previousLaunch?.runId,
+      cwd: previousLaunch?.cwd,
+      reason: 'relaunch',
+    }),
+  ]);
+  expect(replacementLaunch?.runId).toBeTruthy();
+  expect(replacementLaunch?.runId).not.toBe(previousLaunch?.runId);
+  await expect(
+    new OpenCodeRuntimeManifestEvidenceReader({ teamsBasePath: getTeamsBasePath() }).read(
+      teamName,
+      laneId
     )
-  );
+  ).resolves.toMatchObject({ activeRunId: replacementLaunch?.runId });
 }
 
 class FakeOpenCodeRuntimeAdapter implements TeamLaunchRuntimeAdapter {

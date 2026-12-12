@@ -8,6 +8,7 @@ on:
       - 'src/features/pr-monitor/**'
       - 'test/features/pr-monitor/**'
       - 'src/main/startPrMonitorFeature.ts'
+      - 'src/main/utils/loadDesktopRenderer.ts'
       - 'src/main/index.ts'
       - 'src/main/http/**'
       - 'src/main/services/extensions/apikeys/ApiKeyService.ts'
@@ -23,6 +24,8 @@ on:
       - 'vendor/pr-monitor/**'
       - 'tsconfig.pr-monitor.json'
       - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
+      - 'packages/legacy-agent-host/**'
+      - 'packages/task-change-ledger/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'electron.vite.config.ts'
@@ -67,18 +70,22 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
           test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:4755'
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Check feature types and security regressions
         run: |
           pnpm typecheck:pr-monitor
           node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts scripts/e2e/pr-monitor/diagnostic-log.test.ts scripts/e2e/pr-monitor/initial-read.test.ts scripts/e2e/pr-monitor/visual-driver.test.ts
+          node --test scripts/e2e/pr-monitor/cdp.test.ts scripts/e2e/anthropic-compatible-status/packaged-default-processes.test.ts
           pnpm exec vitest run test/features/pr-monitor test/features/notification-channels/credentialIsolation.test.ts
       - name: Qualify package rollback and recovery in an isolated consumer
         id: rollback
         continue-on-error: true
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/cohort
+          PR_MONITOR_COHORT_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 origin cab27298860f03c78f932b6b452e87e442e78966
+          env -u PR_MONITOR_COHORT_GITHUB_TOKEN git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 origin cab27298860f03c78f932b6b452e87e442e78966
           node scripts/e2e/pr-monitor/cohort-rollback.ts
       - name: Exercise existing GitHub CLI account
         id: cli

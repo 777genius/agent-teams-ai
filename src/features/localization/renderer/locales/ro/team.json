@@ -124,7 +124,8 @@
       "finishSetup": "Finalizează configurarea echipei",
       "creating": "Se creează...",
       "openExisting": "Deschide o echipă existentă",
-      "skipPreflightAndCreate": "Omite verificarea preliminară și creează"
+      "skipPreflightAndCreate": "Omite verificarea preliminară și creează",
+      "queued": "Se creează după verificări..."
     },
     "conflict": {
       "description": "Rularea a două echipe în același director este riscantă - pot intra în conflict editând aceleași fișiere. Ia în considerare folosirea unui director diferit sau a unui git worktree pentru izolare.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Consultarea {{provider}} nu elimină finanțarea GetTok. Confirmă schimbarea furnizorului.",
+    "getTokOrdinaryActivate": "Folosește {{provider}}",
     "codexCatalogFallbackMessage": "Se afișează o listă de modele de rezervă. Este posibil să lipsească modelele specifice contului și cele lansate recent.",
     "codexCatalogFallbackTitle": "Modelele Codex live nu sunt disponibile",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "Se relansează...",
       "saveChanges": "Salvează modificările",
       "saving": "Se salvează...",
-      "skipPreflightAndLaunch": "Omite verificarea și lansează"
+      "skipPreflightAndLaunch": "Omite verificarea și lansează",
+      "queuedLaunch": "Se pornește după verificări...",
+      "queuedRelaunch": "Se repornește după verificări..."
     },
     "workspaceTrust": {
       "description": "La pornirea echipei se pot executa comenzi ale proiectului și servere MCP."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "ex., Revizuire zilnică de cod, Teste nocturne...",
       "maxBudgetUsd": "Buget maxim (USD)",
       "maxTurns": "Tururi maxime",
+      "executionLimitsNote": "Aceste limite se aplică doar rulărilor independente, o singură dată. Nu se aplică sarcinilor atribuite unei echipe care rulează deja.",
       "noLimit": "Fără limită",
       "noMatches": "Nicio echipă nu corespunde căutării tale.",
       "noTeams": "Nicio echipă disponibilă. Creează mai întâi o echipă.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "Activă",
       "paused": "Întreruptă",
-      "disabled": "Dezactivată"
+      "disabled": "Dezactivată",
+      "hostUnsupported": "Programarea Host nu este disponibilă",
+      "saved": "Salvat"
     },
     "runStatus": {
       "pending": "În așteptare",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "Reîncearcă pornirea",
     "recoveryProject": "Verifică pornirea neterminată din proiectul „{{project}}” înainte de a edita această echipă.",
     "openProject": "Deschide proiectul"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Formularul s-a schimbat, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a continua.",
+    "timeout": "Verificările au durat prea mult, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a reîncerca."
   }
 }

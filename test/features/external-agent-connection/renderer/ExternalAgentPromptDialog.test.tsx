@@ -120,6 +120,26 @@ describe('external prompt freshness and clipboard fallback', () => {
     );
   };
 
+  it('copies the private registration for the captured app without persisting it as task text', async () => {
+    const current = snapshot();
+    current.mcp.authentication = 'bearer';
+    const token = 'r'.repeat(43);
+    const api: ExternalAgentConnectionApi = {
+      getConnectionInfo: vi.fn(async () => current),
+      retryConnection: vi.fn(),
+      getMcpRegistration: vi.fn(async () => ({ context: current.context, token })),
+    };
+    vi.mocked(draftStorage.loadDraft).mockResolvedValueOnce('Original user task');
+    await render(api, current);
+    expect(preview()?.textContent?.includes(token)).toBe(false);
+    await copy();
+    expect(api.getMcpRegistration).toHaveBeenCalledWith(current.context);
+    expect(String(writeText.mock.calls[0]?.[0]).includes(`Bearer ${token}`)).toBe(true);
+    expect(host.querySelector<HTMLTextAreaElement>('#external-agent-task')?.value).toBe(
+      'Original user task'
+    );
+  });
+
   // RED when a restored oversized task enables a native run instead of explaining its limit.
   it('keeps an oversized restored request intact with inline validation and blocks native runs until corrected', async () => {
     const oversized = 'x'.repeat(20_001);

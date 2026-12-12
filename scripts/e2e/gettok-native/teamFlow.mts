@@ -1,15 +1,49 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
+import {
+  assertNativeGatewayDetachRetained,
+  assertNativeGatewayReceiptRestored,
+  captureNativeGatewayReceipt,
+  captureNativeAddIntentBaseline,
+  observeNativeAddIntent,
+  observeNativeGatewayDetachCommit,
+  readNativeGatewayStore,
+  type NativeAddIntentBaseline,
+  type NativeAddOwner,
+  type NativeGatewayDetach,
+} from './gatewayDraftProof.mts';
+import {
+  captureLaunchDialogEvidence,
+  captureNativeLaunchAcceptanceFailure,
+  captureNativeLaunchDiagnostics,
+  launchDialogChecking,
+  launchDialogError,
+  readLaunchDialog,
+} from './launchDiagnostics.mts';
 import {
   invoke,
+  invokeBounded,
   poll,
+  withDeadline,
   type DesktopFixture,
   type Locator,
   type NativeFixture,
+  type NativeHostTeam,
   type Page,
 } from './support.mts';
+import {
+  hostTeamSelectionKey,
+  parseHostTeamSelectionKey,
+} from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import {
+  isHostTeamRunId,
+  parseHostTeamRunId,
+} from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../../../packages/legacy-agent-host/src/management/readinessEpoch.ts';
+import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections.ts';
+import type { BackendOperationResult } from '../../../src/features/agent-backend/contracts/operations.ts';
 import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
 import type { TeamProjectContextView } from '../../../src/features/team-project-context/contracts/index.ts';
 import type {
@@ -20,6 +54,8 @@ export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
 export const exhaustionMember = 'exhaustion';
 export const ordinaryMember = 'ordinary';
+
+const LAUNCH_DIALOG_FAILURE_GRACE_MS = 60_000;
 export async function configureOrdinaryRuntime(
   desktop: DesktopFixture,
   fixture: NativeFixture,
@@ -53,18 +89,65 @@ export async function configureOrdinaryRuntime(
     }),
     { mode: 0o600 }
   );
+  // The Host profile carries only public provider settings (stripProviderSecrets) and gives
+  // OpenCode its own config directory, so the config key above never reaches the Host server.
+  // Host captures this original XDG_DATA_HOME auth source and imports the selected credential
+  // into the owned V2 server namespace. The config key stays: Main's credential-backed classification
+  // performs no direct endpoint probes and keeps the upstream arrival counts exact.
+  const dataDir = path.join(desktop.dirs.data, 'opencode');
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(dataDir, 'auth.json'),
+    JSON.stringify({ [ordinaryProvider]: { type: 'api', key: credential } }),
+    { mode: 0o600, flag: 'wx' }
+  );
   await writeFile(
     path.join(desktop.dirs.claude, 'agent-teams-config.json'),
     JSON.stringify({
-      general: { appLocale: 'en', agentLanguage: 'en', theme: 'dark', defaultTab: 'dashboard' },
+      general: {
+        appLocale: 'en',
+        agentLanguage: 'en',
+        theme: 'dark',
+        defaultTab: 'dashboard',
+        // The disposable project has no session history before its first Launch.
+        customProjectPaths: [desktop.dirs.sandbox],
+      },
     }),
     { mode: 0o600 }
   );
 }
-export function bindings(page: Page, team: string): Promise<GatewayMemberBindingDto[]> {
-  return invoke(page, 'gatewayProvider', 'listGatewayBindings', team);
+/** Observe the actual persisted project catalog; never fabricate renderer project state. */
+export async function waitForFixtureProject(desktop: DesktopFixture): Promise<void> {
+  const project = JSON.stringify(desktop.dirs.sandbox);
+  await withDeadline(
+    'load native fixture project catalog',
+    () =>
+      desktop.page.evaluate(`(() => {
+        const state = window.__agentTeamsDevStore.getState();
+        if (state.activeContextId !== 'local') throw new Error('Fixture requires local context');
+        return state.fetchRepositoryGroups();
+      })()`),
+    30_000
+  );
+  await poll(
+    'native fixture project in the committed catalog',
+    () =>
+      desktop.page.evaluate<boolean>(`(() => {
+        const state = window.__agentTeamsDevStore.getState();
+        if (state.activeContextId !== 'local' || state.repositoryGroupsError)
+          throw new Error('Fixture project catalog unavailable');
+        return !state.isContextSwitching &&
+          state.repositoryGroupsInitialized && !state.repositoryGroupsLoading &&
+          state.repositoryGroups.some(group => group.worktrees.some(worktree => worktree.path === ${project}));
+      })()`),
+    30_000
+  );
 }
-async function openModel(row: Locator): Promise<void> {
+
+export function bindings(page: Page, team: string): Promise<GatewayMemberBindingDto[]> {
+  return invokeBounded(page, 'gatewayProvider', 'listGatewayBindings', team);
+}
+export async function openModel(row: Locator): Promise<void> {
   if (!(await row.locator('[data-testid="team-model-selector-provider-tabs"]').count()))
     await row.getByRole('button', { name: /provider,/i }).click();
 }
@@ -73,8 +156,10 @@ async function chooseGetTok(
   row: Locator,
   fixture: NativeFixture,
   team: string,
-  member: string
+  member: string,
+  onStage?: (stage: string) => void
 ): Promise<GatewayMemberBindingDto> {
+  onStage?.('open-model-selector');
   const unresolved = row.getByRole('combobox', { name: 'Choose team provider', exact: true });
   if (await unresolved.count()) {
     await unresolved.click();
@@ -84,17 +169,22 @@ async function chooseGetTok(
     );
     await page.getByRole('option', { name: 'GetTok', exact: true }).click();
   } else await openModel(row);
+  onStage?.('verify-provider-tabs');
   const tabs = row.locator('[data-testid="team-model-selector-provider-tabs"]');
   assert(
     (await tabs.getByRole('tab').first().textContent())?.includes('GetTok'),
     'GetTok must be first in the existing provider list'
   );
+  onStage?.('open-gettok-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
   const option = row.locator(
     `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(fixture.groupId)}]`
   );
+  onStage?.('wait-eligible-model');
   await poll('eligible native model enabled', async () => !(await option.isDisabled()));
+  onStage?.('choose-model');
   await option.click();
+  onStage?.('wait-managed-receipt');
   return poll(`managed ${member} receipt`, async () =>
     (await bindings(page, team)).find(
       (binding) => binding.memberName === member && binding.managed?.modelId === fixture.modelId
@@ -106,21 +196,48 @@ async function chooseGetTok(
  * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
  */
 async function selectOrdinary(
-  page: Page,
+  desktop: DesktopFixture,
   row: Locator,
   fixture: NativeFixture,
   team: string,
   member: string,
   onStage?: (stage: string) => void
-): Promise<void> {
+): Promise<NativeGatewayDetach> {
+  const page = desktop.page;
+  const previous = (await bindings(page, team)).find((binding) => binding.memberName === member);
+  assert(
+    previous?.managed?.kind === 'gettok',
+    'The participant must have managed funding before switching'
+  );
+  const before = captureNativeGatewayReceipt(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    previous
+  );
   onStage?.('open-model-selector');
   await openModel(row);
   onStage?.('open-local-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-local-models"]').click();
-  onStage?.('wait-managed-binding-clear');
-  await poll(
-    'same-runtime ordinary selection clears only its funding',
-    async () => !(await bindings(page, team)).some((binding) => binding.memberName === member)
+  const inspected = (await bindings(page, team)).find((binding) => binding.memberName === member);
+  assert.equal(
+    inspected?.gatewayUsageRef,
+    previous.gatewayUsageRef,
+    'Inspection must preserve funding'
+  );
+  assert.equal(inspected?.boundAt, previous.boundAt);
+  onStage?.('activate-ordinary-provider');
+  await row
+    .locator('[data-testid="gettok-ordinary-provider-activation"]')
+    .getByRole('button', { name: 'Use OpenCode', exact: true })
+    .click({ timeout: 60_000 });
+  onStage?.('verify-retained-receipt');
+  const draftBindings = await poll('ordinary choice in the editor draft view', async () => {
+    const current = await bindings(page, team);
+    return current.some((binding) => binding.memberName === member) ? false : current;
+  });
+  const staged = assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    before,
+    draftBindings
   );
   onStage?.('find-ordinary-model');
   const model = row.locator(
@@ -136,16 +253,68 @@ async function selectOrdinary(
   );
   onStage?.('select-ordinary-model');
   await model.click();
+  return { before, staged };
 }
+
+async function waitForSavedGatewayDetach(
+  desktop: DesktopFixture,
+  team: string,
+  detach: NativeGatewayDetach
+): Promise<void> {
+  await poll(
+    'Save commits the exact retained Gateway detach',
+    async () => {
+      const draftBindings = await bindings(desktop.page, team);
+      return observeNativeGatewayDetachCommit(
+        await readNativeGatewayStore(desktop.dirs['user-data']),
+        detach,
+        draftBindings
+      );
+    },
+    10_000
+  );
+}
+
 export async function prepareTeamThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
-  team: string
-): Promise<GatewayMemberBindingDto[]> {
+  team: string,
+  reportStage?: (stage: string) => void
+): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }> {
   const page = desktop.page;
+  reportStage?.('host-owner-ready');
+  let last: BackendConnectionSnapshot | undefined;
+  const before = await (async () => {
+    try {
+      return await poll<BackendConnectionSnapshot>(
+        'default Host owner catalog is ready before creating a team',
+        async () => {
+          last = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+          return last.state === 'ready' && (last.unavailableOwners?.length ?? 0) === 0
+            ? last
+            : false;
+        },
+        30_000
+      );
+    } finally {
+      await desktop.evidence('host-owner-readiness.json', {
+        state: last?.state ?? 'no-response',
+        unavailableOwnerCount: last?.unavailableOwners?.length ?? null,
+        bindingCount: last?.bindings.length ?? null,
+      });
+    }
+  })();
+  reportStage?.('wait-fixture-project-catalog');
+  await waitForFixtureProject(desktop);
+  reportStage?.('open-create-team');
   // View navigation only. Connection/model mutations use actual rendered controls.
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open Teams tab',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page
     .getByRole('button', { name: /^(Create Team|Continue creating)$/ })
@@ -158,7 +327,9 @@ export async function prepareTeamThroughUi(
   );
   await create.locator('#team-name').fill(team);
   const sync = create.locator('#sync-models-with-lead');
-  if ((await sync.getAttribute('aria-checked')) === 'true') await sync.click();
+  if ((await sync.count()) && (await sync.getAttribute('aria-checked')) !== 'true')
+    await sync.click();
+  reportStage?.('choose-lead');
   const lead = await chooseGetTok(
     page,
     create.locator('[data-role="lead-row"]'),
@@ -166,6 +337,7 @@ export async function prepareTeamThroughUi(
     team,
     'team-lead'
   );
+  reportStage?.('configure-teammates');
   for (
     let attempt = 0;
     attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 3;
@@ -193,13 +365,16 @@ export async function prepareTeamThroughUi(
   await metered.getByRole('textbox').first().fill(managedMember);
   await ordinary.getByRole('textbox').first().fill(ordinaryMember);
   await exhaustion.getByRole('textbox').first().fill(exhaustionMember);
-  await sync.click();
+  await poll(
+    'GetTok lead disables participant model synchronization',
+    async () => (await sync.getAttribute('aria-checked')) === 'false' && (await sync.isDisabled())
+  );
   assert.deepEqual(
     (await bindings(page, team)).map((binding) => binding.memberName),
     ['team-lead'],
-    'Model sync must never allocate or copy lead funding'
+    'GetTok lead must never allocate or copy teammate funding'
   );
-  await sync.click();
+  reportStage?.('choose-managed-teammate');
   const member = await chooseGetTok(page, metered, fixture, team, managedMember);
   const exhaustionBinding = await chooseGetTok(page, exhaustion, fixture, team, exhaustionMember);
   assert.notEqual(
@@ -216,27 +391,54 @@ export async function prepareTeamThroughUi(
   assert.notEqual(exhaustionBinding.managed!.keyId, member.managed!.keyId);
   assert.notEqual(exhaustionBinding.gatewayUsageRef, lead.gatewayUsageRef);
   assert.notEqual(exhaustionBinding.gatewayUsageRef, member.gatewayUsageRef);
+  reportStage?.('ordinary-teammate-managed-enrollment');
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
-  await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
-  const current = await bindings(page, team);
-  assert.deepEqual(
-    current.map((binding) => binding.memberName).sort(),
-    ['team-lead', managedMember, exhaustionMember].sort()
+  const ordinaryDetach = await selectOrdinary(
+    desktop,
+    ordinary,
+    fixture,
+    team,
+    ordinaryMember,
+    (stage) => reportStage?.(`detach-ordinary-teammate-${stage}`)
   );
-  await desktop.evidence('ui-distinct-managed-recipients.json', current);
+  reportStage?.('verify-staged-ordinary-teammate-bindings');
+  const stagedBindings = await bindings(page, team);
+  assert.deepEqual(
+    stagedBindings.map((binding) => binding.memberName).sort(),
+    ['team-lead', managedMember, exhaustionMember].sort(),
+    'The editor draft must select ordinary funding without discarding the retained receipt'
+  );
+  const retainedBeforeSave = stagedBindings;
+  assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    ordinaryDetach.before,
+    stagedBindings,
+    ordinaryDetach.staged.binding.draftOwner
+  );
+  await desktop.evidence('ui-distinct-managed-recipients.json', [
+    ...stagedBindings,
+    { ...ordinaryDetach.before.receipt, managedDraftChange: 'detach' },
+  ]);
   await page.screenshot({
     path: path.join(desktop.dirs.evidence, 'ui-lead-member-ordinary.png'),
     fullPage: true,
   });
-  const launch = create.locator('#launch-team');
-  if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
-  await create.getByRole('button', { name: 'Create', exact: true }).click();
-  await create.waitFor({ state: 'hidden', timeout: 60_000 });
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const selection = await saveOnlyTeamThroughUi(desktop, team, before, reportStage);
+  reportStage?.('read-saved-request');
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    selection
+  );
   const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedExhaustionMember = saved?.members.find((item) => item.name === exhaustionMember);
-  const savedBindings = await bindings(page, team);
-  const savedFunding = current.map((expected) => {
+  reportStage?.('read-saved-bindings');
+  const savedBindings = await bindings(page, selection);
+  reportStage?.('wait-saved-detach-commit');
+  await waitForSavedGatewayDetach(desktop, selection, ordinaryDetach);
+  reportStage?.('verify-saved-funding');
+  const savedFunding = retainedBeforeSave.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
     return {
       member: expected.memberName,
@@ -252,14 +454,20 @@ export async function prepareTeamThroughUi(
     memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
     memberModelMatchesRoute: savedMember?.model === member.managedModelRoute,
     memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
-    exhaustionModelMatchesRoute: savedExhaustionMember?.model === exhaustionBinding.managedModelRoute,
+    exhaustionModelMatchesRoute:
+      savedExhaustionMember?.model === exhaustionBinding.managedModelRoute,
     exhaustionRawModelMatchesFixture: exhaustionBinding.managed?.modelId === fixture.modelId,
-    exhaustionProviderMatchesSelection: savedExhaustionMember?.providerId === exhaustionBinding.managed?.runtimeId,
+    exhaustionProviderMatchesSelection:
+      savedExhaustionMember?.providerId === exhaustionBinding.managed?.runtimeId,
   });
-  assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
+  assert.equal(savedBindings.length, retainedBeforeSave.length, 'Save commits the staged detach');
+  assert(
+    !savedBindings.some((binding) => binding.memberName === ordinaryMember),
+    'The ordinary participant funding is detached only after the saved roster changes'
+  );
   assert(
     savedFunding.every((binding) => binding.present && binding.sameSource && binding.sameKey),
-    'Saving must preserve the exact lead and teammate funding sources'
+    'Saving must preserve the exact lead and managed teammate funding sources'
   );
   assert(saved && saved.providerId === 'opencode', 'The actual saved lead engine is OpenCode');
   assert(
@@ -268,7 +476,10 @@ export async function prepareTeamThroughUi(
   );
   assert.equal(savedMember?.providerId, 'opencode');
   assert.equal(savedExhaustionMember?.providerId, 'opencode');
-  assert(exhaustionBinding.managedModelRoute, 'The selected exhaustion member must have a managed route');
+  assert(
+    exhaustionBinding.managedModelRoute,
+    'The selected exhaustion member must have a managed route'
+  );
   assert.equal(exhaustionBinding.managed?.modelId, fixture.modelId);
   assert.equal(
     savedExhaustionMember?.model,
@@ -281,26 +492,160 @@ export async function prepareTeamThroughUi(
   assert.equal(
     savedMember?.model,
     member.managedModelRoute,
-    'Saving the funded teammate must preserve its exact selected native route'
+    'Saved Host intent must retain this exact recipient route'
   );
   assert.equal(
     saved.members.find((item) => item.name === ordinaryMember)?.model,
     `${ordinaryProvider}/${fixture.modelId}`
   );
-  return current;
+  await desktop.evidence('host-saved-team.json', {
+    authoredName: team,
+    selection,
+    savedOnly: true,
+  });
+  return { authoredName: team, selection, bindings: savedBindings, saved };
 }
+
+/** Save the rendered Create form and discover its exact newly published Host owner. */
+export async function saveOnlyTeamThroughUi(
+  desktop: DesktopFixture,
+  team: string,
+  before: BackendConnectionSnapshot,
+  reportStage?: (stage: string) => void
+): Promise<string> {
+  const page = desktop.page;
+  const create = page.locator('[data-testid="create-team-page"]');
+  reportStage?.('save-team');
+  const launch = create.locator('#launch-team');
+  if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
+  await create.getByRole('button', { name: 'Create', exact: true }).click();
+  await create.waitFor({ state: 'hidden', timeout: 60_000 });
+  reportStage?.('read-saved-owner');
+  const selection = await poll('saved team has its original Host owner', async () => {
+    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+    assert.equal(catalog.state, 'ready');
+    assert.equal(catalog.unavailableOwners?.length ?? 0, 0);
+    const added = catalog.bindings.filter(
+      (candidate) =>
+        !candidate.projectContext &&
+        !before.bindings.some((original) => original.handle.handleId === candidate.handle.handleId)
+    );
+    const matches: string[] = [];
+    for (const candidate of added) {
+      const result = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+        handle: candidate.handle,
+        commandId: randomUUID(),
+        operation: 'team.snapshot',
+        payload: {},
+      });
+      assert(result.ok && result.value && 'teamName' in result.value && 'members' in result.value);
+      if (result.value.teamName !== team) continue;
+      assert(
+        'runtimeNeverLaunched' in result.value && result.value.runtimeNeverLaunched === true,
+        'Saved-only creation must not allocate a native runtime'
+      );
+      matches.push(hostTeamSelectionKey(candidate.handle.handleId));
+    }
+    assert(
+      matches.length <= 1,
+      'Authored team identity must select exactly one original Host owner'
+    );
+    return matches[0];
+  });
+  return selection;
+}
+/** The first launch must reopen the same saved-only Host owner, not create a new one. */
+export async function assertColdSavedTeam(
+  desktop: DesktopFixture,
+  owner: NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }
+): Promise<void> {
+  const page = desktop.page;
+  const connection = await poll(
+    'original saved-only Host owner after Desktop restart',
+    async () => {
+      const catalog = await invoke<BackendConnectionSnapshot>(
+        page,
+        'agentBackend',
+        'getConnections'
+      );
+      if (catalog.state !== 'ready' || catalog.unavailableOwners?.length) return false;
+      return catalog.bindings.find(
+        (binding) =>
+          !binding.projectContext &&
+          hostTeamSelectionKey(binding.handle.handleId) === owner.selection
+      );
+    }
+  );
+  const snapshot = await invokeBounded<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+    handle: connection.handle,
+    commandId: randomUUID(),
+    operation: 'team.snapshot',
+    payload: {},
+  });
+  assert(snapshot.ok && snapshot.value && 'teamName' in snapshot.value);
+  assert.equal(snapshot.value.teamName, owner.authoredName);
+  assert(
+    'runtimeNeverLaunched' in snapshot.value && snapshot.value.runtimeNeverLaunched === true,
+    'The reopened saved team must still have no runtime allocation'
+  );
+  const identity = (binding: GatewayMemberBindingDto) =>
+    JSON.stringify([
+      binding.memberName,
+      binding.gatewayUsageRef,
+      binding.boundAt,
+      binding.managed?.keyId,
+      binding.managedModelRoute,
+    ]);
+  const restored = await bindings(page, owner.selection);
+  assert.deepEqual(restored.map(identity).sort(), owner.bindings.map(identity).sort());
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    owner.selection
+  );
+  assert(saved);
+  assert.equal(saved.providerId, owner.saved.providerId);
+  assert.equal(saved.model, owner.saved.model);
+  const models = (request: TeamCreateRequest) =>
+    request.members
+      .map((member) => JSON.stringify([member.name, member.providerId, member.model]))
+      .sort();
+  assert.deepEqual(models(saved), models(owner.saved));
+  await desktop.evidence('host-saved-team-cold-reopen.json', {
+    selection: owner.selection,
+    runtimeNeverLaunched: true,
+    exactFundingRetained: true,
+    exactSavedModelsRetained: true,
+  });
+}
+
 /** Materialize the saved draft once; later launches must not replay its one-time work. */
 export async function launchOwnedTeam(
   desktop: DesktopFixture,
   team: string,
-  mode: 'saved-draft' | 'existing-team'
+  mode: 'saved-draft' | 'existing-team',
+  qualification: 'gettok' | 'ordinary-claude' = 'gettok',
+  reportStage: (stage: string) => void = (name) =>
+    console.error(`[launch-stage ${new Date().toISOString()}] ${name}`)
 ): Promise<string> {
   const page = desktop.page;
+  parseHostTeamSelectionKey(team);
   assert(mode === 'saved-draft' || mode === 'existing-team');
   const selectedBindings = await bindings(page, team);
   const lead = selectedBindings.find((binding) => binding.memberName === 'team-lead');
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
-  const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    team
+  );
+  const receipt =
+    qualification === 'ordinary-claude'
+      ? 'live-membership-runtime-launch.json'
+      : mode === 'saved-draft'
+        ? 'runtime-first-launch.json'
+        : 'runtime-relaunch.json';
   await desktop.evidence(receipt, {
     mode,
     stage: 'request',
@@ -308,42 +653,144 @@ export async function launchOwnedTeam(
     leadModelMatchesSelection: Boolean(saved?.model && saved.model === lead?.managed?.modelId),
     leadModelMatchesRoute: Boolean(saved?.model && saved.model === lead?.managedModelRoute),
   });
-  assert(lead?.managed && lead.managedModelRoute, 'The saved native lead must retain its binding');
-  if (mode === 'saved-draft') {
-    assert(saved && !saved.prompt?.trim(), 'The synthetic saved draft must have no work prompt');
-  }
-  const launched = await invoke<{ runId: string }>(page, 'teams', 'launchTeam', {
-    teamName: team,
-    cwd: desktop.dirs.sandbox,
-    // The ordinary owner materializes config-only drafts. Its bootstrap-only
-    // refusal protects saved work and remains required for the first launch.
-    ...(mode === 'existing-team' ? { bootstrapOnly: true } : {}),
-    allowExperimentalLocalModels: true,
-  });
-  assert(typeof launched.runId === 'string' && launched.runId.length > 0);
-  try {
-    const prepared = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
-    const preparedLead = (await bindings(page, team)).find(
-      (binding) => binding.memberName === 'team-lead'
+  if (qualification === 'gettok')
+    assert(
+      lead?.managed && lead.managedModelRoute,
+      'The saved native lead must retain its binding'
     );
+  else {
+    assert.equal(saved?.providerId, 'anthropic');
+    assert.equal(selectedBindings.length, 0, 'The live roster starts with ordinary participants');
+  }
+  assert(saved && !saved.prompt?.trim(), 'The synthetic team must have no saved work to replay');
+  reportStage('read-previous-runtime');
+  const previous = await invokeBounded<TeamAgentRuntimeSnapshot>(
+    page,
+    'teams',
+    'getTeamAgentRuntime',
+    team
+  );
+  reportStage('open-team-tab');
+  await withDeadline(
+    'open team tab before launch',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
+  );
+  reportStage('open-launch-dialog');
+  await page.getByRole('button', { name: 'Launch', exact: true }).first().click();
+  reportStage('wait-launch-dialog');
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ timeout: 60_000 });
+  reportStage('select-fresh-continuation');
+  const continuation = dialog.locator('#launch-continuation-mode');
+  if (
+    (await continuation.count()) &&
+    !(await continuation.textContent())?.includes('Fresh Launch')
+  ) {
+    await continuation.click();
+    await page.getByRole('option', { name: 'Fresh Launch', exact: true }).click();
+  }
+  const submit = dialog.getByRole('button', { name: 'Launch team', exact: true });
+  reportStage('prepare-launch-roster');
+  // The Host checks the participants' models one after another, each within one Launch check budget.
+  const prepareTimeoutMs = (1 + saved.members.length) * LAUNCH_CAPTURE_BUDGET_MS + 60_000;
+  let failureSince: number | null = null;
+  let dialogFailure: ReturnType<typeof launchDialogError> = null;
+  await poll(
+    'original Host Launch dialog prepares its saved roster',
+    async () => {
+      const experimental = dialog.locator('#launch-experimental-local-model');
+      if (
+        (await experimental.count()) &&
+        (await experimental.getAttribute('aria-checked')) !== 'true'
+      )
+        await experimental.click();
+      const ui = await readLaunchDialog(page);
+      const failure = launchDialogError(ui);
+      // Provider status refreshes (for example a stale model catalog) show an error notice that
+      // clears by itself. Only a notice that stays for a whole minute is final for this preparation.
+      if (failure) {
+        failureSince ??= Date.now();
+        if (Date.now() - failureSince < LAUNCH_DIALOG_FAILURE_GRACE_MS) return false;
+        dialogFailure = failure;
+        throw new Error(
+          `The Launch dialog reported a failure before launch (${failure}${ui.reason ? `: ${ui.reason}` : ''}).`
+        );
+      }
+      failureSince = null;
+      // While any model check runs, an enabled submit only queues the click behind the checks.
+      if (launchDialogChecking(ui)) return false;
+      // The submit button is replaced by 'Skip preflight and launch' while the model checks run.
+      if ((await submit.count()) === 0) return false;
+      return !(await submit.isDisabled({ timeout: 2_000 }).catch(() => true));
+    },
+    prepareTimeoutMs
+  ).catch(async (error: unknown) => {
+    // Diagnostic only: closed dialog facts when the roster never prepares.
+    await captureLaunchDialogEvidence(
+      desktop,
+      dialogFailure ? 'launch-dialog-prepare-error.json' : 'launch-dialog-prepare-timeout.json',
+      {
+        prepareTimeoutMs,
+        submitDisabled: await submit.isDisabled({ timeout: 2_000 }).catch(() => 'unknown'),
+      }
+    );
+    throw error;
+  });
+  // The existing dialog supplies the roster command, project owner and model
+  // preparation. This harness never manufactures a second launch authority.
+  reportStage('submit-launch');
+  await submit.click();
+  reportStage('wait-launch-acceptance');
+  const runId = await poll('original UI accepted the Host launch', async () => {
+    const value = await page.evaluate<unknown>(
+      `window.__agentTeamsDevStore.getState().currentProvisioningRunIdByTeam[${JSON.stringify(team)}]`
+    );
+    return isHostTeamRunId(value) && value !== previous.runId ? value : false;
+  }).catch(async (error: unknown) => {
+    await captureNativeLaunchAcceptanceFailure(desktop, team, previous.runId).catch(
+      () => undefined
+    );
+    throw error;
+  });
+  const launched = { runId };
+  try {
+    reportStage('verify-accepted-launch');
+    const prepared = await withDeadline('accepted launch saved request', () =>
+      invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team)
+    );
+    const preparedLead = (
+      await withDeadline('accepted launch gateway bindings', () => bindings(page, team))
+    ).find((binding) => binding.memberName === 'team-lead');
     await desktop.evidence(receipt, {
       mode,
       stage: 'accepted',
       leadBindingPresent: Boolean(preparedLead?.managed),
-      sameLeadSource: preparedLead?.gatewayUsageRef === lead.gatewayUsageRef,
-      leadModelMatchesSelection: prepared?.model === lead.managed.modelId,
-      leadModelMatchesRoute: prepared?.model === lead.managedModelRoute,
+      sameLeadSource: preparedLead?.gatewayUsageRef === lead?.gatewayUsageRef,
+      leadModelMatchesSelection: prepared?.model === lead?.managed?.modelId,
+      leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
     });
-    assert.equal(preparedLead?.gatewayUsageRef, lead.gatewayUsageRef);
+    assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
+    reportStage('wait-native-readiness');
     await poll(
-      'actual OpenCode team readiness',
+      'actual native team readiness',
       async () => {
-        const progress = await invoke<{ state: string; error?: string; message?: string }>(
-          page,
-          'teams',
-          'getProvisioningStatus',
-          launched.runId
-        );
+        let progress: { state: string; error?: string; message?: string };
+        try {
+          progress = await invoke<{ state: string; error?: string; message?: string }>(
+            page,
+            'teams',
+            'getProvisioningStatus',
+            launched.runId
+          );
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('Stale Host launch read'))
+            return false;
+          throw error;
+        }
         await desktop.evidence('runtime-progress.json', progress);
         assert(
           !['failed', 'cancelled', 'disconnected'].includes(progress.state),
@@ -353,6 +800,7 @@ export async function launchOwnedTeam(
       },
       240_000
     );
+    reportStage('wait-project-context');
     const context = await poll('owned project execution context', async () => {
       const view = await invoke<TeamProjectContextView>(
         page,
@@ -365,17 +813,22 @@ export async function launchOwnedTeam(
       return view.state === 'ready' ? view : false;
     });
     assert.notEqual(context.executionTeamName, team);
+    assert.equal(
+      parseHostTeamRunId(runId).handleId,
+      parseHostTeamSelectionKey(context.executionTeamName)
+    );
     const currentBindings = await bindings(page, team);
     const sameLeadSource =
       currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
-      lead.gatewayUsageRef;
+      lead?.gatewayUsageRef;
     assert.deepEqual(
       currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
       selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
       'Preparing the project copy must preserve every logical participant funding source'
     );
     // Saved models are authored intent. The public live snapshot observes the
-    // qualified route actually prepared for this execution and its session.
+    // qualified route and generation prepared by the actual Host owner.
+    reportStage('verify-runtime-observations');
     const runtime = await poll('qualified funded runtime observations', async () => {
       const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
         page,
@@ -386,14 +839,24 @@ export async function launchOwnedTeam(
       await desktop.evidence('actual-team-runtime.json', snapshot);
       return snapshot.teamName === context.executionTeamName &&
         snapshot.runId === launched.runId &&
-        currentBindings.every((binding) => {
-          const member = snapshot.members[binding.memberName];
-          return (
-            member?.providerId === 'opencode' &&
-            member.runtimeModel === binding.managedModelRoute &&
-            Boolean(member.runtimeSessionId)
-          );
-        })
+        (qualification === 'ordinary-claude'
+          ? ['team-lead', ...saved.members.map((member) => member.name)].every((name) => {
+              const member = snapshot.members[name];
+              return (
+                member?.providerId === 'anthropic' &&
+                member.alive &&
+                Boolean(member.runtimeGeneration)
+              );
+            })
+          : currentBindings.every((binding) => {
+              const member = snapshot.members[binding.memberName];
+              return (
+                member?.providerId === 'opencode' &&
+                member.runtimeModel === binding.managedModelRoute &&
+                member.alive === true &&
+                Boolean(member.runtimeGeneration)
+              );
+            }))
         ? snapshot
         : false;
     });
@@ -403,7 +866,7 @@ export async function launchOwnedTeam(
       contextMode: context.mode,
       distinctExecutionTeam: context.executionTeamName !== team,
       sameRun: runtime.runId === launched.runId,
-      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead.managedModelRoute,
+      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead?.managedModelRoute,
       sameLeadSource,
     });
     return context.executionTeamName;
@@ -412,6 +875,379 @@ export async function launchOwnedTeam(
     throw error;
   }
 }
+/** Read only finite UI facts; private field-error text never crosses CDP. */
+export function observeNativeAddDialog(root: Document = document) {
+  const unknown = {
+    visible: 'unknown' as boolean | 'unknown',
+    submitDisabled: 'unknown' as boolean | 'unknown',
+    cancelDisabled: 'unknown' as boolean | 'unknown',
+    spinner: 'unknown' as boolean | 'unknown',
+    fieldError: 'unknown',
+    backendCode: 'unknown',
+    backendOutcome: 'unknown',
+  };
+  const candidates = root.querySelectorAll('[role="dialog"]');
+  if (candidates.length > 8) return unknown;
+  const dialogs = Array.from(candidates).filter(
+    (entry) =>
+      root.getElementById(entry.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() ===
+      'Add Members'
+  );
+  if (dialogs.length !== 1) return { ...unknown, visible: dialogs.length ? 'unknown' : false };
+  const dialog = dialogs[0]!;
+  const submits = dialog.querySelectorAll('[data-testid="add-members-submit"]');
+  const buttons = dialog.querySelectorAll('button');
+  const cancels =
+    buttons.length > 256
+      ? []
+      : Array.from(buttons).filter((entry) => entry.textContent?.trim() === 'Cancel');
+  const disabled = (entries: ArrayLike<Element>) =>
+    entries.length === 1
+      ? entries[0]!.hasAttribute('disabled') || entries[0]!.getAttribute('aria-disabled') === 'true'
+      : 'unknown';
+  const fields = dialog.querySelectorAll('p[style*="--field-error-text"]');
+  const value = fields.length === 1 ? fields[0]!.textContent : undefined;
+  // BackendOperationResult's roster refusal codes and outcomes, with no free-form suffix.
+  const refusal =
+    typeof value === 'string' && value.length <= 160
+      ? /^Host team operation (invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down) \((not-dispatched|rejected|unknown)\)$/.exec(
+          value.trim()
+        )
+      : null;
+  return {
+    visible:
+      dialog.getClientRects().length > 0 &&
+      dialog.ownerDocument.defaultView?.getComputedStyle(dialog).visibility !== 'hidden',
+    submitDisabled: disabled(submits),
+    cancelDisabled: disabled(cancels),
+    spinner:
+      submits.length === 1 ? Boolean(submits[0]!.querySelector('svg.animate-spin')) : 'unknown',
+    fieldError: fields.length === 0 ? 'none' : refusal ? 'backend' : 'unknown',
+    backendCode: refusal?.[1] ?? 'unknown',
+    backendOutcome: refusal?.[2] ?? 'unknown',
+  };
+}
+
+export async function waitForNativeAddDialogResult(
+  read: () => Promise<ReturnType<typeof observeNativeAddDialog>>,
+  cleanBeforeSubmit: boolean,
+  // Follows the 170 s live roster budget of the Host.
+  timeout = 200_000
+): Promise<void> {
+  await poll(
+    'original native Add dialog result',
+    async () => {
+      const state = await read();
+      if (state.visible === false) return true;
+      if (
+        cleanBeforeSubmit &&
+        state.visible === true &&
+        state.spinner === false &&
+        state.submitDisabled === false &&
+        state.cancelDisabled === false &&
+        state.fieldError === 'backend' &&
+        state.backendOutcome === 'rejected' &&
+        /^(invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down)$/.test(
+          state.backendCode
+        )
+      )
+        throw new Error(`Native Add refused: ${state.backendCode} (rejected)`);
+      return false;
+    },
+    timeout
+  );
+}
+
+/** Preserve the finite UI refusal even when the optional original-owner read is unavailable. */
+export async function captureNativeAddFailure(
+  desktop: DesktopFixture,
+  action: 'cancel' | 'submit',
+  state: ReturnType<typeof observeNativeAddDialog> | undefined,
+  baseline?: NativeAddIntentBaseline,
+  timeout = 2_000
+): Promise<void> {
+  let observing = true;
+  try {
+    await withDeadline(
+      'observe failed native Add dialog',
+      async () => {
+        const observed = state ?? (await desktop.page.evaluate(observeNativeAddDialog));
+        if (!observing) return;
+        const failure = {
+          diagnosticOnly: true,
+          action,
+          state: observed,
+          stateSource: 'last-observed',
+          originalIntent: { intent: 'unavailable' } as Record<string, unknown>,
+        };
+        await desktop.evidence('managed-add-dialog-failure.json', failure);
+        if (!baseline || !observing) return;
+        const catalog = await invokeBounded<BackendConnectionSnapshot>(
+          desktop.page,
+          'agentBackend',
+          'getConnections'
+        );
+        if (!observing) return;
+        const intent = await observeNativeAddIntent(baseline, catalog);
+        if (observing)
+          await desktop.evidence('managed-add-dialog-failure.json', {
+            ...failure,
+            originalIntent: intent,
+          });
+      },
+      timeout
+    );
+  } catch {
+    // Observation failure cannot replace the original rejected UI operation.
+  } finally {
+    observing = false;
+  }
+}
+
+/** Use the existing rendered add dialog; canceled enrollment must remain a draft. */
+export async function addManagedMemberThroughUi(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  team: string,
+  member: string,
+  cancel = false,
+  onStage?: (stage: string) => void,
+  owner?: NativeAddOwner
+): Promise<GatewayMemberBindingDto> {
+  const page = desktop.page;
+  onStage?.('open-team-tab');
+  await withDeadline(
+    'open team tab before add member',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
+  );
+  onStage?.('open-add-dialog');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add Members', exact: true });
+  const row = dialog.locator('[data-role="member-row"]').first();
+  onStage?.('fill-member-name');
+  await row.getByRole('textbox').first().fill(member);
+  const receipt = await chooseGetTok(page, row, fixture, team, member, onStage);
+  let baseline: NativeAddIntentBaseline | undefined;
+  let state: ReturnType<typeof observeNativeAddDialog> | undefined;
+  const observe = async () => (state = await page.evaluate(observeNativeAddDialog));
+  let cleanBeforeSubmit = false;
+  let preparing = true;
+  try {
+    await withDeadline(
+      'capture original native Add intent baseline',
+      async () => {
+        const before = await page.evaluate(observeNativeAddDialog);
+        if (!preparing) return;
+        state = before;
+        cleanBeforeSubmit = before.visible === true && before.fieldError === 'none';
+        if (!owner || cancel || !preparing) return;
+        assert.equal(owner.selection, team);
+        const catalog = await invokeBounded<BackendConnectionSnapshot>(
+          page,
+          'agentBackend',
+          'getConnections'
+        );
+        if (!preparing) return;
+        const captured = await captureNativeAddIntentBaseline(
+          desktop.dirs['user-data'],
+          owner,
+          receipt,
+          catalog
+        );
+        if (preparing) baseline = captured;
+        else captured.database.close();
+      },
+      2_000
+    );
+  } catch {
+    /* Missing or unavailable observations never become an empty baseline. */
+  } finally {
+    preparing = false;
+  }
+  try {
+    onStage?.(cancel ? 'click-cancel' : 'click-add');
+    await (
+      cancel
+        ? dialog.getByRole('button', { name: 'Cancel', exact: true })
+        : dialog.locator('[data-testid="add-members-submit"]')
+    ).click();
+    onStage?.('wait-dialog-close');
+    if (cancel) await dialog.waitFor({ state: 'hidden', timeout: 200_000 });
+    else await waitForNativeAddDialogResult(observe, cleanBeforeSubmit);
+  } catch (error) {
+    await captureNativeAddFailure(desktop, cancel ? 'cancel' : 'submit', state, baseline);
+    throw error;
+  } finally {
+    try {
+      baseline?.database.close();
+    } catch {
+      /* Preserve the original UI result. */
+    }
+  }
+  return receipt;
+}
+
+async function openSavedTeamEditor(
+  desktop: DesktopFixture,
+  team: string,
+  onStage?: (stage: string) => void
+): Promise<Locator> {
+  const page = desktop.page;
+  onStage?.('wait-fixture-project-catalog');
+  await waitForFixtureProject(desktop);
+  onStage?.('open-team-tab');
+  await withDeadline(
+    'open team tab before edit member',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
+  );
+  const editor = page.getByRole('button', { name: 'Edit team', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Edit Team', exact: true });
+  try {
+    onStage?.('open-saved-editor');
+    await editor.click();
+    onStage?.('wait-saved-editor-roster');
+    await dialog.locator('[data-role="member-row"]').first().waitFor({ timeout: 60_000 });
+    return dialog;
+  } catch (error) {
+    // The cold openTeamTab action returns void and may decline navigation.
+    // Observe only fixed facts, without retrying navigation or recording UI text.
+    const [navigation, ownerContext, actionCount] = await Promise.all([
+      withDeadline(
+        'saved editor navigation evidence',
+        () =>
+          page.evaluate(
+            `(() => {
+              const s = window.__agentTeamsDevStore.getState();
+              const team = ${JSON.stringify(team)};
+              const project = ${JSON.stringify(desktop.dirs.sandbox)};
+              const pane = s.paneLayout.panes.find(p => p.id === s.paneLayout.focusedPaneId);
+              const tab = pane?.tabs.find(t => t.id === pane.activeTabId);
+              const summary = s.teamByName[team];
+              return {
+                focusedTeam: tab?.type === 'team' && tab.teamName === team,
+                summaryPresent: Boolean(summary),
+                savedProjectMatches: summary?.projectPath === project,
+                perProject: summary?.projectContextMode === 'per_project',
+                localContext: s.activeContextId === 'local',
+                contextSwitching: Boolean(s.isContextSwitching),
+                teamsLoading: Boolean(s.teamsLoading),
+                teamsError: Boolean(s.teamsError),
+                catalogLoading: Boolean(s.repositoryGroupsLoading),
+                catalogInitialized: Boolean(s.repositoryGroupsInitialized),
+                catalogError: Boolean(s.repositoryGroupsError),
+                fixtureProjectListed:
+                  s.projects.some(p => p.path === project) ||
+                  s.repositoryGroups.some(g => g.worktrees.some(w => w.path === project))
+              };
+            })()`
+          ),
+        5_000
+      ).catch(() => null),
+      withDeadline(
+        'saved editor owner context evidence',
+        async () => {
+          const view = await invoke<TeamProjectContextView>(
+            page,
+            'teams',
+            'getProjectContextView',
+            team,
+            desktop.dirs.sandbox
+          );
+          return {
+            mode: view.mode === 'per_project' ? 'per_project' : 'shared',
+            state: ['empty', 'needs_project', 'pending', 'ready', 'redirect'].includes(view.state)
+              ? view.state
+              : 'unknown',
+          };
+        },
+        5_000
+      ).catch(() => null),
+      withDeadline('saved editor action evidence', () => editor.count(), 5_000).catch(() => null),
+    ]);
+    await desktop
+      .evidence('saved-editor-navigation-failure.json', { navigation, ownerContext, actionCount })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+/** A saved-only per-project team edits its logical definition, not a live roster. */
+export async function addSavedManagedMemberThroughUi(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  team: string,
+  member: string,
+  cancel = false,
+  onStage?: (stage: string) => void
+): Promise<GatewayMemberBindingDto> {
+  const dialog = await openSavedTeamEditor(desktop, team, onStage);
+  const rows = dialog.locator('[data-role="member-row"]');
+  const previousCount = await rows.count();
+  onStage?.('add-member-row');
+  await dialog.getByRole('button', { name: 'Add member', exact: true }).click();
+  const row = rows.nth(previousCount);
+  onStage?.('fill-member-name');
+  await row.getByRole('textbox').first().fill(member);
+  assert.equal(await rows.count(), previousCount + 1, 'Edit adds exactly one draft row');
+  const receipt = await chooseGetTok(desktop.page, row, fixture, team, member, onStage);
+  onStage?.(cancel ? 'click-cancel' : 'click-save');
+  await dialog.getByRole('button', { name: cancel ? 'Cancel' : 'Save', exact: true }).click();
+  onStage?.('wait-dialog-close');
+  await dialog.waitFor({ state: 'hidden', timeout: 200_000 });
+  return receipt;
+}
+
+async function openSavedMemberEditor(
+  desktop: DesktopFixture,
+  team: string,
+  member: string
+): Promise<{ dialog: Locator; target: Locator }> {
+  const dialog = await openSavedTeamEditor(desktop, team);
+  const rows = dialog.locator('[data-role="member-row"]');
+  for (let index = 0; index < (await rows.count()); index++) {
+    const row = rows.nth(index);
+    const name = row.getByRole('textbox').first();
+    if ((await name.count()) && (await name.inputValue()) === member)
+      return { dialog, target: row };
+  }
+  throw new Error('The saved participant is not available in the original editor');
+}
+
+export async function removeManagedMemberThroughUi(
+  desktop: DesktopFixture,
+  team: string,
+  member: string
+): Promise<void> {
+  const page = desktop.page;
+  await withDeadline(
+    'open team tab before remove member',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
+  );
+  await page
+    .locator('div[role="button"]')
+    .filter({ has: page.getByText(member, { exact: true }) })
+    .click({ timeout: 60_000 });
+  const detail = page.getByRole('dialog').filter({
+    has: page.getByRole('button', { name: 'Remove', exact: true }),
+  });
+  await detail.getByRole('button', { name: 'Remove', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Remove member', exact: true });
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await confirm.waitFor({ state: 'hidden', timeout: 200_000 });
+}
+
 /**
  * detachPaidMemberThroughUi removes one member's managed binding through the saved team editor.
  * Its stage callback identifies the exact UI boundary while the other participant's funding remains unchanged.
@@ -423,37 +1259,72 @@ export async function detachPaidMemberThroughUi(
   onStage?: (stage: string) => void
 ): Promise<void> {
   const page = desktop.page;
-  onStage?.('open-team-tab');
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  onStage?.('cancel-saved-edit');
+  const canceled = await openSavedMemberEditor(desktop, team, managedMember);
+  const canceledDetach = await selectOrdinary(
+    desktop,
+    canceled.target,
+    fixture,
+    team,
+    managedMember
   );
-  onStage?.('wait-edit-team-button');
-  const editButton = page.getByRole('button', { name: 'Edit team', exact: true });
-  await editButton.waitFor({ state: 'visible', timeout: 60_000 });
-  onStage?.('open-edit-dialog');
-  await editButton.click();
-  const dialog = page.getByRole('dialog');
-  onStage?.('wait-edit-dialog');
-  await dialog.waitFor({ state: 'visible', timeout: 60_000 });
-  const rows = dialog.locator('[data-role="member-row"]');
-  onStage?.('find-managed-member-row');
-  let target: Locator | undefined;
-  for (let index = 0; index < (await rows.count()); index++) {
-    const row = rows.nth(index),
-      name = row.getByRole('textbox').first();
-    if ((await name.count()) && (await name.inputValue()) === managedMember) {
-      target = row;
-      break;
-    }
-  }
-  assert(target, 'Saved participant editor must expose the metered member');
-  await selectOrdinary(page, target, fixture, team, managedMember, onStage);
+  assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    canceledDetach.before,
+    await bindings(page, team),
+    canceledDetach.staged.binding.draftOwner
+  );
+  const beforeCancel = canceledDetach.before.receipt;
+  await canceled.dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await canceled.dialog.waitFor({ state: 'hidden' });
+  const afterCancel = await poll('Cancel restores the original saved funding receipt', async () =>
+    (await bindings(page, team)).find((binding) => binding.memberName === managedMember)
+  );
+  assert.equal(afterCancel?.gatewayUsageRef, beforeCancel.gatewayUsageRef);
+  assert.equal(afterCancel?.boundAt, beforeCancel.boundAt);
+  assertNativeGatewayReceiptRestored(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    canceledDetach.before
+  );
+  const canceledSaved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    team
+  );
+  assert.equal(
+    canceledSaved?.members.find((member) => member.name === managedMember)?.model,
+    beforeCancel.managedModelRoute,
+    'Cancel must preserve the persisted GetTok model route'
+  );
+
+  onStage?.('open-saved-editor');
+  const { dialog, target } = await openSavedMemberEditor(desktop, team, managedMember);
+  const savedDetach = await selectOrdinary(desktop, target, fixture, team, managedMember, onStage);
   onStage?.('save-editor');
+  assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    savedDetach.before,
+    await bindings(page, team),
+    savedDetach.staged.binding.draftOwner
+  );
+  assert.equal(savedDetach.before.receipt.gatewayUsageRef, beforeCancel.gatewayUsageRef);
+  assert.equal(savedDetach.before.receipt.boundAt, beforeCancel.boundAt);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   onStage?.('wait-editor-close');
   await dialog.waitFor({ state: 'hidden' });
   onStage?.('verify-saved-request');
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    team
+  );
+  await waitForSavedGatewayDetach(desktop, team, savedDetach);
+  assert(
+    !(await bindings(page, team)).some((binding) => binding.memberName === managedMember),
+    'The saved ordinary model and funding detach must commit together'
+  );
   assert.equal(
     saved?.members.find((member) => member.name === managedMember)?.providerId,
     'opencode'

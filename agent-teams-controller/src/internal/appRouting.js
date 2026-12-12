@@ -56,8 +56,39 @@ function getBoardTarget(context, projectPath) {
   );
 }
 
+/** The captured Desktop bridge admits these existing tools; this client grants no authority. */
+function invokeBoardTool(context, input) {
+  const baseUrls = resolveControlBaseUrls(context);
+  return requestJsonWithFallback(baseUrls, '/api/agent-backend/mcp-board', {
+    method: 'POST',
+    body: { ...input, teamName: context.teamName },
+    fallbackOnTimeout: false,
+    shouldFallback: () => false,
+    preferStatusError: true,
+  }).catch((error) => {
+    const commandId = input.args?.commandId;
+    if (
+      error?.appRefusal === true ||
+      !isRetryableControlError(error) ||
+      !['task_create', 'message_send'].includes(input.tool) ||
+      typeof commandId !== 'string' ||
+      !commandId.trim() ||
+      commandId.length > 256 ||
+      /[\0\r\n]/u.test(commandId)
+    )
+      throw error;
+    throw Object.assign(error, {
+      code: 'COMMAND_UNCONFIRMED',
+      outcome: 'unknown',
+      commandId,
+      appRefusal: true,
+    });
+  });
+}
+
 module.exports = {
   getCrossTeamRecipient,
   getCrossTeamTargets,
   getBoardTarget,
+  invokeBoardTool,
 };

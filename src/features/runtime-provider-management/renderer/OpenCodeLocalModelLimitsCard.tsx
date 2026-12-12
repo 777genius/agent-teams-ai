@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
-import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { Input } from '@renderer/components/ui/input';
 import { CheckCircle2, DatabaseZap, Loader2, TriangleAlert } from 'lucide-react';
 
+import {
+  RuntimeProviderAccountContext,
+  useAccountScopedRuntimeProviderManagement,
+} from './hooks/runtimeProviderAccountContext';
 import {
   invalidateOpenCodeProjectModels,
   loadOpenCodeProjectModels,
@@ -36,6 +40,10 @@ export const OpenCodeLocalModelLimitsCard = ({
   model,
   projectPath,
 }: OpenCodeLocalModelLimitsCardProps): React.JSX.Element | null => {
+  const retained = useRetainedLegacyLaunch();
+  const accountToken = useContext(RuntimeProviderAccountContext);
+  const management = useAccountScopedRuntimeProviderManagement(undefined, retained?.management);
+  const scopedManagement = retained || accountToken ? management : undefined;
   const { t } = useAppTranslation('team');
   const normalizedModel = model.trim();
   const normalizedProjectPath = projectPath?.trim() || '';
@@ -43,7 +51,7 @@ export const OpenCodeLocalModelLimitsCard = ({
     () => resolveOpenCodeLocalProviderId(normalizedModel),
     [normalizedModel]
   );
-  const selectionKey = `${normalizedProjectPath}\u0000${normalizedModel}`;
+  const selectionKey = `${retained?.choice.scopeId ?? accountToken ?? ''}\u0000${normalizedProjectPath}\u0000${normalizedModel}`;
   const currentSelectionKeyRef = useRef(selectionKey);
   currentSelectionKeyRef.current = selectionKey;
   const loadSequenceRef = useRef(0);
@@ -65,11 +73,14 @@ export const OpenCodeLocalModelLimitsCard = ({
     setErrorMessage(null);
     if (!normalizedProjectPath || !normalizedModel || !providerId) return;
 
-    void loadOpenCodeProjectModels({
-      projectPath: normalizedProjectPath,
-      providerId,
-      modelId: normalizedModel,
-    })
+    void loadOpenCodeProjectModels(
+      {
+        projectPath: normalizedProjectPath,
+        providerId,
+        modelId: normalizedModel,
+      },
+      scopedManagement?.loadModels
+    )
       .then((response) => {
         if (
           cancelled ||
@@ -88,7 +99,7 @@ export const OpenCodeLocalModelLimitsCard = ({
     return () => {
       cancelled = true;
     };
-  }, [normalizedModel, normalizedProjectPath, providerId, selectionKey]);
+  }, [normalizedModel, normalizedProjectPath, providerId, scopedManagement, selectionKey]);
 
   useEffect(() => {
     setContextValue(suggestion?.contextTokens ? String(suggestion.contextTokens) : '');
@@ -125,7 +136,7 @@ export const OpenCodeLocalModelLimitsCard = ({
     setSuccessMessage(null);
     setErrorMessage(null);
     try {
-      const response = await api.runtimeProviderManagement.configureModelLimits({
+      const response = await management.configureModelLimits({
         runtimeId: 'opencode',
         providerId: suggestion.providerId,
         modelId: suggestion.modelId,
@@ -159,7 +170,8 @@ export const OpenCodeLocalModelLimitsCard = ({
             : current
         );
         setSuccessMessage(t('openCodeLocalModelLimits.verified'));
-        invalidateOpenCodeProjectModels(normalizedProjectPath, suggestion.providerId);
+        if (!retained)
+          invalidateOpenCodeProjectModels(normalizedProjectPath, suggestion.providerId);
       } else {
         setErrorMessage(response.result.message);
       }

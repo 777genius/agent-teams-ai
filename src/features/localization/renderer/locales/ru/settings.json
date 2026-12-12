@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Осталось {{remaining}} {{unit}}",
+    "unlimitedAllowance": "Без ограничений: {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Расширенные параметры: экспорт и импорт конфигурации, сброс настроек и редактирование raw-конфигурации.",
@@ -373,6 +377,9 @@
       "disabledExplanation": "HTTP-мост MCP отключён переменной окружения CLAUDE_TEAM_OPENCODE_MCP_HTTP. Уберите отключающее значение и перезапустите приложение, затем вернитесь сюда.",
       "chooseClient": "Вручную",
       "otherClient": "Другой MCP-клиент",
+      "copySetup": "Скопировать настройки",
+      "codexConfigInstructions": "Для Codex скопируйте настройки и добавьте секцию TOML в конфигурацию пользователя. Храните заголовок Authorization в секрете.",
+      "authenticatedOtherInstructions": "Добавьте в клиенте сервер Streamable HTTP с этим URL и заголовком Authorization. Кнопка копирования добавит секретный ключ подключения.",
       "cliInstructions": "Выполните команду в терминале macOS/Linux или Windows PowerShell, где установлен агент.",
       "otherInstructions": "Добавьте в клиенте MCP-сервер с транспортом Streamable HTTP и вставьте этот адрес.",
       "verifyInstructions": "Обновите MCP-инструменты агента или откройте новую сессию, затем попросите его вызвать app_get_connection_info.",
@@ -1179,6 +1186,11 @@
         "geminiTitle": "Отключить Gemini CLI?",
         "gemini": "Это очистит локальные метаданные сессии Gemini CLI. Внешние ADC credentials и сохранённые API keys не удаляются."
       }
+    },
+    "nativeNextPrompt": {
+      "title": "Подсказки сообщений",
+      "description": "Предлагает следующее сообщение в поле ввода после ответа тиммейтов этого провайдера. Использует дополнительные запросы к модели на вашем аккаунте. Включено по умолчанию; здесь можно выключить. Применяется к новым сессиям тиммейтов после перезапуска Agent Teams.",
+      "error": "Не удалось сохранить настройку."
     }
   },
   "cliRuntime": {

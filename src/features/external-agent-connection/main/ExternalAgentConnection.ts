@@ -16,6 +16,8 @@ interface ConnectionDependencies {
   hasTeamManagement?(): boolean;
   startControl(): Promise<void>;
   httpEnabled: boolean;
+  getMcpAuthentication?(): 'bearer' | undefined;
+  isMcpAdmissionCurrent?(): boolean;
   mcp: {
     getCurrentHandle(): { url: string; generation: number } | null;
     ensureStarted(): Promise<unknown>;
@@ -73,7 +75,9 @@ export class ExternalAgentConnection {
       liveContext.dataRootFingerprint === context.dataRootFingerprint &&
       this.deps.mcp.getCurrentHandle() === handle &&
       this.deps.getControlUrl() === controlUrl;
-    const ready = controlReady && stable && transportMatches && handle !== null;
+    const admissionCurrent = this.deps.isMcpAdmissionCurrent?.() ?? true;
+    const authentication = this.deps.getMcpAuthentication?.();
+    const ready = controlReady && stable && transportMatches && handle !== null && admissionCurrent;
     if (ready) {
       this.wasReady = true;
       this.startError = null;
@@ -84,7 +88,9 @@ export class ExternalAgentConnection {
         ? 'The MCP child stopped. Retry the app connection.'
         : handle && !transportMatches
           ? 'The control listener changed. Retry the app connection.'
-          : null);
+          : handle && !admissionCurrent
+            ? 'The app connection authorization changed. Retry the connection.'
+            : null);
     const reason = !local
       ? 'External connections support the local app context only.'
       : !stable
@@ -101,6 +107,7 @@ export class ExternalAgentConnection {
         transport: 'httpStream',
         url: ready ? handle.url : null,
         generation: handle?.generation ?? 0,
+        ...(authentication ? { authentication } : {}),
       },
       control: { status: controlReady && stable ? 'ready' : local ? 'starting' : 'error' },
       cdp: stable

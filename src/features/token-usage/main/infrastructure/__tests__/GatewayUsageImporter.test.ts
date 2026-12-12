@@ -493,14 +493,18 @@ describe('GatewayUsageImporter', () => {
         watermarkDay: '2026-06-01',
         degraded: false,
         lastSuccessfulAt: '2026-06-01T00:00:00.000Z',
+        lastSuccessfulBindingReceipt: '2026-06-01T00:00:00.000Z',
       },
     ];
     let failing = true;
     let now = new Date('2026-06-05T00:00:00.000Z');
-    const gateway = fakeUsage((day) => {
-      if (failing && day === '2026-06-03') throw new Error('gateway unreachable');
-      return [modelUsage()];
-    });
+    const gateway = fakeUsage(
+      (day) => {
+        if (failing && day === '2026-06-03') throw new Error('gateway unreachable');
+        return [modelUsage()];
+      },
+      [source({ lastIssuedBoundAt: '2026-06-01T00:00:00.001Z' })]
+    );
     const importer = new GatewayUsageImporter({
       usage: gateway.port,
       ledger,
@@ -513,6 +517,7 @@ describe('GatewayUsageImporter', () => {
       degraded: true,
       degradedReason: 'http_unavailable',
       lastSuccessfulAt: '2026-06-01T00:00:00.000Z',
+      lastSuccessfulBindingReceipt: '2026-06-01T00:00:00.000Z',
       watermarkDay: '2026-06-02',
     });
 
@@ -523,9 +528,30 @@ describe('GatewayUsageImporter', () => {
     expect(recovered.sourceStates[0]).toMatchObject({
       degraded: false,
       lastSuccessfulAt: '2026-06-05T01:00:00.000Z',
+      lastSuccessfulBindingReceipt: '2026-06-01T00:00:00.001Z',
       watermarkDay: '2026-06-03',
     });
     expect(recovered.sourceStates[0]?.degradedReason).toBeUndefined();
+  });
+
+  it('covers the captured binding receipt when a rebind occurs during the usage read', async () => {
+    const listed = source({ lastIssuedBoundAt: '2026-06-01T00:00:00.000Z' });
+    const importer = new GatewayUsageImporter({
+      usage: {
+        listSources: async () => [listed],
+        readUsageDay: async () => {
+          listed.lastIssuedBoundAt = '2026-06-01T00:00:00.001Z';
+          return [modelUsage()];
+        },
+      },
+      ledger: new MemoryLedger(),
+      clock: { now: () => new Date('2026-06-01T12:00:00.000Z') },
+    });
+    const batch = await importer.importUsage([]);
+    expect(batch.sourceStates[0]).toMatchObject({
+      degraded: false,
+      lastSuccessfulBindingReceipt: '2026-06-01T00:00:00.000Z',
+    });
   });
   it('keeps an undiscovered or unknown-ended gateway consumer active after unbind', async () => {
     const gateway = fakeUsage(

@@ -160,6 +160,7 @@ describe('runtimeProviderDirectoryCatalogPolicy', () => {
     ).toBe(40);
     expect(
       getCachedDirectoryForInitialPaint({
+        runtimeId: 'opencode',
         reuseCachedFullDirectory: true,
         directoryQuery: '',
         projectPath: null,
@@ -203,7 +204,8 @@ describe('runtimeProviderDirectoryCatalogPolicy', () => {
       fetchedAt: '2026-07-20T10:00:00.000Z',
       authoritative: false,
     });
-    const input = {
+    const input: Parameters<typeof getCachedDirectoryForInitialPaint>[0] = {
+      runtimeId: 'opencode',
       reuseCachedFullDirectory: true,
       directoryQuery: '',
       projectPath: '/tmp/project-a',
@@ -212,6 +214,7 @@ describe('runtimeProviderDirectoryCatalogPolicy', () => {
       authoritative: false,
       entries: [{ providerId: 'project-a-only' }],
     });
+    expect(getCachedDirectoryForInitialPaint({ ...input, runtimeId: 'claude' })).toBeNull();
     expect(getCachedDirectoryForInitialPaint({ ...input, projectPath: '/tmp/project-b' })).toBeNull();
     expect(getCachedDirectoryForInitialPaint({ ...input, projectPath: null })).toBeNull();
     expect(getCachedDirectoryForInitialPaint({ ...input, directoryQuery: 'project' })).toBeNull();

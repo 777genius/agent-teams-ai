@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} zimebaki",
+    "unlimitedAllowance": "{{unit}} bila kikomo"
+  },
   "tabs": {
     "advanced": {
       "description": "Chaguo za watumiaji wabobezi: hamisha/leta usanidi, weka upya chaguo-msingi, na uhariri usanidi ghafi.",

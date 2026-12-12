@@ -11,4 +11,6 @@ export {
   isLoadedOpenCodeV2Catalog,
   isOpenCodeRuntimeUsable,
   OPENCODE_MODEL_NOT_IN_V2_CATALOG_CODE,
+  resolveOpenCodeQuickConnectRuntimeRevision,
 } from './core/domain';
+export { validManagedModelId } from './core/domain/managedProviderPreferences';

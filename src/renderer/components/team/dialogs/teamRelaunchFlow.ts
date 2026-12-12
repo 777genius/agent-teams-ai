@@ -1,5 +1,13 @@
 import type { ReplaceMembersRequest, TeamCreateRequest, TeamLaunchRequest } from '@shared/types';
 
+export interface TeamRelaunchContinuation {
+  originalRunId: string | null | undefined;
+  stopConfirmed: boolean;
+  replaceAttempted: boolean;
+  replaceConfirmed: boolean;
+  bindingsCommitted?: boolean;
+}
+
 interface ExecuteTeamRelaunchOptions {
   teamName: string;
   isTeamAlive: boolean;
@@ -12,8 +20,12 @@ interface ExecuteTeamRelaunchOptions {
    */
   rosterReadOnly: boolean;
   memberSettingsRelaunch?: ReplaceMembersRequest['memberSettingsRelaunch'];
+  rosterMetadata?: Pick<ReplaceMembersRequest, 'command' | 'configuration'> & {
+    relaunch?: TeamRelaunchContinuation;
+  };
   validateBeforeReplace?: () => Promise<void>;
   stopTeam: (teamName: string) => Promise<void>;
+  stopRun?: (runId: string) => Promise<void>;
   replaceMembers: (teamName: string, request: ReplaceMembersRequest) => Promise<void>;
   launchTeam: (request: TeamLaunchRequest) => Promise<unknown>;
   committedReplacement?: string;
@@ -30,8 +42,10 @@ export async function executeTeamRelaunch({
   members,
   rosterReadOnly,
   memberSettingsRelaunch,
+  rosterMetadata,
   validateBeforeReplace,
   stopTeam,
+  stopRun,
   replaceMembers,
   launchTeam,
   committedReplacement,
@@ -40,12 +54,65 @@ export async function executeTeamRelaunch({
   onBindingsCommitted,
   onMembersSaved,
 }: ExecuteTeamRelaunchOptions): Promise<void> {
-  const replacement = { members, ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}) };
+  const { relaunch, ...persistedMetadata } = rosterMetadata ?? {};
+  const replacement = {
+    members,
+    ...persistedMetadata,
+    ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
+  };
   const fingerprint = JSON.stringify(replacement);
   if (committedReplacement !== undefined && committedReplacement !== fingerprint)
     throw new Error(
       'Member settings changed after they were saved. Reopen the editor before retrying.'
     );
+  const acknowledgeSavedMembers = async (): Promise<void> => {
+    if (rosterReadOnly || bindingsCommitted || relaunch?.bindingsCommitted) return;
+    await onMembersSaved?.({
+      // A Host configuration write persists the lead settings together with the roster.
+      includeTeamLead:
+        persistedMetadata.configuration !== undefined ||
+        memberSettingsRelaunch?.targetKind === 'lead',
+    });
+    if (relaunch) relaunch.bindingsCommitted = true;
+    onBindingsCommitted?.();
+  };
+  if (relaunch && rosterReadOnly) {
+    await validateBeforeReplace?.();
+    if (!relaunch.stopConfirmed) {
+      if (isTeamAlive) {
+        if (!relaunch.originalRunId || !stopRun)
+          throw new Error('Original team run unavailable. Close and reopen relaunch.');
+        await stopRun(relaunch.originalRunId);
+      }
+      relaunch.stopConfirmed = true;
+    }
+    await validateBeforeReplace?.();
+    await launchTeam(request);
+    return;
+  }
+  if (relaunch) {
+    if (!relaunch.replaceConfirmed && committedReplacement === undefined) {
+      if (!relaunch.replaceAttempted) {
+        await validateBeforeReplace?.();
+        if (!relaunch.stopConfirmed) {
+          if (isTeamAlive) {
+            if (!relaunch.originalRunId || !stopRun)
+              throw new Error('Original team run unavailable. Close and reopen relaunch.');
+            await stopRun(relaunch.originalRunId);
+          }
+          relaunch.stopConfirmed = true;
+        }
+        await validateBeforeReplace?.();
+      }
+      relaunch.replaceAttempted = true;
+      await replaceMembers(teamName, replacement);
+      relaunch.replaceConfirmed = true;
+      onMembersReplaced?.(fingerprint);
+    }
+    await acknowledgeSavedMembers();
+    await launchTeam(request);
+    return;
+  }
   if (committedReplacement === undefined) {
     if (!rosterReadOnly) await validateBeforeReplace?.();
     if (isTeamAlive) {
@@ -57,11 +124,6 @@ export async function executeTeamRelaunch({
       onMembersReplaced?.(fingerprint);
     }
   }
-  if (!rosterReadOnly && !bindingsCommitted) {
-    await Promise.resolve(
-      onMembersSaved?.({ includeTeamLead: memberSettingsRelaunch?.targetKind === 'lead' })
-    );
-    onBindingsCommitted?.();
-  }
+  await acknowledgeSavedMembers();
   await launchTeam(request);
 }

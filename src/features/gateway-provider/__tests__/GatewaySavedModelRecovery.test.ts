@@ -87,7 +87,10 @@ describe('canonical saved gateway models', () => {
             revision: 1,
             runtimeId: 'opencode',
             modelId: 'fixture-model',
-          }
+          },
+          null,
+          undefined,
+          profile.baseUrl
         );
         await saveModel(binding.managedModelRoute);
         await writeFile(
@@ -100,12 +103,14 @@ describe('canonical saved gateway models', () => {
             memberName: 'team-lead',
             expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
           },
+          undefined,
+          undefined,
           'fixture-editor'
         );
         await saveModel(ordinaryModel);
         await expect(
           getGatewayMemberSavedModel(dir, team, 'team-lead', { requireModel: false })
-        ).resolves.toEqual({ saved: true });
+        ).resolves.toEqual({ saved: true, providerId: 'opencode' });
         await service.reconcileGatewayDraftBindings(team, ['team-lead'], 'fixture-editor');
         expect(await service.listBindings(team)).toEqual([]);
         expect((await store.read()).sources[0].hasActiveBinding).toBe(false);

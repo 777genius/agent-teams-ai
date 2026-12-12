@@ -1,6 +1,14 @@
+import assert from 'node:assert/strict';
 import { serializedFunction } from '../release-updater/serialized-function.mts';
+import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { invoke, poll, withDeadline } from './support.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
+import type {
+  TeamAgentRuntimeSnapshot,
+  TeamLaunchFailureDiagnosticsBundle,
+} from '../../../src/shared/types/team.ts';
 import type { DesktopFixture, Page } from './support.mts';
 
 type Classification =
@@ -174,6 +182,180 @@ export async function captureNativeLaunchDiagnostics(
   teamName: string,
   runId: string
 ): Promise<void> {
+  if (isHostTeamSelectionKey(teamName)) {
+    parseHostTeamRunId(runId);
+    // The original Host diagnostic owner already projects and bounds these
+    // observations. Legacy latest.json/manifest files are not Host evidence.
+    let bundle: TeamLaunchFailureDiagnosticsBundle;
+    try {
+      bundle = await poll(
+        'captured Host launch diagnostics',
+        () =>
+          invoke<TeamLaunchFailureDiagnosticsBundle>(
+            desktop.page,
+            'teams',
+            'getLaunchFailureDiagnostics',
+            teamName,
+            runId
+          ),
+        5_000
+      );
+    } catch (error) {
+      // A changed/closed Host view can reject every read. Preserve a finite
+      // observation without replacing the original launch failure with this one.
+      await desktop.evidence('launch-failure-diagnostics.json', {
+        source: 'captured-host',
+        teamName,
+        runId,
+        observation:
+          error instanceof Error && /timed out|deadline/i.test(error.message)
+            ? 'timed_out'
+            : 'unavailable',
+      });
+      return;
+    }
+    assert.equal(bundle.source, 'captured-host');
+    assert.equal(bundle.teamName, teamName);
+    assert.equal(bundle.runId, runId);
+    await desktop.evidence('launch-failure-diagnostics.json', bundle);
+    return;
+  }
   const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
   await desktop.evidence('launch-failure-diagnostics.json', observation);
+}
+
+export interface LaunchDialogUi {
+  dialogOpen: boolean;
+  checking: boolean;
+  errorNoticePresent: boolean;
+  failure: 'notice' | 'blocked' | 'provider-preparation' | 'provider-error' | null;
+  /** Closed reason of a failed model check preparation, from the Desktop's fixed messages. */
+  reason?: 'evidence-expired' | 'selection-changed' | 'check-failed' | 'check-unavailable' | null;
+}
+
+function readLaunchDialogUi(): LaunchDialogUi {
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"][data-state="open"]');
+  const visible = (element: HTMLElement) => element.innerText.replace(/\s+/g, ' ').trim();
+  const notices = dialog
+    ? [
+        ...dialog.querySelectorAll<HTMLElement>(
+          '[role="alert"], [class~="border-red-500/40"][class~="bg-red-500/10"]'
+        ),
+      ]
+        .map(visible)
+        .filter(Boolean)
+    : [];
+  // Arbitrary UI/Host messages stay in the renderer; only closed facts cross evaluate.
+  const text = dialog ? visible(dialog) : '';
+  const reason: LaunchDialogUi['reason'] = /model check expired/i.test(text) ? 'evidence-expired'
+    : /selection changed during the model checks/.test(text) ? 'selection-changed'
+      : /model check did not succeed/.test(text) ? 'check-failed'
+        : /model check (?:timed out|outcome is unknown|is unavailable)/.test(text)
+          ? 'check-unavailable' : null;
+  return { dialogOpen: Boolean(dialog), checking: /checking/i.test(text),
+    errorNoticePresent: notices.length > 0,
+    failure: notices.length > 0 ? 'notice'
+      : /\bis blocked\b/.test(text) ? 'blocked'
+        : /Failed to prepare selected providers/.test(text) ? 'provider-preparation'
+          : /\bERR\b/.test(text) ? 'provider-error' : null,
+    ...(reason ? { reason } : {}),
+  };
+}
+
+/** One bounded read returning closed facts about the open Launch dialog. */
+export function readLaunchDialog(page: Pick<Page, 'evaluate'>): Promise<LaunchDialogUi> {
+  return withDeadline(
+    'launch dialog observation',
+    () => page.evaluate<LaunchDialogUi>(`(${serializedFunction(readLaunchDialogUi)})()`),
+    5_000
+  );
+}
+
+/** Model checks still running: a 'checking...' row or the in-progress provider summary. */
+export function launchDialogChecking(ui: LaunchDialogUi): boolean {
+  return ui.checking === true;
+}
+
+/**
+ * A fixed dialog failure classification, or null. Raw notices never become a harness error.
+ */
+export function launchDialogError(ui: LaunchDialogUi): LaunchDialogUi['failure'] {
+  switch (ui.failure) {
+    case 'notice': case 'blocked': case 'provider-preparation': case 'provider-error':
+      return ui.failure;
+    default: return null;
+  }
+}
+
+/** Diagnostic only: closed dialog facts when a Launch step failed. */
+export async function captureLaunchDialogEvidence(
+  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  file: string,
+  facts: Record<string, unknown> = {}
+): Promise<void> {
+  try {
+    await desktop.evidence(file, { ...facts, dialog: await readLaunchDialog(desktop.page) });
+  } catch {
+    /* Preserve the original failure. */
+  }
+}
+
+type AcceptanceInput = {
+  teamName: string;
+  previousRunId: TeamAgentRuntimeSnapshot['runId'];
+};
+
+function readAcceptanceUi(input: AcceptanceInput) {
+  const store = (
+    window as unknown as {
+      __agentTeamsDevStore: {
+        getState(): { currentProvisioningRunIdByTeam: Record<string, unknown> };
+      };
+    }
+  ).__agentTeamsDevStore;
+  const runId = store.getState().currentProvisioningRunIdByTeam[input.teamName];
+  const dialog = document.querySelector('[role="dialog"][data-state="open"]');
+  const submit = dialog?.querySelector<HTMLButtonElement>('button.h-11.min-w-40');
+  return {
+    runIdPresent: typeof runId === 'string',
+    runIdChanged: typeof runId === 'string' && runId !== input.previousRunId,
+    dialogOpen: Boolean(dialog),
+    submitDisabled: submit?.disabled ?? null,
+    submitBusy: submit ? Boolean(submit.querySelector('.animate-spin')) : null,
+    redNoticePresent: Boolean(dialog?.querySelector('[class~="border-red-500/40"]')),
+    alertPresent: Boolean(dialog?.querySelector('[role="alert"]')),
+  };
+}
+
+async function readAcceptanceRuntime(input: AcceptanceInput) {
+  const api = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
+  const runtime = await api.teams.getTeamAgentRuntime(input.teamName);
+  return {
+    runIdPresent: typeof runtime.runId === 'string',
+    runIdChanged: typeof runtime.runId === 'string' && runtime.runId !== input.previousRunId,
+  };
+}
+
+/** One failure-only observation of each existing read surface, before Stop. */
+export async function captureNativeLaunchAcceptanceFailure(
+  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  teamName: string,
+  previousRunId: AcceptanceInput['previousRunId']
+): Promise<void> {
+  const input = JSON.stringify({ teamName, previousRunId });
+  const [ui, runtime, dialog] = await Promise.all([
+    withDeadline(
+      'launch acceptance UI observation',
+      () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceUi)})(${input})`),
+      5_000
+    ).catch(() => null),
+    withDeadline(
+      'launch acceptance runtime observation',
+      () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceRuntime)})(${input})`),
+      5_000
+    ).catch(() => null),
+    // The same closed dialog facts as a failed preparation; never raw text or notices.
+    readLaunchDialog(desktop.page).catch(() => null),
+  ]);
+  await desktop.evidence('launch-acceptance-failure.json', { ui, runtime, dialog });
 }

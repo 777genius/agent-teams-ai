@@ -63,7 +63,10 @@ export function status(accountId = '1', grantId = 'grant-1'): NativeStatus {
     ],
   };
 }
-export async function fixture(options?: { onRefresh?: () => Promise<void> }) {
+export async function fixture(
+  options?: (() => Promise<void>) | { onRefresh?: () => Promise<void> }
+) {
+  const onRefresh = typeof options === 'function' ? options : options?.onRefresh;
   const directory = await mkdtemp(join(tmpdir(), 'gettok-native-test-'));
   const store = new JsonGetTokConnectionStore(join(directory, 'connection.json'));
   await store.mutate((local) => {
@@ -93,6 +96,9 @@ export async function fixture(options?: { onRefresh?: () => Promise<void> }) {
     }),
     clear: vi.fn(async (id) => {
       secrets.delete(id);
+    }),
+    clearMany: vi.fn(async (ids) => {
+      for (const id of ids) secrets.delete(id);
     }),
   };
   const client = {
@@ -147,20 +153,37 @@ export async function fixture(options?: { onRefresh?: () => Promise<void> }) {
       retryIntervalMs: 25,
       preventLiveOwnerTakeover: true,
     });
-  const createController = () =>
+  const createController = (
+    onEnrollmentLock?: () => void,
+    onCredentialLock?: () => void,
+    refreshHook?: () => Promise<void>
+  ) =>
     new GetTokConnectionController({
       resource: 'https://gettok.example',
       client: client as unknown as ReturnType<typeof createNativeClient>,
       store,
       credentials,
-      withCredentialLock,
+      withCredentialLock: <T>(work: () => Promise<T>) => {
+        const pending = withCredentialLock(work);
+        onCredentialLock?.();
+        return pending;
+      },
+      withEnrollmentLock: <T>(work: () => Promise<T>) => {
+        const pending = withFileLock(join(directory, 'enrollment'), work, {
+          acquireTimeoutMs: 120_000,
+          retryIntervalMs: 25,
+          preventLiveOwnerTakeover: true,
+        });
+        onEnrollmentLock?.();
+        return pending;
+      },
       callback,
       publish,
-      onRefresh: options?.onRefresh,
+      ...(refreshHook ? { onRefresh: refreshHook } : {}),
       openExternal: vi.fn(async () => undefined),
       now: () => Date.parse('2026-12-06T00:00:00Z'),
     });
-  const controller = createController();
+  const controller = createController(undefined, undefined, onRefresh);
   const connect = async (value = token()) => {
     secrets.set(value.connection.grantId, value);
     await store.mutate((state) => {
@@ -180,6 +203,7 @@ export async function fixture(options?: { onRefresh?: () => Promise<void> }) {
     credentials,
     secrets,
     client,
+    withCredentialLock,
     callback,
     callbacks,
     publish,

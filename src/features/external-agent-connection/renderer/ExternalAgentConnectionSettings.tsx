@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import {
   buildConnectionSetupPrompt,
   buildMcpRegistrationCommand,
+  buildMcpRegistrationConfig,
   hasReadyRendererAccess,
 } from '@features/external-agent-connection';
 import { useAppTranslation } from '@features/localization/renderer';
@@ -97,12 +98,27 @@ export function ExternalAgentConnectionSettings({
         setCopyStatus(t('general.externalAgentConnection.copyUnavailable'));
         return;
       }
+      const registration =
+        live.mcp.authentication === 'bearer'
+          ? await api.getMcpRegistration?.(live.context)
+          : undefined;
+      if (live.mcp.authentication === 'bearer' && !registration)
+        throw new Error('App connection setup is unavailable');
+      if (
+        !latestInfo.current ||
+        !sameApp(latestInfo.current, live) ||
+        latestInfo.current.mcp.status !== 'ready' ||
+        latestInfo.current.control.status !== 'ready'
+      )
+        throw new Error('App connection changed while preparing setup');
       const value =
         client === 'prompt'
-          ? buildConnectionSetupPrompt(live)
+          ? buildConnectionSetupPrompt(live, registration)
           : client === 'other'
-            ? live.mcp.url
-            : buildMcpRegistrationCommand(live, client);
+            ? live.mcp.authentication === 'bearer'
+              ? buildMcpRegistrationConfig(live, registration)
+              : live.mcp.url
+            : buildMcpRegistrationCommand(live, client, registration);
       try {
         await navigator.clipboard.writeText(value);
         setCopyStatus(t('general.externalAgentConnection.copied'));
@@ -120,7 +136,9 @@ export function ExternalAgentConnectionSettings({
     const value =
       ready && info
         ? client === 'other'
-          ? info.mcp.url
+          ? info.mcp.authentication === 'bearer'
+            ? buildMcpRegistrationConfig(info)
+            : info.mcp.url
           : buildMcpRegistrationCommand(info, client)
         : null;
     return (
@@ -129,9 +147,13 @@ export function ExternalAgentConnectionSettings({
           {t(
             !ready
               ? 'general.externalAgentConnection.setupUnavailable'
-              : client === 'other'
-                ? 'general.externalAgentConnection.otherInstructions'
-                : 'general.externalAgentConnection.cliInstructions'
+              : info?.mcp.authentication === 'bearer' && client === 'codex'
+                ? 'general.externalAgentConnection.codexConfigInstructions'
+                : client === 'other'
+                  ? info?.mcp.authentication === 'bearer'
+                    ? 'general.externalAgentConnection.authenticatedOtherInstructions'
+                    : 'general.externalAgentConnection.otherInstructions'
+                  : 'general.externalAgentConnection.cliInstructions'
           )}
         </p>
         {value && (
@@ -148,9 +170,11 @@ export function ExternalAgentConnectionSettings({
             >
               <Copy className="size-3.5" aria-hidden="true" />
               {t(
-                client === 'other'
-                  ? 'general.externalAgentConnection.copyAddress'
-                  : 'general.externalAgentConnection.copyCommand'
+                info?.mcp.authentication === 'bearer'
+                  ? 'general.externalAgentConnection.copySetup'
+                  : client === 'other'
+                    ? 'general.externalAgentConnection.copyAddress'
+                    : 'general.externalAgentConnection.copyCommand'
               )}
             </Button>
           </div>

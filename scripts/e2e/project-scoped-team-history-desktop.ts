@@ -1,30 +1,55 @@
 #!/usr/bin/env -S pnpm exec tsx
 /**
- * Real Electron renderer -> preload -> main -> native team-files smoke.
- * Synthetic, disposable data only. No provider process or user project is used.
+ * Real Electron -> original Host -> project-family smoke, using disposable data.
+ * The normal pinned Claude SDK reaches only the owned loopback model fixture.
+ * This qualifies project affinity; the separate native OpenCode lanes remain required.
  */
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, type BigIntStats } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 // @ts-expect-error The existing shared CDP transport has no TypeScript declaration.
-import { CdpClient } from './comment-notification/cdp.mjs';
+import { CdpClient, isCdpCommandTimeout } from './comment-notification/cdp.mjs';
+import { startGroupChatModelServer, type Json as ModelRequest } from './group-chat-model-server.ts';
+import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from './anthropic-compatible-status/packaged-default-processes.ts';
+// @ts-expect-error Existing shared JavaScript native identity controls have no declarations.
+import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHostSelection } from './windows-product-native-identity.mjs';
+import { projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from '../legacy-agent-host/desktop-backend-failures.ts';
+import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
+import { projectHistoryImportOutput, readHistoryImportDiagnostic, type HistoryImportDiagnosticWindow } from '../legacy-agent-host/desktop-retained-open-diagnostics.ts';
+import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import type { BackendActivitySnapshot, BackendCommandReceipt, BackendLaunchSnapshot, BackendRosterConfiguration,
+  BackendRuntimeSnapshot, BackendTeamSnapshot } from '../../src/features/agent-backend/contracts/index.ts';
+import type { BackendProjectContextSnapshot } from '../../src/features/agent-backend/contracts/projectContext.ts';
+import type { BackendReviewFlowView } from '../../src/features/agent-backend/contracts/reviewFlow.ts';
+import type { BackendQueuedUserMessages } from '../../src/features/agent-backend/contracts/teamLifecycle.ts';
+import type { ConnectionInfoV1 } from '../../src/features/external-agent-connection/contracts/index.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const keep = process.env.PROJECT_TEAM_E2E_KEEP === '1';
 const logs: string[] = [];
+const importOutput: string[] = [];
+let importOutputBytes = 0, importOutputOverflow = false;
 let app: ChildProcess | undefined;
 let debuggerPort: number | null = null;
+let originalBrowserWebSocket: string | null = null;
 let lastReconnectMs = 0;
+const nativeProcesses = new DefaultProcessLedger();
+let model: Awaited<ReturnType<typeof startGroupChatModelServer>> | undefined;
+let externalMcpClient: HistoryMcpClient | undefined;
+let externalMcpConnection: Awaited<ReturnType<typeof connectHistoryMcp>> | undefined;
+let neverCapturedMcpRefusal: string | undefined;
 let cdp: {
-  evaluate(expression: string): Promise<unknown>;
+  evaluate(expression: string, timeoutMs?: number): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
   screenshot(file: string): Promise<void>;
   close(): Promise<void>;
@@ -45,34 +70,69 @@ const diagnosticOperations = [
   ['window.electronAPI.schedules.triggerNow(', 'schedule-trigger-now'],
   ['window.electronAPI.startup.getStatus(', 'startup-status'],
 ] as const;
-type DiagnosticOperation = (typeof diagnosticOperations)[number][1] | 'renderer-evaluate';
+type DiagnosticOperation = (typeof diagnosticOperations)[number][1] | 'renderer-evaluate' | 'renderer-bridge';
 let diagnosticStage: { label: DiagnosticStage; startedAtMs: number } = {
   label: 'startup', startedAtMs: Date.now(),
 };
 interface DiagnosticEvaluation {
   label: DiagnosticOperation; startedAtMs: number; finishedAtMs?: number;
   outcome: 'pending' | 'fulfilled' | 'rejected';
+  connectionOrdinal: number; attemptNumber: number; fulfilledBefore: number; bridgeResult?: boolean;
 }
+interface RendererBridgeResult {
+  teams: boolean; store: boolean; storeObserved: boolean; ready: boolean;
+}
+const rendererBridgeExpression =
+  '(async () => { let teams, store; const ready = Boolean(await ' +
+  '((teams = window.electronAPI?.teams) && (store = window.__agentTeamsDevStore))); ' +
+  'return { teams: !!teams, store: !!store, storeObserved: !!teams, ready }; })()';
 let lastEvaluation: DiagnosticEvaluation | null = null;
+let lastCompletedRendererBridge: (RendererBridgeResult & {
+  connectionOrdinal: number; attemptNumber: number; startedAtMs: number; finishedAtMs: number;
+}) | null = null;
+let observedConnectionCount = 0;
+
+function readRendererBridgeResult(value: unknown): RendererBridgeResult | null {
+  if (!value || typeof value !== 'object') return null;
+  const result = value as Record<string, unknown>;
+  if (Object.keys(result).length !== 4 ||
+    typeof result.teams !== 'boolean' || typeof result.store !== 'boolean' ||
+    typeof result.storeObserved !== 'boolean' || typeof result.ready !== 'boolean') return null;
+  return { teams: result.teams, store: result.store, storeObserved: result.storeObserved, ready: result.ready };
+}
 
 function noteStage(label: DiagnosticStage): void {
   diagnosticStage = { label, startedAtMs: Date.now() };
   lastEvaluation = null;
+  lastCompletedRendererBridge = null;
+  if (label === 'schedules') {
+    importOutput.length = 0; importOutputBytes = 0; importOutputOverflow = false;
+  }
 }
 
 /** Record fixed labels only: never serialize renderer expressions or IPC arguments. */
 function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof cdp> {
+  const connectionOrdinal = ++observedConnectionCount;
+  let attempts = 0, fulfilled = 0;
   const evaluate = client.evaluate.bind(client);
-  client.evaluate = async (expression: string) => {
+  client.evaluate = async (...args: [expression: string, timeoutMs?: number]) => {
+    const [expression] = args;
+    const bridge = expression === rendererBridgeExpression;
     const operation: DiagnosticEvaluation = {
-      label: diagnosticOperations.find(([prefix]) => expression.includes(prefix))?.[1]
-        ?? 'renderer-evaluate',
+      label: bridge ? 'renderer-bridge' :
+        diagnosticOperations.find(([prefix]) => expression.includes(prefix))?.[1]
+          ?? 'renderer-evaluate',
+      connectionOrdinal, attemptNumber: ++attempts, fulfilledBefore: fulfilled,
       startedAtMs: Date.now(), outcome: 'pending',
     };
     lastEvaluation = operation;
+    let bridgeResult: RendererBridgeResult | null = null;
     try {
-      const result = await evaluate(expression);
+      const result = await evaluate(...args);
       operation.outcome = 'fulfilled';
+      fulfilled += 1;
+      bridgeResult = bridge ? readRendererBridgeResult(result) : null;
+      if (bridgeResult) operation.bridgeResult = bridgeResult.ready;
       return result;
     } catch (error) {
       operation.outcome = 'rejected';
@@ -80,6 +140,10 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
       throw error;
     } finally {
       operation.finishedAtMs = Date.now();
+      if (bridgeResult) lastCompletedRendererBridge = {
+        ...bridgeResult, connectionOrdinal, attemptNumber: operation.attemptNumber,
+        startedAtMs: operation.startedAtMs, finishedAtMs: operation.finishedAtMs,
+      };
     }
   };
   return client;
@@ -90,9 +154,14 @@ function failureDiagnostics() {
   return {
     stage: diagnosticStage.label,
     stageElapsedMs: Math.max(0, now - diagnosticStage.startedAtMs),
+    lastCompletedRendererBridge: lastCompletedRendererBridge ? { ...lastCompletedRendererBridge } : null,
     operation: lastEvaluation ? {
       label: lastEvaluation.label,
       outcome: lastEvaluation.outcome,
+      connectionOrdinal: lastEvaluation.connectionOrdinal,
+      attemptNumber: lastEvaluation.attemptNumber,
+      fulfilledBefore: lastEvaluation.fulfilledBefore,
+      bridgeResult: lastEvaluation.bridgeResult,
       elapsedMs: Math.max(0, (lastEvaluation.finishedAtMs ?? now) - lastEvaluation.startedAtMs),
     } : null,
   };
@@ -115,11 +184,6 @@ async function fixture() {
   const nativeA = 'ptc-' + token + '-a';
   const nativeB = 'ptc-' + token + '-b';
   const screenshots = process.env.PROJECT_TEAM_E2E_ARTIFACT_DIR ?? path.join(root, 'screenshots');
-  const audit = path.join(root, 'runtime-audit.ndjson');
-  const runtimeScript = path.join(root, 'fixture-runtime-deny.cjs');
-  const runtimeCommand = process.platform === 'win32'
-    ? path.join(root, 'fixture-runtime-deny.cmd')
-    : runtimeScript;
   const env = {
     AGENT_TEAMS_ELECTRON_CLAUDE_ROOT: claudeRoot,
     AGENT_TEAMS_ELECTRON_USER_DATA_DIR: userData,
@@ -139,37 +203,6 @@ async function fixture() {
   ].map((dir) => mkdir(dir, { recursive: true })));
   await writeFile(path.join(projectA, 'README.md'), '# Disposable project A\n');
   await writeFile(path.join(projectB, 'README.md'), '# Disposable project B\n');
-  const lockedRuntime = JSON.parse(
-    await readFile(path.join(repoRoot, 'runtime.lock.json'), 'utf8')
-  ) as { version: string };
-  const node = await realpath(process.execPath);
-  await writeFile(runtimeScript, [
-    '#!' + node,
-    "'use strict';",
-    "const fs = require('node:fs');",
-    'const args = process.argv.slice(2);',
-    "if (args.length === 1 && args[0] === '--version') {",
-    '  console.log(' + JSON.stringify(lockedRuntime.version) + '); process.exit(0);',
-    '}',
-    "if (args.length === 1 && args[0] === '--help') { console.log('Usage: synthetic'); process.exit(0); }",
-    'fs.appendFileSync(' + JSON.stringify(audit) + ", JSON.stringify(args) + '\\n');",
-    // The only thing answered: Windows' start-up cleanup of OpenCode hosts (nothing to clean).
-    // Without it the app refuses every launch of the session there. All else is denied below.
-    'const { answerStartupCleanup } = require(' + JSON.stringify(
-      path.join(repoRoot, 'scripts', 'e2e', 'lib', 'opencodeStartupCleanupReply.cjs')) + ');',
-    'const cleanupReply = answerStartupCleanup(args);',
-    'if (cleanupReply) {',
-    "  if (cleanupReply.outputPath) fs.writeFileSync(cleanupReply.outputPath, cleanupReply.line + '\\n');",
-    "  process.stdout.write(cleanupReply.line + '\\n'); process.exit(0);",
-    '}',
-    "process.stderr.write('Disposable smoke denies all real agent execution\\n'); process.exit(77);",
-  ].join('\n') + '\n');
-  if (process.platform === 'win32') {
-    await writeFile(runtimeCommand, '@echo off\r\n"' + node + '" "' + runtimeScript + '" %*\r\n');
-  } else {
-    await chmod(runtimeScript, 0o755);
-  }
-  await writeFile(audit, '');
 
   // This is the existing app-profile scope encoding. Never copy real profile
   // markers or credentials from the user's HOME into a test fixture.
@@ -181,14 +214,14 @@ async function fixture() {
   const joinedAt = Date.now() - 60_000;
   const members = (name: string) => [
     {
-      name: 'lead', agentId: 'lead@' + name, agentType: 'team-lead',
-      role: 'Lead', providerId: 'opencode', providerBackendId: 'opencode-cli',
-      model: 'test-model', joinedAt, cwd: projectA,
+      name: 'team-lead', agentId: 'team-lead@' + name, agentType: 'team-lead',
+      role: 'Lead', providerId: 'anthropic',
+      model: 'claude-sonnet-4-6', joinedAt, cwd: projectA,
     },
     {
       name: 'alice', agentId: 'alice@' + name, agentType: 'developer',
-      role: 'Developer', providerId: 'opencode', providerBackendId: 'opencode-cli',
-      model: 'test-model', joinedAt, cwd: projectA,
+      role: 'Developer', providerId: 'anthropic',
+      model: 'claude-sonnet-4-6', joinedAt, cwd: projectA,
     },
   ];
   const rootTeams = path.join(claudeRoot, 'teams');
@@ -205,7 +238,8 @@ async function fixture() {
   });
   await json(path.join(logicalDir, 'team.meta.json'), {
     version: 1, createdAt: joinedAt, cwd: projectA, displayName: 'History fixture',
-    projectContextMode: 'per_project', prompt: 'Disposable fixture only. Do not run providers.',
+    projectContextMode: 'per_project', providerId: 'anthropic',
+    prompt: 'Disposable project-affinity fixture. No external network or user project work.',
   });
   await json(path.join(logicalDir, 'members.meta.json'), {
     version: 1, members: members(logical),
@@ -224,11 +258,11 @@ async function fixture() {
     const ownMembers = members(alias).map((item) => ({ ...item, cwd }));
     await json(path.join(teamDir, 'config.json'), {
       name: alias, createdAt: joinedAt, description: 'Disposable project context',
-      leadAgentId: 'lead@' + alias, members: ownMembers, projectPath: cwd,
-      projectPathHistory: [cwd], leadSessionId: 'lead-' + alias,
+      leadAgentId: 'team-lead@' + alias, members: ownMembers, projectPath: cwd,
+      projectPathHistory: [cwd],
     });
     await json(path.join(teamDir, 'team.meta.json'), {
-      version: 1, cwd, createdAt: joinedAt, projectContextMode: 'shared',
+      version: 1, cwd, createdAt: joinedAt, projectContextMode: 'shared', providerId: 'anthropic',
     });
     await json(path.join(teamDir, 'members.meta.json'), { version: 1, members: ownMembers });
     await json(path.join(teamDir, '.agent-teams-owner.json'), owner);
@@ -256,7 +290,7 @@ async function fixture() {
     const ownMembers = members(partner).map((item) => ({ ...item, cwd }));
     await json(path.join(teamDir, 'config.json'), {
       name: partner, createdAt: joinedAt, description: 'Disposable cross-team partner',
-      leadAgentId: 'lead@' + partner, members: ownMembers, projectPath: cwd,
+      leadAgentId: 'team-lead@' + partner, members: ownMembers, projectPath: cwd,
       projectPathHistory: [cwd],
     });
     await json(path.join(teamDir, 'team.meta.json'), {
@@ -291,45 +325,502 @@ async function fixture() {
   return {
     root, env, claudeRoot, rootTeams, indexPath, logical,
     nativeA, nativeB, projectA, projectB, projectC, partnerA, partnerC,
-    screenshots, audit, runtimeCommand,
+    screenshots, contexts, host: undefined as HistoryHostFamily | undefined,
+    archive: undefined as Map<string, string> | undefined,
   };
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
+interface HistoryHostTeam { key: string; name: string; workContextId?: string; projectPath?: string }
+interface HistoryHostFamily { logical: HistoryHostTeam; a: HistoryHostTeam; b: HistoryHostTeam }
+interface NativeObservation {
+  team: string; member: string; project: string; model: string;
+  launch: BackendLaunchSnapshot; processes: ProcessIdentity[]; custodians: ProcessIdentity[]; input: string;
+}
+const nativeObservations: NativeObservation[] = [];
+const modelProbeObservations: string[] = [];
+let nativeSelection: {
+  nativePath: string; nativeSha256: string; nodePath: string; storageRoot: string; host: ProcessIdentity; main: ProcessIdentity;
+  windows?: { native: { path: string }; broker: { path: string };
+    readConnectionReference(projectPath: string): Promise<unknown> };
+  assertCurrent(): Promise<void>;
+} | undefined;
+let scheduledNativeProof: { nonce: string; marker: string; file: string; toolId: string;
+  launchId: string; memberId: string; generation: string; inputId: string;
+  actor?: ProcessIdentity; completed: boolean } | undefined;
+const nativeConnections = new Map<string, unknown>();
+let httpNativeSelection: Readonly<{ logical: HistoryHostTeam; projectPath: string }> | undefined;
+let httpNativeChild: HistoryHostTeam | undefined;
+const asRecord = (value: unknown): Record<string, unknown> => {
+  assert(value && typeof value === 'object' && !Array.isArray(value));
+  return value as Record<string, unknown>;
+};
+const hostKey = (value: string) => { parseHostTeamSelectionKey(value); return value; };
+async function hostRead<T>(team: HistoryHostTeam, operation: string, payload: unknown = {}, commandId: string = randomUUID()): Promise<T> {
+  assert(cdp);
+  const handleId = parseHostTeamSelectionKey(team.key);
+  const result = asRecord(await cdp.evaluate(`(async()=>{
+    const {api}=await import('/api/index.ts');
+    return api.agentBackend.invoke(${desktopJsLiteral({ handle: { handleId },
+      operation, commandId, payload })});
+  })()`));
+  assert.equal(result.ok, true, 'Original Host read must succeed: ' + operation);
+  return result.value as T;
+}
+async function hostProductRead<T>(method: string, ...args: unknown[]): Promise<T> {
+  assert(cdp);
+  assert(['getData', 'getSavedRequest', 'getProjectContextView', 'getTeamAgentRuntime', 'processAlive'].includes(method));
+  return await cdp.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
+    return api.teams[${desktopJsLiteral(method)}](...${desktopJsLiteral(args)});})()`) as T;
+}
+async function captureHistoryFamily(f: Fixture, logicalKey: string): Promise<HistoryHostFamily> {
+  assert(cdp); hostKey(logicalKey);
+  const logical = { key: logicalKey, name: f.logical };
+  const parent = await hostRead<BackendTeamSnapshot>(logical, 'team.snapshot');
+  assert.equal(parent.teamName, f.logical);
+  assert.deepEqual(parent.tasks, [], 'The imported logical definition has no physical task board');
+  const child = async (name: string, projectPath: string) => {
+    const view = asRecord(await hostProductRead('getProjectContextView', logicalKey, projectPath));
+    assert.equal(view.state, 'ready');
+    const original = f.contexts.find(row => row.executionTeamName === name)!;
+    assert.equal(view.workContextId, original.id, 'Import must preserve the original work-context ID');
+    assert.equal(typeof view.executionTeamName, 'string');
+    const team = { key: hostKey(String(view.executionTeamName)), name,
+      workContextId: original.id, projectPath };
+    const data = await hostRead<BackendTeamSnapshot>(team, 'team.snapshot');
+    assert.equal(data.teamName, name, 'Opaque navigation must retain original alias provenance');
+    assert(data.tasks.some(task => task.id === '1' && task.subject ===
+      (name === f.nativeA ? 'PROJECT_A_TASK_ONLY' : 'PROJECT_B_TASK_ONLY')));
+    const request = await hostProductRead<Record<string, unknown>>('getSavedRequest', team.key);
+    assert.equal(await realpath(String(request.cwd)), await realpath(projectPath));
+    return Object.freeze(team);
+  };
+  const a = await child(f.nativeA, f.projectA), b = await child(f.nativeB, f.projectB);
+  assert.notEqual(a.key, b.key); assert.notEqual(logicalKey, a.key); assert.notEqual(logicalKey, b.key);
+  return Object.freeze({ logical: Object.freeze(logical), a, b });
+}
+async function captureHttpProject(): Promise<HistoryHostTeam> {
+  assert(httpNativeSelection);
+  const { logical, projectPath } = httpNativeSelection;
+  const context = await hostRead<BackendProjectContextSnapshot>(logical, 'team.project-context.read', { projectPath });
+  assert.equal(context.kind, 'team-project-context');
+  assert(context.view.mode === 'per_project' && context.view.state === 'ready');
+  assert.equal(await realpath(context.view.projectPath), await realpath(projectPath));
+  assert.deepEqual(context.histories, [{ executionTeamName: context.view.executionTeamName,
+    projectPath: context.view.projectPath, workContextId: context.view.workContextId }], 'Exactly one original HTTP project copy');
+  const key = hostKey(context.view.executionTeamName);
+  const snapshot = await hostRead<BackendTeamSnapshot>({ key, name: '' }, 'team.snapshot');
+  const child = Object.freeze({ key, name: snapshot.teamName, projectPath: context.view.projectPath,
+    workContextId: context.view.workContextId });
+  if (httpNativeChild) assert.deepEqual(child, httpNativeChild, 'An HTTP retry cannot rebind the original project copy');
+  else httpNativeChild = child;
+  return child;
+}
+async function fingerprint(file: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+async function executable(row: ProcessIdentity): Promise<string | undefined> {
+  if (row.executable) return realpath(row.executable);
+  try {
+    if (process.platform === 'linux') return await realpath(await readlink(`/proc/${row.pid}/exe`));
+    return await realpath(execFileSync('ps', ['-ww', '-p', String(row.pid), '-o', 'comm='],
+      { encoding: 'utf8', timeout: 10_000 }).trim());
+  } catch { return undefined; }
+}
+async function captureNativeSelection(f: Fixture): Promise<void> {
+  const root = await realpath(path.join(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, 'agent-backend/host'));
+  const witnesses = new Map<string, string>();
+  const read = async (file: string, expected?: string) => {
+    const resolved = await realpath(file), relative = path.relative(root, resolved), stat = await lstat(file);
+    assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative));
+    assert(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 8 * 1024 * 1024);
+    const bytes = await readFile(file), hash = createHash('sha256').update(bytes).digest('hex');
+    if (expected) assert.equal(hash, expected, 'Original Host witness changed');
+    witnesses.set(resolved, hash);
+    return JSON.parse(bytes.toString('utf8'));
+  };
+  const pointer = await read(path.join(root, 'current-selection.json'));
+  const descriptor = await read(pointer.descriptor.path, pointer.descriptor.sha256);
+  assert.equal(descriptor.owners.length, 1, 'One normal original Host owner required');
+  const owner = descriptor.owners[0], env = owner.profile.env;
+  const profile = await read(env.LEGACY_AGENT_HOST_PROFILE_PATH, env.LEGACY_AGENT_HOST_PROFILE_SHA256);
+  const storageRoot = await realpath(profile.owner.storageRoot), storageIdentity = await lstat(storageRoot, { bigint: true });
+  assert.equal(storageRoot, path.resolve(profile.owner.storageRoot));
+  assert(storageIdentity.isDirectory() && path.relative(f.root, storageRoot) &&
+    !path.relative(f.root, storageRoot).startsWith('..') && !path.isAbsolute(path.relative(f.root, storageRoot)));
+  const templates = profile.runtime.providerTemplates.filter((row: { provider: string }) => row.provider === 'claude');
+  assert.equal(templates.length, 1);
+  const native = templates[0].executable, nativePath = await realpath(native.path);
+  assert.equal(await fingerprint(nativePath), native.sha256);
+  const manifest = JSON.parse(await readFile(path.join(path.dirname(nativePath), 'package.json'), 'utf8'));
+  assert.equal(manifest.name, `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`);
+  assert.equal(manifest.version, profile.management.find((row: { provider: string }) => row.provider === 'claude').sdkRevision);
+  const node = await realpath(owner.profile.nodeExecutable);
+  assert.equal(await fingerprint(node), owner.profile.nodeSha256);
+  assert.notEqual(node, await realpath(process.execPath), 'Staged Host Node must be distinct from the dev launcher');
+  const current = nativeProcesses.sample();
+  const hosts: ProcessIdentity[] = [];
+  for (const row of current) if (await executable(row) === node) hosts.push(row);
+  assert.equal(hosts.length, 1, 'One actual pinned Host process in the original app tree');
+  const host = hosts[0]!, main = current.find(row => row.pid === host.parent);
+  assert(main && (await executable(main))?.toLowerCase().includes('electron'), 'Host belongs to original Electron Main');
+  const windows = process.platform === 'win32'
+    ? await readDefaultWindowsHostSelection(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, model!.baseUrl) : undefined;
+  nativeSelection = { nativePath, nativeSha256: native.sha256, nodePath: node, storageRoot, host, main, windows,
+    async assertCurrent() {
+      for (const [file, hash] of witnesses) assert.equal(await fingerprint(file), hash);
+      assert.equal(await realpath(storageRoot), storageRoot);
+      const currentStore = await lstat(storageRoot, { bigint: true });
+      assert(currentStore.isDirectory() && currentStore.dev === storageIdentity.dev && currentStore.ino === storageIdentity.ino &&
+        currentStore.uid === storageIdentity.uid && currentStore.mode === storageIdentity.mode && currentStore.birthtimeNs === storageIdentity.birthtimeNs);
+      const census = nativeProcesses.sample();
+      for (const original of [host, main]) {
+        const now = census.find(row => row.pid === original.pid);
+        assert(now && now.birth === original.birth && now.parent === original.parent,
+          'Original Main/Host process changed');
+      }
+    } };
+}
+function scheduledIdentityCommand(proof: NonNullable<typeof scheduledNativeProof>): string {
+  assert(nativeSelection);
+  if (process.platform === 'win32') return nativeIdentityCommand(proof.file, proof.nonce, proof.marker);
+  // The real SDK Bash tool invokes the same finite OS identity reader used by cleanup.
+  const source = `const {processes}=await import(${JSON.stringify(new URL('./opencode-diagnostics/platform.mjs', import.meta.url).href)});
+    const fs=await import('node:fs');const {execFileSync}=await import('node:child_process');
+    const all=processes(),ancestors=[];let pid=process.pid;
+    for(let i=0;i<16&&pid>0;i++){const row=all.find(p=>p.pid===pid);if(!row)throw Error('Original ancestor unavailable');
+      const executable=fs.realpathSync(process.platform==='linux'?fs.readlinkSync('/proc/'+pid+'/exe'):
+        execFileSync('ps',['-ww','-p',String(pid),'-o','comm='],{encoding:'utf8',timeout:10000}).trim());
+      ancestors.push({...row,executable});if(pid===${nativeSelection.main.pid})break;pid=row.parent;}
+    fs.writeFileSync(${JSON.stringify(proof.file)},JSON.stringify({nonce:${JSON.stringify(proof.nonce)},ancestors}));
+    console.log(${JSON.stringify(proof.marker)});`;
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  return quote(nativeSelection.nodePath) + ' --input-type=module -e ' + quote(source);
+}
+async function captureScheduledActor(proof: NonNullable<typeof scheduledNativeProof>): Promise<ProcessIdentity> {
+  assert(nativeSelection);
+  const stat = await lstat(proof.file);
+  assert(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 32 * 1024);
+  const evidence = JSON.parse(await readFile(proof.file, 'utf8'));
+  assert.equal(evidence.nonce, proof.nonce);
+  if (nativeSelection.windows) {
+    const captured = await captureWindowsNativeActor(evidence, proof.nonce, nativeSelection.windows,
+      { ...nativeSelection.main, creation: nativeSelection.main.birth }, async (pid: number) => {
+        const current = nativeProcesses.sample().find(row => row.pid === pid);
+        return current ? { ...current, creation: current.birth } : null;
+      });
+    return { ...captured.member, birth: captured.member.creation };
+  }
+  const lineage = evidence.ancestors as ProcessIdentity[];
+  assert(Array.isArray(lineage) && lineage.length > 2 && lineage.length <= 16);
+  assert.equal(new Set(lineage.map(row => row.pid)).size, lineage.length);
+  for (let i = 0; i < lineage.length; i++) {
+    assert(Number.isSafeInteger(lineage[i]!.pid) && lineage[i]!.pid > 0);
+    if (i + 1 < lineage.length) assert.equal(lineage[i]!.parent, lineage[i + 1]!.pid);
+  }
+  const sdk = lineage.filter(row => row.executable === nativeSelection!.nativePath);
+  assert.equal(sdk.length, 1, 'Actual tool ancestry contains exactly one pinned SDK');
+  const host = lineage.findIndex(row => row.pid === nativeSelection!.host.pid && row.birth === nativeSelection!.host.birth);
+  const main = lineage.findIndex(row => row.pid === nativeSelection!.main.pid && row.birth === nativeSelection!.main.birth);
+  assert(host > lineage.indexOf(sdk[0]!) && main > host, 'Actual tool belongs to the original Host and Main');
+  const current = nativeProcesses.sample();
+  for (const original of lineage.slice(lineage.indexOf(sdk[0]!), main + 1)) {
+    const now = current.find(row => row.pid === original.pid);
+    assert(now && now.birth === original.birth && now.parent === original.parent &&
+      await executable(now) === original.executable, 'Original POSIX actor changed during nonce proof');
+  }
+  return sdk[0]!;
+}
+async function observeNativeModel(f: Fixture, body: ModelRequest) {
+  const texts = (value: unknown): string => typeof value === 'string' ? value :
+    Array.isArray(value) ? value.map(texts).join('\n') : value && typeof value === 'object'
+      ? String((value as Record<string, unknown>).text ?? '') : '';
+  const system = texts(body.system) + '\n' +
+    (Array.isArray(body.messages) ? body.messages.filter(row => asRecord(row).role === 'system')
+      .map(row => texts(asRecord(row).content)).join('\n') : '');
+  const matches = [...system.matchAll(/You are (team-lead|alice), (lead|member) of team ([^\s]+)\. Work in (.+?)\. Use the team MCP tools/g)];
+  if (!matches.length) { modelProbeObservations.push(String(body.model)); return undefined; }
+  assert.equal(matches.length, 1, 'One physical member identity per original native request');
+  const [, member, role, teamName, project] = matches[0]!;
+  assert.equal(role, member === 'team-lead' ? 'lead' : 'member');
+  assert(f.host && nativeSelection, 'Native work cannot precede explicit family import');
+  let selected = [f.host.a, f.host.b].find(row => row.name === teamName);
+  if (!selected && httpNativeSelection) {
+    const child = await captureHttpProject();
+    if (child.name === teamName) selected = child;
+  }
+  assert(selected, 'Native request must belong to an original selected project copy');
+  assert.equal(await realpath(project!), await realpath(selected.projectPath!));
+  await nativeSelection.assertCurrent();
+  const launch = await hostRead<BackendLaunchSnapshot>(selected, 'team.launch.read');
+  assert.equal(launch.expected, 2);
+  assert.equal(new Set(launch.members.map(row => row.memberId)).size, 2);
+  const configuration = await hostRead<BackendRosterConfiguration>(selected, 'team.roster.read');
+  const actorMember = configuration.members.find(row => row.name === member && row.role === role);
+  assert(actorMember, 'The native prompt must name the original configured member');
+  const attempt = launch.members.find(row => row.memberId === actorMember.memberId);
+  assert(attempt?.generation && !attempt.noAllocation, 'The native request requires its actual allocated generation');
+  const current = nativeProcesses.sample(), actors: ProcessIdentity[] = [];
+  for (const row of current) if (await executable(row) === nativeSelection.nativePath) actors.push({ ...row });
+  assert(actors.length > 0 && actors.length <= launch.expected,
+    'The actual request must have native SDK custody, with no unrelated SDK actors');
+  const custodians: ProcessIdentity[] = [];
+  for (const actor of actors) {
+    let ancestor = current.find(row => row.pid === actor.parent);
+    const seen = new Set<number>(), lineage: ProcessIdentity[] = [];
+    while (ancestor && ancestor.pid !== nativeSelection.main.pid) {
+      assert(!seen.has(ancestor.pid)); seen.add(ancestor.pid); lineage.push(ancestor);
+      ancestor = current.find(row => row.pid === ancestor!.parent);
+    }
+    assert(ancestor?.birth === nativeSelection.main.birth, 'SDK custody must reach the original Main');
+    if (nativeSelection.windows) {
+      const brokers = [];
+      for (const row of lineage) if (await executable(row) === await realpath(nativeSelection.windows.broker.path)) brokers.push(row);
+      assert.equal(brokers.length, 1, 'Each SDK actor retains the original pinned Main-owned broker');
+      custodians.push({ ...brokers[0]! });
+    } else assert(lineage.some(row => row.pid === nativeSelection!.host.pid && row.birth === nativeSelection!.host.birth),
+      'Each SDK actor must descend from the original pinned Host');
+  }
+  const selectedModel = actorMember.role === 'lead' || configuration.savedSettings?.syncModelsWithLead
+    ? configuration.savedSettings?.model : actorMember.settings.model;
+  // Exact concrete models qualify native requests. The later API-only alias/clear cases
+  // assert authored opus/sonnet settings separately, without inventing vendor alias expansion.
+  if (!selectedModel || selectedModel === 'claude-sonnet-4-6') assert.equal(body.model, 'claude-sonnet-4-6');
+  const input = JSON.stringify(body.messages);
+  nativeObservations.push({ team: teamName!, member: member!, project: project!, model: String(body.model), launch,
+    processes: actors, custodians, input });
+  if (nativeSelection.windows) {
+    const reference = await nativeSelection.windows.readConnectionReference(selected.projectPath!);
+    if (nativeConnections.has(selected.key)) assert.deepEqual(reference, nativeConnections.get(selected.key));
+    else nativeConnections.set(selected.key, reference);
+  }
+  if (diagnosticStage.label === 'schedules' && member === 'team-lead' && input.includes('SCHEDULED_PROJECT_A_PROMPT')) {
+    assert.equal(selected.key, f.host.a.key);
+    const runtime = await hostRead<BackendRuntimeSnapshot>(selected, 'runtime.read', {
+      memberId: actorMember.memberId, expectedGeneration: attempt.generation });
+    assert.equal(runtime.generation, attempt.generation); assert.equal(runtime.custody, 'owned');
+    assert.equal(runtime.attached, true); assert.equal(runtime.inputs.length, 1);
+    if (!scheduledNativeProof) {
+      const nonce = randomUUID();
+      scheduledNativeProof = { nonce, marker: 'HISTORY_NATIVE_' + nonce,
+        file: path.join(f.projectA, 'native-identity-' + nonce + '.json'), toolId: 'toolu_' + nonce.replaceAll('-', ''),
+        launchId: launch.launchId, memberId: actorMember.memberId, generation: attempt.generation,
+        inputId: runtime.inputs[0]!.inputId, completed: false };
+      const names = (Array.isArray(body.tools) ? body.tools : []).map(tool => String(asRecord(tool).name ?? asRecord(asRecord(tool).function).name));
+      const bash = names.filter(name => /^(?:Bash|bash|shell|functions\.shell)$/.test(name));
+      assert.equal(bash.length, 1, 'Original SDK must expose its native Bash tool');
+      await nativeSelection.assertCurrent();
+      return { id: scheduledNativeProof.toolId, name: bash[0]!, input: {
+        command: scheduledIdentityCommand(scheduledNativeProof), description: 'Original scheduled input native identity' } };
+    }
+    const proof = scheduledNativeProof;
+    assert.deepEqual([launch.launchId, actorMember.memberId, attempt.generation, runtime.inputs[0]!.inputId],
+      [proof.launchId, proof.memberId, proof.generation, proof.inputId]);
+    const results = (Array.isArray(body.messages) ? body.messages : []).flatMap(message => {
+      const row = asRecord(message);
+      return Array.isArray(row.content) ? row.content.filter(part => asRecord(part).type === 'tool_result' &&
+        asRecord(part).tool_use_id === proof.toolId).map(asRecord) : [];
+    });
+    assert.equal(results.length, 1, 'The original scheduled input must return exactly one nonce tool result');
+    assert.notEqual(results[0]!.is_error, true); assert(texts(results[0]!.content).includes(proof.marker));
+    proof.actor = await captureScheduledActor(proof); proof.completed = true;
+  }
+  await nativeSelection.assertCurrent();
+  // Real SDK consumes this finite response; it is not a task-completion assertion.
+  return { id: `history_${randomUUID()}`, text: 'HISTORY_NATIVE_INPUT_OBSERVED. No external work performed.' };
+}
+
+async function observeUntil<T>(label: string, read: () => Promise<T | null>, timeoutMs = 45_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  do {
+    const value = await read();
+    if (value !== null) return value;
+    await pause(75);
+  } while (Date.now() < deadline);
+  throw new Error('Timed out: ' + label);
+}
+function physicalUi() {
+  assert(cdp);
+  return createDesktopUiControls(cdp, {
+    assertOwnedRenderer() { assert(app?.exitCode === null && app.signalCode === null, 'Original Electron still owns this renderer'); },
+    step() { /* Input is delivered by the existing UI control; no synthetic app event is injected. */ },
+  });
+}
+async function stopImportedTeam(f: Fixture): Promise<void> {
+  assert(cdp && f.host);
+  const live = [];
+  for (const team of [f.host.a, f.host.b])
+    if (await hostProductRead<boolean>('processAlive', team.key)) live.push(team);
+  if (live.length) {
+    const selected = live[0]!;
+    await selectProject(f, selected === f.host.a ? 'project-a' : 'project-b');
+    await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
+      desktopJsLiteral(f.host.logical.key) + ',' + desktopJsLiteral(selected.projectPath) + ')');
+    const selector = '[data-team-name="' + selected.key + '"] button[aria-label="Stop"]';
+    await physicalUi().scrollTo(selector, 'ordinary Stop for original project family');
+    await physicalUi().click(selector, 'ordinary Stop for original project family', 'Stop');
+  }
+  await observeUntil('original Host project copy stopped', async () => {
+    for (const team of [f.host!.a, f.host!.b]) {
+      if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+    }
+    const current = nativeProcesses.sample();
+    for (const original of nativeObservations.flatMap(row => [...row.processes, ...row.custodians]))
+      if (current.some(row => row.pid === original.pid && row.birth === original.birth)) return null;
+    return true;
+  }, SCHEDULED_RUN_SETTLE_MS);
+}
+async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<void> {
+  assert(f.host && nativeSelection && model);
+  const team = f.host.a;
+  const created = await hostRead<BackendCommandReceipt>(team, 'command.lookup', {}, run.id);
+  assert.equal(created.operation, 'task.create'); assert.equal(created.phase, 'completed');
+  assert.equal(created.task?.id, run.linkedTaskId);
+  const startId = `${run.id}:start:${run.linkedTaskId}`;
+  const start = await hostRead<BackendCommandReceipt | null>(team, 'command.lookup', {}, startId);
+  const launch = await hostRead<BackendLaunchSnapshot>(team, 'team.launch.read');
+  assert.equal(launch.expected, 2);
+  if (run.status === 'skipped') {
+    assert.match(run.summary ?? '', /^Task saved; (selected agent did not become ready|team launch failed)/);
+    assert.equal(start, null, 'A failed native launch cannot claim task delivery');
+    assert(launch.members.some(member => member.status === 'failed' && !member.noAllocation),
+      'Refusal requires an actual claimed native attempt, not registration');
+    assert(nativeObservations.some(row => row.launch.launchId === launch.launchId),
+      'The original native request must be observed even on the refusal branch');
+  } else {
+    assert.equal(run.status, 'dispatched', 'Only proven native dispatch is accepted');
+    assert.equal(start?.operation, 'task.start'); assert.equal(start?.phase, 'completed');
+    assert.equal(start?.commandId, startId); assert.equal(start?.task?.id, run.linkedTaskId);
+    assert.equal(start?.notifiedOwner, true);
+    assert.equal(launch.ready, 2); assert.equal(launch.status, 'ready');
+    const roster = await hostRead<BackendRosterConfiguration>(team, 'team.roster.read');
+    const lead = roster.members.find(member => member.role === 'lead');
+    assert(lead && lead.name === 'team-lead');
+    const selected = launch.members.find(member => member.memberId === lead.memberId)!;
+    assert(selected?.generation && selected.nativeReady && selected.usable);
+    const runtime = await observeUntil('same-generation scheduled native input completed', async () => {
+      const value = await hostRead<BackendRuntimeSnapshot>(team, 'runtime.read', {
+        memberId: lead.memberId, expectedGeneration: selected.generation });
+      assert.equal(value.generation, selected.generation);
+      assert.equal(value.custody, 'owned'); assert.equal(value.attached, true);
+      assert(value.inputs.length <= 1, 'Task-first cold launch may deliver the task only once');
+      return value.inputs.length === 1 && value.inputs[0]!.terminal === 'succeeded' ? value : null;
+    });
+    const activity = await hostRead<BackendActivitySnapshot>(team, 'runtime.activity.snapshot', {
+      memberId: lead.memberId, expectedGeneration: selected.generation });
+    assert(activity.latest.text.some(event => event.inputId === runtime.inputs[0]!.inputId &&
+      event.data.kind === 'text' && event.data.text.includes('HISTORY_NATIVE_INPUT_OBSERVED')));
+    assert(scheduledNativeProof?.completed && scheduledNativeProof.actor);
+    assert.deepEqual([launch.launchId, lead.memberId, selected.generation, runtime.inputs[0]!.inputId],
+      [scheduledNativeProof.launchId, scheduledNativeProof.memberId, scheduledNativeProof.generation, scheduledNativeProof.inputId]);
+    assert(nativeObservations.some(row => row.processes.some(actor => actor.pid === scheduledNativeProof!.actor!.pid &&
+      actor.birth === scheduledNativeProof!.actor!.birth)), 'Nonce must identify an original observed SDK actor');
+    assert(nativeObservations.some(row => row.team === f.nativeA && row.member === lead.name &&
+      row.launch.launchId === launch.launchId && row.input.includes(run.linkedTaskId!) &&
+      row.input.includes('SCHEDULED_PROJECT_A_PROMPT')), 'Actual native input contains this exact task and instructions');
+    for (const member of roster.members.filter(row => row.role !== 'lead')) {
+      const selected = launch.members.find(row => row.memberId === member.memberId)!;
+      const runtime = await hostRead<BackendRuntimeSnapshot>(team, 'runtime.read', {
+        memberId: member.memberId, expectedGeneration: selected.generation });
+      assert(selected.nativeReady && selected.usable && runtime.attached && runtime.custody === 'owned');
+      assert.equal(runtime.generation, selected.generation);
+      assert.deepEqual(runtime.inputs, [], 'The schedule cannot send another participant the task');
+    }
+  }
+  assert.equal(new Set(nativeObservations.map(row => row.launch.launchId)).size, 1,
+    'Exactly one original selected-copy Team launch must reach the native model boundary');
+  assert(nativeObservations.every(row => row.team === f.nativeA && row.launch.launchId === launch.launchId));
+  assert.equal(new Set(nativeObservations.flatMap(row => row.processes.map(actor => `${actor.pid}:${actor.birth}`))).size, 2,
+    'The one selected-copy launch must retain two SDK actors in original custody; only the lead nonce proves member-to-PID attribution');
+  assert.deepEqual(model.errors, []);
+  await nativeSelection.assertCurrent();
+  await stopImportedTeam(f);
+  if (run.status === 'dispatched') {
+    // Restore the pending task left by the former denying fixture through the normal user API.
+    // This is scenario cleanup, never a claim that the model completed the task.
+    assert(cdp);
+    await cdp.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
+      await api.teams.updateTaskStatus(${desktopJsLiteral(team.key)},${desktopJsLiteral(run.linkedTaskId)},'pending');})()`);
+    const task = (await hostRead<BackendTeamSnapshot>(team, 'team.snapshot')).tasks.find(row => row.id === run.linkedTaskId);
+    assert.equal(task?.status, 'pending'); assert.equal(task?.owner, 'team-lead');
+    assert.equal(task?.prompt, 'SCHEDULED_PROJECT_A_PROMPT');
+  }
+}
+
+async function captureSourceArchive(f: Fixture): Promise<void> {
+  const files = new Map<string, string>();
+  const visit = async (directory: string) => {
+    for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) await visit(file);
+      else { assert(entry.isFile(), 'Synthetic archive cannot contain links'); files.set(file, await fingerprint(file)); }
+    }
+  };
+  for (const name of [f.logical, f.nativeA, f.nativeB, f.partnerA, f.partnerC]) {
+    await visit(path.join(f.rootTeams, name)); await visit(path.join(f.claudeRoot, 'tasks', name));
+  }
+  f.archive = files;
+}
+async function assertSourceArchive(f: Fixture): Promise<void> {
+  assert(f.archive);
+  const before = f.archive;
+  await captureSourceArchive(f);
+  assert.deepEqual(f.archive, before, 'Detached Host work must leave the complete original source family unchanged');
+  f.archive = before;
+}
+
 async function start(f: Fixture): Promise<void> {
   // CI Chromium's SUID helper is not configured setuid/root. Disable the
   // sandbox ONLY for this disposable Electron smoke, never in production.
-  // Windows pnpm resolves to pnpm.cmd on Node 22+, requiring cmd.exe.
-  app = spawn('pnpm', ['dev:mcp'], {
+  assert(model, 'The owned model boundary must be ready before ordinary app startup');
+  const isolated: NodeJS.ProcessEnv = { ...process.env, ...f.env };
+  for (const key of Object.keys(isolated)) {
+    if (/^(ANTHROPIC_|OPENAI_|CODEX_|OPENCODE_|AGENT_TEAMS_BACKEND|CLAUDE_CLI_PATH|CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH|CLAUDE_TERMINAL_DAEMON_BINARY)/.test(key))
+      delete isolated[key];
+  }
+  app = spawn(process.execPath, ['scripts/dev-with-runtime.mjs', '--remoteDebuggingPort', '9222'], {
     cwd: repoRoot, detached: process.platform !== 'win32',
-    shell: process.platform === 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...process.env, ...f.env,
+      ...isolated,
       NODE_BINARY: await realpath(process.execPath),
-      CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: f.runtimeCommand,
-      CLAUDE_TERMINAL_DAEMON_BINARY: f.runtimeCommand,
-      AGENT_TEAMS_MCP_HTTP: '0',
+      ANTHROPIC_BASE_URL: model.baseUrl,
+      ANTHROPIC_API_KEY: 'synthetic-owned-key',
+      ANTHROPIC_AUTH_TOKEN: '',
+      ANTHROPIC_MODEL: 'claude-sonnet-4-6',
+      ANTHROPIC_SMALL_FAST_MODEL: 'claude-sonnet-4-6',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      AGENT_TEAMS_MCP_HTTP: '1',
       AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
+      LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1',
       ELECTRON_DISABLE_SANDBOX: '1',
       pnpm_config_verify_deps_before_run: 'false',
     },
   });
+  await nativeProcesses.register(app);
+  nativeProcesses.start();
   app.on('error', (error) => logs.push('launcher error: ' + String(error)));
   for (const stream of [app.stdout, app.stderr]) {
     stream?.on('data', (chunk: Buffer) => {
       logs.push(chunk.toString());
       if (logs.length > 300) logs.shift();
+      if (stream === app?.stderr && diagnosticStage.label === 'schedules' && !importOutputOverflow) {
+        if (importOutputBytes + chunk.length > 2 * 1024 * 1024 || importOutput.length >= 4096)
+          importOutputOverflow = true;
+        else { importOutputBytes += chunk.length; importOutput.push(chunk.toString()); }
+      }
     });
   }
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     if (app.exitCode !== null) throw new Error('Owned Electron exited: ' + app.exitCode);
-    const match = logs.join('').match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\//);
+    const match = logs.join('').match(/DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\/[\w-]+)/);
     if (match) {
       try {
-        const targets = await fetch('http://127.0.0.1:' + match[1] + '/json/list')
+        const targets = await fetch('http://127.0.0.1:' + match[2] + '/json/list')
           .then((r) => r.json()) as {
             type: string; url: string; webSocketDebuggerUrl: string;
           }[];
@@ -337,7 +828,8 @@ async function start(f: Fixture): Promise<void> {
           (target) => target.type === 'page' && target.url.startsWith('http://localhost:')
         );
         if (renderer) {
-          debuggerPort = Number(match[1]);
+          debuggerPort = Number(match[2]);
+          originalBrowserWebSocket = match[1]!;
           cdp = observeEvaluations(await CdpClient.connect(renderer.webSocketDebuggerUrl));
           return;
         }
@@ -389,12 +881,31 @@ function hasVisibleTeam(alias: string): string {
     ')).some(node => node.getClientRects().length > 0)';
 }
 
-async function waitFor(expression: string, label: string, timeoutMs = 45_000) {
+/** Only this fixed property read may remain pending after its own local CDP timer. */
+async function observeRendererBridge(client: NonNullable<typeof cdp>, deadline: number): Promise<boolean> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return false;
+  try {
+    const result = readRendererBridgeResult(await client.evaluate(
+      rendererBridgeExpression, Math.min(30_000, remaining)
+    ));
+    assert(result, 'Invalid renderer bridge observation');
+    return result.ready;
+  } catch (error) {
+    if (isCdpCommandTimeout(error, client, 'Runtime.evaluate')) return false;
+    throw error;
+  }
+}
+
+async function waitFor(expression: string, label: string, timeoutMs = 45_000,
+  observe?: (client: NonNullable<typeof cdp>, deadline: number) => Promise<boolean>) {
   assert(cdp);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      if (await cdp.evaluate('(async () => Boolean(await (' + expression + ')))()')) return;
+      const ready = observe ? await observe(cdp, deadline)
+        : await cdp.evaluate('(async () => Boolean(await (' + expression + ')))()');
+      if (ready && (!observe || Date.now() < deadline)) return;
     } catch (error) {
       const message = String(error);
       const lostTarget = /inspected target navigated or closed|CDP connection closed|target closed|WebSocket is not open/i.test(message);
@@ -405,7 +916,9 @@ async function waitFor(expression: string, label: string, timeoutMs = 45_000) {
         await reconnectRenderer().catch(() => false);
       }
     }
-    await pause(75);
+    const remaining = deadline - Date.now();
+    if (observe && remaining <= 0) break;
+    await pause(observe ? Math.min(75, remaining) : 75);
   }
   throw new Error('Timed out: ' + label);
 }
@@ -660,14 +1173,7 @@ async function ipcOutcome(
 }
 
 /**
- * The app's own sign-in check of the runtime (CLI installer status and provider status, run at
- * start-up and whenever a status panel refreshes): it reads the state and starts nothing. When it
- * runs is timing-dependent (earlier on Windows), so every audit of the denying runtime allows it.
- */
-const isAuthStatusQuery = (args: string[]): boolean => args[0] === 'auth' && args[1] === 'status';
-
-/**
- * A scheduled run on a runtime that denies agents ends only after the dispatcher has waited for
+ * A scheduled run that cannot dispatch ends only after the dispatcher has waited for
  * the agent to become ready (45 checks, 2 s apart: 90 s and a little more, longer on slow CI
  * runners). Every wait for the final status of such a run must be longer than that.
  */
@@ -677,17 +1183,27 @@ async function clickSelector(selector: string, label: string) {
   assert(cdp);
   await waitFor('(() => { const el = document.querySelector(' + JSON.stringify(selector) + ');' +
     'return Boolean(el) && !el.disabled; })()', label);
-  await cdp.evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  const ui = physicalUi();
+  await ui.scrollTo(selector, label); await ui.click(selector, label);
+}
+async function clickText(selector: string, text: string, label = text) {
+  const ui = physicalUi();
+  await ui.scrollTo(selector, label, text); await ui.click(selector, label, text);
 }
 
 async function setField(selector: string, value: string) {
   assert(cdp);
   await waitFor('Boolean(document.querySelector(' + JSON.stringify(selector) + '))',
     'field ' + selector);
-  await cdp.evaluate('(() => { const el = document.querySelector(' + JSON.stringify(selector) + ');' +
-    'const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;' +
-    'Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ' + JSON.stringify(value) + ');' +
-    'el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()');
+  await clickSelector(selector, 'edit original field');
+  const modifiers = process.platform === 'darwin' ? 4 : 2;
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers,
+    windowsVirtualKeyCode: 65, commands: ['selectAll'] });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers,
+    windowsVirtualKeyCode: 65 });
+  await cdp.send('Input.insertText', { text: value });
+  await waitFor('document.querySelector(' + desktopJsLiteral(selector) + ')?.value===' + desktopJsLiteral(value),
+    'original field retained the input');
 }
 
 async function clickDialogSave() {
@@ -1007,7 +1523,7 @@ async function verifyMemberSettings(f: Fixture) {
     assert(isRefused(blocked, 'project_unreconciled'),
       'Member settings while a project is not stopped must be refused: ' + JSON.stringify(blocked));
     const blockedLead = await ipcOutcome('window.electronAPI.teams.updateMemberSettings(' + request(f.logical, {
-      memberName: 'lead', targetKind: 'lead', leadRuntime: { model: 'blocked-model', effort: 'low' },
+      memberName: 'team-lead', targetKind: 'lead', leadRuntime: { model: 'blocked-model', effort: 'low' },
       settings: undefined,
     }) + ')');
     assert(isRefused(blockedLead, 'project_unreconciled'),
@@ -1035,7 +1551,7 @@ async function verifyMemberSettings(f: Fixture) {
   await waitFor('Boolean(' + leadSettingsButton + ')', 'settings action on the card of the lead');
   await cdp.evaluate('(() => { ' + leadSettingsButton + '.click(); return true; })()');
   const leadDialogOpen = '(() => Array.from(document.querySelectorAll("[role=dialog] h2"))' +
-    '.some((h) => h.textContent?.trim() === "Settings: lead"))()';
+    '.some((h) => h.textContent?.trim() === "Settings: team-lead"))()';
   await waitFor(leadDialogOpen, 'member settings dialog of the lead of a per-project team');
   assert.equal(await cdp.evaluate('Boolean(document.querySelector(' + JSON.stringify(isolationBox) + '))'),
     false, 'The lead dialog edits only the lead runtime (no worktree option)');
@@ -1048,12 +1564,12 @@ async function verifyMemberSettings(f: Fixture) {
   const saveLead = async (leadRuntime: { model: string | null; effort: string | null }) => {
     // The fingerprint of the saved lead, as the dialog sends it (a stale one answers with the actual one).
     const probe = await ipcOutcome('window.electronAPI.teams.updateMemberSettings(' + request(f.logical, {
-      memberName: 'lead', targetKind: 'lead', leadRuntime, settings: undefined, expectedFingerprint: 'stale',
+      memberName: 'team-lead', targetKind: 'lead', leadRuntime, settings: undefined, expectedFingerprint: 'stale',
     }) + ')');
     assert(probe.ok && probe.value?.outcome === 'target_conflict' && typeof probe.value.actualFingerprint === 'string',
       'A stale lead fingerprint must be a conflict with the actual one: ' + JSON.stringify(probe));
     return ipcOutcome('window.electronAPI.teams.updateMemberSettings(' + request(f.logical, {
-      memberName: 'lead', targetKind: 'lead', leadRuntime, settings: undefined,
+      memberName: 'team-lead', targetKind: 'lead', leadRuntime, settings: undefined,
       expectedFingerprint: probe.value.actualFingerprint,
     }) + ')');
   };
@@ -1069,7 +1585,7 @@ async function verifyMemberSettings(f: Fixture) {
   assert.equal(await readFile(membersOf(f.logical), 'utf8'), leadMembersBefore,
     'The lead settings must not write a member row of the definition');
   const shownLead = await ipcOutcome('window.electronAPI.teams.getMemberSettingsTarget(' +
-    JSON.stringify({ teamName: f.logical, memberName: 'lead' }) + ')');
+    JSON.stringify({ teamName: f.logical, memberName: 'team-lead' }) + ')');
   assert((shownLead.value?.settings as { model?: string })?.model === 'e2e-lead-model',
     'The lead is shown with the saved launch settings: ' + JSON.stringify(shownLead));
   // Back to the provider default, so later sections start from the fixture's settings.
@@ -1087,13 +1603,13 @@ async function verifyMemberSettings(f: Fixture) {
     assert(saved.ok && typeof saved.value?.savedSettingsFingerprint === 'string', 'Saved team fingerprint required');
     const rows: { memberName: string; expectedFingerprint: string }[] = [];
     let aliceSettings: Record<string, unknown> | undefined;
-    for (const memberName of ['lead', 'alice']) {
+    for (const memberName of ['team-lead', 'alice']) {
       const member = await ipcOutcome('window.electronAPI.teams.getMemberSettingsTarget(' +
         JSON.stringify({ teamName: f.logical, memberName }) + ')');
       assert(member.ok && member.value?.settings, 'Saved target required: ' + JSON.stringify(member));
       const currentSettings = member.value.settings as Record<string, unknown>;
       const probe = await ipcOutcome('window.electronAPI.teams.updateMemberSettings(' + request(f.logical, {
-        memberName, expectedFingerprint: 'stale', ...(memberName === 'lead'
+        memberName, expectedFingerprint: 'stale', ...(memberName === 'team-lead'
           ? { targetKind: 'lead', leadRuntime: { model: null, effort: null }, settings: undefined }
           : { settings: currentSettings }),
       }) + ')');
@@ -1252,6 +1768,7 @@ async function verifyTeamReviewFlow(f: Fixture) {
 interface StoredSchedule {
   id: string; teamName: string; executionMode?: string; taskFirst?: boolean; cronExpression: string;
   launchConfig: { cwd: string; prompt: string };
+  hostTarget?: { handleId: string; ownerResourceRef: string; teamResourceRef: string };
 }
 interface StoredRun {
   id: string; teamName: string; status: string; summary?: string; error?: string;
@@ -1261,8 +1778,8 @@ interface StoredRun {
 /**
  * Schedules belong to the one logical team: created from the real team screen with the project
  * chosen in the dialog, stored once under the logical team, fired against the ready project copy
- * (the fixture runtime denies agents, so the launch is refused by the runtime and recorded), and
- * never creatable for a project copy.
+ * through the real pinned SDK, and never creatable for a project copy. The old fork fixture
+ * always denied launch; successful Host dispatch requires its stronger native input proof.
  */
 async function verifySchedules(f: Fixture) {
   assert(cdp);
@@ -1277,7 +1794,7 @@ async function verifySchedules(f: Fixture) {
   await cdp.evaluate('(() => window.__agentTeamsDevStore.getState().openTeamTab(' +
     JSON.stringify(f.logical) + ', ' + JSON.stringify(f.projectA) + '))()');
   await waitFor(visibleTask(f.nativeA, 'PROJECT_A_TASK_ONLY'), 'project A open for schedules');
-  const section = '[data-team-name="' + f.nativeA + '"] [data-section-id="schedules"]';
+  let section = '[data-team-name="' + f.nativeA + '"] [data-section-id="schedules"]';
   await clickSelector(section + ' > div > button', 'Schedules section header');
   const addSchedule = '(() => Array.from(document.querySelectorAll(' + JSON.stringify(section + ' button') + '))' +
     '.find((b) => b.textContent?.trim() === "Add Schedule"))()';
@@ -1287,7 +1804,7 @@ async function verifySchedules(f: Fixture) {
   await cdp.screenshot(path.join(f.screenshots, 'schedules-section.png'));
 
   // 2. Create one through the real dialog; the project is the one shown, set explicitly.
-  await cdp.evaluate('(() => { ' + 'const b = ' + addSchedule + '; b.click(); return true; })()');
+  await clickText(section + ' button', 'Add Schedule');
   await waitFor('Boolean(document.querySelector("#dialog-prompt"))', 'schedule dialog');
   await setField('#dialog-prompt', 'SCHEDULED_PROJECT_A_PROMPT');
   const dialogText = await cdp.evaluate('document.querySelector("[role=dialog]").innerText') as string;
@@ -1296,18 +1813,35 @@ async function verifySchedules(f: Fixture) {
   const create = '(() => Array.from(document.querySelectorAll("[role=dialog] button"))' +
     '.find((b) => b.textContent?.trim() === "Create Schedule"))()';
   await waitFor('(() => { const b = ' + create + '; return Boolean(b) && !b.disabled; })()', 'Create Schedule enabled', 60_000);
-  await cdp.evaluate('(() => { ' + 'const b = ' + create + '; b.click(); return true; })()');
+  await clickText('[role=dialog] button', 'Create Schedule');
   // The team keeps a one-time launch prompt: scheduling asks to review it once, like for any team.
   await clickSelector('#schedule-saved-prompt-reviewed', 'saved prompt review checkbox');
   await waitFor('document.querySelector("#schedule-saved-prompt-reviewed")?.getAttribute("data-state") === "checked"',
     'saved prompt review confirmed');
-  await cdp.evaluate('(() => { ' + 'const b = ' + create + '; b.click(); return true; })()');
+  await clickText('[role=dialog] button', 'Create Schedule');
   await waitFor('!document.querySelector("#dialog-prompt")', 'schedule dialog closed after create');
 
   const created = (await waitForJson<StoredSchedule[]>(
     schedulesFile, (list) => list.length === 1, 'the schedule is stored'
   ))[0];
-  assert.equal(created.teamName, f.logical, 'The schedule must be stored under the logical team');
+  f.host = await captureHistoryFamily(f, created.teamName);
+  assert.equal(created.hostTarget?.handleId, parseHostTeamSelectionKey(f.host.logical.key),
+    'The schedule must retain the explicitly imported logical owner');
+  assert(created.hostTarget?.ownerResourceRef && created.hostTarget.teamResourceRef);
+  await captureNativeSelection(f);
+  // The real provider now contributes usage. Keep the unchanged exact seeded 100/100
+  // budget oracle before the first native turn, on this same explicitly imported family.
+  noteStage('budget-enforcement');
+  await verifyBudgetEnforcement(f);
+  noteStage('mcp-board');
+  await verifyMcpNeverCapturedMessage(f);
+  noteStage('schedules');
+  section = '[data-team-name="' + f.host.a.key + '"] [data-section-id="schedules"]';
+  await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
+    desktopJsLiteral(f.host.logical.key) + ', ' + desktopJsLiteral(f.projectA) + ')');
+  await waitFor(visibleTask(f.host.a.key, 'PROJECT_A_TASK_ONLY'), 'same imported project A board');
+  if (!await cdp.evaluate('Boolean(document.querySelector(' + desktopJsLiteral(section + ' [aria-label="Run now"]') + '))'))
+    await clickSelector(section + ' > div > button', 'Schedules section of the imported family');
   assert.equal(created.launchConfig.cwd, f.projectA, 'The schedule must keep the project it was made for');
   assert.equal(created.launchConfig.prompt, 'SCHEDULED_PROJECT_A_PROMPT');
   await waitFor('document.querySelector(' + JSON.stringify(section) + ').innerText.includes("project-a")',
@@ -1317,18 +1851,18 @@ async function verifySchedules(f: Fixture) {
   // 3. The same single list is shown from the other project, and says which project each is for.
   await selectProject(f, 'project-b');
   await cdp.evaluate('(() => window.__agentTeamsDevStore.getState().openTeamTab(' +
-    JSON.stringify(f.logical) + ', ' + JSON.stringify(f.projectB) + '))()');
-  await waitFor(visibleTask(f.nativeB, 'PROJECT_B_TASK_ONLY'), 'project B open for schedules');
-  const sectionB = '[data-team-name="' + f.nativeB + '"] [data-section-id="schedules"]';
-  const openedB = await cdp.evaluate('Boolean(document.querySelector(' + JSON.stringify(sectionB + ' [aria-label=\"Run now\"]') + '))');
+    JSON.stringify(f.host.logical.key) + ', ' + JSON.stringify(f.projectB) + '))()');
+  await waitFor(visibleTask(f.host.b.key, 'PROJECT_B_TASK_ONLY'), 'project B open for schedules');
+  const sectionB = '[data-team-name="' + f.host.b.key + '"] [data-section-id="schedules"]';
+  const openedB = await cdp.evaluate('Boolean(document.querySelector(' + JSON.stringify(sectionB + ' [aria-label="Run now"]') + '))');
   if (!openedB) await clickSelector(sectionB + ' > div > button', 'Schedules section header of project B');
   await waitFor('document.querySelector(' + JSON.stringify(sectionB) + ').innerText.includes("project-a")',
     'the schedule made for project A is listed under the same team in project B');
 
   // 4. A project copy is never a schedule target; nothing is stored for it.
   const forCopy = await ipcOutcome('window.electronAPI.schedules.create(' + JSON.stringify({
-    teamName: f.nativeA, executionMode: 'agent', taskFirst: true, cronExpression: '0 9 * * 1-5',
-    timezone: 'UTC', launchConfig: { cwd: f.projectA, prompt: 'copy', providerId: 'opencode' },
+    teamName: f.host.a.key, executionMode: 'agent', taskFirst: true, cronExpression: '0 9 * * 1-5',
+    timezone: 'UTC', launchConfig: { cwd: f.projectA, prompt: 'copy', providerId: 'anthropic' },
   }) + ')');
   assert(!forCopy.ok && /project copy|belong to the team/i.test(forCopy.error ?? ''),
     'A schedule for a project copy must be refused: ' + JSON.stringify(forCopy));
@@ -1342,19 +1876,19 @@ async function verifySchedules(f: Fixture) {
   assert.equal((await readSchedules())[0].launchConfig.cwd, f.projectA,
     'A refused move must leave the project of the schedule unchanged');
   const relative = await ipcOutcome('window.electronAPI.schedules.create(' + JSON.stringify({
-    teamName: f.logical, executionMode: 'agent', taskFirst: true, cronExpression: '0 9 * * 1-5',
-    timezone: 'UTC', launchConfig: { cwd: 'project-a', prompt: 'relative', providerId: 'opencode' },
+    teamName: f.host.logical.key, executionMode: 'agent', taskFirst: true, cronExpression: '0 9 * * 1-5',
+    timezone: 'UTC', launchConfig: { cwd: 'project-a', prompt: 'relative', providerId: 'anthropic' },
   }) + ')');
   assert(!relative.ok && /absolute folder/i.test(relative.error ?? ''),
     'A relative project folder must be refused: ' + JSON.stringify(relative));
 
   // 5. Run now: the work goes to the copy of the chosen project; the run is recorded either way.
   const runsFile = path.join(schedulesDir, 'runs', created.id + '.json');
-  const tasksOfCopy = path.join(f.claudeRoot, 'tasks', f.nativeA);
+  const otherBefore = await hostRead<BackendTeamSnapshot>(f.host.b, 'team.snapshot');
   await selectProject(f, 'project-a');
   await cdp.evaluate('(() => window.__agentTeamsDevStore.getState().openTeamTab(' +
-    JSON.stringify(f.logical) + ', ' + JSON.stringify(f.projectA) + '))()');
-  await waitFor(visibleTask(f.nativeA, 'PROJECT_A_TASK_ONLY'), 'project A open for the run');
+    JSON.stringify(f.host.logical.key) + ', ' + JSON.stringify(f.projectA) + '))()');
+  await waitFor(visibleTask(f.host.a.key, 'PROJECT_A_TASK_ONLY'), 'project A open for the run');
   const runNow = section + ' button[aria-label="Run now"]';
   if (!await cdp.evaluate('Boolean(document.querySelector(' + JSON.stringify(runNow) + '))')) {
     await clickSelector(section + ' > div > button', 'Schedules section header of project A');
@@ -1366,40 +1900,32 @@ async function verifySchedules(f: Fixture) {
     'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS
   );
   const recorded = runs[0];
-  assert.equal(recorded.teamName, f.logical, 'The run belongs to the logical team');
-  // The fixture runtime denies every agent, so the launch of the copy is refused by it: the work
-  // is saved, the run is a recorded skip (never a failure that counts toward auto-pause).
-  assert.equal(recorded.status, 'skipped', 'Unexpected run: ' + JSON.stringify(recorded));
-  assert.match(recorded.summary ?? '',
-    /^Task saved; (selected agent did not become ready|team launch failed)/,
-    'Unexpected run reason: ' + JSON.stringify(recorded));
+  assert.equal(recorded.teamName, f.host.logical.key, 'The run belongs to the original imported logical team');
   assert(recorded.linkedTaskId, 'The run must link the task it saved: ' + JSON.stringify(recorded));
-  assert.equal(recorded.executionTeamName, f.nativeA,
+  assert.equal(recorded.executionTeamName, f.host.a.key,
     'The run must say which project copy holds its task: ' + JSON.stringify(recorded));
-  const taskFile = await readJsonFile<Record<string, unknown>>(
-    path.join(tasksOfCopy, recorded.linkedTaskId + '.json')
-  ).catch(() => null);
+  const taskFile = (await hostRead<BackendTeamSnapshot>(f.host.a, 'team.snapshot')).tasks
+    .find(task => task.id === recorded.linkedTaskId);
   assert(taskFile, 'The scheduled task must be on the board of the project copy');
   assert(JSON.stringify(taskFile).includes('SCHEDULED_PROJECT_A_PROMPT'),
     'The task on the copy must carry the scheduled instructions');
-  assert.deepEqual(
-    (await readdir(path.join(f.claudeRoot, 'tasks', f.nativeB))).sort(), ['1.json'],
-    'The other project must not get the scheduled task'
-  );
-  assert.deepEqual(await readdir(path.join(f.claudeRoot, 'tasks', f.logical)), [],
+  assert.deepEqual((await hostRead<BackendTeamSnapshot>(f.host.b, 'team.snapshot')).tasks,
+    otherBefore.tasks, 'The other project must not get the scheduled task');
+  assert.deepEqual((await hostRead<BackendTeamSnapshot>(f.host.logical, 'team.snapshot')).tasks, [],
     'The logical team must never get a board of its own');
+  await verifyScheduledNativeEffect(f, recorded);
   await cdp.screenshot(path.join(f.screenshots, 'schedule-run.png'));
 
   // 6. The global Schedules page opens the same dialog without any project: editing a schedule
   // made for project B must keep B, although the team was created in project A.
   const forB = await ipcOutcome('window.electronAPI.schedules.create(' + JSON.stringify({
-    teamName: f.logical, executionMode: 'agent', taskFirst: true, reviewedSavedPrompt: true,
+    teamName: f.host.logical.key, executionMode: 'agent', taskFirst: true, reviewedSavedPrompt: true,
     label: 'SCHEDULE_FOR_B', cronExpression: '0 9 * * 1-5', timezone: 'UTC',
     launchConfig: { cwd: f.projectB, prompt: 'SCHEDULED_PROJECT_B_PROMPT', providerId: 'anthropic' },
   }) + ')');
   assert(forB.ok, 'A schedule for project B must be accepted: ' + JSON.stringify(forB));
   const gone = await ipcOutcome('window.electronAPI.schedules.create(' + JSON.stringify({
-    teamName: f.logical, executionMode: 'agent', taskFirst: true, reviewedSavedPrompt: true,
+    teamName: f.host.logical.key, executionMode: 'agent', taskFirst: true, reviewedSavedPrompt: true,
     cronExpression: '0 9 * * 1-5', timezone: 'UTC',
     launchConfig: { cwd: path.join(f.root, 'no-such-project'), prompt: 'never', providerId: 'anthropic' },
   }) + ')');
@@ -1441,12 +1967,12 @@ async function verifySchedules(f: Fixture) {
 
 /**
  * Hosted web and MCP use the HTTP control API of the app: create a per-project team there (the
- * history mode is required), launch it in a project it never ran in, retry after the denied run,
- * and check that the copy is made by the launch of the app (index, copy files, progress named
- * after the team) and that refusals change nothing.
+ * history mode is required), launch it in a project it never ran in, retain the original retry,
+ * and check the same saved copy, review policy, logical progress and no-effect refusals through
+ * the actual public Host product. Detached legacy files remain unchanged.
  */
 async function verifyHttpCreateAndLaunch(f: Fixture) {
-  assert(cdp);
+  assert(cdp && f.host);
   const status = await cdp.evaluate('(async () => window.electronAPI.httpServer.start())()') as {
     running: boolean; port: number;
   };
@@ -1464,68 +1990,89 @@ async function verifyHttpCreateAndLaunch(f: Fixture) {
       body: await response.json().catch(() => null) as Record<string, unknown> | null,
     };
   };
-  const team = 'http-' + f.logical.slice('history-'.length);
-  const teamDir = path.join(f.rootTeams, team);
+  const canonicalName = 'http-' + f.logical.slice('history-'.length);
+  const teamDir = path.join(f.rootTeams, canonicalName);
+  const command = () => { const commandId = randomUUID(); return { commandId, idempotencyKey: commandId }; };
   // The contexts index keys a Windows project folder in lower case.
   const projectKey = (value: string) =>
     process.platform === 'win32' ? path.normalize(value).toLowerCase() : value;
 
   // 1. The history mode is required over HTTP; a per-project team is the same draft as in the app.
-  const withoutMode = await call('POST', '/api/teams', { teamName: team, cwd: f.projectA, members: [] });
+  const withoutMode = await call('POST', '/api/teams', { teamName: canonicalName, cwd: f.projectA, members: [], command: command() });
   assert.equal(withoutMode.status, 400, 'HTTP create without a mode: ' + JSON.stringify(withoutMode));
   assert.equal(withoutMode.body?.code, 'PROJECT_CONTEXT_MODE_REQUIRED');
-  // Anthropic, like the launch settings section: the denying runtime accepts the launch and then
-  // refuses it on every platform (an OpenCode lead meets the startup cleanup gate on Windows).
+  // The normal pinned SDK uses the same owned model boundary as the earlier project-affinity proof.
   const created = await call('POST', '/api/teams', {
-    teamName: team, projectContextMode: 'per_project', displayName: 'HTTP per-project team', cwd: f.projectA,
-    providerId: 'anthropic',
+    teamName: canonicalName, projectContextMode: 'per_project', displayName: 'HTTP per-project team', cwd: f.projectA,
+    providerId: 'anthropic', command: command(),
     members: [{ name: 'alice', role: 'Developer' }],
   });
   assert.equal(created.status, 201, 'HTTP create: ' + JSON.stringify(created));
   assert.equal(created.body?.projectContextMode, 'per_project');
-  assert.equal((await readJsonFile(path.join(teamDir, 'team.meta.json'))).projectContextMode, 'per_project');
+  assert.equal(typeof created.body?.teamName, 'string');
+  const team = hostKey(String(asRecord(created.body).teamName)), logical = Object.freeze({ key: team, name: canonicalName });
+  httpNativeSelection = Object.freeze({ logical, projectPath: f.projectC });
+  const route = '/api/teams/' + encodeURIComponent(team);
+  const detail = async (key = team) => {
+    const result = await call('GET', '/api/teams/' + encodeURIComponent(key) + '?configuration=1');
+    assert.equal(result.status, 200, 'Original HTTP configuration must remain readable');
+    return asRecord(result.body);
+  };
+  assert.equal(asRecord((await detail()).config).projectContextMode, 'per_project');
+  assert.equal(await hostRead(logical, 'team.launch.read'), null, 'The logical definition is never a native launch');
   await assert.rejects(readFile(path.join(teamDir, 'config.json')), { code: 'ENOENT' });
   // A review flow saved before the team ever ran: no board exists yet, the team keeps it.
   const teamFlow = { reviewFlow: 'lead_then_human', reviewFlowPrompt: 'E2E new copy' };
-  const flowSaved = await ipcOutcome('window.electronAPI.reviewFlow.setTeamOverride(' +
-    JSON.stringify(team) + ', ' + JSON.stringify(teamFlow) + ')');
+  const flowSaved = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.reviewFlow.setTeamOverride(' +
+    JSON.stringify(team) + ', ' + JSON.stringify(teamFlow) + ');})()');
   assert(flowSaved.ok, 'The review flow of a team that never ran must be saved: ' + JSON.stringify(flowSaved));
 
   // 2. Launch it in a project it never ran in: one copy, made from the definition, in that folder.
-  const launched = await call('POST', '/api/teams/' + team + '/launch', { cwd: f.projectC });
-  const index = await waitForJson<{ contexts: { projectPath: string; executionTeamName: string }[] }>(
-    path.join(teamDir, 'project-contexts.json'),
-    (value) => value.contexts?.length === 1,
-    'the project copy of the HTTP launch is registered'
-  );
-  const copy = index.contexts[0];
-  assert.equal(projectKey(copy.projectPath), projectKey(f.projectC),
+  const original = await detail(), saved = asRecord(original.savedRequest);
+  assert.match(String(saved.savedSettingsFingerprint), /^[a-f0-9]{64}$/);
+  const request = Object.freeze({ cwd: f.projectC, command: Object.freeze(command()),
+    savedSettingsFingerprint: saved.savedSettingsFingerprint });
+  const launched = await call('POST', route + '/launch', request);
+  assert.equal(launched.status, 200, 'HTTP launch: ' + JSON.stringify(launched));
+  const runIds = [String(launched.body?.runId)];
+  const replay = await call('POST', route + '/launch', request);
+  assert.equal(replay.status, 200); assert.equal(replay.body?.runId, launched.body?.runId,
+    'The exact original command/body must replay its one admitted run');
+  const copy = await captureHttpProject();
+  assert.equal(projectKey(copy.projectPath!), projectKey(f.projectC),
     'The copy must belong to the project of the launch');
-  assert.match(copy.executionTeamName, /^ptc-[a-f0-9]{24}$/);
-  const copyMeta = await readJsonFile(path.join(f.rootTeams, copy.executionTeamName, 'team.meta.json'));
-  assert.equal(copyMeta.projectContextMode, 'shared', 'A copy is an ordinary team');
-  assert(!('reviewFlowSettings' in copyMeta), 'The review flow of the team must not enter the copy metadata');
-  const copyBoard = await waitForJson(path.join(f.rootTeams, copy.executionTeamName, 'kanban-state.json'),
-    (board) => board.reviewFlow === 'lead_then_human', 'the new project copy takes the review flow of its team');
+  const copyMeta = await detail(copy.key);
+  assert.equal(asRecord(copyMeta.config).projectContextMode, 'shared', 'A copy is an ordinary team');
+  const copyPolicy = await hostRead<BackendReviewFlowView>(copy, 'team.review-flow.read');
+  assert.deepEqual(copyPolicy.settings, teamFlow, 'The child board reads its inherited review policy');
+  const childOverride = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.reviewFlow.setTeamOverride(' +
+    JSON.stringify(copy.key) + ',{reviewFlow:"human_approval",reviewFlowPrompt:"must not persist"});})()');
+  assert(!childOverride.ok && /read-only-project-history/.test(childOverride.error ?? ''),
+    'A project copy cannot gain an independent review-policy override');
+  assert.deepEqual(await hostRead(copy, 'team.review-flow.read'), copyPolicy, 'Rejected child override cannot change its policy');
+  const copyBoard = (await hostRead<BackendTeamSnapshot>(copy, 'team.snapshot')).kanbanState;
+  assert.equal(copyBoard.reviewFlow, 'lead_then_human', 'The new copy inherits its logical review flow');
   assert.equal(copyBoard.reviewFlowPrompt, 'E2E new copy');
   // Even before its first run is ready, the copy is reported as a project of the team (never its own entry).
-  const flowOverview = await ipcOutcome('window.electronAPI.reviewFlow.getOverview()');
+  const flowOverview = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.reviewFlow.getOverview();})()');
   const httpTeamFlow = (flowOverview.value?.projectTeams as Record<string, {
     projects: { executionTeamName: string }[];
   }> | undefined)?.[team];
-  assert(httpTeamFlow?.projects.some((project) => project.executionTeamName === copy.executionTeamName),
+  assert(httpTeamFlow?.projects.some((project) => project.executionTeamName === copy.key),
     'The review flow overview must fold the new copy into its team: ' + JSON.stringify(httpTeamFlow));
-  assert.equal(projectKey(String(copyMeta.cwd)), projectKey(f.projectC));
+  assert.equal(projectKey(String(asRecord(copyMeta.savedRequest).cwd)), projectKey(f.projectC));
+  assert.equal(await hostRead(logical, 'team.launch.read'), null);
+  assert.deepEqual((await hostRead<BackendTeamSnapshot>(logical, 'team.snapshot')).tasks, []);
   await assert.rejects(readFile(path.join(teamDir, 'config.json')), { code: 'ENOENT' },
     'The team itself must never become a runnable team');
-  // The fixture runtime denies every agent: the run is accepted, then fails.
-  assert.equal(launched.status, 200, 'HTTP launch: ' + JSON.stringify(launched));
+  // Only an actual terminal failed run permits a separately authored retry intent.
   const settle = async (runId: string) => {
     const deadline = Date.now() + 90_000;
     for (;;) {
       const progress = await call('GET', '/api/teams/provisioning/' + encodeURIComponent(runId));
       assert.equal(progress.status, 200, 'Provisioning status: ' + JSON.stringify(progress));
       assert.equal(progress.body?.teamName, team, 'The progress must name the team, not its copy');
+      assert.equal(progress.body?.runId, runId);
       const state = progress.body?.state;
       if (['ready', 'failed', 'cancelled', 'disconnected'].includes(String(state))) return state;
       assert(Date.now() < deadline, 'The HTTP launch did not settle: ' + JSON.stringify(progress.body));
@@ -1534,108 +2081,283 @@ async function verifyHttpCreateAndLaunch(f: Fixture) {
   };
   let finalState = await settle(String(launched.body?.runId));
   if (finalState !== 'ready') {
-    // A failed first run leaves the copy reserved; a retry in the same project reuses it.
-    const retry = await call('POST', '/api/teams/' + team + '/launch', { cwd: f.projectC });
+    assert.equal(finalState, 'failed', 'Cancellation or disconnection cannot authorize a new launch intent');
+    const failed = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+    assert.equal(failed.launchId, parseHostTeamRunId(runIds[0]!).launchId);
+    assert(failed.members.some(member => member.status === 'failed'));
+    const retry = await call('POST', route + '/launch', { ...request, command: command() });
     assert.equal(retry.status, 200, 'Retry in the same project: ' + JSON.stringify(retry));
     finalState = await settle(String(retry.body?.runId));
-    const retried = await readJsonFile<{ contexts: { executionTeamName: string }[] }>(
-      path.join(teamDir, 'project-contexts.json')
-    );
-    assert.deepEqual(retried.contexts.map((row) => row.executionTeamName), [copy.executionTeamName],
-      'The retry must reuse the copy of the project');
+    runIds.push(String(retry.body?.runId));
+    assert.deepEqual(await captureHttpProject(), copy, 'The retry must reuse the original project copy');
   }
+  const execution = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+  assert.equal(execution.launchId, parseHostTeamRunId(runIds.at(-1)!).launchId);
+  if (finalState === 'ready') {
+    assert.equal(execution.ready, 2); assert.equal(execution.expected, 2);
+    for (const member of execution.members) {
+      const runtime = await hostRead<BackendRuntimeSnapshot>(copy, 'runtime.read', {
+        memberId: member.memberId, expectedGeneration: member.generation });
+      assert.equal(runtime.generation, member.generation); assert.equal(runtime.custody, 'owned');
+      assert(runtime.attached && member.nativeReady && member.usable);
+    }
+  } else assert.equal(finalState, 'failed');
   await cdp.screenshot(path.join(f.screenshots, 'http-launch.png'));
 
   // 3. The app and HTTP list the same rows. A copy is folded into its team once it was ready;
   // a copy whose first run never got ready stays visible (the list hides only proven copies).
   const listTeams = async () => await cdp!.evaluate(
-    '(async () => (await window.electronAPI.teams.list()).map((t) => t.teamName))()'
+    '(async () => {const {api}=await import("/api/index.ts");return (await api.teams.list()).map((t) => t.teamName);})()'
   ) as string[];
   if (finalState === 'ready') {
     // Readiness of the copy is confirmed in the background after the run reports ready.
-    await waitFor('(async () => !(await window.electronAPI.teams.list()).some((t) => t.teamName === ' +
-      JSON.stringify(copy.executionTeamName) + '))()', 'the ready copy is folded into its team');
+    await waitFor('(async () => {const {api}=await import("/api/index.ts");return !(await api.teams.list()).some((t) => t.teamName === ' +
+      JSON.stringify(copy.key) + ');})()', 'the ready copy is folded into its team');
   }
   const listed = await listTeams();
   const httpList = await call('GET', '/api/teams');
   const httpNames = (httpList.body as unknown as { teamName: string }[]).map((t) => t.teamName);
   const ours = (names: string[]) =>
-    names.filter((name) => name === team || name === copy.executionTeamName).sort();
+    names.filter((name) => name === team || name === copy.key).sort();
   assert(listed.includes(team), 'The app must list the team created over HTTP');
   assert.deepEqual(ours(httpNames), ours(listed), 'HTTP and the app must list the same rows');
 
-  // 4. Refusals change nothing: a copy by its own name, a folder that does not exist, and a
-  // second project while the first copy is not reconciled (the failed run above).
-  const byCopyName = await call('POST', '/api/teams/' + f.nativeA + '/launch', { cwd: f.projectA });
+  // 4. Refusals change nothing. Native custody, not a terminal progress label, decides whether
+  // another project is blocked: a failed but fully released launch is not an unresolved owner.
+  const beforeRefusals = nativeObservations.length;
+  const byCopyName = await call('POST', '/api/teams/' + encodeURIComponent(f.host.a.key) + '/launch', { cwd: f.projectA, command: command() });
   assert.equal(byCopyName.status, 409, 'Copy by name: ' + JSON.stringify(byCopyName));
   assert.equal(byCopyName.body?.code, 'PROJECT_COPY_NOT_LAUNCHABLE');
   const fixtureIndex = await readFile(f.indexPath, 'utf8');
-  const missing = await call('POST', '/api/teams/' + f.logical + '/launch', {
-    cwd: path.join(f.root, 'no-such-project'),
+  const oldSettings = asRecord((await detail(f.host.logical.key)).savedRequest);
+  const missing = await call('POST', '/api/teams/' + encodeURIComponent(f.host.logical.key) + '/launch', {
+    cwd: path.join(f.root, 'no-such-project'), command: command(), savedSettingsFingerprint: oldSettings.savedSettingsFingerprint,
   });
   assert.equal(missing.status, 400, 'Missing folder: ' + JSON.stringify(missing));
   assert.equal(await readFile(f.indexPath, 'utf8'), fixtureIndex,
     'A refused launch must not touch the contexts index');
-  if (finalState !== 'ready') {
-    const elsewhere = await call('POST', '/api/teams/' + team + '/launch', { cwd: f.projectA });
+  const currentLaunch = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+  assert.equal(currentLaunch.launchId, execution.launchId);
+  const originalMembers = (launch: BackendLaunchSnapshot) => launch.members.map(({ memberId, generation, attemptId }) =>
+    ({ memberId, generation, attemptId }));
+  assert.deepEqual(originalMembers(currentLaunch), originalMembers(execution));
+  const currentRuntime = await Promise.all(currentLaunch.members.map(async member => {
+    if (member.generation === null) { assert(member.noAllocation); return null; }
+    const runtime = await hostRead<BackendRuntimeSnapshot>(copy, 'runtime.read', {
+      memberId: member.memberId, expectedGeneration: member.generation });
+    assert.equal(runtime.generation, member.generation); assert.notEqual(runtime.custody, 'unknown');
+    return runtime;
+  }));
+  const recheckedLaunch = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+  assert.equal(recheckedLaunch.launchId, execution.launchId);
+  assert.deepEqual(originalMembers(recheckedLaunch),
+    originalMembers(currentLaunch), 'The original HTTP attempt cannot change during its custody read');
+  const blockedByOriginal = recheckedLaunch.members.some(member => ['pending-bootstrap', 'pending-human'].includes(member.status)) ||
+    currentRuntime.some(runtime => runtime?.attached && runtime.custody === 'owned');
+  if (blockedByOriginal) {
+    const elsewhere = await call('POST', route + '/launch', { ...request, cwd: f.projectA, command: command() });
     assert.equal(elsewhere.status, 409, 'Second project: ' + JSON.stringify(elsewhere));
     assert.equal(elsewhere.body?.code, 'TEAM_PROJECT_CONTEXT_RUNNING');
-    const after = await readJsonFile<{ contexts: unknown[] }>(path.join(teamDir, 'project-contexts.json'));
-    assert.equal(after.contexts.length, 1, 'A refused launch must release its reservation');
+    assert.deepEqual(await captureHttpProject(), copy, 'A refused launch cannot retain another project reservation');
+  } else {
+    assert.equal(finalState, 'failed', 'A ready original must still have its observed native custody');
+    for (const [index, runtime] of currentRuntime.entries()) if (runtime) {
+      assert.equal(runtime.custody, 'released'); assert.equal(runtime.attached, false);
+      assert(['closed', 'unopened'].includes(runtime.phase));
+      if (runtime.phase === 'unopened') assert(recheckedLaunch.members[index]!.noAllocation && !runtime.sealed);
+      assert(runtime.inputs.every(input => input.phase === 'terminal' && input.terminal !== undefined));
+      assert(runtime.interactions.every(interaction => interaction.phase === 'resolved'));
+    }
   }
+  assert.equal(nativeObservations.length, beforeRefusals, 'Refused HTTP launch cannot deliver model input');
+  await assertSourceArchive(f);
   const shared = await call('POST', '/api/teams', {
-    teamName: team + '-shared', cwd: f.projectA, projectContextMode: 'shared', members: [],
+    teamName: canonicalName + '-shared', cwd: f.projectA, projectContextMode: 'shared', members: [], command: command(),
   });
   assert.equal(shared.status, 201, 'Explicit shared create: ' + JSON.stringify(shared));
   assert.equal(shared.body?.projectContextMode, 'shared');
-  return { team, launchStatus: launched.status, finalState, copy: copy.executionTeamName };
+  hostKey(String(shared.body?.teamName));
+  return { team, launchStatus: launched.status, finalState, copy: copy.name, copyKey: copy.key,
+    nativeLaunchIds: runIds.map(runId => {
+      const original = parseHostTeamRunId(runId);
+      assert.equal(original.handleId, parseHostTeamSelectionKey(copy.key)); return original.launchId;
+    }) };
 }
 
-interface McpTool {
-  name: string;
-  execute(args: Record<string, unknown>): Promise<unknown>;
+interface HistoryMcpClient {
+  connect(transport: unknown): Promise<void>;
+  callTool(input: { name: string; arguments: Record<string, unknown> }, schema: undefined,
+    options: { timeout: number }): Promise<{ isError?: boolean; content: { type: string; text?: string }[];
+      structuredContent?: { code?: string; outcome?: string } }>;
+  close(): Promise<void>;
 }
 
-/**
- * The MCP board tools of an external client on a per-project team, through the real tools of the
- * MCP server (its source), the controller package and the HTTP control API of this app: the board
- * of the project named by projectPath is used and no other; without a project, in a project without
- * history or while a launch is pending there, the call is refused with a code and writes nothing;
- * a project copy named exactly and an ordinary team work as before. The app shows what was written
- * in the project it belongs to. Nothing here reaches the runtime.
- */
-async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState: unknown }) {
-  assert(cdp);
-  const { registerTools } = await import(
-    pathToFileURL(path.join(repoRoot, 'mcp-server', 'src', 'tools', 'index.ts')).href
-  ) as { registerTools(server: { addTool(tool: McpTool): void }): void };
-  const tools = new Map<string, McpTool>();
-  registerTools({ addTool: (tool) => { tools.set(tool.name, tool); } });
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const tool = tools.get(name);
-    assert(tool, 'Missing MCP tool ' + name);
-    const result = await tool.execute({ claudeDir: f.claudeRoot, ...args }) as {
-      content: { text: string }[];
-    };
-    return result.content[0].text;
+/** Actual trusted Copy and native clipboard, followed by the standard MCP SDK transport. */
+async function connectHistoryMcp() {
+  assert(cdp && nativeSelection && app && debuggerPort !== null && originalBrowserWebSocket);
+  await cdp.evaluate('window.__agentTeamsDevStore.getState().openSettingsTab("externalAgentConnection")');
+  await waitFor('(async()=>{const info=await window.electronAPI.externalAgentConnection.getConnectionInfo();' +
+    'return info.mcp.status==="ready"&&info.control.status==="ready";})()', 'actual authenticated MCP server');
+  const info = await cdp.evaluate('window.electronAPI.externalAgentConnection.getConnectionInfo()') as ConnectionInfoV1;
+  assert.equal(info.mcp.authentication, 'bearer'); assert(info.mcp.url);
+  assert(!/"(?:token|registrationToken|headers)"|Bearer /.test(JSON.stringify(info)), 'Public discovery must not expose registration');
+  await clickText('[role=tab]', 'Set up manually'); await clickText('[role=tab]', 'Other MCP client');
+  // Reuse only this harness's original debugger; Copy must not enable external renderer access.
+  await nativeSelection.assertCurrent();
+  assert.equal(app.exitCode, null); assert.equal(app.signalCode, null);
+  const versionResponse = await fetch('http://127.0.0.1:' + debuggerPort + '/json/version', { redirect: 'error' });
+  assert(versionResponse.ok);
+  const version = asRecord(await versionResponse.json());
+  assert.equal(version.webSocketDebuggerUrl, originalBrowserWebSocket, 'The original browser debugger cannot be replaced');
+  await nativeSelection.assertCurrent();
+  assert.equal(app.exitCode, null); assert.equal(app.signalCode, null);
+  const browser = await CdpClient.connect(originalBrowserWebSocket);
+  let authorization = '';
+  try {
+    await browser.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await cdp.send('Page.bringToFront');
+    const previousClipboard = await cdp.evaluate('navigator.clipboard.readText()');
+    try {
+      await clickText('button', 'Copy setup');
+      await waitFor('Array.from(document.querySelectorAll("[role=status]")).some(e=>e.getClientRects().length&&' +
+        'e.textContent.includes("Copied. Complete the setup in your agent."))', 'real native Copy completed');
+      let config: Record<string, unknown>;
+      try { config = asRecord(JSON.parse(String(await cdp.evaluate('navigator.clipboard.readText()')))); }
+      catch { throw new Error('Actual Copy did not produce its registration config'); }
+      assert.equal(config.url, info.mcp.url); authorization = String(asRecord(config.headers).Authorization);
+      assert(/^Bearer [\w-]{43}$/.test(authorization), 'Actual Copy must supply a private registration credential');
+    } finally { await cdp.evaluate('navigator.clipboard.writeText(' + desktopJsLiteral(previousClipboard) + ')'); }
+  } finally { try { await browser.send('Browser.resetPermissions'); } finally { await browser.close(); } }
+  const sdk = createRequire(path.join(repoRoot, 'packages/legacy-agent-host/package.json'));
+  const { Client } = sdk('@modelcontextprotocol/sdk/client/index.js') as { Client: new(info: {name:string;version:string}) => HistoryMcpClient };
+  const { StreamableHTTPClientTransport } = sdk('@modelcontextprotocol/sdk/client/streamableHttp.js') as {
+    StreamableHTTPClientTransport: new(url: URL, options: {requestInit:{headers:{Authorization:string}}}) => unknown };
+  const client = externalMcpClient = new Client({ name: 'TEST-project-history', version: '1' });
+  try { await client.connect(new StreamableHTTPClientTransport(new URL(info.mcp.url), { requestInit: { headers: { Authorization: authorization } } })); }
+  catch { throw new Error('Actual copied registration could not connect to its original MCP server'); }
+  const assertCurrent = async () => {
+    const current = await cdp!.evaluate('window.electronAPI.externalAgentConnection.getConnectionInfo()') as ConnectionInfoV1;
+    assert.deepEqual(current.context, info.context, 'No silent MCP context retarget');
+    assert.equal(current.mcp.generation, info.mcp.generation, 'The original MCP server cannot be replaced');
+    assert.equal(current.mcp.url, info.mcp.url); assert.equal(current.mcp.status, 'ready');
   };
+  const call = async (name: string, args: Record<string, unknown>) => {
+    await assertCurrent();
+    const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
+    await assertCurrent();
+    const text = result.content.filter(row=>row.type==='text').map(row=>row.text ?? '').join('\n');
+    if (result.isError) throw Object.assign(new Error(text), result.structuredContent);
+    return text;
+  };
+  const discovery = JSON.parse(await call('app_get_connection_info', {})) as ConnectionInfoV1;
+  assert.deepEqual(discovery.context, info.context); assert.equal(discovery.mcp.url, info.mcp.url);
+  assert(!JSON.stringify(discovery).includes(authorization.slice(7)), 'MCP discovery must not disclose its credential');
   const refusal = async (name: string, args: Record<string, unknown>) => {
-    const outcome = await call(name, args).then(() => null, (error: Error & { code?: string }) => error);
+    const outcome = await call(name, args).then(() => null, (error: Error & { code?: string; outcome?: string }) => error);
     assert(outcome, name + ' must be refused: ' + JSON.stringify(args));
     return outcome;
   };
-  const taskFiles = async (team: string) =>
-    (await readdir(path.join(f.claudeRoot, 'tasks', team)).catch(() => [] as string[])).sort();
-  const inbox = (team: string, member: string) =>
-    readFile(path.join(f.rootTeams, team, 'inboxes', member + '.json'), 'utf8').catch(() => '');
+  return { call, refusal, assertCurrent };
+}
+/** Complete original outbox, including entries deliberately hidden by the user queue projection. */
+async function readMcpOutbox(teamName: string) {
+  assert(nativeSelection && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(teamName));
+  await nativeSelection.assertCurrent();
+  const parent = path.join(nativeSelection.storageRoot, 'teams', teamName, '.host-owner');
+  assert.equal(await realpath(parent), parent);
+  const parentBefore = await lstat(parent, { bigint: true }), directory = path.join(parent, 'outbox');
+  assert(parentBefore.isDirectory());
+  const identity = (stat: BigIntStats) => [stat.dev, stat.ino, stat.uid, stat.mode, stat.birthtimeNs];
+  const stable = (stat: BigIntStats) => [...identity(stat), stat.nlink, stat.size, stat.mtimeNs, stat.ctimeNs];
+  const checkParent = async () => { assert.equal(await realpath(parent), parent);
+    assert.deepEqual(identity(await lstat(parent, { bigint: true })), identity(parentBefore)); await nativeSelection!.assertCurrent(); };
+  const before = await lstat(directory, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null; throw error;
+  });
+  if (!before) { await checkParent(); return { present: false, ownerIdentity: identity(parentBefore), files: [] }; }
+  assert(before.isDirectory() && !before.isSymbolicLink()); assert.equal(await realpath(directory), directory);
+  const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+  assert(entries.length <= 256 && entries.every(entry => entry.isFile() && !entry.isSymbolicLink()));
+  const files = []; let bytes = 0;
+  for (const entry of entries) {
+    const file = path.join(directory, entry.name), stat = await lstat(file, { bigint: true });
+    assert(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 1024n * 1024n); assert.equal(await realpath(file), file);
+    bytes += Number(stat.size); assert(bytes <= 8 * 1024 * 1024);
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      assert.deepEqual(stable(await handle.stat({ bigint: true })), stable(stat));
+      const data = await handle.readFile(); assert.equal(data.length, Number(stat.size));
+      assert.deepEqual(stable(await handle.stat({ bigint: true })), stable(stat));
+      assert.deepEqual(stable(await lstat(file, { bigint: true })), stable(stat));
+      files.push({ name: entry.name, identity: identity(stat), digest: createHash('sha256').update(data).digest('hex') });
+    } finally { await handle.close(); }
+  }
+  assert.deepEqual(stable(await lstat(directory, { bigint: true })), stable(before)); await checkParent();
+  return { present: true, ownerIdentity: identity(parentBefore), identity: identity(before), files };
+}
+async function readMcpInboxes(team: HistoryHostTeam) {
+  const snapshot = await hostRead<BackendTeamSnapshot>(team, 'team.snapshot');
+  assert.equal(snapshot.teamName, team.name);
+  const queues = await Promise.all(snapshot.members.map(async member => {
+    const value = await hostRead<BackendQueuedUserMessages>(team, 'team.queue.read', { member: member.name });
+    assert.equal(value.nextCursor ?? null, null); return { member: member.name, messages: value.messages };
+  }));
+  return { messages: snapshot.messages, queues, outbox: await readMcpOutbox(snapshot.teamName) };
+}
+/** Before the first original native turn; later launch-settings deliberately captures B. */
+async function verifyMcpNeverCapturedMessage(f: Fixture) {
+  assert(f.host && !externalMcpConnection);
+  externalMcpConnection = await connectHistoryMcp();
+  const original = await Promise.all([f.host.a, f.host.b].map(readMcpInboxes));
+  const generations = async () => Promise.all([f.host!.a, f.host!.b].map(async team => {
+    const launch = await hostRead<BackendLaunchSnapshot | null>(team, 'team.launch.read');
+    assert(!launch || launch.members.every(member=>member.generation===null && member.noAllocation));
+    return launch && { launchId: launch.launchId, members: launch.members.map(({memberId,generation,attemptId})=>({memberId,generation,attemptId})) };
+  }));
+  assert.equal((await hostRead<BackendTeamSnapshot>(f.host.b, 'team.snapshot')).runtimeNeverLaunched, true);
+  const before = await generations(), nativeBefore = nativeObservations.length;
+  const offline = await externalMcpConnection.refusal('message_send', { teamName: f.host.logical.key,
+    projectPath: f.projectB, expectedBoard: f.host.b.key, commandId: randomUUID(),
+    from: 'user', to: 'alice', text: 'MCP_BOARD_MESSAGE_PROJECT_B' });
+  assert.equal(offline.code, 'invalid'); assert.equal(offline.outcome, 'rejected');
+  assert.deepEqual(await Promise.all([f.host.a, f.host.b].map(readMcpInboxes)), original);
+  assert.deepEqual(await generations(), before); assert.equal(nativeObservations.length, nativeBefore);
+  neverCapturedMcpRefusal = offline.code; await assertSourceArchive(f);
+}
+
+/** Authenticated external board tools retain original project affinity and visible UI effects. */
+async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState: unknown }) {
+  assert(cdp && f.host && externalMcpConnection && externalMcpClient && neverCapturedMcpRefusal);
+  await externalMcpConnection.assertCurrent();
+  const { call, refusal } = externalMcpConnection;
+  // Import the same stopped shared partner through its original Launch dialog, then Close.
+  await selectProject(f, 'project-a'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
+  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch Team"]', 'original shared partner Launch');
+  const selectedHost = 'Array.from(document.querySelector("[role=dialog]")?.querySelectorAll("span") ?? [])' +
+    '.map(span=>span.textContent?.trim()).find(text=>text?.startsWith("host-team:"))';
+  await waitFor('Boolean(' + selectedHost + ')', 'shared partner captured selection');
+  const shared: HistoryHostTeam = { key: hostKey(String(await cdp.evaluate(selectedHost))), name: f.partnerA };
+  assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).teamName, f.partnerA);
+  await clickText('[role=dialog] button', 'Close');
+  assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).runtimeNeverLaunched, true);
+  await assertSourceArchive(f);
+  const taskFiles = async (team: HistoryHostTeam) => (await hostRead<BackendTeamSnapshot>(team, 'team.snapshot')).tasks;
   const indexBefore = await readFile(f.indexPath, 'utf8');
-  const logicalTasksBefore = await taskFiles(f.logical);
-  const copyBTasksBefore = await taskFiles(f.nativeB);
-  const logical = { teamName: f.logical };
+  const logicalTasksBefore = await taskFiles(f.host.logical);
+  const copyBTasksBefore = await taskFiles(f.host.b);
+  const logical = { teamName: f.host.logical.key };
+  const control = await cdp.evaluate('window.electronAPI.httpServer.getStatus()') as {running:boolean;port:number};
+  assert(control.running);
+  for (const team of [f.host.a, f.host.b]) {
+    const response = await fetch('http://127.0.0.1:' + control.port + '/api/teams/' + encodeURIComponent(logical.teamName) +
+      '/board-target?projectPath=' + encodeURIComponent(team.projectPath!), { signal: AbortSignal.timeout(120_000) });
+    assert.equal(response.status, 200); assert.equal(asRecord(await response.json()).teamName, team.key);
+  }
 
   // 1. The board of the project named by projectPath, and only that one.
   await call('task_create', {
-    ...logical, projectPath: f.projectA, subject: 'MCP_BOARD_PROJECT_A', createdBy: 'user',
+    ...logical, projectPath: f.projectA, expectedBoard: f.host.a.key, commandId: randomUUID(),
+    subject: 'MCP_BOARD_PROJECT_A', createdBy: 'user',
   });
   const listA = await call('task_list', { ...logical, projectPath: f.projectA });
   const listB = await call('task_list', { ...logical, projectPath: f.projectB });
@@ -1643,25 +2365,27 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
     'task_list of project A: ' + listA.slice(0, 400));
   assert(listB.includes('PROJECT_B_TASK_ONLY') && !listB.includes('MCP_BOARD_PROJECT_A'),
     'A task written for project A is listed in project B: ' + listB.slice(0, 400));
-  assert.deepEqual(await taskFiles(f.nativeB), copyBTasksBefore, 'Project B got a task file');
-  await call('message_send', {
-    ...logical, projectPath: f.projectB, from: 'lead', to: 'alice', text: 'MCP_BOARD_MESSAGE_PROJECT_B',
-  });
-  assert((await inbox(f.nativeB, 'alice')).includes('MCP_BOARD_MESSAGE_PROJECT_B'));
-  assert(!(await inbox(f.nativeA, 'alice')).includes('MCP_BOARD_MESSAGE_PROJECT_B'),
-    'A message for project B reached project A');
+  assert.deepEqual(await taskFiles(f.host.b), copyBTasksBefore, 'Project B got a task');
+  const inboxBefore = await Promise.all([f.host.a, f.host.b].map(readMcpInboxes));
+  const message = { ...logical, projectPath: f.projectB, expectedBoard: f.host.b.key,
+    commandId: randomUUID(), to: 'alice', text: 'MCP_BOARD_MESSAGE_PROJECT_B' };
+  const spoofed = await refusal('message_send', { ...message, from: 'lead' });
+  assert.equal(spoofed.code, 'MCP_ACTOR_MISMATCH'); assert.equal(spoofed.outcome, 'not-dispatched');
+  assert.deepEqual(await Promise.all([f.host.a, f.host.b].map(readMcpInboxes)), inboxBefore,
+    'Impersonation may not publish inbox or outbox effects');
 
   // 2. Unchanged: a project copy by its exact name, and an ordinary team (a project is ignored).
   // A copy named with a project must be the copy of that project.
-  assert((await call('task_list', { teamName: f.nativeA })).includes('MCP_BOARD_PROJECT_A'));
-  assert((await call('task_list', { teamName: f.nativeA, projectPath: f.projectA }))
+  assert((await call('task_list', { teamName: f.host.a.key })).includes('MCP_BOARD_PROJECT_A'));
+  assert((await call('task_list', { teamName: f.host.a.key, projectPath: f.projectA }))
     .includes('MCP_BOARD_PROJECT_A'));
-  const mismatch = await refusal('task_list', { teamName: f.nativeB, projectPath: f.projectA });
+  const mismatch = await refusal('task_list', { teamName: f.host.b.key, projectPath: f.projectA });
   assert.equal(mismatch.code, 'PROJECT_MISMATCH', String(mismatch));
   await call('task_create', {
-    teamName: f.partnerA, projectPath: f.projectB, subject: 'MCP_BOARD_SHARED_TEAM', createdBy: 'user',
+    teamName: shared.key, projectPath: f.projectB, expectedBoard: shared.key, commandId: randomUUID(),
+    subject: 'MCP_BOARD_SHARED_TEAM', createdBy: 'user',
   });
-  assert((await call('task_list', { teamName: f.partnerA })).includes('MCP_BOARD_SHARED_TEAM'));
+  assert((await call('task_list', { teamName: shared.key })).includes('MCP_BOARD_SHARED_TEAM'));
 
   // 3. Refused, never guessed, and nothing written or reserved.
   const noProject = await refusal('task_create', { ...logical, subject: 'MCP_NO_PROJECT', createdBy: 'user' });
@@ -1675,30 +2399,31 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   });
   assert.equal(noHistory.code, 'NO_PROJECT_HISTORY', String(noHistory));
   if (http.finalState !== 'ready') {
-    // The HTTP section left its copy reserved after a failed launch: no launch runs there now,
-    // so waiting would not help and the refusal says to launch again.
+    // That original attempt never established a ready original cohort. Released native custody
+    // does not manufacture the board-ready proof required by this separate read contract.
     const pending = await refusal('task_list', { teamName: http.team, projectPath: f.projectC });
     assert.equal(pending.code, 'PROJECT_LAUNCH_INCOMPLETE', String(pending));
   }
   assert.equal(await readFile(f.indexPath, 'utf8'), indexBefore, 'A board call changed the contexts index');
-  assert.deepEqual(await taskFiles(f.logical), logicalTasksBefore, 'The per-project team got a task of its own');
+  assert.deepEqual(await taskFiles(f.host.logical), logicalTasksBefore, 'The per-project team got a task of its own');
   for (const own of ['config.json', path.join('inboxes', 'alice.json')]) {
     await assert.rejects(readFile(path.join(f.rootTeams, f.logical, own)), { code: 'ENOENT' },
       'The per-project team got a board file: ' + own);
   }
 
   // 4. The app shows the task in project A, never in project B.
-  await waitFor('(async () => (await window.electronAPI.teams.getData(' + JSON.stringify(f.nativeA) +
-    ')).tasks.some((t) => t.subject === "MCP_BOARD_PROJECT_A"))()', 'the MCP task in the project A board');
-  const subjectsB = await cdp.evaluate('(async () => (await window.electronAPI.teams.getData(' +
-    JSON.stringify(f.nativeB) + ')).tasks.map((t) => t.subject))()') as string[];
+  assert((await hostProductRead<{tasks:{subject:string}[]}>('getData', f.host.a.key)).tasks.some(t=>t.subject==='MCP_BOARD_PROJECT_A'));
+  const subjectsB = (await hostProductRead<{tasks:{subject:string}[]}>('getData', f.host.b.key)).tasks.map(t=>t.subject);
   assert(!subjectsB.includes('MCP_BOARD_PROJECT_A'), 'The app shows the project A task in project B');
   await selectProject(f, 'project-a');
   await cdp.evaluate('(() => window.__agentTeamsDevStore.getState().openTeamTab(' +
-    JSON.stringify(f.logical) + ', ' + JSON.stringify(f.projectA) + '))()');
-  await waitFor(visibleTask(f.nativeA, 'MCP_BOARD_PROJECT_A'), 'the MCP task on the project A board');
+    JSON.stringify(f.host.logical.key) + ', ' + JSON.stringify(f.projectA) + '))()');
+  await waitFor(visibleTask(f.host.a.key, 'MCP_BOARD_PROJECT_A'), 'the MCP task on the project A board');
   await cdp.screenshot(path.join(f.screenshots, 'mcp-board-project-a.png'));
-  return { refusals: [noProject.code, noHistory.code, mismatch.code] };
+  await externalMcpClient.close(); externalMcpClient = undefined; externalMcpConnection = undefined;
+  return { transport: 'real Copy / private native credential / authenticated HTTP',
+    messageScope: 'never-captured B refusal before any Schedule/launch-settings capture; later spoofed actor refusal; no inbox/outbox/native effects; positive native peer delivery is qualified separately',
+    refusals: [noProject.code, noHistory.code, mismatch.code, spoofed.code, neverCapturedMcpRefusal] };
 }
 
 /**
@@ -1710,10 +2435,10 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
 async function verifyCrossTeam(f: Fixture) {
   assert(cdp);
   const inboxText = (team: string) =>
-    readFile(path.join(f.rootTeams, team, 'inboxes', 'lead.json'), 'utf8').catch(() => '');
+    readFile(path.join(f.rootTeams, team, 'inboxes', 'team-lead.json'), 'utf8').catch(() => '');
   const send = (fromTeam: string, toTeam: string, text: string) =>
     'window.electronAPI.crossTeam.send(' +
-    JSON.stringify({ fromTeam, fromMember: 'lead', toTeam, text }) + ')';
+    JSON.stringify({ fromTeam, fromMember: 'team-lead', toTeam, text }) + ')';
 
   const targets = await cdp.evaluate(
     '(async () => (await window.electronAPI.crossTeam.listTargets()).map(t => t.teamName))()'
@@ -1749,7 +2474,7 @@ async function verifyCrossTeam(f: Fixture) {
     { from?: string; text?: string }[];
   const fromCopy = partnerInbox.find((row) => row.text?.includes('CROSS_TEAM_FROM_PROJECT_B'));
   // The stored sender stays the copy: a reply to it must reach that copy, not another project.
-  assert.equal(fromCopy?.from, f.nativeB + '.lead', 'Reply route lost');
+  assert.equal(fromCopy?.from, f.nativeB + '.team-lead', 'Reply route lost');
 
   // The MCP tools run in the controller package, which asks this app over HTTP. The
   // app starts its control API on demand (a launch, the agent connection or the HTTP
@@ -1802,30 +2527,20 @@ async function verifyCrossTeam(f: Fixture) {
  * project is what the team shows and uses in the others; a provider change drops what belonged to
  * the old provider; an explicit unset clears; trust (skipPermissions) and runtime arguments
  * (extraCliArgs) stay with the project; a schedule runs the settings of the team, not the older
- * ones of its project copy. The fixture runtime denies agents: a launch is accepted, then refused
- * there, and nothing is executed.
- *
- * No lead here uses the OpenCode or Codex provider: on Windows the app runs an OpenCode startup
- * cleanup through the runtime bridge at start-up, the denying fixture fails it, and the app then
- * refuses every OpenCode lead launch for the session (fail closed); Codex needs credentials.
- * Launch settings are provider-agnostic, so the launches here use the Anthropic provider, which
- * the denying runtime accepts and then refuses.
+ * ones of its project copy. This is the original typed API contract, including omitted versus
+ * explicitly undefined fields; it is not a claim that a physical dialog submitted those cases.
+ * Native schedule/Stop and budget controls are exercised separately through the original UI.
  */
 async function verifyLaunchSettings(f: Fixture) {
-  assert(cdp);
-  const readAuditLength = async () => (await readFile(f.audit, 'utf8')).split('\n').filter(Boolean).length;
-  const auditStart = await readAuditLength();
-  const metaPath = (name: string) => path.join(f.rootTeams, name, 'team.meta.json');
-  const metaOf = (name: string) => readJsonFile<Record<string, unknown>>(metaPath(name));
-  const savedByDialog = async () => await cdp!.evaluate(
-    'window.electronAPI.teams.getSavedRequest(' + JSON.stringify(f.logical) + ')'
-  ) as Record<string, unknown> | null;
+  assert(cdp && f.host);
+  const metaOf = (team: HistoryHostTeam) => hostProductRead<Record<string, unknown>>('getSavedRequest', team.key);
+  const savedByDialog = () => metaOf(f.host!.logical);
   // IPC keeps keys whose value is undefined, JSON does not: write the object literal by hand.
   const literal = (value: Record<string, unknown>) => '{' + Object.entries(value).map(([key, item]) =>
     JSON.stringify(key) + ':' + (item === undefined ? 'undefined' : JSON.stringify(item))).join(',') + '}';
   const dialogRequest = (cwd: string, chosen: Record<string, unknown>, omit: string[]) => {
     const request: Record<string, unknown> = {
-      runtimeSelectionVersion: undefined, teamName: f.logical, cwd, prompt: undefined,
+      runtimeSelectionVersion: undefined, teamName: f.host!.logical.key, cwd, prompt: undefined,
       providerId: undefined, providerBackendId: undefined, model: undefined, effort: undefined,
       fastMode: undefined, syncModelsWithLead: undefined, limitContext: undefined,
       skipPermissions: undefined, worktree: undefined, extraCliArgs: undefined, ...chosen,
@@ -1833,38 +2548,30 @@ async function verifyLaunchSettings(f: Fixture) {
     for (const key of omit) delete request[key];
     return request;
   };
-  // A launch that found the team already starting or running applied nothing: wait and repeat it,
-  // so a step never counts as done (or as accepted) because of a race with the previous one.
+  // Each case is one original command against a fresh captured revision. Stop the previous
+  // native generation first; never turn an uncertain result into a new launch intent.
   const launch = async (cwd: string, chosen: Record<string, unknown>, omit: string[] = []) => {
-    const deadline = Date.now() + SCHEDULED_RUN_SETTLE_MS;
-    for (;;) {
-      const outcome = await ipcOutcome('window.electronAPI.teams.launchTeam(' +
-        literal(dialogRequest(cwd, chosen, omit)) + ')');
-      const response = outcome.value ?? {};
-      const appliedNothing = outcome.ok && (
-        response.launchStatus === 'already_running' || response.launchStatus === 'already_launching' ||
-        response.alreadyRunning === true || response.alreadyLaunching === true);
-      const transient = appliedNothing ||
-        (!outcome.ok && /running|starting|launching|stop|reconcil/i.test(outcome.error ?? ''));
-      if (!transient || Date.now() > deadline) {
-        return appliedNothing ? { ok: false, error: 'applied nothing: ' + JSON.stringify(response) } : outcome;
-      }
-      await pause(1_000);
-    }
+    await stopImportedTeam(f);
+    await selectProject(f, cwd === f.projectA ? 'project-a' : 'project-b');
+    await cdp!.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
+      desktopJsLiteral(f.host!.logical.key) + ',' + desktopJsLiteral(cwd) + ')');
+    const original = await savedByDialog(), commandId = randomUUID();
+    assert.equal(typeof original.savedSettingsFingerprint, 'string');
+    const request = { ...dialogRequest(cwd, chosen, omit),
+      savedSettingsFingerprint: original.savedSettingsFingerprint,
+      command: { commandId, idempotencyKey: commandId } };
+    const result = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.teams.launchTeam(' +
+      literal(request) + ');})()');
+    if (result.ok) assert.equal(result.value?.launchStatus, 'started', 'The original API launch must be admitted');
+    return result;
   };
   const definitionWhere = (predicate: (meta: Record<string, unknown>) => boolean, label: string) =>
-    waitForJson(metaPath(f.logical), predicate, label);
+    observeUntil(label, async () => { const value = await savedByDialog(); return predicate(value) ? value : null; });
 
   // Older copies carry settings of their own from earlier launches; the definition has none yet.
-  const before = await metaOf(f.logical);
+  const before = await savedByDialog();
   assert(!('model' in before) && !('effort' in before), 'The fixture definition starts without launch settings');
-  for (const alias of [f.nativeA, f.nativeB]) {
-    const { launchIdentity: _identity, ...rest } = await metaOf(alias);
-    await json(metaPath(alias), {
-      ...rest, providerId: 'anthropic', model: 'stale-model', effort: 'low',
-      ...(alias === f.nativeB ? { extraCliArgs: '--own-to-project-b' } : {}),
-    });
-  }
+  assert.equal((await metaOf(f.host.b)).extraCliArgs, '--own-to-project-b', 'The original imported B copy keeps its own arguments');
 
   // 1. A launch in project A: the team keeps what was chosen, but not trust or runtime arguments.
   noteStage('launch-settings:first-a');
@@ -1884,9 +2591,10 @@ async function verifyLaunchSettings(f: Fixture) {
   assert.equal((await savedByDialog())?.model, 'opus',
     'The launch dialog reads the saved settings of the team, so it shows what project A chose');
   // What is project-owned went to the copy that was launched (a schedule of project A reads it there).
-  const copyA = await waitForJson(metaPath(f.nativeA),
-    (meta) => meta.extraCliArgs === '--max-turns 5' && meta.skipPermissions === true,
-    'trust and runtime arguments are saved in the launched copy of project A');
+  const copyA = await observeUntil('trust and runtime arguments in the original project A copy', async () => {
+    const meta = await metaOf(f.host!.a);
+    return meta.extraCliArgs === '--max-turns 5' && meta.skipPermissions === true ? meta : null;
+  });
   assert.equal(copyA.model, 'opus', 'and so are the team settings');
 
   // 2. A launch in project B that changes them: the team and the launched copy follow, the
@@ -1900,13 +2608,13 @@ async function verifyLaunchSettings(f: Fixture) {
   await definitionWhere((meta) => meta.model === 'sonnet' && meta.effort === 'medium',
     'the change made in project B is saved into the team');
   assert.equal((await savedByDialog())?.model, 'sonnet');
-  const copyB = await waitForJson(metaPath(f.nativeB),
-    (meta) => meta.model === 'sonnet' && meta.effort === 'medium',
-    'the launched copy of project B has the settings it was launched with');
+  const copyB = await observeUntil('the original project B launch settings', async () => {
+    const meta = await metaOf(f.host!.b); return meta.model === 'sonnet' && meta.effort === 'medium' ? meta : null;
+  });
   assert.notEqual(copyB.skipPermissions, true, 'Trust of project A must not reach project B');
   assert.equal(copyB.extraCliArgs, '--own-to-project-b', 'Project B keeps its own runtime arguments');
-  assert(!('extraCliArgs' in await metaOf(f.logical)), 'Runtime arguments still must not be in the team');
-  assert.equal((await metaOf(f.nativeA)).model, 'opus', 'The copy of project A is behind the team');
+  assert(!('extraCliArgs' in await savedByDialog()), 'Runtime arguments still must not be in the team');
+  assert.equal((await metaOf(f.host.a)).model, 'opus', 'The copy of project A is behind the team');
 
   // 3. An explicit unset goes back to the default for the whole team; the rest is kept.
   noteStage('launch-settings:unset-b');
@@ -1923,10 +2631,9 @@ async function verifyLaunchSettings(f: Fixture) {
   // runtime records what it was launched with in the copy: with the stale model of the copy
   // ("opus") it would write that back; the model of the team is "sonnet".
   noteStage('launch-settings:schedule-a');
-  const { launchIdentity: _staleIdentity, ...copyABehind } = await metaOf(f.nativeA);
-  await json(metaPath(f.nativeA), copyABehind);
+  await stopImportedTeam(f);
   const schedule = await ipcOutcome('window.electronAPI.schedules.create(' + JSON.stringify({
-    teamName: f.logical, executionMode: 'agent', taskFirst: true, reviewedSavedPrompt: true,
+    teamName: f.host.logical.key, executionMode: 'agent', taskFirst: true, reviewedSavedPrompt: true,
     label: 'SCHEDULE_AFTER_B', cronExpression: '0 9 * * 1-5', timezone: 'UTC',
     launchConfig: { cwd: f.projectA, prompt: 'SCHEDULED_AFTER_B_PROMPT', providerId: 'anthropic' },
   }) + ')');
@@ -1936,7 +2643,7 @@ async function verifyLaunchSettings(f: Fixture) {
   const stored = (await waitForJson<StoredSchedule[]>(schedulesFile, (list) => list.some(isOurs),
     'the schedule is stored')).find(isOurs);
   assert(stored);
-  const copyAMeta = await waitForScheduledLaunch(f, stored.id, metaPath(f.nativeA));
+  const copyAMeta = await waitForScheduledLaunch(f, stored.id);
   assert.equal(copyAMeta.model, 'sonnet',
     'The scheduled launch must run the model of the team: ' + JSON.stringify(copyAMeta).slice(0, 300));
   assert(!('effort' in copyAMeta), 'and its unset effort, not the older one of the copy');
@@ -1949,10 +2656,23 @@ async function verifyLaunchSettings(f: Fixture) {
   // is seeded as if its last launch had been on one: the part under test is what a launch does to
   // the saved settings it finds.
   noteStage('launch-settings:provider-change-b');
-  await json(metaPath(f.logical), {
-    ...(await metaOf(f.logical)), providerId: 'codex', model: 'codex-model', effort: 'medium',
-    limitContext: true,
-  });
+  await stopImportedTeam(f);
+  const captured = await hostRead<BackendRosterConfiguration>(f.host.logical, 'team.roster.read');
+  assert(captured.savedSettings);
+  const savedSettings = { ...captured.savedSettings, providerId: 'codex', model: 'codex-model', effort: 'medium', limitContext: true };
+  const commandId = randomUUID(), effectsBeforeSeed = nativeObservations.length;
+  await cdp.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
+    await api.teams.replaceMembers(${desktopJsLiteral(f.host.logical.key)},${desktopJsLiteral({
+      command: { commandId, idempotencyKey: commandId },
+      configuration: { expectedRevision: captured.revision, savedSettings },
+      members: captured.members.filter(member => member.role !== 'lead').map(member => ({ ...member.settings, name: member.name })),
+    })});})()`);
+  const seeded = await hostRead<BackendRosterConfiguration>(f.host.logical, 'team.roster.read');
+  assert.deepEqual(seeded.savedSettings, savedSettings);
+  const identities = (roster: BackendRosterConfiguration) => roster.members.map(({ memberId, name, role }) => ({ memberId, name, role }));
+  assert.deepEqual(identities(seeded), identities(captured), 'The original roster identities must survive the save-only seed');
+  assert.equal(nativeObservations.length, effectsBeforeSeed, 'Save-only settings cannot dispatch native input');
+  assert.equal(await hostProductRead('processAlive', f.host.logical.key), false);
   const changed = await launch(f.projectB, { providerId: 'anthropic' }, ['model', 'effort']);
   assert(changed.ok, 'The launch that changes the provider must be accepted: ' + JSON.stringify(changed));
   const afterChange = await definitionWhere((meta) => meta.providerId === 'anthropic',
@@ -1961,44 +2681,49 @@ async function verifyLaunchSettings(f: Fixture) {
     assert(!(key in afterChange), key + ' of the old provider must be dropped: ' + JSON.stringify(afterChange));
   }
 
-  // Nothing but launches of the copies and read-only runtime queries reached the denying runtime.
-  const audit = (await readFile(f.audit, 'utf8')).split('\n').filter(Boolean)
-    .slice(auditStart).map((line) => JSON.parse(line) as string[]);
-  const allowed = (args: string[]) => (args.includes('--print') && args.includes('stream-json')) ||
-    (args[0] === 'runtime' && ['status', 'providers', 'opencode-command'].includes(args[1])) ||
-    isAuthStatusQuery(args) || (args[0] === 'model' && args[1] === 'list');
-  const unexpected = audit.filter((args) => !allowed(args));
-  assert.equal(unexpected.length, 0, 'Unexpected runtime calls in the launch settings section: ' +
-    JSON.stringify(unexpected.map((args) => args.slice(0, 2))));
+  await stopImportedTeam(f);
+  assert(nativeObservations.every(row => row.team === f.nativeA || row.team === f.nativeB));
+  assert.deepEqual(model?.errors, []);
+  await assertSourceArchive(f);
 }
 
-/** Fire the schedule until a run reaches the copy of project A (it may meet a copy still stopping). */
-async function waitForScheduledLaunch(f: Fixture, scheduleId: string, copyMeta: string) {
+/** Trigger one original schedule after confirmed Stop and observe its original selected copy. */
+async function waitForScheduledLaunch(f: Fixture, scheduleId: string) {
+  assert(f.host);
   const runsFile = path.join(f.claudeRoot, 'agent-teams-schedules', 'runs', scheduleId + '.json');
-  const deadline = Date.now() + 3 * SCHEDULED_RUN_SETTLE_MS;
-  let attempts = 0;
-  while (Date.now() < deadline) {
-    attempts += 1;
-    await ipcOutcome('window.electronAPI.schedules.triggerNow(' + JSON.stringify(scheduleId) + ')');
-    const runs = await waitForJson<StoredRun[]>(runsFile,
-      (list) => list.length >= attempts && !['pending', 'warming_up', 'warm', 'running'].includes(list[0].status),
-      'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS);
-    const meta = await readJsonFile<Record<string, unknown>>(copyMeta);
-    if (runs[0].executionTeamName === f.nativeA && meta.launchIdentity) return meta;
-    await pause(4_000);
+  const result = await ipcOutcome('window.electronAPI.schedules.triggerNow(' + JSON.stringify(scheduleId) + ')');
+  assert(result.ok, 'The original schedule trigger must be accepted');
+  const runs = await waitForJson<StoredRun[]>(runsFile,
+    (list) => list.length === 1 && !['pending', 'warming_up', 'warm', 'running'].includes(list[0].status),
+    'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS);
+  const run = runs[0]!;
+  assert.equal(run.teamName, f.host.logical.key); assert.equal(run.executionTeamName, f.host.a.key);
+  assert(run.linkedTaskId);
+  const launch = await hostRead<BackendLaunchSnapshot>(f.host.a, 'team.launch.read');
+  assert(nativeObservations.some(row => row.launch.launchId === launch.launchId && row.team === f.nativeA),
+    'The later schedule must reach its actual original native project A generation');
+  if (run.status === 'dispatched') {
+    const start = await hostRead<BackendCommandReceipt>(f.host.a, 'command.lookup', {}, `${run.id}:start:${run.linkedTaskId}`);
+    assert.equal(start.phase, 'completed'); assert.equal(start.operation, 'task.start');
+    assert.equal(start.task?.id, run.linkedTaskId); assert.equal(start.notifiedOwner, true);
+  } else {
+    assert.equal(run.status, 'skipped');
+    assert.match(run.summary ?? '', /^Task saved; (selected agent did not become ready|team launch failed)/);
+    assert(launch.members.some(member => member.status === 'failed' && !member.noAllocation));
   }
-  throw new Error('The scheduled run never reached the copy of project A');
+  return hostProductRead<Record<string, unknown>>('getSavedRequest', f.host.a.key);
 }
 
 
-/** Real desktop budget settings, owned-alias accounting, card update and IPC
- * launch admission. The existing denying runtime remains the only executable. */
+/** Same imported-family budget settings and ordinary Launch admission, before real usage
+ * can change the original exact 100/100 accounting fixture. */
 async function verifyBudgetEnforcement(f: Fixture) {
-  assert(cdp);
+  assert(cdp && f.host && nativeSelection);
   await selectProject(f, 'project-a');
   await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
-  const card = 'Array.from(document.querySelectorAll("div[role=button]")).find(e => ' +
-    'e.querySelector("h3")?.textContent?.trim() === "History fixture" && e.getClientRects().length > 0)';
+  const card = 'Array.from(document.querySelectorAll("div[role=button][data-team-name]")).find(e => ' +
+    'e.getAttribute("data-team-name") === ' + JSON.stringify(f.host.logical.key) +
+    ' && e.getClientRects().length > 0)';
   await waitFor('Boolean(' + card + ')', 'logical team card for budget enforcement');
   const blockedLabel = 'Budget limit reached - launches blocked: 100 / 100';
   const blockedCard = 'Boolean((' + card + ')?.querySelector(' +
@@ -2029,26 +2754,70 @@ async function verifyBudgetEnforcement(f: Fixture) {
   await waitFor(blockedCard, 'live blocked budget indicator on the logical team card');
   await cdp.screenshot(path.join(f.screenshots, 'budget-blocked.png'));
 
-  const launch = await ipcOutcome('window.electronAPI.teams.launchTeam(' +
-    JSON.stringify({ teamName: f.logical, cwd: f.projectA, providerId: 'anthropic' }) + ')');
-  assert.equal(launch.ok, false, 'An exhausted budget must reject real IPC launch admission');
-  assert.match(launch.error ?? '', /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
+  const before = await Promise.all([f.host.a, f.host.b].map(team => hostRead<BackendLaunchSnapshot | null>(team, 'team.launch.read')));
+  assert(before.every(launch => !launch || launch.members.every(member => member.generation === null && member.noAllocation)));
+  assert.equal(nativeObservations.length, 0, 'The budget oracle precedes the first actual native input');
+  const openLaunch = '(' + card + ')?.querySelector("button[aria-label=\\"Launch Team\\"]")';
+  await waitFor('Boolean(' + openLaunch + ')', 'ordinary Launch action on the budgeted team');
+  await clickSelector('div[role=button][data-team-name="' + f.host.logical.key + '"] button[aria-label="Launch Team"]',
+    'ordinary Launch on the same imported family');
+  // Observe the same original dialog selection; never manufacture a Host handle.
+  const dialog = 'document.querySelector("[role=dialog]")';
+  const selectedHost = 'Array.from((' + dialog + ')?.querySelectorAll("span") ?? [])' +
+    '.map((span) => span.textContent?.trim()).find((text) => text?.startsWith("host-team:"))';
+  await waitFor('(() => { const title = (' + dialog + ')?.querySelector("h2")?.textContent ?? "";' +
+    'if (/original runtime|Team Launch unavailable|import held/i.test(title))' +
+    ' throw new Error("Ordinary Host Launch did not acquire its original stopped Team");' +
+    'return Boolean(' + selectedHost + '); })()', 'captured Host selection in the ordinary Launch dialog');
+  const selection = await cdp.evaluate(selectedHost);
+  assert.equal(typeof selection, 'string', 'The ordinary dialog must expose its captured selection');
+  assert.equal(selection, f.host.logical.key, 'The budget dialog must retain the original imported family owner');
+  assert.notEqual(selection, 'host-team:' + f.logical, 'A team name is not a captured handle');
+  const hostCard = 'Array.from(document.querySelectorAll("div[role=button][data-team-name]"))' +
+    '.find((row) => row.getClientRects().length > 0 && row.getAttribute("data-team-name") === ' +
+    JSON.stringify(selection) + ')';
+  const hostBlockedCard = 'Boolean((' + hostCard + ')?.querySelector(' +
+    JSON.stringify('[aria-label="' + blockedLabel + '"]') + '))';
+  await waitFor(hostBlockedCard, 'the same logical budget on the captured Host card');
+  await waitFor('/TEAM_BUDGET_BLOCKED.*monthly budget reached/.test((' + dialog + ')?.innerText ?? "")',
+    'the actual exhausted-budget refusal in ordinary Host Launch');
+  assert.match(String(await cdp.evaluate('(' + dialog + ')?.innerText')),
+    /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
+  const submit = 'Array.from((' + dialog + ')?.querySelectorAll("button") ?? [])' +
+    '.find((button) => button.textContent?.trim() === "Launch Team")';
+  assert.equal(await cdp.evaluate('Boolean((' + submit + ')?.disabled)'), true,
+    'The exhausted budget must leave the ordinary Launch action disabled');
+  assert.equal(nativeObservations.length, 0, 'Budgeted Host Launch must not dispatch native model input');
+  const after = await Promise.all([f.host.a, f.host.b].map(team => hostRead<BackendLaunchSnapshot | null>(team, 'team.launch.read')));
+  const allocations = (rows: (BackendLaunchSnapshot | null)[]) => rows.map(row => row && ({ launchId: row.launchId,
+    admission: row.admission, members: row.members.map(({ memberId, generation, attemptId, noAllocation }) =>
+      ({ memberId, generation, attemptId, noAllocation })) }));
+  assert.deepEqual(allocations(after), allocations(before), 'Exhausted budget cannot admit or allocate a native member generation');
+  await nativeSelection.assertCurrent();
+  await cdp.screenshot(path.join(f.screenshots, 'budget-host-launch-blocked.png'));
+  await clickText('[role=dialog] button', 'Close', 'ordinary budget refusal close');
+  await waitFor('!document.querySelector("[role=dialog]")', 'budgeted Host Launch closed');
 
   await save({});
-  await waitFor('Boolean(' + card + ') && !(' + blockedCard + ')',
+  await waitFor('Boolean(' + hostCard + ') && !(' + hostBlockedCard + ')',
     'card budget indicator removed after clearing the limit');
   const cleared = await cdp.evaluate('window.electronAPI.tokenUsage.getBudgetStatus()') as {
     targets: { id: string }[];
   };
   assert(!cleared.targets.some(t => t.id === teamId), 'Cleared budget is no longer active');
-  // The existing strict pre-schedule audit below also verifies that neither
-  // the denied launch nor clearing the budget invoked a provider runtime.
+  assert.equal(nativeObservations.length, 0, 'Clearing a budget cannot launch a provider');
+  await assertSourceArchive(f);
 }
 
 async function run() {
   const f = await fixture();
   let success = false;
+  let successReceipt: Record<string, unknown> | undefined;
+  let cleanupError: unknown;
+  let importFailureWindow: HistoryImportDiagnosticWindow | undefined;
   try {
+    model = await startGroupChatModelServer(path.join(f.screenshots, 'native-model.ndjson'),
+      body => observeNativeModel(f, body));
     noteStage('startup');
     await start(f);
     // On hosted Windows and macOS, the real renderer can exceed 60 s.
@@ -2058,7 +2827,8 @@ async function run() {
     await waitFor(
       'window.electronAPI?.teams && window.__agentTeamsDevStore',
       'renderer bridge',
-      rendererStartupBudgetMs
+      rendererStartupBudgetMs,
+      observeRendererBridge
     );
     await waitFor(
       '(async () => Boolean((await window.electronAPI.startup.getStatus()).ready))()',
@@ -2070,8 +2840,6 @@ async function run() {
     await verifyNative(f);
     assert.equal(await readFile(f.indexPath, 'utf8'), beforeIndex,
       'Read-only project navigation mutated durable context mapping');
-    noteStage('budget-enforcement');
-    await verifyBudgetEnforcement(f);
     noteStage('attention-navigation');
     await verifyAttentionProjectNavigation(f);
     noteStage('ui-history');
@@ -2086,103 +2854,91 @@ async function run() {
     await verifyTeamReviewFlow(f);
     noteStage('cross-team');
     await verifyCrossTeam(f);
-    const readAudit = async () => (await readFile(f.audit, 'utf8')).trim().split('\n').filter(Boolean)
-      .map((line) => JSON.parse(line) as string[]);
-    const auditBeforeSchedule = (await readAudit()).length;
+    // Preserve the prior saved-copy arguments before the explicit import. From this point on,
+    // only public Host owners may author the imported product; its source archive stays byte-identical.
+    for (const alias of [f.nativeA, f.nativeB]) {
+      const file = path.join(f.rootTeams, alias, 'team.meta.json');
+      await json(file, { ...await readJsonFile(file), providerId: 'anthropic', model: 'stale-model', effort: 'low',
+        ...(alias === f.nativeB ? { extraCliArgs: '--own-to-project-b' } : {}) });
+    }
+    await captureSourceArchive(f);
+    assert.equal(nativeObservations.length, 0, 'Read-only history and saved edits cannot launch a native Team');
+    assert.deepEqual(model.errors, []);
     noteStage('schedules');
     const scheduledRun = await verifySchedules(f);
-    // Even in CI, never launch an actual provider or substitute test credentials.
-    // Only the scheduled launch of the stopped project copy may reach the denying runtime.
-    const fullAudit = await readAudit();
-    assert.equal(scheduledRun.status, 'skipped');
-    const audit = fullAudit.slice(0, auditBeforeSchedule);
-    const afterSchedule = fullAudit.slice(auditBeforeSchedule);
-    const isLaunch = (args: string[]) => args.includes('--print') && args.includes('stream-json');
-    const isReadOnly = (args: string[]) =>
-      (args[0] === 'runtime' && ['status', 'providers', 'opencode-command'].includes(args[1])) ||
-      isAuthStatusQuery(args) || (args[0] === 'model' && args[1] === 'list');
-    assert.equal(afterSchedule.filter(isLaunch).length, 1,
-      'The scheduled run must reach the runtime with exactly one launch of the project copy');
-    const unexpectedAfter = afterSchedule.filter((args) => !isLaunch(args) && !isReadOnly(args));
-    assert.equal(unexpectedAfter.length, 0, 'Unexpected runtime calls after the scheduled run: ' +
-      JSON.stringify(unexpectedAfter.map((args) => args.slice(0, 2).map((token) =>
-        /^(?:--?)?[a-zA-Z][a-zA-Z0-9-]{0,32}$/.test(token) ? token : '[redacted]'))));
-    // Startup probes may query runtime read-only capabilities; any provider or
-    // team launch command is forbidden by the synthetic runtime fixture.
-    const unexpected = audit.filter((args) => !isAuthStatusQuery(args) &&
-      (args[0] !== 'runtime' || !['status', 'providers', 'opencode-command'].includes(args[1]))
-    );
-    // Preserve the strict deny policy. Report only command/subcommand tokens,
-    // never full argv, user paths, provider settings or possible credentials.
-    const commandHeads = unexpected.map((args) =>
-      args.slice(0, 2).map((token) =>
-        /^(?:--?)?[a-zA-Z][a-zA-Z0-9-]{0,32}$/.test(token) ? token : '[redacted]')
-    );
-    assert.equal(unexpected.length, 0,
-      'Unexpected native model/provider lifecycle call: ' + JSON.stringify(commandHeads));
-    // After the strict audit above: the launches of these sections reach the denying runtime on purpose.
+    // verifyScheduledNativeEffect proves the single actual launch, its native participants,
+    // original task receipt/input or exact refusal, and ordinary Stop before this next section.
+    await assertSourceArchive(f);
     noteStage('launch-settings');
     await verifyLaunchSettings(f);
-    // The runtime child writes its audit line a moment after a launch: wait until the audit of the
-    // previous section stops growing, so a late line of it is not counted for the next section.
-    const settledAuditLength = async (previousSection: string) => {
-      let length = (await readAudit()).length;
-      for (let stableSince = Date.now(), giveUpAt = Date.now() + 60_000; Date.now() - stableSince < 5_000;) {
-        assert(Date.now() < giveUpAt, 'The runtime audit kept growing after ' + previousSection);
-        await pause(500);
-        const current = (await readAudit()).length;
-        if (current !== length) [length, stableSince] = [current, Date.now()];
-      }
-      return length;
-    };
-    const auditBeforeHttp = await settledAuditLength('the launch settings section');
+    const beforeHttp = nativeObservations.length;
     noteStage('http-create-launch');
     const httpLaunch = await verifyHttpCreateAndLaunch(f);
-    const afterHttp = (await readAudit()).slice(auditBeforeHttp);
-    assert(afterHttp.filter(isLaunch).length <= 2,
-      'The HTTP launch and its retry may reach the runtime only for their one project copy');
-    assert.equal(afterHttp.filter((args) => !isLaunch(args) && !isReadOnly(args)).length, 0,
-      'Unexpected runtime calls after the HTTP launch');
-    const auditBeforeBoard = await settledAuditLength('the HTTP section');
+    const afterHttp = nativeObservations.slice(beforeHttp);
+    assert(afterHttp.every(row => httpLaunch.nativeLaunchIds.includes(row.launch.launchId)),
+      'Each native HTTP observation must belong to its exact admitted original intent');
+    assert(afterHttp.every(row => row.team === httpLaunch.copy), 'No other copy may receive HTTP launch input');
+    const beforeBoard = nativeObservations.length;
     noteStage('mcp-board');
     const mcpBoard = await verifyMcpBoardTools(f, httpLaunch);
-    // Board tools read and write files only: nothing of them may reach the runtime.
-    const afterBoard = (await readAudit()).slice(auditBeforeBoard);
-    assert.equal(afterBoard.filter((args) => !isReadOnly(args)).length, 0,
-      'Unexpected runtime calls from the MCP board tools: ' + JSON.stringify(afterBoard.map((args) =>
-        args.slice(0, 2).map((token) => /^(?:--?)?[a-zA-Z][a-zA-Z0-9-]{0,32}$/.test(token) ? token : '[redacted]'))));
+    assert.equal(nativeObservations.length, beforeBoard, 'Saved MCP board operations must not dispatch native input');
+    assert.deepEqual(model.errors, []);
+    await assertSourceArchive(f);
     success = true;
-    console.log(JSON.stringify({
+    successReceipt = {
       ok: true, scope: 'real Electron / typed preload / main / native task + inbox / Attention Inbox project B-A direct navigation / A-B-A / renderer reload / edit the per-project team definition / member settings of a per-project team / one review flow of a per-project team, its project boards and a new copy / cross-team messages (IPC, controller over HTTP, badge) / schedules of a per-project team / launch settings kept by the team / HTTP create and launch of a per-project team / MCP board tools of a per-project team',
       team: f.logical, sandbox: f.root, screenshotDir: f.screenshots,
-      providerExecution: false, scheduledRun: { status: scheduledRun.status, summary: scheduledRun.summary },
-      httpLaunch, mcpBoard, budgetEnforcement: 'real IPC and card; owned alias; rejected launch; cleared limit',
-    }, null, 2));
+      providerExecution: 'original pinned Claude SDK with owned loopback model; project affinity only, not OpenCode qualification',
+      scheduledRun: { status: scheduledRun.status, summary: scheduledRun.summary },
+      nativeObservations: nativeObservations.map(({ input: _input, ...row }) => row),
+      readinessModelRequests: modelProbeObservations.length,
+      httpLaunch, mcpBoard, budgetEnforcement: 'same imported family before first native input; exact 100/100; ordinary UI monthly refusal; no native generation allocation; cleared limit',
+    };
   } catch (error) {
     const diagnostics = failureDiagnostics();
+    if (diagnostics.stage === 'schedules') importFailureWindow = {
+      startedAtMs: diagnosticStage.startedAtMs,
+      failedAtMs: diagnosticStage.startedAtMs + diagnostics.stageElapsedMs,
+      platform: process.platform,
+    };
+    if (importFailureWindow) {
+      try {
+        const observation = projectHistoryImportOutput({ text: importOutput.join(''), overflow: importOutputOverflow }, importFailureWindow);
+        console.error('TEST_PROJECT_HISTORY_IMPORT_STREAM ' + JSON.stringify({
+          schemaVersion: 1, source: 'original-launcher-stderr', window: 'original-schedules-stage',
+          clocks: 'producer-and-receipt-time', atomicWithFailedWait: false,
+          mainPidBound: false, importIntentBound: false, establishesCustodyOrCause: false, ...observation,
+        }));
+      } catch { /* A fixed stream projection cannot replace the original failure or cleanup. */ }
+    }
+    console.error('TEST_PROJECT_HISTORY_FAILURE ' + JSON.stringify(diagnostics));
     await cdp?.screenshot(path.join(f.screenshots, 'failure.png')).catch(() => undefined);
-    await json(path.join(f.screenshots, 'failure.json'), {
+    const failure = {
       error: String(error), diagnostics, logs: logs.slice(-80),
       visibleBody: await cdp?.evaluate('document.body?.innerText').catch(() => null),
-    });
+    };
+    await json(path.join(f.screenshots, 'failure.json'), failure);
+    try { console.error('TEST_PROJECT_HISTORY_UI_FAILURE ' + JSON.stringify(projectHistoryScheduleImportFailure(failure.visibleBody))); }
+    catch { /* Failure evidence cannot replace the original error. */ }
+    try {
+      console.error('TEST_PROJECT_HISTORY_SOURCE_FILES ' + JSON.stringify(projectHistorySourceArchiveFailure(
+        f.archive, [f.logical, f.nativeA, f.nativeB].map(name => path.join(f.rootTeams, name))
+      )));
+    } catch { /* Retained file evidence cannot replace the original error. */ }
     throw error;
   } finally {
-    // macOS can keep DevTools open even after all E2E assertions passed.
-    // Stop only our detached Electron process group before closing its CDP link.
+    // Existing teardown budget, with original PID/birth ownership for every observed native child.
     let teardownFinished = false;
     const cleanupWatchdog = setTimeout(() => {
       console.error('[project-history-e2e] lingering handles after teardown; exiting harness');
       process.exit(teardownFinished && success ? 0 : 1);
     }, 15_000);
-    if (app?.pid) {
-      try {
-        if (process.platform === 'win32') {
-          spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
-        } else {
-          process.kill(-app.pid, 'SIGTERM');
-        }
-      } catch { /* owned app already exited */ }
-    }
+    try { await externalMcpClient?.close(); } catch (error) { cleanupError = error; success = false; }
+    try {
+      if (nativeProcesses.roots.length) await nativeProcesses.stop();
+      else if (app) await stopUnregisteredApp(app);
+    } catch (error) { cleanupError = error; success = false; }
+    try { await model?.close(); } catch (error) { cleanupError ??= error; success = false; }
     // An unresponsive DevTools close must never consume the CI job timeout.
     await Promise.race([
       cdp?.close().catch(() => undefined) ?? Promise.resolve(),
@@ -2194,9 +2950,21 @@ async function run() {
     if (success && !keep && process.env.PROJECT_TEAM_E2E_REMOVE_FIXTURE === '1') {
       await rm(f.root, { recursive: true, force: true });
     }
+    if (importFailureWindow) {
+      try {
+        const observation = await readHistoryImportDiagnostic({ root: f.root, window: importFailureWindow });
+        console.error('TEST_PROJECT_HISTORY_IMPORT_GUARD ' + JSON.stringify({
+          schemaVersion: 1, source: 'original-post-cleanup-app-log', atomicWithFailedWait: false,
+          establishesCustodyOrCause: false, ...observation,
+        }));
+      } catch { /* Diagnostic file IO or output cannot replace the original failure or cleanup. */ }
+    }
     teardownFinished = true;
     // Unref only after cleanup: failures cannot silently exit before reporting.
     cleanupWatchdog.unref();
+    if (cleanupError) console.error('[project-history-e2e] owned native cleanup failed');
   }
+  if (cleanupError) throw cleanupError;
+  if (success && successReceipt) console.log(JSON.stringify({ ...successReceipt, ownedNativeCleanup: 'complete' }, null, 2));
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });

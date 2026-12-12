@@ -1,3 +1,4 @@
+const { TaskPolicyRefusal } = require('./taskPolicyRefusal.js');
 const kanbanStore = require('./kanbanStore.js');
 const reviewFlow = require('./reviewFlow.js');
 const tasks = require('./tasks.js');
@@ -16,22 +17,22 @@ function assertKanbanColumnAllowed(context, task, column, options = {}) {
   const label = `#${task.displayId || task.id}`;
 
   if (task.status === 'deleted') {
-    throw new Error(`Task ${label} is deleted`);
+    throw new TaskPolicyRefusal(`Task ${label} is deleted`);
   }
   if (task.status !== 'completed') {
-    throw new Error(`Task ${label} must be completed before moving to ${String(column).toUpperCase()} column`);
+    throw new TaskPolicyRefusal(`Task ${label} must be completed before moving to ${String(column).toUpperCase()} column`);
   }
 
   const reviewState = getEffectiveReviewState(context, task);
   if (column === 'review') {
     if (transition === 'request_review') {
       if (reviewState === 'approved') {
-        throw new Error(`Task ${label} is already approved; reopen work before requesting another review`);
+        throw new TaskPolicyRefusal(`Task ${label} is already approved; reopen work before requesting another review`);
       }
       return;
     }
     if (reviewState !== 'review') {
-      throw new Error(`Task ${label} must be in review before moving to REVIEW column; use review_request first`);
+      throw new TaskPolicyRefusal(`Task ${label} must be in review before moving to REVIEW column; use review_request first`);
     }
     return;
   }
@@ -39,11 +40,11 @@ function assertKanbanColumnAllowed(context, task, column, options = {}) {
   if (column === 'approved') {
     if (isHumanApprovalFlow(context) &&
         (transition === 'manual_approve' || transition === 'approve_review')) {
-      throw new Error('Human approval required: use review_complete for AI review; only the app user may approve');
+      throw new TaskPolicyRefusal('Human approval required: use review_complete for AI review; only the app user may approve');
     }
     if (transition === 'manual_approve') {
       if (reviewState !== 'none') {
-        throw new Error(
+        throw new TaskPolicyRefusal(
           `Task ${label} is already in reviewState=${reviewState}; use review_approve instead`
         );
       }
@@ -51,18 +52,18 @@ function assertKanbanColumnAllowed(context, task, column, options = {}) {
     }
     if (transition === 'approve_review') {
       if (reviewState !== 'review' && reviewState !== 'approved') {
-        throw new Error(`Task ${label} must be in review before approval`);
+        throw new TaskPolicyRefusal(`Task ${label} must be in review before approval`);
       }
       return;
     }
     if (reviewState !== 'approved') {
-      throw new Error(`Task ${label} must already be approved before repairing APPROVED column; use review_approve first`);
+      throw new TaskPolicyRefusal(`Task ${label} must already be approved before repairing APPROVED column; use review_approve first`);
     }
   }
 }
 
-function getKanbanState(context) {
-  return kanbanStore.readKanbanState(context.paths, context.teamName);
+function getKanbanState(context, options) {
+  return kanbanStore.readKanbanState(context.paths, context.teamName, options);
 }
 
 function setKanbanColumn(context, taskId, column, options = {}) {
@@ -96,7 +97,7 @@ function clearKanban(context, taskId, options) {
     const allowedInternalTransitions = new Set(['request_changes', 'review_complete', 'rollback', 'status_reset', 'delete', 'restore']);
     const reviewState = getEffectiveReviewState(context, task);
     if (transition === 'direct' && reviewState !== 'none') {
-      throw new Error(
+      throw new TaskPolicyRefusal(
         `Task #${task.displayId || task.id} is in reviewState=${reviewState}; use review tools or task status transitions instead of kanban_clear`
       );
     }
@@ -163,10 +164,11 @@ function isLeadSignoffFlow(context) {
  * Kanban state as agents and policy checks must see it: the raw state plus the EFFECTIVE flow,
  * prompt and where they come from. Never write this view back; writers use getKanbanState.
  */
-function getEffectiveKanbanState(context) {
+function getEffectiveKanbanState(context, options) {
+  const state = getKanbanState(context, options);
   const policy = getReviewFlowPolicy(context);
   return {
-    ...kanbanStore.withoutReviewFlowOverride(getKanbanState(context)),
+    ...kanbanStore.withoutReviewFlowOverride(state),
     reviewFlow: policy.reviewFlow,
     ...(policy.reviewFlowPrompt ? { reviewFlowPrompt: policy.reviewFlowPrompt } : {}),
     reviewFlowSource: policy.source,
@@ -177,6 +179,16 @@ function getEffectiveKanbanState(context) {
  * Desktop user action only. `settings` is a COMPLETE override unit ({ reviewFlow, reviewFlowPrompt? });
  * `null` removes the override so the team follows the global default again.
  */
+function getReviewFlowSettings(context) {
+  try {
+    const state = getKanbanState(context);
+    return { settings: state.reviewFlow === undefined ? null : reviewFlow.parseReviewFlowSettings(state) };
+  } catch (error) {
+    if (error.code === 'invalid_review_flow') return { settings: null, unreadable: true };
+    throw error;
+  }
+}
+
 function setReviewFlowSettings(context, settings) {
   const next = settings === null ? null : reviewFlow.parseReviewFlowSettings(settings);
   return withTeamBoardLock(context.paths, () => {
@@ -200,6 +212,7 @@ module.exports = {
   isHumanApprovalFlow,
   isLeadSignoffFlow,
   setReviewFlowSettings,
+  getReviewFlowSettings,
   clearKanban,
   listReviewers,
   addReviewer,

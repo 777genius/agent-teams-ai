@@ -1284,7 +1284,7 @@ describe('team change throttling', () => {
 
     await vi.advanceTimersByTimeAsync(500);
 
-    expect(fetchAllTasksSpy).toHaveBeenCalledTimes(1);
+    expect(fetchAllTasksSpy).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
 
     const snapshot = getTeamRefreshFanoutSnapshotForTests(
       'my-team'

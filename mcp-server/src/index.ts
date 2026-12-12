@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { realpathSync } from 'fs';
+import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'url';
 
 import { FastMCP } from 'fastmcp';
 
+import { getDesktopMcpBackendOwner } from './controller';
 import { registerTools, type McpToolProfile } from './tools';
 
 const HTTP_TRANSPORT = 'httpStream';
@@ -42,6 +44,15 @@ export interface AgentTeamsMcpHttpHealthIdentity {
   ownerInstanceId: string;
 }
 
+function assertManagementContext(toolProfile: McpToolProfile | undefined): void {
+  if (
+    toolProfile === 'management' &&
+    (!process.env.AGENT_TEAMS_BOUND_CONTROL_URL || !process.env.AGENT_TEAMS_BOUND_CONTEXT_JSON)
+  ) {
+    throw new Error('Management MCP requires a bound desktop context');
+  }
+}
+
 export function createServer(
   input: {
     healthIdentity?: AgentTeamsMcpHttpHealthIdentity | null;
@@ -54,17 +65,33 @@ export function createServer(
   const bound =
     process.env.AGENT_TEAMS_BOUND_CONTROL_URL !== undefined ||
     process.env.AGENT_TEAMS_BOUND_CONTEXT_JSON !== undefined;
-  if (
-    input.toolProfile === 'management' &&
-    (!process.env.AGENT_TEAMS_BOUND_CONTROL_URL || !process.env.AGENT_TEAMS_BOUND_CONTEXT_JSON)
-  ) {
-    throw new Error('Management MCP requires a bound desktop context');
-  }
+  assertManagementContext(input.toolProfile);
   if (bound && httpOptions && !['127.0.0.1', '::1', 'localhost'].includes(httpOptions.host)) {
     throw new Error('Desktop-bound MCP must listen on loopback');
   }
   const authorityHost = httpOptions?.host === '::1' ? '[::1]' : httpOptions?.host;
   const authority = httpOptions ? `${authorityHost}:${httpOptions.port}` : null;
+  const backendOwner = getDesktopMcpBackendOwner();
+  if (bound && httpOptions && backendOwner === undefined)
+    throw new Error('Desktop MCP backend owner is unavailable');
+  const ingressToken =
+    bound && httpOptions && backendOwner === 'host'
+      ? process.env.AGENT_TEAMS_MCP_REGISTRATION_TOKEN
+      : undefined;
+  if (
+    bound &&
+    httpOptions &&
+    backendOwner === 'host' &&
+    (typeof ingressToken !== 'string' || !/^[\w-]{43}$/.test(ingressToken))
+  )
+    throw new Error('Desktop MCP registration authorization is unavailable');
+  if (
+    bound &&
+    httpOptions &&
+    backendOwner === 'legacy' &&
+    process.env.AGENT_TEAMS_MCP_REGISTRATION_TOKEN !== undefined
+  )
+    throw new Error('Legacy MCP cannot borrow Desktop registration authorization');
   const server = new FastMCP({
     name: 'agent-teams-mcp',
     version: '1.0.0',
@@ -80,6 +107,22 @@ export function createServer(
               response.writeHead(403, { 'content-type': 'application/json' });
               response.end(JSON.stringify({ error: 'Forbidden Host or Origin' }));
               return false;
+            }
+            if (
+              backendOwner === 'host' &&
+              !(request.method === 'GET' && request.url === '/health')
+            ) {
+              const authorization = request.headers.authorization;
+              const expected = `Bearer ${ingressToken}`;
+              if (
+                typeof authorization !== 'string' ||
+                !/^Bearer [\w-]{43}$/.test(authorization) ||
+                !timingSafeEqual(Buffer.from(authorization), Buffer.from(expected))
+              ) {
+                response.writeHead(401, { 'content-type': 'application/json' });
+                response.end(JSON.stringify({ error: 'App connection authorization required' }));
+                return false;
+              }
             }
             return true;
           },

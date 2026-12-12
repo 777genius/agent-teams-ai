@@ -3,7 +3,7 @@ import { Session } from 'node:inspector/promises';
 import test, { type TestContext } from 'node:test';
 
 import type { FixtureCdp } from './cdp.ts';
-import { isRecord, VisualBoard } from './visual-driver.ts';
+import { isRecord, javascriptStringLiteral, VisualBoard } from './visual-driver.ts';
 
 interface Call {
   method: string;
@@ -70,6 +70,13 @@ function inspectorFixture(
   };
 }
 
+test('JavaScript string literal encoding escapes HTML delimiters and Unicode line separators', () => {
+  assert.equal(
+    javascriptStringLiteral('</script>&\u2028\u2029'),
+    '"\\u003c\\u002fscript\\u003e\\u0026\\u2028\\u2029"'
+  );
+});
+
 test('box probes keep the resolved target separate from their fixed function declaration', async (t) => {
   const selectors: string[] = [];
   const box = { x: 24.25, y: 315.5, width: 1592, height: 790 };
@@ -80,7 +87,7 @@ test('box probes keep the resolved target separate from their fixed function dec
       return target;
     },
   });
-  const selector = '[data-label="quotes \\" <tag> \u2028\u2029"]';
+  const selector = `[data-label='quotes " </script> & <tag> \u2028\u2029']`;
   const expression = fixture.board.element(selector);
   assert.deepEqual(await fixture.board.box(expression), box);
   assert.deepEqual(selectors, [selector]);
@@ -165,11 +172,41 @@ test('fully occluded targets fail without dispatching input and release their ha
     fixture.board.point(fixture.root, 'hover'),
     /occluded\/outside the pane.*blocking-pane/
   );
-  assert.equal(checked.length, 10);
+  assert.equal(checked.length, 14);
   assert(checked.every(({ x, y }) => x > 10 && x < 90 && y > 20 && y < 60));
   assert.equal(
     fixture.trace.some((call) => call.method === 'Input.dispatchMouseEvent'),
     false
+  );
+  await fixture.assertReleased();
+});
+
+test('retained corner fallback dispatches only to the actual visible target', async (t) => {
+  const checked: { x: number; y: number }[] = [];
+  const descendant = { tagName: 'SPAN', className: 'target-child' };
+  const fixture = inspectorFixture(t, {
+    getBoundingClientRect: () => ({ x: 10, y: 20, width: 80, height: 40 }),
+    scrollIntoView() {},
+    contains: (hit: unknown) => hit === descendant,
+    ownerDocument: {
+      elementFromPoint(x: number, y: number) {
+        checked.push({ x, y });
+        return x === 18 && y === 24 ? descendant : { tagName: 'DIV', className: 'blocking-pane' };
+      },
+    },
+  });
+  await fixture.board.point(fixture.root, 'click');
+  assert.equal(checked.length, 11);
+  assert.deepEqual(checked.at(-1), { x: 18, y: 24 });
+  assert.deepEqual(
+    fixture.trace
+      .filter((call) => call.method === 'Input.dispatchMouseEvent')
+      .map((call) => call.params),
+    [
+      { type: 'mouseMoved', x: 18, y: 24 },
+      { type: 'mousePressed', x: 18, y: 24, button: 'left', clickCount: 1 },
+      { type: 'mouseReleased', x: 18, y: 24, button: 'left', clickCount: 1 },
+    ]
   );
   await fixture.assertReleased();
 });

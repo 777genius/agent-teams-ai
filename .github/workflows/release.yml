@@ -34,6 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  AGENT_TEAMS_GETTOK_ORIGIN: ${{ vars.AGENT_TEAMS_GETTOK_ORIGIN }}
   IS_RELEASE_BUILD: ${{ github.event_name == 'workflow_dispatch' }}
   RELEASE_TAG: ${{ inputs.release_tag }}
   PUBLISH_RELEASE: ${{ inputs.publish_release }}

@@ -59,6 +59,7 @@ interface LeadModelRowProps {
   onProviderChange: (providerId: TeamProviderId) => void;
   onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   onModelChange: (model: string) => void;
+  preserveSelectedModel?: boolean;
   onEffortChange: (effort: string) => void;
   onEffortAutoReset?: () => void;
   onLimitContextChange: (value: boolean) => void;
@@ -91,6 +92,7 @@ export const LeadModelRow = ({
   onProviderChange,
   onRuntimeSelectionChange,
   onModelChange,
+  preserveSelectedModel = false,
   onEffortChange,
   onEffortAutoReset,
   onLimitContextChange,
@@ -116,6 +118,7 @@ export const LeadModelRow = ({
   const { isLight } = useTheme();
   const hasActiveProviderNotice = Boolean(providerNoticeById?.[providerId]);
   const [modelExpanded, setModelExpanded] = useState(hasActiveProviderNotice);
+  const [modelEditorOpened, setModelEditorOpened] = useState(hasActiveProviderNotice);
   const [inspectGetTok, setInspectGetTok] = useState(false);
   const getTokConnection = useGetTokConnection();
   const leadColorSet = getTeamColorSet(resolveTeamLeadColorName());
@@ -131,7 +134,10 @@ export const LeadModelRow = ({
   );
   const resolvedDefault = openCodeDefault ?? runtimeDefault;
   const nativeGetTok = gatewayBindings?.bindings?.some(
-    (item) => item.memberName === 'team-lead' && item.managed
+    (item) =>
+      item.memberName === 'team-lead' &&
+      item.managed?.kind === 'gettok' &&
+      !gatewayBindings.isDetachStaged?.(item)
   );
   const modelButtonLabel = nativeGetTok
     ? `GetTok · ${model.trim()}`
@@ -184,13 +190,26 @@ export const LeadModelRow = ({
       setModelExpanded(true);
     }
   }, [hasActiveProviderNotice, modelExpanded]);
+  useEffect(() => {
+    if (modelExpanded) setModelEditorOpened(true);
+  }, [modelExpanded]);
 
+  // Managed lead routes are participant-specific, including restored drafts.
+  useEffect(() => {
+    if (nativeGetTok && syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
+  }, [nativeGetTok, syncModelsWithTeammates, onSyncModelsWithTeammatesChange]);
+
+  const syncDisabledExplanation =
+    'GetTok requires a separate model and funding for each participant.';
   const syncModelControl = (
     <div className="flex min-w-0 items-center gap-2">
       <Checkbox
         id="sync-models-with-lead"
-        checked={syncModelsWithTeammates}
-        onCheckedChange={(checked) => onSyncModelsWithTeammatesChange(checked === true)}
+        checked={syncModelsWithTeammates && !nativeGetTok}
+        disabled={Boolean(nativeGetTok)}
+        onCheckedChange={(checked) => {
+          if (!nativeGetTok) onSyncModelsWithTeammatesChange(checked === true);
+        }}
       />
       <Label
         htmlFor="sync-models-with-lead"
@@ -198,6 +217,20 @@ export const LeadModelRow = ({
       >
         {t('members.leadModel.syncWithTeammates')}
       </Label>
+      {nativeGetTok ? (
+        <TooltipProvider delayDuration={300}>
+          <Tooltip>
+            <TooltipTrigger
+              type="button"
+              aria-label={syncDisabledExplanation}
+              className="shrink-0 rounded text-text-secondary focus-visible:outline focus-visible:outline-2"
+            >
+              <Info className="size-3.5" aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">{syncDisabledExplanation}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ) : null}
     </div>
   );
 
@@ -313,8 +346,11 @@ export const LeadModelRow = ({
           </div>
         </div>
       ) : null}
-      {(!runtimeSelectionUnresolved || inspectGetTok) && modelExpanded ? (
-        <div className={cn('col-span-full min-w-0 space-y-2', isFlatRoster ? '-mx-1.5' : 'mx-0.5')}>
+      {(!runtimeSelectionUnresolved || inspectGetTok) && (modelExpanded || modelEditorOpened) ? (
+        <div
+          hidden={!modelExpanded}
+          className={cn('col-span-full min-w-0 space-y-2', isFlatRoster ? '-mx-1.5' : 'mx-0.5')}
+        >
           <TeamModelSelector
             initiallyInspectGetTok={inspectGetTok}
             getTokRecipient={
@@ -322,10 +358,19 @@ export const LeadModelRow = ({
             }
             providerId={providerId}
             onProviderChange={onProviderChange}
-            onRuntimeSelectionChange={onRuntimeSelectionChange}
+            onRuntimeSelectionChange={
+              onRuntimeSelectionChange &&
+              ((nextProvider, nextModel) => {
+                // Clear inherited relaunch synchronization even when the visible
+                // checkbox is already off; the saved draft may still carry it.
+                onSyncModelsWithTeammatesChange(false);
+                onRuntimeSelectionChange(nextProvider, nextModel);
+              })
+            }
             value={model}
             limitContext={limitContext}
             onValueChange={onModelChange}
+            preserveSelectedModel={preserveSelectedModel}
             projectPath={projectPath}
             id="lead-model"
             disableGeminiOption={disableGeminiOption}

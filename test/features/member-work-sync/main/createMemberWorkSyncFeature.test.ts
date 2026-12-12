@@ -90,6 +90,50 @@ it('resumes a deleted same-name team only after config is materialized again', a
   }
 });
 
+it('retains admitted member-spawn fallback across an async roster read without a source policy', async () => {
+  const rosterStarted = createDeferred();
+  const releaseRoster = createDeferred();
+  const teamName = 'team-spawn-fallback';
+  const feature = createMemberWorkSyncFeature({
+    isManagedByThisProfile: async () => true,
+    lifecycleIdentity: createTestWorkSyncIdentity(),
+    teamsBasePath: path.join(makeTempRoot(), 'teams'),
+    startBackground: false,
+    configReader: {
+      getConfig: vi.fn(async () => {
+        rosterStarted.resolve();
+        await releaseRoster.promise;
+        return { name: teamName, members: [{ name: 'bob' }] };
+      }),
+    } as never,
+    taskReader: { getTasks: vi.fn(async () => []) } as never,
+    kanbanManager: { getState: vi.fn(async () => null) } as never,
+    membersMetaStore: { getMembers: vi.fn(async () => []) } as never,
+  });
+  let fence: ReturnType<typeof feature.captureNativeStopFence> | undefined;
+  try {
+    feature.noteTeamChange({ type: 'member-spawn', teamName });
+    await rosterStarted.promise;
+    fence = feature.captureNativeStopFence(teamName);
+    releaseRoster.resolve();
+    await vi.waitFor(() => expect(feature.getQueueDiagnostics().queued).toBe(1));
+    const before = feature.getQueueDiagnostics();
+    expect(before.queuedItems).toMatchObject([
+      { teamName, memberName: 'bob', triggerReasons: ['member_spawned'] },
+    ]);
+    const item = before.queuedItems[0]!;
+    expect(Date.parse(item.runAt) - Date.parse(item.firstQueuedAt)).toBe(30_000);
+    expect(before.running).toBe(0);
+    feature.noteTeamChange({ type: 'member-spawn', teamName, detail: 'late-member' });
+    expect(feature.getQueueDiagnostics().queuedItems).toEqual(before.queuedItems);
+    expect(feature.getQueueDiagnostics().dropped).toBe(0);
+  } finally {
+    releaseRoster.resolve();
+    fence?.release();
+    await feature.dispose();
+  }
+});
+
 it('replays pending reports when a team process or teammate spawn becomes active', async () => {
   const listPendingReports = vi
     .spyOn(JsonMemberWorkSyncStore.prototype, 'listPendingReports')
@@ -835,7 +879,9 @@ describe('createMemberWorkSyncFeature composition', () => {
       await feature.dispose();
       expect(close).toHaveBeenCalledOnce();
       expect(awaitIdle).toHaveBeenCalledOnce();
-      expect(close.mock.invocationCallOrder[0]!).toBeLessThan(awaitIdle.mock.invocationCallOrder[0]!);
+      expect(close.mock.invocationCallOrder[0]!).toBeLessThan(
+        awaitIdle.mock.invocationCallOrder[0]!
+      );
       await expect(gate.run('team-a', async () => 'late')).rejects.toBeInstanceOf(
         MemberWorkSyncTeamQuiescedError
       );
@@ -3013,7 +3059,16 @@ describe('createMemberWorkSyncFeature composition', () => {
         );
         expect(nudges).toHaveLength(1);
         expect(nudges[0]?.text).toContain('11111111');
-        expect(nudges[0]?.text).toContain('mcp__agent-teams__member_work_sync_report');
+        expect(nudges[0]?.text).toContain(
+          'Required sync action: call member_work_sync_status using only the arguments declared in its schema, then call member_work_sync_report with the returned agendaFingerprint and reportToken.'
+        );
+        expect(nudges[0]?.text).toContain(
+          `For each tool, include teamName "${teamName}" and memberName "${memberName}" only when that field is declared in its schema; otherwise omit it.`
+        );
+        expect(nudges[0]?.text).toContain(
+          'Use the exact tool names and argument schemas exposed by this session, preserving any server prefix and including commandId when required.'
+        );
+        expect(nudges[0]?.text).not.toMatch(/mcp__(?:agent-teams|team)__/);
         expect(nudgeDeliveryWake.schedule).toHaveBeenCalledWith({
           teamName,
           memberName,
@@ -3139,7 +3194,16 @@ describe('createMemberWorkSyncFeature composition', () => {
         expect(nudges[0]?.text).toContain('Task protocol repair');
         expect(nudges[0]?.text).toContain('task_add_comment');
         expect(nudges[0]?.text).toContain('task_complete');
-        expect(nudges[0]?.text).toContain('mcp__agent-teams__member_work_sync_report');
+        expect(nudges[0]?.text).toContain(
+          'Required sync action: call member_work_sync_status using only the arguments declared in its schema, then call member_work_sync_report with the returned agendaFingerprint and reportToken.'
+        );
+        expect(nudges[0]?.text).toContain(
+          `For each tool, include teamName "${teamName}" and memberName "${memberName}" only when that field is declared in its schema; otherwise omit it.`
+        );
+        expect(nudges[0]?.text).toContain(
+          'Use the exact tool names and argument schemas exposed by this session, preserving any server prefix and including commandId when required.'
+        );
+        expect(nudges[0]?.text).not.toMatch(/mcp__(?:agent-teams|team)__/);
         expect(nudgeDeliveryWake.schedule).toHaveBeenCalledWith({
           teamName,
           memberName,
@@ -8542,7 +8606,7 @@ describe('createMemberWorkSyncFeature composition', () => {
     }
   });
 
-  it('refreshes an expired stored report token before returning status to a teammate', async () => {
+  it.each(['needs_sync', 'inactive'] as const)('refreshes an expired stored %s report token before returning status to a teammate', async (storedState) => {
     const claudeRoot = makeTempRoot();
     setClaudeBasePathOverride(claudeRoot);
     const teamsBasePath = getTeamsBasePath();
@@ -8588,6 +8652,8 @@ describe('createMemberWorkSyncFeature composition', () => {
       const expiredToken = 'wrs:v1.expired-token-for-regression';
       await store.write({
         ...current,
+        state: storedState,
+        ...(storedState === 'inactive' ? { diagnostics: [...current.diagnostics, 'status_snapshot_not_persisted'] } : {}),
         reportToken: expiredToken,
         reportTokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
       });

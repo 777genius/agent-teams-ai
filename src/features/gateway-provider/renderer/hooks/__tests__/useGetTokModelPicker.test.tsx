@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, startTransition, Suspense, use, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,11 @@ import { createGatewayBindingDraft } from '../GatewayBindingDraft';
 import { useGatewayMemberBindings } from '../useGatewayMemberBindings';
 import { type GetTokPickerTarget, useGetTokModelPicker } from '../useGetTokModelPicker';
 
-import type { GatewayMemberBindingDto, GetTokModelOption } from '../../../contracts';
+import type {
+  GatewayMemberBindingDto,
+  GetTokModelOption,
+  GetTokSnapshot,
+} from '../../../contracts';
 
 const mocks = vi.hoisted(() => ({
   ensureRecipient: vi.fn(),
@@ -25,7 +29,7 @@ vi.mock('../../adapters/gatewayProviderApi', () => ({
 vi.mock('../useGetTokConnection', () => ({
   useGetTokConnection: () => ({
     supported: true,
-    snapshot: { phase: 'connected' },
+    snapshot: connectionSnapshot,
     signIn: mocks.signIn,
     cancel: mocks.cancel,
     refresh: mocks.refresh,
@@ -70,6 +74,7 @@ let runtimeSelectable: boolean;
 let providerSelectable: boolean;
 let selectionDisabledReason: string | null;
 let savedModel: string | undefined;
+let connectionSnapshot: GetTokSnapshot;
 let ownedBindings: ReturnType<typeof useGatewayMemberBindings>;
 function Harness({ target, selectable }: { target: GetTokPickerTarget; selectable: boolean }) {
   latest = useGetTokModelPicker({
@@ -96,6 +101,7 @@ function OwnedHarness() {
     target: { memberName: 'team-lead', bindings: ownedBindings },
     onSelectionChange: selectRuntime,
     isRuntimeSelectable: () => runtimeSelectable,
+    selectedModel: savedModel,
   });
   return null;
 }
@@ -135,6 +141,16 @@ beforeEach(() => {
   providerSelectable = true;
   selectionDisabledReason = null;
   savedModel = undefined;
+  connectionSnapshot = {
+    sequence: 1,
+    phase: 'connected',
+    accountId: '1',
+    status: null,
+    models: [model],
+    refreshing: false,
+    stale: false,
+    message: null,
+  };
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   container = document.createElement('div');
   root = createRoot(container);
@@ -176,6 +192,233 @@ describe('GetTok source selection within the existing picker', () => {
     expect(latest.managed).toBe(true);
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['disconnected', undefined],
+    ['connected', 'other-account'],
+    ['reauth_required', '1'],
+    ['revocation_pending', '1'],
+  ] as const)(
+    'does not restore a saved route on cold reopen with %s authority (%s)',
+    async (phase, accountId) => {
+      target = createTarget([{ ...receipt, managedSaved: true }]);
+      savedModel = 'ordinary/model';
+      connectionSnapshot = { ...connectionSnapshot, phase, accountId };
+      await render();
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+      expect(latest.error).toContain('Reconnect');
+
+      connectionSnapshot = { ...connectionSnapshot, phase: 'connected', accountId: '1' };
+      await render();
+      expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+      expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+      expect(latest.error).toBeNull();
+    }
+  );
+  it.each([
+    ['ensure', 'disconnected', undefined, false, false],
+    ['ensure', 'disconnected', undefined, true, false],
+    ['ensure', 'connected', 'other-account', false, false],
+    ['ensure', 'connected', 'other-account', true, false],
+    ['funding', 'disconnected', undefined, false, false],
+    ['funding', 'disconnected', undefined, true, false],
+    ['funding', 'connected', 'other-account', false, false],
+    ['funding', 'connected', 'other-account', true, false],
+    ['ensure', 'disconnected', undefined, false, true],
+    ['ensure', 'disconnected', undefined, true, true],
+    ['ensure', 'connected', 'other-account', false, true],
+    ['ensure', 'connected', 'other-account', true, true],
+    ['funding', 'disconnected', undefined, false, true],
+    ['funding', 'disconnected', undefined, true, true],
+    ['funding', 'connected', 'other-account', false, true],
+    ['funding', 'connected', 'other-account', true, true],
+  ] as const)(
+    'refuses a late %s result after authority becomes %s/%s (saved=%s, returns=%s)',
+    async (boundary, phase, accountId, saved, returnToOriginal) => {
+      target = createTarget([]);
+      const accepted = saved ? { ...receipt, managedSaved: true as const } : receipt;
+      let finish!: () => void;
+      const held = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      mocks.ensureRecipient.mockImplementationOnce(async () => {
+        if (boundary === 'ensure') await held;
+        return accepted;
+      });
+      vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => {
+        if (boundary === 'funding') await held;
+        return [accepted];
+      });
+      await render();
+      let choosing!: Promise<void>;
+      await act(async () => {
+        choosing = latest.choose(model);
+      });
+      await vi.waitFor(() =>
+        expect(
+          boundary === 'ensure' ? mocks.ensureRecipient : target.bindings.refresh
+        ).toHaveBeenCalledOnce()
+      );
+      connectionSnapshot = { ...connectionSnapshot, phase, accountId };
+      await render();
+      if (returnToOriginal) {
+        connectionSnapshot = { ...connectionSnapshot, phase: 'connected', accountId: '1' };
+        await render();
+      }
+      await act(async () => {
+        finish();
+        await choosing;
+      });
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(latest.error).toContain('Reconnect');
+      if (saved) {
+        expect(unbindGatewayMember).not.toHaveBeenCalled();
+        target = { ...target, bindings: { ...target.bindings, bindings: [accepted] } };
+        savedModel = 'ordinary/model';
+        await render();
+        connectionSnapshot = { ...connectionSnapshot, phase: 'connected', accountId: '1' };
+        await render();
+        expect(selectRuntime).not.toHaveBeenCalled();
+        selectRuntime.mockImplementationOnce((_provider, selected) => {
+          savedModel = selected;
+        });
+        vi.mocked(target.bindings.refresh).mockResolvedValueOnce([accepted]);
+        await act(() => latest.refresh());
+        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+          'opencode',
+          accepted.managedModelRoute
+        );
+      } else {
+        expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+          teamName: receipt.teamName,
+          memberName: receipt.memberName,
+          expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
+        });
+      }
+      expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    }
+  );
+  it.each([
+    ['disconnected', undefined, false, false],
+    ['disconnected', undefined, true, false],
+    ['connected', 'other-account', false, false],
+    ['connected', 'other-account', true, false],
+    ['disconnected', undefined, false, true],
+    ['disconnected', undefined, true, true],
+    ['connected', 'other-account', false, true],
+    ['connected', 'other-account', true, true],
+  ] as const)(
+    'does not replay a pending choice when recovery authority becomes %s/%s (saved=%s, returns=%s)',
+    async (phase, accountId, saved, returnToOriginal) => {
+      target = createTarget([]);
+      const accepted = saved ? { ...receipt, managedSaved: true as const } : receipt;
+      mocks.ensureRecipient.mockResolvedValueOnce(accepted);
+      vi.mocked(target.bindings.refresh).mockResolvedValueOnce(undefined);
+      await render();
+      await act(() => latest.choose(model));
+      expect(selectRuntime).not.toHaveBeenCalled();
+      let finish!: (bindings: readonly GatewayMemberBindingDto[]) => void;
+      vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+      let recovering!: Promise<void>;
+      await act(async () => {
+        recovering = latest.refresh();
+      });
+      connectionSnapshot = { ...connectionSnapshot, phase, accountId };
+      await render();
+      if (returnToOriginal) {
+        connectionSnapshot = { ...connectionSnapshot, phase: 'connected', accountId: '1' };
+        await render();
+      }
+      await act(async () => {
+        finish([accepted]);
+        await recovering;
+      });
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(latest.error).toContain('Reconnect');
+      if (saved) {
+        expect(unbindGatewayMember).not.toHaveBeenCalled();
+        target = { ...target, bindings: { ...target.bindings, bindings: [accepted] } };
+        savedModel = 'ordinary/model';
+        await render();
+        connectionSnapshot = { ...connectionSnapshot, phase: 'connected', accountId: '1' };
+        await render();
+        expect(selectRuntime).not.toHaveBeenCalled();
+        selectRuntime.mockImplementationOnce((_provider, selected) => {
+          savedModel = selected;
+        });
+        vi.mocked(target.bindings.refresh).mockResolvedValueOnce([accepted]);
+        await act(() => latest.refresh());
+        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+          'opencode',
+          accepted.managedModelRoute
+        );
+      } else {
+        expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+          teamName: receipt.teamName,
+          memberName: receipt.memberName,
+          expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
+        });
+      }
+      expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    }
+  );
+  it('keeps a pending choice eligible through status-only snapshot publications', async () => {
+    target = createTarget([]);
+    let finish!: (binding: GatewayMemberBindingDto) => void;
+    mocks.ensureRecipient.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
+    await render();
+    let choosing!: Promise<void>;
+    await act(async () => {
+      choosing = latest.choose(model);
+    });
+    connectionSnapshot = {
+      ...connectionSnapshot,
+      sequence: connectionSnapshot.sequence + 1,
+      refreshing: true,
+      stale: true,
+    };
+    await render();
+    await act(async () => {
+      finish(receipt);
+      await choosing;
+    });
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+  it('lets an explicit ordinary choice detach the confirmed saved receipt after GetTok disconnects', async () => {
+    target = createTarget([]);
+    const accepted = { ...receipt, managedSaved: true as const };
+    mocks.ensureRecipient.mockResolvedValueOnce(accepted);
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce(undefined);
+    await render();
+    await act(() => latest.choose(model));
+    connectionSnapshot = { ...connectionSnapshot, phase: 'disconnected', accountId: undefined };
+    target = { ...target, bindings: { ...target.bindings, bindings: [accepted] } };
+    await render();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
+
+    const ordinary = vi.fn();
+    await act(() => latest.navigate('codex', ordinary, true, 'codex'));
+    expect(ordinary).toHaveBeenCalledOnce();
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+    expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
   });
   it('does not restore a GetTok route that another editor has staged for detach', async () => {
     target = createTarget([{ ...receipt, managedSaved: true, managedDraftChange: 'detach' }]);
@@ -270,6 +513,28 @@ describe('GetTok source selection within the existing picker', () => {
     expect(target.bindings.refresh).toHaveBeenCalledTimes(2);
     expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
     expect(selected).toHaveBeenCalledOnce();
+  });
+  it('recovers an ordinary choice when a subsequent GetTok enrollment fails', async () => {
+    const selected = vi.fn();
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-unbind read error'))
+      .mockResolvedValue([]);
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(selected).not.toHaveBeenCalled();
+
+    target.bindings = { ...target.bindings, bindings: [], boundMemberNames: new Set() };
+    await render();
+    mocks.ensureRecipient.mockRejectedValueOnce(new Error('synthetic enrollment failure'));
+    await act(() => latest.choose(model));
+    expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+
+    await act(() => latest.refresh());
+    expect(selected).toHaveBeenCalledOnce();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(selectRuntime).not.toHaveBeenCalled();
   });
   it('keeps a visible retry when the funding recovery read is superseded', async () => {
     const selected = vi.fn();
@@ -388,6 +653,8 @@ describe('GetTok source selection within the existing picker', () => {
   );
   it('does not replay an old recovered choice after a newer ordinary model wins', async () => {
     const oldModel = vi.fn();
+    const markDetached = vi.fn();
+    target.bindings.markDetached = markDetached;
     vi.mocked(target.bindings.refresh)
       .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
       .mockResolvedValue([]);
@@ -398,6 +665,7 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     const newModel = vi.fn();
     await act(() => latest.navigate('codex', newModel));
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
     expect(newModel).toHaveBeenCalledOnce();
     await act(() => latest.refresh());
     expect(oldModel).not.toHaveBeenCalled();
@@ -604,6 +872,74 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.refresh());
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it('keeps an ordinary draft selection until Main rolls back its exact staged detach', async () => {
+    const saved = { ...receipt, managedSaved: true as const };
+    let currentBindings: GatewayMemberBindingDto[] = [saved];
+    vi.mocked(listGatewayBindings).mockImplementation(async () => currentBindings);
+    vi.mocked(unbindGatewayMember).mockImplementation(async (request) => {
+      currentBindings = request.discardDraft ? [saved] : [];
+    });
+    savedModel = saved.managedModelRoute;
+    await renderOwned();
+    await act(() =>
+      latest.navigate('opencode', () => {
+        savedModel = 'ordinary/model';
+      })
+    );
+    await renderOwned();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+      teamName: saved.teamName,
+      memberName: saved.memberName,
+      expectedBinding: { gatewayUsageRef: saved.gatewayUsageRef, boundAt: saved.boundAt },
+    });
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(true);
+
+    await act(async () => {
+      await ownedBindings.discardBinding?.(saved);
+      await ownedBindings.refresh();
+    });
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', saved.managedModelRoute);
+    expect(unbindGatewayMember).toHaveBeenLastCalledWith({
+      teamName: saved.teamName,
+      memberName: saved.memberName,
+      expectedBinding: { gatewayUsageRef: saved.gatewayUsageRef, boundAt: saved.boundAt },
+      discardDraft: true,
+    });
+  });
+  it('retains a staged detach when reselecting the same GetTok model fails', async () => {
+    const saved = { ...receipt, managedSaved: true as const };
+    let currentBindings: GatewayMemberBindingDto[] = [saved];
+    vi.mocked(listGatewayBindings).mockImplementation(async () => currentBindings);
+    vi.mocked(unbindGatewayMember).mockImplementation(async () => {
+      currentBindings = [];
+    });
+    savedModel = saved.managedModelRoute;
+    await renderOwned();
+    await act(() =>
+      latest.navigate('opencode', () => {
+        savedModel = 'ordinary/model';
+      })
+    );
+    await renderOwned();
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(true);
+
+    mocks.ensureRecipient.mockRejectedValueOnce(new Error('TEST enrollment failed'));
+    await act(() => latest.choose(model));
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(true);
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+
+    mocks.ensureRecipient.mockImplementationOnce(async () => {
+      currentBindings = [saved];
+      return saved;
+    });
+    await act(() => latest.choose(model));
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(false);
+    expect(selectRuntime).toHaveBeenCalledWith('opencode', saved.managedModelRoute);
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+  });
+
   it('reconciles the authored model from Main after a cold managed replacement reopen', async () => {
     savedModel = 'gateway-old/first-model';
     const replaced: GatewayMemberBindingDto = {
@@ -617,6 +953,56 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', replaced.managedModelRoute);
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
+  it('ignores eligibility changes from an abandoned concurrent render', async () => {
+    target = createTarget([]);
+    const blocked = new Promise<never>(() => undefined);
+    const attempted = vi.fn();
+    function ConcurrentHarness({ disabled }: { disabled: boolean }) {
+      const picker = useGetTokModelPicker({
+        target,
+        onSelectionChange: selectRuntime,
+        isRuntimeSelectable: () => !disabled,
+        selectionDisabledReason: disabled ? 'Uncommitted disabled state' : null,
+      });
+      useLayoutEffect(() => {
+        latest = picker;
+      }, [picker]);
+      if (disabled) {
+        attempted();
+        use(blocked);
+      }
+      return null;
+    }
+    const tree = (disabled: boolean) => (
+      <Suspense fallback={null}>
+        <ConcurrentHarness disabled={disabled} />
+      </Suspense>
+    );
+    let finish!: (value: GatewayMemberBindingDto) => void;
+    mocks.ensureRecipient.mockReturnValueOnce(
+      new Promise<GatewayMemberBindingDto>((resolve) => {
+        finish = resolve;
+      })
+    );
+    vi.mocked(target.bindings.refresh).mockResolvedValue([receipt]);
+    await act(async () => root.render(tree(false)));
+    let choosing!: Promise<void>;
+    await act(async () => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
+    await act(async () => {
+      startTransition(() => root.render(tree(true)));
+    });
+    expect(attempted).toHaveBeenCalled();
+    await act(async () => {
+      finish(receipt);
+      await choosing;
+    });
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
 
@@ -743,11 +1129,9 @@ describe('GetTok source selection within the existing picker', () => {
   ] as const)(
     'retires only provisional funding when eligibility changes during %s (saved: %s)',
     async (phase, saved) => {
-      const currentReceipt: GatewayMemberBindingDto = saved
-        ? { ...receipt, managedSaved: true }
-        : receipt;
-      target = createTarget(saved ? [currentReceipt] : []);
-      mocks.ensureRecipient.mockResolvedValue(currentReceipt);
+      const selectedReceipt = saved ? { ...receipt, managedSaved: true as const } : receipt;
+      target = createTarget(saved ? [selectedReceipt] : []);
+      mocks.ensureRecipient.mockResolvedValue(selectedReceipt);
       let finish!: () => void;
       const pending = new Promise<void>((resolve) => {
         finish = resolve;
@@ -755,7 +1139,7 @@ describe('GetTok source selection within the existing picker', () => {
       if (phase === 'ensure')
         mocks.ensureRecipient.mockImplementationOnce(async () => {
           await pending;
-          return currentReceipt;
+          return selectedReceipt;
         });
       else vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => pending);
       await render();
@@ -1045,6 +1429,31 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.choose(model));
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it('does not apply a superseding receipt while reconciling a different selected receipt', async () => {
+    const selected = {
+      ...receipt,
+      gatewayUsageRef: 'selected-source',
+      managedModelRoute: 'gateway-team-lead-selected123456/fixture-model',
+    };
+    const superseding = {
+      ...receipt,
+      gatewayUsageRef: 'superseding-source',
+      managedModelRoute: 'gateway-team-lead-super123456/fixture-model',
+    };
+    mocks.ensureRecipient.mockResolvedValueOnce(selected);
+    target.bindings.refresh = vi.fn(async () => {
+      target.bindings.bindings = [superseding];
+      target.bindings.boundMemberNames = new Set(['team-lead']);
+      return [superseding];
+    });
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(latest.error).toBe(
+      'GetTok could not update this participant. Retry to recover the same operation.'
+    );
+  });
+
   it('keeps the exact recipient route and refuses a missing route without a canonical-model fallback', async () => {
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
     await render();

@@ -42,10 +42,13 @@ Host commands, from the repository root (source was not locally executed):
 pnpm exec vitest run --config tools/owned-process-broker/vitest.config.ts
 node node_modules/@typescript/native/bin/tsc --noEmit -p tools/owned-process-broker/tsconfig.json
 pnpm exec tsx scripts/build/buildOwnedProcessBroker.ts x64 <isolated-build-dir> <explicit-stage-dir> "C:\Program Files\CMake\bin\cmake.exe"
-<gate-controller.exe> <absolute-node.exe> <absolute-node_modules/tsx/dist/cli.mjs> <absolute-nativeGate.ts> <staged-broker.exe> <fixture.exe> <birth-failure-broker.exe> <accounting-failure-broker.exe> <release-delay-broker.exe>
+<gate-controller.exe> <absolute-node.exe> <absolute-node_modules/tsx/dist/cli.mjs> --tsconfig <absolute-root-tsconfig.json> <absolute-nativeGate.ts> <staged-broker.exe> <fixture.exe> <birth-failure-broker.exe> <accounting-failure-broker.exe> <release-delay-broker.exe> <debug-service-broker.exe>
 ```
 
 Supply the absolute path to your installed `cmake.exe` explicitly (the example is a common installation path). The helper validates it as an absolute regular-file executable before spawning and does not resolve CMake through PATH. No dependency is installed by this helper.
+
+Pass the absolute root `tsconfig.json` to `tsx`: the controller starts its child in a fresh
+sandbox, so implicit config discovery cannot resolve the Main path aliases from the checkout.
 
 The controller creates a fresh sandbox and atomically contains Node plus all fixture/broker
 descendants in its independent outer no-breakaway Job. Every pending capability is retained

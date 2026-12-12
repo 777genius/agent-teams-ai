@@ -9,7 +9,20 @@ export interface LaunchStateWriteResult {
   wrote: boolean;
 }
 
+export interface LaunchStateClearOptions {
+  expectedRunId?: string;
+  /** Called only after the physical clear and original authority are both confirmed. */
+  onCleared?(): void;
+  /** The original cancellation may retire its publication after every owned Stop settles. */
+  retiredRun?: {
+    runId: string;
+    isCurrent(): boolean;
+  };
+}
+
 export interface LaunchStateWriteOptions {
+  /** Original owned Claude solo completion may initialize its durable run/session publication. */
+  ownedSoloLaunch?: boolean;
   isAuthorized?: () => boolean;
   allowNoopSkip?: boolean;
   requireTrackedRun?: boolean;
@@ -26,6 +39,7 @@ export interface LaunchStateWriteOptions {
 
 /** Mirrors `TeamLaunchStatePublicationOptions` on the launch-state store. */
 export interface LaunchStatePublicationOptions {
+  ownedSoloLaunch?: boolean;
   authorizesNewRun?: () => boolean;
   runId?: string;
   isAuthorized?: () => boolean;
@@ -71,7 +85,12 @@ export interface TeamProvisioningLaunchStateStoreBoundaryPorts {
       snapshot: PersistedTeamLaunchSnapshot,
       options?: LaunchStatePublicationOptions
     ): Promise<boolean | void>;
-    clear(teamName: string, isAuthorized?: () => boolean, persistedRunId?: string): Promise<void>;
+    clear(
+      teamName: string,
+      isAuthorized?: () => boolean,
+      persistedRunId?: string,
+      onCleared?: () => void
+    ): Promise<void>;
   };
   membersMetaStore: {
     getMembers(teamName: string): Promise<TeamMember[]>;
@@ -106,7 +125,12 @@ export interface TeamProvisioningLaunchStateStoreBoundaryServiceHost {
       snapshot: PersistedTeamLaunchSnapshot,
       options?: LaunchStatePublicationOptions
     ): Promise<boolean | void>;
-    clear?(teamName: string, isAuthorized?: () => boolean, persistedRunId?: string): Promise<void>;
+    clear?(
+      teamName: string,
+      isAuthorized?: () => boolean,
+      persistedRunId?: string,
+      onCleared?: () => void
+    ): Promise<void>;
   };
   defaultLaunchStateStore: {
     write(
@@ -114,7 +138,12 @@ export interface TeamProvisioningLaunchStateStoreBoundaryServiceHost {
       snapshot: PersistedTeamLaunchSnapshot,
       options?: LaunchStatePublicationOptions
     ): Promise<boolean | void>;
-    clear(teamName: string, isAuthorized?: () => boolean, persistedRunId?: string): Promise<void>;
+    clear(
+      teamName: string,
+      isAuthorized?: () => boolean,
+      persistedRunId?: string,
+      onCleared?: () => void
+    ): Promise<void>;
   };
   membersMetaStore: TeamProvisioningLaunchStateStoreBoundaryPorts['membersMetaStore'];
   getTrackedRunId(teamName: string): string | null | undefined;
@@ -146,7 +175,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
 
   async clearPersistedLaunchState(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     await this.enqueue(teamName, () => this.clearPersistedLaunchStateNow(teamName, options));
   }
@@ -154,10 +183,14 @@ export class TeamProvisioningLaunchStateStoreBoundary {
   canClearPersistedLaunchStateForRun(
     teamName: string,
     expectedRunId: string | undefined,
-    allowUntracked = false
+    allowUntracked = false,
+    retiredRun?: LaunchStateClearOptions['retiredRun']
   ): boolean {
+    if (retiredRun && (retiredRun.runId !== expectedRunId || !retiredRun.isCurrent())) {
+      return false;
+    }
     if (!expectedRunId) {
-      return true;
+      return retiredRun === undefined;
     }
     const trackedRunId = this.ports.getTrackedRunId(teamName);
     if (trackedRunId !== expectedRunId && !(allowUntracked && trackedRunId == null)) {
@@ -172,17 +205,22 @@ export class TeamProvisioningLaunchStateStoreBoundary {
 
   async clearPersistedLaunchStateNow(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     // Reopened and just-stopped teams may have no tracked run. Their identity is checked
     // by the store inside publication serialization, never by an unscoped clear.
     const persistedRunId =
-      this.ports.getTrackedRunId(teamName) == null ? options?.expectedRunId : undefined;
+      options?.retiredRun !== undefined ||
+      options?.onCleared !== undefined ||
+      this.ports.getTrackedRunId(teamName) == null
+        ? options?.expectedRunId
+        : undefined;
     const canClear = (): boolean =>
       this.canClearPersistedLaunchStateForRun(
         teamName,
         options?.expectedRunId,
-        persistedRunId !== undefined
+        persistedRunId !== undefined,
+        options?.retiredRun
       );
     if (!canClear()) {
       this.ports.logDebug(
@@ -191,7 +229,17 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       return;
     }
     const writtenRunIdBeforeClear = this.writtenRunIdByTeam.get(teamName);
-    await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId);
+    if (persistedRunId !== undefined || options?.onCleared) {
+      let cleared = false;
+      await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId, () => {
+        cleared = true;
+      });
+      // A resolved clear can be a refusal. Retain the original writer unless
+      // physical cleanup is confirmed and the original authority is still current.
+      if (!cleared || !canClear()) return;
+    } else {
+      await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId);
+    }
     if (this.writtenRunIdByTeam.get(teamName) === writtenRunIdBeforeClear) {
       this.writtenRunIdByTeam.delete(teamName);
     }
@@ -201,6 +249,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       await this.ports.clearBootstrapState(teamName);
     }
     this.ports.invalidateRuntimeSnapshotCaches(teamName);
+    options?.onCleared?.();
   }
 
   async writeLaunchStateSnapshot(
@@ -211,7 +260,11 @@ export class TeamProvisioningLaunchStateStoreBoundary {
     const publicationIsCurrent = captureTeamLaunchPublicationAuthority(teamName);
     const admittedOptions = {
       ...options,
-      isAuthorized: () => publicationIsCurrent() && options?.isAuthorized?.() !== false,
+      isAuthorized: () =>
+        publicationIsCurrent() &&
+        (options?.ownedSoloLaunch === true
+          ? options.isAuthorized?.() === true
+          : options?.isAuthorized?.() !== false),
     };
     const result = await this.enqueue(teamName, async () => {
       const writeResult = await this.writeLaunchStateSnapshotNow(
@@ -232,7 +285,12 @@ export class TeamProvisioningLaunchStateStoreBoundary {
     snapshot: PersistedTeamLaunchSnapshot,
     options?: LaunchStateWriteOptions
   ): Promise<LaunchStateWriteResult> {
-    if (options?.isAuthorized?.() === false) return { snapshot, wrote: false };
+    if (
+      options?.ownedSoloLaunch === true
+        ? options.isAuthorized?.() !== true
+        : options?.isAuthorized?.() === false
+    )
+      return { snapshot, wrote: false };
     if (!options?.runId && snapshot.publicationRunId)
       options = { ...options, runId: snapshot.publicationRunId };
     const previousSnapshot = await this.ports.launchStateStore.read(teamName).catch(() => null);
@@ -278,12 +336,18 @@ export class TeamProvisioningLaunchStateStoreBoundary {
     }
     const writtenRunIdBeforeWrite = this.writtenRunIdByTeam.get(teamName);
     const persisted = await this.ports.launchStateStore.write(teamName, normalizedSnapshot, {
+      ...(options?.ownedSoloLaunch === true ? { ownedSoloLaunch: true } : {}),
       runId: options?.runId,
       republishesExistingLaunch: options?.republishesExistingLaunch,
       authorizesNewRun: () =>
         !!options?.runId && this.ports.getTrackedRunId(teamName) === options.runId,
       isAuthorized: () => {
-        if (options?.isAuthorized?.() === false) return false;
+        if (
+          options?.ownedSoloLaunch === true
+            ? options.isAuthorized?.() !== true
+            : options?.isAuthorized?.() === false
+        )
+          return false;
         if (!options?.runId) return true;
         const tracked = this.ports.getTrackedRunId(teamName);
         return (
@@ -425,21 +489,35 @@ export function createTeamProvisioningLaunchStateStoreBoundaryFromService(
         }
         return persisted;
       },
-      clear: async (teamName, isAuthorized, persistedRunId) => {
+      clear: async (teamName, isAuthorized, persistedRunId, onCleared) => {
         const errors: unknown[] = [];
-        if (typeof service.launchStateStore.clear === 'function') {
+        let attempted = false;
+        let allCleared = true;
+        const clearStore = async (
+          store: Pick<
+            TeamProvisioningLaunchStateStoreBoundaryServiceHost['launchStateStore'],
+            'clear'
+          >
+        ): Promise<void> => {
+          if (typeof store.clear !== 'function') return;
+          attempted = true;
           try {
-            await service.launchStateStore.clear(teamName, isAuthorized, persistedRunId);
+            if (onCleared) {
+              let cleared = false;
+              await store.clear(teamName, isAuthorized, persistedRunId, () => {
+                cleared = true;
+              });
+              allCleared &&= cleared;
+            } else {
+              await store.clear(teamName, isAuthorized, persistedRunId);
+            }
           } catch (error) {
             errors.push(error);
           }
-        }
+        };
+        await clearStore(service.launchStateStore);
         if (service.launchStateStore !== service.defaultLaunchStateStore) {
-          try {
-            await service.defaultLaunchStateStore.clear(teamName, isAuthorized, persistedRunId);
-          } catch (error) {
-            errors.push(error);
-          }
+          await clearStore(service.defaultLaunchStateStore);
         }
         if (errors.length === 1) {
           throw errors[0];
@@ -447,6 +525,7 @@ export function createTeamProvisioningLaunchStateStoreBoundaryFromService(
         if (errors.length > 1) {
           throw new AggregateError(errors, `[${teamName}] Failed to clear launch-state stores`);
         }
+        if (attempted && allCleared) onCleared?.();
       },
     },
     membersMetaStore: service.membersMetaStore,

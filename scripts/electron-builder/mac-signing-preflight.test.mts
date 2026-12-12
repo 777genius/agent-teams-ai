@@ -21,6 +21,7 @@ async function packageProbe(args: string[], env: NodeJS.ProcessEnv, platform: No
     platform, arch: 'arm64', env,
     guard: async () => { calls.push('guard'); },
     stageGit: async () => undefined,
+    stageHost: async () => undefined,
     packageInvocation: async () => { calls.push('builder'); },
   });
   return { result, calls };
@@ -77,4 +78,38 @@ test('non-Mac builds retain their credential-independent path', async () => {
     await probe.result;
     assert.deepEqual(probe.calls, ['guard', 'builder']);
   }
+});
+
+test('packaging passes the original Windows build executable only to Host staging', async () => {
+  const selected = 'C:\\TEST installed tools\\cmake.exe';
+  for (const [platform, value] of [
+    ['win32', selected], ['win32', ''], ['win32', undefined], ['linux', selected],
+  ] as const) {
+    const calls: unknown[][] = [];
+    await main([platform === 'win32' ? '--win' : '--linux', '--x64'], {
+      platform, arch: 'x64',
+      env: value === undefined ? {} : { AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE: value },
+      guard: async () => undefined,
+      stageGit: async () => undefined,
+      stageHost: async (target: string, executable?: string) => { calls.push([target, executable]); },
+      packageInvocation: async () => { calls.push(['builder']); },
+    });
+    assert.deepEqual(calls, [[`${platform}-x64`, platform === 'win32' ? value : undefined], ['builder']]);
+  }
+});
+
+test('packaging cannot continue after the original Host build refusal', async () => {
+  const refusal = new Error('TEST original native configuration refusal');
+  let builds = 0;
+  await assert.rejects(main(['--win', '--x64'], {
+    platform: 'win32', arch: 'x64', env: { AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE: '' },
+    guard: async () => undefined,
+    stageGit: async () => undefined,
+    stageHost: async (_target: string, executable?: string) => {
+      assert.equal(executable, '');
+      throw refusal;
+    },
+    packageInvocation: async () => { builds++; },
+  }), error => error === refusal);
+  assert.equal(builds, 0);
 });

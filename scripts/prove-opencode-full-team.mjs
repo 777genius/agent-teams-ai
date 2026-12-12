@@ -186,6 +186,7 @@ export function writeSmokeOwnership(env, kind) {
 // A filesystem ownership contract for accidental/direct invocation, not same-user attestation.
 // Validate before any service, socket, credentials or runtime access.
 export function assertOwnedSmokeEnvironment(env, kind) {
+  let stage = 'opt-ins';
   try {
     const allowed = allowedEnvKeys(kind);
     if (env.OPENCODE_E2E !== '1' || env[`OPENCODE_E2E_${kind}_TEAM`] !== '1' ||
@@ -194,6 +195,7 @@ export function assertOwnedSmokeEnvironment(env, kind) {
       if (!OPTIONAL_ENV_KEYS.includes(key) && (typeof env[key] !== 'string' || !env[key].trim()))
         throw new Error();
     }
+    stage = 'root-project-identity';
     const root = env.OPENCODE_E2E_OWNED_ROOT;
     const project = env.OPENCODE_E2E_PROJECT_PATH;
     assertProjectLayout(root, project, kind);
@@ -205,25 +207,36 @@ export function assertOwnedSmokeEnvironment(env, kind) {
     if (!isRecord(ownership) || ownership.version !== 1 || ownership.kind !== kind ||
         ownership.root !== root || ownership.project !== project ||
         ownership.dev !== stat.dev || ownership.ino !== stat.ino) throw new Error();
+    stage = 'manifest';
     const marker = path.join(root, OWNERSHIP_FILE);
     assertPrivatePath(marker, false);
     const saved = JSON.parse(fs.readFileSync(marker, 'utf8'));
     if (!isRecord(saved) || saved.version !== 1 || saved.kind !== kind || !isRecord(saved.env))
       throw new Error();
+    stage = 'isolated-paths';
     for (const key of ISOLATED_PATH_KEYS) {
       if (env[key] !== path.join(root, key.toLowerCase()) ||
           fs.realpathSync(env[key]) !== env[key] || !fs.lstatSync(env[key]).isDirectory()) throw new Error();
     }
+    stage = 'saved-env-equality';
     for (const [key, value] of Object.entries(saved.env)) {
       if (!allowed.has(key) || typeof value !== 'string' || env[key] !== value) throw new Error();
     }
     for (const [key, value] of Object.entries(env)) {
       if (allowed.has(key)) {
+        stage = 'saved-env-equality';
         if (!Object.hasOwn(saved.env, key) || saved.env[key] !== value) throw new Error();
-      } else if (!Object.hasOwn(VITEST_ENV_VALUES, key) ||
-                 typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) throw new Error();
+      } else {
+        stage = 'worker-bookkeeping';
+        if (!Object.hasOwn(VITEST_ENV_VALUES, key) ||
+            typeof value !== 'string' || !VITEST_ENV_VALUES[key].test(value)) throw new Error();
+      }
     }
   } catch {
+    if (kind === 'FULL' && env === process.env) {
+      try { console.error('TEST_FULL_ENVIRONMENT_GUARD ' + stage); }
+      catch { /* Diagnostic output cannot replace the original refusal. */ }
+    }
     throw new Error('Live proof requires an intact wrapper-owned isolated environment');
   }
 }
@@ -273,6 +286,65 @@ export function isCompleteSmokeProof(proof, kind, models) {
       return ack.from === names[(index + 2) % 4] &&
         ack.token === `ACK:${row.executionMarker.slice(`EXEC:${ack.to}:`.length)}`;
     });
+}
+
+function projectFullChildFailure(stdout, stderr) {
+  const result = { diagnosticOnly: true, reportedClass: 'unknown', frame: null };
+  let guardStage = 'unknown', guardRecords = 0, guardComplete = true;
+  const observedGuardStages = new Set();
+  const streamScan = { stderr: 'non-string', stdout: 'non-string' };
+  let additionalFrame = null;
+  for (const [name, raw] of [['stderr', stderr], ['stdout', stdout]]) {
+    streamScan[name] = typeof raw !== 'string' ? 'non-string'
+      : Buffer.byteLength(raw, 'utf8') > 65536 ? 'oversized' : 'scanned';
+    if (streamScan[name] !== 'scanned') {
+      guardComplete = false;
+      continue;
+    }
+    const text = raw.replace(/\u001b\[[0-9;]*m/g, '');
+    for (const line of text.split(/\r?\n/)) {
+      const marker = line.trim(), prefix = 'TEST_FULL_ENVIRONMENT_GUARD ';
+      if (!marker.startsWith(prefix.trimEnd())) continue;
+      guardRecords++;
+      const stage = marker.startsWith(prefix) ? marker.slice(prefix.length) : '';
+      const validStage = /^(?:opt-ins|root-project-identity|manifest|isolated-paths|saved-env-equality|worker-bookkeeping)$/.test(stage);
+      if (validStage) observedGuardStages.add(stage);
+      guardStage = guardRecords === 1 && validStage ? stage : 'unknown';
+    }
+    if (result.reportedClass === 'unknown') {
+      for (const [pattern, kind] of [
+        [/^Error: Live proof requires an intact wrapper-owned isolated environment/m, 'environment-guard'],
+        [/^(?:Error: )?(?:Failed to load|Cannot find module|Failed to resolve import)\b/m, 'module-load'],
+        [/^AssertionError(?: \[ERR_ASSERTION\])?:/m, 'assertion'],
+        [/^SyntaxError:/m, 'syntax'], [/^TypeError:/m, 'type'], [/^ReferenceError:/m, 'reference'],
+        [/^Error: (?:Test timed out|Hook timed out|Timed out waiting)\b/m, 'timeout'],
+      ]) if (pattern.test(text)) { result.reportedClass = kind; break; }
+    }
+    if (result.frame && additionalFrame) continue;
+    const frames = /^[ \t]*(?:at (?:async )?(?:[A-Za-z_$][A-Za-z0-9_$. ]{0,79} \()?|❯ (?:[A-Za-z_$][A-Za-z0-9_$.]{0,79} )?)(?:file:\/\/\/|\/)?(?:[^()\r\n]{1,1024}\/)?(test\/opencode-proof\.setup\.ts|test\/main\/services\/team\/(?:OpenCodeFullTeamCollaboration\.live\.test|openCodeMixedTeamHarness|openCodeMixedTeamEvidence)\.ts|scripts\/prove-opencode-full-team\.mjs):([1-9]\d{0,5}):([1-9]\d{0,4})\)?\r?$/gm;
+    for (const match of text.matchAll(frames)) {
+      const line = match[0].trimEnd();
+      if (line.includes(' (') !== line.endsWith(')')) continue;
+      const frame = { owner: match[1].split('/').at(-1), line: Number(match[2]), column: Number(match[3]) };
+      if (!result.frame) result.frame = frame;
+      else if (result.frame.owner !== frame.owner || result.frame.line !== frame.line ||
+          result.frame.column !== frame.column) {
+        additionalFrame = frame;
+        break;
+      }
+    }
+  }
+  if (result.reportedClass === 'environment-guard') {
+    result.environmentGuardStage = guardComplete && guardRecords === 1 ? guardStage : 'unknown';
+    result.environmentGuardObservation = {
+      streamScan,
+      observedMarker: guardRecords === 0 ? 'none' : guardRecords > 1 ? 'multiple'
+        : guardStage === 'unknown' ? 'single-invalid' : 'single-valid',
+      additionalFrame,
+      observedGuardStages: [...observedGuardStages],
+    };
+  }
+  return result;
 }
 
 export async function runFullTeamSmoke({
@@ -510,6 +582,12 @@ export async function runFullTeamSmoke({
       }
     );
     // Do not echo provider/CLI output: runtime errors can contain credential text.
+    if (result.error || result.status !== 0) {
+      try {
+        const line = 'TEST_FULL_CHILD_FAILURE ' + JSON.stringify(projectFullChildFailure(result.stdout, result.stderr));
+        if (Buffer.byteLength(line, 'utf8') <= 1024) log(line);
+      } catch { /* Observation cannot change the original result or cleanup. */ }
+    }
     if (result.error) throw new Error('Live test process failed; inspect owned state');
     if (result.status === 0) {
       const proof = JSON.parse(fs.readFileSync(path.join(proofDirectory, 'proof.json'), 'utf8'));

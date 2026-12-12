@@ -5,7 +5,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { verifyCandidatePayload } from './stage-candidate.mjs';
-import { isolatedEnvironment, processes, ownedTree, sameIdentity } from './platform.mjs';
+import { isolatedEnvironment, processes, ownedTree, sameIdentity, powershell } from './platform.mjs';
 
 export function packagedRefreshControlState(control) {
   if (!control)
@@ -187,11 +187,40 @@ export async function fingerprint(file) {
   return { path: resolved, sha256: hash.digest('hex') };
 }
 
+// Observe the ordinary staged inputs; never write a profile or select a replacement Host.
+export async function packagedHostArtifact(resources, platform = `${process.platform}-${process.arch}`) {
+  assert.match(platform, /^win32-(?:x64|arm64)$/);
+  const root = await realpath(path.join(resources, 'legacy-agent-host'));
+  assert(containedPath(root, await realpath(resources)), 'Host resources escape the app');
+  const packageManifest = await fingerprint(path.join(root, 'host/packages/0000/package.json'));
+  const entry = await fingerprint(path.join(root, 'host/packages/0000/dist/cli.js'));
+  const hostPackage = JSON.parse(await readFile(packageManifest.path, 'utf8'));
+  assert(hostPackage.name === '@agent-teams/legacy-agent-host' && hostPackage.type === 'module' &&
+    hostPackage.exports?.['./cli'] === './dist/cli.js', 'Staged Host package identity mismatch');
+  const lock = JSON.parse(await readFile(new URL('../../../legacy-host.lock.json', import.meta.url), 'utf8'));
+  assert(lock.schemaVersion === 1 && /^\d+\.\d+\.\d+$/.test(lock.nodeVersion) &&
+    /^[a-f0-9]{64}$/.test(lock.platforms?.[platform]?.sha256), 'Pinned Node identity unavailable');
+  const versions = (await readdir(path.join(root, 'node'))).filter(name => /^v\d+\.\d+\.\d+$/.test(name));
+  assert.equal(versions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1),
+    `v${lock.nodeVersion}`, 'Default Host must select the pinned staged Node');
+  const nodeRoot = path.join(root, 'node', `v${lock.nodeVersion}`, platform);
+  const nodeManifest = await fingerprint(path.join(nodeRoot, 'manifest.json'));
+  const node = await fingerprint(path.join(nodeRoot, 'node.exe'));
+  const staged = JSON.parse(await readFile(nodeManifest.path, 'utf8'));
+  assert(staged.schemaVersion === 1 && staged.platform === platform && staged.version === lock.nodeVersion &&
+    staged.executable === 'node.exe' && staged.archiveSha256 === lock.platforms[platform].sha256 &&
+    staged.binarySha256 === node.sha256, 'Staged Node differs from its pinned manifest');
+  for (const file of [packageManifest, entry, nodeManifest, node])
+    assert(containedPath(file.path, root), 'Staged Host input escapes its packaged resource root');
+  return { packageManifest, entry, nodeManifest, node, platform, version: staged.version };
+}
+
 export async function packagedArtifact(executable, candidateEvidenceFile) {
   const app = await fingerprint(executable);
   const resources = path.join(path.dirname(app.path), 'resources');
   const archive = await fingerprint(path.join(resources, 'app.asar'));
   const orchestrator = await fingerprint(path.join(resources, 'runtime/claude-multimodel.exe'));
+  const host = await packagedHostArtifact(resources);
   let candidate;
   const candidatePath = path.join(resources, 'runtime/TEST-CANDIDATE.json');
   assert(candidateEvidenceFile || !existsSync(candidatePath), 'Ambient TEST candidate refused');
@@ -217,11 +246,62 @@ export async function packagedArtifact(executable, candidateEvidenceFile) {
     app,
     archive,
     orchestrator,
+    host,
     ...(candidate ? { candidate } : {}),
     rendererArtifact,
     // Electron loadFile uses the virtual asar path even though renderer files are unpacked.
     renderer: path.join(resources, 'app.asar/out/renderer/index.html'),
   };
+}
+
+// The normal status API reads the selected Host's health/handshake. Bind that response to the
+// original staged files and the same currently owned Node [Host cli.js] process on both sides.
+export async function packagedHostProvenance(data, readHealth, {
+  census = processes, query = powershell, main,
+} = {}) {
+  assert.equal(data.platform, 'win32');
+  assert.equal(data.artifact.host.platform, `win32-${process.arch}`);
+  const readCurrent = async () => {
+    assert.deepEqual(await packagedHostArtifact(path.dirname(data.artifact.archive.path),
+      data.artifact.host.platform), data.artifact.host, 'Packaged Host inputs changed');
+    const owner = main ?? data.launcher;
+    assert(owner?.birth, 'Original process owner required');
+    const snapshot = census([owner.pid]);
+    const owned = ownedTree(snapshot, owner);
+    const samePath = (left, right) => typeof left === 'string' &&
+      path.win32.normalize(left).toLowerCase() === path.win32.normalize(right).toLowerCase();
+    const mains = main
+      ? snapshot.filter(row => row.pid === main.pid && samePath(row.executable, data.artifact.app.path))
+      : owned.filter(row => row.parent === owner.pid && samePath(row.executable, data.artifact.app.path));
+    assert.equal(mains.length, 1, 'One actual owned packaged main process required');
+    if (main) assert.equal(mains[0].parent, main.parent, 'Original packaged main parent changed');
+    const hosts = owned.filter(row => row.parent === mains[0].pid &&
+      samePath(row.executable, data.artifact.host.node.path));
+    assert.equal(hosts.length, 1, 'One actual staged Host child required');
+    const host = hosts[0];
+    assert(Number.isSafeInteger(host.pid) && host.pid > 0);
+    const current = JSON.parse(query(`$p = @(Get-CimInstance Win32_Process -Filter 'ProcessId=${host.pid}'); ` +
+      "if($p.Count -ne 1 -or !$p[0].CreationDate -or !$p[0].ExecutablePath -or !$p[0].CommandLine) { throw 'Host identity unavailable' }; " +
+      "[pscustomobject]@{pid=[int]$p[0].ProcessId; parent=[int]$p[0].ParentProcessId; birth=$p[0].CreationDate.ToUniversalTime().ToString('o'); executable=$p[0].ExecutablePath; command=$p[0].CommandLine} | ConvertTo-Json -Compress"
+    ).replace(/^\uFEFF/, '').trim());
+    sameIdentity(host, current);
+    assert.equal(current.parent, mains[0].pid, 'Host parent changed');
+    assert(samePath(current.executable, data.artifact.host.node.path), 'Host executable changed');
+    const forms = value => /\s/.test(value) ? [`"${value}"`] : [value, `"${value}"`];
+    const commands = forms(data.artifact.host.node.path).flatMap(node =>
+      forms(data.artifact.host.entry.path).map(entry => `${node} ${entry}`.toLowerCase()));
+    assert(typeof current.command === 'string' && commands.includes(current.command.toLowerCase()),
+      'Selected Node must run only the exact staged Host entry');
+    const identity = row => ({ pid: row.pid, parent: row.parent, birth: row.birth, executable: row.executable });
+    return { main: identity(mains[0]), host: identity(host) };
+  };
+  const before = await readCurrent();
+  const health = await readHealth();
+  assert(health?.installed === true && health.launchError === null && health.binaryPath === null &&
+    health.displayName === 'Agent Teams Host' && health.installedVersion === 'desktop-host',
+  'Normal selected Host did not confirm readiness');
+  assert.deepEqual(await readCurrent(), before, 'Owned Host changed during its health read');
+  return { source: 'bundled-host', buildId: health.installedVersion, ...before, artifact: data.artifact.host };
 }
 
 export function packagedEnvironment(data, inherited = process.env, paths = path) {
@@ -514,6 +594,7 @@ export function packagedOrphanObservation(history, snapshot) {
         observationOnly: true,
         signalAuthorized: false,
         historicalParents: parents.map((p) => ({ pid: p.pid, birth: p.birth })),
+        currentParent: currentParent ?? null,
         relation:
           parents.length !== 1 || (currentParent && currentParent.birth !== parents[0].birth)
             ? 'ambiguous-parent-identity'
@@ -585,7 +666,8 @@ export async function closePackagedBrowser({
         if (finished) return;
         finished = true;
         clearTimeout(timer);
-        error ? reject(error) : resolve(outcome);
+        if (error) reject(error);
+        else resolve(outcome);
       };
       ws.once('error', (error) => {
         if (receipt) receipt.socketError = true;

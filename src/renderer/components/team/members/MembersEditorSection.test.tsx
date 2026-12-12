@@ -1,8 +1,20 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AddMemberDialog } from '@renderer/components/team/dialogs/AddMemberDialog';
 import { TooltipProvider } from '@renderer/components/ui/tooltip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@features/gateway-provider/renderer', () => ({
+  useGatewayMemberBindings: () => ({
+    pending: false,
+    run: async (operation: () => Promise<void>) => operation(),
+    markSaved: vi.fn(),
+  }),
+}));
+vi.mock('@renderer/hooks/useOpenCodePassiveStatusPrefetch', () => ({
+  useOpenCodePassiveStatusPrefetch: () => undefined,
+}));
 
 vi.mock('@renderer/components/ui/button', () => ({
   Button: React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
@@ -291,6 +303,44 @@ afterEach(() => {
     act(() => root.unmount());
   }
   document.body.innerHTML = '';
+});
+
+it('submits one member through the unique action while the editor has another Add member button', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  mountedRoots.push(root);
+  const onAdd = vi.fn();
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <AddMemberDialog
+          open
+          teamName="TEST-submit-target"
+          existingNames={[]}
+          onClose={vi.fn()}
+          onAdd={onAdd}
+        />
+      </TooltipProvider>
+    );
+  });
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const sameNamedButtons = [...dialog.querySelectorAll<HTMLButtonElement>('button')].filter(
+    (button) => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === 'Add member'
+  );
+  expect(sameNamedButtons).toHaveLength(2);
+  const submit = dialog.querySelectorAll<HTMLButtonElement>('[data-testid="add-members-submit"]');
+  expect(submit).toHaveLength(1);
+  expect(sameNamedButtons).toContain(submit[0]);
+  expect(submit[0]).not.toBe(dialog.querySelector('button[aria-label="Add member"]'));
+  expect(submit[0].disabled).toBe(false);
+  expect(onAdd).not.toHaveBeenCalled();
+  await act(async () => submit[0].click());
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(
+    [expect.objectContaining({ name: 'atlas' })],
+    expect.any(Function)
+  );
+  expect(dialog.querySelectorAll('[data-testid="member-atlas"]')).toHaveLength(1);
 });
 
 describe('MembersEditorSection runtime model selection', () => {
@@ -903,6 +953,35 @@ describe('MembersEditorSection Agent Teams MCP master checkbox', () => {
 });
 
 describe('gateway member runtime selection', () => {
+  it('composes same-commit provider updates from concurrent participant restores', () => {
+    const { host, onChange } = renderMembersEditor({
+      members: [
+        createMemberDraft({
+          id: 'alice-id',
+          name: 'alice',
+          providerId: 'anthropic',
+          model: 'old-a',
+        }),
+        createMemberDraft({ id: 'bob-id', name: 'bob', providerId: 'anthropic', model: 'old-b' }),
+      ],
+    });
+    onChange.mockClear();
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="provider-alice"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="provider-bob"]')!.click();
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    const latest = onChange.mock.calls[1][0] as MemberDraft[];
+    expect(latest.find((member) => member.id === 'alice-id')).toMatchObject({
+      providerId: 'opencode',
+      model: '',
+    });
+    expect(latest.find((member) => member.id === 'bob-id')).toMatchObject({
+      providerId: 'opencode',
+      model: '',
+    });
+  });
+
   it.each([true, false])(
     'preserves only a bound gateway model when the provider changes (bound=%s)',
     (bound) => {

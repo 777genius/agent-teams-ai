@@ -1,3 +1,4 @@
+import type { CliProviderModelCatalogSource } from './cliInstaller';
 import type { KanbanState } from './kanbanReviewFlow';
 import type { NotificationTarget, TeamEventType } from './notifications';
 import type { OpenCodeStopHandshakeFailureFacts } from './openCodeStopHandshakeFailure';
@@ -10,12 +11,36 @@ import type {
   NativeAttachmentDeliveryEnvelope,
   NativeMemberCapability,
 } from '@features/agent-attachments/contracts';
+import type * as AgentBackendContracts from '@features/agent-backend/contracts';
 import type { GroupChatEnvelope } from '@features/team-group-chats/contracts';
 import type { TeamManagementCommittedChange } from '@features/team-prompt-management/contracts';
 
 export type * from './kanbanReviewFlow';
 export type * from './teamBoardTask';
+export type * from './teamLaunchDiagnostics';
+export type { RetryFailedOpenCodeSecondaryLanesResult } from './teamMemberRestart';
+export type { MessagesPage } from './teamMessages';
+export type {
+  FileLineStats,
+  LeadActivitySnapshot,
+  LeadActivityState,
+  LeadContextUsage,
+  LeadContextUsageSnapshot,
+  LegacyMemberLogSummary,
+  MemberActivityMetaEntry,
+  MemberFullStats,
+  MemberLeadSessionLogSummary,
+  MemberLogKind,
+  MemberLogSummary,
+  MemberLogSummaryBase,
+  MemberSessionLogSummary,
+  MemberStatsResult,
+  MemberSubagentLogSummary,
+  MemberSubagentSummary,
+  TeamMemberActivityMeta,
+} from './teamObservability';
 export type * from './teamProvisioning';
+export type { TeamSummary, TeamSummaryMember } from './teamSummary';
 export type {
   AttachmentFileData,
   AttachmentMediaType,
@@ -80,71 +105,18 @@ export interface TeamUpdateConfigRequest {
   prompt?: string;
 }
 
-export interface TeamSummaryMember {
-  name: string;
-  agentId?: string;
-  role?: string;
-  color?: string;
-  mcpPolicy?: TeamMemberMcpPolicy;
+export type TeamReadUnavailable = {
+  code: 'busy' | 'unavailable' | 'shutting-down';
+  outcome: 'not-dispatched' | 'rejected' | 'unknown';
+} & (
+  | { kind: 'team'; teamName: string; displayName: string }
+  | { kind: 'owner'; ownerResourceRef: string }
+);
+export interface TeamAggregateRead<T> {
+  items: T[];
+  unavailable: TeamReadUnavailable[];
 }
-
-export interface TeamSummary {
-  teamName: string;
-  /** Absent on old/foreign teams; never interpret as an isolated history. */
-  projectContextMode?: TeamProjectContextMode;
-  /** Verified, ready native histories folded into this logical row. For reads only, not authorization. */
-  projectHistoryContexts?: readonly {
-    executionTeamName: string;
-    projectPath: string;
-    /** Native teammate count, absent until the owned physical summary is available. */
-    memberCount?: number;
-    /** Native session associations, retained only for verified physical histories. */
-    leadSessionId?: string;
-    sessionHistory?: readonly string[];
-  }[];
-  displayName: string;
-  description: string;
-  color?: string;
-  memberCount: number;
-  members?: TeamSummaryMember[];
-  leadName?: string;
-  leadColor?: string;
-  taskCount: number;
-  lastActivity: string | null;
-  projectPath?: string;
-  projectPathHistory?: string[];
-  leadSessionId?: string;
-  sessionHistory?: string[];
-  /** Propagated from config.deletedAt — set when the team has been soft-deleted. */
-  deletedAt?: string;
-  /** True when team.meta.json exists but config.json doesn't — provisioning failed before TeamCreate. */
-  pendingCreate?: boolean;
-  /** True when the last launch partially succeeded (e.g. lead started, but not all teammates joined). */
-  partialLaunchFailure?: boolean;
-  /** Planned teammate count for the last persisted partial launch marker. */
-  expectedMemberCount?: number;
-  /** Confirmed teammate count from runtime artifacts/config for the last partial launch marker. */
-  confirmedMemberCount?: number;
-  /** Missing teammate names from the last partial launch marker. */
-  missingMembers?: string[];
-  /** Teammates intentionally skipped for the last launch. */
-  skippedMembers?: string[];
-  /** Durable aggregate launch state derived from persisted launch-state evidence. */
-  teamLaunchState?: TeamLaunchAggregateState;
-  /** ISO timestamp of the last durable launch-state evaluation. */
-  launchUpdatedAt?: string;
-  /** Durable aggregate teammate counts from launch-state evidence. */
-  confirmedCount?: number;
-  pendingCount?: number;
-  failedCount?: number;
-  skippedCount?: number;
-  runtimeAlivePendingCount?: number;
-  shellOnlyPendingCount?: number;
-  runtimeProcessPendingCount?: number;
-  runtimeCandidatePendingCount?: number;
-  noRuntimePendingCount?: number;
-  permissionPendingCount?: number;
-}
+export type TeamAggregateReadResult<T> = T[] | TeamAggregateRead<T>;
 
 export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted';
 export type TeamReviewState = 'none' | 'review' | 'needsFix' | 'reviewed' | 'approved';
@@ -216,6 +188,12 @@ export interface TaskReviewApprovedEvent extends TaskHistoryEventBase {
   note?: string;
 }
 
+export interface TaskReviewDisapprovedEvent extends TaskHistoryEventBase {
+  type: 'review_disapproved';
+  from: 'approved';
+  to: 'none';
+}
+
 export interface TaskHumanApprovedEvent extends TaskHistoryEventBase {
   type: 'human_approved';
   from: TeamReviewState;
@@ -245,6 +223,7 @@ export type TaskHistoryEvent =
   | TaskReviewRequestedEvent
   | TaskReviewChangesRequestedEvent
   | TaskReviewApprovedEvent
+  | TaskReviewDisapprovedEvent
   | TaskReviewCompletedEvent
   | TaskHumanApprovedEvent
   | TaskReviewStartedEvent;
@@ -422,7 +401,7 @@ export interface TaskAttachmentMeta {
   /** File size in bytes. */
   size: number;
   /** ISO timestamp when the attachment was added. */
-  addedAt: string;
+  addedAt?: string;
   /** Absolute path to the file on disk. Null/absent for metadata-only references. */
   filePath?: string | null;
 }
@@ -480,6 +459,13 @@ export interface ToolActivityEventPayload {
 }
 
 export interface InboxMessage extends GroupChatEnvelope {
+  /** Captured Host scope navigation; absence of a key means unavailable, never a name lookup. */
+  crossTeamNavigation?: {
+    fromTeamName: string;
+    toTeamName: string;
+    fromTeamKey?: string;
+    toTeamKey?: string;
+  };
   from: string;
   to?: string;
   text: string;
@@ -546,22 +532,10 @@ export interface InboxMessage extends GroupChatEnvelope {
   commandOutput?: CommandOutputMeta;
 }
 
-/** Cursor-based paginated messages response. */
-export interface MessagesPage {
-  messages: InboxMessage[];
-  /** Opaque cursor string for fetching older messages. Null when no more pages. */
-  nextCursor: string | null;
-  hasMore: boolean;
-  /**
-   * Content-stable revision of the full normalized feed that produced this page.
-   * Changes only when the semantic message feed changes.
-   */
-  feedRevision: string;
-}
-
 export type AgentActionMode = 'do' | 'ask' | 'delegate';
 
 export interface SendMessageRequest extends GroupChatEnvelope {
+  autonomousGoal?: AgentBackendContracts.AutonomousGoalOptions;
   member: string;
   text: string;
   taskRefs?: TaskRef[];
@@ -690,7 +664,7 @@ export interface QueuedUserMessageSummary {
 }
 export interface QueuedUserMessagesSnapshot {
   member: string;
-  messages: QueuedUserMessageSummary[];
+  messages: (QueuedUserMessageSummary | Pick<QueuedUserMessageSummary, 'messageId'>)[];
 }
 
 export interface DiscardQueuedUserMessagesResult {
@@ -699,6 +673,8 @@ export interface DiscardQueuedUserMessagesResult {
 }
 
 export interface AddTaskCommentRequest {
+  /** One immutable comment intent across uncertain acknowledgement and explicit lookup. */
+  command?: ApplicationCommandRequestIdentity;
   text: string;
   /** Optional exact user clarification cycle answered by this task-scoped comment. */
   answerClarificationRequestId?: string;
@@ -714,6 +690,7 @@ export type MemberLaunchState =
   | 'runtime_pending_bootstrap'
   | 'runtime_pending_permission'
   | 'confirmed_alive'
+  | 'stopped'
   | 'failed_to_start'
   | 'skipped_for_launch';
 export type TeamLaunchAggregateState =
@@ -725,6 +702,13 @@ export type PersistedTeamLaunchPhase = 'active' | 'finished' | 'reconciled';
 
 export interface ResolvedTeamMember extends Pick<TeamMember, 'joinedAt'>, NativeMemberCapability {
   name: string;
+  /** Presentation provenance only; does not assert native liveness or grant control. */
+  runtimeOwner?: 'captured-host';
+  /** Public roster identity for matching a Host-owned native suggestion to its teammate. */
+  hostMemberId?: string;
+  sessionCommands?: readonly { name: string; description: string }[];
+  /** Opaque configured-state token from an application owner, never native identity. */
+  configuredSettingsFingerprint?: string;
   agentId?: string;
   status: MemberStatus;
   currentTaskId: string | null;
@@ -780,7 +764,12 @@ export interface OpenCodeRuntimeDeliveryUserVisibleImpact {
   observedAt?: string;
   nextReviewAt?: string;
 }
+export type { ProcessStopSelection as CapturedTeamProcessStop } from '@features/agent-backend/contracts';
 export interface TeamProcess {
+  processRef?: string;
+  observation?: 'same-live' | 'absent' | 'stale' | 'unknown' | 'metadata-stopped';
+  canTerminate?: boolean;
+  pendingStop?: { commandId: string; originalProcessRef: string; native: 'unknown' | 'accepted' };
   id: string;
   port?: number;
   url?: string;
@@ -794,6 +783,11 @@ export interface TeamProcess {
 }
 export interface TeamMemberSnapshot extends Pick<TeamMember, 'joinedAt'>, NativeMemberCapability {
   name: string;
+  /** Presentation provenance only; does not assert native liveness or grant control. */
+  runtimeOwner?: 'captured-host';
+  sessionCommands?: readonly { name: string; description: string }[];
+  /** Opaque configured-state token from an application owner, never native identity. */
+  configuredSettingsFingerprint?: string;
   agentId?: string;
   currentTaskId: string | null;
   taskCount: number;
@@ -824,20 +818,6 @@ export type TeamMemberConfiguredRuntimeSettings = Pick<
   'providerId' | 'providerBackendId' | 'model' | 'effort' | 'fastMode'
 >;
 
-export interface MemberActivityMetaEntry {
-  memberName: string;
-  lastAuthoredMessageAt: string | null;
-  messageCountExact: number;
-  latestAuthoredMessageSignalsTermination: boolean;
-}
-
-export interface TeamMemberActivityMeta {
-  teamName: string;
-  computedAt: string;
-  members: Record<string, MemberActivityMetaEntry>;
-  feedRevision: string;
-}
-
 export interface TeamGetDataOptions {
   /**
    * Default true.
@@ -847,6 +827,8 @@ export interface TeamGetDataOptions {
 }
 
 export interface TeamViewSnapshot {
+  autonomousGoal?: AgentBackendContracts.AutonomousGoalStatus;
+  autonomousGoalAvailable?: boolean;
   teamName: string;
   config: TeamConfig;
   tasks: TeamTaskWithKanban[];
@@ -884,13 +866,7 @@ export interface ProviderModelLaunchIdentity {
   selectedModelKind: 'default' | 'explicit';
   resolvedLaunchModel: string | null;
   catalogId: string | null;
-  catalogSource:
-    | 'anthropic-models-api'
-    | 'anthropic-compatible-api'
-    | 'app-server'
-    | 'static-fallback'
-    | 'runtime'
-    | 'unavailable';
+  catalogSource: CliProviderModelCatalogSource | 'runtime' | 'unavailable';
   catalogFetchedAt: string | null;
   selectedEffort: EffortLevel | null;
   resolvedEffort: EffortLevel | null;
@@ -901,6 +877,12 @@ export interface ProviderModelLaunchIdentity {
 
 export interface TeamLaunchRequest extends TeamProvisioningTypes.LocalModelLaunchOptions {
   teamName: string;
+  /** One existing-dialog launch intent, including its confirmed saved-roster operation. */
+  command?: ApplicationCommandRequestIdentity;
+  savedRosterCommandId?: string;
+  /** Original saved settings revision this launch was prepared from (project launches verify it). */
+  savedSettingsFingerprint?: string;
+  modelPreparation?: TeamProvisioningTypes.CapturedTeamModelPreparation;
   cwd: string;
   prompt?: string;
   /** Explicit opt-in: start the configured runtime without replaying saved one-time work. */
@@ -924,7 +906,7 @@ export interface TeamLaunchRequest extends TeamProvisioningTypes.LocalModelLaunc
 
 export interface TeamLaunchResponse {
   runId: string;
-  launchStatus?: 'started' | 'already_launching' | 'already_running';
+  launchStatus?: 'started' | 'already_launching' | 'already_running' | 'unconfirmed';
   alreadyLaunching?: boolean;
   alreadyRunning?: boolean;
 }
@@ -956,38 +938,6 @@ export interface CreateTaskRequest {
   startImmediately?: boolean;
   /** Opt-in internal scheduling: store an owned task silently until readiness is proven. */
   notifyOwner?: false;
-}
-
-export type LeadActivityState = 'active' | 'idle' | 'offline';
-
-export interface LeadActivitySnapshot {
-  state: LeadActivityState;
-  runId: string | null;
-}
-export interface LeadContextUsage {
-  /** Prompt-side tokens currently occupying the context window. */
-  promptInputTokens: number | null;
-  /** Tokens generated in the latest response. */
-  outputTokens: number | null;
-  /** Total occupied context window tokens (prompt input + output). */
-  contextUsedTokens: number | null;
-  /** Model's context window size */
-  contextWindowTokens: number | null;
-  /** Context usage percentage (0-100) */
-  contextUsedPercent: number | null;
-  /** Which usage contract produced the prompt-side numbers. */
-  promptInputSource:
-    | 'anthropic_usage'
-    | 'openai_responses_usage'
-    | 'openai_chat_usage'
-    | 'unavailable';
-  /** ISO timestamp of last update */
-  updatedAt: string;
-}
-
-export interface LeadContextUsageSnapshot {
-  usage: LeadContextUsage | null;
-  runId: string | null;
 }
 
 export interface PersistedTeamLaunchMemberSources {
@@ -1105,14 +1055,6 @@ export interface MemberSpawnStatusesSnapshot {
   source?: 'live' | 'persisted' | 'merged';
 }
 
-export interface RetryFailedOpenCodeSecondaryLanesResult {
-  attempted: string[];
-  confirmed: string[];
-  pending: string[];
-  failed: { memberName: string; error: string }[];
-  skipped: { memberName: string; reason: string }[];
-}
-
 export type MemberSpawnLivenessSource = 'heartbeat' | 'process';
 
 export type TeamAgentRuntimeBackendType = 'lead' | 'tmux' | 'iterm2' | 'in-process' | 'process';
@@ -1159,6 +1101,8 @@ export interface TeamAgentRuntimeEntry {
   memberName: string;
   alive: boolean;
   restartable: boolean;
+  /** Host logical generation used for original-recipient preconditions; never a native PID. */
+  runtimeGeneration?: string;
   backendType?: TeamAgentRuntimeBackendType;
   providerId?: TeamProviderId;
   providerBackendId?: TeamProviderBackendId;
@@ -1238,6 +1182,8 @@ export interface ProjectBranchChangeEvent {
 export interface MemberSpawnStatusEntry {
   status: MemberSpawnStatus;
   launchState: MemberLaunchState;
+  /** Original failed Host selection, never inferred from a later runtime poll. */
+  hostFailedMemberRetry?: import('./teamMemberRestart').CapturedHostFailedMemberRetry;
   /** Error message when status === 'error'. */
   error?: string;
   /** Hard failure reason for failed_to_start. */
@@ -1339,6 +1285,8 @@ export interface TeamProvisioningMemberInput {
 export type { TeamWorktreeGitBlockReason, TeamWorktreeGitStatus } from './teamWorktree';
 
 export interface TeamCreateRequest extends TeamProvisioningTypes.LocalModelLaunchOptions {
+  command?: ApplicationCommandRequestIdentity;
+  createdTeamReadiness?: CreatedTeamReadiness;
   /** New logical teams default to per-project history; missing legacy stored mode means shared. */
   projectContextMode?: TeamProjectContextMode;
   /** Read-only saved defaults token returned by getSavedRequest. */
@@ -1366,6 +1314,8 @@ export interface TeamCreateRequest extends TeamProvisioningTypes.LocalModelLaunc
 }
 
 export interface TeamCreateConfigRequest extends TeamProvisioningTypes.RuntimeSelectionVersioned {
+  /** One save intent, retained across an uncertain transport response. */
+  command?: ApplicationCommandRequestIdentity;
   teamName: string;
   projectContextMode?: TeamProjectContextMode;
   displayName?: string;
@@ -1389,18 +1339,57 @@ export interface TeamCreateConfigRequest extends TeamProvisioningTypes.RuntimeSe
   extraCliArgs?: string;
 }
 
+export interface TeamCreateConfigResponse {
+  /** Canonical owner-qualified selection for navigation after Host creation. */
+  teamName: string;
+}
+
 export interface TeamCreateResponse {
   runId: string;
-  launchStatus?: 'started' | 'already_launching' | 'already_running';
+  /** Canonical owner-qualified selection returned by the selected Host. */
+  teamName?: string;
+  /** Verified original execution history when the displayed team is a project definition. */
+  executionTeamName?: string;
+  projectContext?: { logicalHandleId: string; projectPath: string; workContextId: string };
+  launchStatus?: 'started' | 'already_launching' | 'already_running' | 'unconfirmed';
   alreadyLaunching?: boolean;
   alreadyRunning?: boolean;
+}
+
+/** UI destination and desired model choices, never native configuration/authority. */
+export type TeamProvisioningPrepareContext =
+  | {
+      kind: 'team';
+      teamName: string;
+      selectedModelChecks?: TeamProvisioningModelCheckRequest[];
+      preparationId?: string;
+    }
+  | import('./teamCreateProvisioningContext').TeamCreateProvisioningContext;
+
+export type TeamCreateDraft = Omit<
+  TeamCreateRequest,
+  'command' | 'savedSettingsFingerprint' | 'createdTeamReadiness'
+>;
+
+/** Scoped presentation evidence; Host rechecks the original private probe records. */
+export interface CreatedTeamReadiness {
+  preparationId: string;
+  selectionSignature: string;
+  draftDigest: string;
+  expiresAt: number;
 }
 
 export interface TeamProvisioningModelCheckRequest {
   providerId: TeamProviderId;
   model: string;
   effort?: EffortLevel;
+  /** UI references only; the captured owner resolves authoritative member IDs. */
+  targets?: TeamProvisioningModelTarget[];
 }
+
+export type TeamProvisioningModelTarget =
+  | { kind: 'lead' }
+  | { kind: 'member'; name: string; originalName?: string };
 
 /** Why an OpenCode model route cannot be used, derived from structured runtime data. */
 export type OpenCodeModelAccessReasonCode =
@@ -1434,6 +1423,8 @@ export interface TeamProvisioningSupportDiagnostic {
   createdAt: string;
 }
 export interface TeamProvisioningPrepareResult {
+  capturedTeamReadiness?: TeamProvisioningTypes.CapturedTeamReadiness;
+  createdTeamReadiness?: CreatedTeamReadiness;
   ready: boolean;
   message: string;
   details?: string[];
@@ -1487,35 +1478,6 @@ export interface TeamLaunchDiagnosticItem {
   observedAt: string;
 }
 
-export interface TeamLaunchFailureDiagnosticsFile {
-  label: string;
-  path: string;
-  content?: string;
-  issue?: string;
-}
-
-export interface TeamLaunchFailureDiagnosticsBundle {
-  teamName: string;
-  runId?: string;
-  latestPath: string;
-  artifactDirectory?: string;
-  manifestPath?: string;
-  classification?: {
-    code?: string;
-    confidence?: number;
-    evidence?: string[];
-  } | null;
-  bootstrapTransportBreadcrumb?: {
-    lastTransportStage?: string | null;
-    submitRejected?: boolean;
-    retryable?: boolean | null;
-    noStdinWarning?: boolean;
-    bootstrapSubmitted?: boolean;
-    evidence?: string[];
-  } | null;
-  files: TeamLaunchFailureDiagnosticsFile[];
-}
-
 export interface TeamRuntimeState {
   teamName: string;
   isAlive: boolean;
@@ -1525,82 +1487,12 @@ export interface TeamRuntimeState {
 
 export interface GlobalTask extends TeamTaskWithKanban {
   teamName: string;
+  /** Opaque captured owner identity for display and availability only. */
+  ownerResourceRef?: string;
   teamDisplayName: string;
   projectPath?: string;
   /** True when the parent team has been soft-deleted. */
   teamDeleted?: boolean;
-}
-export interface MemberSubagentSummary {
-  subagentId: string;
-  sessionId: string;
-  projectId: string;
-  description: string;
-  memberName: string | null;
-  startTime: string;
-  durationMs: number;
-  messageCount: number;
-  isOngoing: boolean;
-}
-
-export type MemberLogKind = 'subagent' | 'lead_session' | 'member_session';
-
-export interface MemberLogSummaryBase {
-  kind: MemberLogKind;
-  sessionId: string;
-  projectId: string;
-  description: string;
-  memberName: string | null;
-  startTime: string;
-  durationMs: number;
-  messageCount: number;
-  isOngoing: boolean;
-  /** Absolute path to JSONL file when known (avoids redundant findMemberLogPaths scan). */
-  filePath?: string;
-  /** Short preview of the last assistant output (truncated). */
-  lastOutputPreview?: string;
-  /** Short preview of the last thinking block (truncated). */
-  lastThinkingPreview?: string;
-  /** Recent thinking/output previews with timestamps for task-scoped filtering. */
-  recentPreviews?: { text: string; timestamp: string; kind: 'thinking' | 'output' }[];
-}
-
-export interface MemberSubagentLogSummary extends MemberLogSummaryBase {
-  kind: 'subagent';
-  subagentId: string;
-}
-
-export interface MemberLeadSessionLogSummary extends MemberLogSummaryBase {
-  kind: 'lead_session';
-}
-
-export interface MemberSessionLogSummary extends MemberLogSummaryBase {
-  kind: 'member_session';
-}
-
-export type MemberLogSummary =
-  | MemberSubagentLogSummary
-  | MemberLeadSessionLogSummary
-  | MemberSessionLogSummary;
-export interface FileLineStats {
-  added: number;
-  removed: number;
-}
-
-export interface MemberFullStats {
-  linesAdded: number;
-  linesRemoved: number;
-  filesTouched: string[];
-  fileStats: Record<string, FileLineStats>;
-  toolUsage: Record<string, number>;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  costUsd: number;
-  tasksCompleted: number;
-  messageCount: number;
-  totalDurationMs: number;
-  sessionCount: number;
-  computedAt: string;
 }
 
 export interface AddMemberRequest {
@@ -1627,6 +1519,12 @@ export interface UpdateMemberRoleRequest {
 
 export interface ReplaceMembersRequest {
   members: TeamProvisioningMemberInput[];
+  /** Caller identity and source configuration captured by the existing dialog. */
+  command?: ApplicationCommandRequestIdentity;
+  configuration?: {
+    expectedRevision: string;
+    savedSettings?: Omit<TeamCreateDraft, 'teamName' | 'members'>;
+  };
   /** Optional compare-and-swap intent from the member settings relaunch dialog. */
   memberSettingsRelaunch?: {
     memberName: string;
@@ -1779,6 +1677,8 @@ export interface ToolApprovalDismiss {
   teamName: string;
   /** Only dismiss approvals from this specific run. */
   runId: string;
+  /** Host interactions dismiss only this exact UI request; omitted keeps legacy run dismissal. */
+  requestId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1824,6 +1724,13 @@ export type ToolApprovalEvent =
   | ToolApprovalRequest
   | ToolApprovalDismiss
   | ToolApprovalAutoResolved;
+
+/** Existing approval UI identity; Host privately resolves the captured Runtime interaction. */
+export interface ToolApprovalReadScope {
+  teamName: string;
+  runId: string;
+  requestId: string;
+}
 
 /** Result of reading a file for tool approval diff preview. */
 export interface ToolApprovalFileContent {

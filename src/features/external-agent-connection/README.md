@@ -21,6 +21,24 @@ rebinds the existing supervisor. Child binding is immutable and controller
 requests cannot fall back to another app or data root. Loopback identity is an
 expectation contract, not authentication.
 
+The dedicated Host-owned external MCP HTTP child requires a registration
+bearer before session/tool handling. Copy obtains it through IPC restricted to
+the original main renderer and shell-selected document; public discovery never
+contains it. A dedicated strict OS-backed `ApiKeyService` record preserves this
+credential through ordinary same-root app restarts. Changing root/context
+revokes it permanently; replacing the child rotates only its separate private
+bridge to Main. Secure storage failures hold the connection without a plaintext
+fallback. Neither credential enters the shared provider environment or launch
+identity. This does not authenticate the separate trusted-local HTTP API or
+change the existing scope of optional CDP access.
+
+The existing Main backend selection is captured before starting that child and
+after any credential await. Host mode cannot use legacy file handlers. The
+explicit old-backend baseline receives neither private grant and retains its
+existing HTTP client behavior; missing owner metadata never selects that mode.
+Every explicit root/context change still requires strict credential rotation,
+including in the old mode, and is held when secure storage is unavailable.
+
 Desktop MCP HTTP is enabled by default. `AGENT_TEAMS_MCP_HTTP=0` disables it;
 the older `CLAUDE_TEAM_OPENCODE_MCP_HTTP` name remains a fallback for existing
 configurations. When both have values, the new name takes precedence.
@@ -33,10 +51,13 @@ Saved toggles require restart; disabling a preference cannot revoke an already
 open native listener.
 
 The dashboard opens the AI agent settings, which distinguish server readiness
-from client discovery and offer client-specific registration commands. The
+from client discovery and offer client-specific registration setup. The
 settings and prompt use the same command builder. Copy reads a fresh snapshot
 and rejects an app/root change; it does not register a client or establish an
-MCP session. An explicitly disabled HTTP bridge has its own recovery state.
+MCP session. Authenticated Codex setup is a TOML `mcp_servers` section with
+`http_headers`; Claude Code uses its supported `--header` option. Previews omit
+the private credential; the Copy action includes it in the selected setup.
+An explicitly disabled HTTP bridge has its own recovery state.
 CDP remains optional and its endpoints and access controls are under Advanced.
 
 Verification covers a real HTTP root fence, the existing supervisor lifecycle,

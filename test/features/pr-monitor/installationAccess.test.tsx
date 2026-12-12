@@ -100,4 +100,28 @@ describe('native App repository access action', () => {
     expect(installationButton()).toBeUndefined();
     expect(view.onOpenUrl).not.toHaveBeenCalled();
   });
+  it.each([
+    { accountKind: 'device' as const, disabled: true, notice: 'requires GitHub CLI sign-in' },
+    { accountKind: 'cli' as const, disabled: false, notice: 'this session only' },
+  ])(
+    'makes deployment reports accurately reflect $accountKind capability',
+    async ({ accountKind, disabled, notice }) => {
+      const initial = props();
+      const onIncludeDeploymentsChange = vi.fn();
+      const view: ComponentProps<typeof PullRequestsPage> = {
+        ...initial,
+        repository: { ...initial.repository!, connected: true, accountKind },
+        includeDeployments: true,
+        onIncludeDeploymentsChange,
+      };
+      await act(async () => root.render(<PullRequestsPage {...view} />));
+      const checkbox = host.querySelector('[role="checkbox"]') as HTMLButtonElement | null;
+      expect(checkbox).not.toBeNull();
+      expect(checkbox!.disabled).toBe(disabled);
+      expect(checkbox!.getAttribute('aria-label')).toContain(notice);
+      expect(host.textContent).toContain(notice);
+      await act(async () => checkbox!.click());
+      expect(onIncludeDeploymentsChange).toHaveBeenCalledTimes(disabled ? 0 : 1);
+    }
+  );
 });

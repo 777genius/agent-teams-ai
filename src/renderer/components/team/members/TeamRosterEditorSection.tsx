@@ -49,6 +49,8 @@ interface TeamRosterEditorSectionProps {
   onProviderChange: (providerId: TeamProviderId) => void;
   onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   onModelChange: (model: string) => void;
+  /** Inspecting saved choices must not replace unavailable models with Default. */
+  preserveSelectedModel?: boolean;
   onEffortChange: (effort: string) => void;
   onEffortAutoReset?: () => void;
   onLimitContextChange: (value: boolean) => void;
@@ -118,6 +120,7 @@ const TeamRosterEditorSectionImpl = ({
   onProviderChange,
   onRuntimeSelectionChange,
   onModelChange,
+  preserveSelectedModel = false,
   onEffortChange,
   onEffortAutoReset,
   onLimitContextChange,
@@ -209,6 +212,7 @@ const TeamRosterEditorSectionImpl = ({
         providerReadyById={providerReadyById}
         inheritModelSettingsByDefault={inheritModelSettingsByDefault}
         lockProviderModel={lockProviderModel}
+        preserveSelectedModel={preserveSelectedModel}
         forceInheritedModelSettings={forceInheritedModelSettings}
         modelLockReason={modelLockReason}
         softDeleteMembers={softDeleteMembers}
@@ -237,6 +241,7 @@ const TeamRosterEditorSectionImpl = ({
               onProviderChange={onProviderChange}
               onRuntimeSelectionChange={onRuntimeSelectionChange}
               onModelChange={onModelChange}
+              preserveSelectedModel={preserveSelectedModel}
               onEffortChange={onEffortChange}
               onEffortAutoReset={onEffortAutoReset}
               onLimitContextChange={onLimitContextChange}

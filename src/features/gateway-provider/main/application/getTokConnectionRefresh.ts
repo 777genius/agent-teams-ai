@@ -1,16 +1,23 @@
 import { NativeClientError } from '@get-tok/native-client';
 
+import { getTokWithdrawalMessage } from './reconcileGetTokRevocations';
+
 import type { GetTokSnapshot } from '../../contracts';
 import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
-
-interface ReauthGrant {
+interface ObservedRefresh {
   grantId: string;
   accountId: string;
   revision: number;
 }
-
+export interface GetTokRefreshState {
+  observedRefresh?: ObservedRefresh;
+  enrollmentHeld?: boolean;
+  deniedGrant?: ObservedRefresh;
+  withdrawalNeedsAction?: boolean;
+}
 interface RefreshContext {
+  state: GetTokRefreshState;
   deps: {
     store: JsonGetTokConnectionStore;
     client: Pick<ReturnType<typeof createNativeClient>, 'status' | 'models'>;
@@ -22,115 +29,203 @@ interface RefreshContext {
   publish(update: Partial<GetTokSnapshot>): void;
   hasAttempt(): boolean;
   hasTokenRefresh(grantId: string): boolean;
-  getPhase(): GetTokSnapshot['phase'];
-  getStatus(): GetTokSnapshot['status'];
+  snapshot(): GetTokSnapshot;
   getGeneration(): number;
-  getReauthRequiredGrant(): ReauthGrant | undefined;
-  setReauthRequiredGrant(grant: ReauthGrant | undefined): void;
+  getPollingGeneration(): number;
+  getRecipientCleanup(): Promise<void> | undefined;
+  setRecipientCleanup(value: Promise<void> | undefined): void;
 }
 
-export async function refreshGetTokConnection({
-  deps,
-  reconcileRevocation,
-  token: readToken,
-  assertCurrent,
-  publish,
-  hasAttempt,
-  hasTokenRefresh,
-  getPhase,
-  getStatus,
-  getGeneration,
-  getReauthRequiredGrant,
-  setReauthRequiredGrant,
-}: RefreshContext): Promise<void> {
-  await reconcileRevocation();
-  const local = await deps.store.read();
-  const grantId = local.currentGrantId;
-  const connection = grantId ? local.connections[grantId] : undefined;
-  if (local.enrollment && !hasAttempt()) return;
-  if (grantId && connection?.refreshUnknown && !hasTokenRefresh(grantId) && !hasAttempt()) {
-    setReauthRequiredGrant({
-      grantId,
-      accountId: connection.accountId,
-      revision: connection.revision,
+function retireUnusedInBackground(context: RefreshContext, generation: number): void {
+  const retireUnused = context.deps.onRefresh;
+  if (!retireUnused || context.getRecipientCleanup()) return;
+  const pollingGeneration = context.getPollingGeneration();
+  const accountId = context.snapshot().accountId;
+  const current = () =>
+    generation === context.getGeneration() &&
+    pollingGeneration === context.getPollingGeneration() &&
+    !context.hasAttempt() &&
+    context.snapshot().phase === 'connected' &&
+    context.snapshot().accountId === accountId;
+  const cleanup = Promise.resolve()
+    .then(() => {
+      if (current()) return retireUnused();
+    })
+    .catch(() => {
+      if (current() && !context.state.withdrawalNeedsAction)
+        context.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
+    })
+    .finally(() => {
+      if (context.getRecipientCleanup() === cleanup) context.setRecipientCleanup(undefined);
     });
-    publish({ phase: 'reauth_required', stale: true });
+  context.setRecipientCleanup(cleanup);
+  void cleanup.catch(() => undefined);
+}
+
+export async function refreshGetTokConnection(context: RefreshContext): Promise<void> {
+  await context.reconcileRevocation();
+  const local = await context.deps.store.read();
+  if (local.enrollment && !context.hasAttempt()) {
+    context.state.enrollmentHeld = true;
+    context.publish({ phase: 'reauth_required', stale: true });
     return;
   }
-  if (!grantId || getPhase() === 'authorizing') return;
-  if (getPhase() === 'reauth_required') {
-    const previous = getReauthRequiredGrant();
-    const unchanged =
-      previous?.grantId === grantId &&
-      previous.accountId === connection?.accountId &&
-      previous.revision === connection?.revision;
-    if (unchanged) return;
-    // A different durable grant/revision may have been committed by another
-    // Desktop process. Reconcile it instead of pinning this window to stale UI.
-    setReauthRequiredGrant(undefined);
+  const grantId = local.currentGrantId;
+  const current = grantId ? local.connections[grantId] : undefined;
+  if (
+    current &&
+    context.snapshot().accountId !== undefined &&
+    context.snapshot().accountId !== current.accountId &&
+    context.snapshot().phase !== 'authorizing'
+  )
+    context.publish({
+      phase: local.enrollment ? 'reauth_required' : 'disconnected',
+      accountId: undefined,
+      status: null,
+      models: [],
+      stale: true,
+    });
+  if (
+    grantId &&
+    current?.refreshUnknown &&
+    !context.hasTokenRefresh(grantId) &&
+    !context.hasAttempt()
+  ) {
+    // A different Desktop owner may still be rotating its one-use token.
+    // Remember only this temporary refusal, not a server-required sign-in.
+    if (!local.enrollment && !current.revoked && !current.revocationPending)
+      context.state.observedRefresh = {
+        grantId,
+        accountId: current.accountId,
+        revision: current.revision,
+      };
+    context.publish({ phase: 'reauth_required', stale: true });
+    return;
   }
-  const generation = getGeneration();
-  publish({ refreshing: true });
+  const observed = context.state.observedRefresh;
+  const denied = context.state.deniedGrant;
+  const stillDenied =
+    denied &&
+    grantId === denied.grantId &&
+    current?.accountId === denied.accountId &&
+    current.revision <= denied.revision;
+  const recovered =
+    current &&
+    !current.refreshUnknown &&
+    !current.revoked &&
+    !current.revocationPending &&
+    !local.enrollment &&
+    !stillDenied &&
+    (context.state.enrollmentHeld ||
+      denied ||
+      (observed &&
+        (grantId !== observed.grantId ||
+          current.accountId !== observed.accountId ||
+          current.revision >= observed.revision)));
+  if (stillDenied && !context.hasAttempt()) {
+    context.publish({ phase: 'reauth_required', stale: true });
+    return;
+  }
+  if (
+    !grantId ||
+    context.snapshot().phase === 'authorizing' ||
+    (context.snapshot().phase === 'reauth_required' && !recovered)
+  )
+    return;
+  // Keep the refusal published until token() confirms exact durable custody
+  // and the server confirms the same grant. Never replay an uncertain token.
+  const generation = context.getGeneration();
+  let requestedGrant: ObservedRefresh | undefined;
+  context.publish({ refreshing: true });
   try {
-    const token = await readToken(grantId);
+    const token = await context.token(grantId);
+    requestedGrant = {
+      grantId,
+      accountId: token.connection.accountId,
+      revision: token.connection.revision,
+    };
     const [status, models] = await Promise.all([
-      deps.client.status(token.accessToken),
-      deps.client.models(token.accessToken),
+      context.deps.client.status(token.accessToken),
+      context.deps.client.models(token.accessToken),
     ]);
-    await assertCurrent(grantId, generation);
+    await context.assertCurrent(grantId, generation);
     if (status.accountId !== token.connection.accountId || status.grantId !== grantId)
       throw new Error('GetTok status ownership changed.');
-    setReauthRequiredGrant(undefined);
-    publish({
+    context.state.observedRefresh = undefined;
+    context.state.enrollmentHeld = false;
+    context.state.deniedGrant = undefined;
+    context.publish({
       phase: 'connected',
       accountId: status.accountId,
       stale: false,
       message: Object.values(local.connections).some((item) => item.revocationPending)
-        ? 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.'
+        ? getTokWithdrawalMessage(context.state.withdrawalNeedsAction)
         : null,
       status: {
         observedAt: status.observedAt,
         available: status.available,
         reason: status.reason,
-        subscription: status.subscription,
-        windows: status.windows,
+        subscription: status.subscription
+          ? {
+              id: status.subscription.id,
+              planId: status.subscription.planId,
+              planName: status.subscription.planName,
+              status: status.subscription.status,
+              startsAt: status.subscription.startsAt,
+              endsAt: status.subscription.endsAt,
+              renewalStatus: status.subscription.renewalStatus,
+              cancellationEffectiveAt: status.subscription.cancellationEffectiveAt,
+            }
+          : null,
+        windows: status.windows.map((window) => ({
+          kind: window.kind,
+          unit: window.unit,
+          startsAt: window.startsAt,
+          endsAt: window.endsAt,
+          limit: window.limit,
+          used: window.used,
+          remaining: window.remaining,
+          unlimited: window.unlimited,
+        })),
         freshness: status.freshness,
       },
       models: models.models
         .filter((model) => model.runtimeId === 'opencode' && model.protocol === 'openai-chat')
-        .map((model) => ({
-          id: model.id,
-          displayName: model.displayName,
-          groupId: model.groupId,
-          subscriptionId: model.subscriptionId,
-          runtimeId: 'opencode',
-          available: model.available,
-          reason: model.reason,
-        })),
+        .map((model) => {
+          // Match the model ID bounds enforced by IPC and durable recipient receipts.
+          const supported =
+            model.id.trim().length > 0 && model.id.length <= 256 && !/[\x00-\x1f]/.test(model.id);
+          return {
+            id: model.id,
+            displayName: model.displayName,
+            groupId: model.groupId,
+            subscriptionId: model.subscriptionId,
+            runtimeId: 'opencode',
+            available: model.available && supported,
+            reason: supported ? model.reason : 'This model is not supported in Desktop.',
+          };
+        }),
     });
-    await deps.onRefresh?.().catch(() => {
-      if (generation === getGeneration())
-        publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
-    });
+    retireUnusedInBackground(context, generation);
   } catch (error) {
-    if (generation === getGeneration()) {
-      const requiresReauth =
+    if (generation === context.getGeneration()) {
+      const denied =
         error instanceof NativeClientError && (error.status === 401 || error.status === 403);
-      if (requiresReauth && connection)
-        setReauthRequiredGrant({
-          grantId,
-          accountId: connection.accountId,
-          revision: connection.revision,
-        });
-      publish({
-        ...(requiresReauth ? { phase: 'reauth_required' as const } : {}),
+      if (denied && requestedGrant) {
+        context.state.deniedGrant = requestedGrant;
+        context.state.observedRefresh = undefined;
+      }
+      context.publish({
+        ...(denied ? { phase: 'reauth_required' as const } : {}),
         stale: true,
-        message: getStatus()
-          ? 'Could not update GetTok. The last known status is shown.'
-          : 'Could not load GetTok status. Refresh to retry.',
+        message: context.state.withdrawalNeedsAction
+          ? getTokWithdrawalMessage(true)
+          : context.snapshot().status
+            ? 'Could not update GetTok. The last known status is shown.'
+            : 'Could not load GetTok status. Refresh to retry.',
       });
     }
   } finally {
-    if (generation === getGeneration()) publish({ refreshing: false });
+    if (generation === context.getGeneration()) context.publish({ refreshing: false });
   }
 }

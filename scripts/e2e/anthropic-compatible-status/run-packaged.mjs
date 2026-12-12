@@ -14,7 +14,7 @@ import {
   packagedTarget,
   prepareExistingProject,
   preparePackagedProfile,
-  runtimeProvenance,
+  packagedHostProvenance,
 } from '../opencode-diagnostics/packaged.mjs';
 import {
   assertPortAvailable,
@@ -24,6 +24,12 @@ import {
   sameIdentity,
 } from '../opencode-diagnostics/platform.mjs';
 import { clickNativeControl } from './native-click.ts';
+import {
+  projectPackagedStatusFailure,
+  readProviderUiDiagnostics,
+  startProviderUiDiagnostics,
+  verifiedCompatibleProviderSummary,
+} from './provider-ui-diagnostics.mjs';
 
 const { executable } = packagedArguments(process.argv.slice(2));
 const root = await mkdtemp(path.join(os.tmpdir(), 'anthropic-compatible-status-state-'));
@@ -36,7 +42,7 @@ const data = {
   project: path.join(root, 'test-project'),
   artifact: await packagedArtifact(executable),
 };
-const evidence = { passed: false, issue: 684, artifact: data.artifact, steps: [], requests: [] };
+const evidence = { passed: false, issue: 684, artifact: data.artifact, steps: [], requests: [], rendererErrors: [] };
 const token = `issue684-${randomBytes(18).toString('hex')}`;
 const model = 'issue684-compatible-model';
 let app;
@@ -59,6 +65,13 @@ class Cdp {
     this.pending = new Map();
     socket.on('message', (raw) => {
       const message = JSON.parse(String(raw));
+      if (message.method === 'Runtime.exceptionThrown' && evidence.rendererErrors.length < 20) {
+        const detail = message.params?.exceptionDetails;
+        evidence.rendererErrors.push({
+          at: new Date().toISOString(),
+          message: redact(detail?.exception?.description ?? detail?.text ?? 'Renderer exception').slice(0, 4000),
+        });
+      }
       const request = this.pending.get(message.id);
       if (!request) return;
       this.pending.delete(message.id);
@@ -305,12 +318,18 @@ try {
     `App startup failed: ${redact(startup.error ?? startup.phase)}`
   );
   record('startup-ready');
+  const discoveryDeadline = Date.now() + 120000;
   const discovery = await cdp.probe(
     'discovery',
     'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
   );
-  evidence.runtime = await runtimeProvenance(discovery, data, 'orchestrator');
   assert(discovery.installed && !discovery.launchError, 'Pinned packaged runtime did not resolve');
+  evidence.runtime = await packagedHostProvenance({ ...data, platform: process.platform }, () => {
+    const remaining = discoveryDeadline - Date.now();
+    assert(remaining > 0, 'Original packaged discovery budget exhausted');
+    return cdp.probe('hostHealth',
+      'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})', remaining);
+  }, { main: appIdentity });
   record('packaged-runtime-resolved');
   // Stage only the new disposable project through the app's public test API.
   await cdp.probe(
@@ -345,6 +364,7 @@ try {
   await cdp.fill('#anthropic-compatible-base-url', baseUrl);
   await cdp.fill('#anthropic-compatible-auth-token', token);
   record('settings-fields-entered');
+  await cdp.evaluate(startProviderUiDiagnostics);
   await cdp.clickText('Save endpoint', 'document.querySelector("[role=dialog]")');
   await cdp.wait(
     `window.electronAPI.config.get().then(config => {
@@ -376,7 +396,7 @@ try {
     'saved token input cleared'
   );
   evidence.settingsSummary = await cdp.wait(
-    '(() => { const root=document.querySelector("[data-testid=provider-runtime-summary]"); const label=[...(root?.querySelectorAll("span") ?? [])].find(e => /compatible/i.test(e.textContent)); return label && getComputedStyle(label).color === "rgb(74, 222, 128)" ? label.textContent.trim() : null; })()',
+    verifiedCompatibleProviderSummary,
     'Settings verified status'
   );
   await cdp.shot('settings-saved');
@@ -513,6 +533,15 @@ try {
 } finally {
   if (cdp) {
     try {
+      evidence.providerUiDiagnostics = await cdp.evaluate(readProviderUiDiagnostics);
+      evidence.endpointAtCompletion = await cdp.evaluate(`window.electronAPI.config.get().then(config => ({
+        enabled: config.providerConnections.anthropic.compatibleEndpoint.enabled,
+        baseUrl: config.providerConnections.anthropic.compatibleEndpoint.baseUrl,
+      }))`);
+    } catch {
+      /* diagnostics are best-effort; preserve the independent screenshot attempt */
+    }
+    try {
       await cdp.shot('final-state');
     } catch {
       /* renderer may have exited */
@@ -571,5 +600,10 @@ try {
     process.exitCode = 1;
   }
   await persist();
+  if (!evidence.passed) {
+    try {
+      console.log('TEST_ANTHROPIC_PACKAGED_FAILURE ' + JSON.stringify(projectPackagedStatusFailure(evidence)));
+    } catch { /* Preserve the original failure and completed cleanup if observation fails. */ }
+  }
   console.log(`Evidence: ${evidenceRoot}`);
 }

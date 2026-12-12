@@ -1,9 +1,10 @@
 const crypto = require('crypto');
 const { normalizeTaskRefs } = require('./taskReferences.js');
+const { TaskPolicyRefusal } = require('./taskPolicyRefusal.js');
 
 function prepareTaskComment(text, options, { nowIso, uuidPattern }) {
   if (typeof text !== 'string' || !text.trim()) {
-    throw new Error('Missing comment text');
+    throw new TaskPolicyRefusal('Missing comment text');
   }
 
   const answerRequestId = options.answerClarificationRequestId;
@@ -36,7 +37,7 @@ function prepareTaskComment(text, options, { nowIso, uuidPattern }) {
 function findExistingClarificationAnswer(current, comment, answerRequestId) {
   if (current.needsClarification === 'user' &&
       current.clarificationRequestId !== answerRequestId) {
-    throw new Error('Clarification request changed; reload the task before replying');
+    throw new TaskPolicyRefusal('Clarification request changed; reload the task before replying');
   }
   const existing = (Array.isArray(current.comments) ? current.comments : [])
     .find((row) => row.id === comment.id);
@@ -48,14 +49,14 @@ function findExistingClarificationAnswer(current, comment, answerRequestId) {
     if (existing.author !== comment.author || existing.text !== comment.text ||
         refs(existing.taskRefs) !== refs(comment.taskRefs) ||
         attachments(existing.attachments) !== attachments(comment.attachments)) {
-      throw new Error('Clarification already answered with different content');
+      throw new TaskPolicyRefusal('Clarification already answered with different content');
     }
     return existing;
   }
   if (current.needsClarification !== 'user' ||
       current.clarificationRequestId !== answerRequestId ||
       current.status === 'deleted' || current.deletedAt) {
-    throw new Error('Clarification request is no longer awaiting your answer');
+    throw new TaskPolicyRefusal('Clarification request is no longer awaiting your answer');
   }
   return undefined;
 }

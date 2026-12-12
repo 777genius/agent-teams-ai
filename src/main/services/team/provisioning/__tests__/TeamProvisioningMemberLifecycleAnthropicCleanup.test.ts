@@ -210,6 +210,29 @@ describe('TeamProvisioningMemberLifecycle Anthropic helper cleanup', () => {
     });
   }
 
+  it('builds a runtime-only environment for direct restart of a managed OpenCode member', async () => {
+    const helperDirectory = createHelperDirectory();
+    const input = createInput();
+    input.configuredMember.providerId = 'opencode';
+    input.configuredMember.model = 'gateway-team-a-builder-0123456789ab/gpt-5';
+    const host = createHost(helperDirectory, input.run);
+    host.materializeEffectiveTeamMemberSpecs.mockRejectedValueOnce(
+      new Error('member materialization stopped after environment setup')
+    );
+    const controller = createController(host);
+
+    await expect(controller.launchDirectProcessMemberRestartInternal(input)).rejects.toThrow(
+      'member materialization stopped after environment setup'
+    );
+
+    expect(host.buildProvisioningEnv).toHaveBeenCalledWith(
+      'opencode',
+      undefined,
+      expect.objectContaining({ gatewayMember: true })
+    );
+    expect(fs.existsSync(helperDirectory)).toBe(false);
+  });
+
   it('removes pending helper material when direct process preparation fails', async () => {
     const helperDirectory = createHelperDirectory();
     const input = createInput();

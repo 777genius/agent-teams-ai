@@ -504,6 +504,26 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.textContent).toContain('projectContextView.pending');
   });
 
+  it('keeps the logical draft hidden until this project launch has a verified execution identity', async () => {
+    getView.mockResolvedValue({
+      mode: 'per_project',
+      state: 'pending',
+      reason: 'launching',
+      projectPath: '/TEST/a',
+      runId: 'run-a',
+    });
+    state.currentProvisioningRunIdByTeam.builders = 'run-a';
+    state.provisioningRuns['run-a'] = { runId: 'run-a', teamName: 'builders', state: 'spawning' };
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    await settle();
+    expect(host.querySelector('[data-testid="team-detail"]')).toBeNull();
+    expect(host.textContent).toContain('projectContextView.pending');
+    expect(host.textContent).not.toContain('detail.actions.launch');
+    expect(host.textContent).not.toContain('detail.actions.delete');
+  });
+
   it('does not enable launch when process ownership is unknown', async () => {
     getView.mockResolvedValue({
       mode: 'per_project',

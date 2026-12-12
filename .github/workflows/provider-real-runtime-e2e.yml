@@ -7,6 +7,9 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/group-chat-model-server.ts'
+      - 'scripts/e2e/opencode-peer-model-fixture.ts'
+      - 'scripts/e2e/opencode-peer-model-fixture.test.mjs'
       - 'scripts/prove-opencode-full-team.mjs'
       - 'scripts/lib/opencode-full-free-admission.mjs'
       - 'test/scripts/proveOpenCodeFullTeam.test.mjs'
@@ -33,6 +36,9 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/group-chat-model-server.ts'
+      - 'scripts/e2e/opencode-peer-model-fixture.ts'
+      - 'scripts/e2e/opencode-peer-model-fixture.test.mjs'
       - 'scripts/prove-opencode-full-team.mjs'
       - 'scripts/lib/opencode-full-free-admission.mjs'
       - 'test/scripts/proveOpenCodeFullTeam.test.mjs'
@@ -103,6 +109,8 @@ jobs:
           node -e "const fs = require('node:fs'); const path = require('node:path'); const lock = JSON.parse(fs.readFileSync('runtime.lock.json', 'utf8')); fs.appendFileSync(process.env.GITHUB_ENV, 'CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH=' + path.resolve('resources/runtime', lock.assets['linux-x64'].binaryName) + String.fromCharCode(10));"
       - name: Install FULL test dependencies
         run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Build isolated Host before FULL source imports
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Prove genuine free lead, Alice, Bob, relaunch and owned Stop
         env:
           TMPDIR: ${{ runner.temp }}
@@ -134,6 +142,10 @@ jobs:
           - platform: win32-x64
             runner: windows-2022
     steps:
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -148,12 +160,12 @@ jobs:
         run: |
           # npm 11/12 blocks dependency postinstall by default. Permit only this
           # reviewed, pinned public V1 package inside the disposable test prefix.
-          node -e "const fs = require('node:fs'); const path = require('node:path'); const dir = path.join(process.env.RUNNER_TEMP, 'real-opencode-v1'); fs.mkdirSync(dir, {recursive:true}); fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({name:'agent-teams-test-opencode',private:true,version:'1.0.0',allowScripts:{'opencode-ai@1.18.31':true}}));"
-          npm install --prefix "$RUNNER_TEMP/real-opencode-v1" --no-audit --no-fund opencode-ai@1.18.31
+          node -e "const fs = require('node:fs'); const path = require('node:path'); const dir = path.join(process.env.RUNNER_TEMP, 'real-opencode-v1'); fs.mkdirSync(dir, {recursive:true}); fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({name:'agent-teams-test-opencode',private:true,version:'1.0.0',allowScripts:{'opencode-ai@1.19.5':true}}));"
+          npm install --prefix "$RUNNER_TEMP/real-opencode-v1" --no-audit --no-fund opencode-ai@1.19.5
           # On Windows, use the real native V1 executable. The npm .cmd shim
           # is a launcher, not a native OpenCode identity, and can obscure the
           # source of a provider-status probe failure. Never fall back silently.
-          node -e "const fs = require('node:fs'); const path = require('node:path'); const root = path.join(process.env.RUNNER_TEMP, 'real-opencode-v1', 'node_modules'); const win = process.platform === 'win32'; const binary = win ? path.join(root, 'opencode-windows-x64', 'bin', 'opencode.exe') : path.join(root, '.bin', 'opencode'); if (win) { const pkg = JSON.parse(fs.readFileSync(path.join(root, 'opencode-windows-x64', 'package.json'), 'utf8')); if (pkg.version !== '1.18.31') throw Error('Wrong native OpenCode V1 version'); } if (!fs.statSync(binary, {throwIfNoEntry:false})?.isFile()) throw Error('Native OpenCode V1 install missing'); fs.appendFileSync(process.env.GITHUB_ENV, 'REAL_OPENCODE_TEST_BINARY=' + binary + String.fromCharCode(10));"
+          node -e "const fs = require('node:fs'); const path = require('node:path'); const root = path.join(process.env.RUNNER_TEMP, 'real-opencode-v1', 'node_modules'); const win = process.platform === 'win32'; const binary = win ? path.join(root, 'opencode-windows-x64', 'bin', 'opencode.exe') : path.join(root, '.bin', 'opencode'); if (win) { const pkg = JSON.parse(fs.readFileSync(path.join(root, 'opencode-windows-x64', 'package.json'), 'utf8')); if (pkg.version !== '1.19.5') throw Error('Wrong native OpenCode V1 version'); } if (!fs.statSync(binary, {throwIfNoEntry:false})?.isFile()) throw Error('Native OpenCode V1 install missing'); fs.appendFileSync(process.env.GITHUB_ENV, 'REAL_OPENCODE_TEST_BINARY=' + binary + String.fromCharCode(10));"
       - name: Stage verified published runtime archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,6 +178,8 @@ jobs:
         run: node scripts/e2e/provider-real-runtime-e2e.ts
       - name: Install desktop Electron test dependencies
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Build isolated Host before Electron startup
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       # Keep the Windows desktop preflight identical to the passing 3-OS
       # native Teams Create harness. Do not make CDP readiness wait for a
       # cold Electron install or terminal-platform runtime publication.
@@ -195,6 +209,7 @@ jobs:
         env:
           OPENCODE_PEER_E2E_EVIDENCE: ${{ runner.temp }}/opencode-peer-local-model
         run: |
+          node --test scripts/e2e/opencode-peer-model-fixture.test.mjs
           node --check scripts/e2e/opencode-alice-bob-local-model.mjs
           xvfb-run -a node scripts/e2e/opencode-alice-bob-local-model.mjs
       - name: Preserve Alice/Bob original peer/read receipts
@@ -213,6 +228,9 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: |
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/desktop.log
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/verify-real-connected.txt
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/real-runtime-management.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/real-connection.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/real-connection.png
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold-dashboard.json

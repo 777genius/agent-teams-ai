@@ -124,7 +124,8 @@
       "finishSetup": "Concluir a configuração da equipe",
       "creating": "Criando...",
       "openExisting": "Abrir a Equipa Existente",
-      "skipPreflightAndCreate": "Ignorar o pré- voo e criar"
+      "skipPreflightAndCreate": "Ignorar o pré- voo e criar",
+      "queued": "Será criada quando as verificações passarem..."
     },
     "conflict": {
       "description": "Executar duas equipes no mesmo diretório é arriscado - eles podem entrar em conflito editando os mesmos arquivos. Considere usar um diretório diferente ou uma git worktree para isolamento.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Consultar {{provider}} não remove o financiamento do GetTok. Confirme a mudança de provedor.",
+    "getTokOrdinaryActivate": "Usar {{provider}}",
     "codexCatalogFallbackMessage": "Uma lista de modelos alternativa está sendo exibida. Modelos específicos da conta e recém-lançados podem estar ausentes.",
     "codexCatalogFallbackTitle": "Os modelos Codex em tempo real não estão disponíveis",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "A retransmitir...",
       "saveChanges": "Salvar alterações",
       "saving": "A gravar...",
-      "skipPreflightAndLaunch": "Ignorar verificação e iniciar"
+      "skipPreflightAndLaunch": "Ignorar verificação e iniciar",
+      "queuedLaunch": "Será iniciada quando as verificações passarem...",
+      "queuedRelaunch": "Será reiniciada quando as verificações passarem..."
     },
     "workspaceTrust": {
       "description": "Comandos do projeto e servidores MCP podem ser executados quando a equipe iniciar."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "Por exemplo, revisão diária do código, testes noturnos...",
       "maxBudgetUsd": "Orçamento máximo (USD)",
       "maxTurns": "Max voltas",
+      "executionLimitsNote": "Estes limites aplicam-se apenas a execuções autónomas pontuais. Não se aplicam a tarefas atribuídas a uma equipa que já está em execução.",
       "noLimit": "Sem limite",
       "noMatches": "Nenhuma equipa corresponde à sua busca.",
       "noTeams": "Não há equipas disponíveis. Criar uma equipa primeiro.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "Activo",
       "paused": "Pausa",
-      "disabled": "Desactivado"
+      "disabled": "Desactivado",
+      "hostUnsupported": "Agendamento do Host indisponível",
+      "saved": "Guardado"
     },
     "runStatus": {
       "pending": "Pendente",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "Tentar iniciar novamente",
     "recoveryProject": "Verifique a inicialização incompleta no projeto “{{project}}” antes de editar esta equipe.",
     "openProject": "Abrir projeto"
+  },
+  "queuedSubmit": {
+    "draftChanged": "O formulário mudou, então a ação em espera foi cancelada. Clique novamente para continuar.",
+    "timeout": "As verificações demoraram demais, então a ação em espera foi cancelada. Clique novamente para tentar de novo."
   }
 }

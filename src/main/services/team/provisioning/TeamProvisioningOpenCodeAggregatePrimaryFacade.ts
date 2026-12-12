@@ -56,6 +56,7 @@ import type {
   TeamLaunchRuntimeAdapter,
   TeamRuntimeLaunchResult,
 } from '../runtime';
+import type { CaptureLegacyNativeStopSourceFence } from './LegacyNativeStopPublication';
 import type { RetryFailedOpenCodeSecondaryLanesResult, TeamCreateRequest } from '@shared/types';
 
 const logger = createLogger('Service:TeamProvisioning');
@@ -199,41 +200,33 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
   private async clearCancelledOpenCodeAggregateRestartState(
     teamName: string,
     runId: string,
-    cancelledRestart?: OpenCodeAggregatePrimaryRestartLease
+    cancelledRestart?: OpenCodeAggregatePrimaryRestartLease,
+    retiredPredecessor?: { publicationRunId: string | undefined; isCurrent(): boolean }
   ): Promise<void> {
+    const restarts = this.openCodeAggregatePrimaryRestartByTeam;
     await clearCancelledAggregateRestartState({
       runId,
-      restartLease:
-        cancelledRestart ??
-        this.openCodeAggregatePrimaryRestartByTeam.get(teamName.trim().toLowerCase()),
-      clearLaunchState: (ownedId) =>
-        this.clearPersistedOpenCodeLaunchStateIfOwned(teamName, ownedId, cancelledRestart),
+      restartLease: cancelledRestart ?? restarts.get(teamName.trim().toLowerCase()),
+      clearLaunchState: (expectedRunId) =>
+        clearPersistedAggregateLaunchStateIfOwned({
+          teamName,
+          expectedRunId,
+          confirmedCancelledRestart: cancelledRestart,
+          ...(retiredPredecessor ? { retiredPredecessor } : {}),
+          getTrackedRunId: (name) => this.runTracking.getTrackedRunId(name),
+          lastWrittenRunIds: this.launchStateWrittenRunIdByTeam,
+          restarts,
+          launchStateStore: this.launchStateStore,
+          withLaunchStateLock: (operation) =>
+            this.enqueueLaunchStateStoreOperation(teamName, operation),
+          invalidateRuntimeSnapshotCaches: (name) => this.invalidateRuntimeSnapshotCaches(name),
+        }),
       clearPrimaryLane: (ownedId) =>
         this.cancellationBoundary.clearOpenCodeRuntimeAdapterPrimaryLaneIfOwned(teamName, ownedId),
       onLaunchClearError: (ownedId, error) =>
         logger.warn(
           `[${teamName}] Failed to clear late launch state for cancelled run ${ownedId}: ${getErrorMessage(error)}`
         ),
-    });
-  }
-
-  private async clearPersistedOpenCodeLaunchStateIfOwned(
-    teamName: string,
-    expectedRunId: string,
-    confirmedCancelledRestart?: OpenCodeAggregatePrimaryRestartLease
-  ): Promise<void> {
-    await clearPersistedAggregateLaunchStateIfOwned({
-      teamName,
-      expectedRunId,
-      confirmedCancelledRestart,
-      getTrackedRunId: (candidateTeamName) => this.runTracking.getTrackedRunId(candidateTeamName),
-      lastWrittenRunIds: this.launchStateWrittenRunIdByTeam,
-      restarts: this.openCodeAggregatePrimaryRestartByTeam,
-      launchStateStore: this.launchStateStore,
-      withLaunchStateLock: (operation) =>
-        this.enqueueLaunchStateStoreOperation(teamName, operation),
-      invalidateRuntimeSnapshotCaches: (candidateTeamName) =>
-        this.invalidateRuntimeSnapshotCaches(candidateTeamName),
     });
   }
 
@@ -330,8 +323,8 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
     const incarnationPorts = {
       isCurrent: () => !restartNoLongerCurrent(),
       assertCurrent: assertRestartCurrent,
-      clearPublication: (runId: string) =>
-        this.clearPersistedLaunchState(teamName, { expectedRunId: runId }),
+      clearPublication: (runId: string, onCleared: () => void) =>
+        this.clearPersistedLaunchState(teamName, { expectedRunId: runId, onCleared }),
       publishFailed: (message: string, error: unknown, retained?: true) =>
         this.aggregatePrimaryProgress.publishFailed(run, message, error, retained),
       runs: this.runs,
@@ -502,7 +495,14 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
           previousEffectiveMembers,
           previousLaunchState,
         });
-        await this.clearCancelledOpenCodeAggregateRestartState(teamName, run.runId);
+        await this.clearCancelledOpenCodeAggregateRestartState(teamName, run.runId, restartLease, {
+          publicationRunId: previousLaunchState?.publicationRunId,
+          isCurrent: () =>
+            !restartNoLongerCurrent() &&
+            !this.runtimeAdapterRunByTeam.has(teamName) &&
+            [null, run.runId].includes(this.runTracking.getAliveRunId(teamName)),
+        });
+        assertRestartCurrent();
         const restartFailure = publishAggregatePrimaryRestartFailure(
           run,
           restartLease,
@@ -701,21 +701,20 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
       this.memberLifecycleController.detachOpenCodeOwnedMemberLane(teamName, memberName)
     );
   }
-
-  override async stopTeam(teamName: string): Promise<void> {
+  override async stopTeam(
+    teamName: string,
+    captureSourceFence?: CaptureLegacyNativeStopSourceFence
+  ): Promise<void> {
     const teamKey = teamName.trim().toLowerCase();
     const aggregateRestart = this.openCodeAggregatePrimaryRestartByTeam.get(teamKey);
-    if (aggregateRestart) {
-      aggregateRestart.cancelRequested = true;
-    }
+    if (aggregateRestart) aggregateRestart.cancelRequested = true;
     const primaryStopInFlight = this.openCodeRuntimeAdapterStopInFlightByTeam.get(teamKey)?.promise;
     try {
-      await super.stopTeam(teamName);
+      await super.stopTeam(teamName, captureSourceFence);
     } finally {
       await primaryStopInFlight;
     }
   }
-
   protected override stopOpenCodeRuntimeAdapterTeam(
     teamName: string,
     runId: string

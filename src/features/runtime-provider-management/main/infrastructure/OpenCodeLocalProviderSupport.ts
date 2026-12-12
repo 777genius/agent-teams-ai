@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants, promises as fs } from 'node:fs';
 import * as path from 'node:path';
 
 import { atomicCreateAsync, atomicWriteAsync } from '@main/utils/atomicWrite';
@@ -12,11 +12,14 @@ import {
   RuntimeLocalProviderValidationError,
 } from '../../core/domain';
 
+import { writePrivateWindowsCredentialStaging } from './writePrivateWindowsCredentialStaging';
+
 import type {
   RuntimeLocalProviderErrorCodeDto,
   RuntimeLocalProviderListEntryDto,
   RuntimeLocalProviderPresetDto,
 } from '../../contracts';
+import type { FileHandle } from 'node:fs/promises';
 
 const MAX_API_KEY_LENGTH = 8_192;
 const PROVIDER_CREDENTIAL_DIRECTORY_SEGMENTS = [
@@ -143,6 +146,7 @@ export async function writeProviderApiKeyReference(input: {
   readonly homePath: string;
   readonly apiKeyReference: string;
   readonly apiKey: string;
+  readonly assertCurrent?: () => void;
 }): Promise<{ credentialDirectory: string; credentialPath: string }> {
   let realHomePath: string;
   try {
@@ -198,11 +202,16 @@ export async function writeProviderApiKeyReference(input: {
     );
   }
   const credentialPath = path.join(realCredentialDirectory, filename);
-  await atomicCreateAsync(credentialPath, input.apiKey, { mode: 0o600 });
+  input.assertCurrent?.();
+  await atomicCreateAsync(credentialPath, input.apiKey, {
+    mode: 0o600,
+    ...(process.platform === 'win32' ? { writeStaging: writePrivateWindowsCredentialStaging } : {}),
+  });
   return { credentialDirectory: realCredentialDirectory, credentialPath };
 }
 
 export async function commitProviderConfigWithCredential(input: {
+  readonly assertCurrent?: () => void;
   readonly homePath: string;
   readonly configPath: string;
   readonly providerId: string;
@@ -214,7 +223,10 @@ export async function commitProviderConfigWithCredential(input: {
   readonly beforeConfigCommit?: (contents: string, credentialReference: string) => Promise<void>;
 }): Promise<void> {
   const commitConfig = (contents = input.contents): Promise<void> =>
-    atomicWriteAsync(input.configPath, contents, { mode: input.mode });
+    atomicWriteAsync(input.configPath, contents, {
+      mode: input.mode,
+      beforeCommitSync: input.assertCurrent,
+    });
   if (!input.apiKey || !input.apiKeyReference) {
     await commitConfig();
     return;
@@ -223,6 +235,7 @@ export async function commitProviderConfigWithCredential(input: {
     homePath: input.homePath,
     apiKeyReference: input.apiKeyReference,
     apiKey: input.apiKey,
+    assertCurrent: input.assertCurrent,
   });
   let committedTree: JsoncNode | undefined;
   const absoluteReference = `{file:${staged.credentialPath}}`;
@@ -328,6 +341,57 @@ export async function removeManagedProviderCredential(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
     throw error;
+  }
+}
+
+/** An owned immutable source may be reused only while its credential still has the original bytes. */
+export async function assertManagedProviderCredential(
+  credentialDirectory: string,
+  reference: string,
+  owner: { readonly configPath: string; readonly providerId: string },
+  expectedKey: string
+): Promise<void> {
+  const conflict = () =>
+    new LocalProviderOperationError('config-conflict', 'The gateway provider credential changed.');
+  const filename = parseManagedProviderCredentialFilename(credentialDirectory, reference);
+  if (!filename || !isOwnedProviderApiKeyFilename(filename, owner)) throw conflict();
+  const credentialPath = path.join(credentialDirectory, filename);
+  const expected = Buffer.from(expectedKey);
+  let file: FileHandle | undefined;
+  try {
+    const before = await fs.lstat(credentialPath);
+    if (!before.isFile() || before.isSymbolicLink() || before.size !== expected.length)
+      throw conflict();
+    file = await fs.open(credentialPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const current = async () => {
+      const opened = await file!.stat();
+      const named = await fs.lstat(credentialPath);
+      for (const observed of [opened, named])
+        if (
+          !observed.isFile() ||
+          observed.isSymbolicLink() ||
+          observed.dev !== before.dev ||
+          observed.ino !== before.ino ||
+          observed.size !== before.size ||
+          observed.mtimeMs !== before.mtimeMs ||
+          observed.ctimeMs !== before.ctimeMs
+        )
+          throw conflict();
+    };
+    await current();
+    const bytes = Buffer.alloc(expected.length + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const read = await file.read(bytes, length, bytes.length - length, length);
+      if (!read.bytesRead) break;
+      length += read.bytesRead;
+    }
+    await current();
+    if (length !== expected.length || !bytes.subarray(0, length).equals(expected)) throw conflict();
+  } catch {
+    throw conflict();
+  } finally {
+    await file?.close();
   }
 }
 

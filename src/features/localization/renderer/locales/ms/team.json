@@ -124,7 +124,8 @@
       "finishSetup": "Selesaikan persediaan pasukan",
       "creating": "Mencipta...",
       "openExisting": "Buka Pasukan Sedia Ada",
-      "skipPreflightAndCreate": "Langkau pra-terbang dan cipta"
+      "skipPreflightAndCreate": "Langkau pra-terbang dan cipta",
+      "queued": "Dibuat selepas semakan lulus..."
     },
     "conflict": {
       "description": "Menjalankan dua pasukan dalam direktori yang sama adalah berisiko - ia mungkin bercanggah menyunting fail yang sama. Pertimbangkan untuk menggunakan direktori berbeza atau worktree git untuk pengasingan.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Melihat {{provider}} tidak membuang pembiayaan GetTok. Sahkan pertukaran penyedia.",
+    "getTokOrdinaryActivate": "Gunakan {{provider}}",
     "codexCatalogFallbackMessage": "Senarai model sandaran sedang dipaparkan. Model khusus akaun dan model yang baru dikeluarkan mungkin tiada.",
     "codexCatalogFallbackTitle": "Model Codex langsung tidak tersedia",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "Melancarkan semula...",
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan...",
-      "skipPreflightAndLaunch": "Langkau semakan awal dan lancarkan"
+      "skipPreflightAndLaunch": "Langkau semakan awal dan lancarkan",
+      "queuedLaunch": "Dilancarkan selepas semakan lulus...",
+      "queuedRelaunch": "Dilancarkan semula selepas semakan lulus..."
     },
     "workspaceTrust": {
       "description": "Arahan projek dan pelayan MCP mungkin berjalan apabila pasukan bermula."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "cth., Semakan kod harian, Ujian malam...",
       "maxBudgetUsd": "Belanjawan maksimum (USD)",
       "maxTurns": "Giliran maksimum",
+      "executionLimitsNote": "Had ini hanya terpakai pada pelaksanaan kendiri sekali sahaja. Had ini tidak terpakai pada tugasan yang diberikan kepada pasukan yang sedang berjalan.",
       "noLimit": "Tiada had",
       "noMatches": "Tiada pasukan sepadan dengan carian anda.",
       "noTeams": "Tiada pasukan tersedia. Cipta pasukan dahulu.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "Aktif",
       "paused": "Dijeda",
-      "disabled": "Dilumpuhkan"
+      "disabled": "Dilumpuhkan",
+      "hostUnsupported": "Penjadualan Host tidak tersedia",
+      "saved": "Disimpan"
     },
     "runStatus": {
       "pending": "Tertangguh",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "Cuba lancarkan semula",
     "recoveryProject": "Semak pelancaran yang belum selesai dalam projek “{{project}}” sebelum menyunting pasukan ini.",
     "openProject": "Buka projek"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Borang berubah, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk meneruskan.",
+    "timeout": "Semakan mengambil masa terlalu lama, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk cuba semula."
   }
 }

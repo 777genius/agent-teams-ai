@@ -124,7 +124,8 @@
       "finishSetup": "Finalizar la configuración del equipo",
       "creating": "Creando...",
       "openExisting": "Equipo existente abierto",
-      "skipPreflightAndCreate": "Skip preflight y crear"
+      "skipPreflightAndCreate": "Skip preflight y crear",
+      "queued": "Se creará cuando pasen las comprobaciones..."
     },
     "conflict": {
       "description": "Ejecutar dos equipos en el mismo directorio es arriesgado - pueden entrar en conflicto editando los mismos archivos. Considere usar un directorio diferente o un git worktree para el aislamiento.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Consultar {{provider}} no elimina la financiación de GetTok. Confirma el cambio de proveedor.",
+    "getTokOrdinaryActivate": "Usar {{provider}}",
     "codexCatalogFallbackMessage": "Se muestra una lista de modelos alternativa. Es posible que falten modelos específicos de tu cuenta y modelos recién publicados.",
     "codexCatalogFallbackTitle": "Los modelos de Codex en vivo no están disponibles",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "Relanzar...",
       "saveChanges": "Guardar cambios",
       "saving": "Salvando...",
-      "skipPreflightAndLaunch": "Omitir comprobación e iniciar"
+      "skipPreflightAndLaunch": "Omitir comprobación e iniciar",
+      "queuedLaunch": "Se iniciará cuando pasen las comprobaciones...",
+      "queuedRelaunch": "Se reiniciará cuando pasen las comprobaciones..."
     },
     "workspaceTrust": {
       "description": "Al iniciar el equipo, pueden ejecutarse comandos del proyecto y servidores MCP."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "Por ejemplo, revisión diaria del código, pruebas nocturnas...",
       "maxBudgetUsd": "Presupuesto máximo (USD)",
       "maxTurns": "Max gira",
+      "executionLimitsNote": "Estos límites solo se aplican a ejecuciones independientes y puntuales. No se aplican a tareas asignadas a un equipo que ya está en ejecución.",
       "noLimit": "No hay límite",
       "noMatches": "Ningún equipo coincide con tu búsqueda.",
       "noTeams": "No hay equipos disponibles. Crea un equipo primero.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "Activo",
       "paused": "Pausa",
-      "disabled": "Discapacitados"
+      "disabled": "Discapacitados",
+      "hostUnsupported": "La programación de Host no está disponible",
+      "saved": "Guardado"
     },
     "runStatus": {
       "pending": "Pendiente",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "Volver a iniciar",
     "recoveryProject": "Comprueba el inicio incompleto en el proyecto «{{project}}» antes de editar este equipo.",
     "openProject": "Abrir proyecto"
+  },
+  "queuedSubmit": {
+    "draftChanged": "El formulario cambió, así que se canceló la acción en espera. Haz clic de nuevo para continuar.",
+    "timeout": "Las comprobaciones tardaron demasiado, así que se canceló la acción en espera. Haz clic de nuevo para reintentar."
   }
 }

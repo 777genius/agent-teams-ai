@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,19 +13,14 @@ import { fileURLToPath } from 'node:url';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
-import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
 import { proveNativeBudgetStop, seedNativeBudgetStopLedger } from './team-budget-stop-native.mjs';
+import { createWindowsProductHostUi, readWindowsHostMemberGeneration } from './windows-product-host-ui.ts';
+import { captureWindowsNativeActor, nativeIdentityCommand, readDefaultWindowsHostSelection,
+  sameWindowsExecutable } from './windows-product-native-identity.mjs';
 
 assert.equal(process.platform, 'win32', 'This proof requires a Windows GUI runner');
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const runtimePath = path.join(repoRoot, 'resources/runtime/claude-multimodel.exe');
-assert((await stat(runtimePath)).isFile(), 'Stage the pinned Windows runtime first');
-const lock = JSON.parse(await readFile(path.join(repoRoot, 'runtime.lock.json'), 'utf8'));
-const version = spawnSync(runtimePath, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
-assert.equal(version.status, 0, 'Pinned runtime did not execute');
-assert(matchesRuntimeCliVersion(version.stdout, getExpectedRuntimeCliVersion(lock)),
-  'Staged executable CLI version differs from runtime.lock.json cliVersion');
-
+const modelId = 'claude-sonnet-4-6';
 const fixture = await prepareNativeDesktopEnvironment();
 const { root, projectPath, teamName, env } = fixture;
 // Each attempt owns fresh observer handshake/result files; CI still uploads the parent directory.
@@ -50,11 +45,18 @@ const usageProcessScript = [
 ].join(';');
 const proofs = new Map();
 const expected = new Map();
+const identityRequests = new Map();
+const identityProofs = new Set();
+const capturedActors = [];
+const uiSteps = [];
 let app;
 let appSpawnError = null;
 let appBirth;
 let mainBirth;
 let client;
+let hostUi;
+let hostSelection;
+let originalTeam;
 let mainInspector;
 let model;
 let launched = false;
@@ -64,7 +66,7 @@ let initialMember;
 let appManagedRosterAttachConfirmed = false;
 let teamAliveBeforeAttach = null;
 let attachLivenessDiagnostics = null;
-let addMemberIpcReceipt = null;
+let addMemberUiReceipt = null;
 let forceExitMember;
 let forceExitOwnedLauncher;
 let forceExitHeldTool;
@@ -81,7 +83,6 @@ let log = '';
 let phase = 'setup';
 let protocolFailure = null;
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const literal = (value) => JSON.stringify(value);
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function contentText(value) {
@@ -94,7 +95,7 @@ function contentText(value) {
 function modelToolDecision(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const requestText = messages.filter(m => m?.role === 'user').map(m => contentText(m.content)).join('\n');
-  const directive = [...requestText.matchAll(/WIN_NATIVE_TOOL:(cmd|git|powershell|hold):([0-9a-f-]{36})/g)].at(-1);
+  const directive = [...requestText.matchAll(/WIN_NATIVE_TOOL:(cmd|git|powershell|hold|identity):([0-9a-f-]{36})/g)].at(-1);
   if (!directive) return undefined;
   const kind = directive[1], token = directive[2], key = kind + ':' + token;
   if (!expected.has(key)) return { id: 'unowned-request-' + token, text: 'No owned test action' };
@@ -123,7 +124,8 @@ function modelToolDecision(body) {
       protocolFailure = 'Actual ' + kind + ' tool result omitted its OS execution marker';
       return { id: 'failed_' + token.replaceAll('-', ''), text: 'Tool result did not qualify.' };
     }
-    proofs.set(key, { kind, token, marker: expected.get(key), toolId, realToolResultSeen: true });
+    if (kind === 'identity') identityProofs.add(key);
+    else proofs.set(key, { kind, token, marker: expected.get(key), toolId, realToolResultSeen: true });
     return { id: 'done_' + token.replaceAll('-', ''), text: 'Native tool completed.' };
   }
   const names = (Array.isArray(body.tools) ? body.tools : [])
@@ -137,7 +139,9 @@ function modelToolDecision(body) {
     "[System.IO.File]::WriteAllText('" + heldToolPidPath.replaceAll("'", "''") +
     "',[string]$PID);while ($true) { Start-Sleep -Seconds 10 }";
   // Git Bash/MSYS translates native /c into a drive path; //c reaches cmd.exe as /c.
-  const command = kind === 'hold'
+  const command = kind === 'identity'
+    ? nativeIdentityCommand(identityRequests.get(key), token, marker)
+    : kind === 'hold'
     ? 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
       Buffer.from(heldScript, 'utf16le').toString('base64')
     : kind === 'cmd'
@@ -175,7 +179,7 @@ async function getProcess(pid) {
     "if(-not $p){Write-Output 'null';exit 0};" +
     "if($null -eq $p.CreationDate){throw 'Win32 original process birth unavailable'};" +
     "@{pid=[int]$p.ProcessId;creation=([datetime]$p.CreationDate).ToUniversalTime().ToString('o',[System.Globalization.CultureInfo]::InvariantCulture);" +
-    "command=[string]$p.CommandLine;parent=[int]$p.ParentProcessId}|ConvertTo-Json -Compress";
+    "command=[string]$p.CommandLine;executable=[string]$p.ExecutablePath;parent=[int]$p.ParentProcessId}|ConvertTo-Json -Compress";
   const found = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8', windowsHide: true, timeout: 15_000,
   });
@@ -198,30 +202,33 @@ async function ownedStillAlive(before) {
   return true;
 }
 
-/** Alice is launched by the CLI inside the app-owned Job wrapper, not by Electron.
- * Require the live ancestor chain to reach this exact original Electron Main. */
-async function findOriginalTeammateJobLauncher(member, main) {
-  let current = member;
-  let wrapper = null;
-  const visited = new Set();
-  const inspected = [];
-  for (let depth = 0; depth < 12 && current; depth++) {
-    if (visited.has(current.pid)) break;
-    visited.add(current.pid);
-    const isWrapper = current.command?.toLowerCase().includes('teammate.exe') === true;
-    inspected.push({ pid: current.pid, parent: current.parent, isWrapper });
-    if (current.pid === main.pid) {
-      assert.equal(current.creation, main.creation,
-        'Original Electron Main identity changed during native Job ancestry proof');
-      assert(wrapper, 'Original lead has no owned Windows Job wrapper ancestor');
-      return wrapper;
-    }
-    if (isWrapper && !wrapper) wrapper = current;
-    if (!Number.isSafeInteger(current.parent) || current.parent <= 0) break;
-    current = await getProcess(current.parent);
-  }
-  throw new Error('Original lead Job wrapper is not linked to this Electron Main: ' +
-    JSON.stringify(inspected));
+/** An ordinary addressed turn binds the real native PID to its current Host member generation. */
+async function captureMemberProcess(team, memberName) {
+  assert(hostUi && hostSelection && mainBirth);
+  const before = await hostUi.readTeam(team);
+  const member = before.runtime.members[memberName];
+  const generation = readWindowsHostMemberGeneration(member);
+  const token = randomUUID(), key = 'identity:' + token;
+  const markerPath = path.join(root, 'tmp', 'native-identity-' + token + '.json');
+  identityRequests.set(key, markerPath);
+  expected.set(key, 'WIN_IDENTITY_' + token);
+  await hostUi.sendMember(team, memberName, 'WIN_NATIVE_TOOL:' + key);
+  await wait('real native identity result for ' + memberName, async () => identityProofs.has(key), 120_000);
+  const evidence = JSON.parse(await readFile(markerPath, 'utf8'));
+  const observed = await captureWindowsNativeActor(evidence, token, hostSelection, mainBirth, getProcess);
+  const after = await hostUi.readTeam(team);
+  assert.equal(after.runtime.runId, before.runtime.runId,
+    'Original roster revision changed during native actor capture');
+  assert.equal(readWindowsHostMemberGeneration(after.runtime.members[memberName]), generation,
+    'Original Host member generation changed during native actor capture');
+  assert.equal(after.runtime.members[memberName]?.alive, true);
+  const capture = { ...observed, teamKey: team.key, teamName: team.name, runId: before.runtime.runId,
+    launchId: team.launchId,
+    memberName, generation };
+  assert(!capturedActors.some(row => row.member.pid === capture.member.pid &&
+    row.member.creation === capture.member.creation), 'Each member must have its own original SDK actor');
+  capturedActors.push(capture);
+  return capture;
 }
 
 async function freePort() {
@@ -264,10 +271,8 @@ async function waitForOwnedPowerShellDescendant(parentPid, label, timeoutMs = 60
 }
 
 async function run() {
-  model = await startGroupChatModelServer(modelPath, modelToolDecision);
+  model = await startGroupChatModelServer(modelPath, modelToolDecision, modelId);
   Object.assign(env, {
-    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtimePath,
-    AGENT_TEAMS_REQUIRE_TEAMMATE_WRAPPER: '1',
     ANTHROPIC_BASE_URL: model.baseUrl,
     ANTHROPIC_API_KEY: 'synthetic-owned-key',
     ANTHROPIC_AUTH_TOKEN: '',
@@ -275,8 +280,6 @@ async function run() {
     OPENCODE_DISABLE_AUTOUPDATE: '1',
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
     pnpm_config_verify_deps_before_run: 'false',
-    CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS: '180000',
-    CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS: '180000',
     // Exercise actual Electron token-usage importers with owned native
     // Windows console-subsystem processes (no installed vendor CLI, no billing).
     AGENT_TEAMS_TOKEN_USAGE_CCUSAGE_COMMAND: process.execPath,
@@ -294,8 +297,6 @@ async function run() {
     'ComSpec', 'PATHEXT', 'Path', 'PATH', 'LANG', 'TMP', 'TEMP']) {
     if (process.env[key] && !env[key]) env[key] = process.env[key];
   }
-  await writeFile(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'),
-    JSON.stringify({ env: { ANTHROPIC_BASE_URL: model.baseUrl, ANTHROPIC_API_KEY: 'synthetic-owned-key' } }));
   await writeFile(path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, 'agent-teams-config.json'),
     JSON.stringify({ general: { appLocale: 'en', agentLanguage: 'en', theme: 'dark',
       defaultTab: 'teams', multimodelEnabled: true } }));
@@ -334,6 +335,17 @@ async function run() {
   client = await CdpClient.connect(renderer);
   await client.send('Runtime.enable');
   await client.send('Page.enable');
+  hostUi = createWindowsProductHostUi(client, {
+    projectPath, wait,
+    assertOwnedRenderer() {
+      assert(app.exitCode === null && app.signalCode === null, 'Original owned Desktop retired');
+      if (protocolFailure) throw new Error(protocolFailure);
+    },
+    step(value) {
+      assert(uiSteps.length < 1024, 'Original input evidence exceeded its finite bound');
+      uiSteps.push(value);
+    },
+  });
   await wait('real Electron preload ready', () =>
     api('window.electronAPI?.startup?.getStatus().then(s=>s.ready)').catch(() => false));
   const inspectorUrl = await wait('owned Electron Main inspector', async () => {
@@ -356,6 +368,7 @@ async function run() {
   mainBirth = await getProcess(actualMainPid);
   assert(mainBirth?.command?.toLowerCase().includes('electron.exe'),
     'Owned Electron Main Windows process birth/identity unavailable');
+  hostSelection = await readDefaultWindowsHostSelection(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, model.baseUrl);
   // Start the original Win32 observer before product team creation. This avoids
   // adding its cold-start delay after Alice is provisioned, when a synthetic
   // idle lead may retire before the real addMember IPC. Keep one unbroken
@@ -390,127 +403,40 @@ async function run() {
     return (await readFile(hwndReady, 'utf8').catch(() => '')) === 'ready';
   }, 45_000);
   phase = 'real-product-team-create';
-  const request = {
-    // Qualify Windows direct-process custody without unrelated project-context alias admission.
-    projectContextMode: 'shared',
-    teamName, cwd: projectPath, providerId: 'anthropic', model: 'claude-sonnet-4-6',
-    skipPermissions: true, syncModelsWithLead: false,
-    prompt: 'Disposable Windows product E2E. Do not use tools or access files unless an explicit WIN_NATIVE_TOOL directive arrives.',
-    members: [{ name: 'alice', providerId: 'anthropic', model: 'claude-sonnet-4-6',
-      role: 'Disposable Windows E2E teammate' }],
-  };
-  await api(`(() => {
-    window.__winProductLaunch = {done:false};
-    window.electronAPI.teams.createTeam(${literal(request)}).then(
-      value => {window.__winProductLaunch={done:true,value};},
-      error => {window.__winProductLaunch={done:true,error:String(error)};}
-    ); return true;
-  })()`);
-  const launch = await wait('product createTeam IPC result',
-    () => client.evaluate('window.__winProductLaunch?.done ? window.__winProductLaunch : null'));
-  if (launch.error) throw new Error('Product team launch failed: ' + launch.error);
+  originalTeam = await hostUi.createTeam(teamName);
   launched = true;
-  // Initial provisioning uses deterministic spawn. For this E2E the live
-  // roster mutation must be dispatched while the original lead-run is active.
-  // Start its real IPC before the separate OS PID census of Alice, which may
-  // take seconds on a heavily loaded Windows runner. No safety gate is skipped.
+  const beforeAttach = await hostUi.readTeam(originalTeam);
+  attachLivenessDiagnostics = { selection: originalTeam.key, runId: originalTeam.runId,
+    members: Object.keys(beforeAttach.runtime.members) };
+  assert.deepEqual(Object.keys(beforeAttach.runtime.members).sort(), ['alice', 'team-lead']);
+  teamAliveBeforeAttach = beforeAttach.alive;
+  assert.equal(teamAliveBeforeAttach, true, 'Original Host Team must be live before Add');
+  // Every initial native actor is bound by an actual addressed SDK tool turn.
+  // No legacy PID field, runtime event file, or numerical PID alone establishes ownership.
+  await captureMemberProcess(originalTeam, 'team-lead');
+  initialMember = (await captureMemberProcess(originalTeam, 'alice')).member;
   phase = 'app-managed-teammate-attach';
-  // createTeam returns the run ID while the deterministic lead process is
-  // still being spawned. Wait for the normal product liveness transition,
-  // then dispatch addMember immediately, before any slow OS PID census.
-  let leadActivationError = null;
-  try {
-    teamAliveBeforeAttach = await wait('original product lead-run becomes active',
-      () => api(`window.electronAPI.teams.processAlive(${literal(teamName)})`),
-      120_000);
-  } catch (error) {
-    leadActivationError = String(error);
-  }
-  if (!teamAliveBeforeAttach) {
-    const snapshot = await api(
-      `window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`
-    ).catch(error => ({ error: String(error) }));
-    const alicePid = snapshot?.members?.alice?.runtimePid ??
-      snapshot?.members?.alice?.pid ?? null;
-    const alice = Number.isSafeInteger(alicePid) && alicePid > 0
-      ? await getProcess(alicePid) : null;
-    attachLivenessDiagnostics = {
-      initialAlicePid: alicePid,
-      initialAliceStillAlive: alice !== null,
-      runtimeRunId: snapshot?.runId ?? null,
-      aliceRuntimePid: alicePid,
-      aliceRuntimeAlive: snapshot?.members?.alice?.alive ?? null,
-      runtimeSnapshotError: snapshot?.error ?? null,
-    };
-  }
-  assert.equal(teamAliveBeforeAttach, true,
-    'Original product lead-run failed to become active before roster attach: ' +
-      JSON.stringify({ ...attachLivenessDiagnostics, leadActivationError }));
   const attachedName = 'bob';
-  const attachedSpec = {
-    name: attachedName, providerId: 'anthropic', model: 'claude-sonnet-4-6',
-    role: 'Disposable Windows app-managed teammate',
-  };
-  await api(`(() => {
-    window.__winProductAttach={done:false};
-    window.electronAPI.teams.addMember(${literal(teamName)}, ${literal(attachedSpec)}).then(
-      value => window.__winProductAttach={done:true,value},
-      error => window.__winProductAttach={done:true,error:String(error)}
-    ); return true;
-  })()`);
-  // The ordinary product mutation has now been invoked. Independently prove
-  // the original Alice native PID before accepting Bob's different PID/event.
-  initialMember = await wait('original Alice teammate process observed through native IPC', async () => {
-    const snap = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`);
-    const member = snap?.members?.alice, pid = member?.runtimePid ?? member?.pid;
-    if (!member?.alive || !Number.isSafeInteger(pid) || pid <= 0) return false;
-    const observed = await getProcess(pid);
-    return observed?.command?.includes(teamName) ? observed : false;
-  }, 180_000);
-  const attachResult = await wait('original app-managed member attachment IPC', () =>
-    client.evaluate('window.__winProductAttach?.done ? window.__winProductAttach : null'),
-    180_000);
-  // Electron preload unwraps IpcResult and resolves addMember as void;
-  // a rejected IPC is surfaced by the error callback, not by a success field.
-  addMemberIpcReceipt = { done: attachResult.done === true, error: attachResult.error ?? null };
-  if (attachResult.error) throw new Error('Product member attachment failed: ' + attachResult.error);
-  // The original process_spawned event proves the exact app-managed launch
-  // path. Runtime liveness projections can lag this original event on Windows;
-  // neither a cached alive flag nor a numeric PID alone qualifies the launch.
-  const attachedEvent = await wait('original app-managed direct-process attachment event', async () => {
-    const filePath = path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT,
-      'teams', teamName, 'runtime', attachedName + '.runtime.jsonl');
-    const contents = await readFile(filePath, 'utf8').catch(error => {
-      if (error?.code === 'ENOENT') return '';
-      throw error;
-    });
-    const events = contents.split('\n').filter(Boolean).map(line => JSON.parse(line));
-    return events.find(event =>
-      event.type === 'process_spawned' &&
-      event.source === 'TeamProvisioningService.direct_process_member_added' &&
-      event.teamName === teamName && event.agentName === attachedName &&
-      Number.isSafeInteger(event.pid) && event.pid > 0) || false;
-  }, 180_000);
-  assert(attachedEvent.pid !== initialMember.pid,
-    'App-managed teammate must use a distinct original PID');
-  originalMember = await wait('real app-managed added teammate original Windows process', async () => {
-    const observed = await getProcess(attachedEvent.pid);
-    return observed?.command?.includes(teamName) &&
-      observed.command.includes('--agent-name') &&
-      observed.command.includes(attachedName) ? observed : false;
-  }, 30_000);
-  assert.equal(originalMember.pid, attachedEvent.pid,
-    'Observed original Windows process must match the app-managed spawn event');
-  assert(originalMember.command.toLowerCase().includes('teammate.exe'),
-    'Live product Bob must use an owned Windows Job launcher');
+  await hostUi.addMember(originalTeam, attachedName);
+  const attached = await captureMemberProcess(originalTeam, attachedName);
+  originalMember = attached.member;
+  assert.notEqual(originalMember.pid, initialMember.pid,
+    'The UI-added teammate must have its own original native SDK PID');
+  const afterAttach = await hostUi.readTeam(originalTeam);
+  assert.deepEqual(Object.keys(afterAttach.runtime.members).sort(), ['alice', 'bob', 'team-lead']);
+  // readTeam verifies the same handle and launch; roster revisions legitimately advance on Add.
+  assert.equal(afterAttach.runtime.members.alice.runtimeGeneration,
+    beforeAttach.runtime.members.alice.runtimeGeneration, 'Live Add cannot replace Alice');
+  addMemberUiReceipt = { selection: originalTeam.key, runId: afterAttach.runtime.runId,
+    launchId: originalTeam.launchId,
+    memberName: attachedName, generation: attached.generation, nativePid: originalMember.pid };
   appManagedRosterAttachConfirmed = true;
   await client.screenshot(screenshot);
   phase = 'native-tool-invocations';
   for (const kind of ['cmd', 'git', 'powershell']) {
     const token = randomUUID(), key = kind + ':' + token;
     expected.set(key, 'WIN_TOOL_' + kind.toUpperCase() + '_' + token);
-    await api(`window.electronAPI.teams.sendMessage(${literal(teamName)},
-      ${literal({ member: attachedName, from: 'user', text: 'WIN_NATIVE_TOOL:' + key })})`);
+    await hostUi.sendMember(originalTeam, attachedName, 'WIN_NATIVE_TOOL:' + key);
     await wait('original ' + kind + ' tool result in live teammate runtime',
       () => proofs.get(key) || false, 150_000);
   }
@@ -549,8 +475,7 @@ async function run() {
   await rm(heldToolPidPath, { force: true });
   const holdToken = randomUUID(), holdKey = 'hold:' + holdToken;
   expected.set(holdKey, 'WIN_HOLD_' + holdToken);
-  await api(`window.electronAPI.teams.sendMessage(${literal(teamName)},
-    ${literal({ member: 'bob', from: 'user', text: 'WIN_NATIVE_TOOL:' + holdKey })})`);
+  await hostUi.sendMember(originalTeam, 'bob', 'WIN_NATIVE_TOOL:' + holdKey);
   heldTool = await waitForOwnedPowerShellDescendant(originalMember.pid,
     'original live PowerShell descendant of Bob');
   assert(await ownedStillAlive(heldTool), 'Real held PowerShell exited before product Stop');
@@ -568,17 +493,17 @@ async function run() {
   assert.deepEqual(hwndEvidence.unexpectedNewConsoleWindows, [],
     'Visible native Windows console window was observed during real product tool calls');
   phase = 'product-stop';
-  await api(`window.electronAPI.teams.stop(${literal(teamName)})`);
+  await hostUi.stopTeam(originalTeam);
   stopped = true;
-  await wait('both original teammate PIDs retired after product Stop', async () =>
-    !(await ownedStillAlive(originalMember)) &&
-      !(await ownedStillAlive(initialMember)), 30_000);
+  await wait('all original native Team actors retired after ordinary Stop', async () => {
+    for (const actor of capturedActors.filter(actor => actor.teamKey === originalTeam.key))
+      if (await ownedStillAlive(actor.member) || await ownedStillAlive(actor.launcher)) return false;
+    return true;
+  }, 30_000);
   await wait('original active PowerShell tool retired and product IPC reports stopped', async () => {
     const toolAlive = await ownedStillAlive(heldTool);
-    const teamAlive = await api(`window.electronAPI.teams.processAlive(${literal(teamName)})`);
-    const aliveTeams = await api('window.electronAPI.teams.aliveList()');
-    return !toolAlive && teamAlive === false && Array.isArray(aliveTeams) &&
-      !aliveTeams.includes(teamName);
+    const state = await hostUi.readTeam(originalTeam);
+    return !toolAlive && state.alive === false && !state.aliveTeams.includes(originalTeam.key);
   }, 30_000);
   const focus = await mainInspector.evaluate('globalThis.__winProductFocus');
   assert(focus.pid > 0 && Number.isSafeInteger(focus.blur));
@@ -586,31 +511,16 @@ async function run() {
   assert.equal(focus.blur, 0, 'Electron window blurred during real tool calls');
   phase = 'forced-actual-electron-main-exit';
   const forcedTeamName = teamName + '-force';
-  const forcedRequest = { ...request, teamName: forcedTeamName };
-  await api(`(() => {
-    window.__forceExitLaunch = {done:false};
-    window.electronAPI.teams.createTeam(${literal(forcedRequest)}).then(
-      value => window.__forceExitLaunch={done:true,value},
-      error => window.__forceExitLaunch={done:true,error:String(error)}
-    ); return true;
-  })()`);
-  const forceLaunch = await wait('actual second product team launch',
-    () => client.evaluate('window.__forceExitLaunch?.done ? window.__forceExitLaunch : null'));
-  if (forceLaunch.error) throw new Error('Forced-exit team launch failed: ' + forceLaunch.error);
-  forceExitMember = await wait('actual second team member process', async () => {
-    const snap = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(forcedTeamName)})`);
-    const member = snap?.members?.alice, pid = member?.runtimePid ?? member?.pid;
-    if (!member?.alive || !Number.isSafeInteger(pid) || pid <= 0) return false;
-    const observed = await getProcess(pid);
-    return observed?.command?.includes(forcedTeamName) ? observed : false;
-  }, 150_000);
+  const forcedTeam = await hostUi.createTeam(forcedTeamName);
+  await captureMemberProcess(forcedTeam, 'team-lead');
+  const forceCapture = await captureMemberProcess(forcedTeam, 'alice');
+  forceExitMember = forceCapture.member;
+  forceExitOwnedLauncher = forceCapture.launcher;
   assert(forceExitMember.pid !== originalMember.pid ||
     forceExitMember.creation !== originalMember.creation,
     'Forced-exit product member must have a distinct original process identity');
-  forceExitOwnedLauncher = await findOriginalTeammateJobLauncher(
-    forceExitMember, mainBirth);
   assert(await ownedStillAlive(forceExitOwnedLauncher),
-    'Owned Windows Job launcher retired before forced Electron Main shutdown');
+    'Owned Windows Job broker retired before forced Electron Main shutdown');
   assert(await ownedStillAlive(forceExitMember),
     'Forced-exit teammate had already retired before Electron Main was killed');
   // Qualify the actual Electron force-exit path with a live native tool
@@ -618,8 +528,7 @@ async function run() {
   await rm(heldToolPidPath, { force: true });
   const forceHoldToken = randomUUID(), forceHoldKey = 'hold:' + forceHoldToken;
   expected.set(forceHoldKey, 'WIN_FORCE_HOLD_' + forceHoldToken);
-  await api(`window.electronAPI.teams.sendMessage(${literal(forcedTeamName)},
-    ${literal({ member: 'alice', from: 'user', text: 'WIN_NATIVE_TOOL:' + forceHoldKey })})`);
+  await hostUi.sendMember(forcedTeam, 'alice', 'WIN_NATIVE_TOOL:' + forceHoldKey);
   forceExitHeldTool = await waitForOwnedPowerShellDescendant(forceExitMember.pid,
     'original live PowerShell descendant before Electron Main force-exit', 90_000);
   assert(await ownedStillAlive(forceExitHeldTool),
@@ -628,12 +537,11 @@ async function run() {
   // the separate owned budget team is automatically stopped by real product IPC.
   phase = 'real-native-budget-auto-stop';
   const nativeBudgetStop = await proveNativeBudgetStop({
-    client, api, wait, getProcess, ownedStillAlive, root,
+    api, wait, ownedStillAlive, root,
     userDataRoot: env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,
-    request, foreignIdentity: forceExitMember,
+    teamName, hostUi, captureMemberProcess, foreignIdentity: forceExitMember,
     expected, heldToolPidPath, waitForOwnedPowerShellDescendant,
-    seed:budgetSeed, budgetOwnedProcesses, findOriginalTeammateJobLauncher,
-    mainBirth,
+    seed:budgetSeed, budgetOwnedProcesses,
   });
   assert(await ownedStillAlive(forceExitMember) && await ownedStillAlive(forceExitHeldTool),
     'Budget auto-stop retired the unrelated held-tool team');
@@ -663,14 +571,14 @@ async function run() {
         pid: forceExitMember.pid, originalBirthAlive: memberAlive,
         reusedPid: Boolean(memberNow && !memberAlive),
         commandStillOwned: memberAlive
-          ? memberNow.command.includes(forcedTeamName) : null,
+          ? sameWindowsExecutable(memberNow.executable, hostSelection.native.path) : null,
         parentPid: memberAlive ? memberNow.parent : null,
       },
       launcher: {
         pid: forceExitOwnedLauncher.pid, originalBirthAlive: launcherAlive,
         reusedPid: Boolean(launcherNow && !launcherAlive),
         commandStillOwned: launcherAlive
-          ? launcherNow.command.includes(forcedTeamName) : null,
+          ? sameWindowsExecutable(launcherNow.executable, hostSelection.broker.path) : null,
         parentPid: launcherAlive ? launcherNow.parent : null,
       },
       tool: {
@@ -681,7 +589,14 @@ async function run() {
         parentPid: toolAlive ? toolNow.parent : null,
       },
     };
-    if (!memberAlive && !launcherAlive && !toolAlive) {
+    const forceActors = capturedActors.filter(actor => actor.teamKey === forcedTeam.key);
+    const remaining = [];
+    for (const actor of forceActors) {
+      if (await ownedStillAlive(actor.member)) remaining.push(actor.member.pid);
+      if (await ownedStillAlive(actor.launcher)) remaining.push(actor.launcher.pid);
+    }
+    forceExitPidEvidence.allOriginalActorPidsStillAlive = remaining;
+    if (!memberAlive && !launcherAlive && !toolAlive && remaining.length === 0) {
       forceExitDescendantsRetired = true;
       break;
     }
@@ -710,7 +625,12 @@ async function run() {
     forceExitOwnedLauncherPid: forceExitOwnedLauncher.pid,
     forceExitHeldToolPid: forceExitHeldTool.pid,
     forceExitPidEvidence, nativeBudgetStop,
-    screenshot: path.basename(screenshot), runtimeVersion: lock.version,
+    screenshot: path.basename(screenshot), nativeSdkVersion: hostSelection.sdkVersion,
+    normalHostSelection: hostSelection, addMemberUiReceipt, uiSteps,
+    nativeActors: capturedActors.map(({ member, launcher, lineage, ...binding }) => ({
+      ...binding, memberPid: member.pid, memberBirth: member.creation,
+      brokerPid: launcher.pid, brokerBirth: launcher.creation, lineage,
+    })),
   };
   await writeFile(receiptPath, JSON.stringify(evidence, null, 2) + '\n');
   console.log(JSON.stringify({ receiptPath, ...evidence }));
@@ -724,8 +644,8 @@ try {
   // are recorded, and lookup errors are not treated as proof of disappearance.
   const stopFailurePidEvidence = phase === 'product-stop'
     ? await Promise.all([
-        ['alice', initialMember],
-        ['bob', originalMember],
+        ...capturedActors.filter(actor => actor.teamKey === originalTeam?.key)
+          .flatMap(actor => [[actor.memberName, actor.member], [actor.memberName + '-broker', actor.launcher]]),
         ['held-powerShell-tool', heldTool],
       ].filter(([, identity]) => Boolean(identity)).map(async ([member, identity]) => {
         try {
@@ -733,7 +653,7 @@ try {
           return {
             member, pid: identity.pid, observedAlive: observed !== null,
             originalBirthMatches: observed ? observed.creation === identity.creation : null,
-            originalTeamAttributed: observed ? observed.command.includes(teamName) : null,
+            originalExecutableMatches: observed ? sameWindowsExecutable(observed.executable, identity.executable) : null,
           };
         } catch {
           return { member, pid: identity.pid, processLookupFailed: true };
@@ -746,7 +666,8 @@ try {
     appManagedRosterAttachConfirmed,
     teamAliveBeforeAttach,
     attachLivenessDiagnostics,
-    addMemberIpcReceipt,
+    addMemberUiReceipt,
+    uiSteps,
     toolResults: [...proofs.values()], usageImporterProcesses,
     heldPowerShellToolPid: heldTool?.pid ?? null,
     forceExitHeldToolPid: forceExitHeldTool?.pid ?? null,
@@ -755,10 +676,14 @@ try {
     modelErrors: model?.errors ?? [],
     logTail: log.slice(-3500),
   }, null, 2) + '\n');
+  console.error('TEST_WINDOWS_CONSOLE_FAILURE', JSON.stringify({
+    phase, realProductTeammateLaunch: Boolean(originalMember || initialMember),
+    appManagedRosterAttachConfirmed,
+  }));
   process.exitCode = 1;
 } finally {
-  if (launched && !stopped && client) {
-    await api(`window.electronAPI.teams.stop(${literal(teamName)})`).catch(() => undefined);
+  if (launched && !stopped && client && originalTeam) {
+    await hostUi.stopTeam(originalTeam).catch(() => undefined);
   }
   if (hwndObserver && hwndObserver.exitCode === null) {
     await writeFile(hwndStop, 'stop').catch(() => undefined);
@@ -794,11 +719,11 @@ try {
   for (const { identity, marker } of [
     { identity: appBirth, marker: 'dev-with-runtime.mjs' },
     { identity: mainBirth, marker: 'electron.exe' },
-    { identity: initialMember, marker: teamName },
-    { identity: originalMember, marker: teamName },
+    ...capturedActors.flatMap(actor => [
+      { identity: actor.member, marker: 'claude.exe' },
+      { identity: actor.launcher, marker: 'owned-process-broker.exe' },
+    ]),
     { identity: heldTool, marker: 'powershell.exe' },
-    { identity: forceExitMember, marker: teamName + '-force' },
-    { identity: forceExitOwnedLauncher, marker: 'teammate.exe' },
     { identity: forceExitHeldTool, marker: 'powershell.exe' },
     ...budgetOwnedProcesses,
   ]) {

@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
-import { nativeDesktopInheritedEnvironment, repo } from './support.mts';
+import { nativeDesktopInheritedEnvironment, nativeStagedOpenCodePath, repo } from './support.mts';
 
 const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
 const endpoints = ['/global/health', '/config', '/session/status'] as const;
@@ -45,7 +45,10 @@ const safeNumber = (value: unknown) =>
     : null;
 
 async function readJson(filename: string, maximum = 262_144, privateOwner = false): Promise<Json> {
-  const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const file = await open(
+    filename,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  );
   try {
     const metadata = await file.stat();
     if (!metadata.isFile() || metadata.nlink !== 1 || metadata.size > maximum)
@@ -180,7 +183,15 @@ export async function observeNativeLifecycle(dataRoot: string) {
             budget -= bytesRead;
             let source = buffer.subarray(0, bytesRead).toString('utf8');
             const incompleteLastLine = source.length > 0 && !source.endsWith('\n');
-            if (offset > 0) source = source.slice(source.indexOf('\n') + 1);
+            const previous = Buffer.alloc(1);
+            const startsAtLineBoundary =
+              offset === 0 ||
+              ((await file.read(previous, 0, 1, offset - 1)).bytesRead === 1 &&
+                previous[0] === 0x0a);
+            if (offset > 0 && !startsAtLineBoundary) {
+              const firstNewline = source.indexOf('\n');
+              source = firstNewline < 0 ? '' : source.slice(firstNewline + 1);
+            }
             if (incompleteLastLine)
               source = source.slice(0, Math.max(0, source.lastIndexOf('\n') + 1));
             profiles.push({
@@ -414,11 +425,12 @@ async function observeEndpoint(
 ): Promise<EndpointObservation> {
   const start = Date.now();
   if (start >= deadline) return { endpoint, status: null, elapsedMs: 0, code: 'timeout' };
+  const signal = AbortSignal.timeout(Math.max(1, deadline - start));
   try {
     const response = await fetch(reference.baseUrl + endpoint, {
       redirect: 'error',
       credentials: 'omit',
-      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      signal,
     });
     // 401 proves only listener/auth-middleware responsiveness. No private body
     // is parsed, and this request cannot substitute for a custody-checked read.
@@ -434,7 +446,7 @@ async function observeEndpoint(
       endpoint,
       status: null,
       elapsedMs: Date.now() - start,
-      code: Date.now() >= deadline ? 'timeout' : 'transport',
+      code: signal.aborted || Date.now() >= deadline ? 'timeout' : 'transport',
     };
   }
 }
@@ -629,7 +641,23 @@ async function digestFile(filename: string): Promise<string> {
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   return hash.digest('hex');
 }
-async function failedJourneyPins(temporaryRoot: string) {
+/** Accept only the original fixture binary or the exact shared CI-staged binary. */
+export async function nativeDiagnosticEngineBinary(
+  temporaryRoot: string,
+  original: string,
+  binaryPath: string,
+  expectedSha256: unknown
+): Promise<string> {
+  const binary = await realpath(binaryPath);
+  if (
+    (!binary.startsWith(original + path.sep) &&
+      binary !== nativeStagedOpenCodePath(temporaryRoot)) ||
+    (await digestFile(binary)) !== expectedSha256
+  )
+    throw new DiagnosticFault('binary_mismatch');
+  return binary;
+}
+async function failedJourneySource(temporaryRoot: string) {
   const candidates: string[] = [];
   const entries = await readdir(temporaryRoot, { withFileTypes: true });
   if (entries.length > 4096) throw new DiagnosticFault('receipt_limit');
@@ -654,13 +682,34 @@ async function failedJourneyPins(temporaryRoot: string) {
   const original = candidates[0];
   await verifyFixtureDataRoot(path.join(original, 'data'));
   const pins = await readJson(path.join(original, 'evidence', 'source-pins.json'));
-  const engine = await readJson(path.join(original, 'evidence', 'opencode-runtime.json'));
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repo,
     encoding: 'utf8',
     timeout: 5000,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+  if (pins.sourceCommit !== revision) throw new DiagnosticFault('source_mismatch');
+  if (pins.schemaVersion !== undefined || pins.backendMode !== undefined) {
+    if (
+      pins.schemaVersion !== 2 ||
+      pins.backendMode !== 'normal-host' ||
+      typeof pins.nativeArchiveSha256 !== 'string' ||
+      pins.nativeArchiveSha256 !==
+        (await digestFile(path.join(repo, 'vendor/gettok/get-tok-native-client-0.1.0.tgz'))) ||
+      ['runtimeCli', 'runtimeBinarySha256', 'runtimeLock'].some((key) => Object.hasOwn(pins, key))
+    )
+      throw new DiagnosticFault('source_mismatch');
+  }
+  return { original, pins, revision };
+}
+async function failedJourneyPins(source: Awaited<ReturnType<typeof failedJourneySource>>) {
+  const { original, pins, revision } = source;
+  const engine = await readJson(path.join(original, 'evidence', 'opencode-runtime.json'));
+  const privateEngine = await readJson(
+    path.join(original, 'opencode-runtime-private.json'),
+    16_384,
+    true
+  );
   const lock = await readJson(path.join(repo, 'runtime.lock.json'));
   if (
     pins.sourceCommit !== revision ||
@@ -669,17 +718,20 @@ async function failedJourneyPins(temporaryRoot: string) {
     engine.version !== '1.19.5' ||
     engine.installed !== true ||
     typeof pins.runtimeCli !== 'string' ||
-    typeof engine.binaryPath !== 'string'
+    typeof privateEngine.binaryPath !== 'string' ||
+    typeof privateEngine.binarySha256 !== 'string' ||
+    engine.binarySha256 !== privateEngine.binarySha256
   )
     throw new DiagnosticFault('source_mismatch');
-  const runtimeCli = await realpath(pins.runtimeCli),
-    engineBinary = await realpath(engine.binaryPath);
-  if (
-    !engineBinary.startsWith(original + path.sep) ||
-    (await digestFile(runtimeCli)) !== pins.runtimeBinarySha256 ||
-    (await digestFile(engineBinary)) !== engine.binarySha256
-  )
+  const runtimeCli = await realpath(pins.runtimeCli);
+  if ((await digestFile(runtimeCli)) !== pins.runtimeBinarySha256)
     throw new DiagnosticFault('binary_mismatch');
+  const engineBinary = await nativeDiagnosticEngineBinary(
+    path.dirname(original),
+    original,
+    privateEngine.binaryPath,
+    privateEngine.binarySha256
+  );
   return {
     runtimeCli,
     engineBinary,
@@ -714,9 +766,18 @@ async function runOwnedCli(
   let timedOut = false,
     groupExited = false;
   let watchdog: NodeJS.Timeout | undefined;
+  let groupCleanup: Promise<boolean> | undefined;
+  const cleanupGroup = () => {
+    if (!child.pid) return Promise.resolve(false);
+    groupCleanup ??= stopOwnedGroup(child.pid).then(
+      () => true,
+      () => false
+    );
+    return groupCleanup;
+  };
   const stop = () => {
     timedOut = true;
-    if (child.pid) void stopOwnedGroup(child.pid).catch(() => undefined);
+    void cleanupGroup();
   };
   const terminal = new Promise<{ exitCode: number | null; signal: CliExit['signal'] }>(
     (resolve) => {
@@ -743,14 +804,10 @@ async function runOwnedCli(
         );
       }),
     ]);
-    if (child.pid) {
-      try {
-        await stopOwnedGroup(child.pid);
-        groupExited = true;
-      } catch {
-        groupExited = false;
-      }
-    }
+    clearTimeout(timer);
+    if (watchdog) clearTimeout(watchdog);
+    signal?.removeEventListener('abort', stop);
+    groupExited = await cleanupGroup();
     return { ...result, timedOut, groupExited, elapsedMs: Date.now() - started };
   } finally {
     if (timer) clearTimeout(timer);
@@ -764,10 +821,32 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
   assert(path.isAbsolute(temporaryRoot));
   const root = await realpath(temporaryRoot);
   if (process.env.RUNNER_TEMP) assert.equal(root, await realpath(process.env.RUNNER_TEMP));
+  const source = await failedJourneySource(root);
   const outputRoot = path.join(root, 'native-gettok-runtime-diagnostic');
   await mkdir(outputRoot, { mode: 0o700 });
   const evidence = path.join(outputRoot, 'evidence');
   await mkdir(evidence, { mode: 0o700 });
+  if (source.pins.backendMode === 'normal-host') {
+    await writeFile(
+      path.join(evidence, 'runtime-diagnostic.json'),
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          diagnosticOnly: true,
+          joinedOutcomeUnchanged: true,
+          applicability: 'not-applicable-to-selected-host',
+          reason: 'legacy-fork-diagnostic',
+          sourceCommit: source.revision,
+          nativeExecutionCount: 0,
+          originalProfileReused: false,
+        },
+        null,
+        2
+      ) + '\n',
+      { mode: 0o600 }
+    );
+    return;
+  }
   const profile = await mkdtemp(path.join(outputRoot, 'profile-'));
   const names = ['home', 'data', 'cache', 'config', 'state', 'tmp', 'claude', 'project'] as const;
   const dirs = Object.fromEntries(names.map((name) => [name, path.join(profile, name)])) as Record<
@@ -816,7 +895,7 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
   }[] = [];
   const started = Date.now();
   try {
-    pins = await failedJourneyPins(root);
+    pins = await failedJourneyPins(source);
     upstream = await startMockUpstream({
       host: '127.0.0.1',
       usage: () => ({ input: 0, output: 0 }),
@@ -1036,7 +1115,16 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
       ) + '\n',
       { mode: 0o600 }
     );
-    if (code || !result?.launchAllowed || !cleanupComplete) process.exitCode = 1;
+    if (
+      code ||
+      !exit ||
+      exit.exitCode !== 0 ||
+      exit.signal !== null ||
+      exit.timedOut ||
+      !result?.launchAllowed ||
+      !cleanupComplete
+    )
+      process.exitCode = 1;
   }
 }
 

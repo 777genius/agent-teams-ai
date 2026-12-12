@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +18,9 @@ import type { GateClock } from '../../scripts/ci/ci-feedback.mts';
 import type { ChangeScope } from '../../scripts/ci/ci-change-scope.mts';
 import { REPOSITORY, WORKFLOW } from '../../scripts/ci/ci-feedback-reuse.mts';
 import type { GitHubRead, JsonObject } from '../../scripts/ci/ci-feedback-reuse.mts';
+import { nativeProofFixture } from './ciNativeProofFixture.mts';
+import { evaluateWorkflowValue } from '../workflows/runSupersession.mts';
+import type { ExpressionContext, ExpressionObject } from '../workflows/runSupersession.mts';
 
 const repository = { id: 1163183284, full_name: REPOSITORY };
 const headSha = 'a'.repeat(40);
@@ -78,13 +82,18 @@ function fixture(input: JsonObject = event(), status = (input.pull_request as Js
   const step = (name: string): JsonObject => ({ name, status: 'completed', conclusion: 'success' });
   const names = ['plan', 'Fast feedback', 'validate', 'Full qualification',
     ...Array.from({ length: shards }, (_, index) => `test (${index + 1}/${shards})`), 'lint (main)', 'lint (renderer)', 'lint (features)', 'Task change ledger Windows smoke'];
-  const jobs = status === 'completed' ? names.map((name, index) => ({
+  const jobs: JsonObject[] = status === 'completed' ? names.map((name, index) => ({
     id: index + 1, run_id: 100, run_attempt: 1, head_sha: headSha, name,
     status: 'completed', conclusion: name === 'Fast feedback' ? 'skipped' : 'success',
     steps: name === 'plan' ? [step(`CI source proof: PR=12 | base=${(pr.base as JsonObject).sha} | head=${headSha}`),
       step('Plan feedback and verify reusable evidence')]
       : name === 'Full qualification' ? [step('Require complete current-code qualification')] : [],
   })) : [];
+  if (status === 'completed') {
+    const native = nativeProofFixture(pr, producer, pr.draft ? 'draft' : 'full');
+    jobs.push(...native.jobs);
+    (jobs.find((job) => job.name === 'Full qualification')!.steps as JsonObject[]).push(...native.gateSteps);
+  }
   const bytes = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url));
   const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
   const workflow = { type: 'file', path: WORKFLOW, sha: blob };
@@ -185,6 +194,272 @@ test('valid title/body edits skip heavy work for ready and draft PRs, including 
     full_name: 'contributor/agent-teams-ai',
   };
   assert.equal((await plan(fork)).full, false);
+});
+
+test('metadata retains a completed original Stage1 producer with its exact native job set', async () => {
+  const input = event();
+  ((input.pull_request as JsonObject).base as JsonObject).ref = 'feat/provider-migration-stage-1';
+  const data = fixture(input, 'completed', 4);
+  assert.equal(jobs(data).filter((job) => String(job.name).startsWith('Stage 1 source Desktop (')).length,
+    17, 'retain the complete original Desktop matrix');
+  const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
+  assert.equal(decision.metadata, true, decision.reason);
+  assert.equal(decision.full, false);
+});
+
+test('native producer jobs and receipt steps refuse incomplete, substituted or skipped proof', async () => {
+  const desktop = 'Stage 1 source Desktop (mixed Create and Launch)';
+  const receipt = 'Require the original retained receipt to report PASS';
+  const nativeGate = 'Require selected retained V1 and Host V2 native Desktop qualification';
+  const steps = (data: Map<string, unknown>, name: string) => job(data, name).steps as JsonObject[];
+  const mutations: [string, (data: Map<string, unknown>) => void][] = [
+    ['missing matrix row', (data) => { jobs(data).splice(jobs(data).findIndex((item) => item.name === desktop), 1); }],
+    ['extra matrix row', (data) => { jobs(data).push({ ...job(data, desktop), id: 2000, name: 'Stage 1 source Desktop (extra)' }); }],
+    ['unknown job', (data) => { jobs(data).push({ ...job(data, desktop), id: 2000, name: 'Unexpected qualification' }); }],
+    ['duplicate native name', (data) => { jobs(data).push({ ...job(data, desktop), id: 2000 }); }],
+    ['selected job skipped', (data) => { Object.assign(job(data, desktop), { conclusion: 'skipped', steps: [] }); }],
+    ['pending job', (data) => { job(data, desktop).status = 'in_progress'; }],
+    ['failed job', (data) => { job(data, desktop).conclusion = 'failure'; }],
+    ['cancelled job', (data) => { job(data, desktop).conclusion = 'cancelled'; }],
+    ['wrong run', (data) => { job(data, desktop).run_id = 99; }],
+    ['wrong attempt', (data) => { job(data, desktop).run_attempt = 2; }],
+    ['wrong source', (data) => { job(data, desktop).head_sha = 'f'.repeat(40); }],
+    ['unselected diagnostic executed', (data) => { job(data, 'Stage 1 process tuple diagnostic (unqualified)').conclusion = 'success'; }],
+    ['skipped diagnostic contains steps', (data) => { steps(data, 'Stage 1 process tuple diagnostic (unqualified)').push(completedStep('Unexpected command')); }],
+    ['missing receipt', (data) => { const list = steps(data, desktop); list.splice(list.findIndex((item) => item.name === receipt), 1); }],
+    ['duplicate receipt', (data) => { steps(data, desktop).push(completedStep(receipt)); }],
+    ['skipped receipt', (data) => { steps(data, desktop).find((item) => item.name === receipt)!.conclusion = 'skipped'; }],
+    ['failed receipt', (data) => { steps(data, desktop).find((item) => item.name === receipt)!.conclusion = 'failure'; }],
+    ['pending receipt', (data) => { steps(data, desktop).find((item) => item.name === receipt)!.status = 'in_progress'; }],
+    ['missing native gate', (data) => { const list = steps(data, 'Full qualification'); list.splice(list.findIndex((item) => item.name === nativeGate), 1); }],
+    ['duplicate native gate', (data) => { steps(data, 'Full qualification').push(completedStep(nativeGate)); }],
+    ['selected native gate skipped', (data) => { steps(data, 'Full qualification').find((item) => item.name === nativeGate)!.conclusion = 'skipped'; }],
+    ['core tests skipped despite native success', (data) => { job(data, 'test (1/4)').conclusion = 'skipped'; }],
+  ];
+  for (const [label, mutate] of mutations) {
+    const input = event();
+    ((input.pull_request as JsonObject).base as JsonObject).ref = 'feat/provider-migration-stage-1';
+    const data = fixture(input, 'completed', 4);
+    mutate(data);
+    (data.get(jobsEndpoint) as JsonObject).total_count = jobs(data).length;
+    const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
+    assert.equal(decision.metadata, false, label);
+    assert.equal(decision.full, true, label);
+  }
+});
+
+test('initial Stage1 result gates retain native selection and reject every incomplete outcome', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const body = (key: string) => {
+    const value = workflow.split(`\n  ${key}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+    assert.ok(value, `Missing original job ${key}`);
+    return value;
+  };
+  const gate = body('full-qualification');
+  const needs = /\n {4}needs:\n {6}\[([\s\S]*?)\n {6}\]/
+    .exec(gate)?.[1]
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  assert.ok(needs);
+  const controls = [
+    [
+      'stage1-desktop',
+      'Require selected Stage 1 source Desktop qualification',
+      'STAGE1_DESKTOP_RESULT',
+    ],
+    [
+      'stage1-process-qualification',
+      'Require selected Stage 1 process and packed qualification',
+      'STAGE1_PROCESS_RESULT',
+    ],
+  ] as const;
+  const conditions = controls.map(([key, name, variable]) => {
+    assert.equal(
+      needs.filter((value) => value === key).length,
+      1,
+      'gate must wait for the original aggregate'
+    );
+    const original = /\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/.exec(body(key))?.[1];
+    const matching = gate.split(/^ {6}- /m).filter((step) => step.startsWith(`name: ${name}\n`));
+    assert.equal(matching.length, 1);
+    const step = matching[0]!;
+    const condition = /\n {8}if: >-\n([\s\S]*?)\n {8}env:/.exec(step)?.[1];
+    assert.ok(original && condition);
+    assert.equal(
+      condition.replace(/\s+/g, ' ').trim(),
+      original.replace(/\s+/g, ' ').trim(),
+      'gate selection must match the original job without broadening or dropping a branch'
+    );
+    assert.ok(step.includes(`          ${variable}: \${{ needs.${key}.result }}`));
+    const command = /^ {8}run: node -e "([^"\n]+)"$/m.exec(step)?.[1];
+    assert.ok(command, 'exercise the actual portable workflow assertion');
+    for (const outcome of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'queued',
+      'in_progress',
+      'pending',
+      '',
+      undefined,
+    ]) {
+      const child: SpawnSyncReturns<string> = spawnSync(process.execPath, ['-e', command], {
+        encoding: 'utf8',
+        timeout: 5000,
+        env: { [variable]: outcome },
+      });
+      assert.equal(child.error, undefined, `${key}: ${String(outcome)}`);
+      assert.equal(child.signal, null);
+      assert.equal(
+        child.status,
+        outcome === 'success' ? 0 : 1,
+        `${key}: ${String(outcome)}\n${child.stderr}`
+      );
+    }
+    return condition;
+  });
+  const scenarios: {
+    name: string;
+    eventName?: string;
+    head?: string;
+    base?: string;
+    repository?: string;
+    draft?: boolean;
+    full?: boolean;
+    metadata?: boolean;
+    inputs?: { stage1_desktop?: boolean; stage1_process_qualification?: boolean };
+    selected: [boolean, boolean];
+  }[] = [
+    {
+      name: 'same-repository Stage1 to main',
+      head: 'feat/provider-migration-stage-1',
+      selected: [true, true],
+    },
+    {
+      name: 'same-repository child to integration',
+      base: 'feat/provider-migration-stage-1',
+      selected: [true, true],
+    },
+    {
+      name: 'fork to integration retains its original policy',
+      base: 'feat/provider-migration-stage-1',
+      repository: 'TEST/fork',
+      selected: [true, true],
+    },
+    {
+      name: 'fork Stage1 to main is not selected',
+      head: 'feat/provider-migration-stage-1',
+      repository: 'TEST/fork',
+      selected: [false, false],
+    },
+    { name: 'ordinary ready PR', selected: [false, false] },
+    {
+      name: 'draft feedback',
+      head: 'feat/provider-migration-stage-1',
+      draft: true,
+      full: false,
+      selected: [false, false],
+    },
+    {
+      name: 'metadata-only continuation',
+      head: 'feat/provider-migration-stage-1',
+      full: false,
+      metadata: true,
+      selected: [false, false],
+    },
+    {
+      name: 'dispatch Desktop only',
+      eventName: 'workflow_dispatch',
+      inputs: { stage1_desktop: true },
+      selected: [true, false],
+    },
+    {
+      name: 'dispatch P7 only',
+      eventName: 'workflow_dispatch',
+      inputs: { stage1_process_qualification: true },
+      selected: [false, true],
+    },
+    {
+      name: 'dispatch both',
+      eventName: 'workflow_dispatch',
+      inputs: { stage1_desktop: true, stage1_process_qualification: true },
+      selected: [true, true],
+    },
+    { name: 'dispatch neither', eventName: 'workflow_dispatch', selected: [false, false] },
+  ];
+  for (const scenario of scenarios) {
+    const pr = structuredClone(event().pull_request) as JsonObject;
+    pr.draft = scenario.draft ?? false;
+    (pr.head as JsonObject).ref = scenario.head ?? 'TEST-feature';
+    (pr.base as JsonObject).ref = scenario.base ?? 'main';
+    ((pr.head as JsonObject).repo as JsonObject).full_name = scenario.repository ?? REPOSITORY;
+    const context: ExpressionContext = {
+      github: {
+        repository: REPOSITORY,
+        event_name: scenario.eventName ?? 'pull_request',
+        event: { pull_request: pr as ExpressionObject },
+      },
+      inputs: { ...scenario.inputs },
+      needs: {
+        plan: {
+          result: 'success',
+          outputs: {
+            full: String(scenario.full ?? true),
+            metadata: String(scenario.metadata ?? false),
+            reuse: 'false',
+          },
+        },
+      },
+    };
+    assert.deepEqual(
+      conditions.map((condition) => evaluateWorkflowValue(`\${{ ${condition} }}`, context)),
+      scenario.selected,
+      scenario.name
+    );
+  }
+});
+
+test('metadata producer requires both new Stage1 result steps and rejects older incomplete proof', async () => {
+  const names = [
+    'Require selected Stage 1 source Desktop qualification',
+    'Require selected Stage 1 process and packed qualification',
+  ];
+  for (const name of names) {
+    for (const mutation of ['missing', 'duplicate', 'skipped', 'failure', 'cancelled', 'pending']) {
+      const input = event();
+      ((input.pull_request as JsonObject).base as JsonObject).ref =
+        'feat/provider-migration-stage-1';
+      const data = fixture(input, 'completed', 4);
+      const steps = job(data, 'Full qualification').steps as JsonObject[];
+      const index = steps.findIndex((step) => step.name === name);
+      assert.notEqual(index, -1);
+      if (mutation === 'missing') steps.splice(index, 1);
+      else if (mutation === 'duplicate') steps.push({ ...steps[index]! });
+      else if (mutation === 'pending') steps[index]!.status = 'in_progress';
+      else steps[index]!.conclusion = mutation;
+      const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
+      assert.equal(decision.metadata, false, `${name}: ${mutation}`);
+      assert.equal(decision.full, true);
+    }
+  }
+  for (const selected of [false, true]) {
+    const input = event();
+    if (selected)
+      ((input.pull_request as JsonObject).base as JsonObject).ref =
+        'feat/provider-migration-stage-1';
+    const data = fixture(input, 'completed', 4);
+    const gate = job(data, 'Full qualification');
+    gate.steps = (gate.steps as JsonObject[]).filter((step) => !names.includes(String(step.name)));
+    const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
+    assert.equal(
+      decision.metadata,
+      false,
+      'older producer without both new result steps is not authenticated'
+    );
+    assert.equal(decision.full, true);
+  }
 });
 
 test('base, unknown or malformed edits conservatively require full qualification', async () => {
@@ -367,7 +642,10 @@ function draftFixture(shards: 2 | 4 = 2): Map<string, unknown> {
   const skipped = heavySkips.map((name) => name.replace('/2)', `/${shards})`))
     .map((name, index) => ({ ...plan, id: 4 + index, name,
     conclusion: 'skipped', steps: [] }));
-  data.set(jobsEndpoint, { total_count: 7, jobs: [plan, feedback, gate, ...skipped] });
+  const native = nativeProofFixture(data.get(`${prefix}/pulls/12`) as JsonObject, source(data), 'draft');
+  gate.steps.push(...native.gateSteps);
+  const selectedJobs = [plan, feedback, gate, ...skipped, ...native.jobs];
+  data.set(jobsEndpoint, { total_count: selectedJobs.length, jobs: selectedJobs });
   return data;
 }
 
@@ -519,8 +797,11 @@ test('successful completed metadata can carry continuity only to an authenticate
       .map((name, index) => ({ ...baseJob, id: 3 + index, name, conclusion: 'skipped', steps: [] })),
   ];
   const endpoint = `${prefix}/actions/runs/150/attempts/1/jobs?per_page=100`;
+  const native = nativeProofFixture(input.pull_request as JsonObject, metadataRun, 'metadata');
+  metadataJobs.push(...native.jobs);
+  (metadataJobs[1]!.steps as JsonObject[]).push(...native.gateSteps);
   data.set(`${prefix}/actions/runs/150`, metadataRun);
-  data.set(endpoint, { total_count: 7, jobs: metadataJobs });
+  data.set(endpoint, { total_count: metadataJobs.length, jobs: metadataJobs });
   const listing = data.get(listEndpoint) as JsonObject;
   listing.total_count = 3;
   (listing.workflow_runs as JsonObject[]).splice(1, 0, metadataRun);
@@ -653,10 +934,15 @@ const capturedDraftGateSteps: JsonObject[] = [
   { number: 12, name: 'Complete runner', status: 'completed', conclusion: 'success' },
   { number: 13, name: 'Complete job', status: 'completed', conclusion: 'success' },
 ];
+function currentDraftGateSteps(data: Map<string, unknown>): JsonObject[] {
+  // Preserve the historical cleanup facts, adding the current YAML's qualification steps.
+  const native = nativeProofFixture(data.get(`${prefix}/pulls/12`) as JsonObject, source(data), 'draft');
+  return [...structuredClone(capturedDraftGateSteps), ...native.gateSteps];
+}
 
 test('observed successful draft feedback preserves checks when only Node post-cleanup is skipped after the deliberate failed gate', async () => {
   const data = draftFixture();
-  job(data, 'Full qualification').steps = structuredClone(capturedDraftGateSteps);
+  job(data, 'Full qualification').steps = currentDraftGateSteps(data);
   assert.equal((await plan(event(undefined, true), {}, data)).metadata, true);
 });
 
@@ -675,7 +961,7 @@ test('draft cleanup exceptions never hide failed setup, missing source proof or 
   ];
   for (const [index, mutate] of mutations.entries()) {
     const data = draftFixture();
-    const steps = structuredClone(capturedDraftGateSteps);
+    const steps = currentDraftGateSteps(data);
     job(data, 'Full qualification').steps = steps;
     mutate(data, steps);
     assert.equal((await plan(event(undefined, true), {}, data)).full, true, `mutation ${index}`);
@@ -695,7 +981,7 @@ test('four-shard metadata preservation authenticates the exact configured full a
     assert.equal((await plan(event(), { CI_ROOT_TEST_SHARDS: '4' }, missing)).full, true, name);
   }
   const draft = draftFixture(4);
-  job(draft, 'Full qualification').steps = structuredClone(capturedDraftGateSteps);
+  job(draft, 'Full qualification').steps = currentDraftGateSteps(draft);
   assert.equal((await plan(event(undefined, true), { CI_ROOT_TEST_SHARDS: '4' }, draft)).metadata, true);
   assert.equal((await plan(event(undefined, true), { CI_ROOT_TEST_SHARDS: '2' }, draft)).full, true);
 });
@@ -1102,7 +1388,7 @@ void test('completed real metadata qualification preserves continuity to its com
   const data = fixture(input, 'completed');
   const prior = { ...source(data), id: 150, display_title: runTitle(input, 'edited') };
   const base = { run_id: 150, run_attempt: 1, head_sha: headSha, status: 'completed' };
-  const previousJobs = [
+  const previousJobs: JsonObject[] = [
     {
       ...base,
       id: 1,
@@ -1128,9 +1414,12 @@ void test('completed real metadata qualification preserves continuity to its com
       "github.event_name == 'pull_request' && github.event.action == 'edited' && (needs.plan.result != 'success' || needs.plan.outputs.metadata != 'false') && 'Metadata fast feedback' || 'Fast feedback'",
     ].map((name, index) => ({ ...base, id: index + 3, name, conclusion: 'skipped', steps: [] })),
   ];
+  const native = nativeProofFixture(input.pull_request as JsonObject, prior, 'metadata');
+  previousJobs.push(...native.jobs);
+  (previousJobs[1]!.steps as JsonObject[]).push(...native.gateSteps);
   data.set(`${prefix}/actions/runs/150`, prior);
   data.set(`${prefix}/actions/runs/150/attempts/1/jobs?per_page=100`, {
-    total_count: 7,
+    total_count: previousJobs.length,
     jobs: previousJobs,
   });
   const listing = data.get(listEndpoint) as JsonObject;
@@ -1149,7 +1438,7 @@ void test('a Full qualification metadata run is crossed only when its gate re-au
     const base = { run_id: 150, run_attempt: 1, head_sha: headSha, status: 'completed' };
     const feedbackSkip =
       "github.event_name == 'pull_request' && github.event.action == 'edited' && (needs.plan.result != 'success' || needs.plan.outputs.metadata != 'false') && 'Metadata fast feedback' || 'Fast feedback'";
-    const previousJobs = [
+    const previousJobs: JsonObject[] = [
       { ...base, id: 1, name: 'Metadata CI plan', conclusion: 'success', steps: [
         completedStep(`CI source proof: PR=12 | base=${baseSha} | head=${headSha}`),
         completedStep('Plan feedback and verify reusable evidence')] },
@@ -1159,8 +1448,11 @@ void test('a Full qualification metadata run is crossed only when its gate re-au
       ...[...heavySkips, feedbackSkip].map((name, index) =>
         ({ ...base, id: index + 3, name, conclusion: 'skipped', steps: [] })),
     ];
+    const native = nativeProofFixture(input.pull_request as JsonObject, prior, 'metadata');
+    previousJobs.push(...native.jobs);
+    (previousJobs[1]!.steps as JsonObject[]).push(...native.gateSteps);
     data.set(`${prefix}/actions/runs/150`, prior);
-    data.set(`${prefix}/actions/runs/150/attempts/1/jobs?per_page=100`, { total_count: 7, jobs: previousJobs });
+    data.set(`${prefix}/actions/runs/150/attempts/1/jobs?per_page=100`, { total_count: previousJobs.length, jobs: previousJobs });
     const listing = data.get(listEndpoint) as JsonObject;
     listing.total_count = 3;
     (listing.workflow_runs as JsonObject[]).splice(1, 0, prior);
@@ -1179,6 +1471,18 @@ void test('a Full qualification metadata run is crossed only when its gate re-au
   const failed = await plan(input, {}, withMetadataRun('failure'));
   assert.equal(failed.metadata, false);
   assert.equal(failed.full, true);
+  for (const change of ['executed job', 'missing gate', 'duplicate gate', 'executed gate']) {
+    const data = withMetadataRun('success');
+    const rows = (data.get(`${prefix}/actions/runs/150/attempts/1/jobs?per_page=100`) as JsonObject).jobs as JsonObject[];
+    const steps = rows.find((item) => item.name === 'Full qualification')!.steps as JsonObject[];
+    const gateName = 'Require selected Codex login and protocol-peer schedule qualification';
+    const index = steps.findIndex((step) => step.name === gateName);
+    if (change === 'executed job') rows.find((item) => item.name === 'Codex login Desktop (Linux x64)')!.conclusion = 'success';
+    if (change === 'missing gate') steps.splice(index, 1);
+    if (change === 'duplicate gate') steps.push({ ...steps[index]! });
+    if (change === 'executed gate') steps[index]!.conclusion = 'success';
+    assert.equal((await plan(input, {}, data)).metadata, false, change);
+  }
 });
 
 void test('metadata gate reauthenticates completed full evidence and rejects unfinished, missing-attempt and changed-source claims', gateTimeout, async () => {

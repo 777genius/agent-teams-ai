@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} verbleibend",
+    "unlimitedAllowance": "{{unit}} unbegrenzt"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-User Optionen: Export/Import config, Reset-Standards und Rohkonfigurationsbearbeitung.",

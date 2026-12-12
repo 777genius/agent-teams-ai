@@ -1,13 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { Session } from 'node:inspector';
+import { createServer } from 'node:net';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { observeCatalogBridge, installObservedCatalogBridge } from './catalog-observation.mjs';
+import { isDiagnosticRestartReady } from './diagnostic-restart.mjs';
+import { projectCountsFailure } from './real-runtime.mjs';
 import {
   catalogRefreshEvidence,
+  connectedCountEvidence,
+  connectedCountPublication,
+  connectedCountModuleUrl,
+  createConnectedCountModuleObservation,
+  readConnectedCountSnapshot,
+  nativeCatalogRequests,
+  nativeFailureEvidence,
+  qualifyNativeTimeoutOwner,
   clickControl,
   enterProviderSettings,
+  hasReadyCatalogConnection,
   readPendingArtifact,
   verifyCatalog,
   waitForReadyCatalog,
@@ -23,465 +39,1002 @@ import {
   waitForSettledDirectory,
 } from './packaged-verify.mjs';
 
-test('catalog fixture subprocess returns four sources, failures, partial models and recovery; refuses mutations', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-catalog-test-'));
-  try {
-    const fixture = path.join(root, 'fixture.cjs');
-    await copyFile(new URL('./fixture.cjs', import.meta.url), fixture);
-    const run = (args) =>
-      spawnSync(process.execPath, [fixture, 'orchestrator', ...args], {
-        encoding: 'utf8',
-        timeout: 5000,
-      });
-    for (const scenario of [
-      'directory-error',
-      'models-four-errors',
-      'partial-success',
-      'catalog-retry',
-    ]) {
-      await writeFile(path.join(root, 'scenario'), scenario);
-      const directory = run([
-        'runtime',
-        'providers',
-        'directory',
-        '--runtime',
-        'opencode',
-        '--json',
-        '--summary',
-        '--filter',
-        'all',
-        '--limit',
-        '100',
-        '--refresh',
-      ]);
-      assert.equal(directory.status, 0, directory.stderr);
-      const result = JSON.parse(directory.stdout);
-      assert.equal(Boolean(result.error), scenario === 'directory-error');
-      if (result.directory) assert.equal(result.directory.entries.length, 4);
-      for (const source of ['opencode', 'anthropic', 'google', 'openrouter']) {
-        const models = run([
-          'runtime',
-          'providers',
-          'models',
-          '--runtime',
-          'opencode',
-          '--provider',
-          source,
-          '--json',
-        ]);
-        assert.equal(models.status, 0, models.stderr);
-        const value = JSON.parse(models.stdout);
-        assert.equal(
-          Boolean(value.error),
-          scenario === 'models-four-errors' ||
-            (scenario === 'partial-success' && source !== 'opencode')
-        );
-        if (value.models) assert.equal(value.models.models[0].providerId, source);
-      }
+async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false, unchangedClipboard = false } = {}) {
+  const source = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const start = source.indexOf("        const previousClipboard = await evaluate('navigator.clipboard.readText()');");
+  const end = source.indexOf('\n        console.log(\n', start);
+  assert(start >= 0 && end > start, 'Original Copy and clipboard-verification slice required');
+  const root = '/TEST-version-copy', reportId = 'oc-' + 'a'.repeat(32);
+  const report = `version_probe\nreportId: ${reportId}\ntimeoutMs: 30000\nExit code: 9`;
+  const state = { clicks: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
+  let clipboard = 'TEST previous report', label = 'Copy';
+  const button = { getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 24 }),
+    get innerText() { state.textReads++; return label; } };
+  const document = { querySelector(selector) {
+    assert.equal(selector, '[data-testid="opencode-version-diagnostics"] button'); return button;
+  } };
+  const navigator = { clipboard: { readText() { state.clipboardReads++; return clipboard; } } };
+  const evaluate = async expression => {
+    const value = runInNewContext(expression, { document, navigator });
+    // Model the existing badge expiring after its successful original read, before any later read.
+    if (expiresAfterWitness && value === 'Copied') label = 'Copy';
+    return value;
+  };
+  const send = async (method, input) => {
+    assert.equal(method, 'Input.dispatchMouseEvent'); state.clicks.push(input.type);
+    if (input.type === 'mouseReleased') {
+      label = neverCopied ? 'Copy' : 'Copied';
+      if (!unchangedClipboard) clipboard = report;
     }
-    // Real subprocess fixture contract: first 100/all, following page, then
-    // connected-only. The host is connected but excluded by the UI count policy.
-    await writeFile(path.join(root, 'scenario'), 'connected-summary');
-    const directoryArgs = [
-      'runtime', 'providers', 'directory', '--runtime', 'opencode', '--json',
-      '--summary', '--filter', 'all', '--limit', '100',
-    ];
-    const firstPage = run(directoryArgs);
-    assert.equal(firstPage.status, 0, firstPage.stderr);
-    const first = JSON.parse(firstPage.stdout).directory;
-    assert.equal(first.totalCount, 105);
-    assert.equal(first.returnedCount, 100);
-    assert.equal(first.entries.length, 100);
-    assert.equal(first.filter, 'all');
-    assert.equal(first.cursor, null);
-    assert.equal(first.nextCursor, '100');
-    assert.equal(first.entries.filter((entry) => entry.state === 'connected').length, 0);
+  };
+  const run = runInNewContext(`(async () => {${source.slice(start, end)}\n})`, {
+    assert, root, scenario: 'version-exit', path, evaluate, send,
+    delay: async ms => { state.pauses.push(ms); },
+    readFile: async (file, encoding) => {
+      assert.equal(file, path.join(root, 'user-data/logs/app-errors.ndjson')); assert.equal(encoding, 'utf8');
+      state.logReads++; return reportId;
+    },
+    writeFile: async (file, text) => { state.writes.push({ file, text }); },
+  });
+  return { run, state, report };
+}
 
-    const secondPage = run([...directoryArgs, '--cursor', first.nextCursor]);
-    assert.equal(secondPage.status, 0, secondPage.stderr);
-    const second = JSON.parse(secondPage.stdout).directory;
-    assert.equal(second.totalCount, 105);
-    assert.equal(second.returnedCount, 5);
-    assert.equal(second.cursor, '100');
-    assert.equal(second.nextCursor, null);
-    assert.equal(second.entries.filter((entry) => entry.state === 'available').length, 0);
-    assert.equal(second.entries.filter((entry) => entry.state === 'connected').length, 5);
-    assert.deepEqual(
-      [...first.entries, ...second.entries].map((entry) => entry.providerId),
-      [
-        ...Array.from({ length: 100 }, (_, index) =>
-          `fixture-available-${String(index).padStart(3, '0')}`),
-        'opencode', 'anthropic', 'google', 'openrouter', 'fixture-connected',
-      ]
-    );
+test('original version Copy retains its observed success after the badge expires and verifies the actual clipboard', async () => {
+  const h = await actualVersionCopy({ expiresAfterWitness: true });
+  await h.run();
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.equal(h.state.textReads, 1); assert.deepEqual(h.state.pauses, []);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
 
-    // The real Windows startup-cleanup path requests a 250-row summary.
-    // This is read-only and must not appear as a forbidden mutation.
-    const startupDirectory = run([
-      'runtime', 'providers', 'directory', '--runtime', 'opencode', '--json',
-      '--summary', '--filter', 'all', '--limit', '250',
-    ]);
-    assert.equal(startupDirectory.status, 0, startupDirectory.stderr);
-    const startupPage = JSON.parse(startupDirectory.stdout).directory;
-    assert.equal(startupPage.totalCount, 105);
-    assert.equal(startupPage.returnedCount, 105);
-    assert.equal(startupPage.nextCursor, null);
-
-    const connectedPage = run([
-      'runtime', 'providers', 'directory', '--runtime', 'opencode', '--json',
-      '--summary', '--filter', 'connected', '--limit', '100',
-    ]);
-    assert.equal(connectedPage.status, 0, connectedPage.stderr);
-    const connected = JSON.parse(connectedPage.stdout).directory;
-    assert.equal(connected.filter, 'connected');
-    assert.equal(connected.totalCount, 5);
-    assert.equal(connected.returnedCount, 5);
-    assert.equal(connected.cursor, null);
-    assert.equal(connected.nextCursor, null);
-    assert.deepEqual(connected.entries.map((entry) => entry.providerId), [
-      'opencode', 'anthropic', 'google', 'openrouter', 'fixture-connected',
-    ]);
-    assert(connected.entries.every((entry) => entry.state === 'connected'));
-
-    for (const invalid of [
-      [...directoryArgs, '--filter', 'connected'],
-      [...directoryArgs, '--cursor', '../not-a-cursor'],
-      [...directoryArgs, '--cursor', '01'],
-      ['runtime', 'providers', 'directory', '--runtime', 'opencode', '--json',
-        '--filter', 'unknown'],
-      ['runtime', 'providers', 'directory', '--runtime', 'opencode', '--json',
-        '--limit', '0'],
-      ['runtime', 'providers', 'directory', '--runtime', 'opencode', '--json',
-        '--limit', '251'],
-    ]) assert.equal(run(invalid).status, 64);
-    for (const args of [
-      ['runtime', 'status', '--json', '--summary', '--provider', 'opencode'],
-      ['runtime', 'status', '--json', '--provider', 'opencode', '--summary'],
-    ]) {
-      const status = run(args);
-      assert.equal(status.status, 0, status.stderr);
-      assert.equal(JSON.parse(status.stdout).providers.opencode.authenticated, true);
-    }
-    for (const args of [
-      [
-        'runtime',
-        'providers',
-        'models',
-        '--runtime',
-        'opencode',
-        '--provider',
-        'opencode',
-        '--json',
-        '--execute',
-      ],
-      [
-        'runtime',
-        'providers',
-        'directory',
-        '--runtime',
-        'opencode',
-        '--json',
-        '--project-path',
-        '/real-project',
-      ],
-      ['team', 'launch'],
-    ])
-      assert.equal(run(args).status, 64);
-    const events = (await readFile(path.join(root, 'calls.ndjson'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map(JSON.parse);
-    // Windows reuses PIDs across these sequential runs: a response belongs to the latest
-    // start of its PID, never to an earlier process that had the same PID.
-    const latestStart = new Map();
-    for (const event of events) {
-      if (event.event === 'start') latestStart.set(event.pid, event);
-      if (event.event !== 'response') continue;
-      const start = latestStart.get(event.pid);
-      assert(start && start.at <= event.at && start.scenario === event.scenario);
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true });
+test('original version Copy still refuses missing acknowledgement and unchanged clipboard', async () => {
+  for (const options of [{ neverCopied: true }, { unchangedClipboard: true }]) {
+    const h = await actualVersionCopy(options);
+    await assert.rejects(h.run, options.neverCopied ? /Copy did not complete/ : /Clipboard retained a previous report/);
+    assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+    assert.deepEqual(h.state.pauses, options.neverCopied ? Array(30).fill(100) : []);
+    assert.equal(h.state.clipboardReads, options.neverCopied ? 1 : 2);
+    assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
   }
+});
+
+function readyConnectionView({ text = 'OpenCode · Providers: 3 connected',
+  pagePresent = true, pageVisible = true, countPresent = true, countVisible = true,
+  pending = false } = {}) {
+  const count = {
+    textContent: text,
+    getClientRects: () => countVisible ? [{}] : [],
+    querySelector: (selector) => {
+      assert.equal(selector, '[role="status"]');
+      return pending ? {} : null;
+    },
+  };
+  const page = {
+    getClientRects: () => pageVisible ? [{}] : [],
+    querySelector: (selector) => {
+      assert.equal(selector, '[data-testid="dashboard-opencode-provider-count"]');
+      return countPresent ? count : null;
+    },
+  };
+  return (expression) => runInNewContext(expression, { document: {
+    // An unrelated Dashboard or body label cannot supply the Settings proof.
+    body: { innerText: 'OpenCode: Connected' },
+    querySelector: (selector) => {
+      assert.equal(selector, '[data-testid="provider-settings-page"]');
+      return pagePresent ? page : null;
+    },
+  } });
+}
+
+test('ready reads the visible Settings OpenCode connection count across labels', async () => {
+  for (const text of ['OpenCode · Providers: 3 connected',
+    'OpenCode · Провайдеры: 3 подключены', 'OpenCode · Fournisseurs: 3 connectés'])
+    assert.equal(await hasReadyCatalogConnection(readyConnectionView({ text })), true, text);
+});
+
+test('ready refuses missing, hidden, pending, stale and unrelated connection evidence', async () => {
+  for (const options of [
+    { pagePresent: false }, { pageVisible: false }, { countPresent: false },
+    { countVisible: false }, { pending: true },
+    ...['OpenCode: Connected', 'Other · Providers: 3 connected', 'OpenCode · Unknown',
+      'OpenCode · Providers: 3 connected · Unknown', 'OpenCode · Providers: 0 connected',
+      'OpenCode · Providers: 1 connected', 'OpenCode · Providers: 4 connected',
+      'OpenCode · Providers: 13 connected', 'OpenCode · Providers: 03 connected',
+      'OpenCode · Providers: 3 connected of 4'].map((text) => ({ text })),
+  ]) assert.equal(await hasReadyCatalogConnection(readyConnectionView(options)), false,
+    JSON.stringify(options));
 });
 
 const catalogSources = ['opencode', 'anthropic', 'google', 'openrouter'];
-function refreshTimeline({
-  scenario = 'delayed8s',
-  base = 100,
-  firstPid = 1,
-  summary = true,
-} = {}) {
-  let at = base;
-  let pid = firstPid;
-  const calls = [];
-  const pair = (args, operation, source = null, duration = 1) => {
-    const start = { event: 'start', scenario, pid: pid++, at: at++, args };
-    const response = {
-      event: 'response',
-      scenario,
-      pid: start.pid,
-      at: (at += duration),
-      operation,
-      source,
-      failed: false,
-      ...(operation === 'models' ? { response: { models: { catalogState: 'fresh' } } } : {}),
-    };
-    calls.push(start, response);
-  };
-  if (summary)
-    pair(
-      ['runtime', 'status', '--json', '--provider', 'opencode', '--summary'],
-      'status',
-      null,
-      8000
-    );
-  pair(['runtime', 'providers', 'directory', '--runtime', 'opencode', '--summary'], 'directory');
-  for (const source of catalogSources)
-    pair(
-      ['runtime', 'providers', 'models', '--runtime', 'opencode', '--provider', source],
-      'models',
-      source
-    );
-  return calls;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const nativeRequestBudgetMs = 12000;
+
+async function settledFixtureAudit(read, deadline, { expectedRequests = 16, now = Date.now, wait = pause } = {}) {
+  let calls = await read();
+  const original = nativeCatalogRequests(calls).map(request => request.start);
+  assert.equal(original.length, expectedRequests, `The original scenarios must issue exactly ${expectedRequests} requests`);
+  for (;;) {
+    const requests = nativeCatalogRequests(calls);
+    assert.deepEqual(requests.map(request => request.start), original,
+      'Waiting for audit completion cannot issue or replace a native request');
+    assert(now() < deadline, 'Original native completion audit deadline expired: ' +
+      JSON.stringify(requests.filter(request => !request.end).map(({ start }) => ({
+        requestId: start.requestId, path: start.path, scenario: start.scenario }))));
+    if (requests.every(request => request.end)) return calls;
+    await wait(Math.min(10, deadline - now()));
+    calls = await read();
+  }
 }
 
-test('catalog completion requires its own summary then a complete fresh directory/model cycle', () => {
-  const calls = refreshTimeline();
-  const options = { requireSummary: true };
-  assert(catalogRefreshEvidence(calls, options));
-  assert.equal(catalogRefreshEvidence(calls.slice(0, 1), options), null);
-  assert.equal(catalogRefreshEvidence(calls.slice(2), options), null);
-  // Earlier model reads (even successful ones) cannot complete a later summary refresh.
-  const previous = refreshTimeline({ summary: false });
-  const summary = refreshTimeline({ base: 200, firstPid: 20 }).slice(0, 2);
-  assert.equal(catalogRefreshEvidence([...previous, ...summary], options), null);
-  assert.equal(catalogRefreshEvidence([...summary.slice(0, 1), ...previous], options), null);
-  // A response from an older in-flight model request cannot count after the directory.
-  const mixed = structuredClone(calls);
-  const oldModel = mixed.splice(4, 1)[0];
-  mixed.splice(2, 0, oldModel);
-  assert.equal(catalogRefreshEvidence(mixed, options), null);
-  for (const mutate of [
-    (events) => {
-      events.at(-1).failed = true;
-    },
-    (events) => {
-      events.at(-1).response.models.catalogState = 'stale';
-    },
-    (events) => {
-      events.at(-1).source = 'foreign';
-    },
-    (events) => {
-      events.at(-1).scenario = 'ready';
-    },
-    (events) => {
-      events.at(-1).pid = 999;
-    },
-    (events) => {
-      events[1].operation = 'directory';
-    },
+test('completion audit waits for the original finish records and refuses a missing or replaced request', async () => {
+  const starts = Array.from({ length: 16 }, (_, index) => ({ event: 'native-request',
+    serviceId: 'original-service', pid: 42, at: 1, requestId: index + 1, method: 'GET',
+    path: ['/provider', '/config/providers', '/provider/auth', '/config'][index % 4],
+    scenario: ['directory-error', 'models-four-errors', 'partial-success', 'catalog-retry'][Math.floor(index / 4)] }));
+  const complete = starts.flatMap(start => [start, { ...start, event: 'native-response', at: 2, status: 200 }]);
+  const pending = complete.slice(0, -1);
+  let clock = 1, waits = 0;
+  const result = await settledFixtureAudit(async () => waits ? complete : pending, 12, {
+    now: () => clock, wait: async ms => { waits++; clock += ms; },
+  });
+  assert.equal(waits, 1); assert(nativeCatalogRequests(result).every(request => request.end));
+  clock = 1;
+  await assert.rejects(settledFixtureAudit(async () => pending, 12, {
+    now: () => clock, wait: async ms => { clock += ms; },
+  }), /completion audit deadline expired.*\/config/);
+  let reads = 0;
+  await assert.rejects(settledFixtureAudit(async () => reads++ ? complete.map(event =>
+    ({ ...event, serviceId: 'replacement' })) : pending, 12, {
+    now: () => 1, wait: async () => {},
+  }), /cannot issue or replace/);
+});
+
+async function nativeFixture(t) {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-catalog-test-')));
+  const fixture = path.join(root, 'fixture.cjs');
+  const home = path.join(root, 'home');
+  await mkdir(home);
+  await copyFile(new URL('./fixture.cjs', import.meta.url), fixture);
+  await writeFile(path.join(root, 'scenario'), 'ready');
+  const reservation = createServer();
+  reservation.listen(0, '127.0.0.1');
+  await once(reservation, 'listening');
+  const port = reservation.address().port;
+  await new Promise((resolve) => reservation.close(resolve));
+  const config = { agent: { 'TEST-private-witness': {
+    prompt: 'TEST-private-value', hidden: true, disable: true,
+  } } };
+  const child = spawn(process.execPath,
+    [fixture, 'opencode', 'serve', '--hostname', '127.0.0.1', '--port', String(port)], {
+      cwd: root, env: { ...process.env, HOME: home,
+        OPENCODE_SERVER_USERNAME: 'opencode', OPENCODE_SERVER_PASSWORD: 'TEST-native-password',
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-4096); });
+  t.after(async () => {
+    if (child.exitCode === null) {
+      const closed = once(child, 'close');
+      child.kill();
+      await closed;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  const calls = async () => (await readPendingArtifact(path.join(root, 'calls.ndjson')))
+    .trim().split('\n').filter(Boolean).map(JSON.parse);
+  for (let attempt = 0; attempt < 400; attempt++) {
+    if ((await calls()).some((event) => event.event === 'native-listening')) break;
+    assert.equal(child.exitCode, null, stderr);
+    await pause(10);
+  }
+  assert((await calls()).some((event) => event.event === 'native-listening'), stderr);
+  const headers = { authorization: 'Basic ' + Buffer.from('opencode:TEST-native-password').toString('base64'),
+    'x-opencode-directory': encodeURIComponent(root) };
+  let requestDeadline;
+  const request = (endpoint, options = {}) => {
+    requestDeadline = Date.now() + nativeRequestBudgetMs;
+    return fetch(`http://127.0.0.1:${port}${endpoint}`, {
+      headers, signal: AbortSignal.timeout(nativeRequestBudgetMs), ...options,
+    });
+  };
+  return { root, fixture, config, child, headers, calls, request,
+    requestDeadline: () => requestDeadline,
+    select: (scenario) => writeFile(path.join(root, 'scenario'), scenario) };
+}
+
+test('native fixture preserves four-source errors, partial success and recovery on the same service', async (t) => {
+  const f = await nativeFixture(t);
+  assert.equal(spawnSync(process.execPath, [f.fixture, 'opencode', '--version'],
+    { encoding: 'utf8' }).stdout.trim(), '1.19.4');
+  for (const scenario of ['directory-error', 'models-four-errors', 'partial-success', 'catalog-retry']) {
+    await f.select(scenario);
+    const response = await f.request('/provider');
+    assert.equal(response.status, scenario === 'directory-error' ? 503 : 200);
+    const native = await response.json();
+    if (scenario !== 'directory-error') {
+      assert.deepEqual(native.connected, catalogSources);
+      assert.deepEqual(native.all.map((provider) => provider.id), catalogSources);
+      for (const provider of native.all) {
+        assert.deepEqual(Object.keys(provider.models), ['fixture-model']);
+        assert.equal(provider.models['fixture-model'].name === '', scenario === 'models-four-errors' ||
+          (scenario === 'partial-success' && provider.id !== 'opencode'));
+      }
+    }
+    assert.deepEqual(await (await f.request('/config/providers')).json(), { providers: [] });
+    assert.deepEqual(Object.keys(await (await f.request('/provider/auth')).json()), catalogSources);
+    assert.deepEqual(await (await f.request('/config')).json(), f.config);
+  }
+  // Reading the response body does not join the child process's response.finish audit write.
+  // Reuse the last original request deadline; do not send a request or extend its budget.
+  const calls = await settledFixtureAudit(f.calls, f.requestDeadline());
+  assert.equal(calls.filter((event) => event.event === 'native-listening').length, 1);
+  const expectedScenarios = ['directory-error', 'models-four-errors', 'partial-success', 'catalog-retry'];
+  const expectedEndpoints = ['/provider', '/config/providers', '/provider/auth', '/config'];
+  const requests = nativeCatalogRequests(calls);
+  assert.equal(requests.length, expectedScenarios.length * expectedEndpoints.length,
+    'Every scenario must issue exactly four native catalog requests');
+  for (const scenario of expectedScenarios) {
+    const own = requests.filter((request) => request.start.scenario === scenario);
+    assert.deepEqual(own.map((request) => request.start.path).sort(), [...expectedEndpoints].sort(),
+      'Every scenario must exercise each native endpoint exactly once');
+    assert(own.every((request) => request.end?.event === 'native-response'),
+      'Native requests must complete with a real response, not abort or missing audit');
+  }
+  assert(!JSON.stringify(calls).includes('TEST-private-value'), 'Private Host configuration entered audit');
+  assert(!JSON.stringify(calls).includes('TEST-native-password'), 'Authentication entered audit');
+});
+
+test('native snapshot supplies 105 rows; HTTP does not invent Main filter/source/page selectors', async (t) => {
+  const f = await nativeFixture(t);
+  await f.select('connected-summary');
+  const snapshot = await (await f.request('/provider')).json();
+  const expected = [...catalogSources, 'fixture-connected'];
+  assert.equal(snapshot.all.length, 105);
+  assert.deepEqual(snapshot.connected, expected);
+  assert(snapshot.all.slice(0, 100).every((provider) => !snapshot.connected.includes(provider.id)));
+  assert.deepEqual(snapshot.all.slice(100).map((provider) => provider.id), expected);
+  for (const [endpoint, options] of [
+    ['/provider?filter=connected', {}], ['/provider?cursor=100', {}],
+    ['/provider/opencode/models', {}], ['/auth/opencode', { method: 'PUT', body: '{}' }],
+    ['/session', { method: 'POST', body: '{}' }],
+    ['/provider', { headers: {} }],
+    ['/provider', { headers: { ...f.headers, 'x-opencode-directory': encodeURIComponent('/foreign') } }],
+  ]) assert.equal((await f.request(endpoint, options)).status, 403, endpoint);
+  for (const args of [['team', 'launch'], ['runtime', 'providers', 'models', '--runtime', 'opencode',
+    '--provider', 'opencode', '--json', '--execute']])
+    assert.equal(spawnSync(process.execPath, [f.fixture, 'orchestrator', ...args]).status, 64);
+});
+
+test('8-second native delay keeps the original request scenario across a subsequent scenario change', async (t) => {
+  const f = await nativeFixture(t);
+  await f.select('delayed8s');
+  const started = Date.now();
+  const delayed = f.request('/provider');
+  const originalDeadline = f.requestDeadline();
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await f.calls()).some((event) => event.event === 'native-request' && event.path === '/provider')) break;
+    await pause(10);
+  }
+  await f.select('directory-error');
+  assert.equal((await f.request('/provider')).status, 503);
+  const response = await delayed;
+  assert.equal(response.status, 200);
+  assert(Date.now() - started >= 7900);
+  assert.deepEqual((await response.json()).connected, catalogSources);
+  const reads = nativeCatalogRequests(await settledFixtureAudit(f.calls, originalDeadline, { expectedRequests: 2 }));
+  const original = reads.find((request) => request.start.scenario === 'delayed8s');
+  assert.equal(original.end.scenario, 'delayed8s');
+  assert(original.end.at - original.start.at >= 7900);
+});
+
+test('hanging native endpoint records client abort and retains its service for recovery', async (t) => {
+  const f = await nativeFixture(t);
+  await f.select('catalog-timeout');
+  // A short client abort tests the fixture's contract only; actual UI qualification uses production 15s.
+  await assert.rejects(f.request('/provider', { signal: AbortSignal.timeout(100) }));
+  let requests;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    requests = nativeCatalogRequests(await f.calls());
+    if (requests.some((request) => request.end?.event === 'native-aborted')) break;
+    await pause(10);
+  }
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].end.event, 'native-aborted');
+  assert.equal(f.child.exitCode, null);
+  await f.select('catalog-retry');
+  assert.equal((await f.request('/provider')).status, 200);
+  assert.equal((await f.calls()).filter((event) => event.event === 'native-listening').length, 1);
+});
+
+function refreshTimeline({ scenario = 'ready', base = 100, group = 1, connectedAfterSecond = false } = {}) {
+  const expected = scenario === 'connected-summary' ? [...catalogSources, 'fixture-connected'] : catalogSources;
+  const available = scenario === 'connected-summary' ? Array.from({ length: 100 }, (_, index) =>
+    `fixture-available-${String(index).padStart(3, '0')}`) : [];
+  const ids = [...available, ...expected];
+  const native = { all: ids.map((id) => ({ id, models: expected.includes(id) ?
+    { 'fixture-model': { name: `Fixture ${id} model` } } : {} })), connected: expected };
+  const entries = ids.map((providerId) => ({ providerId,
+    state: expected.includes(providerId) ? 'connected' : 'not-connected' }));
+  let at = base, requestId = 0;
+  const records = [], calls = [];
+  const add = (method, input, body) => {
+    const record = { method, input: { runtimeId: 'opencode', projectPath: null, ...input },
+      startedAt: at, completedAt: at + 4, response: { schemaVersion: 1, runtimeId: 'opencode', ...body } };
+    for (const endpoint of ['/config', '/provider', '/config/providers', '/provider/auth']) {
+      const identity = { serviceId: 'TEST-service', requestId: ++requestId, scenario, pid: 10,
+        path: endpoint, method: 'GET' };
+      calls.push({ event: 'native-request', ...identity, at: at + 1 },
+        { event: 'native-response', ...identity, at: at + 2, status: 200,
+          ...(endpoint === '/provider' ? { value: structuredClone(native) } : {}) });
+    }
+    records.push(record); at += 5;
+    return record;
+  };
+  const directory = (cursor = null, filter = 'all') => {
+    const selected = filter === 'connected' ? entries.filter((entry) => entry.state === 'connected') : entries;
+    const offset = Number(cursor), page = selected.slice(offset, offset + 100);
+    return add('loadProviderDirectory', { summary: true, filter, cursor, limit: 100, refresh: filter === 'all' },
+      { directory: { runtimeId: 'opencode', entries: page, totalCount: selected.length,
+        returnedCount: page.length, limit: 100, cursor, filter, query: null,
+        fetchedAt: new Date(at + 3).toISOString(),
+        nextCursor: offset + 100 < selected.length ? String(offset + 100) : null, diagnostics: [] } });
+  };
+  directory();
+  let connected;
+  if (available.length) {
+    if (connectedAfterSecond) directory('100');
+    connected = directory(null, 'connected');
+    if (!connectedAfterSecond) directory('100');
+  }
+  for (const source of expected) add('loadModels', {
+    providerId: source, requestGroupId: `dashboard-connected-catalog:${group}:${source}`,
+  }, { models: { runtimeId: 'opencode', providerId: source, catalogState: 'fresh',
+    cursor: null, nextCursor: null, totalCount: 1, returnedCount: 1, diagnostics: [],
+    models: [{ providerId: source, modelId: `${source}/fixture-model`, displayName: `Fixture ${source} model` }] } });
+  return { records, calls, connected };
+}
+
+test('actual UI completion generation needs native snapshots and four distinct fresh model sources', () => {
+  const fixture = refreshTimeline();
+  assert(catalogRefreshEvidence(fixture.records, fixture.calls));
+  assert.equal(catalogRefreshEvidence([], fixture.calls), null);
+  assert.equal(catalogRefreshEvidence(fixture.records, []), null);
+  for (const change of [
+    (f) => { delete f.records.at(-1).completedAt; },
+    (f) => { f.records.at(-1).response.models.catalogState = 'stale'; },
+    (f) => { f.records.at(-1).response.models.modelId = 'foreign'; f.records.at(-1).response.models.models[0].providerId = 'foreign'; },
+    (f) => { f.records.at(-1).response.models.models[0].modelId = 'fixture-model'; },
+    (f) => { f.records.at(-1).input.projectPath = '/foreign'; },
+    (f) => { f.records.at(-1).input.providerId = 'anthropic'; },
+    (f) => { f.records.at(-1).input.requestGroupId = 'independent-api-probe'; },
+    (f) => { f.records.at(-1).startedAt = 99; },
+    (f) => { f.records[0].response.directory.nextCursor = '100'; },
+    (f) => { f.records[0].response.directory.totalCount = 5; },
+    (f) => { f.records[0].input.filter = 'connected'; f.records[0].response.directory.filter = 'connected'; },
+    (f) => { f.calls.pop(); },
+    (f) => { for (const event of f.calls) event.scenario = 'previous'; },
+    (f) => { f.calls.find((event) => event.value).value.all = []; },
+    (f) => { for (const event of f.calls.slice(0, 2)) event.serviceId = 'foreign-service'; },
+    (f) => { f.records.at(-1).response.error = { message: 'failed' }; },
   ]) {
-    const invalid = structuredClone(calls);
-    mutate(invalid);
-    assert.equal(catalogRefreshEvidence(invalid, options), null);
+    const invalid = structuredClone(fixture); change(invalid);
+    assert.equal(catalogRefreshEvidence(invalid.records, invalid.calls), null);
+  }
+  const newer = refreshTimeline({ base: 500, group: 2 });
+  delete newer.records.at(-1).completedAt;
+  assert.equal(catalogRefreshEvidence([...fixture.records, ...newer.records],
+    [...fixture.calls, ...newer.calls.map((event) => ({ ...event, serviceId: 'TEST-other-service' }))]), null,
+  'Previous successful models cannot qualify a later unfinished UI generation');
+});
+
+test('native pairing requires original service/request/context even when a numeric PID is reused', () => {
+  const pair = refreshTimeline().calls.slice(0, 2);
+  const other = pair.map((event) => ({ ...event, serviceId: 'TEST-next-service', at: event.at + 100 }));
+  assert.equal(nativeCatalogRequests([...pair, ...other]).length, 2);
+  for (const events of [
+    pair.slice(1), [...pair, pair[1]], [...pair, pair[0]],
+    [pair[0], { ...pair[1], serviceId: 'foreign' }],
+    [pair[0], { ...pair[1], scenario: 'foreign' }],
+    [pair[0], { ...pair[1], path: '/provider' }],
+    [pair[0], { ...pair[1], pid: 999 }],
+    [pair[0], { ...pair[1], at: pair[0].at - 1 }],
+  ]) assert.throws(() => nativeCatalogRequests(events));
+});
+
+const countModule = 'http://localhost:5173/@fs/TEST%20repo/src/features/runtime-provider-management/renderer/runtimeProviderDirectoryCache.ts?t=1796994930';
+const resourceTree = () => ({ frameTree: {
+  frame: { url: 'http://localhost:5173/' }, resources: [{ type: 'Script', url: countModule }],
+} });
+
+test('connected count imports only the exact already loaded root-frame module URL', () => {
+  assert.equal(connectedCountModuleUrl(resourceTree()), countModule);
+  for (const change of [
+    (tree) => { tree.frameTree.frame.url = 'file:///TEST/index.html'; },
+    (tree) => { tree.frameTree.resources = []; },
+    (tree) => { tree.frameTree.resources.push({ ...tree.frameTree.resources[0] }); },
+    (tree) => { tree.frameTree.resources[0].type = 'Fetch'; },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace(':5173', ':5174'); },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace('localhost', 'example.com'); },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace('/src/features/', '/other/'); },
+    (tree) => { tree.frameTree.resources[0].url += '#foreign'; },
+    (tree) => { tree.frameTree.resources[0].url = countModule.replace('localhost', 'user@localhost'); },
+    (tree) => { tree.frameTree.childFrames = [structuredClone(tree.frameTree)]; tree.frameTree.resources = []; },
+  ]) { const tree = resourceTree(); change(tree); assert.throws(() => connectedCountModuleUrl(tree)); }
+});
+
+function parsedCountModuleFixture(change = () => {}, closing = () => {}) {
+  const observer = createConnectedCountModuleObservation(), calls = [];
+  const context = { id: 7, uniqueId: 'TEST-current-root', origin: 'http://localhost:5173',
+    auxData: { isDefault: true, type: 'default', frameId: 'TEST-root' } };
+  const frame = { id: 'TEST-root', loaderId: 'TEST-loader', url: 'http://localhost:5173/' };
+  const script = { scriptId: 'TEST-module', executionContextId: context.id,
+    executionContextAuxData: { ...context.auxData }, isModule: true, hasSourceURL: false, url: countModule };
+  const emit = (method, params) => observer.observe({ method, params });
+  emit('Runtime.executionContextCreated', { context });
+  const send = async (method, params) => {
+    calls.push({ method, params });
+    if (method === 'Page.getResourceTree') return { frameTree: { frame: { ...frame }, resources: [] } };
+    if (method === 'Debugger.enable') {
+      const scripts = [{ ...script }];
+      change({ context, frame, scripts, emit });
+      for (const value of scripts) emit('Debugger.scriptParsed', value);
+      return {};
+    }
+    if (method === 'Debugger.disable') { closing({ context, script, emit }); return {}; }
+    assert.equal(method, 'Runtime.evaluate');
+    assert.equal(params.uniqueContextId, context.uniqueId);
+    return { result: { value: 'TEST original getter result' } };
+  };
+  return { observer, send, calls, context, emit };
+}
+
+test('parsed module discovery uses the original live root ESM when the resource cache omitted it', async () => {
+  const f = parsedCountModuleFixture();
+  const module = await f.observer.capture(f.send);
+  assert.equal(module.url, countModule, 'the already parsed query string is retained');
+  assert.deepEqual(f.calls.map(call => call.method), [
+    'Page.getResourceTree', 'Debugger.enable', 'Page.getResourceTree', 'Debugger.disable',
+  ], 'discovery never loads, reloads or evaluates a substitute module');
+  assert.equal(await module.evaluate('TEST original getter expression'), 'TEST original getter result');
+  assert.equal(f.calls.at(-1).params.expression, 'TEST original getter expression');
+});
+
+test('parsed module discovery refuses ambiguity, injected or foreign modules and retired observations', async () => {
+  for (const change of [
+    ({ scripts }) => { scripts.length = 0; },
+    ({ scripts }) => { scripts.push({ ...scripts[0], scriptId: 'TEST-second' }); },
+    ({ scripts }) => { scripts[0].isModule = false; },
+    ({ scripts }) => { scripts[0].hasSourceURL = true; },
+    ({ scripts }) => { scripts[0].url = countModule.replace(':5173', ':5174'); },
+    ({ scripts }) => { scripts[0].url = countModule.replace('localhost', 'example.com'); },
+    ({ scripts }) => { scripts[0].url = countModule.replace('/src/features/', '/other/'); },
+    ({ scripts }) => { scripts[0].url += '#foreign'; },
+    ({ scripts }) => { scripts[0].url = countModule.replace('localhost', 'user@localhost'); },
+    ({ scripts }) => { scripts[0].executionContextId = 8; },
+    ({ scripts }) => { scripts[0].executionContextAuxData = { isDefault: false, type: 'isolated', frameId: 'TEST-root' }; },
+    ({ scripts }) => { scripts[0].executionContextAuxData = { isDefault: true, type: 'default', frameId: 'TEST-child' }; },
+    ({ frame }) => { frame.loaderId = 'TEST-next-loader'; },
+    ({ context, emit }) => emit('Runtime.executionContextDestroyed', { executionContextId: context.id }),
+    ({ emit }) => emit('Runtime.executionContextsCleared', {}),
+    ({ context, emit }) => emit('Runtime.executionContextCreated', { context: { ...context, uniqueId: 'TEST-replacement' } }),
+  ]) {
+    const f = parsedCountModuleFixture(change);
+    await assert.rejects(f.observer.capture(f.send));
+    assert.equal(f.calls.at(-1).method, 'Debugger.disable', 'the exact observation is cleaned up');
+    assert.equal(f.calls.some(call => call.method === 'Runtime.evaluate'), false);
   }
 });
 
-test('filtered count requests cannot replace the fresh unfiltered catalog generation', () => {
-  const all = refreshTimeline({ summary: true });
-  const last = all.at(-1);
-  const filteredStart = {
-    event: 'start', scenario: 'delayed8s', pid: 200,
-    at: last.at + 1,
-    args: ['runtime', 'providers', 'directory', '--runtime', 'opencode',
-      '--json', '--summary', '--filter', 'connected', '--limit', '100'],
-  };
-  const filteredResponse = {
-    event: 'response', scenario: 'delayed8s', pid: 200,
-    at: last.at + 2, operation: 'directory', source: null, failed: false,
-    response: { directory: {
-      runtimeId: 'opencode', filter: 'connected', totalCount: 4,
-      returnedCount: 4, cursor: null, nextCursor: null,
-    } },
-  };
-  const evidence = catalogRefreshEvidence(
-    [...all, filteredStart, filteredResponse],
-    { requireSummary: true }
-  );
-  assert(evidence, 'Completed model catalog should survive a later count-only read');
-  assert.notEqual(evidence.directory.start.pid, 200);
-  assert.equal(evidence.models.length, 4);
+test('parsed module closing still observes duplicate scripts and preserves the original protocol error', async () => {
+  const late = parsedCountModuleFixture(undefined, ({ script, emit }) =>
+    emit('Debugger.scriptParsed', { ...script, scriptId: 'TEST-late-duplicate' }));
+  await assert.rejects(late.observer.capture(late.send), /one already loaded/);
+  const original = new Error('TEST original discovery failure'), cleanup = new Error('TEST cleanup failure');
+  const failed = parsedCountModuleFixture(() => { throw original; }, () => { throw cleanup; });
+  await assert.rejects(failed.observer.capture(failed.send), error => error === original);
+  assert.equal(failed.calls.at(-1).method, 'Debugger.disable');
 });
 
-test('catalog pairing uses the latest preceding start when Windows reuses a PID', () => {
-  const calls = refreshTimeline();
-  const model = calls.at(-2);
-  const reused = { ...model, args: ['--version'], at: model.at + 1 };
-  assert.equal(
-    catalogRefreshEvidence([...calls.slice(0, -1), reused, calls.at(-1)], { requireSummary: true }),
-    null
-  );
-  // Reuse after a completed request does not destroy its original paired response.
-  assert(
-    catalogRefreshEvidence([...calls, { ...reused, at: calls.at(-1).at + 1 }], {
-      requireSummary: true,
-    })
-  );
+test('a captured module cannot be read after its root context is replaced or cleared', async () => {
+  for (const retire of [
+    f => f.emit('Runtime.executionContextDestroyed', { executionContextId: f.context.id }),
+    f => f.emit('Runtime.executionContextsCleared', {}),
+    f => f.emit('Runtime.executionContextCreated', { context: { ...f.context, uniqueId: 'TEST-next-root' } }),
+  ]) {
+    const f = parsedCountModuleFixture(), module = await f.observer.capture(f.send);
+    retire(f);
+    await assert.rejects(module.evaluate('TEST original getter expression'), /context retired/);
+    assert.equal(f.calls.some(call => call.method === 'Runtime.evaluate'), false);
+  }
 });
 
-test('ready drains old requests then performs its own summary/catalog recovery before fixture change', async () => {
+function countTransition(fixture) {
+  const first = fixture.records[0].response.directory;
+  const revision = JSON.stringify(['ready', '1.19.4', '/TEST/opencode', 'a'.repeat(64), 'v1']);
+  const before = { at: fixture.records[0].completedAt, scope: null,
+    label: 'OpenCode · 3 connected', pending: true, readToken: '0:1',
+    directory: { authoritative: false, fetchedAt: first.fetchedAt, runtimeRevision: revision,
+      entries: first.entries.map((entry) => [entry.providerId, entry.state]) },
+    evidence: { invalidated: false, checking: true, observation: null } };
+  const after = { ...structuredClone(before), at: fixture.connected.completedAt + 1,
+    label: 'OpenCode · 4 connected', pending: false,
+    evidence: { invalidated: false, checking: false, observation: {
+      connected: 4, source: 'summary-connected', runtimeRevision: revision,
+      fetchedAt: fixture.connected.response.directory.fetchedAt,
+    } } };
+  return { before, after, connectedCompletedAt: fixture.connected.completedAt, cacheModuleUrl: countModule };
+}
+
+test('connected count snapshot reads only passive global getters and visible Settings state', () => {
+  const fixture = refreshTimeline({ scenario: 'connected-summary' });
+  const expected = countTransition(fixture).after, calls = [];
+  const directory = { ...expected.directory, privateConfiguration: 'DO_NOT_RETAIN',
+    entries: fixture.records[0].response.directory.entries.map((entry) => ({ ...entry, secret: 'DO_NOT_RETAIN' })) };
+  const evidence = { ...expected.evidence, privateData: 'DO_NOT_RETAIN' };
+  const cache = Object.fromEntries([
+    ['getRuntimeProviderDirectoryCacheSnapshot', directory],
+    ['getRuntimeProviderConnectedCountEvidence', evidence],
+    ['getRuntimeProviderDirectoryReadToken', expected.readToken],
+  ].map(([name, value]) => [name, (scope) => { assert.equal(scope, null); calls.push(name); return value; }]));
+  cache.publishRuntimeProviderConnectedCount = () => assert.fail('A snapshot cannot publish a result');
+  const label = { textContent: expected.label, getClientRects: () => [{}], querySelector: () => null };
+  const page = { getClientRects: () => [{}], querySelectorAll: () => [label] };
+  const document = { querySelectorAll: () => [page] };
+  const before = Date.now(), snapshot = readConnectedCountSnapshot(document, cache);
+  assert(snapshot.at >= before && snapshot.at <= Date.now());
+  assert.deepEqual({ ...snapshot, at: expected.at }, expected);
+  assert.deepEqual(calls, ['getRuntimeProviderDirectoryCacheSnapshot',
+    'getRuntimeProviderConnectedCountEvidence', 'getRuntimeProviderDirectoryReadToken']);
+  assert(!JSON.stringify(snapshot).includes('DO_NOT_RETAIN'));
+  assert.equal(readConnectedCountSnapshot({ querySelectorAll: () => [] }, cache), null);
+  assert.equal(readConnectedCountSnapshot({ querySelectorAll: () => [page, page] }, cache), null);
+  page.getClientRects = () => [];
+  assert.equal(readConnectedCountSnapshot(document, cache), null);
+  page.getClientRects = () => [{}]; label.getClientRects = () => [];
+  assert.equal(readConnectedCountSnapshot(document, cache), null);
+  label.getClientRects = () => [{}]; page.querySelectorAll = () => [label, label];
+  assert.equal(readConnectedCountSnapshot(document, cache), null);
+});
+
+for (const connectedAfterSecond of [false, true])
+  test('connected count requires its actual publication with filtered completion ' +
+    (connectedAfterSecond ? 'after' : 'before') + ' page two', () => {
+    const fixture = refreshTimeline({ scenario: 'connected-summary', connectedAfterSecond });
+    const complete = catalogRefreshEvidence(fixture.records, fixture.calls, { scenario: 'connected-summary' });
+    assert(complete);
+    const transition = countTransition(fixture);
+    assert(connectedCountEvidence(fixture.records, transition, complete));
+    for (const change of [
+      (value) => { value.before.label = 'OpenCode · 4 connected'; },
+      (value) => { value.before.label = ''; },
+      (value) => { value.after.label = 'OpenCode · Unknown'; },
+      (value) => { value.after.label = 'OpenCode · 4 connected · Unknown'; },
+      (value) => { value.before.at = fixture.records[0].completedAt - 1; },
+      (value) => { value.before.at = fixture.connected.completedAt; },
+      (value) => { value.after.at = fixture.connected.completedAt - 1; },
+      (value) => { value.connectedCompletedAt--; },
+      (value) => { value.after.pending = true; },
+      (value) => { value.after.evidence.checking = true; },
+      (value) => { value.after.evidence.observation = null; },
+      (value) => { value.after.evidence.observation.connected = 5; },
+      (value) => { value.after.evidence.observation.source = 'summary-all'; },
+      (value) => { value.after.evidence.observation.fetchedAt = value.before.directory.fetchedAt; },
+      (value) => { value.after.evidence.observation.runtimeRevision = 'foreign'; },
+      (value) => { value.after.readToken = '0:2'; },
+      (value) => { value.before.readToken = null; },
+      ...['before', 'after'].flatMap((phase) => [
+        (value) => { value[phase].scope = '/foreign'; },
+        (value) => { value[phase].evidence.invalidated = true; },
+        (value) => { value[phase].directory.authoritative = true; },
+        (value) => { value[phase].directory.fetchedAt = 'previous'; },
+        (value) => { value[phase].directory.runtimeRevision = 'foreign'; },
+        (value) => { value[phase].directory.entries[0][0] = 'foreign'; },
+        (value) => { value[phase].directory.entries[0][1] = 'connected'; },
+        (value) => { value[phase].directory.entries.push(['fixture-connected', 'connected']); },
+      ]),
+    ]) {
+      const invalid = structuredClone(transition); change(invalid);
+      assert.equal(connectedCountEvidence(fixture.records, invalid, complete), null);
+    }
+    for (const change of [
+      (record) => { record.input.refresh = true; },
+      (record) => { record.input.projectPath = '/foreign'; },
+      (record) => { record.input.query = 'foreign'; },
+      (record) => { record.response.directory.entries[0].providerId = 'foreign'; },
+      (record) => { record.response.directory.entries[0].providerId = record.response.directory.entries[1].providerId; },
+      (record) => { record.response.directory.entries[0].state = 'not-connected'; },
+      (record) => { record.response.directory.fetchedAt = 'previous'; },
+      (record) => { record.startedAt = fixture.records[0].completedAt - 1; },
+    ]) {
+      const records = structuredClone(fixture.records), connected = records.find((record) => record.input.filter === 'connected');
+      change(connected);
+      assert.equal(connectedCountEvidence(records, transition, complete), null);
+    }
+    assert.equal(connectedCountEvidence([...fixture.records, structuredClone(fixture.connected)], transition, complete), null);
+    assert.equal(connectedCountEvidence(fixture.records.filter((record) => record !== fixture.connected), transition, complete), null);
+    assert.equal(connectedCountEvidence(fixture.records, transition, null), null);
+    for (const change of [
+      (f) => { f.records[0].response.directory.entries[0].state = 'available'; },
+      (f) => { f.records.find((record) => record.input.cursor === '100').response.directory.entries.pop(); },
+      (f) => { f.records.pop(); },
+    ]) {
+      const changed = structuredClone(fixture); change(changed);
+      assert.equal(catalogRefreshEvidence(changed.records, changed.calls, { scenario: 'connected-summary' }), null,
+        'Count attribution cannot replace the unchanged full provider/model proof');
+    }
+  });
+
+test('connected count publication is retained before pending models and later count invalidation', () => {
+  const fixture = refreshTimeline({ scenario: 'connected-summary', connectedAfterSecond: true });
+  const pending = structuredClone(fixture.records), transition = countTransition(fixture);
+  delete pending.at(-1).completedAt;
+  assert.equal(catalogRefreshEvidence(pending, fixture.calls, { scenario: 'connected-summary' }), null);
+  const captured = connectedCountPublication(pending, transition);
+  assert(captured, 'Do not wait for model completion to observe the actual filtered publication');
+  assert.equal(connectedCountEvidence(pending, captured.transition, null), null,
+    'A count event cannot qualify an unfinished full model catalog');
+  const later = structuredClone(transition);
+  later.after.evidence.invalidated = true;
+  later.after.evidence.observation = null;
+  later.after.label = 'OpenCode · Unknown';
+  assert.equal(connectedCountPublication(fixture.records, later), null);
+  const complete = catalogRefreshEvidence(fixture.records, fixture.calls, { scenario: 'connected-summary' });
+  assert(connectedCountEvidence(fixture.records, captured.transition, complete),
+    'Later count invalidation cannot erase the already observed original transition');
+});
+
+function failedModelTimeline() {
+  const fixture = refreshTimeline({ scenario: 'models-four-errors' });
+  const record = fixture.records.at(-1);
+  const diagnostics = { reportId: 'oc-' + 'a'.repeat(32), stage: 'unknown', operation: 'management.catalog',
+    binaryRole: 'opencode', providerId: record.input.providerId, command: null, exitCode: null };
+  record.response = { schemaVersion: 1, runtimeId: 'opencode', error: { diagnostics } };
+  const response = fixture.calls.find((event) => event.path === '/provider' && event.event === 'native-response' &&
+    event.at >= record.startedAt);
+  response.value.all.find((provider) => provider.id === record.input.providerId).models['fixture-model'].name = '';
+  return { ...fixture, record };
+}
+
+test('native failures require their own Main report and actual scoped model failure, never invented timeout fields', () => {
+  const fixture = failedModelTimeline();
+  assert(nativeFailureEvidence(fixture.record, fixture.calls, 'models-four-errors'));
+  for (const change of [
+    (f) => { f.record.response.error.diagnostics.timedOut = true; },
+    (f) => { f.record.response.error.diagnostics.timeoutMs = 60000; },
+    (f) => { f.record.response.error.diagnostics.stage = 'runtime_command'; },
+    (f) => { f.record.response.error.diagnostics.providerId = 'foreign'; },
+    (f) => { f.record.startedAt = f.record.completedAt; },
+    (f) => { for (const event of f.calls) if (event.value) for (const provider of event.value.all)
+      if (provider.models['fixture-model']) provider.models['fixture-model'].name = `Fixture ${provider.id} model`; },
+  ]) {
+    const invalid = structuredClone(fixture); change(invalid);
+    assert.equal(nativeFailureEvidence(invalid.record, invalid.calls, 'models-four-errors'), null);
+  }
+});
+
+test('warm endpoint proof rejects outer deadlines and requires the pending request original OS identity', () => {
+  const start = { event: 'native-request', serviceId: 'TEST-service', pid: 10, requestId: 1,
+    path: '/provider', method: 'GET', scenario: 'catalog-timeout', at: 101 };
+  const end = { ...start, event: 'native-aborted', at: 15101 };
+  const record = { method: 'loadProviderDirectory', input: { runtimeId: 'opencode', projectPath: null },
+    startedAt: 100, completedAt: 15105, response: { schemaVersion: 1, runtimeId: 'opencode',
+      error: { diagnostics: { reportId: 'oc-' + 'b'.repeat(32), stage: 'unknown',
+        operation: 'management.catalog', binaryRole: 'opencode', command: null, exitCode: null } } } };
+  const proof = nativeFailureEvidence(record, [start, end], 'catalog-timeout');
+  assert(proof);
+  for (const duration of [100, 14000, 20001, 55000, 60000])
+    assert.equal(nativeFailureEvidence({ ...record, completedAt: start.at + duration + 4 },
+      [start, { ...end, at: start.at + duration }], 'catalog-timeout'), null);
+  const identity = { pid: 10, parent: 9, birth: '2026-12-10T12:00:00.000Z' };
+  const captured = { start, identity, capturedAt: 201 };
+  assert(qualifyNativeTimeoutOwner(proof.request, captured, [identity]));
+  assert.throws(() => qualifyNativeTimeoutOwner(proof.request, captured, []));
+  assert.throws(() => qualifyNativeTimeoutOwner(proof.request, captured,
+    [{ ...identity, birth: '2026-12-10T12:01:00.000Z' }]));
+  assert.throws(() => qualifyNativeTimeoutOwner(proof.request, { ...captured, capturedAt: end.at }, [identity]));
+  assert.throws(() => qualifyNativeTimeoutOwner(proof.request,
+    { ...captured, start: { ...start, requestId: 2 } }, [identity]));
+  assert.throws(() => qualifyNativeTimeoutOwner(proof.request,
+    { ...captured, identity: { ...identity, pid: 11 } }, [{ ...identity, pid: 11 }]));
+});
+
+test('observer timestamps before dispatch while preserving the original call, this, arguments and promise', async () => {
+  let now = 10, dispatchedAt, calls = 0;
+  const promise = Promise.resolve({ schemaVersion: 1 });
+  const api = { runtimeProviderManagement: {
+    loadProviderDirectory(input) { calls++; dispatchedAt = ++now; assert.equal(this, api.runtimeProviderManagement);
+      assert.equal(input, argument); return promise; },
+    loadModels() { return promise; },
+  } };
+  const argument = { runtimeId: 'opencode' }, host = {};
+  runInNewContext(`(${observeCatalogBridge.toString()})(api, host)`, { api, host, Date: { now: () => ++now } });
+  host.__packagedCatalogObservation.active = true;
+  assert.equal(api.runtimeProviderManagement.loadProviderDirectory(argument), promise);
+  await promise; await Promise.resolve();
+  assert.equal(calls, 1);
+  const record = host.__packagedCatalogObservation.records[0];
+  assert(record.startedAt < dispatchedAt && record.completedAt > dispatchedAt);
+  assert.equal(record.response.schemaVersion, 1);
+});
+
+test('development observer refuses mismatched or duplicate preload bytes and reuses only a verified context', async () => {
+  const desktopSource = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const sendStart = desktopSource.indexOf('  const send = (method, params = {}, onWritten) =>');
+  const sendEnd = desktopSource.indexOf('\n  const evaluate = async', sendStart);
+  const selectStart = desktopSource.indexOf('    if (\n      (data.packaged || data.fixture)');
+  const selectEnd = desktopSource.indexOf('\n    if (\n      data.packaged &&', selectStart);
+  assert(sendStart >= 0 && sendEnd > sendStart && selectStart >= 0 && selectEnd > selectStart);
+  const candidates = [], parsed = [], commands = [], timerBudgets = [], pending = new Map();
+  const select = runInNewContext(`(response) => {${desktopSource.slice(selectStart, selectEnd)}}`,
+    { data: { fixture: true }, preloadScripts: candidates });
+  const protocol = new Session(); protocol.connect();
+  const post = (method, params = {}) => new Promise((resolve, reject) =>
+    protocol.post(method, params, (error, result) => error ? reject(error) : resolve(result)));
+  protocol.on('Debugger.scriptParsed', event => { parsed.push(event.params); select(event); });
+  try {
+    await post('Debugger.enable');
+    const ws = { readyState: 1, send(bytes, written) {
+      const command = JSON.parse(bytes); commands.push(command); written();
+      post(command.method, command.params).then(result => {
+        const entry = pending.get(command.id); pending.delete(command.id); entry.resolve(result);
+      }, error => {
+        const entry = pending.get(command.id); pending.delete(command.id); entry.reject(error);
+      });
+    } };
+    const wireSend = runInNewContext(desktopSource.slice(sendStart, sendEnd) + '\nsend', {
+      ws, pending, id: 0, transportError: null, WebSocket: { OPEN: 1 },
+      setTimeout: (_callback, ms) => { timerBudgets.push(ms); return 0; },
+      failTransport: error => { throw error; },
+    });
+    candidates.length = 0; parsed.length = 0;
+    const expression = '(() => 42)() // original trailing comment';
+    const params = Object.freeze({ expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    let writes = 0;
+    assert.equal((await wireSend('Runtime.evaluate', params, () => writes++)).result.value, 42);
+    assert.deepEqual({ ...commands[0].params, expression }, params);
+    assert.equal(commands[0].params.expression,
+      expression + '\n//# sourceURL=TEST-owned-opencode-diagnostics-evaluation');
+    const failure = await wireSend('Runtime.evaluate', {
+      expression: '(() => { throw new Error("TEST-original-expression-failure"); })()', returnByValue: true,
+    });
+    assert.match(failure.exceptionDetails.exception.description, /^Error: TEST-original-expression-failure\b/);
+    await wireSend('Runtime.getIsolateId', {});
+    assert.deepEqual(commands[2].params, {}); assert.equal(writes, 1);
+    assert.deepEqual(timerBudgets, [15000, 15000, 15000]); assert.equal(commands.length, 3);
+    assert.equal(parsed.filter(row => row.url === 'TEST-owned-opencode-diagnostics-evaluation').length, 2);
+    assert.equal(candidates.length, 0, 'Our named expressions are not anonymous preload candidates');
+    assert.equal(pending.size, 0);
+  } finally { protocol.disconnect(); }
+  const expected = "contextBridge.exposeInMainWorld('electronAPI', api);";
+  const script = { scriptId: '1', executionContextId: 7, hash: 'TEST-hash' };
+  let installed = false, reloads = 0;
+  const send = async (method, input) => {
+    if (method === 'Debugger.getScriptSource') return { scriptSource: expected };
+    if (method === 'Runtime.evaluate') {
+      assert.equal(input.contextId, 7);
+      return { result: { value: installed } };
+    }
+    if (method === 'Page.reload') reloads++;
+    return {};
+  };
+  installed = true;
+  const read = await installObservedCatalogBridge(send, [script], expected, { reuse: true });
+  assert.equal(await read('observed'), true);
+  assert.equal(reloads, 0);
+  await assert.rejects(installObservedCatalogBridge(async (method) => method === 'Debugger.getScriptSource'
+    ? { scriptSource: 'different preload' } : {}, [script], expected, { reuse: true }), /exact packaged preload/);
+  await assert.rejects(installObservedCatalogBridge(send, [script, { ...script, scriptId: '2' }], expected,
+    { reuse: true }), /exact packaged preload/);
+  for (let index = 0; index < 31; index++) select({ method: 'Debugger.scriptParsed', params: {
+    url: '', scriptId: String(index), executionContextId: 7, hash: 'TEST-unknown',
+  } });
+  assert.equal(candidates.length, 31);
+  await assert.rejects(installObservedCatalogBridge(send, candidates, expected, { reuse: true }),
+    /Too many preload candidates/);
+});
+
+test('Retry observer preserves both original calls and promises and keeps only bounded public fields', async () => {
+  let now = 0; const calls = [], argument = { projectPath: '/TEST', private: 'DO_NOT_RETAIN' };
+  const response = { installed: true, state: 'failed', source: 'override', version: '1.19.4',
+    binaryPath: '/TEST/opencode', error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+    credentials: { apiKey: 'DO_NOT_RETAIN' }, configuration: argument };
+  const status = Promise.resolve(response), invalidation = Promise.resolve();
+  const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} }, openCodeRuntime: {
+    invalidateStatus(...args) { assert.equal(this, api.openCodeRuntime); calls.push(args); return invalidation; },
+    getStatus(...args) { assert.equal(this, api.openCodeRuntime); calls.push(args); return status; },
+  } }, host = {};
+  runInNewContext(`(${observeCatalogBridge.toString()})(api, host)`, { api, host, Date: { now: () => ++now } });
+  const observed = host.__packagedCatalogObservation; observed.active = true;
+  assert.equal(api.openCodeRuntime.invalidateStatus(), invalidation); await invalidation;
+  assert.equal(api.openCodeRuntime.getStatus(), status); assert.equal(await status, response);
+  assert.equal(api.openCodeRuntime.getStatus(argument), status); await status; await Promise.resolve();
+  assert.equal(calls.length, 3); assert.equal(calls[2][0], argument);
+  assert(observed.invalidations[0].completedAt <= observed.statuses[0].startedAt);
+  assert.equal(observed.statuses[0].global, true); assert.equal(observed.statuses[1].global, false);
+  assert.deepEqual(Object.keys(observed.statuses[0].status).sort(),
+    ['binaryPath', 'diagnosticsPresent', 'installed', 'nativeGeneration', 'restartRequired',
+      'source', 'sourceRevision', 'state', 'version']);
+  assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+  assert.equal(observed.records.length, 0, 'Version observations do not change catalog completeness');
+  for (let i = 0; i < 129; i++) assert.equal(api.openCodeRuntime.getStatus(), status);
+  await status; assert.equal(observed.statuses.length, 128); assert.equal(observed.statusOverflow, true);
+});
+
+test('status rejection and observation failure do not replace the original promise result', async () => {
+  for (const mode of ['reject', 'unrecordable']) {
+    const failure = new Error('DO_NOT_RETAIN');
+    const promise = mode === 'reject' ? Promise.reject(failure) : Promise.resolve({ installed: true });
+    const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+      openCodeRuntime: { getStatus: () => promise } }, host = {};
+    observeCatalogBridge(api, host); const observed = host.__packagedCatalogObservation; observed.active = true;
+    if (mode === 'unrecordable') Object.freeze(observed.statuses);
+    assert.equal(api.openCodeRuntime.getStatus(), promise);
+    if (mode === 'reject') await assert.rejects(promise, error => error === failure);
+    else assert.equal((await promise).installed, true);
+    await Promise.resolve();
+    assert(mode === 'reject' ? observed.statuses[0].rejected : observed.statusOverflow);
+    assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+  }
+});
+
+test('restarted ready status is observed from the same original public promise without inventing version or binary', async () => {
+  let now = 10, calls = 0;
+  const response = { installed: true, state: 'ready', source: 'captured-host', nativeGeneration: 'v1',
+    sourceRevision: 'a'.repeat(64), credentials: 'DO_NOT_RETAIN' };
+  const promise = Promise.resolve(response);
+  const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+    openCodeRuntime: { getStatus(...args) {
+      calls++; assert.equal(this, api.openCodeRuntime); assert.deepEqual(args, []); return promise;
+    } } }, host = {};
+  runInNewContext(`(${observeCatalogBridge.toString()})(api, host)`, { api, host, Date: { now: () => ++now } });
+  const observed = host.__packagedCatalogObservation; observed.active = true;
+  assert.equal(api.openCodeRuntime.getStatus(), promise); assert.equal(await promise, response);
+  await Promise.resolve();
+  assert.equal(calls, 1); assert.equal(isDiagnosticRestartReady(observed, 10), true);
+  assert.equal(observed.statuses[0].status.version, null);
+  assert.equal(observed.statuses[0].status.binaryPath, null);
+  assert.equal(observed.statuses[0].status.nativeGeneration, 'v1');
+  assert.equal(observed.statuses[0].status.sourceRevision, response.sourceRevision);
+  assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+});
+
+test('restarted ready qualification refuses stale, pending, rejected, wrong-scope and incomplete captured status', () => {
+  const status = { installed: true, state: 'ready', source: 'captured-host', nativeGeneration: 'v1',
+    sourceRevision: 'a'.repeat(64), diagnosticsPresent: false, restartRequired: false };
+  const record = { global: true, startedAt: 20, completedAt: 30, status };
+  const ready = { statuses: [record], invalidations: [], statusOverflow: false };
+  assert.equal(isDiagnosticRestartReady(ready, 10), true);
+  assert.equal(isDiagnosticRestartReady({ ...ready, invalidations:
+    [{ global: true, startedAt: 10, completedAt: 20 }] }, 10), true);
+  assert.equal(isDiagnosticRestartReady({ ...ready, statuses:
+    [record, { global: false, startedAt: 31 }] }, 10), true, 'Project status is not global readiness');
+  for (const changed of [
+    { global: false }, { startedAt: 9 }, { completedAt: undefined }, { completedAt: 19 },
+    { rejected: true }, { rejected: 'unknown' },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, statuses: [{ ...record, ...changed }] }, 10), false);
+  for (const changed of [
+    { installed: false }, { state: 'failed' }, { source: 'override' }, { source: 'app-managed' },
+    { source: 'path' }, { nativeGeneration: 'v2' }, { nativeGeneration: null },
+    { sourceRevision: null }, { sourceRevision: 'A'.repeat(64) }, { sourceRevision: 'a'.repeat(63) },
+    { diagnosticsPresent: true }, { restartRequired: true },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, statuses:
+    [{ ...record, status: { ...status, ...changed } }] }, 10), false);
+  for (const later of [
+    { global: true, startedAt: 31 },
+    { ...record, startedAt: 31, completedAt: 32, rejected: true },
+    { ...record, startedAt: 31, completedAt: 32, status: { ...status, state: 'checking' } },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, statuses: [record, later] }, 10), false);
+  for (const invalidation of [
+    { global: true, startedAt: 10 }, { global: true, startedAt: 10, completedAt: 19, rejected: true },
+    { global: true, startedAt: 10, completedAt: 21 },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, invalidations: [invalidation] }, 10), false);
+  for (const incomplete of [
+    undefined, {}, { ...ready, statuses: [] }, { ...ready, statuses: null },
+    { ...ready, statusOverflow: true }, { ...ready, invalidations: null },
+    { ...ready, statuses: [record, {}] }, { ...ready, invalidations: [null] },
+    { ...ready, statuses: Array(129).fill(record) },
+    { ...ready, invalidations: Array(129).fill({ global: false }) },
+  ]) assert.equal(isDiagnosticRestartReady(incomplete, 10), false);
+  assert.equal(isDiagnosticRestartReady(ready, Number.NaN), false);
+  assert.equal(isDiagnosticRestartReady(ready, 21), false);
+  assert.equal(isDiagnosticRestartReady({ get statuses() { throw new Error('DO_NOT_RETAIN'); },
+    statusOverflow: false }, 10), false);
+});
+
+test('captured generation and revision observation stays bounded and cannot replace the original outcome', async () => {
+  for (const variant of ['invalid', 'throwing']) {
+    const response = { installed: true, state: 'ready', source: 'captured-host',
+      nativeGeneration: 'DO_NOT_RETAIN', sourceRevision: 'DO_NOT_RETAIN'.repeat(1000) };
+    if (variant === 'throwing') Object.defineProperty(response, 'sourceRevision', {
+      get() { throw new Error('DO_NOT_RETAIN'); },
+    });
+    const promise = Promise.resolve(response);
+    const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+      openCodeRuntime: { getStatus: () => promise } }, host = {};
+    observeCatalogBridge(api, host); const observed = host.__packagedCatalogObservation; observed.active = true;
+    assert.equal(api.openCodeRuntime.getStatus(), promise); assert.equal(await promise, response);
+    await Promise.resolve();
+    assert.equal(isDiagnosticRestartReady(observed, 0), false);
+    if (variant === 'invalid') {
+      assert.equal(observed.statuses[0].status.nativeGeneration, null);
+      assert.equal(observed.statuses[0].status.sourceRevision, null);
+    } else assert.equal(observed.statusOverflow, true);
+    assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+  }
+});
+
+async function mockCatalogJourney(root, scenario, { initial = null, pendingRefresh = false } = {}) {
+  const state = { active: true, overflow: false, records: initial?.records ?? [] };
+  let calls = initial?.calls ?? [], clicks = 0, bodyReads = 0, probe = false, fresh;
+  const save = () => writeFile(path.join(root, 'calls.ndjson'), calls.map((event) => JSON.stringify(event)).join('\n') + '\n');
+  await save();
+  const observe = async (expression) => runInNewContext(expression,
+    { globalThis: { __packagedCatalogObservation: state } });
+  const send = async (method, input) => {
+    if (method === 'Page.captureScreenshot') return { data: '' };
+    if (method === 'Input.dispatchMouseEvent' && input.type === 'mouseReleased') {
+      clicks++;
+      fresh = refreshTimeline({ scenario, base: Date.now(), group: 2 });
+      fresh.calls = fresh.calls.map((event) => ({ ...event, requestId: event.requestId + 1000 }));
+      calls.push(...(pendingRefresh ? fresh.calls.slice(0, -1) : fresh.calls));
+      state.records = structuredClone(fresh.records);
+      if (pendingRefresh) delete state.records.at(-1).completedAt;
+      await save();
+    }
+    return {};
+  };
+  const evaluate = async (expression) => {
+    if (expression.startsWith('(() => { const b')) return { x: 1, y: 1 };
+    if (expression === 'document.body.innerText') {
+      bodyReads++;
+      if (pendingRefresh && bodyReads === 1) {
+        calls.push(fresh.calls.at(-1));
+        state.records = structuredClone(fresh.records);
+        await save();
+      }
+      return 'Fixture opencode model';
+    }
+    if (expression === 'navigator.clipboard.readText()') return '';
+    if (expression.includes('opencode-catalog-error')) return '';
+    if (expression.startsWith('window.__catalogProbe =')) { probe = true; return; }
+    if (expression === 'window.__catalogProbe') return { done: probe, value: { schemaVersion: 1, runtimeId: 'opencode' } };
+    throw new Error(`Unexpected expression: ${expression}`);
+  };
+  return { observe, send, evaluate, state, get clicks() { return clicks; }, get bodyReads() { return bodyReads; },
+    async finishOriginal(event) { calls.push(event); await save(); } };
+}
+
+test('ready drains outstanding native requests before one actual UI recovery action', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-ready-catalog-test-'));
   try {
-    const initial = refreshTimeline({ scenario: 'ready', summary: false });
-    // The second directory overtakes the already-started first model. This old
-    // generation can drain without ever forming a fresh latest-directory cycle.
-    const secondDirectory = refreshTimeline({ scenario: 'ready', summary: false, firstPid: 50 })
-      .slice(0, 2)
-      .map((event) => ({ ...event, at: initial[2].at + 1 }));
-    const calls = [...initial.slice(0, 3), ...secondDirectory, ...initial.slice(3)];
-    assert.equal(catalogRefreshEvidence(calls), null);
-    const file = path.join(root, 'calls.ndjson');
-    const save = (events) =>
-      writeFile(file, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
-    await save(calls.slice(0, -1));
+    const initial = refreshTimeline();
+    const end = initial.calls.pop();
+    const journey = await mockCatalogJourney(root, 'ready', { initial });
     let completed = false;
-    let clicks = 0;
-    let probe = false;
-    const waiting = waitForReadyCatalog({
-      root,
-      started: 100,
-      send: async (method, params) => {
-        if (method === 'Page.captureScreenshot') return { data: '' };
-        if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') {
-          clicks++;
-          await save([
-            ...calls,
-            ...refreshTimeline({ scenario: 'ready', base: Date.now() + 100, firstPid: 20 }),
-          ]);
-        }
-        return {};
-      },
-      evaluate: async (expression) => {
-        if (expression.startsWith('(() => { const b')) return { x: 1, y: 1 };
-        if (expression === 'document.body.innerText') return 'Fixture OpenCode model';
-        if (expression === 'navigator.clipboard.readText()') return '';
-        // The previous overlapping generation's warning remains until a real refresh.
-        if (expression.includes('opencode-catalog-error')) return clicks ? '' : 'cached models';
-        if (expression.startsWith('window.__catalogProbe =')) {
-          probe = true;
-          return;
-        }
-        if (expression === 'window.__catalogProbe')
-          return { done: probe, value: { schemaVersion: 1 } };
-        throw new Error(`Unexpected expression: ${expression}`);
-      },
-    }).then(() => {
-      completed = true;
-    });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(completed, false, 'Ready must not finish with an in-flight model request');
-    assert.equal(clicks, 0, 'Do not start the recovery refresh before old requests drain');
-    await save(calls);
+    const waiting = waitForReadyCatalog({ root, started: 100, ...journey }).then(() => { completed = true; });
+    await pause(50);
+    assert.equal(completed, false);
+    assert.equal(journey.clicks, 0, 'Do not start recovery while the previous request remains outstanding');
+    await journey.finishOriginal(end);
     await waiting;
-    assert.equal(completed, true);
-    assert.equal(clicks, 1, 'Recover with exactly one real UI refresh');
-    assert.deepEqual(
-      JSON.parse(await readFile(path.join(root, 'ready-catalog-subprocess.json'), 'utf8')),
-      calls
-    );
-    assert(
-      catalogRefreshEvidence(
-        JSON.parse(await readFile(path.join(root, 'ready-subprocess.json'), 'utf8')),
-        { requireSummary: true }
-      )
-    );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+    assert.equal(journey.clicks, 1);
+    const records = JSON.parse(await readFile(path.join(root, 'ready-ui-completions.json'), 'utf8'));
+    const calls = JSON.parse(await readFile(path.join(root, 'ready-native.json'), 'utf8'));
+    assert(catalogRefreshEvidence(records, calls));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('real catalog verifier waits past old models and unfinished summary for the post-summary refresh', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-delayed-catalog-test-'));
+test('actual verifier waits for its measured UI models and native request to complete despite visible old models', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-catalog-readiness-test-'));
   try {
-    const base = Date.now() + 100;
-    const old = refreshTimeline({ base, summary: false });
-    const current = refreshTimeline({ base: base + 100, firstPid: 20 });
-    let reads = 0;
-    let probe = false;
-    await writeFile(
-      path.join(root, 'calls.ndjson'),
-      [...old, current[0]].map((event) => JSON.stringify(event)).join('\n')
-    );
-    await verifyCatalog({
-      root,
-      scenario: 'delayed8s',
-      send: async (method) => (method === 'Page.captureScreenshot' ? { data: '' } : {}),
-      evaluate: async (expression) => {
-        if (expression.startsWith('(() => { const b')) return { x: 1, y: 1 };
-        if (expression === 'navigator.clipboard.readText()') return '';
-        if (expression === 'document.body.innerText') {
-          reads++;
-          const events = reads === 1 ? [...old, ...current.slice(0, 2)] : [...old, ...current];
-          await writeFile(
-            path.join(root, 'calls.ndjson'),
-            events.map((event) => JSON.stringify(event)).join('\n')
-          );
-          return 'Fixture OpenCode model';
-        }
-        if (expression.includes('opencode-catalog-error')) return '';
-        if (expression.startsWith('window.__catalogProbe =')) {
-          probe = true;
-          return;
-        }
-        if (expression === 'window.__catalogProbe')
-          return { done: probe, value: { schemaVersion: 1 } };
-        throw new Error(`Unexpected expression: ${expression}`);
-      },
-    });
-    assert.equal(reads, 3, 'Old models and summary-only completion must each continue polling');
-    const observed = JSON.parse(
-      await readFile(path.join(root, 'delayed8s-subprocess.json'), 'utf8')
-    );
-    assert(catalogRefreshEvidence(observed, { requireSummary: true }));
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test('delayed summary exercises runtime status budget, not directory latency', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-summary-test-'));
-  try {
-    const fixture = path.join(root, 'fixture.cjs');
-    await copyFile(new URL('./fixture.cjs', import.meta.url), fixture);
-    await writeFile(path.join(root, 'scenario'), 'delayed8s');
-    const started = Date.now();
-    const result = spawnSync(
-      process.execPath,
-      [
-        fixture,
-        'orchestrator',
-        'runtime',
-        'status',
-        '--json',
-        '--summary',
-        '--provider',
-        'opencode',
-      ],
-      { encoding: 'utf8', timeout: 12000 }
-    );
-    assert.equal(result.status, 0, result.stderr);
-    assert(Date.now() - started >= 7900);
-    assert.equal(JSON.parse(result.stdout).providers.opencode.authenticated, true);
-    const events = (await readFile(path.join(root, 'calls.ndjson'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map(JSON.parse);
-    assert.equal(events[1].operation, 'status');
-    assert(events[1].at - events[0].at >= 7900);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+    const journey = await mockCatalogJourney(root, 'catalog-retry', { pendingRefresh: true });
+    await verifyCatalog({ root, scenario: 'catalog-retry', ...journey });
+    assert.equal(journey.clicks, 1);
+    assert.equal(journey.bodyReads, 2, 'Visible stale models cannot finish an outstanding UI/native request');
+    assert.equal(journey.state.active, false, 'Independent IPC corroboration is not UI completion proof');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('pending artifacts tolerate absence, preserve content and surface other read errors', async () => {
@@ -492,96 +1045,8 @@ test('pending artifacts tolerate absence, preserve content and surface other rea
     await writeFile(file, '{"event":"start"}\n');
     assert.equal(await readPendingArtifact(file), '{"event":"start"}\n');
     await assert.rejects(readPendingArtifact(root), { code: 'EISDIR' });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
-
-test(
-  'catalog waits through duplicate and failed model responses for four distinct successful sources',
-  { timeout: 10000 },
-  async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-catalog-readiness-TEST-'));
-    const scenario = 'catalog-retry';
-    let bodyReads = 0;
-    const calls = [];
-    const saveCalls = () =>
-      writeFile(
-        path.join(root, 'calls.ndjson'),
-        calls.map((call) => JSON.stringify(call)).join('\n') + '\n'
-      );
-    let nextPid = 10;
-    const model = (source, failed = false) => {
-      const pid = nextPid++, at = Date.now();
-      return [
-        { event: 'start', scenario, pid, at,
-          args: ['runtime', 'providers', 'models', '--runtime', 'opencode', '--provider', source] },
-        { event: 'response', operation: 'models', scenario, pid, source, failed, at,
-          response: { models: { catalogState: 'fresh' } } },
-      ];
-    };
-    try {
-      await verifyCatalog({
-        root,
-        scenario,
-        evaluate: async (expression) => {
-          if (expression.startsWith('(() => { const b =')) {
-            calls.push(
-              {
-                event: 'start',
-                scenario,
-                pid: 1, at: Date.now(),
-                args: ['runtime', 'providers', 'directory', '--runtime', 'opencode', '--summary'],
-              },
-              { event: 'response', scenario, pid: 1, at: Date.now(), operation: 'directory', failed: false },
-              ...model('anthropic'),
-              ...model('opencode'),
-              ...model('anthropic'),
-              ...model('google')
-            );
-            await saveCalls();
-            return { x: 1, y: 1 };
-          }
-          if (expression === 'document.body.innerText') {
-            bodyReads += 1;
-            // First add a failed fourth source; only its later successful response may finish the wait.
-            if (bodyReads <= 2) {
-              calls.push(...model('openrouter', bodyReads === 1));
-              await saveCalls();
-            }
-            return 'Fixture opencode model';
-          }
-          if (expression === 'navigator.clipboard.readText()') return '';
-          if (expression === 'window.__catalogProbe')
-            return { done: true, value: { schemaVersion: 1 } };
-          if (expression.startsWith('window.__catalogProbe =')) return undefined;
-          if (expression.includes('opencode-catalog-error')) return '';
-          throw new Error(`Unexpected catalog probe: ${expression}`);
-        },
-        send: async (method) => {
-          assert(['Input.dispatchMouseEvent', 'Page.captureScreenshot'].includes(method));
-          return method === 'Page.captureScreenshot' ? { data: '' } : {};
-        },
-      });
-      assert.equal(bodyReads, 3, 'Duplicate or failed source responses ended polling early');
-      const captured = JSON.parse(
-        await readFile(path.join(root, `${scenario}-subprocess.json`), 'utf8')
-      );
-      assert.deepEqual(
-        [
-          ...new Set(
-            captured
-              .filter((call) => call.operation === 'models' && !call.failed)
-              .map((call) => call.source)
-          ),
-        ].sort(),
-        ['anthropic', 'google', 'opencode', 'openrouter']
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  }
-);
 
 const v2Disclaimer =
   'capabilities_pending: V2 catalog reads do not qualify authentication, team launch or one-shot execution.';
@@ -869,4 +1334,78 @@ test('E2E provider navigation performs a real click only once', async () => {
     ['Input.dispatchMouseEvent', 'mousePressed'],
     ['Input.dispatchMouseEvent', 'mouseReleased'],
   ]);
+});
+
+test('failed count observations retain finite evidence without private child output', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET';
+  const coldPrefix = 'TEST_COLD_DASHBOARD_FAILURE ';
+  for (const result of ['count_unavailable', 'settings_opened_before_dashboard_proof']) {
+    const cold = { result, private: secret, managementOutcomes: { status: 'observed',
+      records: [{ operation: 'catalog', stage: 'outcome', code: 'held',
+        reason: 'source-changed', private: secret }] } };
+    const marker = projectCountsFailure('real-connected',
+      secret + '\n' + coldPrefix + JSON.stringify(cold) + '\n' + secret);
+    assert.equal(typeof marker, 'string');
+    const value = JSON.parse(marker.slice(coldPrefix.length));
+    assert.equal(value.result, result);
+    assert.equal(value.managementObservationScope, 'retained-profile-history');
+    assert.deepEqual(value.managementOutcomes, { status: 'observed', records: [
+      { operation: 'catalog', stage: 'outcome', code: 'held', reason: 'source-changed' },
+    ] });
+    assert.equal(value.atomicWithFailure, false);
+    assert.equal(value.establishesCauseOrEffects, false);
+    assert(!marker.includes(secret));
+  }
+  const connectedPrefix = 'TEST_CONNECTED_COUNT_FAILURE ';
+  const connected = { diagnosticOnly: true, catalogComplete: true,
+    beforeFilteredCountObserved: true, transitionObserved: false, beforeAt: 2, transitionAfterAt: null,
+    pageCompletions: [{ startedAt: 1, completedAt: 5, returnedCount: 100, private: secret }],
+    connectedCompletionCount: 2, connectedCompletions: [
+      { startedAt: 1, completedAt: 8, totalCount: 4, returnedCount: 4, private: secret },
+    ], private: secret };
+  const marker = projectCountsFailure('connected-summary', connectedPrefix + JSON.stringify(connected));
+  const value = JSON.parse(marker.slice(connectedPrefix.length));
+  assert.equal(value.transitionObserved, false);
+  assert.equal(value.connectedCompletionCount, 2);
+  assert.equal(value.pageCompletions[0].completedAt, 5);
+  assert.equal(value.connectedCompletions[0].completedAt, 8);
+  assert.equal(value.beforeAt, 2); assert.equal(value.transitionAfterAt, null);
+  assert(!marker.includes(secret));
+  assert(Buffer.byteLength(marker + '\n', 'utf8') <= 4096);
+});
+
+test('failed count observations reject ambiguity, malformed records and bounded transport overflow', () => {
+  const prefix = 'TEST_COLD_DASHBOARD_FAILURE ';
+  const cold = { result: 'count_unavailable', managementOutcomes: { status: 'unavailable', records: [] } };
+  const line = prefix + JSON.stringify(cold);
+  const hostile = { toString() { throw new Error('must not coerce'); } };
+  for (const stderr of [undefined, null, hostile, '', prefix + '{', line + '\n' + line,
+    line.padEnd(4096), line + '\n' + 'x'.repeat(65536), 'я'.repeat(32768) + '\n' + line])
+    assert.equal(projectCountsFailure('real-connected', stderr), null);
+  assert.equal(projectCountsFailure('PRIVATE', line), null);
+  assert.equal(projectCountsFailure('connected-summary', line), null);
+  assert(projectCountsFailure('real-connected', line.padEnd(4095)));
+  const row = { operation: 'catalog', stage: 'outcome', code: 'held', reason: 'source-changed' };
+  for (const bad of [
+    { ...cold, result: 'PRIVATE' },
+    { ...cold, managementOutcomes: { status: 'PRIVATE', records: [] } },
+    { ...cold, managementOutcomes: { status: 'observed', records: [{ ...row, reason: 'PRIVATE' }] } },
+    { ...cold, managementOutcomes: { status: 'observed', records: Array(17).fill(row) } },
+  ]) assert.equal(projectCountsFailure('real-connected', prefix + JSON.stringify(bad)), null);
+  const connectedPrefix = 'TEST_CONNECTED_COUNT_FAILURE ';
+  const page = { startedAt: 1, completedAt: 2, returnedCount: 1 };
+  const connected = { diagnosticOnly: true, catalogComplete: true,
+    beforeFilteredCountObserved: false, transitionObserved: false, beforeAt: null, transitionAfterAt: null,
+    pageCompletions: [page], connectedCompletionCount: 1,
+    connectedCompletions: [{ ...page, totalCount: 1 }] };
+  for (const bad of [
+    { ...connected, catalogComplete: 'PRIVATE' },
+    { ...connected, beforeAt: -1 },
+    { ...connected, transitionAfterAt: Number.MAX_SAFE_INTEGER + 1 },
+    { ...connected, pageCompletions: Array(3).fill(page) },
+    { ...connected, pageCompletions: [{ ...page, completedAt: 0 }] },
+    { ...connected, connectedCompletionCount: 0 },
+    { ...connected, connectedCompletions: Array(9).fill({ ...page, totalCount: 1 }) },
+    { ...connected, connectedCompletions: [{ ...page, totalCount: 1.5 }] },
+  ]) assert.equal(projectCountsFailure('connected-summary', connectedPrefix + JSON.stringify(bad)), null);
 });

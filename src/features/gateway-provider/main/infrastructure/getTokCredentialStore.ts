@@ -7,7 +7,11 @@ const marker = (id: string) => `GETTOK_AUTH_${createHash('sha256').update(id).di
 export function getTokCredentialStore(
   vault: Pick<
     ApiKeyService,
-    'getStorageStatus' | 'list' | 'readValueById' | 'replaceByEnvVarName' | 'delete'
+    | 'getStorageStatus'
+    | 'findIdsByEnvVarName'
+    | 'readValueById'
+    | 'replaceByEnvVarName'
+    | 'deleteByEnvVarNames'
   >
 ) {
   return {
@@ -15,10 +19,10 @@ export function getTokCredentialStore(
       return (await vault.getStorageStatus()).encryptionMethod === 'os-keychain';
     },
     async read(grantId: string): Promise<NativeTokenResult | null> {
-      const records = (await vault.list()).filter((entry) => entry.envVarName === marker(grantId));
+      const records = await vault.findIdsByEnvVarName(marker(grantId));
       if (records.length > 1) throw new Error('GetTok credential state is ambiguous.');
       if (!records[0]) return null;
-      const raw = await vault.readValueById(records[0].id);
+      const raw = await vault.readValueById(records[0]);
       if (!raw) return null;
       const value = JSON.parse(raw) as NativeTokenResult;
       if (
@@ -42,8 +46,10 @@ export function getTokCredentialStore(
       );
     },
     async clear(grantId: string) {
-      for (const entry of await vault.list())
-        if (entry.envVarName === marker(grantId)) await vault.delete(entry.id);
+      await vault.deleteByEnvVarNames([marker(grantId)]);
+    },
+    async clearMany(grantIds: readonly string[]) {
+      await vault.deleteByEnvVarNames(grantIds.map(marker));
     },
   };
 }

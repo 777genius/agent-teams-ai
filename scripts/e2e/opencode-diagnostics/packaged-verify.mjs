@@ -3,13 +3,22 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { clickControl, correlateReport, enterProviderSettings } from './catalog.mjs';
+import { installObservedCatalogBridge } from './catalog-observation.mjs';
+export { observeCatalogBridge, bridgeObservationLocation, waitForPackagedPreload,
+  matchesPackagedPreload } from './catalog-observation.mjs';
 import { v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mjs';
+import {
+  retainV1ColdInstallation, assertV1InstalledSelection, verifyV1ColdRestart,
+  captureV1InstalledFiles, prepareV1InstalledSelection,
+  retainV2ColdInstallation, assertV2InstalledSelection, verifyV2ColdRestart,
+} from './packaged-installation.mjs';
 import { hasExactVisibleOpenCodeCount, verifyCompleteConnectedSourceSummary } from './real-runtime.mjs';
 import {
   runtimeProvenance,
-  packagedEnvironment,
-  probeOrchestratorVersion,
+  fingerprint,
+  packagedHostProvenance,
   installerPublicationSnapshot,
   packagedRefreshControlState,
   packagedSettingsPreparationState,
@@ -91,154 +100,16 @@ export function readCommittedCatalog(document) {
 }
 const catalogState = `(${readCommittedCatalog.toString()})(document)`;
 
-// Test-only observation at the public preload bridge boundary, before contextBridge
-// freezes it. The original call, promise, response and rejection are untouched.
-// No credentials or other API methods are observed; only the armed refresh is kept.
-export function observeCatalogBridge(api, host) {
-  const observation = (host.__packagedCatalogObservation = {
-    active: false,
-    records: [],
-    overflow: false,
-  });
-  for (const method of ['loadProviderDirectory', 'loadModels']) {
-    const original = api.runtimeProviderManagement[method];
-    api.runtimeProviderManagement[method] = function (...args) {
-      const promise = Reflect.apply(original, this, args);
-      try {
-        if (observation.active) {
-          if (observation.records.length >= 500) observation.overflow = true;
-          else {
-            const record = {
-              method,
-              input: JSON.parse(JSON.stringify(args[0])),
-              startedAt: Date.now(),
-            };
-            observation.records.push(record);
-            // Observe settlement on a side branch, returning the identical promise.
-            promise
-              .then(
-                (response) => {
-                  record.response = JSON.parse(JSON.stringify(response));
-                  record.completedAt = Date.now();
-                },
-                (error) => {
-                  record.error = String(error);
-                  record.completedAt = Date.now();
-                }
-              )
-              .catch(() => {
-                observation.overflow = true;
-              });
-          }
-        }
-      } catch {
-        observation.overflow = true;
-      }
-      return promise;
-    };
-  }
-}
-
-export function bridgeObservationLocation(source) {
-  const matches = [
-    ...source.matchAll(/[\w$.]+\.exposeInMainWorld\(\s*['"]electronAPI['"]\s*,\s*([\w$]+)\s*\)/g),
-  ];
-  assert.equal(matches.length, 1, 'Expected one public electronAPI preload exposure');
-  const match = matches[0];
-  const prefix = source.slice(0, match.index);
-  return {
-    lineNumber: prefix.split('\n').length - 1,
-    columnNumber: prefix.length - prefix.lastIndexOf('\n') - 1,
-    condition: `((${observeCatalogBridge.toString()})(${match[1]},globalThis),false)`,
-  };
-}
-
-// Install only in the selected packaged preload; reload is required to observe the
-// bridge before it is frozen. No source file or packaged artifact is rewritten.
-export async function waitForPackagedPreload(preloadScripts, timeoutMs = 5000) {
-  const deadline = performance.now() + timeoutMs;
-  while (!preloadScripts.length && performance.now() < deadline) await pause(50);
-  assert.equal(
-    preloadScripts.length,
-    1,
-    `Expected one packaged preload script, found ${preloadScripts.length}`
-  );
-  return preloadScripts[0];
-}
-
-export function matchesPackagedPreload(source, expected) {
-  if (!expected || typeof source !== 'string' || source.length > expected.length + 2048)
-    return false;
-  const offset = source.indexOf(expected);
-  return offset >= 0 && source.indexOf(expected, offset + expected.length) === -1;
-}
-
+// Preserve packaged preload identity verification; the observer is shared with the native fixture.
 async function installCatalogObservation(send, preloadScripts, archivePath) {
   const require = createRequire(import.meta.url);
   const builderRequire = createRequire(require.resolve('electron-builder'));
   const packageRequire = createRequire(builderRequire.resolve('app-builder-lib'));
   const { extractFile } = packageRequire('@electron/asar');
   const expected = extractFile(
-    archivePath,
-    path.join('dist-electron', 'preload', 'index.js')
+    archivePath, path.join('dist-electron', 'preload', 'index.js')
   ).toString('utf8');
-  assert(expected.length > 0 && expected.length < 8 * 1024 * 1024, 'Invalid packaged preload size');
-  await send('Debugger.enable');
-  let breakpointId;
-  try {
-    await pause(500);
-    const matches = [];
-    assert(preloadScripts.length <= 30, 'Too many preload candidates');
-    for (const candidate of [...preloadScripts]) {
-      const { scriptSource } = await send('Debugger.getScriptSource', {
-        scriptId: candidate.scriptId,
-      });
-      if (matchesPackagedPreload(scriptSource, expected))
-        matches.push({ ...candidate, scriptSource });
-    }
-    assert.equal(matches.length, 1, 'Expected one script containing the exact packaged preload');
-    const script = matches[0];
-    const { scriptSource } = script;
-    assert(
-      typeof script.hash === 'string' && script.hash.length > 0,
-      'Preload script hash unavailable'
-    );
-    const location = bridgeObservationLocation(scriptSource);
-    ({ breakpointId } = await send('Debugger.setBreakpointByUrl', {
-      scriptHash: script.hash,
-      ...location,
-    }));
-    const oldCount = preloadScripts.length;
-    await send('Page.reload');
-    for (let i = 0; i < 120; i++) {
-      const current = preloadScripts
-        .slice(oldCount)
-        .find((candidate) => candidate.hash === script.hash);
-      if (current) {
-        const result = await send('Runtime.evaluate', {
-          contextId: current.executionContextId,
-          expression: 'Boolean(globalThis.__packagedCatalogObservation)',
-          returnByValue: true,
-        });
-        if (result.result?.value === true) {
-          return async (expression) => {
-            const value = await send('Runtime.evaluate', {
-              contextId: current.executionContextId,
-              expression,
-              returnByValue: true,
-            });
-            assert(!value.exceptionDetails, 'Preload observation unavailable');
-            return value.result?.value;
-          };
-        }
-      }
-      await pause(250);
-    }
-    throw new Error('Packaged preload completion observer did not install');
-  } finally {
-    if (breakpointId) await send('Debugger.removeBreakpoint', { breakpointId });
-    await send('Debugger.disable');
-  }
+  return installObservedCatalogBridge(send, preloadScripts, expected);
 }
 
 export function qualifyModels(response, source) {
@@ -775,7 +646,10 @@ export async function verifyPackaged({
   scriptMetadata,
 }) {
   const v2Repair = data.runtimeSetup === 'app-install-v2-repair';
-  assert(['cold', 'warm-1', 'warm-2', ...(v2Repair ? ['support-repair', 'support-repair-restart'] : [])]
+  const v1Install = data.runtimeSetup === 'app-install';
+  const coldInstall = (v2Repair || v1Install) && data.run === 'cold-install';
+  assert(['cold', 'warm-1', 'warm-2', ...((v2Repair || v1Install) ? ['cold-install'] : []),
+    ...(v2Repair ? ['support-repair', 'support-repair-restart'] : [])]
     .includes(data.run), 'Use the explicit packaged runner');
   const evidence = {
     passed: false,
@@ -846,22 +720,28 @@ export async function verifyPackaged({
       'discovery',
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
     );
-    evidence.orchestrator = await runtimeProvenance(discovery, data, 'orchestrator');
-    assert(discovery.installed && !discovery.launchError, 'Orchestrator resolution failed');
-    evidence.outcomes.orchestratorVersion = await probeOrchestratorVersion(
-      evidence.orchestrator.path,
-      {
-        env: packagedEnvironment(data),
-        cwd: data.home,
+    assert(discovery.installed && !discovery.launchError, 'Selected Host resolution failed');
+    const readOriginalVersion = async () => {
+      await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
+      return probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+    };
+    let version, v1Selection;
+    evidence.host = await packagedHostProvenance(data, async () => {
+      const health = await probe('hostHealth',
+        'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})', 10000);
+      if (v1Install && !coldInstall) {
+        version = await readOriginalVersion();
+        v1Selection = await prepareV1InstalledSelection(data, version);
       }
-    );
-    assert(
-      evidence.outcomes.orchestratorVersion.passed,
-      'Selected bundled orchestrator --version failed'
-    );
-    await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus()');
-    let version = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
-    if (v2Repair && data.run === 'cold') {
+      return health;
+    });
+    if (v1Selection) {
+      await v1Selection.assertCurrent();
+      evidence.v1Selection = { ...v1Selection.proof, main: evidence.host.main, host: evidence.host.host };
+    } else version = await readOriginalVersion();
+    if (coldInstall && v1Install)
+      assert(!version.installed && version.source === 'missing', 'Published V1 cold profile must be empty');
+    if (coldInstall && v2Repair) {
       assert(!version.installed && version.source === 'missing', 'Published V2 cold profile must be empty');
       assert(/^2\.\d+\.\d+$/.test(version.compatibleV2Version ?? ''),
         'An explicit V2 support-repair run requires an actually qualified V2 release');
@@ -874,7 +754,7 @@ export async function verifyPackaged({
       !version.installed &&
       version.source === 'missing' &&
       ['app-install', 'app-install-v2-repair'].includes(data.runtimeSetup) &&
-      data.run === 'cold'
+      coldInstall
     ) {
       evidence.installerPublication = {
         records: [],
@@ -933,24 +813,37 @@ export async function verifyPackaged({
       evidence.v2Support = data.run.startsWith('support-repair')
         ? await verifyV2SupportRepair(data, data.run === 'support-repair-restart')
         : await v2SupportSnapshot(data);
-      if (data.run === 'cold') {
-        assert.equal(version.version, evidence.freshDefaultInstall.qualifiedV2Version,
-          'Explicit V2 install did not select the actual qualified V2 release');
+      if (coldInstall) {
+        assert.equal(evidence.v2Support.engineVersion, evidence.freshDefaultInstall.qualifiedV2Version,
+          'Explicit V2 install changed the qualified execution engine');
         evidence.freshDefaultInstall.observedVersion = version.version;
+        evidence.freshDefaultInstall.observedEngineVersion = evidence.v2Support.engineVersion;
       }
       assert.equal(version.version, evidence.v2Support.native.version);
-      assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
+      if (coldInstall) {
+        assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
+      } else {
+        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support);
+        if (data.run === 'cold') {
+          evidence.coldRestart = verifyV2ColdRestart(data.coldInstallation, evidence);
+          evidence.freshDefaultInstall = data.coldInstallation.freshDefaultInstall;
+        }
+      }
     }
+    const selectedVersion = v1Selection?.proof.version ?? version.version;
     if (!v2Repair && data.runtimeSetup === 'app-install') {
-      assert(/^1\.\d+\.\d+$/.test(version.version ?? ''),
-        'Default packaged installation must stay on stable OpenCode V1');
+      assert.equal(selectedVersion, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
+        'Default packaged installation must use the qualified OpenCode V1 bootstrap');
     }
+    evidence.selectedRuntime = version;
     if (version.binaryPath) evidence.opencode = await runtimeProvenance(version, data, 'opencode');
-    assert(
-      version.installed && version.version && version.state === 'ready' && !version.error,
-      'OpenCode version failed/missing; cold setup requires explicit --runtime-setup app-install'
-    );
-    assert(evidence.opencode, 'Managed OpenCode binary path missing from runtime status');
+    else if ((v2Repair || v1Install) && !coldInstall) {
+      // Re-read the exact app-managed binary from the retained installation status.
+      // The current selected Host status above remains unchanged and must be ready.
+      evidence.opencode = await runtimeProvenance(data.coldInstallation.status, data, 'opencode');
+      if (v2Repair) assert.equal(evidence.opencode.sha256, evidence.v2Support.native.sha256);
+    }
+    assert(evidence.opencode, 'Managed OpenCode binary provenance missing');
     evidence.managedRuntime = JSON.parse(
       await readFile(path.join(data.userData, 'data/runtimes/opencode/current.json'), 'utf8')
     );
@@ -958,15 +851,38 @@ export async function verifyPackaged({
       evidence.managedRuntime.binaryPath.toLowerCase(),
       evidence.opencode.path.toLowerCase()
     );
-    assert.equal(evidence.managedRuntime.version, version.version);
+    assert.equal(evidence.managedRuntime.version, selectedVersion);
     assert(
       evidence.managedRuntime.integrity &&
         evidence.managedRuntime.platformPackage !== 'diagnostics-fixture'
     );
+    if (v1Install) {
+      evidence.installedManifest = await fingerprint(
+        path.join(data.userData, 'data/runtimes/opencode/current.json')
+      );
+      evidence.installedFiles = await captureV1InstalledFiles(evidence.opencode, evidence.installedManifest);
+      if (!coldInstall) {
+        await v1Selection.assertCurrent();
+        assertV1InstalledSelection(data.coldInstallation, version, evidence);
+        if (data.run === 'cold')
+          evidence.coldRestart = verifyV1ColdRestart(data.coldInstallation, evidence);
+      }
+    }
     assert.equal(
       await readFile(data.projectSentinel, 'utf8'),
       'preserve-existing-project\n',
       'Existing project sentinel changed before status'
+    );
+    if (coldInstall) {
+      evidence.installationCompleted = true;
+      if (v2Repair) retainV2ColdInstallation(evidence);
+      else retainV1ColdInstallation(evidence);
+      await shot('installed-restart-required');
+      return; // passed stays false; the runner must stop/drain before the full cold run.
+    }
+    assert(
+      version.installed && selectedVersion && version.state === 'ready' && !version.error,
+      'OpenCode version failed/missing; cold setup requires explicit --runtime-setup app-install'
     );
     if (v2Repair) {
       // Prove a real app-installed V2 zero before any explicit project-status,
@@ -1054,11 +970,10 @@ export async function verifyPackaged({
     );
     evidence.catalogExpectation = catalogExpectation ?? { kind: 'strict' };
     await probe('invalidateSummary', 'window.electronAPI.cliInstaller.invalidateStatus()');
-    const statusSnapshot = await probe(
+    evidence.hostSummary = await packagedHostProvenance(data, () => probe(
       'statusSnapshot',
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
-    );
-    await runtimeProvenance(statusSnapshot, data, 'orchestrator');
+    ));
     // Discovery intentionally returns deferred provider placeholders. Await the same
     // scoped summary API used by renderer status checks, not the aggregate snapshot.
     const provider = await probe(

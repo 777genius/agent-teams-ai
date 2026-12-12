@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
-import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import { desktopJsLiteral } from './desktopJsLiteral.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,
@@ -15,11 +16,78 @@ import {
 import { captureLocalRestartHistory } from './local-history-scenario.ts';
 import { PR_DEFINITION_BLOB, workflowDefinitionCommit } from './provider-actions-fixture.ts';
 import { ETA_PR } from './provider-board-fixture.ts';
+import {
+  boardRoot,
+  hostButton,
+  javascriptStringLiteral,
+  projectSection,
+  readBoard,
+  refresh,
+} from './scenario.ts';
 import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 
 import type { InflightEstimateLog } from '@pr-monitor/core';
-import type { NativeScenario } from './scenario.ts';
 import type { LocalRestartInput } from './local-history-scenario.ts';
+import type { NativeScenario } from './scenario.ts';
+
+const etaPrRowSelector = javascriptStringLiteral(`[data-pr="${ETA_PR}"]`);
+const etaPrForecastEndSelector = javascriptStringLiteral(`[data-pr="${ETA_PR}"] .proj-end`);
+const etaPrOpenPullRequestSelector = javascriptStringLiteral(
+  `section[aria-label="Pull requests"] button[aria-label^="Open pull request #${ETA_PR}:"]`
+);
+const etaPrTimelineSelector = javascriptStringLiteral(
+  `section[aria-label="Timeline for pull request #${ETA_PR}"]`
+);
+const etaPrGutterTitleSelector = javascriptStringLiteral(`[data-pr="${ETA_PR}"] .gutter .title`);
+const etaPrForecastPanelSelector = javascriptStringLiteral(`[aria-label="PR ${ETA_PR}"] .forecast`);
+const etaPrForecastHollowSelector = javascriptStringLiteral(
+  `[aria-label="PR ${ETA_PR}"] .forecast .hollow`
+);
+const etaPrCloseSelector = javascriptStringLiteral(
+  `[aria-label="PR ${ETA_PR}"] [aria-label="Close"]`
+);
+
+/** Only the owned TEST preference and session-directory metadata; never other storage values. */
+async function restartStorageDiagnostic(
+  s: NativeScenario,
+  userData: string,
+  preferenceKey: string
+) {
+  const observed = await s
+    .client()
+    .evaluate(
+      `(()=>({url:location.href,origin:location.origin,prefs:localStorage.getItem(${desktopJsLiteral(preferenceKey)}),keyCount:localStorage.length}))()`
+    );
+  assert(isRecord(observed) && typeof observed.url === 'string');
+  const value = observed.prefs;
+  const storage = [];
+  for (const directory of ['Local Storage/leveldb', 'Partitions/dev/Local Storage/leveldb']) {
+    try {
+      const entry = await lstat(path.join(userData, directory));
+      storage.push({
+        directory,
+        exists: true,
+        isDirectory: entry.isDirectory(),
+        isSymbolicLink: entry.isSymbolicLink(),
+        modifiedAt: entry.mtimeMs,
+      });
+    } catch (error) {
+      if (!isRecord(error) || error.code !== 'ENOENT') throw error;
+      storage.push({ directory, exists: false });
+    }
+  }
+  return {
+    protocol: new URL(observed.url).protocol,
+    documentUrlSha256: createHash('sha256').update(observed.url).digest('hex'),
+    origin: observed.origin === 'null' ? 'null' : new URL(observed.url).origin,
+    preferencePresent: typeof value === 'string',
+    preferenceSha256:
+      typeof value === 'string' ? createHash('sha256').update(value).digest('hex') : null,
+    preferenceBytes: typeof value === 'string' ? Buffer.byteLength(value) : 0,
+    localStorageKeyCount: observed.keyCount,
+    storage,
+  };
+}
 
 async function ledgers(directory: string): Promise<{ file: string; value: InflightEstimateLog }[]> {
   const files = await readdir(directory).catch((error: unknown) => {
@@ -74,7 +142,7 @@ async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
 }
 
 function outerScrollGeometry(): string {
-  return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector('[data-pr="${ETA_PR}"]'),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
+  return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector(${etaPrRowSelector}),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
 }
 
 async function withholdOffscreenForecast(
@@ -91,13 +159,11 @@ async function withholdOffscreenForecast(
   const inspector = `Array.from((${projectSection()})?.querySelectorAll('button[aria-expanded]')??[]).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
   if ((await s.client().evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
     await s.click(inspector);
-  await s.click(
-    `(${projectSection()})?.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #${ETA_PR}:"]')`
-  );
+  await s.click(`(${projectSection()})?.querySelector(${etaPrOpenPullRequestSelector})`);
   await s
     .client()
     .waitFor(
-      `(${projectSection()})?.querySelector('section[aria-label="Timeline for pull request #${ETA_PR}"]')`,
+      `(${projectSection()})?.querySelector(${etaPrTimelineSelector})`,
       'real selected inspector supplies native outer-scroll content'
     );
   await s
@@ -117,7 +183,7 @@ async function withholdOffscreenForecast(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end') && (${hostButton('Refresh')})?.disabled===false`,
+      `${boardRoot()}?.querySelector(${etaPrForecastEndSelector}) && ${hostButton('Refresh')}?.disabled===false`,
       'a new running forecast is rendered by the native poll while its outer pane remains scrolled away',
       90_000
     );
@@ -193,6 +259,7 @@ export async function qualifyObservedAccuracy(
   input: {
     userData: string;
     headSha: string;
+    workflowDefinitions: boolean;
     local: LocalRestartInput;
     openProject(): Promise<void>;
     restart(): Promise<{ previousPid: number; nextPid: number; readsBeforeLaunch: number }>;
@@ -212,7 +279,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]') && !${boardRoot()}?.querySelector('.proj-end')`,
+      `${boardRoot()}?.querySelector(${etaPrRowSelector}) && !${boardRoot()}?.querySelector('.proj-end')`,
       'completed source run has no pending forecast before the visibility test'
     );
   const visibility = await withholdOffscreenForecast(s, directory, matches);
@@ -224,24 +291,36 @@ export async function qualifyObservedAccuracy(
     estimate.displayedAt >= visibility.revealedAt,
     'The forecast was recorded before it returned onscreen'
   );
-  const running = await readBoard(s, 'calibrated-pr-forecast');
+  const running = await readBoard(s, 'observed-pr-forecast');
   const run = running.pullRequests
     .find((pull) => pull.number === ETA_PR)
     ?.ci?.runs.find((item) => item.id === 90);
-  assert(run?.definition);
-  assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
-  assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
-  assert.equal(run.definition.runBinding?.headSha, input.headSha);
+  assert(run && run.id === 90 && run.attempt === 1 && run.headSha === input.headSha);
   const span = projectRepositoryBoardToInflight(running)
     .prs.find((pull) => pull.number === ETA_PR)
     ?.spans.find((item) => item.kind === 'checks' && item.current === true);
   assert(span);
-  assert.equal(span.stageHistory?.sampleCount, 2);
-  assert(
-    span.calibration &&
-      span.calibration.sampleCount > 0 &&
-      span.calibration.errorBandSeconds !== null
-  );
+  if (input.workflowDefinitions) {
+    assert(run.definition);
+    assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
+    assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
+    assert.equal(run.definition.runBinding?.headSha, input.headSha);
+    assert.equal(span.stageHistory?.sampleCount, 2);
+    assert(
+      span.calibration &&
+        span.calibration.sampleCount > 0 &&
+        span.calibration.errorBandSeconds !== null
+    );
+  } else {
+    assert.equal(run.definition, undefined, 'Device Flow acquired a private workflow definition');
+    assert.equal(span.workflow, null);
+    assert.equal(span.historyKey, null);
+    assert.equal(span.stageHistory, undefined);
+    assert.equal(span.calibration?.state, 'uncalibrated');
+    assert.equal(span.calibration.sampleCount, 0);
+    assert.equal(span.calibration.factor, 1);
+    assert.equal(span.calibration.errorBandSeconds, null);
+  }
   assert.equal(open.value.open.filter(matches).length, 1);
   assert.equal(open.value.scored.filter(matches).length, 0);
   assert(estimate.generation.length > 0 && estimate.algorithm.length > 0);
@@ -252,26 +331,34 @@ export async function qualifyObservedAccuracy(
   );
   let board = new VisualBoard(s.client(), boardRoot());
   const forecastTriggerSelector = `[data-pr="${ETA_PR}"] .proj-end`;
-  const forecastTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(forecastTriggerSelector)})`;
+  const forecastTrigger = `${boardRoot()}?.querySelector(${javascriptStringLiteral(forecastTriggerSelector)})`;
   await hoverForecastEnd(board, forecastTrigger);
   const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
-  assert(
-    forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
-    'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
-  );
+  if (input.workflowDefinitions)
+    assert(
+      forecastTooltip.text.includes('replay samples') &&
+        !forecastTooltip.text.includes('No comparable'),
+      'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
+    );
+  else
+    assert(
+      forecastTooltip.text.includes('No comparable replay samples') &&
+        forecastTooltip.text.includes('fallback estimate'),
+      'Definition-free forecast hid its lack of comparable replay calibration'
+    );
   await board.neutralPointer();
-  await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
+  await s.click(`${boardRoot()}?.querySelector(${etaPrGutterTitleSelector})`);
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] .forecast')?.innerText.includes('Checks finish')`,
+      `${boardRoot()}?.querySelector(${etaPrForecastPanelSelector})?.innerText.includes('Checks finish')`,
       'actual forecast step in the detail path'
     );
   assert.equal(
     await s
       .client()
       .evaluate(
-        `(()=>{const e=${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] .forecast .hollow');return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
+        `(()=>{const e=${boardRoot()}?.querySelector(${etaPrForecastHollowSelector});return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
       ),
     true,
     'Forecast is not visually distinct from an observed stage'
@@ -280,15 +367,13 @@ export async function qualifyObservedAccuracy(
     await s
       .client()
       .evaluate(
-        `(()=>{const row=${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]');return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
+        `(()=>{const row=${boardRoot()}?.querySelector(${etaPrRowSelector});return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
       ),
     true,
     'Actual elapsed and remaining progress are missing'
   );
   await s.client().screenshot(path.join(s.output, 'e09-displayed-forecast.png'));
-  await s.click(
-    `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] [aria-label="Close"]')`
-  );
+  await s.click(`${boardRoot()}?.querySelector(${etaPrCloseSelector})`);
 
   const completedAt = new Date(Date.now()).toISOString();
   assert(Date.parse(completedAt) >= estimate.displayedAt);
@@ -313,7 +398,7 @@ export async function qualifyObservedAccuracy(
   assert.equal(score.p90AbsSec, score.medianAbsSec);
   assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
   const accuracyTriggerSelector = '.tb-accuracy';
-  const accuracyTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(accuracyTriggerSelector)})`;
+  const accuracyTrigger = `${boardRoot()}?.querySelector(${javascriptStringLiteral(accuracyTriggerSelector)})`;
   await board.point(accuracyTrigger, 'hover');
   assert(
     (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
@@ -335,15 +420,17 @@ export async function qualifyObservedAccuracy(
   // taking the last persisted layout. A final poll can change the snapshot-relative
   // horizontal anchor between a storage read and process shutdown.
   assert.equal(
-    await s.client().evaluate(
-      "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
-    ),
+    await s
+      .client()
+      .evaluate(
+        "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
+      ),
     true
   );
   await s
     .client()
     .waitFor(
-      `(${hostButton('Refresh')})?.disabled===false`,
+      `${hostButton('Refresh')}?.disabled===false`,
       'retire the final native board refresh before reading restart preferences'
     );
   await waitForNativeReadsToSettle(s);
@@ -351,22 +438,84 @@ export async function qualifyObservedAccuracy(
   await s.phase('eta-completed', { actionsUnavailable: true });
   await board.settle();
   await waitForNativeReadsToSettle(s);
-  // A scroll committed by the last render uses the existing 300ms preference debounce.
-  await pause(350);
-  const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
-  const previousPrefs = await s.client().evaluate(prefs);
-  assert(typeof previousPrefs === 'string');
-  const saved: unknown = JSON.parse(previousPrefs);
+  // ETA deliberately contains one PR, so vertical scroll can be zero even when
+  // restoration works. Prove the clock-relative horizontal anchor with an actual
+  // nonzero, interior scroll position instead of treating zero as a viewport proof.
+  const timelineGeometry = `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');if(!e||!now)return null;return {scrollLeft:e.scrollLeft,nowLeft:parseFloat(now.style.left)};})()`;
+  const readViewPrefsEntries = async (): Promise<{ key: string; value: string }[]> => {
+    const result: unknown = await s
+      .client()
+      .evaluate(
+        `(()=>{const prefix='inflight:view:v1:';const entries=[];for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key?.startsWith(prefix)){const value=localStorage.getItem(key);if(value!==null)entries.push({key,value});}}return entries;})()`
+      );
+    assert(Array.isArray(result));
+    return result.filter(
+      (entry): entry is { key: string; value: string } =>
+        isRecord(entry) && typeof entry.key === 'string' && typeof entry.value === 'string'
+    );
+  };
+  const expectedPrefsKey = `inflight:view:v1:${encodeURIComponent(JSON.stringify([s.request.contextId, s.request.projectId]))}`;
+  const chosenScrollLeft = await s
+    .client()
+    .evaluate(
+      `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
+    );
   assert(
-    isRecord(saved) &&
-      saved.group === 'stage' &&
-      saved.order === 'number' &&
-      typeof saved.pxPerMin === 'number' &&
-      Number.isFinite(saved.pxPerMin) &&
-      typeof saved.leftBeforeNowMs === 'number' &&
-      Number.isFinite(saved.leftBeforeNowMs)
+    typeof chosenScrollLeft === 'number' && chosenScrollLeft > 0,
+    'ETA timeline must have a nonzero interior horizontal scroll position'
   );
+  const preferenceDeadline = Date.now() + 30_000;
+  let saved: Record<string, unknown> | undefined;
+  while (Date.now() < preferenceDeadline) {
+    const entry = (await readViewPrefsEntries()).find((row) => row.key === expectedPrefsKey);
+    const geometry: unknown = await s.client().evaluate(timelineGeometry);
+    if (
+      entry &&
+      isRecord(geometry) &&
+      typeof geometry.scrollLeft === 'number' &&
+      typeof geometry.nowLeft === 'number' &&
+      Number.isFinite(geometry.scrollLeft) &&
+      Number.isFinite(geometry.nowLeft) &&
+      geometry.scrollLeft > 0
+    ) {
+      const candidate: unknown = JSON.parse(entry.value);
+      if (
+        isRecord(candidate) &&
+        candidate.group === 'stage' &&
+        candidate.order === 'number' &&
+        typeof candidate.pxPerMin === 'number' &&
+        Number.isFinite(candidate.pxPerMin) &&
+        typeof candidate.scrollTop === 'number' &&
+        Number.isFinite(candidate.scrollTop) &&
+        typeof candidate.leftBeforeNowMs === 'number' &&
+        Number.isFinite(candidate.leftBeforeNowMs) &&
+        Math.abs(
+          geometry.nowLeft -
+            geometry.scrollLeft -
+            (candidate.leftBeforeNowMs * candidate.pxPerMin) / 60_000
+        ) <= 2
+      ) {
+        saved = candidate;
+        break;
+      }
+    }
+    await pause(150);
+  }
+  assert(saved, 'real board did not persist the scoped nonzero timeline anchor');
+  const savedLeftBeforeNowMs = saved.leftBeforeNowMs as number;
+  const savedPxPerMin = saved.pxPerMin as number;
+  const savedAnchorPx = (savedLeftBeforeNowMs * savedPxPerMin) / 60_000;
+  const restartStorage = {
+    before: await restartStorageDiagnostic(s, input.userData, expectedPrefsKey),
+    after: null as Awaited<ReturnType<typeof restartStorageDiagnostic>> | null,
+    restart: null as Awaited<ReturnType<typeof input.restart>> | null,
+  };
+  const storageReceipt = path.join(s.output, 'e09-restart-storage.json');
+  await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   const restarted = await input.restart();
+  restartStorage.restart = restarted;
+  restartStorage.after = await restartStorageDiagnostic(s, input.userData, expectedPrefsKey);
+  await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert.equal(
     (await s.audit()).length,
     restarted.readsBeforeLaunch,
@@ -385,15 +534,19 @@ export async function qualifyObservedAccuracy(
     scored.value.scored.filter(matches),
     'Normal app disposal lost completed accuracy observations'
   );
-  const restoredPrefs = await s.client().evaluate(prefs);
-  assert(typeof restoredPrefs === 'string');
-  const restoredViewPrefs: unknown = JSON.parse(restoredPrefs);
+  const restoredEntry = (await readViewPrefsEntries()).find((row) => row.key === expectedPrefsKey);
+  assert(restoredEntry, 'Restart did not restore scoped view preferences');
+  const restoredViewPrefs: unknown = JSON.parse(restoredEntry.value);
   assert(
     isRecord(restoredViewPrefs) &&
       typeof restoredViewPrefs.leftBeforeNowMs === 'number' &&
-      Number.isFinite(restoredViewPrefs.leftBeforeNowMs),
-    'Restart did not restore scoped view preferences'
+      Number.isFinite(restoredViewPrefs.leftBeforeNowMs) &&
+      typeof restoredViewPrefs.pxPerMin === 'number' &&
+      Number.isFinite(restoredViewPrefs.pxPerMin),
+    'Restart did not restore a valid clock-relative timeline preference'
   );
+  // The persisted preference must remain byte-for-byte stable while the app is
+  // closed; the mounted board then restores the saved clock-relative geometry.
   for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
     assert.equal(
       restoredViewPrefs[key],
@@ -402,14 +555,48 @@ export async function qualifyObservedAccuracy(
     );
   }
   const horizontalDriftCssPx =
-    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
-      saved.pxPerMin) /
-    60_000;
+    (Math.abs(restoredViewPrefs.leftBeforeNowMs - savedLeftBeforeNowMs) * savedPxPerMin) / 60_000;
   assert(
     Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
     `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
   );
   await input.openProject();
+  await s
+    .client()
+    .waitFor(
+      `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
+      'same project mounts its restored nonzero timeline viewport'
+    );
+  const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
+  // Board mount precedes its persisted viewport effect; the bounded Node-side
+  // geometry loop below waits for the exact saved clock-relative anchor.
+  let restoredGeometry: unknown;
+  const anchorDeadline = Date.now() + 30_000;
+  while (Date.now() < anchorDeadline) {
+    restoredGeometry = await s.client().evaluate(timelineGeometry);
+    if (
+      isRecord(restoredGeometry) &&
+      typeof restoredGeometry.scrollLeft === 'number' &&
+      typeof restoredGeometry.nowLeft === 'number' &&
+      Number.isFinite(restoredGeometry.scrollLeft) &&
+      Number.isFinite(restoredGeometry.nowLeft) &&
+      Math.abs(restoredGeometry.nowLeft - restoredGeometry.scrollLeft - savedAnchorPx) <= 2
+    )
+      break;
+    await pause(150);
+  }
+  assert.equal(
+    restoredLeftBeforeNowMs,
+    savedLeftBeforeNowMs,
+    'Persisted clock-relative preference must remain unchanged while the app is closed'
+  );
+  assert(
+    isRecord(restoredGeometry) &&
+      typeof restoredGeometry.scrollLeft === 'number' &&
+      typeof restoredGeometry.nowLeft === 'number' &&
+      Math.abs(restoredGeometry.nowLeft - restoredGeometry.scrollLeft - savedAnchorPx) <= 2,
+    `same project did not render its persisted clock-relative timeline anchor: ${JSON.stringify({ restoredGeometry, savedAnchorPx, savedLeftBeforeNowMs, restoredLeftBeforeNowMs, savedPxPerMin })}`
+  );
   await s
     .client()
     .waitFor(
@@ -470,7 +657,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `(${hostButton('Disconnect')})?.disabled===false`,
+      `${hostButton('Disconnect')}?.disabled===false`,
       'restored account remains connected after the native refresh settles'
     );
   await writeFile(
@@ -485,7 +672,8 @@ export async function qualifyObservedAccuracy(
         restoredScore: restored.projection?.accuracy.checks,
         recoveredScore: recovered.projection?.accuracy.checks,
         ledger: scored.file,
-        workflowDefinition: run.definition,
+        workflowDefinitionsAvailable: input.workflowDefinitions,
+        workflowDefinition: run.definition ?? null,
         stageHistory: span.stageHistory,
         calibration: span.calibration,
         outerScrollVisibility: {
@@ -497,7 +685,7 @@ export async function qualifyObservedAccuracy(
         displayAcknowledgement: 'mounted visible InflightBoard',
         preferencesRestored: true,
         preferencesBeforeRestart: saved,
-        preferencesAfterRestart: JSON.parse(restoredPrefs as string),
+        preferencesAfterRestart: restoredViewPrefs,
         durableHistory: {
           ...history.receipt,
           beforeConsent: historyBeforeConsent,

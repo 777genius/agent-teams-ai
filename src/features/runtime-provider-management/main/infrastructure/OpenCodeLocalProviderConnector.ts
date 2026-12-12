@@ -80,6 +80,8 @@ const PROVIDER_ID_FILTER_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 interface OpenCodeLocalProviderConnectorOptions {
   readonly fetchImpl?: typeof fetch;
   readonly homePath?: string;
+  /** Private composition-only directory owned by the Host, never an environment-derived override. */
+  readonly ownedGlobalConfigHome?: string;
   /** Mirrors the environment used by the OpenCode runtime for focused tests. */
   readonly environment?: NodeJS.ProcessEnv | (() => NodeJS.ProcessEnv);
   readonly now?: () => number;
@@ -97,6 +99,7 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
   private readonly fetchImpl: typeof fetch;
   private readonly homePath: string;
   private readonly getEnvironment: () => NodeJS.ProcessEnv;
+  private readonly ownedGlobalConfigHome?: string;
   private readonly now: () => number;
   private readonly privateNetworkApprovalStore: LocalProviderPrivateNetworkApprovalStore;
   // Serializes config read-modify-write so concurrent configure calls read the previous result.
@@ -107,8 +110,13 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.homePath = path.resolve(options.homePath ?? os.homedir());
     this.getEnvironment = createOpenCodeGlobalConfigEnvironmentResolver(options.environment);
+    this.ownedGlobalConfigHome = options.ownedGlobalConfigHome;
     this.now = options.now ?? Date.now;
-    this.configWriter = new OpenCodeLocalProviderConfigWriter(this.homePath, this.getEnvironment);
+    this.configWriter = new OpenCodeLocalProviderConfigWriter(
+      this.homePath,
+      this.getEnvironment,
+      this.ownedGlobalConfigHome
+    );
     this.privateNetworkApprovalStore =
       options.privateNetworkApprovalStore ?? new JsonLocalProviderPrivateNetworkApprovalStore();
   }
@@ -132,6 +140,7 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
         projectPath: input.projectPath,
         homePath: this.homePath,
         getEnvironment: this.getEnvironment,
+        ownedGlobalConfigHome: this.ownedGlobalConfigHome,
       });
       if (!configTarget.raw) {
         return {
@@ -364,10 +373,12 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
 
   async configureGatewayProvider(
     input: RuntimeLocalProviderConfigureInput,
-    target: OpenCodeGatewayProviderTarget
+    target: OpenCodeGatewayProviderTarget,
+    assertCurrent?: () => void
   ): Promise<{ providerId: string; modelRoute: string }> {
+    assertCurrent?.();
     assertGatewayProviderInput(input, target);
-    const result = await this.configureProvider(input, target);
+    const result = await this.configureProvider(input, target, assertCurrent);
     if (!result.configuration) {
       throw new LocalProviderOperationError(
         result.error?.code ?? 'write-failed',
@@ -394,7 +405,8 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
 
   private async configureProvider(
     input: RuntimeLocalProviderConfigureInput,
-    gatewayOwner?: OpenCodeGatewayProviderTarget
+    gatewayOwner?: OpenCodeGatewayProviderTarget,
+    assertCurrent?: () => void
   ): Promise<RuntimeLocalProviderConfigureResponse> {
     if (
       input?.runtimeId !== 'opencode' ||
@@ -450,6 +462,7 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
       const setAsSmallModel = input.setAsSmallModel ?? input.setAsDefault;
 
       const configured = await this.configWriter.writeConfig({
+        assertCurrent,
         gatewayOwner,
         scope: input.scope,
         projectPath: input.projectPath,

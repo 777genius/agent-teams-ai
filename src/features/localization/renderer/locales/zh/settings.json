@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "剩余 {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} 无限制"
+  },
   "tabs": {
     "advanced": {
       "description": "高级用户选项：导出/导入配置、重置默认值和编辑原始配置。",

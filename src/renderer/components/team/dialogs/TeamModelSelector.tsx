@@ -1,13 +1,9 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import {
-  CodexRuntimeUpdateDialog,
-  CodexRuntimeUpdateNotice,
-} from '@features/codex-runtime-installer/renderer';
+import { CodexRuntimeUpdateDialog } from '@features/codex-runtime-installer/renderer';
 import {
   GetTokModelPane,
   GetTokPickerFeedback,
-  type GetTokPickerTarget,
   GetTokProviderTab,
   useGetTokModelPicker,
 } from '@features/gateway-provider/renderer';
@@ -24,6 +20,7 @@ import {
   useOpenCodeProviderModelCatalog,
   useRuntimeProviderDirectoryCacheWithGlobalFallback,
 } from '@features/runtime-provider-management/renderer';
+import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { ProviderBrandLogo } from '@renderer/components/common/ProviderBrandLogo';
 import { isOpenCodeCatalogHydrating } from '@renderer/components/runtime/providerConnectionUi';
@@ -87,8 +84,8 @@ import {
   X,
 } from 'lucide-react';
 
-import { CodexModelCatalogFallbackNotice } from './CodexModelCatalogFallbackNotice';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
+import { GetTokOrdinaryProviderActivation } from './GetTokOrdinaryProviderActivation';
 import { OpenCodeAuthRequiredModelsNotice } from './OpenCodeAuthRequiredModelsNotice';
 import { useOpenCodeDefaultMaterialization } from './openCodeDefaultMaterialization';
 import { formatOpenCodeDefaultRouteLabel } from './openCodeDefaultModel';
@@ -108,6 +105,7 @@ import {
   OpenCodeLocalModelsTabStatus,
 } from './OpenCodeLocalModelsFeedback';
 import { OpenCodeLocalModelStatus } from './OpenCodeLocalModelStatus';
+import { getOpenCodeModelPricingInfo } from './openCodeModelPricing';
 import {
   getOpenCodeDisabledPanelPresentation,
   getOpenCodePassiveCatalogState,
@@ -137,8 +135,12 @@ import { ResponsiveModelGrid } from './ResponsiveModelGrid';
 import { resolveRuntimeDefaultModelLabel } from './runtimeDefaultModelLabel';
 import { compareModelFreshness, isRecentlyReleasedModel } from './teamModelFreshness';
 import { TeamModelProviderActions } from './TeamModelProviderActions';
+import { CURATED_OPENCODE_PROVIDER_TABS, PROVIDERS } from './teamModelSelectorStatic';
 import {
   OpenCodeCatalogRefreshErrorCard,
+  OpenCodeFilterLoadingSkeleton,
+  OpenCodeModelCatalogLoadingSkeleton,
+  OpenCodeProviderTabsLoadingSkeleton,
   ProviderStatusPanel,
 } from './TeamModelSelectorStatusNotices';
 import {
@@ -152,6 +154,7 @@ import {
   shouldShowOpenCodeNeedsTestBadge,
   shouldShowOpenCodeOverviewStatus,
 } from './teamModelSelectorUi';
+import { TeamProviderRuntimeInstallNotice } from './TeamProviderRuntimeInstallNotice';
 import {
   useOpenCodeAuthModelOptions,
   usePassiveOpenCodeAuthCatalogFreshness,
@@ -160,6 +163,7 @@ import { useOpenCodeProjectDefaultModel } from './useOpenCodeDefaultRouteLabel';
 import { usePublishOpenCodeProviderScopedStatus } from './useOpenCodeProviderScopedModelAuthority';
 import { useTeamDefaultModelTooltip } from './useTeamDefaultModelTooltip';
 import { useTeamModelProviderStatus } from './useTeamModelProviderStatus';
+import { useTeamModelSelectorRuntime } from './useTeamModelSelectorRuntime';
 export {
   computeEffectiveTeamModel,
   formatTeamModelSummary,
@@ -168,14 +172,11 @@ export {
   getTeamProviderLabel,
 } from './teamModelSummary';
 
+import type { OpenCodeModelPricingInfo } from './openCodeModelPricing';
+import type { TeamModelSelectorProps } from './TeamModelSelector.types';
 import type { CliProviderStatus, TeamProviderId } from '@shared/types';
 
 export { getProviderScopedTeamModelLabel } from '@renderer/utils/teamModelCatalog';
-interface ProviderDef {
-  id: TeamProviderId;
-  label: string;
-  comingSoon: boolean;
-}
 interface OpenCodeProviderTabDef {
   id: string;
   label: string;
@@ -236,35 +237,10 @@ interface OpenCodeModelOptionMetadata {
   isNew: boolean;
 }
 type ProviderModelCatalogItem = NonNullable<CliProviderStatus['modelCatalog']>['models'][number];
-interface OpenCodeModelCostRates {
-  input: number | null;
-  output: number | null;
-  cacheRead: number | null;
-  cacheWrite: number | null;
-}
-interface OpenCodeModelPricingInfo {
-  free: boolean;
-  summary: string | null;
-  title: string | undefined;
-}
 type TeamTranslator = ReturnType<typeof useAppTranslation>['t'];
 const MODEL_GRID_RESPONSIVE_HEIGHT_CLASS = 'h-[clamp(320px,calc(100vh-300px),520px)]';
 const OPENCODE_MODEL_VIRTUALIZATION_THRESHOLD = 80;
 const OPENCODE_LOCAL_MODELS_TAB_ID = 'opencode-local-models';
-const PROVIDERS: ProviderDef[] = [
-  { id: 'anthropic', label: 'Anthropic', comingSoon: false },
-  { id: 'codex', label: 'Codex', comingSoon: false },
-  { id: 'opencode', label: 'OpenCode', comingSoon: false },
-];
-const CURATED_OPENCODE_PROVIDER_TABS = [
-  { sourceId: 'cursor-acp', label: 'Cursor' },
-  { sourceId: 'github-copilot', label: 'GitHub Copilot' },
-  { sourceId: 'xai', label: 'SuperGrok' },
-  { sourceId: 'kiro', label: 'Kiro' },
-  { sourceId: 'kimi-for-coding', label: 'Kimi' },
-  { sourceId: 'zai-coding-plan', label: 'Z.AI' },
-  { sourceId: 'minimax-coding-plan', label: 'MiniMax' },
-] as const;
 const OPEN_CODE_ROUTE_FILTER_TAG_ORDER: readonly OpenCodeRouteFilterTag[] = [
   'local',
   'configured',
@@ -310,10 +286,18 @@ function getOpenCodeRouteGroup(
 ): OpenCodeRouteGroupInfo {
   const routeKind = catalogModel?.metadata?.opencode?.routeKind;
   if (routeKind === 'configured_local') {
-    return { id: 'opencode-config', label: t('modelSelector.routeGroups.openCodeConfig'), rank: 0 };
+    return {
+      id: 'opencode-config',
+      label: t('modelSelector.routeGroups.openCodeConfig'),
+      rank: 0,
+    };
   }
   if (routeKind === 'builtin_free') {
-    return { id: 'builtin-free', label: t('modelSelector.routeGroups.builtinFree'), rank: 1 };
+    return {
+      id: 'builtin-free',
+      label: t('modelSelector.routeGroups.builtinFree'),
+      rank: 1,
+    };
   }
   if (routeKind === 'connected_provider') {
     return {
@@ -322,7 +306,11 @@ function getOpenCodeRouteGroup(
       rank: 2,
     };
   }
-  return { id: 'catalog-provider', label: t('modelSelector.routeGroups.otherCatalog'), rank: 3 };
+  return {
+    id: 'catalog-provider',
+    label: t('modelSelector.routeGroups.otherCatalog'),
+    rank: 3,
+  };
 }
 
 function isRecommendedTeamModelRecommendation(
@@ -457,135 +445,6 @@ function mergeOpenCodeModelGroupStatus(
   return priority[current] >= priority[next] ? current : next;
 }
 
-function getRecordValue(record: Record<string, unknown>, keys: string[]): unknown {
-  for (const key of keys) {
-    if (key in record) {
-      return record[key];
-    }
-  }
-  return undefined;
-}
-
-function getFiniteCostNumber(record: Record<string, unknown>, keys: string[]): number | null {
-  const value = getRecordValue(record, keys);
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function extractOpenCodeCostRates(cost: unknown): OpenCodeModelCostRates | null {
-  if (!cost || typeof cost !== 'object' || Array.isArray(cost)) {
-    return null;
-  }
-
-  const record = cost as Record<string, unknown>;
-  const rates: OpenCodeModelCostRates = {
-    input: getFiniteCostNumber(record, ['input']),
-    output: getFiniteCostNumber(record, ['output']),
-    cacheRead: getFiniteCostNumber(record, ['cache_read', 'cacheRead', 'cached_read']),
-    cacheWrite: getFiniteCostNumber(record, ['cache_write', 'cacheWrite', 'cached_write']),
-  };
-
-  return Object.values(rates).some((rate) => rate !== null) ? rates : null;
-}
-
-function formatOpenCodeCostRate(rate: number, t: TeamTranslator): string {
-  if (rate === 0) {
-    return t('modelSelector.pricing.free');
-  }
-
-  const formatted = rate.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: rate >= 1 ? 2 : 4,
-  });
-  return `$${formatted}`;
-}
-
-function formatOpenCodeCostSummary(
-  rates: OpenCodeModelCostRates,
-  t: TeamTranslator
-): string | null {
-  const summaryParts: string[] = [];
-  if (rates.input !== null) {
-    summaryParts.push(
-      t('modelSelector.pricing.inputShort', { rate: formatOpenCodeCostRate(rates.input, t) })
-    );
-  }
-  if (rates.output !== null) {
-    summaryParts.push(
-      t('modelSelector.pricing.outputShort', { rate: formatOpenCodeCostRate(rates.output, t) })
-    );
-  }
-
-  if (summaryParts.length === 0) {
-    return null;
-  }
-
-  return t('modelSelector.pricing.perMillionSummary', { summary: summaryParts.join(' · ') });
-}
-
-function formatOpenCodeCostTitle(rates: OpenCodeModelCostRates, t: TeamTranslator): string {
-  const titleParts: string[] = [];
-  if (rates.input !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.inputTitle', { rate: formatOpenCodeCostRate(rates.input, t) })
-    );
-  }
-  if (rates.output !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.outputTitle', { rate: formatOpenCodeCostRate(rates.output, t) })
-    );
-  }
-  if (rates.cacheRead !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.cacheReadTitle', {
-        rate: formatOpenCodeCostRate(rates.cacheRead, t),
-      })
-    );
-  }
-  if (rates.cacheWrite !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.cacheWriteTitle', {
-        rate: formatOpenCodeCostRate(rates.cacheWrite, t),
-      })
-    );
-  }
-  return titleParts.join('\n');
-}
-
-function getOpenCodeModelPricingInfo(
-  catalogModel: ProviderModelCatalogItem | null | undefined,
-  t: TeamTranslator
-): OpenCodeModelPricingInfo | null {
-  const metadata = catalogModel?.metadata;
-  if (!metadata) {
-    return null;
-  }
-
-  const rates = extractOpenCodeCostRates(metadata.cost);
-  const explicitlyFree = isOpenCodeModelExplicitlyFree({
-    modelId: catalogModel?.launchModel,
-    catalogId: catalogModel?.id,
-    providerId: metadata.opencode?.providerId,
-    routeKind: metadata.opencode?.routeKind,
-    accessKind: metadata.opencode?.accessKind,
-    free: metadata.free,
-    badgeLabel: catalogModel?.badgeLabel,
-  });
-  const displayRates =
-    rates && !explicitlyFree
-      ? {
-          input: rates.input === 0 ? null : rates.input,
-          output: rates.output === 0 ? null : rates.output,
-          cacheRead: rates.cacheRead === 0 ? null : rates.cacheRead,
-          cacheWrite: rates.cacheWrite === 0 ? null : rates.cacheWrite,
-        }
-      : rates;
-  return {
-    free: explicitlyFree,
-    summary: displayRates ? formatOpenCodeCostSummary(displayRates, t) : null,
-    title: displayRates ? formatOpenCodeCostTitle(displayRates, t) : undefined,
-  };
-}
-
 function shouldHydrateProviderModelCatalog(
   providerId: TeamProviderId,
   providerStatus: CliProviderStatus | null | undefined
@@ -601,7 +460,8 @@ function shouldHydrateProviderModelCatalog(
       catalog?.source === 'static-fallback' ||
       (runtimeCatalog?.dynamic === true &&
         runtimeCatalog.source !== 'anthropic-compatible-api' &&
-        catalog?.source !== 'anthropic-models-api')
+        catalog?.source !== 'anthropic-models-api' &&
+        catalog?.source !== 'claude-sdk')
     );
   }
 
@@ -623,7 +483,10 @@ export const OPENCODE_ONE_SHOT_DISABLED_BADGE_LABEL = 'team only';
 const OpenCodeModelGroupHeader = ({
   group,
   sticky = false,
-}: Readonly<{ group: OpenCodeModelGroup; sticky?: boolean }>): React.JSX.Element => {
+}: Readonly<{
+  group: OpenCodeModelGroup;
+  sticky?: boolean;
+}>): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const status =
     group.status === 'connected'
@@ -772,138 +635,6 @@ const ModelInfoTooltip = ({
   </ModelTooltip>
 );
 
-const OpenCodeModelCatalogLoadingSkeleton = (): React.JSX.Element => {
-  const { t } = useAppTranslation('team');
-  return (
-    <div
-      data-testid="team-model-selector-opencode-loading-skeleton"
-      role="status"
-      aria-live="polite"
-      className="rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-3"
-    >
-      <div className="mb-3 flex items-center gap-2">
-        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-blue-500 dark:bg-blue-400" />
-        <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
-          {t('modelSelector.openCode.loadingModels')}
-        </span>
-      </div>
-      <ResponsiveModelGrid className="grid gap-1.5">
-        {[0, 1, 2].map((index) => (
-          <div
-            key={index}
-            className="min-h-[44px] rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2"
-          >
-            <div
-              className="skeleton-shimmer mx-auto mb-1.5 h-3 rounded-sm"
-              style={{
-                width: index === 1 ? '64%' : '76%',
-                backgroundColor: 'var(--skeleton-base)',
-              }}
-            />
-            <div
-              className="skeleton-shimmer mx-auto h-2 rounded-sm"
-              style={{
-                width: index === 2 ? '44%' : '52%',
-                backgroundColor: 'var(--skeleton-base-dim)',
-              }}
-            />
-          </div>
-        ))}
-      </ResponsiveModelGrid>
-    </div>
-  );
-};
-
-const OpenCodeProviderTabsLoadingSkeleton = (): React.JSX.Element => (
-  <div
-    data-testid="team-model-selector-opencode-source-loading-skeleton"
-    role="status"
-    aria-label="Checking connected OpenCode providers and loading their models"
-    className="px-2 py-2"
-  >
-    <div className="flex items-start gap-2 rounded-md bg-black/[0.025] px-2.5 py-2.5 dark:bg-white/[0.025]">
-      <RefreshCw
-        className="mt-0.5 size-3.5 shrink-0 animate-spin text-sky-700/80 dark:text-sky-300/80"
-        aria-hidden="true"
-      />
-      <div className="min-w-0">
-        <p className="text-[11px] font-medium text-[var(--color-text-secondary)]">
-          Checking connected providers
-        </p>
-        <p className="mt-0.5 text-[10px] leading-4 text-[var(--color-text-muted)]">
-          Models will appear automatically.
-        </p>
-      </div>
-    </div>
-    <div className="mt-2 space-y-1" aria-hidden="true">
-      {[78, 64].map((labelWidth) => (
-        <div key={labelWidth} className="flex h-8 items-center gap-2 px-2">
-          <div
-            className="skeleton-shimmer size-4 shrink-0 rounded"
-            style={{ backgroundColor: 'var(--skeleton-base)' }}
-          />
-          <div
-            className="skeleton-shimmer h-2.5 rounded-sm"
-            style={{
-              width: `${labelWidth}%`,
-              backgroundColor: 'var(--skeleton-base)',
-            }}
-          />
-        </div>
-      ))}
-    </div>
-  </div>
-);
-
-const OpenCodeFilterLoadingSkeleton = (): React.JSX.Element => (
-  <div
-    data-testid="team-model-selector-opencode-filter-loading-skeleton"
-    aria-hidden="true"
-    className="flex items-center gap-2"
-  >
-    {[92, 116, 78].map((width) => (
-      <div
-        key={width}
-        className="skeleton-shimmer h-7 shrink-0 rounded-full border border-[var(--color-border-subtle)]"
-        style={{
-          width,
-          backgroundColor: 'var(--skeleton-base-dim)',
-        }}
-      />
-    ))}
-  </div>
-);
-
-export interface TeamModelSelectorProps {
-  getTokRecipient?: GetTokPickerTarget;
-  initiallyInspectGetTok?: boolean;
-  selectionDisabledReason?: string | null;
-  providerId: TeamProviderId;
-  onProviderChange: (providerId: TeamProviderId) => void;
-  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
-  value: string;
-  onValueChange: (value: string) => void;
-  /** Automatic catalog changes never count as manual user edits. */
-  onNormalizedValueChange?: (value: string) => void;
-  preserveSelectedModel?: boolean;
-  limitContext?: boolean;
-  projectPath?: string | null;
-  id?: string;
-  disableGeminiOption?: boolean;
-  providerNoticeById?: Partial<Record<TeamProviderId, React.ReactNode>>;
-  providerDisabledReasonById?: Partial<Record<TeamProviderId, string | null | undefined>>;
-  providerDisabledBadgeLabelById?: Partial<Record<TeamProviderId, string | null | undefined>>;
-  providerReadyById?: Partial<Record<TeamProviderId, boolean>>;
-  modelAdvisoryReasonByValue?: Partial<Record<string, string | null | undefined>>;
-  modelIssueReasonByValue?: Partial<Record<string, string | null | undefined>>;
-  modelUnavailableReasonByValue?: Partial<Record<string, string | null | undefined>>;
-  onOpenProviderSettings?: (providerId: TeamProviderId) => void;
-  onManageProviders?: (providerId: TeamProviderId) => void;
-  onOpenCodeProviderScopedStatusChange?: Parameters<
-    typeof usePublishOpenCodeProviderScopedStatus
-  >[0];
-}
-
 export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   getTokRecipient,
   initiallyInspectGetTok,
@@ -942,10 +673,26 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   });
   const preserveSelectedModel =
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
+  const onOrdinaryValueChangeRef = useRef(onOrdinaryValueChange);
+  const onProviderChangeRef = useRef(onProviderChange);
+  const onRuntimeSelectionChangeRef = useRef(onRuntimeSelectionChange);
+  useLayoutEffect(() => {
+    onOrdinaryValueChangeRef.current = onOrdinaryValueChange;
+    onProviderChangeRef.current = onProviderChange;
+    onRuntimeSelectionChangeRef.current = onRuntimeSelectionChange;
+  }, [onOrdinaryValueChange, onProviderChange, onRuntimeSelectionChange]);
+  const activateOrdinaryProvider = (nextProvider: TeamProviderId): void => {
+    if (onRuntimeSelectionChangeRef.current) {
+      onRuntimeSelectionChangeRef.current(nextProvider, '');
+      return;
+    }
+    onProviderChangeRef.current(nextProvider);
+    onOrdinaryValueChangeRef.current('');
+  };
   const onValueChange = (nextModel: string): void => {
     void getTok.navigate(
       'ordinary',
-      () => onOrdinaryValueChange(nextModel),
+      () => onOrdinaryValueChangeRef.current(nextModel),
       true,
       selectedProviderId
     );
@@ -977,7 +724,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   const openCodeProviderDirectoryCache = useRuntimeProviderDirectoryCacheWithGlobalFallback(
     openCodeCatalogScopeKey || null
   );
-  const sourceDiscovery = useOpenCodeSourceDirectory(openCodeCatalogScopeKey || null);
+  const sourceDiscovery = useOpenCodeSourceDirectory(openCodeCatalogScopeKey || null, true);
   const [pendingPrivateNetworkSetup, setPendingPrivateNetworkSetup] = useState<{
     target: OpenCodeLocalModelSetupTarget;
     projectPath: string;
@@ -989,25 +736,30 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     sourceCliStatus,
     providerStatus: passiveRuntimeProviderStatus,
     codexSnapshotPending,
+    scopesAnthropic,
   } = useTeamModelProviderStatus(effectiveProviderId, openCodeCatalogScopeKey, true);
   const { providerStatus: openCodePassiveProviderStatus } = useEffectiveCliProviderStatus(
     'opencode',
-    { projectPath: openCodeCatalogScopeKey || null }
+    {
+      projectPath: openCodeCatalogScopeKey || null,
+    }
   );
-  const cliStatusLoading = useStore((s) => s.cliStatusLoading);
-  const cliProviderStatusLoading = useStore((s) => s.cliProviderStatusLoading ?? {});
-  const cliProviderStatusScopeRevision = useStore((s) => s.cliProviderStatusScopeRevision);
-  const invalidateCliProviderModelCatalog = useStore((s) => s.invalidateCliProviderModelCatalog);
-  const fetchCliProviderStatus = useStore((s) => s.fetchCliProviderStatus);
-  const openCodeRuntimeStatus = useStore((s) => s.openCodeRuntimeStatus);
-  const openCodeRuntimeStatusLoading = useStore((s) => s.openCodeRuntimeStatusLoading);
-  const openCodeRuntimeError = useStore((s) => s.openCodeRuntimeError);
-  const fetchOpenCodeRuntimeStatus = useStore((s) => s.fetchOpenCodeRuntimeStatus);
-  const codexRuntimeStatus = useStore((s) => s.codexRuntimeStatus);
-  const codexRuntimeStatusLoading = useStore((s) => s.codexRuntimeStatusLoading);
-  const codexRuntimeError = useStore((s) => s.codexRuntimeError);
-  const fetchCodexRuntimeStatus = useStore((s) => s.fetchCodexRuntimeStatus);
-  const installCodexRuntime = useStore((s) => s.installCodexRuntime);
+  const {
+    cliStatusLoading,
+    cliProviderStatusLoading,
+    cliProviderStatusScopeRevision,
+    invalidateCliProviderModelCatalog,
+    fetchCliProviderStatus,
+    openCodeRuntimeStatus,
+    openCodeRuntimeStatusLoading,
+    openCodeRuntimeError,
+    fetchOpenCodeRuntimeStatus,
+    codexRuntimeStatus,
+    codexRuntimeStatusLoading,
+    codexRuntimeError,
+    fetchCodexRuntimeStatus,
+    installCodexRuntime,
+  } = useTeamModelSelectorRuntime(openCodeCatalogScopeKey);
   const [codexRuntimeDialogOpen, setCodexRuntimeDialogOpen] = useState(false);
   const multimodelAvailable =
     multimodelEnabled || effectiveCliStatus?.flavor === 'agent_teams_orchestrator';
@@ -1214,7 +966,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         Number(right.connected) - Number(left.connected) ||
         (curatedOrderBySourceId.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
           (curatedOrderBySourceId.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: 'base',
+        })
     );
   }, [
     effectiveProviderId,
@@ -1253,7 +1007,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       (left, right) =>
         (curatedOrderBySourceId.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
           (curatedOrderBySourceId.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: 'base',
+        })
     );
   }, [openCodeProviderDirectoryCache?.entries, openCodeProviderTabs]);
   useEffect(() => {
@@ -1523,6 +1279,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   useEffect(() => {
     if (
       effectiveProviderId === 'opencode' ||
+      (scopesAnthropic && openCodeCatalogScopeKey) ||
       !multimodelAvailable ||
       effectiveCliStatus?.flavor !== 'agent_teams_orchestrator' ||
       providerModelCatalogLoading ||
@@ -1543,7 +1300,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     effectiveProviderId,
     fetchCliProviderStatus,
     multimodelAvailable,
+    openCodeCatalogScopeKey,
     providerModelCatalogLoading,
+    scopesAnthropic,
     shouldHydrateRuntimeModelCatalog,
   ]);
 
@@ -1594,7 +1353,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               shouldRetainOpenCodeLocalCatalogModel(
                 option.value,
                 catalogModelById.get(option.value),
-                openCodeLocalModelOverlay.modelIds
+                openCodeLocalModelOverlay.modelIds,
+                runtimeProviderStatus?.catalogScope
               )
           )
         : unscopedRuntimeOptions;
@@ -1674,7 +1434,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           !shouldRetainOpenCodeLocalCatalogModel(
             launchModel || catalogModelId,
             model,
-            openCodeLocalModelOverlay.modelIds
+            openCodeLocalModelOverlay.modelIds,
+            runtimeProviderStatus?.catalogScope
           )
         ) {
           continue;
@@ -1703,6 +1464,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     openCodeLocalModelOverlay.catalogModels,
     openCodeLocalModelOverlay.modelIds,
     runtimeProviderStatus?.modelCatalog,
+    runtimeProviderStatus?.catalogScope,
   ]);
   const openCodeModelMetadata = useMemo<OpenCodeModelOptionMetadata[]>(() => {
     if (effectiveProviderId !== 'opencode') {
@@ -1753,7 +1515,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           pricingInfo,
         }),
         isRecommended: isRecommendedTeamModelRecommendation(recommendation),
-        isFree: isFreeOpenCodeModelOption({ option, routeMetadata, pricingInfo }),
+        isFree: isFreeOpenCodeModelOption({
+          option,
+          routeMetadata,
+          pricingInfo,
+        }),
         isNew: isRecentlyReleasedModel(catalogModel),
       };
     });
@@ -2230,7 +1996,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       .sort(
         (left, right) =>
           left.rank - right.rank ||
-          left.sortLabel.localeCompare(right.sortLabel, undefined, { sensitivity: 'base' }) ||
+          left.sortLabel.localeCompare(right.sortLabel, undefined, {
+            sensitivity: 'base',
+          }) ||
           left.firstIndex - right.firstIndex
       );
   }, [effectiveProviderId, visibleOpenCodeModelMetadata]);
@@ -2520,7 +2288,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   ),
                   message: t('modelSelector.openCodeStatus.readyMessage'),
                   reason: null,
-                  actionLabel: t('modelSelector.openCodeStatus.useOpenCode'),
+                  actionLabel: getTok.managed
+                    ? null
+                    : t('modelSelector.openCodeStatus.useOpenCode'),
                 }
               : null;
   const activeProviderNotice = providerNoticeById?.[effectiveProviderId] ?? null;
@@ -2710,7 +2480,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               isPrivateNetworkRuntimeLocalProviderUrl(target.baseUrl) &&
               !target.privateNetworkApproved
             ) {
-              setPendingPrivateNetworkSetup({ target, projectPath: openCodeCatalogScopeKey });
+              setPendingPrivateNetworkSetup({
+                target,
+                projectPath: openCodeCatalogScopeKey,
+              });
               return;
             }
             void addAndTestLocalModel(target);
@@ -2896,6 +2669,13 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       </button>
     );
   };
+  const resetModelTabFilters = (): void => {
+    setModelQuery('');
+    setRecommendedOnly(false);
+    setFreeOnly(false);
+    setNewOnly(false);
+    setOpenCodeSourceFilterOpen(false);
+  };
   const activeProviderTabId = isLocalModelsTabActive
     ? OPENCODE_LOCAL_MODELS_TAB_ID
     : effectiveProviderId === 'opencode' && selectedOpenCodeSourceTab
@@ -2910,6 +2690,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           activationMode="manual"
           value={getTok.active ? 'gettok' : activeProviderTabId}
           onValueChange={(nextValue) => {
+            // Radix tab focus is inspection, not consent to withdraw saved funding.
+            const inspectManaged = getTok.managed && nextValue !== 'gettok';
             const destinationProviderId =
               nextValue === OPENCODE_LOCAL_MODELS_TAB_ID ||
               openCodeProviderTabs.some((tab) => tab.id === nextValue)
@@ -2924,14 +2706,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                 if (nextValue === OPENCODE_LOCAL_MODELS_TAB_ID) {
                   setSelectedOpenCodeSourceIds(new Set());
                   setSelectedOpenCodeRouteTags(new Set(['local']));
-                  setModelQuery('');
-                  setRecommendedOnly(false);
-                  setFreeOnly(false);
-                  setNewOnly(false);
-                  setOpenCodeSourceFilterOpen(false);
+                  resetModelTabFilters();
                   if (isProviderSelectable('opencode')) {
-                    setInspectedProviderId(null);
-                    if (selectedProviderId !== 'opencode') {
+                    setInspectedProviderId(inspectManaged ? 'opencode' : null);
+                    if (!inspectManaged && selectedProviderId !== 'opencode') {
                       onProviderChange('opencode');
                     }
                   } else if (isProviderInspectable('opencode')) {
@@ -2944,14 +2722,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   if (!isOpenCodeSourceTabLoadable(openCodeSourceTab)) return;
                   setSelectedOpenCodeSourceIds(new Set([openCodeSourceTab.sourceId]));
                   setSelectedOpenCodeRouteTags(new Set());
-                  setModelQuery('');
-                  setRecommendedOnly(false);
-                  setFreeOnly(false);
-                  setNewOnly(false);
-                  setOpenCodeSourceFilterOpen(false);
+                  resetModelTabFilters();
                   if (isProviderSelectable('opencode')) {
-                    setInspectedProviderId(null);
-                    if (selectedProviderId !== 'opencode') {
+                    setInspectedProviderId(inspectManaged ? 'opencode' : null);
+                    if (!inspectManaged && selectedProviderId !== 'opencode') {
                       onProviderChange('opencode');
                     }
                   } else if (isProviderInspectable('opencode')) {
@@ -2964,31 +2738,28 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   nextValue === 'opencode' ? new Set(['opencode']) : new Set()
                 );
                 setSelectedOpenCodeRouteTags(new Set());
-                setModelQuery('');
-                setRecommendedOnly(false);
-                setFreeOnly(false);
-                setNewOnly(false);
-                setOpenCodeSourceFilterOpen(false);
+                resetModelTabFilters();
                 if (isInspectingInactiveProvider && nextValue === selectedProviderId) {
                   setInspectedProviderId(null);
                   return;
                 }
                 if (isProviderSelectable(nextValue)) {
-                  setInspectedProviderId(null);
-                  onProviderChange(nextValue);
+                  setInspectedProviderId(inspectManaged ? nextValue : null);
+                  if (!inspectManaged && providerId !== nextValue) onProviderChange(nextValue);
                   return;
                 }
                 if (isProviderInspectable(nextValue)) {
                   setInspectedProviderId(nextValue);
                 }
               },
-              nextValue === OPENCODE_LOCAL_MODELS_TAB_ID
-                ? isProviderSelectable('opencode')
-                : openCodeProviderTabs.some(
-                      (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
-                    )
+              !inspectManaged &&
+                (nextValue === OPENCODE_LOCAL_MODELS_TAB_ID
                   ? isProviderSelectable('opencode')
-                  : isTeamProviderId(nextValue) && isProviderSelectable(nextValue),
+                  : openCodeProviderTabs.some(
+                        (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
+                      )
+                    ? isProviderSelectable('opencode')
+                    : isTeamProviderId(nextValue) && isProviderSelectable(nextValue)),
               destinationProviderId
             );
           }}
@@ -3157,7 +2928,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       className="flex h-10 w-full shrink-0 items-center gap-2 rounded-md px-2.5 text-left text-xs text-[var(--color-text-secondary)]"
                     >
                       <ProviderBrandIcon
-                        provider={{ providerId: provider.sourceId, displayName: provider.label }}
+                        provider={{
+                          providerId: provider.sourceId,
+                          displayName: provider.label,
+                        }}
                       />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
                         {provider.label}
@@ -3240,26 +3014,40 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   </div>
                 ) : null}
                 <div className="flex min-h-0 flex-1 flex-col p-4">
-                  {effectiveProviderId === 'codex' ? (
-                    <>
-                      <CodexModelCatalogFallbackNotice
-                        catalog={runtimeProviderStatus?.modelCatalog}
-                        runtimeStatus={codexRuntimeStatus}
-                        onUpdate={() => setCodexRuntimeDialogOpen(true)}
-                      />
-                      {!codexModelCatalogFallbackActive ? (
-                        <CodexRuntimeUpdateNotice
-                          status={codexRuntimeStatus}
-                          onUpdate={() => setCodexRuntimeDialogOpen(true)}
-                        />
-                      ) : null}
-                    </>
-                  ) : null}
+                  <TeamProviderRuntimeInstallNotice
+                    providerId={effectiveProviderId}
+                    fallbackActive={codexModelCatalogFallbackActive}
+                    catalog={runtimeProviderStatus?.modelCatalog}
+                    runtimeStatus={codexRuntimeStatus}
+                    onUpdate={() => setCodexRuntimeDialogOpen(true)}
+                  />
                   {activeProviderNotice ? (
                     <div data-testid="team-model-selector-provider-notice" className="mb-3">
                       {activeProviderNotice}
                     </div>
                   ) : null}
+                  <GetTokOrdinaryProviderActivation
+                    provider={
+                      getTok.managed && isInspectingInactiveProvider ? effectiveProviderId : null
+                    }
+                    disabled={
+                      !activeProviderSelectable ||
+                      getTok.busy ||
+                      !getTok.bindingsReady ||
+                      Boolean(selectionDisabledReason)
+                    }
+                    onActivate={() =>
+                      void getTok.navigate(
+                        effectiveProviderId,
+                        () => {
+                          setInspectedProviderId(null);
+                          activateOrdinaryProvider(effectiveProviderId);
+                        },
+                        true,
+                        effectiveProviderId
+                      )
+                    }
+                  />
                   {activeProviderStatusPanel ? (
                     <ProviderStatusPanel
                       panel={activeProviderStatusPanel}
@@ -3274,7 +3062,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                           'opencode',
                           () => {
                             setInspectedProviderId(null);
-                            onProviderChange('opencode');
+                            activateOrdinaryProvider('opencode');
                           },
                           true,
                           'opencode'
@@ -3671,6 +3459,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           loading={codexRuntimeStatusLoading}
           error={codexRuntimeError}
           onInstall={() => void installCodexRuntime?.()}
+          onRestart={() => void api.windowControls.relaunch()}
         />
         <OpenCodeLocalModelPrivateNetworkApprovalDialog
           target={creationPageActive ? (pendingPrivateNetworkSetup?.target ?? null) : null}
@@ -3679,10 +3468,15 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
             const approvedProjectPath = pendingPrivateNetworkSetup?.projectPath;
             setPendingPrivateNetworkSetup(null);
             if (!approvedProjectPath || approvedProjectPath !== openCodeCatalogScopeKey) return;
-            void addAndTestLocalModel({ ...target, privateNetworkApproved: true });
+            void addAndTestLocalModel({
+              ...target,
+              privateNetworkApproved: true,
+            });
           }}
         />
       </div>
     </TooltipProvider>
   );
 };
+
+export type { TeamModelSelectorProps } from './TeamModelSelector.types';

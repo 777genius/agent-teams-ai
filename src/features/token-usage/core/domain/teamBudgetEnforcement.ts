@@ -9,6 +9,19 @@ export interface TeamBudgetDecision {
   state: TeamBudgetDecisionState;
 }
 
+export class TeamBudgetLaunchRefusal extends Error {
+  constructor(
+    readonly reason: 'exceeded' | 'unknown',
+    teamName: string
+  ) {
+    const detail = reason === 'exceeded' ? 'monthly budget reached' : 'usage data unavailable';
+    super(
+      `TEAM_BUDGET_BLOCKED: Cannot launch "${teamName}" (${detail}). Update the team budget or wait for the next UTC month.`
+    );
+    this.name = 'TeamBudgetLaunchRefusal';
+  }
+}
+
 /**
  * Run-time budget decisions consume the same monthly projection as the dashboard.
  * No model or renderer-provided values may grant permission to launch a team.
@@ -47,8 +60,5 @@ export function assertTeamBudgetLaunchAllowed(
 ): void {
   const { action, state } = evaluateTeamBudgetEnforcement(status, teamName);
   if (action === 'notify' || state === 'within_limit') return;
-  const reason = state === 'exceeded' ? 'monthly budget reached' : 'usage data unavailable';
-  throw new Error(
-    `TEAM_BUDGET_BLOCKED: Cannot launch "${teamName}" (${reason}). Update the team budget or wait for the next UTC month.`
-  );
+  throw new TeamBudgetLaunchRefusal(state === 'exceeded' ? 'exceeded' : 'unknown', teamName);
 }

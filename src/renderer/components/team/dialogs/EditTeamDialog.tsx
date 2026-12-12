@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
@@ -9,8 +10,6 @@ import { MemberDraftRow } from '@renderer/components/team/members/MemberDraftRow
 import {
   buildMembersFromDrafts,
   createMemberDraft,
-  createMemberDraftsFromInputs,
-  filterEditableMemberInputs,
   MembersEditorSection,
   validateMemberNameInline,
 } from '@renderer/components/team/members/MembersEditorSection';
@@ -36,17 +35,20 @@ import {
   displayMemberName,
 } from '@renderer/utils/memberHelpers';
 import { MAX_TEAM_DEFINITION_TEXT_LENGTH } from '@shared/constants/teamLimits';
-import { parseNumericSuffixName } from '@shared/utils/teamMemberName';
 import { Loader2 } from 'lucide-react';
 
+import { createEditTeamHostSubmission } from './editTeamHostSubmission';
 import {
   applyRemovedMembersToSnapshot,
   buildEditTeamMemberRosterSnapshot,
   buildEditTeamSourceSnapshot,
-  getEditTeamConfiguredMember,
+  buildEditTeamSubmittedSourceSnapshot,
+  deriveTeammateWorktreeDefault,
   getLiveRosterIdentityChanges,
   getMembersRequiringRuntimeRestart,
+  membersToDrafts,
 } from './editTeamRuntimeChanges';
+import { getInvalidMemberNamesError } from './editTeamValidation';
 
 import type { ResolvedTeamMember } from '@shared/types';
 
@@ -83,19 +85,6 @@ interface EditTeamDialogProps {
   onSaved: () => Promise<void> | void;
 }
 
-function membersToDrafts(members: ResolvedTeamMember[]) {
-  return createMemberDraftsFromInputs(
-    filterEditableMemberInputs(members).map(getEditTeamConfiguredMember)
-  );
-}
-
-function deriveTeammateWorktreeDefault(members: readonly ResolvedTeamMember[]): boolean {
-  const activeTeammates = filterEditableMemberInputs(members).filter((member) => !member.removedAt);
-  return (
-    activeTeammates.length > 0 && activeTeammates.every((member) => member.isolation === 'worktree')
-  );
-}
-
 function useEditTeamErrorReset(
   setError: (value: string | null) => void,
   setSaveOutcomeError: (value: string | null) => void,
@@ -106,41 +95,6 @@ function useEditTeamErrorReset(
     setSaveOutcomeError(null);
     setProjectContextRefused(false);
   };
-}
-
-function getInvalidMemberNamesError(
-  members: readonly {
-    name: string;
-    removedAt?: number | string | null;
-  }[],
-  messages: {
-    empty: string;
-    invalid: string;
-    reserved: (name: string) => string;
-    numericSuffix: (name: string, base: string) => string;
-  }
-): string | null {
-  for (const member of members) {
-    if (member.removedAt) {
-      continue;
-    }
-    const name = member.name.trim();
-    if (!name) {
-      return messages.empty;
-    }
-    if (validateMemberNameInline(name) !== null) {
-      return messages.invalid;
-    }
-    const lower = name.toLowerCase();
-    if (lower === 'user' || lower === 'team-lead') {
-      return messages.reserved(name);
-    }
-    const suffixInfo = parseNumericSuffixName(name);
-    if (suffixInfo && suffixInfo.suffix >= 2) {
-      return messages.numericSuffix(name, suffixInfo.base);
-    }
-  }
-  return null;
 }
 
 export const EditTeamDialog = ({
@@ -186,6 +140,14 @@ export const EditTeamDialog = ({
   const initializedTeamNameRef = useRef<string | null>(null);
   const baselineSourceSnapshotRef = useRef<string | null>(null);
   const pendingCommittedSourceSnapshotRef = useRef<string | null>(null);
+  const hostSubmissionRef = useRef<ReturnType<typeof createEditTeamHostSubmission> | null>(null);
+  const dialogActiveRef = useRef(false);
+  useEffect(() => {
+    dialogActiveRef.current = true;
+    return () => {
+      dialogActiveRef.current = false;
+    };
+  }, []);
 
   useFileListCacheWarmer(projectPath ?? null);
   useOpenCodePassiveStatusPrefetch({
@@ -221,6 +183,23 @@ export const EditTeamDialog = ({
     if (open) {
       const shouldInitialize = !wasOpen || initializedTeamNameRef.current !== teamName;
       if (shouldInitialize) {
+        const submission: ReturnType<typeof createEditTeamHostSubmission> | null =
+          isHostTeamSelectionKey(teamName)
+            ? createEditTeamHostSubmission({
+                teams: api.teams,
+                teamName,
+                baseline: {
+                  name: currentName,
+                  description: currentDescription,
+                  color: currentColor,
+                  prompt: currentLeadPrompt,
+                  members: currentMembers,
+                },
+                isCurrent: () =>
+                  dialogActiveRef.current && hostSubmissionRef.current === submission,
+              })
+            : null;
+        hostSubmissionRef.current = submission;
         setName(currentName);
         setDescription(currentDescription);
         setColor(currentColor);
@@ -231,6 +210,7 @@ export const EditTeamDialog = ({
         setSaveOutcomeError(null);
         setProjectContextRefused(false);
         setPendingSave(null);
+        setSaving(false);
         initializedTeamNameRef.current = teamName;
         baselineSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
           name: currentName,
@@ -252,6 +232,7 @@ export const EditTeamDialog = ({
         }
       }
     } else if (wasOpen) {
+      hostSubmissionRef.current = null;
       setPendingSave(null);
       initializedTeamNameRef.current = null;
       baselineSourceSnapshotRef.current = null;
@@ -414,18 +395,26 @@ export const EditTeamDialog = ({
         setError(t('editTeam.errors.memberNamesUnique'));
         return;
       }
-      const latestSourceSnapshot = buildEditTeamSourceSnapshot({
+      const currentSource = {
         name: currentName,
         description: currentDescription,
         color: currentColor,
         members: currentMembers,
-      });
+      };
+      const latestSourceSnapshot = buildEditTeamSourceSnapshot(currentSource);
       const allowedSourceSnapshots = new Set(
         [baselineSourceSnapshotRef.current, pendingCommittedSourceSnapshotRef.current].filter(
           (value): value is string => value !== null
         )
       );
-      if (allowedSourceSnapshots.size > 0 && !allowedSourceSnapshots.has(latestSourceSnapshot)) {
+      if (
+        allowedSourceSnapshots.size > 0 &&
+        !allowedSourceSnapshots.has(latestSourceSnapshot) &&
+        !(
+          isHostTeamSelectionKey(teamName) &&
+          hostSubmissionRef.current?.matchesSubmittedSource(currentSource)
+        )
+      ) {
         setError(t('editTeam.errors.settingsChanged'));
         return;
       }
@@ -457,59 +446,65 @@ export const EditTeamDialog = ({
     setSaving(true);
     setError(null);
     setSaveOutcomeError(null);
+    const submission = isHostTeamSelectionKey(teamName) ? hostSubmissionRef.current : null;
+    const ownsDialog = () =>
+      !submission || (dialogActiveRef.current && hostSubmissionRef.current === submission);
     const completeSave = async (): Promise<void> => {
       let configSaved = false;
       let membersSaved = pendingSave?.rosterChanged ?? false;
       let committed = pendingSave !== null;
       let committedMembersForSnapshot: ResolvedTeamMember[] = currentMembers;
       try {
+        if (isHostTeamSelectionKey(teamName) && !submission)
+          throw new Error('Saved team configuration unavailable.');
+        submission?.assertCurrent();
         if (pendingSave?.phase !== 'refresh') {
-          // Roster-mode run reconciles and marks the submitted names after the write.
-          // Retain the accepted write checkpoint if that final funding read fails.
+          // Retain the accepted write checkpoint if its final funding reconciliation fails.
           await gatewayBindings.run(async () => {
             if (committed) return;
-            await api.teams.updateConfig(teamName, {
-              name: name.trim(),
-              description: description.trim(),
-              color,
-              // Only a changed prompt is written, so a prompt edited elsewhere is never overwritten.
-              ...(leadPromptChanged ? { prompt: leadPrompt.trim() } : {}),
-            });
-            configSaved = true;
-            if (hasMemberRosterChanges) {
-              for (const removedMemberName of liveRemovedExistingMembers) {
-                await api.teams.removeMember(teamName, removedMemberName);
-                committedMembersForSnapshot = applyRemovedMembersToSnapshot(
-                  committedMembersForSnapshot,
-                  [removedMemberName]
-                );
-              }
-              await api.teams.replaceMembers(teamName, { members: builtMembers });
+            if (submission) {
+              const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
+              await submission.submit({ name, description, color, members: builtMembers, prompt });
+              configSaved = true;
               membersSaved = true;
+            } else {
+              await api.teams.updateConfig(teamName, {
+                name: name.trim(),
+                description: description.trim(),
+                color,
+                // Only a changed prompt is written, so a prompt edited elsewhere is never overwritten.
+                ...(leadPromptChanged ? { prompt: leadPrompt.trim() } : {}),
+              });
+              configSaved = true;
+              if (hasMemberRosterChanges) {
+                for (const removedMemberName of liveRemovedExistingMembers) {
+                  await api.teams.removeMember(teamName, removedMemberName);
+                  committedMembersForSnapshot = applyRemovedMembersToSnapshot(
+                    committedMembersForSnapshot,
+                    [removedMemberName]
+                  );
+                }
+                await api.teams.replaceMembers(teamName, { members: builtMembers });
+                membersSaved = true;
+              }
             }
-            pendingCommittedSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
-              name: name.trim(),
-              description: description.trim(),
-              color: color.trim(),
-              members: builtMembers.map((member) => ({
-                name: member.name,
-                role: member.role,
-                workflow: member.workflow,
-                providerId: member.providerId,
-                model: member.model,
-                effort: member.effort,
-                isolation: member.isolation,
-                mcpPolicy: member.mcpPolicy,
-              })) as ResolvedTeamMember[],
+            pendingCommittedSourceSnapshotRef.current = buildEditTeamSubmittedSourceSnapshot({
+              name,
+              description,
+              color,
+              members: builtMembers,
             });
             committed = true;
             setPendingSave({ phase: 'funding', rosterChanged: membersSaved });
           });
+          submission?.assertCurrent();
           setPendingSave({ phase: 'refresh', rosterChanged: membersSaved });
         }
         await Promise.resolve(onSaved());
+        submission?.assertCurrent();
         onClose();
       } catch (e) {
+        if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
         const message = e instanceof Error ? e.message : t('editTeam.errors.saveFailed');
         if (committed) {
@@ -547,7 +542,7 @@ export const EditTeamDialog = ({
           setError(message);
         }
       } finally {
-        setSaving(false);
+        if (ownsDialog()) setSaving(false);
       }
     };
     void completeSave();
