@@ -265,9 +265,10 @@ export async function prepareSavedTeamModelSource(
   const selectedRow = (
     actualScope: typeof scope,
     projectPath: string,
-    recipe: RuntimeMemberProfile
+    recipe: RuntimeMemberProfile,
+    guard: () => void
   ) => {
-    material();
+    guard();
     const row = selected.find((candidate) => candidate.member.memberId === recipe.memberId);
     if (
       !row ||
@@ -295,12 +296,14 @@ export async function prepareSavedTeamModelSource(
       return held();
     return row;
   };
-  const preparedSources: RuntimeRecipeSources | undefined = sourceOwner && {
+  // Every published callback guards the whole material itself. Only materialCurrent() uses the
+  // unguarded view, between its own material() observations before and after all members.
+  const sourcesUnder = (guard: () => void): RuntimeRecipeSources | undefined => sourceOwner && {
     currentForRecipe(actualScope, projectPath, recipe) {
-      return selectedRow(actualScope, projectPath, recipe).original?.reference;
+      return selectedRow(actualScope, projectPath, recipe, guard).original?.reference;
     },
     resolveRecipe(reference, actualScope, projectPath, recipe) {
-      const row = selectedRow(actualScope, projectPath, recipe);
+      const row = selectedRow(actualScope, projectPath, recipe, guard);
       if (
         !row.original?.reference ||
         !managementValuesEqual(row.original.reference, {
@@ -314,11 +317,11 @@ export async function prepareSavedTeamModelSource(
         row.original,
         recipe
       );
-      material();
+      guard();
       return resolved;
     },
     processOrigin(reference, actualScope, projectPath, recipe) {
-      const row = selectedRow(actualScope, projectPath, recipe);
+      const row = selectedRow(actualScope, projectPath, recipe, guard);
       if (
         !row.original?.reference ||
         !managementValuesEqual(row.original.reference, {
@@ -327,14 +330,16 @@ export async function prepareSavedTeamModelSource(
         })
       )
         return held();
-      material();
+      guard();
       return (sourceOwner.preparedProcessOrigin ?? held()).call(sourceOwner, row.original, recipe);
     },
   };
+  const preparedSources = sourcesUnder(material),
+    bracketedSources = sourcesUnder(() => {});
   const references = selected.flatMap((row) =>
     row.original?.reference ? [{ ...row.original.reference, memberId: row.member.memberId }] : []
   );
-  const capture = () =>
+  const capture = (sources = preparedSources) =>
     captureRuntimeSourceMaterial(
       options.profile,
       team,
@@ -342,7 +347,7 @@ export async function prepareSavedTeamModelSource(
       'model-preflight',
       observed.roster,
       {
-        ...(preparedSources ? { sources: preparedSources } : {}),
+        ...(sources ? { sources } : {}),
         ...(templates ? { templates } : {}),
         sourceReferences: references,
       }
@@ -360,7 +365,13 @@ export async function prepareSavedTeamModelSource(
     throw new TeamLaunchError('invalid', 'capture-budget');
   const materialCurrent = () => {
     stable();
-    const fresh = capture();
+    let fresh: ReturnType<typeof capture>;
+    try {
+      fresh = capture(bracketedSources);
+    } finally {
+      // Also after a refused member: a changed material is still recorded as a sticky loss.
+      material();
+    }
     if (
       !managementValuesEqual(fresh.source, captured) ||
       !managementValuesEqual(fresh.recipes, recipes)

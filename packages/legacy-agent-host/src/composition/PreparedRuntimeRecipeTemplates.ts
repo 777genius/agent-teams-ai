@@ -598,17 +598,18 @@ export class PreparedRuntimeProfileIdentity {
       current();
       options.assertPreparationCurrent();
     };
-    preparing();
-    const fingerprint =
-      previous && sameProfileMaterial(material, previous.#material)
-        ? previous.#fingerprint
-        : (
-            await deriveProtectedMaterialFingerprint(
-              material,
-              header.value.fingerprintKdf,
-              preparing
-            )
-          ).fingerprint;
+    // The derivation observes preparing() itself first, in this same synchronous step, and a
+    // reused fingerprint has no work to bracket: the check below is the next observation.
+    const reused = previous && sameProfileMaterial(material, previous.#material);
+    const fingerprint = reused
+      ? previous.#fingerprint
+      : (
+          await deriveProtectedMaterialFingerprint(
+            material,
+            header.value.fingerprintKdf,
+            preparing
+          )
+        ).fingerprint;
     preparing();
     const result = new PreparedRuntimeProfileIdentity(
       profileIdentityIssuer,

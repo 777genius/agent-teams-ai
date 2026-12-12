@@ -809,17 +809,21 @@ test('historical capture remains readable while a fresh cold launch captures the
   assert.deepEqual(replacement.identity, originalProof.identity);
   assert.equal(replacement.digest(first.profile), originalProof.digest(first.profile),
     'a genuine alternate nominal has the same material pair but cannot replace the captured owner');
-  const assertCurrent = PreparedRuntimeProfileIdentity.prototype.assertCurrent;
+  // Member proofs are digested inside one Team guard bracket; swap the earlier row right after the
+  // later member proof was digested there, before the selected owners are compared.
+  const withGuard = PreparedRuntimeProfileIdentity.withGuard;
   let swapped = false;
-  const observe = t.mock.method(PreparedRuntimeProfileIdentity.prototype, 'assertCurrent',
-    function (this: PreparedRuntimeProfileIdentity) {
-      const result = assertCurrent.call(this);
-      if (!swapped && this === laterProof) {
-        swapped = true;
-        first.identity = replacement;
-      }
-      return result;
-    });
+  const observe = t.mock.method(PreparedRuntimeProfileIdentity, 'withGuard',
+    (...[guard, inspect]: Parameters<typeof withGuard>) =>
+      withGuard.call(PreparedRuntimeProfileIdentity, guard, (digest) =>
+        inspect((proof, profile) => {
+          const result = digest(proof, profile);
+          if (!swapped && proof === laterProof) {
+            swapped = true;
+            first.identity = replacement;
+          }
+          return result;
+        })));
   try {
     assert.throws(() => proofOwner.assertStableOriginal(), { code: 'hold' },
       'the later member callback cannot transfer an earlier selected nominal owner');

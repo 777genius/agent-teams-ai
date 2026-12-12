@@ -59,6 +59,7 @@ import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { validateCapturedRuntimeMcpRecipe } from './capturedRuntimeMcpRecipes.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
+import { RuntimeCaptureProofs } from './runtimeCaptureProofs.js';
 /** Aggregate launch wiring. Both fresh open and selected restore retain Runtime allocation ownership. */
 export interface RuntimeTeamLaunchOptions {
   root: string;
@@ -586,10 +587,9 @@ export async function prepareRuntimeCaptureProfiles(options: {
     ...(!options.readOriginal && references.length ? { recipeSources: references } : {}),
   };
   const context = { memberIds: members.map((member) => member.memberId) };
-  const proofs: { profile: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [];
+  const proofs = new RuntimeCaptureProofs();
   const profileIdentity = (profile: RuntimeMemberProfile) => {
-    const proof =
-      proofs.find((row) => managementValuesEqual(row.profile, profile))?.identity ?? held();
+    const proof = proofs.find(profile) ?? held();
     proof.digest(profile);
     return proof;
   };
@@ -620,7 +620,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
           assertPreparationCurrent: preparing,
         });
     preparing();
-    proofs.push({ profile: structuredClone(base), identity: proof });
+    proofs.retain(base, proof);
   }
   const recipes = runtimeCaptureMaterialRecipes(
     options.profile,
@@ -636,7 +636,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     bases,
     recipes,
   });
-  const baseProofs = proofs.map((row) => row.identity);
+  const baseProofs = proofs.rows.map((row) => row.identity);
   const recipeStable = () => {
     try {
       if (material.mcpRecipeReferences || recipeOriginal.references) {
@@ -664,11 +664,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
             { references: recipeOriginal.references, recipes: recipeOriginal.recipes }
           ) ||
           JSON.stringify(bases) !== JSON.stringify(recipeOriginal.bases) ||
-          bases.some(
-            (base, index) =>
-              proofs.find((row) => managementValuesEqual(row.profile, base))?.identity !==
-              baseProofs[index]
-          )
+          bases.some((base, index) => proofs.find(base) !== baseProofs[index])
         )
           held();
       } else {
@@ -689,7 +685,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
       assertPreparationCurrent: preparing,
     });
     preparing();
-    proofs.push({ profile: structuredClone(recipe), identity: proof });
+    proofs.retain(recipe, proof);
   }
   const captured: RuntimeCaptureSource = options.readOriginal
     ? options.readOriginal()
@@ -698,7 +694,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
         members: material.members.map((member) => {
           const index = members.findIndex((row) => row.memberId === member.memberId);
           if (index < 0) held();
-          const proof = profileIdentity(recipes[index]!);
+          const proof = proofs.find(recipes[index]!) ?? held(); // digest() below checks it
           return {
             ...member,
             recipeDigest: proof.digest(recipes[index]!),
@@ -729,7 +725,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     });
     preparing();
     identities.set(profile.memberId, proof);
-    proofs.push({ profile: structuredClone(profile), identity: proof });
+    proofs.retain(profile, proof);
   }
   preparing();
   capturedPreparation.profiles = identities;
@@ -739,7 +735,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     identity,
     templates,
     profileIdentity,
-    profileProofs: proofs,
+    profileProofs: proofs.rows,
     sources: resolvedSources,
     assertStableOriginal: recipeStable,
     assertPreparationCurrent: preparing,

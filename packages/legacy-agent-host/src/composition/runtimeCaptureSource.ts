@@ -499,7 +499,6 @@ export function compileRuntimeCapture(
     const identity = context.profileIdentity?.(base);
     if (!PreparedRuntimeProfileIdentity.is(identity))
       throw new TeamLaunchError('hold', 'capture-profile-unprepared');
-    identity.digest(base);
     if (member.recipeIdentity === undefined)
       throw new TeamLaunchError('hold', 'capture-profile-original');
     if (!managementValuesEqual(member.recipeIdentity, identity.identity))
