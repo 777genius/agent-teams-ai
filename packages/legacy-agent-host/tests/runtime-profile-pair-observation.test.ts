@@ -8,8 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
-import { ProfileGuardBracket } from '../dist/composition/profileGuardBrackets.js';
-import { passGuard, verificationBarrier, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
+import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import type { MemberProfilePairs } from '../dist/composition/MemberEntry.js';
 import { assertMemberProfilePairsMatch, normalizeMemberProfilePairs } from '../dist/composition/memberProfilePairChecks.js';
@@ -347,104 +346,4 @@ test('one guard brackets nominal checks of every proof issued for it and loses t
     expected[2],
     'an uncovered proof keeps its own state'
   );
-});
-
-test('a current scope reads the base guard only at its boundaries and loses the proof on a failed close', async (t) => {
-  const f = await fixture(t);
-  f.reset();
-  const digest = PreparedRuntimeProfileIdentity.withCurrent(f.base, () => {
-    for (let index = 0; index < 3; index++) {
-      assert.deepEqual(f.read(), f.expected);
-      f.effective.assertCurrent();
-    }
-    return f.base.digest(f.entry.baseProfile);
-  });
-  assert.equal(digest, f.expected.baseConfigurationDigest);
-  assert.equal(f.reads(), 2, 'nested pair, derived and digest reads reuse the two boundary reads');
-  f.reset();
-  assert.deepEqual(f.read(), f.expected);
-  assert.equal(f.reads(), 2, 'the cover never outlives its synchronous call');
-  f.reset();
-  PreparedRuntimeProfileIdentity.withCurrent(f.base, () => {
-    f.read();
-    verificationBarrier('write');
-    f.read();
-  });
-  assert.equal(f.reads(), 4, 'an original write ends the cover for every later read');
-  assert.throws(() =>
-    PreparedRuntimeProfileIdentity.withCurrent(f.base, () => {
-      f.read();
-      writeFileSync(f.path, 'TEST-replacement');
-      f.read();
-    })
-  );
-  writeFileSync(f.path, 'TEST-original');
-  assert.throws(() => f.read(), { code: 'hold' }, 'the failed closing read loses the proof');
-});
-
-test('profile brackets read a nested template guard once per boundary and lose its dependents on a failed close', async (t) => {
-  const { root, path, identity } = testRoot(t);
-  let reads = 0;
-  const team = () => {
-    reads++;
-    assert.equal(readFileSync(path, 'utf8'), 'TEST-original');
-  };
-  const profiles = ['TEST-a', 'TEST-b'].map((memberId) => testProfile(root, memberId));
-  const prepare = (profile: (typeof profiles)[number], assertCurrent: () => void) =>
-    PreparedRuntimeProfileIdentity.prepare({ profile, identity, assertCurrent, assertPreparationCurrent() {} });
-  // Template proofs are issued for the Team guard; member proofs check every template under it.
-  const chain = async () => {
-    const templates = await Promise.all(profiles.map((profile) => prepare(profile, team)));
-    const inspect = () => {
-      PreparedRuntimeProfileIdentity.withGuard(team, (digest) =>
-        templates.forEach((proof, index) => digest(proof, profiles[index]!))
-      );
-    };
-    return { templates, members: await Promise.all(profiles.map((profile) => prepare(profile, inspect))) };
-  };
-  const { templates, members } = await chain();
-  reads = 0;
-  members[0]!.assertCurrent();
-  assert.equal(reads, 2, 'an unbracketed member read brackets the Team guard itself');
-  reads = 0;
-  PreparedRuntimeProfileIdentity.withCurrent(members[0]!, () => {
-    members[0]!.assertCurrent();
-    members[1]!.digest(profiles[1]!);
-  });
-  assert.equal(reads, 2, 'the scope and every member read inside it share one Team read per boundary');
-  assert.throws(() =>
-    PreparedRuntimeProfileIdentity.withCurrent(members[0]!, () => {
-      members[1]!.digest(profiles[1]!);
-      writeFileSync(path, 'TEST-replacement');
-    })
-  );
-  writeFileSync(path, 'TEST-original');
-  for (const proof of [...members, ...templates])
-    assert.throws(() => proof.assertCurrent(), { code: 'hold' }, 'every proof relying on the open guard is lost');
-
-  const second = await chain();
-  reads = 0;
-  const projected = ProfileGuardBracket.read(() => {
-    for (const member of second.members) for (let index = 0; index < 3; index++) member.assertCurrent();
-    return 'TEST-projected';
-  });
-  assert.equal(projected, 'TEST-projected');
-  assert.equal(reads, 2, 'a pure read opens the Team guard once and closes it once');
-  let runs = 0;
-  const current = ProfileGuardBracket.read(() => {
-    runs++;
-    const result = second.members.map((member) => {
-      try {
-        member.assertCurrent();
-        return true;
-      } catch {
-        return false;
-      }
-    });
-    if (runs === 1) writeFileSync(path, 'TEST-replacement');
-    return result;
-  });
-  writeFileSync(path, 'TEST-original');
-  assert.equal(runs, 2, 'a failed closing guard runs the pure read again');
-  assert.deepEqual(current, [false, false], 'the second run reports the losses of the failed close');
 });

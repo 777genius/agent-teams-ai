@@ -25,6 +25,8 @@ function fixture(saved = false) {
     revision: 1,
     runtimeId: 'opencode' as const,
     modelId: 'gpt-5.1',
+    groupId: 'standard-group',
+    subscriptionId: 'paid-subscription',
   };
   const receipt: GatewayMemberBindingDto = {
     teamName: saved ? 'host-team:logical-owner' : 'authored-team',
@@ -122,6 +124,12 @@ await test('native draft proof rejects rebound receipts, foreign source identity
     },
     (state: GatewayProviderState) => {
       state.sources[0].managed!.keyId = 'replacement-key';
+    },
+    (state: GatewayProviderState) => {
+      state.sources[0].managed!.groupId = 'economy-group';
+    },
+    (state: GatewayProviderState) => {
+      state.sources[0].managed!.subscriptionId = 'foreign-subscription';
     },
     (state: GatewayProviderState) => {
       state.sources[0].hasActiveBinding = false;

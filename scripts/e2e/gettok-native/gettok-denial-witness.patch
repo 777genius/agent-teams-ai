@@ -1,7 +1,8 @@
 diff --git a/backend/internal/app/native_subscription_scenario_integration_test.go b/backend/internal/app/native_subscription_scenario_integration_test.go
+index ee94cfd..420a2bc 100644
 --- a/backend/internal/app/native_subscription_scenario_integration_test.go
 +++ b/backend/internal/app/native_subscription_scenario_integration_test.go
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,7 @@ import (
  	"os"
  	"os/exec"
  	"path/filepath"
@@ -9,7 +10,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	"runtime"
  	"strconv"
  	"strings"
-@@ -30,6 +31,7 @@
+@@ -30,6 +31,7 @@ import (
  
  	"entgo.io/ent/dialect"
  	entsql "entgo.io/ent/dialect/sql"
@@ -17,10 +18,10 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	"github.com/gin-gonic/gin"
  	"github.com/stretchr/testify/require"
  	"gopkg.in/yaml.v3"
-@@ -102,6 +104,41 @@
- 	SubscriptionID string `json:"subscriptionId"` // evidence-issued paid grant identity
- 	CheckoutOrigin string `json:"checkoutOrigin"` // exact synthetic HTTPS origin
- 	MeteredCost    bool   `json:"meteredCost"`    // actual native settlement witness
+@@ -109,6 +111,41 @@ type nativeJoinedFixture struct {
+ 	SubscriptionID string                `json:"subscriptionId"` // evidence-issued paid grant identity
+ 	CheckoutOrigin string                `json:"checkoutOrigin"` // exact synthetic HTTPS origin
+ 	MeteredCost    bool                  `json:"meteredCost"`    // actual native settlement witness
 +	DenialWitness string `json:"denialWitness"` // private original refusal observation
 +}
 +
@@ -59,7 +60,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  }
  
  // nativeJoinedPayment describes one privately started synthetic SDK payment host.
-@@ -200,6 +237,7 @@
+@@ -207,6 +244,7 @@ func TestNativePaymentEvidenceEmbeddedRoutes(t *testing.T) {
  // source. The commercial fallback remains unqualified, while the fixture's local
  // publication must establish its exact charge amounts through ordinary billing.
  func TestNativeSubscriptionFixtureCatalog(t *testing.T) {
@@ -67,7 +68,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	groupID := int64(1)
  	terms := billing.NativePaidTerms{
  		PlanName: "Catalog regression", OfferID: "catalog-regression", OfferVersion: "1", PolicyVersion: "1",
-@@ -334,6 +372,8 @@
+@@ -365,6 +403,8 @@ func nativeJoinedJourney(t *testing.T, withDesktop bool) {
  	application, err := Initialize(run, cfg, BuildInfo{Version: "native-subscriptions-synthetic"}, restarter)
  	require.NoError(t, err)
  	application.Server.Handler = nativeJoinedObserveInput(application.Server.Handler, func(summary []byte) { t.Log(string(summary)) })
@@ -76,11 +77,10 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -382,6 +422,344 @@
- 	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
+@@ -418,6 +458,344 @@ func nativeJoinedJourney(t *testing.T, withDesktop bool) {
  	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
  }
-+
+ 
 +// nativeJoinedObserveDenials observes the original inference handler without
 +// replacing its response or admission decisions. The existing HTTP wrapper
 +// preserves flushing, cancellation and optional writer interfaces, while request
@@ -418,20 +418,24 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +}
 +
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
- 
++
  // nativeJoinedObserveInput observes only bytes the real handler consumes from
  // the first matching requests. The tee retains a private prefix, while its
-@@ -604,4 +982,5 @@
+ // writer always accepts the full read and the original closer remains attached.
+@@ -645,6 +1023,7 @@ func nativeJoinedPaidTariff(t *testing.T, cfg *config.Config, fixture nativeJoin
+ 	}
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())
 +	require.GreaterOrEqual(t, paid.Terms.MaxAccepted, 8, "accepted-request capacity must not mask paid-period exhaustion")
- 	groupID, err := strconv.ParseInt(fixture.GroupID, 10, 64)
- 	require.NoError(t, err)
+ 	require.Len(t, fixture.Profiles, 2)
+ 	require.Equal(t, fixture.GroupID, fixture.Profiles[0].GroupID)
+ 	require.Contains(t, paid.Terms.Models, fixture.ModelID)
 diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
+index 49d50bd..6182d96 100644
 --- a/integrations/payments-host/src/test/synthetic-host.ts
 +++ b/integrations/payments-host/src/test/synthetic-host.ts
-@@ -201,7 +201,7 @@
-     groupIds: [groupId], groupRates: { [String(groupId)]: 1 }, models: [model],
+@@ -205,7 +205,7 @@ async function main(): Promise<void> {
+     groupIds: [groupId, secondaryGroupId], groupRates: { [String(groupId)]: 1, [String(secondaryGroupId)]: 1 }, models: [model],
      // Working turns retain MCP tool schemas and prior conversation after restart.
      // Match the full synthetic Desktop qualification ceiling without changing production terms.
 -    maxInputBytes: 262144, maxOutputTokens: 32000, maxAccepted: 2, maxRequestCostUsd: 263,

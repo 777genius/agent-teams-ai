@@ -761,6 +761,42 @@ export async function sendTurn(
   return result;
 }
 
+/**
+ * A project-scoped launch starts with manual approvals, so a native read waits for
+ * the operator. Answer only this exact pending read through the existing Sheet.
+ */
+export async function allowNativeReadThroughSheet(
+  desktop: DesktopFixture,
+  member: string,
+  filePath: string
+): Promise<void> {
+  const read = () =>
+    desktop.page.evaluate<{
+      head: { requestId: string; source: string; toolName: string; filePath: unknown };
+      count: number;
+    } | null>(`(() => {
+      const pending = window.__agentTeamsDevStore.getState().pendingApprovals;
+      const head = pending[0];
+      return head ? { count: pending.length, head: { requestId: head.requestId,
+        source: head.source, toolName: head.toolName, filePath: head.toolInput?.filePath } } : null;
+    })()`);
+  const pending = await poll('pending native read in the existing approval Sheet', read, 120_000);
+  assert.deepEqual(
+    { ...pending.head, requestId: undefined, count: pending.count },
+    { source: member, toolName: 'read', filePath, requestId: undefined, count: 1 },
+    'Only the exact native read may be approved'
+  );
+  const sheet = desktop.page
+    .locator('div.fixed')
+    .filter({ has: desktop.page.getByRole('button', { name: 'Allow all', exact: true }) });
+  await sheet.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30_000 });
+  await poll(
+    'approved native read leaves the Sheet',
+    async () => (await read())?.head.requestId !== pending.head.requestId,
+    60_000
+  );
+}
+
 /** A refused native operation cannot replace an existing owner or stop its runtime. */
 export function assertNativeRestartPreserved(
   before: {

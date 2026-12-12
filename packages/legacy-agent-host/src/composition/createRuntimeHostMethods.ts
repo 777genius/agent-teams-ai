@@ -8,7 +8,6 @@ import type {
   RuntimeLaunchOperation,
 } from './executeRuntimeLaunch.js';
 import { executeCapturedRuntimeControl } from './executeCapturedRuntimeControl.js';
-import { withDisplayRead } from './displayReadCache.js';
 import { captureMemberLauncherSourceSelection } from './captureRuntimeProcessOrigin.js';
 import { captureRuntimeTeamModelProbeSelection } from './savedTeamModelProbe.js';
 import { prepareNativeSessionCommand } from './nativeSessionCommandAdmission.js';
@@ -433,11 +432,6 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
     readiness?: LocalModelReadinessAction
   ): Promise<JsonValue> {
     const input = structuredClone(raw);
-    // Projections of read-only operations are display reads: no action consumes their verdicts.
-    const display =
-      operation === 'read' || operation === 'checkpoints.read' || operation.startsWith('activity.')
-        ? withDisplayRead
-        : <T>(project: () => T) => project();
     const run = async () => {
       await context.initialization.beforeOperation(operation);
       context.assertAvailable(teamId);
@@ -479,10 +473,9 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
             context.entries.delete(context.key(before));
             context.entries.set(context.key(current.binding), current);
           },
-          projection: (entry, record, binding) =>
-            display(() => context.projection(entry, record, binding)),
+          projection: (entry, record, binding) => context.projection(entry, record, binding),
           activityProjection: (entry, source, requested) =>
-            display(() => context.activityProjection(entry, source, requested)),
+            context.activityProjection(entry, source, requested),
         },
         teamId,
         operation,

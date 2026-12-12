@@ -25,6 +25,7 @@ import {
 import {
   invoke,
   invokeBounded,
+  nativeSnapshot,
   poll,
   withDeadline,
   type DesktopFixture,
@@ -157,7 +158,8 @@ async function chooseGetTok(
   fixture: NativeFixture,
   team: string,
   member: string,
-  onStage?: (stage: string) => void
+  onStage?: (stage: string) => void,
+  groupId = fixture.groupId
 ): Promise<GatewayMemberBindingDto> {
   onStage?.('open-model-selector');
   const unresolved = row.getByRole('combobox', { name: 'Choose team provider', exact: true });
@@ -177,8 +179,22 @@ async function chooseGetTok(
   );
   onStage?.('open-gettok-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const profileTabs = row.locator('[data-testid="gettok-profile-option"]');
+  await poll('two native profile tabs visible', async () => (await profileTabs.count()) === 2);
+  for (const profile of fixture.profiles) {
+    const tab = row.locator(
+      `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(profile.groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+    );
+    assert(await tab.isVisible(), 'Both backend profiles must be visible in the model picker');
+    assert.equal((await tab.textContent())?.trim(), profile.groupName);
+  }
+  const selectedProfile = row.locator(
+    `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+  );
+  await poll('profile selection ready', async () => !(await selectedProfile.isDisabled()));
+  await selectedProfile.click();
   const option = row.locator(
-    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(fixture.groupId)}]`
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
   );
   onStage?.('wait-eligible-model');
   await poll('eligible native model enabled', async () => !(await option.isDisabled()));
@@ -187,7 +203,11 @@ async function chooseGetTok(
   onStage?.('wait-managed-receipt');
   return poll(`managed ${member} receipt`, async () =>
     (await bindings(page, team)).find(
-      (binding) => binding.memberName === member && binding.managed?.modelId === fixture.modelId
+      (binding) =>
+        binding.memberName === member &&
+        binding.managed?.modelId === fixture.modelId &&
+        binding.managed.groupId === groupId &&
+        binding.managed.subscriptionId === fixture.subscriptionId
     )
   );
 }
@@ -375,7 +395,74 @@ export async function prepareTeamThroughUi(
     'GetTok lead must never allocate or copy teammate funding'
   );
   reportStage?.('choose-managed-teammate');
-  const member = await chooseGetTok(page, metered, fixture, team, managedMember);
+  const firstProfileReceipt = await chooseGetTok(page, metered, fixture, team, managedMember);
+  const secondProfile = fixture.profiles[1];
+  reportStage?.('browse-second-profile');
+  await openModel(metered);
+  await metered.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const secondProfileTab = metered.locator(
+    `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(secondProfile.groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+  );
+  await poll('profile browsing ready', async () => !(await secondProfileTab.isDisabled()));
+  await secondProfileTab.click();
+  const browsedModel = metered.locator(
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(secondProfile.groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+  );
+  await poll(
+    'second profile filters the visible model',
+    async () =>
+      (await secondProfileTab.getAttribute('data-state')) === 'active' &&
+      (await browsedModel.isVisible())
+  );
+  assert.deepEqual(
+    (await bindings(page, team)).find((binding) => binding.memberName === managedMember),
+    firstProfileReceipt,
+    'Browsing a profile must preserve the exact participant receipt'
+  );
+  reportStage?.('refresh-browsed-profile');
+  const beforeRefresh = await nativeSnapshot(page);
+  await metered.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+  await poll('fresh catalog and settled participant funding', async () => {
+    const snapshot = await nativeSnapshot(page);
+    return (
+      snapshot.sequence > beforeRefresh.sequence &&
+      snapshot.phase === 'connected' &&
+      !snapshot.refreshing &&
+      !snapshot.stale &&
+      snapshot.status?.freshness === 'current' &&
+      !(await secondProfileTab.isDisabled())
+    );
+  });
+  assert.equal(await secondProfileTab.getAttribute('data-state'), 'active');
+  assert(await browsedModel.isVisible(), 'Refresh must retain the browsed model group');
+  assert.deepEqual(
+    (await bindings(page, team)).find((binding) => binding.memberName === managedMember),
+    firstProfileReceipt,
+    'Catalog refresh must preserve browsing and the original paid receipt'
+  );
+  reportStage?.('choose-second-profile');
+  const member = await chooseGetTok(
+    page,
+    metered,
+    fixture,
+    team,
+    managedMember,
+    undefined,
+    secondProfile.groupId
+  );
+  assert.notEqual(member.gatewayUsageRef, firstProfileReceipt.gatewayUsageRef);
+  assert.notEqual(member.managed!.keyId, firstProfileReceipt.managed!.keyId);
+  await desktop.evidence('native-profile-selection.json', {
+    modelId: fixture.modelId,
+    subscriptionId: fixture.subscriptionId,
+    profiles: fixture.profiles,
+    originalGroupId: firstProfileReceipt.managed!.groupId,
+    selectedGroupId: member.managed!.groupId,
+    browsingAndRefreshRetainedReceipt: true,
+    explicitModelChoiceChangedReceipt: true,
+  });
+  // Existing metered 3+2 requests use the second profile; the lead's 5 uses the first.
+  // No extra inference or altered charge amounts are needed to exercise both paid routes.
   const exhaustionBinding = await chooseGetTok(page, exhaustion, fixture, team, exhaustionMember);
   assert.notEqual(
     member.managed!.keyId,
@@ -594,6 +681,8 @@ export async function assertColdSavedTeam(
       binding.gatewayUsageRef,
       binding.boundAt,
       binding.managed?.keyId,
+      binding.managed?.groupId,
+      binding.managed?.subscriptionId,
       binding.managedModelRoute,
     ]);
   const restored = await bindings(page, owner.selection);
@@ -612,11 +701,59 @@ export async function assertColdSavedTeam(
       .map((member) => JSON.stringify([member.name, member.providerId, member.model]))
       .sort();
   assert.deepEqual(models(saved), models(owner.saved));
+  const selected = restored.find((binding) => binding.memberName === managedMember)?.managed;
+  assert(selected?.groupId && selected.subscriptionId, 'Saved profile identity must be complete');
+  const catalog = await nativeSnapshot(page);
+  const profiles = catalog.models
+    .filter((model) => model.id === selected.modelId)
+    .map(({ groupId, groupName, subscriptionId }) => ({ groupId, groupName, subscriptionId }));
+  assert.equal(profiles.length, 2);
+  const selectedProfile = profiles.find(
+    (profile) =>
+      profile.groupId === selected.groupId && profile.subscriptionId === selected.subscriptionId
+  );
+  assert(selectedProfile?.groupName);
+  const { dialog, target } = await openSavedMemberEditor(desktop, owner.selection, managedMember);
+  await openModel(target);
+  await target.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const activeTab = target.locator(
+    `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(selected.groupId)}][data-subscription-id=${JSON.stringify(selected.subscriptionId)}]`
+  );
+  const selectedModel = target.locator(
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(selected.modelId)}][data-group-id=${JSON.stringify(selected.groupId)}][data-subscription-id=${JSON.stringify(selected.subscriptionId)}]`
+  );
+  await poll(
+    'cold reopen restores the selected profile and model',
+    async () =>
+      (await activeTab.getAttribute('data-state')) === 'active' &&
+      !(await activeTab.isDisabled()) &&
+      (await selectedModel.isVisible())
+  );
+  assert.equal((await activeTab.textContent())?.trim(), selectedProfile.groupName);
+  assert.equal(await target.locator('[data-testid="gettok-profile-option"]').count(), 2);
+  for (const profile of profiles) {
+    assert(profile.groupName);
+    assert(await target.getByRole('tab', { name: profile.groupName, exact: true }).isVisible());
+  }
+  await page.screenshot({
+    path: path.join(desktop.dirs.evidence, 'native-profile-cold-reopen.png'),
+    fullPage: true,
+  });
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(
+    (await bindings(page, owner.selection)).map(identity).sort(),
+    restored.map(identity).sort()
+  );
   await desktop.evidence('host-saved-team-cold-reopen.json', {
     selection: owner.selection,
     runtimeNeverLaunched: true,
     exactFundingRetained: true,
     exactSavedModelsRetained: true,
+    profiles,
+    selectedProfile: { ...selectedProfile, modelId: selected.modelId },
+    visibleProfileRestored: true,
+    inspectionAndCancelRetainedReceipt: true,
   });
 }
 
@@ -1312,7 +1449,26 @@ export async function detachPaidMemberThroughUi(
   assert.equal(savedDetach.before.receipt.boundAt, beforeCancel.boundAt);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   onStage?.('wait-editor-close');
-  await dialog.waitFor({ state: 'hidden' });
+  await dialog.waitFor({ state: 'hidden' }).catch(async (error: unknown) => {
+    // Failure-only: record the visible Save outcome; it never changes the refusal.
+    const outcome = await withDeadline(
+      'read the open editor save outcome',
+      async () => ({
+        error: (await dialog.locator('p.text-red-400').count())
+          ? (await dialog.locator('p.text-red-400').first().innerText()).slice(0, 300)
+          : null,
+        saving: (await dialog.locator('svg.animate-spin').count()) > 0,
+        saveDisabled: await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(),
+      }),
+      10_000
+    ).catch(() => null);
+    await page
+      .screenshot({ path: path.join(desktop.dirs.evidence, 'detach-editor-open.png') })
+      .catch(() => undefined);
+    throw new Error(
+      `Editor stayed open ${JSON.stringify(outcome)}: ${error instanceof Error ? error.message : String(error)}`
+    );
+  });
   onStage?.('verify-saved-request');
   const saved = await invokeBounded<TeamCreateRequest | null>(
     page,

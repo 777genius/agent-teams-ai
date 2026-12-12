@@ -73,6 +73,7 @@ export interface NativeFixture {
   userId: string;
   modelId: string;
   groupId: string;
+  profiles: { groupId: string; groupName: string }[];
   subscriptionId: string;
   meteredCost: boolean;
   denialWitness: string;
@@ -344,6 +345,22 @@ export async function loadFixture(): Promise<NativeFixture> {
     'subscriptionId',
   ] as const)
     assert(typeof fixture[key] === 'string' && fixture[key].length > 0, `Missing fixture ${key}`);
+  assert(
+    Array.isArray(fixture.profiles) &&
+      fixture.profiles.length === 2 &&
+      fixture.profiles.every(
+        (profile) =>
+          typeof profile?.groupId === 'string' &&
+          profile.groupId.length > 0 &&
+          typeof profile.groupName === 'string' &&
+          profile.groupName.trim().length > 0
+      ) &&
+      new Set(fixture.profiles.map((profile) => profile.groupId)).size === 2 &&
+      new Set(fixture.profiles.map((profile) => profile.groupName.trim().toLowerCase())).size ===
+        2 &&
+      fixture.profiles[0].groupId === fixture.groupId,
+    'The native fixture must expose two distinct backend profiles for the same paid model'
+  );
   assert(
     fixture.meteredCost === true,
     'The native fixture must price input tokens at $0.001/token for actual 3→5 usage proof'
