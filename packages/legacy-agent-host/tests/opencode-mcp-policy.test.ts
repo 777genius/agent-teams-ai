@@ -57,7 +57,12 @@ class ControlledChild extends ChildProcess {
 }
 function fixture(
   t: { after(callback: () => void): void },
-  options: { skipPlugin?: boolean; foreignNonce?: boolean; protocolRevision?: string } = {}
+  options: {
+    skipPlugin?: boolean;
+    foreignNonce?: boolean;
+    protocolRevision?: string;
+    onQuery?(pathname: string): void;
+  } = {}
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-opencode-mcp-policy-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -216,6 +221,7 @@ function fixture(
           });
         throw new Error('TEST unexpected native mutation');
       }
+      options.onQuery?.(url.pathname);
       if (url.pathname === '/config') return Response.json(effective);
       if (url.pathname === '/agent') return Response.json([{ name: 'build', mode: 'primary' }]);
       if (url.pathname === '/config/providers')
@@ -384,6 +390,39 @@ test('exact hooked policy qualifies; later unexpected connected server blocks or
     const config = row(JSON.parse(f.captured.environment.OPENCODE_CONFIG_CONTENT!));
     assert.deepEqual(row(config).instructions, ['TEST-existing-instructions']);
     assert.ok(Array.isArray(config.plugin) && config.plugin.includes('TEST-existing-plugin'));
+  } finally {
+    await opened.driver.close();
+    await f.provider.cleanup();
+  }
+});
+
+test('per-submit re-attestation keeps settled readiness while in flight and revokes it only on refusal', async (t) => {
+  const duringProof: boolean[] = [];
+  let observing = false;
+  const f = fixture(t, {
+    protocolRevision: '1.19.5',
+    onQuery: () => {
+      if (observing) duringProof.push(f.provider.isReady());
+    },
+  });
+  const opened = await f.provider.factory.open(f.context.request);
+  try {
+    assert.equal((await opened.driver.checkReadiness()).ok, true);
+    assert.equal(f.provider.isReady(), true);
+    f.addForeign();
+    observing = true;
+    const result = await opened.driver.submit({
+      inputId: 'TEST-input',
+      operationRef: 'TEST-operation',
+      content: 'TEST never sent',
+    });
+    observing = false;
+    assert.equal(result.ok, false);
+    assert.ok(duringProof.length > 0, 'the submit must re-attest over the native API');
+    // Concurrent readers (runtime.read, launch observations) must not see a transient regression.
+    assert.ok(duringProof.every(Boolean), 'an in-flight proof cannot hide settled readiness');
+    assert.equal(f.provider.isReady(), false, 'the refused proof still revokes readiness');
+    assert.equal(f.provider.initialContextEvidence?.(), undefined);
   } finally {
     await opened.driver.close();
     await f.provider.cleanup();

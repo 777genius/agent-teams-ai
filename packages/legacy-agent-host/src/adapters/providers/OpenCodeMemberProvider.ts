@@ -353,8 +353,22 @@ export function createOpenCodeMemberProvider(
         });
       }
     })());
+  // Captured submits re-attest before every native handoff. Readers (runtime.read, launch
+  // observations, dispatch admission) keep the last settled verdict while that proof is in
+  // flight; only the most recently started attestation may publish a new one, and any
+  // refusal or failure still revokes readiness.
+  let attestation = 0;
   const probe = async (signal: AbortSignal): Promise<boolean> => {
-    configurationAccepted = false;
+    const attempt = ++attestation;
+    let accepted = false;
+    try {
+      accepted = await attest(signal);
+      return accepted;
+    } finally {
+      if (attempt === attestation) configurationAccepted = accepted;
+    }
+  };
+  const attest = async (signal: AbortSignal): Promise<boolean> => {
     if (sealed || !context.isCurrent() || !nativeSessionId || !capturedMcpSourceCurrent(profile))
       return false;
     const sessionId = nativeSessionId;
@@ -367,8 +381,7 @@ export function createOpenCodeMemberProvider(
     for (;;) {
       if (!current() || !capturedMcpSourceCurrent(profile)) return false;
       try {
-        configurationAccepted = await qualifyNative(api, sessionId);
-        return configurationAccepted;
+        return await qualifyNative(api, sessionId);
       } catch (error) {
         if (!isOpenCodeRequestTimeout(error) || scoped.aborted || Date.now() >= deadline)
           throw error;
