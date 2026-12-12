@@ -4,7 +4,7 @@ import { fixture } from './native-member-actions-fixture.ts';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { retainLaunchCohortReady, validateLaunchCohortReady } from '../dist/team-launch/launchCohortReady.js';
-import { validateRestoreJournal } from '../dist/team-launch/validateRestoreJournal.js';
+import { restoreSelectionFingerprint, validateRestoreJournal } from '../dist/team-launch/validateRestoreJournal.js';
 import { readHostProjectBoardReadiness } from '../dist/composition/readHostProjectBoardReadiness.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/teamHostProfile.js';
@@ -142,16 +142,23 @@ test('a retained ready cohort survives checkpoint restore publication, replay an
 
   const corruptSource = structuredClone(saved);
   const target = corruptSource.definition.members.find(member => member.memberId === 'A')!;
+  const restoration = corruptSource.restorations![0]!;
   target.restore!.sourceBinding.generation = 'TEST-foreign-source';
-  corruptSource.restorations![0]!.member.restore!.sourceBinding.generation = 'TEST-foreign-source';
+  restoration.member.restore!.sourceBinding.generation = 'TEST-foreign-source';
+  assert.ok(restoration.source?.binding);
+  assert.throws(() => validateRestoreJournal(corruptSource), { code: 'hold', reason: 'restore-journal-corrupt' });
+  restoration.source.binding.generation = 'TEST-foreign-source';
+  restoration.fingerprint = restoreSelectionFingerprint(
+    restoration.member.memberId, restoration.member.restore!.reference, restoration.source
+  );
   corruptSource.definition.rosterRevision = digest({
     scope: corruptSource.definition.rosterScope ?? corruptSource.definition.launchId,
     members: corruptSource.definition.members,
   });
   corruptSource.fingerprint = digest(corruptSource.definition);
-  assert.throws(() => validateRestoreJournal(corruptSource), { code: 'hold', reason: 'restore-journal-corrupt' });
+  assert.doesNotThrow(() => validateRestoreJournal(corruptSource));
   f.store.write(path, corruptSource);
-  assert.throws(() => reopen(), { code: 'hold' });
+  assert.throws(() => reopen(), { code: 'hold', reason: 'cohort-ready-record' });
   f.store.write(path, saved);
   const corruptWitness = structuredClone(saved);
   corruptWitness.cohortReady!.members.find(member => member.memberId === 'A')!.bindingDigest = 'f'.repeat(64);

@@ -144,6 +144,9 @@ test('derived V1 owners finish original reads and preserve pending OAuth before 
 });
 
 test('V1 endpoint handoff retains unknown cleanup and rechecks revocation after original close', async t => {
+  // This cleanup lifecycle fixture owns logical time while real target preparation runs.
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
   for (const mode of ['unknown', 'revoked'] as const) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v1-handoff-refusal-')));
     const path = join(root, 'TEST-native'), bytes = '#!/bin/sh\nexit 0\n';
@@ -158,7 +161,12 @@ test('V1 endpoint handoff retains unknown cleanup and rechecks revocation after 
     const seen: OpenCodeManagementHost[] = [], closes: OpenCodeManagementHost[] = [];
     const closing = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
     let current = true;
-    const run = t.mock.method(OpenCodeManagementHost.prototype, 'run', async function(this: OpenCodeManagementHost) {
+    let originalDeadline = 0;
+    const run = t.mock.method(OpenCodeManagementHost.prototype, 'run', async function(this: OpenCodeManagementHost,
+      ...args: Parameters<OpenCodeManagementHost['run']>) {
+      const remainingMs = args[1]?.timeoutMs;
+      assert.ok(remainingMs !== undefined && remainingMs > 0);
+      assert.equal(Date.now() + remainingMs, originalDeadline, 'preserve the original catalog deadline across preparation');
       seen.push(this); return { profileId: profile.profileId, configRevision: profile.configRevision, providers: [] };
     });
     const close = t.mock.method(OpenCodeManagementHost.prototype, 'close', async function(this: OpenCodeManagementHost) {
@@ -169,14 +177,20 @@ test('V1 endpoint handoff retains unknown cleanup and rechecks revocation after 
     const owner = new ProviderManagementCoordinator([profile, other], () => {
       if (!current) throw new Error('TEST authority revoked');
     }, root);
+    const readCatalog = (input: { profileId: string; configRevision: string }) => {
+      originalDeadline = clock + profile.timeoutMs;
+      const pending = owner.catalog(input);
+      clock += 17;
+      return pending;
+    };
     try {
-      await owner.catalog({ profileId: profile.profileId, configRevision: profile.configRevision });
+      await readCatalog({ profileId: profile.profileId, configRevision: profile.configRevision });
       const input = { profileId: other.profileId, configRevision: other.configRevision };
-      const refused = assert.rejects(owner.catalog(input), mode === 'unknown' ? /held/ : /revoked/);
+      const refused = assert.rejects(readCatalog(input), mode === 'unknown' ? /held/ : /revoked/);
       await entered.promise;
       if (mode === 'revoked') { current = false; closing.resolve(); }
       await refused;
-      if (mode === 'unknown') await assert.rejects(owner.catalog(input), /held/);
+      if (mode === 'unknown') await assert.rejects(readCatalog(input), /held/);
       assert.equal(seen.length, 1, 'no replacement work after unknown cleanup or lost authority');
       assert.ok(closes.length > 0 && closes.every(host => host === seen[0]));
     } finally {
