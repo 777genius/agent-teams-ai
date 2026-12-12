@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2SessionCredential } from '../dist/adapters/providers/OpenCodeV2SessionCredential.js';
 import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
@@ -28,7 +28,7 @@ const testOptions = { concurrency: false, timeout: 15_000 };
 const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
 const refuse = (): never => { throw new ManagementCommandError('held'); };
 
-function fixture(t: TestContext, v2 = false, key: string | undefined = 'TEST-configured-key') {
+async function fixture(t: TestContext, v2 = false, key: string | undefined = 'TEST-configured-key') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-prepared-opencode-account-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home'), data = join(root, 'data'), cwd = join(root, 'workspace');
@@ -55,7 +55,6 @@ function fixture(t: TestContext, v2 = false, key: string | undefined = 'TEST-con
         arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
     } : {}),
   });
-  if (profile.embedded) profile.embedded.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
   let current = true;
   const directories = [home, data, cwd, config, cache].map(path => {
     const stat = lstatSync(path);
@@ -69,17 +68,22 @@ function fixture(t: TestContext, v2 = false, key: string | undefined = 'TEST-con
           stat.dev !== original.dev || stat.ino !== original.ino) refuse();
     }
   };
+  const isCurrent = () => { try { assertLifetime(); return true; } catch { return false; } };
+  if (profile.embedded) profile.embedded.configurationSource =
+    (await PreparedOpenCodeConfigurationSource.fresh(profile, descriptor, isCurrent, assertLifetime)).reference;
   const target = () => PreparedManagementTarget.create(profile,
     { resourceId: 'c'.repeat(64), directories }, descriptor, assertLifetime);
   const input = { commandId: 'TEST-probe', profileId: profile.profileId,
     configRevision: profile.configRevision, providerId, modelId };
   return { root, profile, input, configPath, authPath, writeConfig, target, assertLifetime,
-    isCurrent: () => { try { assertLifetime(); return true; } catch { return false; } },
+    isCurrent,
     revoke: () => { current = false; },
     bytes: () => ({ configuration: readFileSync(configPath, 'utf8'), auth: readFileSync(authPath, 'utf8') }) };
 }
 
 function deferredCrypto(t: TestContext) {
+  const originalScrypt = crypto.scrypt;
+  const originalWork: (() => Promise<void>)[] = [];
   const callbacks: Parameters<typeof crypto.scrypt>[4][] = [], buffers: Buffer[] = [];
   const work: Promise<unknown>[] = [];
   let calls = 0, enter!: () => void;
@@ -88,10 +92,18 @@ function deferredCrypto(t: TestContext) {
     assert.ok(Buffer.isBuffer(input)); assert.ok(Buffer.isBuffer(salt));
     assert.equal(length, 32);
     assert.deepEqual(options, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
-    calls++; buffers.push(input, salt); callbacks.push(callback); enter();
+    calls++; buffers.push(input, salt); callbacks.push(callback);
+    originalWork.push(() => new Promise<void>((resolve, reject) => {
+      originalScrypt(input, salt, length, options, (error, derived) => {
+        callback(error, derived);
+        if (error) reject(error); else resolve();
+      });
+    }));
+    enter();
   });
   syncBuiltinESMExports();
   const finish = () => {
+    originalWork.shift();
     const callback = callbacks.shift();
     assert.ok(callback, 'TEST expected the actual pending crypto callback');
     callback(null, Buffer.alloc(32, 0x61));
@@ -107,11 +119,17 @@ function deferredCrypto(t: TestContext) {
     } finally { clearTimeout(timer); t.mock.restoreAll(); syncBuiltinESMExports(); }
   });
   return { entered, buffers, finish, calls: () => calls,
+    nextEntry: () => new Promise<void>(resolve => { enter = resolve; }),
+    finishOriginal() {
+      const callback = callbacks.shift(), work = originalWork.shift();
+      assert.ok(callback && work, 'TEST expected the actual pending original crypto invocation');
+      return work();
+    },
     track<T>(pending: Promise<T>): Promise<T> { work.push(pending); void pending.catch(() => {}); return pending; } };
 }
 
 test('V1 account identity derives the complete configured raw key under the original descriptor', testOptions, async t => {
-  const f = fixture(t), target = await f.target(), before = f.bytes();
+  const f = await fixture(t), target = await f.target(), before = f.bytes();
   const account = await prepareOpenCodeProbeAccount({
     profile: f.profile, input: f.input, target, isCurrent: f.isCurrent, assertOperationOriginal: f.assertLifetime,
   });
@@ -128,7 +146,7 @@ test('V1 account identity derives the complete configured raw key under the orig
 });
 
 test('V2 prepared configuration is the exact bound session capture while strict account freshness sees a later Save', testOptions, async t => {
-  const f = fixture(t, true), target = await f.target(), before = f.bytes();
+  const f = await fixture(t, true), target = await f.target(), before = f.bytes();
   const account = await prepareOpenCodeProbeAccount({
     profile: f.profile, input: f.input, target, isCurrent: f.isCurrent, assertOperationOriginal: f.assertLifetime,
   });
@@ -152,7 +170,7 @@ test('V2 prepared configuration is the exact bound session capture while strict 
 });
 
 test('cold account verification requires both the supplied original descriptor and protected digest', testOptions, async t => {
-  const f = fixture(t), target = await f.target(), before = f.bytes();
+  const f = await fixture(t), target = await f.target(), before = f.bytes();
   const first = await prepareOpenCodeProbeAccount({
     profile: f.profile, input: f.input, target, isCurrent: f.isCurrent, assertOperationOriginal: f.assertLifetime,
   });
@@ -174,14 +192,22 @@ test('cold account verification requires both the supplied original descriptor a
 });
 
 test('a deferred native file captures only its original auth proof before allocation', testOptions, async t => {
-  const f = fixture(t, true, '{file:TEST-manual-key}'), target = await f.target(), before = f.bytes();
+  const f = await fixture(t, true, '{file:TEST-manual-key}'), target = await f.target(), before = f.bytes();
   const boundary = deferredCrypto(t);
   const pending = boundary.track(prepareOpenCodeProbeAccount({
     profile: f.profile, input: f.input, target, isCurrent: f.isCurrent, assertOperationOriginal: f.assertLifetime,
   }));
   await boundary.entered;
   assert.equal(boundary.calls(), 1);
+  assert.equal(JSON.parse(boundary.buffers[0]!.toString('utf8')).domain,
+    'agent-teams/opencode-ordinary-credential/v1');
+  const configurationEntered = boundary.nextEntry();
   boundary.finish();
+  await configurationEntered;
+  assert.equal(boundary.calls(), 2);
+  assert.equal(JSON.parse(boundary.buffers[2]!.toString('utf8')).domain,
+    'agent-teams/opencode-configuration-source/v2');
+  await boundary.finishOriginal();
   const account = await pending;
   assert.ok(account.configuration?.selectedFile);
   assert.ok(account.authCredential);
@@ -189,13 +215,13 @@ test('a deferred native file captures only its original auth proof before alloca
   assert.equal(account.credential, undefined);
   assert.equal(account.hasAccount(), false);
   assert.equal(account.digest, undefined);
-  assert.equal(boundary.calls(), 1, 'no unknown native file material is invented or derived');
+  assert.equal(boundary.calls(), 2, 'only the original auth and retained configuration derive; no unknown native file material is invented');
   assert.deepEqual(f.bytes(), before);
 });
 
 for (const change of ['configuration', 'profile', 'owner', 'cancel'] as const) {
   test('original ' + change + ' loss during account preparation cannot issue a proof', testOptions, async t => {
-    const f = fixture(t), target = await f.target(), boundary = deferredCrypto(t);
+    const f = await fixture(t), target = await f.target(), boundary = deferredCrypto(t);
     let preparing = true, issued = false;
     const pending = boundary.track(prepareOpenCodeProbeAccount({
       profile: f.profile, input: f.input, target, isCurrent: f.isCurrent,
@@ -218,7 +244,7 @@ for (const change of ['configuration', 'profile', 'owner', 'cancel'] as const) {
 }
 
 test('preclaim admission prepares once and its exact synchronous factory is single-use', testOptions, async t => {
-  const f = fixture(t), target = await f.target();
+  const f = await fixture(t), target = await f.target();
   let dispatches = 0, preparing = true;
   const ports: ProviderModelProbePreparationPorts = {
     processCustody: undefined, assertCurrent: f.assertLifetime,
@@ -243,7 +269,7 @@ test('preclaim admission prepares once and its exact synchronous factory is sing
 
 for (const loss of ['cancel', 'deadline'] as const) {
   test('clean native custody can close during evidence crypto after original ' + loss, testOptions, async t => {
-    const f = fixture(t), target = await f.target();
+    const f = await fixture(t), target = await f.target();
     const account = await prepareOpenCodeProbeAccount({
       profile: f.profile, input: f.input, target, isCurrent: f.isCurrent, assertOperationOriginal: f.assertLifetime,
     });
@@ -275,7 +301,7 @@ for (const loss of ['cancel', 'deadline'] as const) {
 }
 
 test('unconfirmed native cleanup never enters evidence-only crypto or claims a clean release', testOptions, async t => {
-  const f = fixture(t), target = await f.target();
+  const f = await fixture(t), target = await f.target();
   const account = await prepareOpenCodeProbeAccount({
     profile: f.profile, input: f.input, target, isCurrent: f.isCurrent, assertOperationOriginal: f.assertLifetime,
   });
@@ -299,7 +325,7 @@ test('unconfirmed native cleanup never enters evidence-only crypto or claims a c
 
 for (const change of ['configuration', 'selection'] as const) {
   test('the exact pre-KDF normalized ' + change + ' cannot be replaced during preparation', testOptions, async t => {
-    const f = fixture(t, true), target = await f.target();
+    const f = await fixture(t, true), target = await f.target();
     const first = await prepareOpenCodeProbeAccount({
       profile: f.profile, input: f.input, target, isCurrent: f.isCurrent,
       assertOperationOriginal: f.assertLifetime,

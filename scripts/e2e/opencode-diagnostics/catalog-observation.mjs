@@ -1,6 +1,48 @@
 import assert from 'node:assert/strict';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Failure-only DOM/clipboard read; no action, provider call or opaque value is retained. */
+export async function readVersionCopyFailure(document, navigator, { point, previousClipboard, scenario }) {
+  try {
+    const alert = document.querySelector('[data-testid="opencode-version-diagnostics"]');
+    const button = alert?.querySelector('button'), label = button?.innerText?.slice(0, 64) ?? '';
+    const box = button?.getBoundingClientRect();
+    const geometry = Boolean(box && [box.x, box.y, box.width, box.height].every(Number.isFinite) &&
+      box.width > 0 && box.height > 0);
+    const originalPoint = point && [point.x, point.y].every(Number.isFinite);
+    const hit = originalPoint ? document.elementFromPoint(point.x, point.y) : null;
+    const fallback = alert?.querySelector('[role="status"]');
+    let clipboard, clipboardRead = 'unavailable';
+    if (typeof navigator.clipboard?.readText === 'function') {
+      try {
+        const value = await navigator.clipboard.readText();
+        clipboardRead = typeof value !== 'string' ? 'nontext' : value.length > 16384 ? 'oversized' : 'fulfilled';
+        if (clipboardRead === 'fulfilled') clipboard = value;
+      } catch { clipboardRead = 'rejected'; }
+    }
+    return {
+      available: true,
+      alertVisible: Boolean(alert?.isConnected && alert.getClientRects().length),
+      versionProbeVisible: Boolean(alert?.innerText?.slice(0, 16384).includes('version_probe')),
+      buttonPresent: Boolean(button), buttonConnected: button?.isConnected === true,
+      buttonDisabled: button ? button.disabled === true : null,
+      copyLabel: !button ? 'absent' : label.includes('Copied') ? 'copied' : label.includes('Copy') ? 'copy' : 'other',
+      copyFallbackVisible: Boolean(fallback?.getClientRects().length),
+      currentGeometry: geometry,
+      originalPointHitsCurrentButton: Boolean(originalPoint && button && (hit === button || button.contains(hit))),
+      originalPointMatchesCurrentCenter: Boolean(originalPoint && geometry &&
+        point.x === box.x + box.width / 2 && point.y === box.y + box.height / 2),
+      clipboardRead,
+      clipboardChanged: clipboard === undefined || typeof previousClipboard !== 'string' ? null : clipboard !== previousClipboard,
+      clipboardVersionProbe: clipboard === undefined ? null : clipboard.includes('version_probe'),
+      clipboardReportId: clipboard === undefined ? null : /reportId: oc-[a-f0-9]{32}/.test(clipboard),
+      clipboardExpectedFailure: clipboard === undefined ? null :
+        clipboard.includes(scenario === 'version-timeout' ? 'timedOut: true' : 'Exit code: 9'),
+      clipboardContainsFixtureSecret: clipboard === undefined ? null : clipboard.includes('DO_NOT_COPY_THIS_SECRET'),
+    };
+  } catch { return { available: false }; }
+}
+
 // Test-only observation at the public preload bridge boundary, before contextBridge
 // freezes it. The original call, promise, response and rejection are untouched.
 // Only armed catalog calls and closed public version-status/invalidation fields are kept.

@@ -8,7 +8,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { observeCatalogBridge, installObservedCatalogBridge } from './catalog-observation.mjs';
+import { observeCatalogBridge, installObservedCatalogBridge, readVersionCopyFailure } from './catalog-observation.mjs';
 import { isDiagnosticRestartReady } from './diagnostic-restart.mjs';
 import { projectCountsFailure } from './real-runtime.mjs';
 import {
@@ -40,7 +40,9 @@ import {
 } from './packaged-verify.mjs';
 
 async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false,
-  unchangedClipboard = false, retireDuringClipboard = false, absentControl = false } = {}) {
+  unchangedClipboard = false, retireDuringClipboard = false, absentControl = false,
+  missingPointReads = 0, failureObservationUnavailable = false, captureClipboardError = false,
+  failureClipboard, copyFallback = false } = {}) {
   const source = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const start = source.indexOf('        let found');
   const end = source.indexOf('\n        console.log(\n', start);
@@ -57,8 +59,12 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
       get innerText() { state.textReads++; return label; } };
   };
   let button = makeButton(offset);
-  const makeAlert = (copyButton) => ({ innerText: 'TEST version_probe Exit code: 9', querySelector(selector) {
-    assert.equal(selector, 'button'); return copyButton;
+  const makeAlert = (copyButton) => ({ isConnected: true, getClientRects: () => [{}],
+    innerText: 'TEST version_probe Exit code: 9', querySelector(selector) {
+    if (selector === '[role="status"]') return copyFallback ? { getClientRects: () => [{}] } : null;
+    assert.equal(selector, 'button');
+    if (missingPointReads > 0) { missingPointReads--; return null; }
+    return copyButton;
   } });
   let alert = makeAlert(button);
   const document = {
@@ -72,11 +78,14 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
   };
   const navigator = { clipboard: { readText() {
     state.clipboardReads++;
+    if (captureClipboardError && state.clipboardReads === 2) throw new Error('TEST private clipboard failure');
     // The original pending Refresh may retire its alert during this awaited clipboard read.
     if (retireDuringClipboard && state.clipboardReads === 1) { visible = false; button.isConnected = false; }
     return clipboard;
   } } };
   const evaluate = async expression => {
+    if (failureObservationUnavailable && expression.includes('readVersionCopyFailure'))
+      throw new Error('TEST private observation failure');
     const value = runInNewContext(expression, { document, navigator });
     // Model the existing badge expiring after its successful original read, before any later read.
     if (expiresAfterWitness && value === 'Copied') label = 'Copy';
@@ -86,11 +95,11 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
     assert.equal(method, 'Input.dispatchMouseEvent'); state.clicks.push(input.type); state.points.push([input.x, input.y]);
     if (input.type === 'mouseReleased') {
       label = neverCopied ? 'Copy' : 'Copied';
-      if (!unchangedClipboard) clipboard = report;
+      if (!unchangedClipboard) clipboard = failureClipboard ?? report;
     }
   };
   const run = runInNewContext(`(async () => {${source.slice(start, end)}\n})`, {
-    assert, root, scenario: 'version-exit', afterRestart: false, path, evaluate, send,
+    assert, root, scenario: 'version-exit', afterRestart: false, path, evaluate, send, Buffer, readVersionCopyFailure,
     delay: async ms => {
       state.pauses.push(ms);
       if (ms === 1000 && retireDuringClipboard && !visible && !absentControl) {
@@ -121,8 +130,62 @@ test('original version Copy still refuses missing acknowledgement and unchanged 
     await assert.rejects(h.run, options.neverCopied ? /Copy did not complete/ : /Clipboard retained a previous report/);
     assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
     assert.deepEqual(h.state.pauses, options.neverCopied ? Array(30).fill(100) : []);
-    assert.equal(h.state.clipboardReads, options.neverCopied ? 1 : 2);
-    assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
+    assert.equal(h.state.clipboardReads, 2, 'only the Copy failure adds its one diagnostic clipboard read');
+    assert.equal(h.state.logReads, 0);
+    if (options.neverCopied) {
+      assert.equal(h.state.writes.length, 1);
+      assert.equal(h.state.writes[0].file, '/TEST-version-copy/version-copy-failure.json');
+      const diagnostic = JSON.parse(h.state.writes[0].text);
+      assert.equal(diagnostic.available, true); assert.equal(diagnostic.copyLabel, 'copy');
+    } else assert.deepEqual(h.state.writes, []);
+  }
+});
+
+test('actual failed version Copy emits only bounded closed facts and retains original input and wait budgets', async () => {
+  const privateId = 'oc-' + 'f'.repeat(32);
+  const h = await actualVersionCopy({ neverCopied: true, copyFallback: true,
+    failureClipboard: `version_probe\nreportId: ${privateId}\nExit code: 9\nDO_NOT_COPY_THIS_SECRET /TEST/private-path private-error` });
+  await assert.rejects(h.run, error => error.code === 'ERR_ASSERTION' && error.message === 'Copy did not complete');
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, Array(30).fill(100));
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.logReads, 0);
+  assert.equal(h.state.writes.length, 1);
+  const text = h.state.writes[0].text, diagnostic = JSON.parse(text);
+  assert(Buffer.byteLength(text, 'utf8') <= 2048);
+  for (const value of [privateId, 'DO_NOT_COPY_THIS_SECRET', '/TEST/private-path', 'private-error', h.report])
+    assert(!text.includes(value));
+  assert.deepEqual(diagnostic, {
+    schemaVersion: 1, phase: 'version-copy', scenario: 'version-exit', refreshClicked: false,
+    observerAvailable: false, available: true, alertVisible: true, versionProbeVisible: true,
+    buttonPresent: true, buttonConnected: true, buttonDisabled: false, copyLabel: 'copy',
+    copyFallbackVisible: true, currentGeometry: true, originalPointHitsCurrentButton: true,
+    originalPointMatchesCurrentCenter: true, clipboardRead: 'fulfilled', clipboardChanged: true,
+    clipboardVersionProbe: true, clipboardReportId: true, clipboardExpectedFailure: true,
+    clipboardContainsFixtureSecret: true,
+  });
+});
+
+test('unavailable or oversized failure observations never replace the original Copy assertion', async () => {
+  for (const options of [{ failureObservationUnavailable: true }, { captureClipboardError: true },
+    { failureClipboard: 'DO_NOT_COPY_THIS_SECRET'.repeat(1000) }]) {
+    const h = await actualVersionCopy({ neverCopied: true, ...options });
+    await assert.rejects(h.run, error => error.code === 'ERR_ASSERTION' && error.message === 'Copy did not complete');
+    assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+    assert.deepEqual(h.state.pauses, Array(30).fill(100));
+    assert.equal(h.state.clipboardReads, options.failureObservationUnavailable ? 1 : 2);
+    assert.equal(h.state.logReads, 0); assert.equal(h.state.writes.length, 1);
+    const text = h.state.writes[0].text, diagnostic = JSON.parse(text);
+    assert(Buffer.byteLength(text, 'utf8') <= 2048);
+    assert(!text.includes('DO_NOT_COPY_THIS_SECRET')); assert(!text.includes('private'));
+    if (options.failureObservationUnavailable) assert.deepEqual(diagnostic,
+      { schemaVersion: 1, phase: 'version-copy', scenario: 'version-exit', refreshClicked: false,
+        observerAvailable: false, available: false });
+    else {
+      assert.equal(diagnostic.available, true);
+      assert.equal(diagnostic.clipboardRead, options.captureClipboardError ? 'rejected' : 'oversized');
+      for (const key of ['clipboardChanged', 'clipboardVersionProbe', 'clipboardReportId',
+        'clipboardExpectedFailure', 'clipboardContainsFixtureSecret']) assert.equal(diagnostic[key], null);
+    }
   }
 });
 
@@ -142,6 +205,26 @@ test('original version Copy exhausts only its existing wait when the current con
   await assert.rejects(h.run, /Version diagnostic alert not visible/);
   assert.deepEqual(h.state.pauses, Array(90).fill(1000));
   assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+  assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
+});
+
+test('original version Copy waits through a missing point within its original observations', async () => {
+  const h = await actualVersionCopy({ missingPointReads: 1 });
+  await h.run();
+  assert.deepEqual(h.state.pauses, [1000]);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.points, [[60, 32], [60, 32]]);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.textReads, 1);
+  assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('original version Copy refuses a permanently missing point after its original ninety observations', async () => {
+  const h = await actualVersionCopy({ missingPointReads: 90 });
+  await assert.rejects(h.run, /Current version diagnostic Copy control unavailable/);
+  assert.deepEqual(h.state.pauses, Array(90).fill(1000));
+  assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+  assert.equal(h.state.clipboardReads, 1); assert.equal(h.state.textReads, 0);
   assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
 });
 

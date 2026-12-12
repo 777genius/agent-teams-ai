@@ -160,7 +160,7 @@ describe('ordinary Windows Host bootstrap', () => {
     };
     const input: HostProfileFacts & {
       windowsBroker: typeof windowsBroker;
-      hostEnvironment: typeof environment;
+      hostEnvironment: typeof environment & { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: string };
     } = {
       ownerId: 'desktop-host',
       ownerRevision: 'v1',
@@ -173,7 +173,7 @@ describe('ordinary Windows Host bootstrap', () => {
       node: { path: 'C:\\TEST\\node\\node.exe', sha256: hash('node'), version: 'v24.21.0' },
       hostEntry: { path: 'C:\\TEST\\cli.js', sha256: hash('entry') },
       windowsBroker,
-      hostEnvironment: environment,
+      hostEnvironment: { ...environment, LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' },
       claude: {
         executable,
         environment,
@@ -209,6 +209,9 @@ describe('ordinary Windows Host bootstrap', () => {
     });
     const descriptorEnvironment: Record<string, string> = descriptor.owners[0]!.profile.env;
     expect(descriptorEnvironment).toMatchObject(environment);
+    expect(descriptorEnvironment.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS).toBe('1');
+    for (const native of [...profile.runtime.providerTemplates, ...profile.management])
+      expect(native.environment.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS).toBeUndefined();
     expect(descriptorEnvironment.PATH).not.toContain('/usr/bin');
   });
 });

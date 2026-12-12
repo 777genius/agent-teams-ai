@@ -9,7 +9,9 @@ import { runInNewContext } from 'node:vm';
 import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import {
   FileRuntimeSourceIndex,
+  readStoredRuntimeSourcePublication,
   runtimeSourcePublicationRecord,
+  validateRuntimeSourceHistory,
 } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { PreparedOpenCodeConfigurationSource } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeConfigurationSource.js';
@@ -25,7 +27,10 @@ import {
   protectedRuntimeSourceRevision,
   runtimeSourceFamilyAddress,
 } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
-import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import {
+  ManagementCommandError,
+  storedManagementCommandSchema,
+} from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import {
@@ -119,12 +124,29 @@ function decodeRetained(evidence: Awaited<ReturnType<typeof retainedEvidence>>) 
 
 async function retained(assertions: (fixture: ReturnType<typeof decodeRetained>) => void) {
   const evidence = await retainedEvidence();
+  const original = structuredClone(evidence);
   withTuple('linux', 'x64', () => assertions(decodeRetained(evidence)));
+  assert.deepEqual(evidence, original, 'all retained checks preserve the immutable archive');
 }
 
 test('retained c226 records remain inspectable without authorizing markerless material', () =>
   retained(({ evidence, profile, commands, publication, command, authority }) => {
     // Preserve the immutable archive's recorded joins, without minting current authority for it.
+    const input = readStoredRuntimeSourcePublication(publication);
+    assert.deepEqual(input, JSON.parse(publication.publicationJson!));
+    assert.equal(input.commandId, publication.commandId);
+    assert.equal(input.grant.targetId, publication.sourceId);
+    assert.deepEqual(
+      readStoredRuntimeSourcePublication(publication, {
+        revision: publication.revision,
+        previousRevision: input.expectedRevision,
+        commandId: input.commandId,
+        grant: input.grant,
+        candidate: input.candidate,
+        ...(input.intent ? { intent: input.intent } : {}),
+      }),
+      input
+    );
     assert.throws(() => assert.equal(command.profileId, profile.management![0]!.profileId));
     assert.equal(publication.selectionFingerprintKdf, undefined);
     assert.equal(command.selectionFingerprintKdf, undefined);
@@ -144,7 +166,7 @@ test('retained c226 records remain inspectable without authorizing markerless ma
     );
     assert.throws(
       () => bindDesktopV2ManagementReceipt(authority, commands, command, 'reject-key'),
-      { code: 'held' }
+      (error: unknown) => error instanceof ManagementCommandError && error.code === 'held'
     );
   }));
 
@@ -218,7 +240,7 @@ test('retired c226 publications cannot be revived by internally rehashed replace
 
 test('retired c226 source history cannot authorize markerless material', () =>
   retained(({ publication, authority, commands, command }) => {
-    const input = JSON.parse(publication.publicationJson!);
+    const input = readStoredRuntimeSourcePublication(publication);
     const body = {
       schemaVersion: 1,
       records: [
@@ -240,9 +262,12 @@ test('retired c226 source history cannot authorize markerless material', () =>
       ],
     };
     const index = { ...body, digest: runtimeDigest(body) };
-    assert.throws(() => assertDesktopV2ManagementSourceHistory(authority, commands, index), {
-      code: 'held',
-    });
+    const readOriginal = (commandId: string) => commands.find((row) => row.commandId === commandId);
+    validateRuntimeSourceHistory({ ...body, schemaVersion: 1 }, { read: readOriginal });
+    assert.throws(
+      () => assertDesktopV2ManagementSourceHistory(authority, commands, index),
+      (error: unknown) => error instanceof ManagementCommandError && error.code === 'held'
+    );
     assert.throws(() => assertDesktopV2ManagementSourceHistory(authority, [command], index));
     assert.throws(() =>
       assertDesktopV2ManagementSourceHistory(authority, [...commands, publication], index)
@@ -268,6 +293,7 @@ test('retired c226 source history cannot authorize markerless material', () =>
         digest: 'f'.repeat(64),
       })
     );
+    validateRuntimeSourceHistory({ ...body, schemaVersion: 1 }, { read: readOriginal });
   }));
 
 test('protected V2 Settings publication and native probe namespace require the existing physical identity and exact original rows', async (t) => {
@@ -376,6 +402,9 @@ test('protected V2 Settings publication and native probe namespace require the e
     const proofs = await prepareDesktopV2ManagementSourceProofs(authority, [command]);
     const selected = readDesktopV2ManagementPublication(authority, command, false, proofs);
     assert.equal(selected.evidence.revision, revision);
+    assert.deepEqual(selected.profile.executable, seed.executable);
+    assert.deepEqual(selected.profile.environment, seed.environment);
+    assert.equal(selected.profile.accountBinding, seed.accountBinding);
     assert.deepEqual(await Promise.all([readFile(headerPath), readFile(recordPath)]), before);
     await assert.rejects(
       prepareDesktopV2ManagementSourceProofs(authority, [
@@ -427,6 +456,7 @@ test('protected V2 Settings publication and native probe namespace require the e
     assert.equal(bound.evidence.sourceId, command.sourceId);
     assert.equal(bound.evidence.revision, revision);
     assert.equal(bound.profile.profileId, probe.profileId);
+    assert.deepEqual(bound.profile, selected.profile);
     assert.deepEqual(bound.profile.executable, seed.executable);
     assert.deepEqual(bound.profile.environment, seed.environment);
     assert.equal(bound.profile.accountBinding, seed.accountBinding);
@@ -575,24 +605,28 @@ test('protected V2 Settings publication and native probe namespace require the e
               .length,
             2
           );
-          if (loss === 'deleted') {
-            // These counterexamples start from an accepted protected history, not a retired archive.
-            for (const changed of [
-              [probe], [...commands, command],
-              commands.map((row) => ({ ...row, phase: 'held' as const })),
-            ])
-              assert.throws(() => assertDesktopV2ManagementSourceHistory(
-                authority, changed, rawIndex, false, captured
-              ));
-            const { digest: _digest, ...body } = structuredClone(rawIndex);
-            body.current[0].revision = 'f'.repeat(64);
+          // These counterexamples start from an accepted protected history, not a retired archive.
+          for (const changed of [
+            [probe], [...commands, command],
+            commands.map((row) => ({ ...row, phase: 'held' as const })),
+          ])
             assert.throws(() => assertDesktopV2ManagementSourceHistory(
-              authority, commands, { ...body, digest: runtimeDigest(body) }, false, captured
+              authority, changed, rawIndex, false, captured
             ));
-            assert.throws(() => assertDesktopV2ManagementSourceHistory(
-              authority, commands, { ...rawIndex, digest: 'f'.repeat(64) }, false, captured
-            ));
-          }
+          const { digest: _digest, ...body } = structuredClone(rawIndex);
+          body.current[0].revision = 'f'.repeat(64);
+          assert.throws(() => assertDesktopV2ManagementSourceHistory(
+            authority, commands, { ...body, digest: runtimeDigest(body) }, false, captured
+          ));
+          assert.throws(() => assertDesktopV2ManagementSourceHistory(
+            authority, commands, { ...rawIndex, digest: 'f'.repeat(64) }, false, captured
+          ));
+          assert.equal(
+            assertDesktopV2ManagementSourceHistory(authority, commands, rawIndex, false, captured).length,
+            2,
+            'caller-history refusals do not retire the actual protected originals'
+          );
+          assert.deepEqual(await Promise.all(paths.map((path) => readFile(path))), originals);
           const observe = () =>
             loss === 'deleted'
               ? readDesktopV2ManagementPublication(authority, command, false, captured)
@@ -1094,11 +1128,12 @@ test('original Host rejects old other-project cwd and accepts only its separate 
       cwd: join(evidence.root, 'workspace-other'),
     };
     profile.management!.push(other);
-    evidence.descriptor.management[2].profileId = other.profileId;
+    const descriptor = structuredClone(evidence.descriptor);
+    descriptor.management[2].profileId = other.profileId;
     const corrected = captureDesktopV2ManagementAuthority(
       evidence.root,
       profile,
-      evidence.descriptor
+      descriptor
     );
     assert.deepEqual(
       corrected.grants.map((grant) => selectRuntimeSourceSeed(profile, grant).profileId),

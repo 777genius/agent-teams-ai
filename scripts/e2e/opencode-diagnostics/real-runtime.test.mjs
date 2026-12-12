@@ -185,6 +185,40 @@ test('retained Host stages preserve finite producer facts and original outcomes 
     assert(!stored.includes(privateField));
 });
 
+test('retained V1 catalog failures preserve every closed boundary and reject private or unknown variants', async t => {
+  const { root, logs } = await logFixture(t);
+  const phases = ['capture-failed', 'initialize-failed', 'prepare-failed', 'admission-failed',
+    'v1-read-failed', 'v1-result-failed', 'failure-truncated'];
+  const inputKinds = ['directory', 'include-models', 'explicit-provider'];
+  const valid = phases.map((phase, index) => catalogStage(phase, {
+    inputKind: inputKinds[index % inputKinds.length],
+  }));
+  const invalid = [
+    ...phases.map(phase => catalogStage(phase, { token: 'TEST-private-token' })),
+    catalogStage('v1-read-failed:TEST-private'),
+    catalogStage('v1-read-failed', { requestIdHash: 'TEST-private-request' }),
+    catalogStage('v1-read-failed', { hostPid: undefined }),
+    catalogStage('v1-read-failed', { hostPid: 1 }),
+    catalogStage('v1-read-failed', { inputKind: 'TEST-private-provider' }),
+  ];
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'),
+    valid.slice(0, 3).map(value => hostStageLog(value)).join(''));
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    valid.slice(3).map(value => hostStageLog(value)).join('') +
+    invalid.map(value => hostStageLog(value)).join('') + outcomeLog(finiteOutcome));
+  const receipt = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.hostStages, valid.map(({ phase, inputKind }) => ({ kind: 'catalog', phase, inputKind })));
+  assert.deepEqual(receipt.outcomes, [finiteOutcome]);
+  assert.equal(receipt.hostStagesTruncated, false); assert.equal(receipt.truncated, false);
+  const stored = await readFile(path.join(root, 'real-runtime-management.json'), 'utf8');
+  assert.deepEqual(JSON.parse(stored), receipt);
+  const appended = await readFile(path.join(root, 'verify-real-connected.txt'), 'utf8');
+  assert.equal(appended, '\nE2E_RUNTIME_MANAGEMENT=' + JSON.stringify(receipt) + '\n');
+  for (const privateField of ['requestIdHash', 'hostPid', 'TEST-private', 'a'.repeat(64)]) {
+    assert(!stored.includes(privateField)); assert(!appended.includes(privateField));
+  }
+});
+
 test('retained Host stages reject wrong provenance, private fields and malformed producer boundaries', async t => {
   const { root, logs } = await logFixture(t);
   const invalidMetadata = [{ phase: 'TEST-private' }, { code: 'TEST-private' }, { stage: 'ready' },

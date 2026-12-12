@@ -171,6 +171,32 @@ export function createRuntimeLifecyclePorts(options: {
   };
 }
 
+/** A refused original still seals every later launch and already-owned provider. */
+export function sealRuntimeEntries(
+  launches: Iterable<{ launch: Pick<TeamLaunchOwner, 'seal'> }>,
+  entries: Iterable<{ provider?: { seal(): void } }>
+): void {
+  let failure: { error: unknown } | undefined;
+  for (const { launch } of launches) {
+    try { launch.seal(); } catch (error) { failure ??= { error }; }
+  }
+  for (const entry of entries) {
+    try { entry.provider?.seal(); } catch (error) { failure ??= { error }; }
+  }
+  if (failure) throw failure.error;
+}
+
+/** Preserve the first seal refusal after joining the original owned cleanup. */
+export async function closeRuntimeAfterSeal(
+  seal: () => void,
+  close: () => Promise<void>
+): Promise<void> {
+  let failure: { error: unknown } | undefined;
+  try { seal(); } catch (error) { failure = { error }; }
+  try { await close(); } catch (error) { failure ??= { error }; }
+  if (failure) throw failure.error;
+}
+
 /** Existing owned cleanup continues for every installed entry before retained unavailable debt is checked. */
 export async function closeRuntimeEntries(options: {
   runtime: RuntimeOwner;

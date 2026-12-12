@@ -69,8 +69,10 @@ async function providerScenario(sandbox: string, broker: string, actor: string,
     attach(context) {
       assert.equal(custodyPort, undefined, 'One original Host attachment for a healthy restart');
       const original = physical.attach(context); custodyPort = original; hostExited = context.hostExited;
-      return { ...original, async handle(call) {
+      return { ...original, async handle(call, admission) {
         try {
+          // Launcher qualification precedes allocation and retains its original admission context.
+          if (call.operation === 'qualify-launcher') return await original.handle(call, admission);
           if (call.operation === 'allocate') {
             assert.ok(roots.length < (provider === 'codex' ? 2 : 1));
             assert.equal(roots.some(root => root.capability === call.capability), false);
@@ -88,7 +90,7 @@ async function providerScenario(sandbox: string, broker: string, actor: string,
               counts: { allocate: 0, prepare: 0, resume: 0, stop: 0, release: 0 }, order: [], nativeInputs: 0 });
           }
           const allocation = roots.find(root => root.capability === call.capability); assert.ok(allocation);
-          const value = await original.handle(call);
+          const value = await original.handle(call, admission);
           if (value.operation === 'allocate') { counts.allocate++; allocation.counts.allocate++; }
           if (value.operation === 'prepare') {
             counts.prepare++; allocation.counts.prepare++; assert.equal(allocation.root, undefined);

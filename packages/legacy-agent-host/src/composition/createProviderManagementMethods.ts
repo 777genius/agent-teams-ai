@@ -15,6 +15,7 @@ import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2Selec
 import { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
 import { readOpenCodeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
 import { createOpenCodeCatalogDiagnostic } from '../adapters/providers/createClaudeCloseDiagnostic.js';
+import { createCatalogFailureDiagnostic, type CatalogFailurePhase } from '../diagnostics/catalogFailure.js';
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import type { HostHandlerContext, HostMethod } from '../index.js';
@@ -450,65 +451,75 @@ export async function readProviderCatalog(
     .strict()
     .parse(raw);
   const admittedAt = Date.now();
-  ports.assertCurrent();
-  const original = ports.captureNativeSelection(input);
-  if (ports.initializeProfiles) await ports.initializeProfiles();
-  const process = await original.prepare(
-    () => ports.assertCurrent(),
-    (selected, current, source) => {
-      if (selected.provider !== 'opencode') throw new ManagementCommandError('invalid');
-      return ports.prepareProfileTarget(selected, current, source);
-    },
-    (selected) => admittedAt + selected.timeoutMs
-  );
-  process.assertCurrent();
-  const profile = ports.select(input.profileId, input.configRevision);
-  const deadline = admittedAt + profile.timeoutMs;
-  if (Date.now() >= deadline) throw new ManagementCommandError('held');
-  if (profile.nativeGeneration === 'v2') {
-    const target = ports.credentialTarget(profile);
-    const observe = createOpenCodeCatalogDiagnostic(requestId, input);
-    // Status, directory and provider reads share this original metadata owner.
-    // Complete the whole previous read before another mode can close its child.
-    const previous = ports.v2CatalogReads.get(profile.profileId) ?? Promise.resolve();
-    const pending = previous
-      .catch(() => {})
-      .then(async () => {
-        observe('started');
-        const current = ports.select(input.profileId, input.configRevision);
-        assertManagementTarget(target, ports.credentialTarget(current));
-        if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-        return ports.readV2Catalog(current, input, deadline);
-      });
-    ports.v2CatalogReads.set(profile.profileId, pending);
-    observe('queued');
-    try {
-      const result = await pending;
-      observe('returned');
-      return result;
-    } finally {
-      if (ports.v2CatalogReads.get(profile.profileId) === pending)
-        ports.v2CatalogReads.delete(profile.profileId);
+  const observeFailure = createCatalogFailureDiagnostic(requestId, input);
+  let failurePhase: CatalogFailurePhase | undefined = 'capture-failed';
+  try {
+    ports.assertCurrent();
+    const original = ports.captureNativeSelection(input);
+    failurePhase = 'initialize-failed';
+    if (ports.initializeProfiles) await ports.initializeProfiles();
+    failurePhase = 'prepare-failed';
+    const process = await original.prepare(
+      () => ports.assertCurrent(),
+      (selected, current, source) => {
+        if (selected.provider !== 'opencode') throw new ManagementCommandError('invalid');
+        return ports.prepareProfileTarget(selected, current, source);
+      },
+      (selected) => admittedAt + selected.timeoutMs
+    );
+    failurePhase = 'admission-failed';
+    process.assertCurrent();
+    const profile = ports.select(input.profileId, input.configRevision);
+    const deadline = admittedAt + profile.timeoutMs;
+    if (Date.now() >= deadline) throw new ManagementCommandError('held');
+    if (profile.nativeGeneration === 'v2') {
+      failurePhase = undefined;
+      const target = ports.credentialTarget(profile);
+      const observe = createOpenCodeCatalogDiagnostic(requestId, input);
+      // Status, directory and provider reads share this original metadata owner.
+      // Complete the whole previous read before another mode can close its child.
+      const previous = ports.v2CatalogReads.get(profile.profileId) ?? Promise.resolve();
+      const pending = previous
+        .catch(() => {})
+        .then(async () => {
+          observe('started');
+          const current = ports.select(input.profileId, input.configRevision);
+          assertManagementTarget(target, ports.credentialTarget(current));
+          if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
+          return ports.readV2Catalog(current, input, deadline);
+        });
+      ports.v2CatalogReads.set(profile.profileId, pending);
+      observe('queued');
+      try {
+        const result = await pending;
+        observe('returned');
+        return result;
+      } finally {
+        if (ports.v2CatalogReads.get(profile.profileId) === pending)
+          ports.v2CatalogReads.delete(profile.profileId);
+      }
     }
-  }
-  const result = await ports.withV1Host(
-    profile,
-    { deadline, processSelection: process },
-    (host, options) =>
-      host.run(
-        (client) =>
-          readOpenCodeCatalog(
-            client,
-            { profileId: input.profileId, configRevision: input.configRevision },
-            input.providerId,
-            input.includeModels
-          ),
-        options
-      )
-  );
-  ports.assertWriter();
-  if (ports.sealed) throw new OpenCodeManagementError('unavailable');
-  return { ...result, runtime: { generation: 'v1' } };
+    failurePhase = 'v1-read-failed';
+    const result = await ports.withV1Host(
+      profile,
+      { deadline, processSelection: process },
+      (host, options) =>
+        host.run(
+          (client) =>
+            readOpenCodeCatalog(
+              client,
+              { profileId: input.profileId, configRevision: input.configRevision },
+              input.providerId,
+              input.includeModels
+            ),
+          options
+        )
+    );
+    failurePhase = 'v1-result-failed';
+    ports.assertWriter();
+    if (ports.sealed) throw new OpenCodeManagementError('unavailable');
+    return { ...result, runtime: { generation: 'v1' } };
+  } catch (error) { observeFailure(failurePhase); throw error; }
 }
 
 export async function readProviderV2Catalog(

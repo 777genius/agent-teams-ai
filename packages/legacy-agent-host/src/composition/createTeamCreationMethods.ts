@@ -6,6 +6,10 @@ import {
   captureReadinessPreparation,
   originalReadinessSubset,
 } from '../adapters/providers/OpenCodeReadinessOrigin.js';
+import {
+  bindPreparedReadinessOrigin,
+  PreparedOpenCodeReadinessOrigin,
+} from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { localModelReadinessPreparationSchema } from '../management/commandRecords.js';
 import type { StoredModelProbe } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
@@ -471,6 +475,11 @@ export async function prepareCreateTeamModels(
           if (historical) this.options.management.admitTeamProbeProfile(profile);
           else await this.options.management.prepareProfileTarget(profile, assertOriginal);
           assertOriginal();
+          const originProof = !historical && original.localModelReadinessOrigin
+            ? await PreparedOpenCodeReadinessOrigin.prepare(original.localModelReadinessOrigin, profile,
+                providerId, () => { assertOriginal(); return true; }, assertOriginal)
+            : undefined;
+          assertOriginal();
           // A full original read brackets the await. The fallback cannot allocate if the row disappears.
           const replay = () => {
             assertOriginal();
@@ -486,9 +495,9 @@ export async function prepareCreateTeamModels(
               },
               undefined,
               undefined,
-              () => {
+              bindPreparedReadinessOrigin(() => {
                 throw new TeamLaunchError('hold', 'creation-original-missing');
-              }
+              }, originProof)
             );
           };
           saved = replay();

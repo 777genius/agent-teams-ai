@@ -22,6 +22,8 @@ import {
   createRuntimeLifecyclePorts,
   closeRuntimeEndpoint,
   closeRuntimeEntries,
+  closeRuntimeAfterSeal,
+  sealRuntimeEntries,
   registerRuntimeOpening,
   hasRuntimeOpening,
 } from './createRuntimeLifecyclePorts.js';
@@ -622,8 +624,7 @@ export class RuntimeTeamCoordinator {
     this.runtime.sealPreparations();
     this.interactionControls.seal();
     this.dirty = false;
-    for (const { launch } of this.retainedLaunches.values()) launch.seal();
-    for (const entry of this.entries.values()) entry.provider?.seal();
+    sealRuntimeEntries(this.retainedLaunches.values(), this.entries.values());
   }
 
   async settleTeamCommands(teamId: string): Promise<void> {
@@ -705,8 +706,7 @@ export class RuntimeTeamCoordinator {
     } catch {
       inventoryComplete = false;
     }
-    this.seal();
-    await closeRuntimeEntries({
+    await closeRuntimeAfterSeal(() => this.seal(), () => closeRuntimeEntries({
       runtime: this.runtime,
       entries: this.entries,
       originalBindings,
@@ -726,7 +726,7 @@ export class RuntimeTeamCoordinator {
         if (!this.initialization.ready || !inventoryComplete) throw new RuntimeOwnerError('hold');
         this.captures.assertUnavailableReleased();
       },
-    });
+    }));
   }
 
   /** Trusted original trash cleanup; never registered as a Runtime RPC. */

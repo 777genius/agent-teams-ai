@@ -553,7 +553,7 @@ describe('actual legacy source owners and existing fences', () => {
         fs.symlinkSync(replica.directory, join(f.team, 'members/team-lead'), 'junction');
       }
       await expectEmptyWorkSyncHold(f, {
-        'extra-file': 'work-sync-root-count', 'empty-root': 'work-sync-root-count',
+        'extra-file': 'work-sync-root-excess', 'empty-root': 'work-sync-root-empty',
         'wrong-name': 'work-sync-root-name', 'root-file': 'work-sync-root-directory',
         prefix: undefined, nested: 'member-tree', 'hard-link': 'replica-read',
         'directory-link': 'work-sync-root-directory', 'member-link': 'member-tree',
@@ -717,7 +717,7 @@ describe('actual legacy source owners and existing fences', () => {
       expect(held).toBeInstanceOf(LegacyStoppedImportHold);
       expect(readLegacyStoppedNativeCustody(held)).toEqual({
         launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-count',
+        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-excess',
       });
       expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
     } finally {

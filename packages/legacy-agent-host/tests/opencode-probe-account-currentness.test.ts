@@ -15,7 +15,7 @@ import { prepareOpenCodeTestAccount, testOpenCodeFingerprintKdf } from './fixtur
 const providerId = 'TEST-provider', modelId = 'TEST-model';
 
 async function fixture(t: TestContext, configured: boolean, sourcesPresent = true,
-  protectedConfiguration = false) {
+  protectedConfiguration = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-probe-account-currentness-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home'), data = join(root, 'data'), cwd = join(root, 'workspace'), xdg = join(root, 'config');
@@ -93,27 +93,33 @@ function observeReads(t: TestContext, configPath: string, authPath: string) {
 
 test('V2 account currentness observes an already-bound configuration key once per fresh call', async t => {
   const f = await fixture(t, true);
-  const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true);
+  const source = f.preparedAccount.configurationSource;
+  assert.ok(source?.prepared);
+  const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true,
+    'model', { source, config: source.read() });
   assert.ok(configuration.key);
   assert.equal(configuration.key.isCurrent, configuration.isCurrent,
     'the nominal configuration key carries the exact same freshness callback');
   const reads = observeReads(t, f.configPath, f.authPath);
   for (let call = 1; call <= 2; call++) {
     assert.equal(f.account.isCurrent(), true);
-    assert.deepEqual(reads, { configuration: 2 * call, authentication: call },
-      'each call reopens the source and selected auth; its bound callback is not repeated without an intervening operation');
+    assert.deepEqual(reads, { configuration: 4 * call, authentication: call },
+      'each protected source capture keeps both original checks; the selected auth callback is not repeated without an intervening operation');
   }
 });
 
 test('V2 account currentness separately observes the fallback auth key and its source fences', async t => {
   const f = await fixture(t, false);
-  const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true);
+  const source = f.preparedAccount.configurationSource;
+  assert.ok(source?.prepared);
+  const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true,
+    'model', { source, config: source.read() });
   assert.equal(configuration.key, undefined);
   const reads = observeReads(t, f.configPath, f.authPath);
   for (let call = 1; call <= 2; call++) {
     assert.equal(f.account.isCurrent(), true);
-    assert.deepEqual(reads, { configuration: 2 * call, authentication: call },
-      'the separate fallback key retains its own before/after configuration checks');
+    assert.deepEqual(reads, { configuration: 4 * call, authentication: call },
+      'the fallback auth read keeps both source captures, each with its original opening and closing checks');
   }
   writeFileSync(f.authPath, JSON.stringify({ [providerId]: { type: 'api', key: 'TEST-rotated-key' } }), { mode: 0o600 });
   assert.equal(f.account.isCurrent(), false, 'fallback auth cannot borrow configuration freshness');
@@ -122,18 +128,25 @@ test('V2 account currentness separately observes the fallback auth key and its s
 test('V2 baseline configuration with absent source files and auth keeps both fresh source-owner fences', async t => {
   const f = await fixture(t, false, false);
   const reference = f.profile.embedded!.configurationSource!;
-  assert.ok(!('version' in reference), 'this fixture retains the exact markerless original');
-  assert.equal(reference.files.length, 6);
-  assert.ok(reference.files.every(file => !fs.existsSync(file.path)));
-  assert.equal(reference.inlineDigest, null);
+  assert.ok('version' in reference && reference.version === 2,
+    'fresh absent-source configuration retains its actual protected original');
+  const absence = captureOpenCodeConfigurationSource(f.profile).reference;
+  assert.equal(absence.files.length, 6);
+  assert.ok(absence.files.every(file => !fs.existsSync(file.path)));
+  assert.equal(absence.inlineDigest, null);
+  assert.throws(() => captureOpenCodeConfigurationSource(f.profile, absence),
+    { code: 'held', reason: 'configuration-changed' }, 'the transient markerless observation cannot be replayed as authority');
   assert.equal(fs.existsSync(f.authPath), false);
-  const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true);
+  const source = f.preparedAccount.configurationSource;
+  assert.ok(source?.prepared);
+  const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true,
+    'model', { source, config: source.read() });
   assert.equal(configuration.key, undefined, 'a baseline key is not a selected source key');
   const reads = observeReads(t, f.configPath, f.authPath);
   f.resetOwnerReads();
   for (let call = 1; call <= 2; call++) {
     assert.equal(f.account.isCurrent(), true);
-    assert.equal(f.ownerReads(), 4 * call, 'source capture checks its owner before and after each side of the auth read');
+    assert.equal(f.ownerReads(), 2 * call, 'the protected source capture checks its caller at each side of the absent auth read');
     assert.deepEqual(reads, { configuration: 0, authentication: 0 });
   }
   writeFileSync(f.authPath, JSON.stringify({ [providerId]: { type: 'api', key: 'TEST-later-key' } }), { mode: 0o600 });

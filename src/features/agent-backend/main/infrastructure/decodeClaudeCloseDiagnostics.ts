@@ -4,6 +4,7 @@ import {
   isClaudeManagementCode,
   isClaudeManagementStage,
   isMetadataReadReason,
+  isOpenCodeCatalogPhase,
 } from './claudeManagementDiagnosticValues';
 
 const prefix = 'legacy-agent-host: claude-close ';
@@ -65,7 +66,6 @@ export interface RuntimeOpenDiagnostic {
 const metadataPrefix = 'legacy-agent-host: opencode-metadata ';
 const catalogPrefix = 'legacy-agent-host: opencode-catalog ';
 const catalogInputKinds = new Set(['explicit-provider', 'include-models', 'directory']);
-const catalogPhases = new Set(['queued', 'started', 'returned']);
 export interface OpenCodeCatalogDiagnostic {
   readonly requestIdHash: string;
   readonly inputKind: string;
@@ -362,7 +362,7 @@ export function decodeClaudeCloseDiagnostics(
           typeof value.inputKind !== 'string' ||
           !catalogInputKinds.has(value.inputKind) ||
           typeof value.phase !== 'string' ||
-          !catalogPhases.has(value.phase)
+          !isOpenCodeCatalogPhase(value.phase)
         )
           return;
         const diagnostic = Object.freeze({

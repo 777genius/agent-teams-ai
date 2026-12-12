@@ -727,6 +727,8 @@ export function isolatedEnvironment(data, inherited = process.env) {
     CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH: data.opencode,
     OPENCODE_BIN_PATH: data.opencode,
     AGENT_TEAMS_MCP_HTTP: '0',
+    // Finite private Host failure boundaries for this isolated diagnostic journey.
+    LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1',
     NODE_BINARY: data.node,
     XDG_CONFIG_HOME: path.join(data.home, '.config'),
     XDG_DATA_HOME: path.join(data.home, '.local/share'),
