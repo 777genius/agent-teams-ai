@@ -13,6 +13,10 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
   for (const key of ['accountId', 'grantId', 'bindingId', 'keyId', 'modelId'])
     if (typeof v[key] !== 'string' || !v[key] || v[key].length > 512)
       throw new Error('Invalid GetTok ownership receipt.');
+  const hasGroupId = v.groupId !== undefined;
+  const hasSubscriptionId = v.subscriptionId !== undefined;
+  if (hasGroupId !== hasSubscriptionId)
+    throw new Error('Incomplete GetTok profile identity.');
   for (const key of ['groupId', 'subscriptionId'])
     if (v[key] !== undefined && (typeof v[key] !== 'string' || !/^[1-9][0-9]{0,63}$/.test(v[key])))
       throw new Error('Invalid GetTok profile identity.');
