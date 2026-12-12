@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import {
   bindOpenCodeV2ConfigurationKey, capturedOpenCodeV2KeysEqual, OpenCodeV2CredentialScope,
@@ -66,12 +66,16 @@ function fixture(t: TestContext) {
     namespace: [[data, identity(data)], [home, identity(home)]],
     directories: [identity(store)], value,
   });
-  const config = (value: string) => {
+  const config = async (value: string) => {
     writeConfig(value);
-    const source = captureOpenCodeConfigurationSource(profile);
+    const prepared = await PreparedOpenCodeConfigurationSource.fresh(
+      profile, descriptor, () => current, assertOriginal);
+    const source = captureOpenCodeConfigurationSource(profile, prepared.reference,
+      () => current, undefined, undefined, prepared);
     const selected = structuredClone(profile);
     selected.embedded!.configurationSource = source.reference;
-    const captured = captureOpenCodeV2Configuration(selected, { providerId, modelId }, () => current);
+    const captured = captureOpenCodeV2Configuration(selected, { providerId, modelId }, () => current,
+      'model', { source, config: source.read() });
     assert.ok(captured.key);
     return { source, key: captured.key, bindRunningSession: captured.bindRunningSession };
   };
@@ -207,7 +211,7 @@ test('absence is exact null material and cannot authorize a later key', testOpti
 test('matching auth and configured key use the same raw identity and caller descriptor', testOptions, async (t) => {
   const f = fixture(t), key = 'TEST-shared-original-key';
   f.writeAuth({ [providerId]: { type: 'api', key } });
-  const auth = f.scope().capture(), configured = f.config(key);
+  const auth = f.scope().capture(), configured = await f.config(key);
   assert.equal(capturedOpenCodeV2KeysEqual(auth, configured.key), true);
   const proof = await PreparedOpenCodeV2Credential.fresh(auth, f.assertOriginal, descriptor);
   const joined = await PreparedOpenCodeV2Credential.fresh(configured.key, f.assertOriginal, descriptor);
@@ -219,7 +223,7 @@ test('matching auth and configured key use the same raw identity and caller desc
 test('configured proof binds original raw auth, source context and actual key while preserving session binding', testOptions, async (t) => {
   const f = fixture(t), auth = { type: 'api', key: 'TEST-auth-key' }, key = 'TEST-config-key';
   f.writeAuth({ [providerId]: auth });
-  const captured = f.config(key);
+  const captured = await f.config(key);
   const { value: _rawValue, ...origin } = captured.source.selectedKeyOrigin(providerId)!;
   const proof = await PreparedOpenCodeV2Credential.fresh(captured.key, f.assertOriginal, descriptor);
   await assertRawProof(proof, { kind: 'selected-config-key-v1',
@@ -230,7 +234,7 @@ test('configured proof binds original raw auth, source context and actual key wh
   f.writeConfig('TEST-next-config-key');
   assert.equal(proof.isCurrent(), true, 'the existing running child owns its captured config');
   assert.equal(proof.readKey(), key);
-  const next = f.config('TEST-next-config-key');
+  const next = await f.config('TEST-next-config-key');
   assert.throws(() => proof.assertMatches(next.key), held);
   f.writeAuth({ [providerId]: { type: 'api', key: 'TEST-next-auth-key' } });
   assert.equal(proof.isCurrent(), false);
@@ -244,7 +248,7 @@ test('managed file proof includes exact reversible bytes, original metadata and 
     createHash('sha256').update(resolve(f.configPath)).digest('hex').slice(0, 16) + '.key');
   const bytes = Buffer.from('\ufeff \tTEST-managed-key\r\n', 'utf8');
   writeFileSync(path, bytes, { mode: 0o600 });
-  const captured = f.config('{file:' + path + '}');
+  const captured = await f.config('{file:' + path + '}');
   const { value: _rawValue, ...origin } = captured.source.selectedKeyOrigin(providerId)!;
   const proof = await PreparedOpenCodeV2Credential.fresh(captured.key, f.assertOriginal, descriptor);
   await assertRawProof(proof, { kind: 'selected-config-key-v1', auth: f.authMaterial(null),
@@ -297,7 +301,7 @@ for (const change of ['auth', 'configuration', 'owner', 'cancel', 'retained-orig
   test('proof refuses ' + change + ' replacement during the original KDF await', testOptions, async (t) => {
     const f = fixture(t);
     f.writeAuth({ [providerId]: { type: 'api', key: 'TEST-await-key' } });
-    const raw = change === 'configuration' ? f.config('TEST-await-config').key : f.scope().capture();
+    const raw = change === 'configuration' ? (await f.config('TEST-await-config')).key : f.scope().capture();
     const signal = new AbortController();
     let originalCurrent = true;
     const assertOriginal = () => {

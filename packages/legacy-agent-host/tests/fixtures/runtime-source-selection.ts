@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { FileRuntimeSourceIndex } from '../../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../dist/adapters/providers/FileManagementCommandStore.js';
 import { RuntimeSourceIndex } from '../../dist/composition/RuntimeSourceIndex.js';
+import { PreparedRuntimeSourceSeeds } from '../../dist/composition/PreparedRuntimeSourceSeed.js';
 import { teamModelProbeProfile } from '../../dist/composition/teamLaunchModelProbe.js';
 import { runtimeSourceProcessContextSchema } from '../../dist/owned-process/runtimeSourceSelections.js';
 import { runtimeSourceRecipeIdentity } from '../../dist/composition/runtimeSourceProcessOrigin.js';
@@ -85,7 +86,7 @@ export async function runtimeSourceSelectionFixture(
   };
 }
 
-/** A real markerless Codex original and actual Main source owner; no native process is opened. */
+/** A real protected Codex seed and actual Main source owner; no native process is opened. */
 export async function qualifiedRuntimeSourceLauncher(
   root: string,
   identity: CapturedHostFingerprintIdentity,
@@ -174,10 +175,15 @@ export async function qualifiedRuntimeSourceLauncher(
     configRevision: seed.configRevision,
     teamScopes: [scope],
   };
+  const assertSeedOriginal = () => { current(); identity.assertCurrent(); };
+  const preparedSeed = await new PreparedRuntimeSourceSeeds().prepare(
+    seed, identity.value.fingerprintKdf, assertSeedOriginal, assertSeedOriginal
+  );
+  const selectionDigest = preparedSeed.selectionDigest(grant);
   const input = {
     grant,
     commandId: 'TEST-original-codex-source',
-    expectedRevision: runtimeDigest({ grant, seed }),
+    expectedRevision: selectionDigest,
     candidate: { sourceKind: 'captured' as const, executable: profile.executable },
   };
   const selected = {
@@ -188,6 +194,7 @@ export async function qualifiedRuntimeSourceLauncher(
   };
   const record = { ...selected, revision: runtimeDigest(selected) };
   const commands = new FileManagementCommandStore(root);
+  assert.equal(commands.read(input.commandId), undefined, 'TEST source receipt must be fresh');
   commands.write({
     schemaVersion: 1,
     kind: 'runtime.source',
@@ -196,7 +203,8 @@ export async function qualifiedRuntimeSourceLauncher(
     configRevision: seed.configRevision,
     providerId: seed.provider,
     fingerprint: runtimeDigest(input),
-    selectionDigest: runtimeDigest({ grant, seed }),
+    selectionDigest,
+    selectionFingerprintKdf: structuredClone(preparedSeed.fingerprintKdf),
     resourceId: grant.targetId,
     resourceHeld: false,
     sourceId: grant.targetId,

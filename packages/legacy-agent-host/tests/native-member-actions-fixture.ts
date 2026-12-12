@@ -13,7 +13,7 @@ import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { captureNativeInputAuthority } from '../dist/composition/captureNativeInputAuthority.js';
 import { executeNativeMemberAction } from '../dist/composition/executeNativeMemberAction.js';
 import { captureMemberProviderAuthority } from '../dist/composition/captureMemberProviderAuthority.js';
-import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import { createMemberObservation, qualifyMemberObservation, readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { createRuntimeTeamLaunch } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { normalizeBinding, runtimeDigest as digest } from '../dist/runtime/identity.js';
@@ -173,8 +173,7 @@ export async function fixture(t: TestContext, openTarget = true,
     const identity = identityOwner.readExisting() ?? identityOwner.createInitial(() => {
       assertOriginal();
       const original = readOriginal();
-      if (setup.freshAggregate) assert.equal(original.pairs, undefined);
-      else assert.ok(original.pairs && !original.pairs.configurationIdentity && !original.pairs.baseConfigurationIdentity);
+      assert.equal(original.pairs, undefined);
     });
     const observation = createMemberObservation({ ownerId: binding.backendId, team, baseProfile,
       assertOriginal, readOriginal, captureFingerprintIdentity: () => {
@@ -254,19 +253,23 @@ export async function fixture(t: TestContext, openTarget = true,
       },
     },
   });
-  // The default preserves the actual historical parent before fresh qualification.
+  for (const profile of profiles.values()) {
+    const entry = await qualify(profile);
+    entries.set(digest(entry.binding), entry);
+  }
+  const launchEntries = [...entries.values()];
+  // Runnable originals retain the actual protected pairs prepared before launch publication.
   let launch = setup.freshAggregate ? undefined : new TeamLaunchOwner({
     definition: {
       launchId: 'TEST-run',
       rosterRevision: 'TEST-roster',
-      members: members.map(member => ({
-        memberId: member.memberId,
-        binding: normalizeBinding(member.delivery),
+      members: launchEntries.map(entry => ({
+        memberId: entry.binding.memberId,
+        binding: normalizeBinding(entry.delivery),
         runtimeGeneration: 1,
-        configurationDigest: digest(profiles.get(member.memberId)),
-        baseConfigurationDigest: digest(profiles.get(member.memberId)),
-        contextDigest: digest({ member: member.memberId }),
-        configRevision: profiles.get(member.memberId)!.configRevision,
+        ...readMemberProfilePairs(entry),
+        contextDigest: digest({ member: entry.binding.memberId }),
+        configRevision: entry.config.configRevision,
         skipped: false,
         timeoutMs: 10000,
       })),
@@ -306,11 +309,6 @@ export async function fixture(t: TestContext, openTarget = true,
       },
     },
   });
-  for (const profile of profiles.values()) {
-    const entry = await qualify(profile);
-    entries.set(digest(entry.binding), entry);
-  }
-  const launchEntries = [...entries.values()];
   if (setup.freshAggregate)
     launch = createRuntimeTeamLaunch({
       root, team, entries: launchEntries, principalId: 'profile-admin',

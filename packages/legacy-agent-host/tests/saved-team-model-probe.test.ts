@@ -34,7 +34,7 @@ import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { launchStartWindowMs } from '../dist/management/readinessEpoch.js';
 import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { PreparedOpenCodeReadinessOrigin, bindPreparedReadinessOrigin, protectRetainedReadinessOrigin,
   readinessOriginSources } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
@@ -299,7 +299,7 @@ async function fixture(t: TestContext, withSources = false, configure?: (profile
   };
 }
 
-/** Real initial or historical Team/launch originals for private readiness inspection; no Runtime is allocated. */
+/** Real protected Team/launch originals for private readiness inspection; no Runtime is allocated. */
 async function readinessMemberOriginal(options: {
   fixture: Awaited<ReturnType<typeof fixture>>;
   profile: RuntimeMemberProfile;
@@ -340,9 +340,6 @@ async function readinessMemberOriginal(options: {
   });
   const team: HostedTeam = { definition, owner, connection: owner.connect(f.profile.principalId) };
   const bindings = new FileTeamRuntimeBindings(store);
-  const historicalPairs = {
-    configurationDigest: runtimeDigest(options.profile), baseConfigurationDigest: runtimeDigest(options.profile),
-  };
   const createLaunch = (pairs: MemberProfilePairs) => new TeamLaunchOwner({ definition: { launchId: options.binding.runId, rosterRevision: options.rosterRevision,
     members: [{ memberId: options.profile.memberId, binding: options.binding,
       ...pairs,
@@ -351,7 +348,6 @@ async function readinessMemberOriginal(options: {
     hostIncarnation: options.hostIncarnation, store,
     authorized: (action, callback) => owner.withLaunchAuthority(f.profile.principalId, action, callback),
     runtime: { read: () => ({ attached: false, nativeReady: false }), open: options.open } });
-  let launch = options.initial ? undefined : createLaunch(historicalPairs);
   const current = () => {
     f.captureFingerprintIdentity().assertCurrent();
     owner.withLaunchAuthority(f.profile.principalId, 'read', () => {});
@@ -359,6 +355,7 @@ async function readinessMemberOriginal(options: {
   };
   const readOriginal = () => owner.withLaunchAuthority(f.profile.principalId, 'read', () =>
     store.fenced(() => bindings.profileOriginal(options.binding)));
+  assert.equal(readOriginal().pairs, undefined);
   const observation = createMemberObservation({ ownerId: f.profile.owner.ownerId, team,
     baseProfile: options.profile, assertOriginal: current, readOriginal,
     captureFingerprintIdentity: f.captureFingerprintIdentity });
@@ -366,9 +363,9 @@ async function readinessMemberOriginal(options: {
     identity: f.captureFingerprintIdentity(),
     ...(options.preparedBaseIdentity ? { preparedBaseIdentity: options.preparedBaseIdentity } : {}),
     assertStableOriginal: current, assertPreparationCurrent: current, readOriginal });
-  // Initial preparation captures the entry before its Launch publishes any runtime selection.
-  const expectedPairs = options.initial ? readMemberProfilePairs(entry) : historicalPairs;
-  launch ??= createLaunch(expectedPairs);
+  // Qualify the absent original before its Launch publishes the actual protected pair.
+  const expectedPairs = readMemberProfilePairs(entry);
+  const launch = createLaunch(expectedPairs);
   assert.deepEqual(entry.binding, options.binding);
   assert.deepEqual(entry.readProfileOriginal().pairs, expectedPairs);
   if (options.initial) assert.equal(entry.selection, undefined);
@@ -1447,7 +1444,9 @@ test('Team probe read rejects completed evidence after physical config-directory
         pendingInteractions: 1, timeoutMs: 1000 },
     });
     assert.equal(member.provider, 'opencode'); if (member.provider !== 'opencode') assert.fail();
-    member.embedded!.configurationSource = captureOpenCodeConfigurationSource(member).reference;
+    const configurationIdentity = own.captureFingerprintIdentity();
+    member.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+      member, configurationIdentity.value.fingerprintKdf, () => true, configurationIdentity.assertCurrent)).reference;
     const management = await teamModelProbeProfile(member, own.captureFingerprintIdentity(), () => {});
     assert.equal(management.provider, 'opencode'); if (management.provider !== 'opencode') assert.fail();
     const request = { commandId: 'TEST-file-' + mode, profileId: management.profileId,
@@ -2592,8 +2591,9 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
         if (!preparing && change === 'unchanged') { diagnosticNow += authorityCost; authorityCalls++; }
         if (!active) throw Error('TEST original member owner revoked');
       } };
+    const configuration = readMemberProfilePairs(entry);
     const read = (): ReturnType<TeamLaunchOwner['readModelReadiness']> => launch.readModelReadiness({ binding, configRevision: member.configRevision,
-      configurationDigest: runtimeDigest(member) });
+      ...configuration });
     const originalRead = launch.readModelReadiness;
     const measuredRead = change === 'unchanged' ? t.mock.method(launch, 'readModelReadiness',
       (selected: Parameters<TeamLaunchOwner['readModelReadiness']>[0]) => {
@@ -2839,7 +2839,7 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
     const parentId = 'TEST-retained-readiness-parent', parentContext = 'c'.repeat(64);
     const parentInput = { commandId: parentId, profileId: profile.profileId, configRevision: profile.configRevision,
       context: parentContext, providerId: material.providerId, modelId: member.model };
-    const parentOrigin = material.origin;
+    const parentOrigin = await protectRetainedReadinessOrigin(material.origin, () => own.captureFingerprintIdentity().assertCurrent());
     const parentAccount = await prepareOpenCodeProbeAccount({ profile, input: parentInput, target,
       capturedOrigin: parentOrigin, isCurrent: () => true, assertOperationOriginal() {} });
     const parentScope = { schemaVersion: 1 as const, kind: 'native' as const,
@@ -2873,10 +2873,11 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
         context: { commandId: childId, selection: { payload, targets: [{ binding }] }, actor: actorDigest },
         identity: own.captureFingerprintIdentity(), assertCurrent: nativeSource.assertCurrent });
       const selectionDigest = identity.fingerprint;
-      const rawOrigin = { ...parentOrigin, commandId, selectionDigest };
+      const rawOrigin = { ...(mode === 'legacy replay' ? material.origin : parentOrigin), commandId, selectionDigest };
       const origin = mode === 'legacy replay' ? rawOrigin : await protectRetainedReadinessOrigin(rawOrigin, nativeSource.assertCurrent);
       const input = { ...parentInput, commandId: childId, context: selectionDigest };
-      const account = await prepareOpenCodeProbeAccount({ profile, input, target, capturedOrigin: origin,
+      // Only seed the old row: the same profile/target/key retains its actual account digest, never a weak-origin capability.
+      const account = mode === 'legacy replay' ? parentAccount : await prepareOpenCodeProbeAccount({ profile, input, target, capturedOrigin: origin,
         isCurrent: () => true, assertOperationOriginal: nativeSource.assertCurrent });
       const anchor = { ...parent.localModelReadinessPreparation!, commandId, selectionDigest, anchorCommandId: childId,
         expiresAt: now + 150000, originDigest: managementDigest({ originalAggregate: [origin, { workspace: 'TEST-other-original' }] }) };
@@ -2896,7 +2897,14 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
       nativeSource, admittedAt: mode === 'fresh' ? now : now - 70000, assertCurrent() {} });
     if (mode !== 'fresh') assert.equal(action.cutoff, now + 110000);
     const originalBytes = files(join(own.root, 'management-commands'));
-    if (mode === 'parent drift' || mode === 'child drift' || mode === 'action expiry') {
+    if (mode === 'legacy replay') {
+      assert.ok(readinessOriginSources(child!.localModelReadinessOrigin!).filter(row => row.present)
+        .every(row => !('fingerprintKdf' in row)));
+      await assert.rejects(action.prepare(), { code: 'held' });
+      assert.deepEqual(files(join(own.root, 'management-commands')), originalBytes,
+        'weak child replay cannot rewrite or upgrade either original receipt');
+      assert.equal(factories, 0); assert.equal(nativeRuns, 0);
+    } else if (mode === 'parent drift' || mode === 'child drift' || mode === 'action expiry') {
       const crypto = observeReadinessCrypto(); t.after(crypto.restore);
       const entered = crypto.holdNext(), pending = action.prepare();
       const refused = mode === 'action expiry' ? assert.rejects(pending, { code: 'held' }) : assert.rejects(pending);
@@ -2920,13 +2928,13 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
     } else {
       const result = await action.prepare(); assert.ok(result.get(member.memberId));
       const actual = store.read(childId); assert.ok(actual?.kind === 'model.probe' && actual.localModelReadinessOrigin);
-      assert.deepEqual(store.read(parentId), parent, 'reading an old parent cannot rewrite its fast references or selection marker');
+      assert.deepEqual(store.read(parentId), parent, 'reading an original protected parent cannot rewrite its references or selection marker');
       if (mode === 'fresh') {
         assert.equal(factories, 1); assert.equal(nativeRuns, 1);
         assert.equal(actual.localModelReadinessPreparation!.originDigest, managementDigest(actual.localModelReadinessOrigin));
         for (const source of readinessOriginSources(actual.localModelReadinessOrigin).filter(row => row.present))
           assert.ok('fingerprintKdf' in source);
-        assert.ok(readinessOriginSources(parentOrigin).filter(row => row.present).every(row => !('fingerprintKdf' in row)));
+        assert.ok(readinessOriginSources(parentOrigin).filter(row => row.present).every(row => 'fingerprintKdf' in row));
       } else {
         assert.equal(factories, 0); assert.equal(nativeRuns, 0);
         assert.deepEqual(actual, child);

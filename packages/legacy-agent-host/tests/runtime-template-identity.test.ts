@@ -369,7 +369,7 @@ test(
 );
 
 test(
-  'actual historical pairs survive an undefined generation selection without becoming fresh',
+  'historical pairs retain original metadata but cannot qualify private material without companions',
   options,
   async (t) => {
     const f = memberFixture(t);
@@ -379,14 +379,13 @@ test(
     assert.equal(observation.selection, undefined);
     assert.equal(observation.profilePairs?.configurationDigest, runtimeDigest(f.base));
     assert.equal(Object.hasOwn(observation.profilePairs!, 'configurationIdentity'), false);
-    const entry = await f.qualify();
-    assert.ok(PreparedRuntimeProfileIdentity.is(entry.baseProfileIdentity));
-    assert.ok(PreparedRuntimeProfileIdentity.is(entry.profileIdentity));
-    assert.deepEqual(readMemberProfilePairs(entry), observation.profilePairs);
+    assert.doesNotThrow(() => observation.assertOriginal());
+    await assert.rejects(f.qualify(), held);
+    assert.doesNotThrow(() => observation.assertOriginal(), 'material refusal preserves independent original custody');
     assert.equal(
       JSON.stringify(f.record()),
       before,
-      'qualification cannot relabel old stored bytes'
+      'refused qualification cannot relabel old stored bytes'
     );
     assert.equal(f.opens(), 0);
   }
@@ -411,12 +410,12 @@ test(
 );
 
 test(
-  'configured adoption preserves the actual old base pair and outlives its preparation caller',
+  'configured adoption preserves the actual protected base pair and outlives its preparation caller',
   options,
   async (t) => {
     const f = memberFixture(t),
-      launch = historicalMember(f),
-      entry = await f.qualify();
+      entry = await f.qualify(),
+      launch = f.fresh(entry);
     const base = readMemberProfilePairs(entry),
       configuration = { model: 'TEST-next-model' };
     const profile = applyLaunchConfiguration(entry.baseProfile, configuration);
@@ -432,7 +431,8 @@ test(
       readOriginal: entry.readProfileOriginal,
     });
     assert.equal(change.pairs.baseConfigurationDigest, base.baseConfigurationDigest);
-    assert.equal(Object.hasOwn(change.pairs, 'baseConfigurationIdentity'), false);
+    assert.ok(base.baseConfigurationIdentity);
+    assert.deepEqual(change.pairs.baseConfigurationIdentity, base.baseConfigurationIdentity);
     assert.ok(change.pairs.configurationIdentity);
     const result = adoptMemberProfiles({
       changes: [change],
@@ -564,7 +564,7 @@ test(
         generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
       };
       let active = true,
-        receipt: string | undefined;
+        receipt: string | undefined = undefined;
       const guard = () => {
         if (!active) throw new TeamLaunchError('hold', 'TEST-retired-action');
         f.team.owner.withLaunchAuthority(f.principalId, 'control', () => {
@@ -674,12 +674,12 @@ for (const loss of ['profile', 'pair', 'binding', 'source', 'guard'] as const) {
 }
 
 test(
-  'a retained action target keeps its actual legacy bytes while a fresh target stays protected',
+  'a retained weak action target stays readable while a fresh target uses protected material',
   options,
   async (t) => {
     const f = memberFixture(t),
-      launch = historicalMember(f),
-      entry = await f.qualify();
+      entry = await f.qualify(),
+      launch = f.fresh(entry);
     const actions = launch.memberActions(),
       commandId = 'TEST-retained-restart';
     const profile = { ...structuredClone(entry.profile), generation: entry.profile.generation + 1 };
@@ -688,6 +688,7 @@ test(
       generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
     };
     const source = actions.source(profile.memberId);
+    const { configurationIdentity: _effectiveProof, ...historicalTarget } = source;
     const saved = actions.prepare(
       {
         commandId,
@@ -698,7 +699,7 @@ test(
         action: 'restart',
       },
       {
-        ...source,
+        ...historicalTarget,
         binding,
         runtimeGeneration: profile.generation,
         configurationDigest: runtimeDigest(profile),
@@ -719,17 +720,19 @@ test(
           : {}),
       };
     };
-    const retained = await prepareMemberProfile({
+    const retained = readRetainedTarget(), before = JSON.stringify(f.record());
+    assert.equal(Object.hasOwn(retained, 'configurationIdentity'), false);
+    assert.deepEqual(retained.baseConfigurationIdentity, source.baseConfigurationIdentity);
+    await assert.rejects(prepareMemberProfile({
       entry,
       profile,
       binding,
       readRetainedTarget,
       assertPreparationCurrent: guard,
       readOriginal: entry.readProfileOriginal,
-    });
-    assert.deepEqual(retained.pairs, readRetainedTarget());
-    assert.equal(Object.hasOwn(retained.pairs, 'configurationIdentity'), false);
-    assert.notEqual(retained.profileIdentity.digest(profile), retained.pairs.configurationDigest);
+    }), held);
+    guard();
+    assert.equal(JSON.stringify(f.record()), before, 'material refusal does not rewrite historical action bytes');
     const fresh = await prepareMemberProfile({
       entry,
       profile,
@@ -738,7 +741,9 @@ test(
       readOriginal: entry.readProfileOriginal,
     });
     assert.ok(fresh.pairs.configurationIdentity);
-    assert.notEqual(fresh.pairs.configurationDigest, retained.pairs.configurationDigest);
+    assert.notEqual(fresh.pairs.configurationDigest, retained.configurationDigest);
+    guard();
+    assert.equal(JSON.stringify(f.record()), before, 'fresh material cannot silently replace the retained action target');
     await assert.rejects(
       Reflect.apply(prepareMemberProfile, undefined, [
         {
@@ -1756,7 +1761,7 @@ test(
     const subject = createInitialRuntimeMemberOriginal({ profile, team: f.team,
       delivery: f.delivery, base: f.base, assertCurrent: () => f.header.assertCurrent() });
     const decoders = new Set<FileTeamRuntimeBindings>();
-    let reading: FileTeamRuntimeBindings | undefined;
+    const readContext: { receiver: FileTeamRuntimeBindings | undefined } = { receiver: undefined };
     const readProfile = FileTeamRuntimeBindings.prototype.profileOriginal,
       readCurrent = FileTeamRuntimeBindings.prototype.current,
       actualRead = f.store.read.bind(f.store),
@@ -1766,28 +1771,28 @@ test(
     const profileSpy = t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal',
       function (this: FileTeamRuntimeBindings, ...args: Parameters<typeof readProfile>) {
         decoders.add(this);
-        const previous = reading;
-        reading = this;
-        try { return readProfile.apply(this, args); } finally { reading = previous; }
+        const previous = readContext.receiver;
+        readContext.receiver = this;
+        try { return readProfile.apply(this, args); } finally { readContext.receiver = previous; }
       });
     const currentSpy = t.mock.method(FileTeamRuntimeBindings.prototype, 'current',
       function (this: FileTeamRuntimeBindings, ...args: Parameters<typeof readCurrent>) {
-        const previous = reading;
-        reading = undefined;
-        try { return readCurrent.apply(this, args); } finally { reading = previous; }
+        const previous = readContext.receiver;
+        readContext.receiver = undefined;
+        try { return readCurrent.apply(this, args); } finally { readContext.receiver = previous; }
       });
     const storeSpy = t.mock.method(f.store, 'read', function <T>(
       name: string, decode?: (text: string) => T
     ): T | undefined {
-      if (reading && decoders.has(reading) && name === launchName && decode) {
+      if (readContext.receiver && decoders.has(readContext.receiver) && name === launchName && decode) {
         if (reenter) {
           reenter = false;
-          const previous = reading;
+          const previous = readContext.receiver;
           // Nested initial-record decoding is outside its own FileBindings profile read.
           // Its profileOriginal wrapper still marks and counts the actual nested binding read.
-          reading = undefined;
+          readContext.receiver = undefined;
           try { assert.deepEqual(subject.readOriginal(), original); }
-          finally { reading = previous; }
+          finally { readContext.receiver = previous; }
           if (failAfterNested) throw new Error('TEST outer read failed after reentrant original');
         }
         reads++;

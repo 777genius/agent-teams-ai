@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { assertPreparedMemberModelReadiness, capturePreparedModelReference } from '../dist/composition/prepareTeamModelReadiness.js';
@@ -15,14 +14,13 @@ import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProb
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
-import { managementDigest } from '../dist/management/identity.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 
 const options = { concurrency: false, timeout: 15_000 };
 const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
 const forbidden = (): never => { throw new Error('TEST readonly retained source must not prepare fresh authority'); };
 
-function fixture(t: TestContext) {
+async function fixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-readiness-source-lifetime-')));
   const home = join(root, 'home'), data = join(root, 'data'), config = join(root, 'config');
   const cache = join(root, 'cache'), cwd = join(root, 'workspace');
@@ -47,21 +45,19 @@ function fixture(t: TestContext) {
   const mechanism = teamModelProbeMechanism(profile);
   assert.ok(mechanism.provider === 'opencode');
   const selected = { ...mechanism, profileId: 'TEST-probe-profile', configRevision: 'TEST-probe-revision' };
-  const coordinates = captureOpenCodeManagementCoordinates(selected);
-  const target = { profileId: selected.profileId, configRevision: selected.configRevision,
-    resourceId: coordinates.resourceId, selectionDigest: managementDigest({
-      profile: selected, directories: coordinates.directories,
-    }) };
+  const prepared = await prepareOpenCodeTestAccount(selected,
+    { providerId: 'TEST-provider', modelId: 'TEST-model' });
+  assert.ok(prepared.account.hasAccount());
+  const target = prepared.target.target;
   const original = storedModelProbeSchema.parse({
     schemaVersion: 1, ...target, kind: 'model.probe', commandId: 'TEST-original-probe',
     providerId: 'TEST-provider', modelId: 'TEST-model', fingerprint: 'b'.repeat(64), context: 'c'.repeat(64),
     phase: 'completed', ok: true, resourceHeld: false, expiresAt: Date.now() + 60_000,
     readinessScope: { schemaVersion: 1, kind: 'native', teamBindingDigest: 'd'.repeat(64),
       actionDigest: 'e'.repeat(64), selectionDigest: 'f'.repeat(64), sourceRevision: 'TEST-source',
-      rosterRevision: 'TEST-roster', mechanismDigest: modelReadinessMechanismDigest(selected), workspace: cwd,
+      rosterRevision: 'TEST-roster', mechanismDigest: prepared.target.mechanismDigest, workspace: cwd,
       cutoff: Date.now() + 60_000, destinationKeys: ['TEST-member'],
-      accountDigest: managementDigest({ binding: profile.accountBinding, key: null,
-        configuredKey: 'TEST-original-configured-key' }),
+      accountDigest: prepared.account.digest,
     },
   });
   const store = new FileManagementCommandStore(root);
@@ -69,7 +65,10 @@ function fixture(t: TestContext) {
   const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
     assertWriter: () => {}, select: () => target, prepare: forbidden });
   const management: ReadinessManagement = {
-    probes, readinessTarget: () => target, prepareProfileTarget: async () => forbidden(),
+    probes, readinessTarget: value => { prepared.target.assertMatches(value); return target; },
+    prepareProfileTarget: async (value, assertOperation) => {
+      assertOperation(); prepared.target.assertMatches(value); return prepared.target;
+    },
     captureFingerprintIdentity: forbidden,
   };
   const current = () => true;
@@ -84,7 +83,7 @@ function fixture(t: TestContext) {
 
 test('a fresh explicit capture cannot replace the nominal source held by an older readiness reference',
   options, async t => {
-    const f = fixture(t), first = await f.capture();
+    const f = await fixture(t), first = await f.capture();
     const firstSource = PreparedModelReadinessSource.read(f.management, f.profile, f.read());
     assert.ok(firstSource.account);
     f.store.write({ ...f.original, expiresAt: f.original.expiresAt + 1 });
@@ -101,7 +100,7 @@ test('a fresh explicit capture cannot replace the nominal source held by an olde
 
 test('an issued readiness reference retains an observed full-record refusal after old bytes return',
   options, async t => {
-    const f = fixture(t), first = await f.capture();
+    const f = await fixture(t), first = await f.capture();
     f.store.write({ ...f.original, expiresAt: f.original.expiresAt + 1 });
     assert.throws(() => f.check(first), held);
     f.store.write(f.original);
@@ -113,7 +112,7 @@ test('an issued readiness reference retains an observed full-record refusal afte
 
 test('independent unchanged captures can both use their own original readonly source',
   options, async t => {
-    const f = fixture(t), first = await f.capture(), second = await f.capture();
+    const f = await fixture(t), first = await f.capture(), second = await f.capture();
     assert.notEqual(first, second);
     assert.deepEqual(first.reference, second.reference);
     assert.doesNotThrow(() => f.check(first));

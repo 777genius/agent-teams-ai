@@ -9,6 +9,7 @@ import { FileManagementCommandStore } from '../dist/adapters/providers/FileManag
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { captureTeamAccountRead } from '../dist/composition/captureTeamAccountRead.js';
+import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { attachMemberModelReadiness, capturePreparedModelReference, inspectMemberModelReadiness } from '../dist/composition/prepareTeamModelReadiness.js';
 import { captureRuntimeControlAuthority } from '../dist/composition/runtimeControlAuthority.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -194,8 +195,8 @@ test('the original expiry gates run after the existing account fence final autho
 test('the original consumer refuses a changed reference even when its fresh probe remains otherwise ready', async t => {
   const f = await prepared(t), reference = (await f.capture()).reference, entry = f.entry;
   const launch = new TeamLaunchOwner({ definition: { launchId: 'TEST-snapshot-consumer', rosterRevision: 'TEST-roster',
-    members: [{ memberId: entry.profile.memberId, binding: entry.binding, configurationDigest: runtimeDigest(entry.profile),
-      baseConfigurationDigest: runtimeDigest(entry.baseProfile), runtimeGeneration: entry.profile.generation,
+    members: [{ memberId: entry.profile.memberId, binding: entry.binding, ...readMemberProfilePairs(entry),
+      runtimeGeneration: entry.profile.generation,
       contextDigest: runtimeDigest('TEST-input'), configRevision: entry.profile.configRevision, skipped: false, timeoutMs: 1000 }] },
     hostIncarnation: 'TEST-snapshot-host', store: new TeamOwnerStore(f.root, entry.team.definition.binding.teamName),
     authorized: (action, operation) => f.owner.withLaunchAuthority('profile-admin', action, operation),
@@ -224,6 +225,17 @@ for (const v2Key of ['manual', 'absent'] as const) {
     assert.equal(f.saved.readiness, undefined);
     assert.equal(f.saved.readinessScope?.accountDigest, undefined);
     assert.equal(f.saved.nativeFileKeyWitness, undefined);
+    const selected = f.entry.profile;
+    if (selected.provider !== 'opencode' || !selected.embedded?.configurationSource)
+      assert.fail('TEST original V2 configuration metadata');
+    const configuration = selected.embedded.configurationSource;
+    assert.equal('version' in configuration, false);
+    assert.throws(() => captureOpenCodeConfigurationSource(selected, configuration), { code: 'held' },
+      'an original metadata read cannot restore the retired weak material verifier');
+    const profileBefore = structuredClone(selected);
+    const privateBytes = () => ['opencode.json', ...(v2Key === 'manual' ? ['TEST-selected.key'] : [])]
+      .map(name => [name, fs.readFileSync(join(f.root, name), 'utf8')]);
+    const privateBefore = privateBytes();
     const directory = join(f.root, 'management-commands');
     const bytes = () => fs.readdirSync(directory).sort().map(name =>
       [name, fs.readFileSync(join(directory, name), 'utf8')]);
@@ -236,6 +248,8 @@ for (const v2Key of ['manual', 'absent'] as const) {
       assert.equal(result.reference.mechanismDigest, f.saved.readinessScope?.mechanismDigest);
       assert.equal(result.fileKey, undefined);
     }
+    assert.deepEqual(selected, profileBefore, 'metadata inspection does not replace the original selected profile');
+    assert.deepEqual(privateBytes(), privateBefore, 'metadata inspection preserves configuration and selected-key bytes');
     assert.deepEqual(bytes(), before, 'inspection preserves the original journal names and bytes');
     assert.equal(fs.existsSync(f.lock), false, 'inspection releases the original account fence');
   });

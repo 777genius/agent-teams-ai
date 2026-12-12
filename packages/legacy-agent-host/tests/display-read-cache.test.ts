@@ -7,10 +7,9 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
-import { noteOriginalWrite, verificationBarrier } from '../dist/adapters/fs/verificationPass.js';
+import { noteOriginalWrite, originalWriteEpoch, verificationBarrier } from '../dist/adapters/fs/verificationPass.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
 import {
-  DISPLAY_READ_TTL_MS,
   displayCurrent,
   displayVerdict,
   withDisplayRead,
@@ -19,60 +18,77 @@ import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRunt
 import { initialContextDigest } from '../dist/team-launch/context.js';
 import type { MemberProvider, MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import type { RuntimeLaunchObservation, TeamLaunchSummary } from '../dist/team-launch/contracts.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 
-test('display verdicts are reused only inside display reads and never across a write or failure', (t) => {
+// Keep the previous window as a regression interval; production reuse now ends with each read.
+const FORMER_DISPLAY_READ_TTL_MS = 2_000;
+type RpcResult<Value = unknown> = { ok: boolean; code?: string; value?: Value };
+type RuntimeReadValue = Pick<RuntimeLaunchObservation, 'nativeReady'>;
+
+test('display verdicts are reused only within one display read and never across a write or failure', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const owner = {};
   let computed = 0;
   const read = () => displayVerdict(owner, 'value', () => ++computed);
   assert.equal(read(), 1, 'outside a display read every call computes');
   assert.equal(read(), 2);
-  assert.equal(withDisplayRead(read), 3);
-  assert.equal(withDisplayRead(read), 3, 'a recent verdict is reused by the next display read');
-  assert.equal(withDisplayRead(() => displayVerdict({}, 'value', () => -1)), -1,
-    'another owner never shares the verdict');
-  noteOriginalWrite();
-  assert.equal(withDisplayRead(read), 4, 'an in-process Team/Host write invalidates it');
-  verificationBarrier('runtime-session');
-  verificationBarrier('opaque-check');
-  assert.equal(withDisplayRead(read), 4, 'Runtime journals and opaque checks are not custody writes');
-  verificationBarrier();
-  assert.equal(withDisplayRead(read), 5, 'a store write barrier invalidates it');
-  t.mock.timers.tick(DISPLAY_READ_TTL_MS);
-  assert.equal(withDisplayRead(read), 6, 'an out-of-process change is observed after the TTL');
-  assert.equal(withDisplayRead(() => displayVerdict(owner, 'deadline', () => 'x', {
-    deadlineMs: Date.now() + 10 })), 'x');
-  t.mock.timers.tick(10);
-  let expired = 0;
-  withDisplayRead(() => displayVerdict(owner, 'deadline', () => ++expired, { deadlineMs: Date.now() }));
-  assert.equal(expired, 1, 'an expired verdict deadline is never reused');
+  withDisplayRead(() => {
+    assert.equal(read(), 3);
+    assert.equal(read(), 3, 'the same display read reuses its completed verdict');
+    assert.equal(withDisplayRead(read), 3, 'a nested display scope stays in the same read');
+    assert.equal(displayVerdict({}, 'value', () => -1), -1,
+      'another owner never shares the verdict');
+    noteOriginalWrite();
+    assert.equal(read(), 4, 'an in-process Team/Host write invalidates it');
+    verificationBarrier('runtime-session');
+    verificationBarrier('opaque-check');
+    assert.equal(read(), 4, 'Runtime journals and opaque checks are not custody writes');
+    verificationBarrier();
+    assert.equal(read(), 5, 'a store write barrier invalidates it');
+    assert.equal(displayVerdict(owner, 'deadline', () => 'x', {
+      deadlineMs: Date.now() + 10 }), 'x');
+    t.mock.timers.tick(10);
+    let expired = 0;
+    displayVerdict(owner, 'deadline', () => ++expired, { deadlineMs: Date.now() });
+    assert.equal(expired, 1, 'an expired verdict deadline is never reused, even in the same read');
+  });
+  assert.equal(withDisplayRead(read), 6, 'the next display read observes the original again');
+  t.mock.timers.tick(FORMER_DISPLAY_READ_TTL_MS);
+  assert.equal(withDisplayRead(read), 7, 'a later display read also starts fresh');
 
   let checks = 0, healthy = false;
-  const current = () => withDisplayRead(() => displayCurrent(owner, 'current', () => {
+  const current = () => displayCurrent(owner, 'current', () => {
     checks++;
     if (!healthy) throw new Error('TEST not current');
-  }));
-  assert.equal(current(), false);
-  assert.equal(current(), false);
-  assert.equal(checks, 2, 'a failed verdict is never retained');
-  healthy = true;
-  assert.equal(current(), true);
-  assert.equal(current(), true);
-  assert.equal(checks, 3);
+  });
+  withDisplayRead(() => {
+    assert.equal(current(), false);
+    assert.equal(current(), false);
+    assert.equal(checks, 2, 'a failed verdict is never retained');
+    healthy = true;
+    assert.equal(current(), true);
+    assert.equal(current(), true);
+    assert.equal(checks, 3, 'a successful guard is shared within this read');
+  });
+  assert.equal(withDisplayRead(current), true);
+  assert.equal(checks, 4, 'a later display reruns the successful guard');
 });
 
 test('a write while computing a verdict keeps the next display read fresh', () => {
   const owner = {};
   let computed = 0;
-  const read = () => withDisplayRead(() => displayVerdict(owner, 'value', () => {
+  const read = () => displayVerdict(owner, 'value', () => {
     computed++;
     if (computed === 1) noteOriginalWrite();
     return computed;
-  }));
-  assert.equal(read(), 1);
-  assert.equal(read(), 2, 'a verdict that overlapped a write is not retained');
-  assert.equal(read(), 2);
+  });
+  withDisplayRead(() => {
+    assert.equal(read(), 1);
+    assert.equal(read(), 2, 'a verdict that overlapped a write is not retained');
+    assert.equal(read(), 2, 'a subsequent unchanged verdict is shared within the read');
+  });
+  assert.equal(withDisplayRead(read), 3, 'another display read computes a fresh verdict');
 });
 
 class TestSession implements Session {
@@ -87,6 +103,7 @@ class TestSession implements Session {
     operationRef: input.operationRef, delivery: 'client-consumed', providerAcceptance: 'unknown' } });
   observe = async function* (this: TestSession): AsyncIterable<never> {
     while (!this.ended) await new Promise<void>((resolve) => { this.waiter = resolve; });
+    yield* [];
   };
   respondToInteraction: Session['respondToInteraction'] = async () => ({ ok: true, value: undefined });
   interrupt: Session['interrupt'] = async () => ({ ok: true, value: { requested: true, terminal: 'unconfirmed' } });
@@ -173,26 +190,26 @@ async function launchedHost(t: TestContext) {
   });
   const binding = { schemaVersion: 1, handleId: 'TEST-handle', owner: selected.owner, scope: selected.teams[0]!.scope };
   let sequence = 0;
-  const request = async (method: string, params: unknown) => {
+  const request = async <Value = unknown>(method: string, params: unknown) => {
     const id = ++sequence;
     input.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     for (let count = 0; count < 200_000 && !frames.has(id); count++) await tick();
     const frame = frames.get(id);
     assert.ok(frame, `${method} answers`);
     assert.equal(frame.error, undefined, JSON.stringify(frame.error));
-    return frame.result as { ok: boolean; code?: string; value?: any };
+    return frame.result as RpcResult<Value>;
   };
-  const rpc = (method: string, payload: unknown, scope = binding.scope) =>
-    request(method, { commandId: `TEST-command-${sequence + 1}`, binding: { ...binding, scope }, payload });
+  const rpc = <Value = unknown>(method: string, payload: unknown, scope = binding.scope) =>
+    request<Value>(method, { commandId: `TEST-command-${sequence + 1}`, binding: { ...binding, scope }, payload });
   await request('host.handshake', { protocolVersion: 1 });
   assert.equal((await rpc('team.launch.capture', { initial: true })).ok, true);
-  const captured = (await rpc('team.launch.read', {})).value;
+  const captured = (await rpc<TeamLaunchSummary>('team.launch.read', {})).value!;
   assert.equal((await rpc('team.launch.start', { launchId: captured.launchId,
     rosterRevision: captured.rosterRevision })).ok, true);
   for (let count = 0; count < 200_000 && opens < 2; count++) await tick();
   let ready = 0;
   for (let count = 0; count < 400 && ready < 2; count++) {
-    ready = (await rpc('team.launch.read', {})).value.ready;
+    ready = (await rpc<TeamLaunchSummary>('team.launch.read', {})).value!.ready;
     await tick();
   }
   assert.equal(ready, 2, 'both members are natively ready');
@@ -200,17 +217,18 @@ async function launchedHost(t: TestContext) {
   return { root, rpc, scope: binding.scope, store };
 }
 
-test('Host display reads reuse custody verdicts but stay fresh after a write and keep Team authorization', async (t) => {
+test('Host display reads rerun custody checks and stay fresh after writes with Team authorization', async (t) => {
   const f = await launchedHost(t);
   const pairReads = t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs');
-  const ready = async () => (await f.rpc('team.launch.read', {})).value.ready as number;
+  const ready = async () => (await f.rpc<TeamLaunchSummary>('team.launch.read', {})).value!.ready as number;
   assert.equal(await ready(), 2);
-  const warm = pairReads.mock.callCount();
   for (const method of ['team.launch.read', 'team.snapshot', 'team.launch.configuration.read']) {
+    const before = pairReads.mock.callCount();
     const result = await f.rpc(method, {});
     assert.equal(result.ok, true, `${method}: ${JSON.stringify(result)}`);
+    if (method !== 'team.snapshot')
+      assert.ok(pairReads.mock.callCount() > before, `${method} observes member profile proofs again`);
   }
-  assert.equal(pairReads.mock.callCount(), warm, 'unchanged state re-reads no member profile proof');
 
   // Another Team's binding is still refused after this Team's verdicts are warm.
   for (const method of ['team.launch.read', 'team.snapshot', 'team.changes.read']) {
@@ -228,10 +246,50 @@ test('Host display reads reuse custody verdicts but stay fresh after a write and
   f.store.fenced(() => f.store.write('state.json', state));
   assert.equal(await ready(), 2);
 
-  // An out-of-process change can stay unobserved by display reads for at most the TTL.
+  // Each new display reads current originals, including an out-of-process change.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   assert.equal(await ready(), 2);
   writeFileSync(join(f.store.directory, 'state.json'), JSON.stringify(revoked));
-  t.mock.timers.tick(DISPLAY_READ_TTL_MS);
-  assert.equal(await ready(), 1, 'the external change is observed once the display TTL elapsed');
+  assert.equal(await ready(), 1, 'the next display observes the external change immediately');
+  t.mock.timers.tick(FORMER_DISPLAY_READ_TTL_MS);
+  assert.equal(await ready(), 1, 'a later display continues to observe the same external change');
+});
+
+
+test('Host display readiness does not revive an original guard already refused by Runtime read', async (t) => {
+  const f = await launchedHost(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const originalReadPairs = PreparedRuntimeProfileIdentity.readMemberPairs;
+  let unavailable = false, refusedReads = 0;
+  const identities = new Set<unknown>();
+  t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs', (entry, readMetadata) => {
+    if (entry.profile.memberId !== 'worker-id') return originalReadPairs(entry, readMetadata);
+    identities.add(entry.profileIdentity);
+    return originalReadPairs(entry, () => {
+      if (unavailable) {
+        refusedReads++;
+        throw new Error('TEST original member profile observation is unavailable');
+      }
+      return readMetadata();
+    });
+  });
+  // Pass the former cache window, then observe the same worker's healthy display verdict.
+  t.mock.timers.tick(FORMER_DISPLAY_READ_TTL_MS);
+  const ready = async () => (await f.rpc<TeamLaunchSummary>('team.launch.read', {})).value!.ready as number;
+  assert.equal(await ready(), 2);
+  const before = await f.rpc<RuntimeReadValue>('runtime.read', { memberId: 'worker-id' });
+  assert.equal(before.ok, true);
+  assert.equal(before.value!.nativeReady, true);
+  const epoch = originalWriteEpoch();
+
+  // Only an owned TEST observation fails; all real Host/Team/Runtime stores remain unchanged.
+  unavailable = true;
+  const refused = await f.rpc<RuntimeReadValue>('runtime.read', { memberId: 'worker-id' });
+  assert.equal(refused.ok, true);
+  assert.equal(refused.value!.nativeReady, false, 'ordinary Runtime read observes the failed guard');
+  assert.ok(refusedReads > 0, 'the original pair owner actually receives the observation failure');
+  assert.equal(identities.size, 1, 'the warm and failed reads concern the same retained identity');
+  assert.equal(originalWriteEpoch(), epoch, 'the observed failure is not an authority write');
+  assert.equal(await ready(), 1, 'the next display cannot revive the already refused worker');
+  assert.equal(originalWriteEpoch(), epoch, 'the display does not repair or rewrite authority');
 });

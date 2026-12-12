@@ -33,6 +33,7 @@ import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFin
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
+import { bindPreparedReadinessOrigin, protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { executeTeamModelProbe, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
@@ -73,8 +74,9 @@ for (const provider of ['claude', 'opencode'] as const) test(`per-project Create
   let observation: ReturnType<typeof observeCreatePreparation> | undefined;
   f.input.draft.savedSettings.projectContextMode = 'per_project';
   try {
-    await f.coordinator.prepare('start', f.input, f.origin()); await f.green();
-    if (provider === 'opencode') { await f.coordinator.prepare('start', f.input, f.origin()); await f.green(); }
+    const origin = await f.origin();
+    await f.coordinator.prepare('start', f.input, origin); await f.green();
+    if (provider === 'opencode') { await f.coordinator.prepare('start', f.input, origin); await f.green(); }
     assert.equal((await f.coordinator.prepare('read', f.input)).ready, true);
     const captured = provider === 'opencode' ? await f.coordinator.capture('TEST-project-create', f.input, 90000) : undefined;
     if (captured) {
@@ -466,10 +468,10 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
       return selected?.provider === 'opencode'
         ? targets.readinessTarget(selected, original) : claude.target(id, revision, original);
     },
-    readinessOriginCurrent(origin, input, isCurrent = () => true) {
+    readinessOriginCurrent(origin, input, isCurrent = () => true, prepared) {
       const selected = profiles.get(input.profileId);
       return selected?.provider === 'opencode' &&
-        captureOpenCodeReadinessOrigin(origin, selected, input.providerId, isCurrent).isCurrent();
+        captureOpenCodeReadinessOrigin(origin, selected, input.providerId, isCurrent, prepared).isCurrent();
     },
     prepare: native,
   });
@@ -516,7 +518,8 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
         return native(next, ownerCurrent, nextPurpose, nextOrigin, account ? { target, account } : undefined);
       };
       // Only the original native driver is controlled; target/account derivation and Owner are real.
-      return { prepare, account: account?.hasAccount() ? account : undefined };
+      return { prepare: bindPreparedReadinessOrigin(prepare, account?.readinessOrigin),
+        account: account?.hasAccount() ? account : undefined };
     },
   };
   runtime = createRuntime();
@@ -583,10 +586,10 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
     probes,
     claude,
     modelReadiness,
-    origin(actual?: { workspace: string; commandId: string; selection: unknown }): LocalModelReadinessPreparation | undefined {
+    async origin(actual?: { workspace: string; commandId: string; selection: unknown }): Promise<LocalModelReadinessPreparation | undefined> {
       if (provider !== 'opencode') return undefined;
       const workspace = actual?.workspace ?? join(root, 'project'), selectedPath = join(workspace, 'opencode.json');
-      return { remainingMs: 90000, origin: { schemaVersion: 1, kind: actual ? 'team' : 'create',
+      return { remainingMs: 90000, origin: await protectRetainedReadinessOrigin({ schemaVersion: 1, kind: actual ? 'team' : 'create',
         ownerDigest: digest(profile.owner), contextId: input.draft.contextId,
         commandId: actual?.commandId ?? input.preparationId, selectionDigest: digest(actual?.selection ?? input),
         workspaces: [{ path: workspace, project: { selectedPath, invalid: false,
@@ -594,7 +597,7 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
             .map(name => readinessReference(join(workspace, name), workspace)),
           providers: [{ providerId: 'test-local', baseUrl: 'https://example.test/v1', preset: 'custom', hasConfiguredApiKey: true }],
         }, global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' },
-      } };
+      }, assertCurrent) };
     },
     opens: () => opens,
     spends: () => spends,
@@ -741,8 +744,19 @@ test('legacy seed probe receipts remain cancellable after the first source publi
         ...(selection.context === undefined ? {} : { modelContext: selection.context }),
       });
     } finally { f.seedLegacyTarget(undefined); }
-    assert.equal(f.store.read(initial.probes[0]!.commandId)!.selectionFingerprintKdf, undefined);
-    assert.equal((await f.coordinator.prepare('read', f.input)).probes[0]!.phase, 'running');
+    const original = f.store.read(initial.probes[0]!.commandId)!;
+    assert.ok(original.kind === 'model.probe');
+    assert.equal(original.selectionFingerprintKdf, undefined);
+    assert.equal(original.readinessScope, undefined);
+    const originalPath = join(f.root, 'management-commands', managementDigest(original.commandId) + '.json');
+    const originalBytes = readFileSync(originalPath);
+    assert.equal(f.probes.readContextual(original.commandId, context)!.phase, 'running');
+    assert.throws(() => f.probes.readContextual(original.commandId, context + '-changed'), { code: 'conflict' });
+    await assert.rejects(f.coordinator.prepare('read', f.input), { code: 'held' });
+    await assert.rejects(f.coordinator.prepare('start', f.input), { code: 'held' });
+    assert.deepEqual(f.store.read(original.commandId), original, 'read authority cannot upgrade the old material target');
+    assert.deepEqual(readFileSync(originalPath), originalBytes);
+    assert.equal(f.spends(), 1);
     await f.sources!.publish('TEST-legacy-to-B');
     assert.equal((await f.coordinator.prepare('cancel', f.input)).probes[0]!.phase, 'cancelled');
     assert.equal(f.spends(), 1);
@@ -1119,10 +1133,11 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
     const preparationProbeCount = provider === 'opencode' ? 2 : 1;
     try {
       assert.equal(f.coordinator.lookup('TEST-create', f.input), null);
-      const first = await f.coordinator.prepare('start', f.input, f.origin());
+      const origin = await f.origin();
+      const first = await f.coordinator.prepare('start', f.input, origin);
       await f.green();
       if (provider === 'opencode') {
-        const next = await f.coordinator.prepare('start', f.input, f.origin());
+        const next = await f.coordinator.prepare('start', f.input, origin);
         assert.equal(next.probes[0]!.commandId, first.probes[0]!.commandId);
         assert.equal(next.probes[0]!.phase, 'completed');
         assert.equal(next.probes[1]!.phase, 'running');
@@ -1167,12 +1182,12 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
           const spent = f.spends();
           await assert.rejects(executeTeamModelProbe({ runtime: f.runtime, management: f.modelReadiness, teamId,
             commandId, payload, action: 'start', readiness: { owner: f.profile.owner, handleId, scope,
-              preparation: f.origin({ workspace: target.originalWorkspace, commandId,
-                selection: { handleId, scope, payload } })! } }));
+              preparation: (await f.origin({ workspace: target.originalWorkspace, commandId,
+                selection: { handleId, scope, payload } }))! } }));
           assert.equal(f.spends(), spent, 'original project policy cannot authorize the actual worktree');
           await executeTeamModelProbe({ runtime: f.runtime, management: f.modelReadiness, teamId,
             commandId, payload, action: 'start', readiness: { owner: f.profile.owner, handleId, scope,
-              preparation: f.origin({ workspace: selected.workspace, commandId, selection: { handleId, scope, payload } })! } });
+              preparation: (await f.origin({ workspace: selected.workspace, commandId, selection: { handleId, scope, payload } }))! } });
           await f.green();
           const child = f.store.read(commandId);
           assert.ok(child?.kind === 'model.probe');

@@ -17,6 +17,7 @@ import { captureLegacyCreateTeamProbeIdentity } from '../dist/composition/savedT
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { PreparedRuntimeSourceSeeds } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { teamModelIdentityMaterial } from '../dist/composition/prepareTeamModelIdentity.js';
 import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -670,7 +671,7 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>, useSource = fa
   return { original, draftDigest, key };
 }
 
-test('exact historical Create proof remains readable and replayable without a fingerprint Header', options, async t => {
+test('exact historical Create remains readable and cancellable without a Header while weak replay holds', options, async t => {
   const f = await fixture(t, 'opencode');
   const { original, draftDigest } = await seedLegacy(f);
   const before = JSON.stringify(f.rows()), reads = f.counts().headerReads, writes = f.counts().writes;
@@ -683,13 +684,14 @@ test('exact historical Create proof remains readable and replayable without a fi
   assert.equal(read.ready, true);
   assert.equal(read.draftDigest, draftDigest);
   assert.equal(read.probes[0]!.commandId, original.commandId);
-  assert.equal((await f.coordinator.prepare('start', f.input)).ready, true);
+  await assert.rejects(f.coordinator.prepare('start', f.input), { code: 'held' });
   assert.equal(JSON.stringify(f.rows()), before);
   assert.equal(f.counts().writes, writes);
   assert.equal(f.counts().headerReads, reads);
   assert.equal(f.counts().nativeRuns, 1);
   const cancelled = await f.coordinator.prepare('cancel', f.input);
   assert.equal(cancelled.ready, false);
+  assert.equal(JSON.stringify(f.rows()), before, 'independent cancellation never rewrites the original probe');
   assert.equal(f.counts().headerReads, reads);
   assert.equal(f.counts().nativeRuns, 1);
 });
@@ -698,11 +700,21 @@ test('historical source-associated Create exposes only original read and cleanup
   const f = await fixture(t, 'opencode', true);
   const { grant, seed, historicalStore } = f.sources!;
   const profile = f.profile.management!.find(row => row.profileId === grant.profileId)!;
-  const selectionDigest = runtimeDigest({ grant, seed: profile });
+  const originalProfile = structuredClone(profile);
+  const assertSeedOriginal = () => {
+    f.assertCurrent(); f.header.assertCurrent(); assert.deepEqual(profile, originalProfile);
+  };
+  const preparedSeed = await new PreparedRuntimeSourceSeeds().prepare(
+    profile, f.header.value.fingerprintKdf, assertSeedOriginal, assertSeedOriginal
+  );
+  const selectionDigest = preparedSeed.selectionDigest(grant);
   let previousRevision = selectionDigest;
-  // Reconstruct actual version-one history. A current owner may read these original receipts,
-  // but it cannot create an OpenCode publication through an unmarked legacy grant.
+  // Actual protected selection in historical sourceIdentity-absent records. This test
+  // does not manufacture a current OpenCode publication grant or weaken its source owner.
   const seedHistoricalSource = (commandId: string) => {
+    assertSeedOriginal();
+    preparedSeed.assertMatches(profile, f.header.value.fingerprintKdf);
+    assert.equal(f.store.read(commandId), undefined, 'TEST source receipt must be fresh');
     const executable = { ...seed, path: join(f.root, commandId) };
     writeFileSync(executable.path, readFileSync(seed.path), { mode: 0o700 });
     const input = { grant, commandId, expectedRevision: previousRevision,
@@ -711,7 +723,8 @@ test('historical source-associated Create exposes only original read and cleanup
     const record = { ...original, revision: runtimeDigest(original) };
     f.store.write({ schemaVersion: 1, kind: 'runtime.source', phase: 'published', commandId,
       profileId: grant.profileId, configRevision: grant.configRevision, providerId: grant.runtimeId,
-      fingerprint: runtimeDigest(input), selectionDigest, resourceId: grant.targetId,
+      fingerprint: runtimeDigest(input), selectionDigest,
+      selectionFingerprintKdf: structuredClone(preparedSeed.fingerprintKdf), resourceId: grant.targetId,
       resourceHeld: false, sourceId: grant.targetId, revision: record.revision,
       expectedRevision: previousRevision, publicationJson: JSON.stringify(input) });
     historicalStore.publish(record, selectionDigest);
@@ -726,7 +739,7 @@ test('historical source-associated Create exposes only original read and cleanup
   await f.sources!.index.close();
   rmSync(first.path);
   writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST unavailable original header', { mode: 0o600 });
-  const before = JSON.stringify(f.rows()), counts = f.counts();
+  const before = JSON.stringify(f.rows()), originals = JSON.stringify([...f.store.list()]), counts = f.counts();
   f.initialize(async () => assert.fail('TEST historical observation cannot initialize sources'));
   t.mock.method(crypto, 'scrypt', () => assert.fail('TEST historical observation cannot derive material'));
   syncBuiltinESMExports();
@@ -745,6 +758,7 @@ test('historical source-associated Create exposes only original read and cleanup
   assert.equal(cancelled.ready, false);
   assert.equal(cancelled.probes[0]!.commandId, original.commandId);
   assert.equal(JSON.stringify(f.rows()), before);
+  assert.equal(JSON.stringify([...f.store.list()]), originals, 'read and cleanup preserve every source and probe original');
   assert.equal(f.counts().headerReads, counts.headerReads);
   assert.equal(f.counts().writes, counts.writes + 1);
   assert.equal(f.counts().nativeRuns, counts.nativeRuns);
@@ -780,11 +794,45 @@ test('historical Create observation checks the full saved scope and brackets its
   assert.equal(f.counts().registryEffects, 0);
 });
 
-test('a partially completed legacy Create continues with a strong next group and the same retained source locator', options, async t => {
+for (const historical of [true, false])
+test(historical
+  ? 'a partial historical Create keeps original read and cleanup while weak continuation holds'
+  : 'a partially completed protected Create continues with a strong next group and the same retained source locator',
+options, async t => {
   const f = await fixture(t, 'opencode');
   f.input.draft.members[0]!.memberSettings.model = 'test-provider/TEST-second';
-  const { original, draftDigest } = await seedLegacy(f);
+  let original: StoredModelProbe, draftDigest: string;
+  if (historical) ({ original, draftDigest } = await seedLegacy(f));
+  else {
+    const first = await f.coordinator.prepare('start', f.input);
+    assert.equal(first.probes[1]!.phase, 'not-started');
+    await f.settle();
+    const saved = f.rows().find(row => row.commandId === first.probes[0]!.commandId);
+    assert.ok(saved?.phase === 'completed' && saved.ok);
+    assert.deepEqual(saved.selectionFingerprintKdf, f.header.value.fingerprintKdf);
+    original = saved; draftDigest = first.draftDigest;
+  }
   const oldBytes = JSON.stringify(original);
+  if (historical) {
+    const before = JSON.stringify(f.rows()), writes = f.counts().writes;
+    await assert.rejects(f.coordinator.prepare('start', f.input), { code: 'held' });
+    assert.equal(JSON.stringify(f.rows()), before);
+    assert.equal(f.counts().writes, writes);
+    assert.equal(f.counts().nativeRuns, 1, 'a new group cannot repair the original weak material proof');
+    const reads = f.counts().headerReads;
+    const read = await f.coordinator.prepare('read', f.input);
+    assert.equal(read.ready, false);
+    assert.equal(read.draftDigest, draftDigest);
+    assert.equal(read.probes[0]!.commandId, original.commandId);
+    assert.equal(read.probes[0]!.phase, 'completed');
+    assert.equal(read.probes[1]!.phase, 'not-started');
+    assert.equal((await f.coordinator.prepare('cancel', f.input)).ready, false);
+    assert.equal(JSON.stringify(f.rows()), before);
+    assert.equal(f.counts().headerReads, reads);
+    assert.equal(f.counts().nativeRuns, 1);
+    assert.equal(f.counts().registryEffects, 0);
+    return;
+  }
   const next = await f.coordinator.prepare('start', f.input);
   assert.equal(next.draftDigest, draftDigest);
   assert.equal(next.probes[0]!.phase, 'completed');

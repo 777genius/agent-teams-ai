@@ -71,13 +71,14 @@ async function fixture(t: TestContext, version: Version, rejected = false) {
 
 for (const version of ['markerless', 'witness-v1', 'direct-v2'] as const) {
   for (const rejected of [false, true]) {
-    test(version + ' retained ' + (rejected ? 'rejection' : 'completion') + ' is compared without rewriting the original', testOptions, async t => {
+    test(version + ' retained ' + (rejected ? 'rejection' : 'completion') +
+      (version === 'markerless' ? ' stays ineligible' : ' is compared') + ' without rewriting the original', testOptions, async t => {
       const f = await fixture(t, version, rejected), before = f.bytes(), auth = f.authBytes();
-      assert.equal(await matchesOpenCodeV2AuthWitness(f.raw, f.row, f.assertOriginal), true);
+      assert.equal(await matchesOpenCodeV2AuthWitness(f.raw, f.row, f.assertOriginal), version !== 'markerless');
       assert.equal(f.bytes(), before);
       assert.equal(f.authBytes(), auth);
       f.writeAuth('x', true);
-      assert.equal(await matchesOpenCodeV2AuthWitness(f.raw, f.row, f.assertOriginal), true,
+      assert.equal(await matchesOpenCodeV2AuthWitness(f.raw, f.row, f.assertOriginal), version !== 'markerless',
         'unselected auth entries are outside the original selected raw value');
       f.writeAuth('TEST-changed-key');
       assert.equal(await matchesOpenCodeV2AuthWitness(f.capture(), f.row, f.assertOriginal), false);

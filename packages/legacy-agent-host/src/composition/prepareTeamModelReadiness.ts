@@ -455,11 +455,16 @@ function readPreparedModelReference(
             endAccount?.();
           }
         } else if (candidate.nativeGeneration === 'v2' && candidate.embedded?.configurationSource) {
-          const configuration = captureOpenCodeConfigurationSource(
-            candidate,
-            candidate.embedded.configurationSource,
-            options.isCurrent
-          );
+          // Metadata inspects current file spelling; it does not qualify a retained material proof.
+          const configuration = PreparedModelReadinessSource.metadataOnly(saved) &&
+            !('version' in candidate.embedded.configurationSource)
+            ? captureOpenCodeConfigurationSource(candidate, undefined, options.isCurrent,
+                candidate.embedded.configurationSource.scope)
+            : captureOpenCodeConfigurationSource(
+                candidate,
+                candidate.embedded.configurationSource,
+                options.isCurrent
+              );
           const selected = selectOpenCodeV2CapturedConfiguration(
             candidate,
             { providerId: saved.providerId, modelId: saved.modelId },

@@ -1,29 +1,19 @@
 import { originalWriteEpoch } from '../adapters/fs/verificationPass.js';
 
 /**
- * Display reads (UI polling of launch, snapshot, conversation and activity projections) ask the
- * same "is this member still current" custody questions as decisions do, several times per member
- * and per poll. Every answer re-runs realpath/lstat brackets, Team fences and canonical clones.
+ * Display reads ask the same custody questions several times per member in one synchronous read.
+ * A successful verdict may be shared only by that read, for the same owner and key, while no
+ * in-process authority write occurred and the verdict's own deadline remains current.
  *
- * Inside a display read scope a successful custody verdict is reused while all of these hold
- * (within one synchronous display read the TTL is not needed, like a verification pass):
- * - the same verdict owner object (a replaced entry/authority is a different key);
- * - no in-process write to an authority original happened since (Team store writes, profile,
- *   source, fingerprint and command stores; Runtime session journals are excluded because they are
- *   never a custody input);
- * - DISPLAY_READ_TTL_MS has not elapsed, which bounds how long an out-of-process change to an
- *   original can stay unobserved by a display (and never longer than the verdict's own deadline).
- *
- * Outside a display read scope nothing is cached: launch, start, open, dispatch, intake and every
- * mutation keep the full check on every call. Failures are never cached. Authorization (the
- * caller's Team read grant) is not a verdict here and keeps running on every read.
+ * A later display read starts fresh. An original guard may have already refused another read or
+ * action without an authority write, so a write epoch cannot make a previous display's answer
+ * current again. Outside display scope, actions and other reads keep their complete original
+ * checks. The caller's Team read grant still runs on every read.
  */
-export const DISPLAY_READ_TTL_MS = 2_000;
 
 interface Verdict {
   value: unknown;
   epoch: number;
-  until: number;
   /** The display read that computed it; the same synchronous read always reuses it. */
   scope: number;
 }
@@ -48,7 +38,7 @@ export function inDisplayRead(): boolean {
 }
 
 /**
- * Reuse a successful display verdict, or compute it. Outside a display read this is exactly
+ * Reuse a successful verdict within the same display read, or compute it. Outside a display read this is exactly
  * `compute()`. `reuse` maps the retained value for each consumer (for example a fresh clone).
  */
 export function displayVerdict<T>(
@@ -65,7 +55,7 @@ export function displayVerdict<T>(
   if (
     cached &&
     cached.epoch === epoch &&
-    (cached.scope === scope || Date.now() < cached.until) &&
+    cached.scope === scope &&
     Date.now() < (options.deadlineMs ?? Infinity)
   )
     return reuse(cached.value as T);
@@ -73,13 +63,11 @@ export function displayVerdict<T>(
   const value = compute();
   // A write during the computation means the verdict may describe the previous original.
   if (originalWriteEpoch() === epoch) {
-    // The verdict's own closing observation is the latest one, so its lifetime starts there.
-    const now = Date.now(),
-      until = Math.min(now + DISPLAY_READ_TTL_MS, options.deadlineMs ?? Infinity);
-    if (until > now) {
+    // The same read may reuse the closing observation only before its original deadline.
+    if (Date.now() < (options.deadlineMs ?? Infinity)) {
       let target = row;
       if (!target) verdicts.set(owner, (target = new Map()));
-      target.set(key, { value, epoch, until, scope });
+      target.set(key, { value, epoch, scope });
     }
   }
   return reuse(value);

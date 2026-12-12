@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { OpenCodeManagementHost } from '../dist/adapters/providers/OpenCodeManagementHost.js';
 import { createOpenCodeV2ModelProbe } from '../dist/adapters/providers/OpenCodeV2ModelProbe.js';
 import { attestOpenCodeV2ModelSelection } from '../dist/adapters/providers/OpenCodeV2ModelSelection.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import { openCodeV2NoToolConfig } from '../dist/adapters/providers/OpenCodeV2EmbeddedConfig.js';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
@@ -234,11 +234,16 @@ test('private native config preserves selected declarations and running A while 
     writeFileSync(project, JSON.stringify({ provider: { 'TEST-provider': {
       models: { 'TEST-B': { body: { test_scope: 'project-A' }, limit: { output: 128 } } },
     } } }), { mode: 0o600 });
-    f.management.embedded!.configurationSource = captureOpenCodeConfigurationSource(f.management).reference;
     let current = true;
+    const preparedSource = await PreparedOpenCodeConfigurationSource.fresh(
+      f.management, f.identity.value.fingerprintKdf, () => current, f.identity.assertCurrent);
+    f.management.embedded!.configurationSource = preparedSource.reference;
+    const source = captureOpenCodeConfigurationSource(f.management, preparedSource.reference,
+      () => current, undefined, undefined, preparedSource);
     const choice = { providerId: 'TEST-provider', modelId: 'TEST-B' };
-    const running = captureOpenCodeV2Configuration(f.management, choice, () => current);
-    const pending = captureOpenCodeV2Configuration(f.management, choice, () => current, 'catalog');
+    const captured = { source, config: source.read() };
+    const running = captureOpenCodeV2Configuration(f.management, choice, () => current, 'model', captured);
+    const pending = captureOpenCodeV2Configuration(f.management, choice, () => current, 'catalog', captured);
     assert.deepEqual(Object.keys(running.configuration!.models!), ['TEST-B']);
     assert.deepEqual(Object.keys(pending.configuration!.models!), ['TEST-model', 'TEST-B']);
     const native = openCodeV2NoToolConfig(f.management, running.configuration).config;
@@ -251,7 +256,7 @@ test('private native config preserves selected declarations and running A while 
     writeFileSync(project, '{"model":"TEST-provider/TEST-replacement"}', { mode: 0o600 });
     assert.equal(pending.isCurrent(), false);
     assert.equal(running.isCurrent(), true, 'native A already owns its immutable private input');
-    assert.throws(() => captureOpenCodeV2Configuration(f.management, choice, () => true),
+    assert.throws(() => captureOpenCodeV2Configuration(f.management, choice, () => true, 'model', captured),
       { reason: 'configuration-changed' });
     current = false;
     assert.equal(running.isCurrent(), false, 'source pinning never widens the original owner');
@@ -345,8 +350,8 @@ test(
             options: { baseURL: 'http://127.0.0.1:9/v1', apiKey: '{file:TEST-missing-manual.key}' },
             models: { 'TEST-model': { name: 'TEST-model' } } } } } : {}),
         }), { mode: 0o600 });
-        f.management.embedded!.configurationSource =
-          captureOpenCodeConfigurationSource(f.management).reference;
+        f.management.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+          f.management, f.identity.value.fingerprintKdf, () => true, f.identity.assertCurrent)).reference;
       }
       let current = true;
       const prepared = await prepareOpenCodeTestAccount(f.management, f.input, () => current, { inputMode: 'probe' });

@@ -56,6 +56,7 @@ const candidate = (profile: RuntimeMemberProfile, saved: Readonly<StoredModelPro
 /** A completed probe's private source. Hot inspection only compares this same original. */
 export class PreparedModelReadinessSource {
   readonly #original: Readonly<StoredModelProbe>;
+  readonly #originalLost: () => boolean;
   readonly profile: OpenCodeManagementProfile;
   readonly mechanismDigest: string;
   readonly account: Awaited<ReturnType<typeof prepareRetainedOpenCodeProbeAccount>>['account'];
@@ -65,9 +66,11 @@ export class PreparedModelReadinessSource {
     original: Readonly<StoredModelProbe>,
     profile: OpenCodeManagementProfile,
     mechanismDigest: string,
-    value: Awaited<ReturnType<typeof prepareRetainedOpenCodeProbeAccount>>
+    value: Awaited<ReturnType<typeof prepareRetainedOpenCodeProbeAccount>>,
+    originalLost: () => boolean = () => false
   ) {
     this.#original = structuredClone(original);
+    this.#originalLost = originalLost;
     this.profile = structuredClone(profile);
     this.mechanismDigest = mechanismDigest;
     this.account = value.account;
@@ -78,6 +81,7 @@ export class PreparedModelReadinessSource {
   /** No fresh authority/source read is inserted into the existing synchronous account bracket. */
   assertMatches(profile: RuntimeMemberProfile, saved: Readonly<StoredModelProbe>): void {
     if (
+      this.#originalLost() ||
       !managementValuesEqual(saved, this.#original) ||
       !managementValuesEqual(candidate(profile, saved), this.profile)
     )
@@ -194,7 +198,7 @@ export class PreparedModelReadinessSource {
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
     });
     current();
-    const result = new PreparedModelReadinessSource(original, profile, mechanismDigest, value);
+    const result = new PreparedModelReadinessSource(original, profile, mechanismDigest, value, () => lost);
     let cache = prepared.get(management);
     if (!cache) {
       cache = new Map();

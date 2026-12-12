@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { openCodeV2NoToolConfig } from '../dist/adapters/providers/OpenCodeV2EmbeddedConfig.js';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { selectOpenCodeV2ManagementModel } from '../dist/composition/openCodeV2ModelSelection.js';
@@ -45,7 +45,8 @@ async function fixture(t: TestContext, selectedConfiguration = false) {
     } } }));
     const selection = { ...teamModelProbeMechanism(member), profileId: 'TEST-selection', configRevision: 'TEST-selection' };
     if (selection.provider !== 'opencode') throw Error('TEST expected OpenCode');
-    member.embedded!.configurationSource = captureOpenCodeConfigurationSource(selection).reference;
+    member.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+      selection, identity.value.fingerprintKdf, () => true, identity.assertCurrent)).reference;
   }
   const profile = await teamModelProbeProfile(member, identity, identity.assertCurrent);
   if (profile.provider !== 'opencode') throw Error('TEST expected OpenCode');

@@ -43,7 +43,8 @@ import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadine
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint, readOpenCodeV2EmbeddedCheckpoint } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
 import { openCodeV2MemberBindingSelection, PreparedOpenCodeV2MemberBinding } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
 import { FileHostFingerprintIdentity, captureExistingHostFingerprintIdentityReader } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
@@ -808,7 +809,7 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
       npm: '@ai-sdk/openai-compatible', options: { apiKey: 'TEST-key', baseURL: 'http://127.0.0.1:9/v1' },
       models: { 'TEST-v2-native-model': { name: 'TEST exact original model' } },
     } } }), { mode: 0o600 });
-    member.embedded.configurationSource = captureOpenCodeConfigurationSource(member).reference;
+    member.embedded.configurationSource = await fixtureOpenCodeConfigurationSource(selected, member);
     team.members.find(row => row.memberId === member.memberId)!.delivery = {
       ...team.binding, runId: team.scope.runId, memberId: member.memberId, generation: '1' };
     team.grants.push({ principalId: member.principalId, memberName: 'bob',
@@ -1154,7 +1155,7 @@ test('default fresh OpenCode launch retains every provider and allocation observ
       embedded: { directory: join(root, 'engine'), manifestSha256: 'e'.repeat(64), version: '2.1.4' as const,
         platform, arch, externalDirectory: 'deny' as const },
     };
-    member.embedded!.configurationSource = captureOpenCodeConfigurationSource(member).reference;
+    member.embedded!.configurationSource = await fixtureOpenCodeConfigurationSource(selected, member);
     selected.runtime!.members = [member];
     selected.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(selected, {
       method: 'team.launch.start', teamId: member.teamId, commandId, payload: {},
@@ -1519,9 +1520,9 @@ for (const fileVersion of [1, 2] as const)
 
 
 
-test('a cold markerless absent-key consumer reaches the actual Runtime factory without new readiness admission',
+test('a cold protected absent-key consumer reaches the actual Runtime factory without new readiness admission',
   { timeout: 30000 }, async t => {
-    const f = await legacyAbsentKeyRuntimeFixture(t);
+    const f = await retainedAbsentKeyRuntimeFixture(t);
     const before = JSON.stringify([...f.probeStore.list()]);
     const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
     assert.equal(opened.ok, true, JSON.stringify(opened));
@@ -1531,7 +1532,7 @@ test('a cold markerless absent-key consumer reaches the actual Runtime factory w
     assert.ok(account?.credential); assert.equal(account.credential.present, false);
     assert.equal(account.nativeCredentialScopeDigest, undefined);
     assert.equal(f.contexts[0]!.assertReadinessCredential, undefined,
-      'actual legacy absence is checked against the prepared account before omitting a native callback');
+      'actual absence is checked against the protected prepared account before omitting a native callback');
     const consumer = f.readLaunch().readiness!.consumers[0]!;
     assert.equal(consumer.consumerId, f.consumerId);
     assert.equal(consumer.groupCommandId, f.reference.commandId);
@@ -1539,10 +1540,23 @@ test('a cold markerless absent-key consumer reaches the actual Runtime factory w
     assert.equal(consumer.initialProfile, undefined);
   });
 
+test('a cold markerless absent-key consumer remains held before any Runtime allocation',
+  { timeout: 30000 }, async t => {
+    const f = await retainedAbsentKeyRuntimeFixture(t, false);
+    const before = JSON.stringify([...f.probeStore.list()]);
+    const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean; code?: string };
+    assert.equal(opened.ok, false, JSON.stringify(opened));
+    assert.equal(opened.code, 'hold');
+    assert.equal(f.opens(), 0); assert.equal(f.seedRuns(), 1);
+    assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
+    assert.equal(JSON.stringify([...f.probeStore.list()]), before,
+      'a weak retained selection cannot renew its probe or acquire native custody');
+  });
+
 for (const change of ['source', 'stop'] as const)
   test('cold retained readiness refuses ' + change + ' while its original verification is pending',
     { timeout: 30000 }, async t => {
-      const f = await legacyAbsentKeyRuntimeFixture(t);
+      const f = await retainedAbsentKeyRuntimeFixture(t);
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       const originalPrepare = PreparedModelReadinessSource.prepare;
       t.mock.method(PreparedModelReadinessSource, 'prepare', async function (
@@ -3493,9 +3507,16 @@ function controlledOpenCodeCheckpoint() {
     compatibility: '772f246ae4fb87d63d3da2d9b48448fcdc9166455519b56b5c21ea02b8ae2477' };
 }
 
+async function fixtureOpenCodeConfigurationSource(selected: TeamHostProfile, member: OpenCodeMemberProfile) {
+  const identity = fixtureFingerprintIdentity(selected, true);
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(member, identity.value.fingerprintKdf,
+    () => { identity.assertCurrent(); return true; }, () => identity.assertCurrent());
+  return prepared.reference;
+}
+
 async function openCodeInitialFixture(t: TestContext, options: {
   freshRoot?: string;
-  key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
+  key?: string; fileContent?: string; initial?: boolean; legacyConfiguration?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
   liveRemove?: boolean;
   liveRestore?: boolean;
 } = {}) {
@@ -3528,7 +3549,9 @@ async function openCodeInitialFixture(t: TestContext, options: {
         embedded: { directory: join(root, 'engine'), manifestSha256: 'e'.repeat(64), version: '2.1.4',
           platform, arch, externalDirectory: 'deny' },
       };
-      member.embedded!.configurationSource = captureOpenCodeConfigurationSource(member).reference;
+      member.embedded!.configurationSource = options.legacyConfiguration
+        ? captureOpenCodeConfigurationSource(member).reference
+        : await fixtureOpenCodeConfigurationSource(selected, member);
       if (options.liveRemove) {
         original.limits = { ...original.limits, timeoutMs: 30000 };
         const team = selected.teams[0]!;
@@ -4050,8 +4073,8 @@ for (const deny of [false, true]) {
   });
 }
 
-/** Author the published markerless owner format, then exercise the current Host's cold consumer/factory join. */
-async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
+/** First-publish an original cold consumer; only the explicit refusal control retains weak material. */
+async function retainedAbsentKeyRuntimeFixture(t: TestContext, protectedOriginal = true) {
   const observed: { owner?: TeamOwner } = {};
   const originalAuthority = TeamOwner.prototype.withLaunchAuthority;
   const authority = t.mock.method(TeamOwner.prototype, 'withLaunchAuthority', function<T>(
@@ -4059,7 +4082,7 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
   ): T { observed.owner = this; return originalAuthority.call(this, actor, action, callback) as T; });
   let f: Awaited<ReturnType<typeof openCodeInitialFixture>>;
   try {
-    f = await openCodeInitialFixture(t, { initial: false, onOpen(context) {
+    f = await openCodeInitialFixture(t, { initial: false, legacyConfiguration: !protectedOriginal, onOpen(context) {
       const account = context.preparedOpenCodeAccount;
       assert.ok(account?.configuration); assert.ok(account.credential);
       assert.equal(account.credential.present, false); assert.equal(context.canAllocate(), true);
@@ -4073,6 +4096,15 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
   const member = runtimeMemberProfileSchema.parse(f.selected.runtime!.members[0]!);
   assert.equal(f.selected.runtime!.initialModelAdmissions, undefined);
   assert.equal(member.provider, 'opencode');
+  const identity = protectedOriginal ? fixtureFingerprintIdentity(f.selected) : undefined;
+  const profileIdentity = identity && await PreparedRuntimeProfileIdentity.prepare({
+    profile: member, identity, assertCurrent: () => identity.assertCurrent(),
+    assertPreparationCurrent: () => t.signal.throwIfAborted(),
+  });
+  const configurationDigest = profileIdentity ? profileIdentity.digest(member) : runtimeDigest(member);
+  const profilePairs = { baseConfigurationDigest: configurationDigest, configurationDigest,
+    ...(profileIdentity ? { baseConfigurationIdentity: profileIdentity.identity,
+      configurationIdentity: profileIdentity.identity } : {}) };
   const team = f.selected.teams[0]!;
   const { memberInitialInstructions } = await import('../dist/composition/TeamLaunchComposition.js');
   const members: TeamLaunchRecord['definition']['members'] = team.members.map(row => {
@@ -4080,8 +4112,10 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
     return {
       memberId: row.memberId,
       binding: row.delivery ? normalizeBinding(row.delivery) : null,
-      configurationDigest: configured ? runtimeDigest(member) : null,
-      ...(configured ? { baseConfigurationDigest: runtimeDigest(member), runtimeGeneration: member.generation } : {}),
+      configurationDigest: configured ? configurationDigest : null,
+      ...(configured ? { baseConfigurationDigest: configurationDigest, runtimeGeneration: member.generation,
+        ...(profileIdentity ? { configurationIdentity: profileIdentity.identity,
+          baseConfigurationIdentity: profileIdentity.identity } : {}) } : {}),
       contextDigest: configured ? initialContextDigest(memberInitialInstructions(
         row.name, row.role, team.binding.teamName, member.cwd
       )) : null,
@@ -4100,18 +4134,42 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
   const mechanism = teamModelProbeMechanism(member);
   if (mechanism.provider !== 'opencode' || member.provider !== 'opencode') assert.fail('TEST OpenCode source required');
   // Exact pre-protected teamModelProbeProfile recipe from published567; no new production API returns this digest.
-  const key = 'team-probe-' + runtimeDigest(mechanism.timeoutMs > 30000
-    ? { profile: member, startupPolicy: 'opencode-v2-probe-budget-v1' } : member);
-  const profile = { ...mechanism, profileId: key, configRevision: key };
+  const legacyProfile = () => {
+    const key = 'team-probe-' + runtimeDigest(mechanism.timeoutMs > 30000
+      ? { profile: member, startupPolicy: 'opencode-v2-probe-budget-v1' } : member);
+    return { ...mechanism, profileId: key, configRevision: key };
+  };
+  const profile = identity
+    ? await teamModelProbeProfile(member, identity, () => identity.assertCurrent())
+    : legacyProfile();
+  if (profile.provider !== 'opencode') assert.fail('TEST OpenCode probe required');
+  const key = profile.profileId;
   const coordinates = captureOpenCodeManagementCoordinates(profile);
-  const target = { profileId: key, configRevision: key, resourceId: coordinates.resourceId,
-    selectionDigest: managementDigest({ profile, directories: coordinates.directories }) };
-  const inode = (path: string) => { const stat = lstatSync(path); return { dev: stat.dev, ino: stat.ino }; };
+  const preparedTarget = identity && await new PreparedManagementTargets(() => identity).prepare(profile,
+    () => captureOpenCodeManagementCoordinates(profile), () => identity.assertCurrent(),
+    () => t.signal.throwIfAborted());
+  const target = preparedTarget ? preparedTarget.target : {
+    profileId: key, configRevision: key, resourceId: coordinates.resourceId,
+    selectionDigest: managementDigest({ profile, directories: coordinates.directories }),
+  };
   const data = profile.environment.XDG_DATA_HOME!, home = profile.environment.HOME!;
   assert.equal(fs.existsSync(join(data, 'opencode')), false);
-  const authDigest = managementDigest({ accountBinding: profile.accountBinding, providerId: 'TEST-provider',
-    namespace: [[data, inode(data)], [home, inode(home)]], directories: [], value: null });
-  const accountDigest = managementDigest({ binding: profile.accountBinding, key: authDigest, configuredKey: null });
+  let accountDigest: string;
+  if (preparedTarget) {
+    const account = await prepareOpenCodeProbeAccount({ profile,
+      input: { providerId: 'TEST-provider', modelId: member.model }, target: preparedTarget,
+      isCurrent: () => !t.signal.aborted, assertOperationOriginal: () => {
+        identity!.assertCurrent(); t.signal.throwIfAborted();
+      } });
+    assert.ok(account.digest); assert.ok(account.credential);
+    assert.equal(account.credential.present, false);
+    accountDigest = account.digest;
+  } else {
+    const inode = (path: string) => { const stat = lstatSync(path); return { dev: stat.dev, ino: stat.ino }; };
+    const authDigest = managementDigest({ accountBinding: profile.accountBinding, providerId: 'TEST-provider',
+      namespace: [[data, inode(data)], [home, inode(home)]], directories: [], value: null });
+    accountDigest = managementDigest({ binding: profile.accountBinding, key: authDigest, configuredKey: null });
+  }
   const commandId = 'TEST-historical-absent-key-probe', context = runtimeDigest({ binding: f.runtimeBinding, commandId });
   const input = { commandId, profileId: key, configRevision: key, providerId: 'TEST-provider',
     modelId: member.model, context };
@@ -4137,7 +4195,7 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
       schemaVersion: 1, kind: 'native', teamBindingDigest: runtimeDigest(f.selected.teams[0]!.binding),
       actionDigest: runtimeDigest({ commandId, context }), selectionDigest: runtimeDigest(f.target),
       sourceRevision: summary.launchId, rosterRevision: summary.rosterRevision,
-      mechanismDigest: modelReadinessMechanismDigest(profile), workspace: member.cwd,
+      mechanismDigest: preparedTarget?.mechanismDigest ?? modelReadinessMechanismDigest(profile), workspace: member.cwd,
       cutoff: Date.now() + 30000,
       destinationKeys: [runtimeDigest({ launchId: summary.launchId, memberId: member.memberId })], accountDigest,
     });
@@ -4145,7 +4203,8 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
   } finally { watch.mock.restore(); await probes.close(); }
   const saved = probeStore.read(commandId);
   assert.ok(saved?.kind === 'model.probe'); assert.equal(saved.phase, 'completed'); assert.equal(saved.ok, true);
-  assert.equal(saved.selectionFingerprintKdf, undefined); assert.equal(saved.preparationContext, undefined);
+  assert.deepEqual(saved.selectionFingerprintKdf, identity?.value.fingerprintKdf);
+  assert.equal(saved.preparationContext, undefined);
   // Use a live readonly owner to construct the canonical reference from the actual retained record.
   const reader = new ModelProbeOwner({ store: probeStore, fence: new ManagementResourceFence(probeStore.list()),
     assertWriter: () => t.signal.throwIfAborted(), select: () => target,
@@ -4205,14 +4264,14 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
     assert.ok(selected);
     assert.deepEqual(selected.binding, f.runtimeBinding);
     assert.equal(selected.configRevision, member.configRevision);
-    assert.equal(selected.configurationDigest, runtimeDigest(member));
-    assert.equal(selected.baseConfigurationDigest, runtimeDigest(member));
-    assert.equal(selected.configurationIdentity, undefined);
-    assert.equal(selected.baseConfigurationIdentity, undefined);
+    assert.equal(selected.configurationDigest, configurationDigest);
+    assert.equal(selected.baseConfigurationDigest, configurationDigest);
+    assert.deepEqual(selected.configurationIdentity, profileIdentity?.identity);
+    assert.deepEqual(selected.baseConfigurationIdentity, profileIdentity?.identity);
     assert.equal(selected.skipped, false);
     launch.attachModelReadiness({ reference, consumer: {
       memberId: member.memberId, actionId: f.command.commandId, actorDigest, inputDigest: runtimeDigest(f.target),
-      binding: f.runtimeBinding, baseConfigurationDigest: runtimeDigest(member), configurationDigest: runtimeDigest(member),
+      binding: f.runtimeBinding, ...profilePairs,
       configRevision: member.configRevision, cutoff: reference.expiresAt, groupCommandId: reference.commandId,
     } });
     original = readLaunch();
