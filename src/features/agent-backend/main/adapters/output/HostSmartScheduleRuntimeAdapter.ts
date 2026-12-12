@@ -116,9 +116,21 @@ export class HostSmartScheduleRuntimeAdapter implements SmartScheduleRuntimePort
     const state = await readHostScheduleState(this.target);
     if (state.first.runtimeNeverLaunched === true) return null;
     const value = await this.call('team.launch.read', {});
+    if (value === null && (await this.releasedAbsence())) return null;
     if (!value || !('retryCapability' in value))
       throw new Error('Scheduled launch state is unavailable');
     return value;
+  }
+
+  /** Stop plus a saved roster change leaves no current launch; only Host proof makes it stopped. */
+  private async releasedAbsence(): Promise<boolean> {
+    this.assertTeam(this.selection);
+    const result = await this.target.invoke({
+      commandId: randomUUID(),
+      operation: 'team.launch.read',
+      payload: { requireReleased: true },
+    });
+    return result.ok && result.value === null;
   }
 
   private async runtime(

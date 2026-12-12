@@ -56,6 +56,9 @@ function fixture() {
       }
       if (request.operation === 'team.snapshot')
         return { ok: true, value: structuredClone(snapshot) };
+      // Launch history without a current launch stays unknown: the Host refuses its released proof.
+      if (request.operation === 'team.launch.read' && request.payload.requireReleased)
+        return { ok: false, code: 'hold', outcome: 'unknown' };
       if (request.operation === 'team.launch.read') {
         reading.resolve();
         await releaseRead.promise;
@@ -113,7 +116,8 @@ describe('original Team selection while approval settings synchronize', () => {
     await update;
     f.releaseRead.resolve();
     await expect(pending).resolves.toMatchObject({ teamName: key, tasks: [], processes: [] });
-    expect(f.source.invoke).toHaveBeenCalledTimes(5);
+    // One read each, plus the released proof for the absent launch; nothing is retried.
+    expect(f.source.invoke).toHaveBeenCalledTimes(6);
     expect(f.legacy.getData).not.toHaveBeenCalled();
     expect(f.legacy.updateToolApprovalSettings).not.toHaveBeenCalled();
   });

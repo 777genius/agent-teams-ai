@@ -363,6 +363,15 @@ export function createHostTeamsApi(
       const state = await lifecycle.read(connection, check);
       current(check);
       assertCurrent();
+      // Without a current launch the Team is offline only with the original no-history declaration
+      // or, after Stop and a saved roster change, the Host's released proof; otherwise unknown.
+      const stopped =
+        state === null &&
+        !snapshot.lifecycle?.cleanupPending &&
+        (snapshot.runtimeNeverLaunched === true ||
+          (await lifecycle.readReleasedAbsence(connection, check)));
+      current(check);
+      assertCurrent();
       const processes = await readHostProcessCatalog(
         async (cursor) => {
           const page = await backend.invoke({
@@ -381,13 +390,7 @@ export function createHostTeamsApi(
             throw new Error('Host process selection changed');
         }
       );
-      const result = view(
-        { ...snapshot, processes },
-        connection,
-        state === null && snapshot.runtimeNeverLaunched && !snapshot.lifecycle?.cleanupPending
-          ? false
-          : state?.alive
-      );
+      const result = view({ ...snapshot, processes }, connection, stopped ? false : state?.alive);
       try {
         const configuration = await readHostRosterConfiguration(backend, connection.handle);
         current(check);
@@ -415,8 +418,7 @@ export function createHostTeamsApi(
           saved,
           state,
           capture,
-          neverLaunched:
-            snapshot.runtimeNeverLaunched === true && !snapshot.lifecycle?.cleanupPending,
+          stoppedWithoutLaunch: stopped,
         });
         result.config = { ...result.config, members: projected.configMembers };
         result.members = projected.members;

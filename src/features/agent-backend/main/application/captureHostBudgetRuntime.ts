@@ -69,12 +69,16 @@ export async function captureHostBudgetRuntime(
     stop(): Promise<void>;
   }[] = [];
   // Finish every read before any Stop. An absent launch needs an original
-  // no-allocation proof, just as the ordinary project-family controls do.
+  // no-allocation or Host released proof, just as the ordinary project-family controls do.
   for (const connection of family.targets) {
     const state = await lifecycle.read(connection, current);
     if (!state) {
       const product = await reads.product(hostTeamSelectionKey(connection.handle.handleId));
-      if (!product.data.runtimeNeverLaunched || product.data.lifecycle?.cleanupPending)
+      if (product.data.lifecycle?.cleanupPending) return unavailable();
+      if (
+        !product.data.runtimeNeverLaunched &&
+        !(await lifecycle.readReleasedAbsence(connection, current))
+      )
         return unavailable();
       continue;
     }

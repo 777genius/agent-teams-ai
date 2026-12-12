@@ -223,7 +223,14 @@ export interface BackendOperationPayloads
         rosterCommandId: string;
         modelPreparation?: BackendLaunchModelPreparation;
       };
-  'team.launch.read': { launchId?: string };
+  /**
+   * `requireReleased` (never with `launchId`): without a current launch, null is returned only
+   * with the Host's proof that no launch is opening and every original resource is released;
+   * otherwise the read is refused with `hold`.
+   */
+  'team.launch.read':
+    | { launchId?: string; requireReleased?: never }
+    | { requireReleased: true; launchId?: never };
   'team.launch.configuration.read': { launchId?: string };
   /** The Launch dialog project; the Host applies it only to a definition awaiting one. */
   'team.launch.model.configuration.read': { projectPath?: string };

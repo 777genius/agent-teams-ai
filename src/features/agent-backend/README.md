@@ -176,6 +176,11 @@ stay unknown while healthy members remain visible. Stop captures the full origin
 application generations before effects, continues after individual refusals, and never
 retargets replacements or invokes a legacy stop. A product-only profile returns authorized
 null Launch metadata, preserving offline Task UI without invented runtime presence.
+A launched Team whose saved roster changed after Stop also has no current Launch. Team data,
+liveness, Stop, budget and schedule reads treat it as stopped only when `team.launch.read`
+with `requireReleased: true` still returns null: the Host's stopped proof that every
+definition edit requires (no launch of the Team in flight, every retained launch and original
+delivery released). Otherwise the read is refused with `hold` and the runtime stays unknown.
 Native process lists/session provenance and other runtime widgets remain pending.
 Request-shaped Team destinations (`launchTeam`, create/config/member settings) and
 notification click targets also recognize the reserved Host namespace. Unsupported

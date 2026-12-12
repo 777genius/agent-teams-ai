@@ -169,6 +169,16 @@ export class HostTeamProjectContexts {
     }
   }
 
+  /**
+   * A launched Team whose saved roster changed after Stop has no current launch. Its absence is
+   * stopped only with the proof every definition edit requires, and with no launch of it in flight.
+   */
+  assertReleased(team: HostedTeam): void {
+    this.current(team);
+    if ([...this.launching.values()].includes(team.definition.binding.teamId)) throw new TeamOwnerError('hold');
+    this.options.assertStopped(team);
+  }
+
   assertLaunchAllowed(target: HostProjectTarget): void {
     const source = this.logical(target), roster = this.current(target.team, true);
     if (!source.alias) {

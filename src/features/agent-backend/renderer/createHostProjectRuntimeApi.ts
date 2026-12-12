@@ -66,8 +66,16 @@ export function createHostProjectRuntimeApi(options: {
       source.assertCurrent();
       fence();
       check(current);
-      if (!source.data.runtimeNeverLaunched || source.data.lifecycle?.cleanupPending)
-        throw unavailable();
+      if (source.data.lifecycle?.cleanupPending) throw unavailable();
+      if (!source.data.runtimeNeverLaunched) {
+        // Stop followed by a saved roster change leaves no current launch. Only the Host's
+        // released proof makes it stopped; otherwise its runtime stays unknown.
+        const released = await options.lifecycle.readReleasedAbsence(connection, current);
+        source.assertCurrent();
+        fence();
+        check(current);
+        if (!released) throw unavailable();
+      }
     }
     return {
       connection,

@@ -66,7 +66,8 @@ export function projectHostRuntimeMembers(input: {
   saved: TeamCreateRequest | null;
   state: HostTeamRuntimeState | null;
   capture: BackendLaunchConfigurationView | null;
-  neverLaunched: boolean;
+  /** No current launch and proven offline (never launched or released): saved settings apply. */
+  stoppedWithoutLaunch: boolean;
 }) {
   const { result, configuration, saved, state, capture } = input;
   const configuredMembers = [
@@ -96,7 +97,7 @@ export function projectHostRuntimeMembers(input: {
     };
     const selected = removed ? null : capturedSelection(member, state, capture);
     if (selected) selectedMembers.add(member.memberId);
-    else if (!removed && !(input.neverLaunched && !state)) unavailable = true;
+    else if (!removed && !(input.stoppedWithoutLaunch && !state)) unavailable = true;
     const effective = selected
       ? {
           providerId: selected.provider === 'claude' ? ('anthropic' as const) : selected.provider,
@@ -107,7 +108,7 @@ export function projectHostRuntimeMembers(input: {
           cwd: selected.workspace,
           resolvedFastMode: selected.fastMode,
         }
-      : !removed && input.neverLaunched && !state
+      : !removed && input.stoppedWithoutLaunch && !state
         ? savedSelection(member, saved)
         : {
             providerId: undefined,

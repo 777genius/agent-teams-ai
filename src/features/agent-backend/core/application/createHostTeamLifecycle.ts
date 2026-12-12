@@ -93,6 +93,24 @@ export function createHostTeamLifecycle(backend: Pick<AgentBackendApi, 'invoke'>
         : false;
     return { launch, sessions, alive, unknownMembers };
   }
+  /**
+   * A launched Team whose saved roster changed after Stop has no current launch. Only the Host's
+   * atomic released proof turns that absence into a stopped Team; any refusal stays unproven.
+   */
+  async function readReleasedAbsence(
+    connection: Connection,
+    check: CurrentScope
+  ): Promise<boolean> {
+    current(check);
+    const result = await backend.invoke({
+      handle: connection.handle,
+      commandId: crypto.randomUUID(),
+      operation: 'team.launch.read',
+      payload: { requireReleased: true },
+    });
+    current(check);
+    return result.ok && result.value === null;
+  }
   async function stop(connection: Connection, check: CurrentScope): Promise<void> {
     const launch = await readLaunch(connection, check);
     if (!launch) throw new HostTeamOperationError('unsupported', 'not-dispatched');
@@ -156,5 +174,5 @@ export function createHostTeamLifecycle(backend: Pick<AgentBackendApi, 'invoke'>
   ): Promise<void> {
     await captureStop(connection, launch, check)();
   }
-  return { read, stop, stopCaptured, captureStop };
+  return { read, readReleasedAbsence, stop, stopCaptured, captureStop };
 }

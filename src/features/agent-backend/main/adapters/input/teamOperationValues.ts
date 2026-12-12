@@ -250,7 +250,15 @@ export function parseBackendTeamOperation(
     case 'team.launch.probe.cancel': {
       return launchModelSelection(value);
     }
-    case 'team.launch.read':
+    case 'team.launch.read': {
+      const p = object(value, ['launchId', 'requireReleased']);
+      if (Object.hasOwn(p, 'requireReleased')) {
+        if (p.requireReleased !== true || Object.hasOwn(p, 'launchId'))
+          throw new InvalidBackendOperation();
+        return { requireReleased: true };
+      }
+      return p.launchId === undefined ? {} : { launchId: text(p.launchId) };
+    }
     case 'team.launch.configuration.read': {
       const p = object(value, ['launchId']);
       return p.launchId === undefined ? {} : { launchId: text(p.launchId) };

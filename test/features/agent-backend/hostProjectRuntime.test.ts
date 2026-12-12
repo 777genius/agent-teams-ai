@@ -36,11 +36,15 @@ function fixture() {
     kanbanState: { teamName: 'TEST-logical', reviewers: [], tasks: {} } };
   let current = true, onStop: ((handleId: string) => void) | undefined;
   const events: string[] = [];
+  // Handles whose absent launch the Host proves released; any other absence stays unproven.
+  const released = new Set<string>();
   const backend: AgentBackendApi = {
     getConnections: vi.fn(async () => structuredClone({ state: 'ready' as const, bindings })),
     invoke: vi.fn<AgentBackendApi['invoke']>(async request => {
       const id = request.handle.handleId;
       events.push(`${request.operation}:${id}`);
+      if (request.operation === 'team.launch.read' && request.payload.requireReleased && !launches.has(id))
+        return released.has(id) ? { ok: true, value: null } : { ok: false, code: 'hold', outcome: 'unknown' };
       if (request.operation === 'team.launch.read') return { ok: true, value: structuredClone(launches.get(id) ?? null) };
       if (request.operation === 'team.snapshot') return { ok: true, value: structuredClone(snapshot) };
       if (request.operation === 'team.launch.configuration.read') {
@@ -59,7 +63,7 @@ function fixture() {
   };
   const api = createHostProjectRuntimeApi({ backend, captureScope: () => () => current,
     readOrder: new TeamProductReadOrder(), lifecycle: createHostTeamLifecycle(backend) });
-  return { logical, children, bindings, launches, sessions, snapshot, backend, api, events,
+  return { logical, children, bindings, launches, sessions, snapshot, backend, api, events, released,
     key: hostTeamSelectionKey(logical), invalidate: () => { current = false; },
     onStop: (callback: typeof onStop) => { onStop = callback; } };
 }
@@ -117,6 +121,28 @@ describe('logical Host runtime controls retain original physical histories', () 
     expect(changed.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
   });
 
+  it('reads a child stopped before a saved roster change as stopped only with the Host released proof', async () => {
+    const f = fixture();
+    // Stop, then Save: the edited child has no current launch and is no longer never-launched.
+    f.launches.delete(f.children[0]);
+    delete f.snapshot.runtimeNeverLaunched;
+    Object.assign(f.sessions.get(f.children[1])!, { attached: false, custody: 'released', phase: 'closed' });
+    await expect(f.api.processAlive(f.key)).rejects.toThrow('Host runtime state unavailable (not-dispatched)');
+    await expect(f.api.aliveList()).rejects.toThrow('Host runtime state unavailable (not-dispatched)');
+    f.released.add(f.logical).add(f.children[0]);
+    expect(await f.api.processAlive(f.key)).toBe(false);
+    expect(await f.api.aliveList()).toEqual([]);
+    expect(await f.api.getTeamAgentRuntime(f.key)).toMatchObject({ teamName: f.key,
+      members: { alice: { alive: false, runtimeGeneration: 'TEST-generation-1' } } });
+    const proofs = vi.mocked(f.backend.invoke).mock.calls.map(([request]) => request)
+      .filter(request => request.operation === 'team.launch.read' && request.payload.requireReleased);
+    expect(new Set(proofs.map(request => request.handle.handleId))).toEqual(new Set([f.logical, f.children[0]]));
+    for (const request of proofs) expect(request.payload).toEqual({ requireReleased: true });
+    f.released.delete(f.children[0]);
+    await expect(f.api.processAlive(f.key)).rejects.toThrow('Host runtime state unavailable (not-dispatched)');
+    expect(f.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
+  });
+
   it('does not report unknown custody or an unproven absent root runtime as offline', async () => {
     const f = fixture();
     for (const session of f.sessions.values()) Object.assign(session, { attached: false, custody: 'unknown' });
@@ -124,6 +150,9 @@ describe('logical Host runtime controls retain original physical histories', () 
     await expect(f.api.getTeamAgentRuntime(f.key)).rejects.toMatchObject({ code: 'runtime-unavailable' });
     delete f.snapshot.runtimeNeverLaunched;
     await expect(f.api.stop(f.key)).rejects.toMatchObject({ outcome: 'not-dispatched' });
+    // The absent root asked the Host for its released proof and was refused.
+    expect(vi.mocked(f.backend.invoke).mock.calls.some(([request]) => request.handle.handleId === f.logical
+      && request.operation === 'team.launch.read' && request.payload.requireReleased)).toBe(true);
     expect(f.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
   });
 });

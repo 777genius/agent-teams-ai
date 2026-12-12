@@ -13,6 +13,15 @@ import type { HostedTeam, RuntimeTeamCoordinator } from './RuntimeTeamCoordinato
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import type { HostTeamProjectContexts } from '../team-project-context/HostTeamProjectContexts.js';
 
+function requestsReleasedAbsence(payload: unknown): boolean {
+  return (
+    !!payload &&
+    typeof payload === 'object' &&
+    !Array.isArray(payload) &&
+    'requireReleased' in payload
+  );
+}
+
 /** Captured launch and original model-readiness routes share the project admission gate. */
 export function createTeamLaunchMethods(options: {
   profile: Pick<TeamHostProfile, 'owner' | 'principalId'>; teams: ReadonlyMap<string, HostedTeam>;
@@ -46,6 +55,13 @@ export function createTeamLaunchMethods(options: {
           const input = parsePreparationEnvelope(raw, `team.launch.${operation}`),
             selected = selectBoundHostTeam(input, profile.owner, teams);
           if (!selected) throw new TeamLaunchError('forbidden', 'binding');
+          const requireReleased = operation === 'read' && requestsReleasedAbsence(input.payload);
+          let payload = input.payload;
+          if (requireReleased) {
+            // The proof flag only qualifies an absent launch; it never reaches launch selection.
+            z.object({ requireReleased: z.literal(true) }).strict().parse(payload);
+            payload = {};
+          }
           if (operation === 'model.configuration.read' && runtime)
             return {
               ok: true,
@@ -53,7 +69,7 @@ export function createTeamLaunchMethods(options: {
                 selected.definition.binding.teamId,
                 operation,
                 input.commandId,
-                input.payload
+                payload
               ),
             };
           if (
@@ -61,19 +77,24 @@ export function createTeamLaunchMethods(options: {
             !teams.has(selected.definition.binding.teamId) ||
             ((operation === 'read' || operation === 'configuration.read') &&
               !runtime.hasCurrentCapture(selected.definition.binding.teamId) &&
-              !(
-                input.payload &&
-                typeof input.payload === 'object' &&
-                'launchId' in input.payload
-              ))
+              !(payload && typeof payload === 'object' && 'launchId' in payload))
           ) {
             if (operation !== 'read' && operation !== 'configuration.read')
               throw new TeamLaunchError('invalid', 'runtime-unconfigured');
-            z.object({}).strict().parse(input.payload);
-            return selected.owner.withLaunchAuthority(profile.principalId, 'read', () => ({
+            z.object({}).strict().parse(payload);
+            const absent = selected.owner.withLaunchAuthority(profile.principalId, 'read', () => ({
               ok: true,
               value: null,
             }));
+            // An absent launch reads as stopped only with the stopped proof a definition edit
+            // requires; anything less stays unknown.
+            if (requireReleased)
+              try {
+                contexts.assertReleased(selected);
+              } catch {
+                throw new TeamLaunchError('hold', 'runtime-release-unproven');
+              }
+            return absent;
           }
           return {
             ok: true,
@@ -82,7 +103,7 @@ export function createTeamLaunchMethods(options: {
               selected.definition.binding.teamId,
               operation,
               input.commandId,
-              input.payload,
+              payload,
               (input.localModelReadinessTransfer ? contexts.captureReadinessTransfer(
                 { team: selected, handleId: input.binding.handleId }, input.localModelReadinessTransfer) : undefined) ?? (input.localModelReadinessOrigin ? {
                 preparation: input.localModelReadinessOrigin, owner: profile.owner,
@@ -91,8 +112,8 @@ export function createTeamLaunchMethods(options: {
             )) : operation === 'read' || operation === 'configuration.read'
               // Display reads: launch decisions never run here, so recent custody verdicts are reused.
               ? withDisplayRead(() => runtime!.executeLaunch(
-                selected.definition.binding.teamId, operation, input.commandId, input.payload))
-              : runtime.executeLaunch(selected.definition.binding.teamId, operation, input.commandId, input.payload)),
+                selected.definition.binding.teamId, operation, input.commandId, payload))
+              : runtime.executeLaunch(selected.definition.binding.teamId, operation, input.commandId, payload)),
             ...(input.localModelReadinessCapture ? { localModelReadinessCapture: json(
               runtime.readModelReadinessCapture(selected.definition.binding.teamId, input.localModelReadinessCapture)) } : {}),
           };
