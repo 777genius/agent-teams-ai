@@ -48,10 +48,18 @@ export const GetTokPlanLimitBanner = ({ members }: Props): React.JSX.Element | n
   if (!notice || noticeState.dismissed || restored) return null;
 
   const windowLabel = notice.window ? t(`planLimit.window.${notice.window}`) : null;
-  const resetText = notice.resetsAt ? formatters.dateTime(notice.resetsAt) : null;
+  // Without a refill inside the period, the allowance comes back only with a renewal.
+  const periodEndOnly = !notice.resetsAt && Boolean(notice.periodEndsAt);
+  const blockEndDate = notice.resetsAt ?? notice.periodEndsAt;
+  const blockEndText = blockEndDate
+    ? formatters.dateTime(blockEndDate)
+    : t('planLimit.resetUnknown');
+  let blockEndFact = t('planLimit.resetUnknown');
+  if (notice.resetsAt) blockEndFact = t('planLimit.resets', { date: blockEndText });
+  else if (periodEndOnly) blockEndFact = t('planLimit.periodEnds', { date: blockEndText });
   const facts = [
     notice.planName ? t('planLimit.plan', { plan: notice.planName }) : null,
-    resetText ? t('planLimit.resets', { date: resetText }) : t('planLimit.resetUnknown'),
+    blockEndFact,
     t('planLimit.agents', { total: notice.memberNames.length }),
   ].filter((fact): fact is string => Boolean(fact));
 
@@ -126,8 +134,10 @@ export const GetTokPlanLimitBanner = ({ members }: Props): React.JSX.Element | n
               <dd>{windowLabel}</dd>
             </>
           ) : null}
-          <dt className="opacity-80">{t('planLimit.labels.resets')}</dt>
-          <dd>{resetText ?? t('planLimit.resetUnknown')}</dd>
+          <dt className="opacity-80">
+            {periodEndOnly ? t('planLimit.labels.periodEnds') : t('planLimit.labels.resets')}
+          </dt>
+          <dd>{blockEndText}</dd>
           <dt className="opacity-80">{t('planLimit.labels.agents')}</dt>
           <dd className="[overflow-wrap:anywhere]">{notice.memberNames.join(', ')}</dd>
           {notice.detail ? (

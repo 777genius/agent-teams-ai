@@ -7,6 +7,10 @@ import {
   toOpenCodeRuntimeDeliveryStatus,
 } from '../../../../src/main/services/team/opencode/delivery/OpenCodeRuntimeDeliveryAdvisoryPolicy';
 import { withRuntimePlanLimit } from '../../../../src/main/services/team/runtime/RuntimePlanLimitAdvisory';
+import {
+  GETTOK_PAID_PERIOD_EXHAUSTED,
+  GETTOK_UPGRADE_URL,
+} from '../../../fixtures/gettok/nativeAllowanceExhausted';
 
 import type { OpenCodePromptDeliveryLedgerRecord } from '../../../../src/main/services/team/opencode/delivery/OpenCodePromptDeliveryLedger';
 
@@ -184,20 +188,7 @@ describe('OpenCodeRuntimeDeliveryAdvisoryPolicy', () => {
   });
 
   it('keeps GetTok plan-limit facts, including the upgrade link, through delivery diagnostics', () => {
-    const upgradeUrl = 'https://gettok.example/subscriptions?intent=upgrade';
-    const body = JSON.stringify({
-      error: {
-        message: `Your Lite plan reached its limit: monthly usage limit exceeded. It resets at 2027-01-12 10:00 UTC. Upgrade your plan to keep working now: ${upgradeUrl}`,
-        type: 'insufficient_quota',
-        code: 'native_subscription_allowance_exhausted',
-        gettok: {
-          reason: 'monthly',
-          resets_at: '2027-01-12T10:00:00Z',
-          plan: { id: '12', name: 'Lite' },
-          upgrade_url: upgradeUrl,
-        },
-      },
-    });
+    const body = JSON.stringify(GETTOK_PAID_PERIOD_EXHAUSTED);
     const failure = `Latest assistant message msg_1 failed with APIError - Payment Required: ${body}`;
     const record = makeRecord({
       lastReason: failure,
@@ -218,10 +209,10 @@ describe('OpenCodeRuntimeDeliveryAdvisoryPolicy', () => {
     expect(advisory.message).not.toContain('{');
     expect(advisory.planLimit).toEqual({
       source: 'gettok',
-      window: 'monthly',
-      resetsAt: '2027-01-12T10:00:00.000Z',
+      window: 'paid_period',
+      periodEndsAt: '2027-01-12T10:00:00.000Z',
       planName: 'Lite',
-      upgradeUrl,
+      upgradeUrl: GETTOK_UPGRADE_URL,
     });
   });
 

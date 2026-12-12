@@ -21,24 +21,24 @@ vi.mock('@renderer/api', () => ({
 }));
 
 const UPGRADE_URL = 'https://gettok.example/subscriptions?intent=upgrade';
-const limited = (resetsAt: string): MemberRuntimeAdvisory => ({
+const limited = (periodEndsAt: string): MemberRuntimeAdvisory => ({
   kind: 'api_error',
   observedAt: '2026-12-12T10:00:00.000Z',
   reasonCode: 'quota_exhausted',
   message: 'GetTok Lite plan: monthly usage limit exceeded.',
   planLimit: {
     source: 'gettok',
-    window: 'monthly',
-    resetsAt,
+    window: 'paid_period',
+    periodEndsAt,
     planName: 'Lite',
     upgradeUrl: UPGRADE_URL,
     detail: 'GetTok Lite plan: monthly usage limit exceeded.',
   },
 });
-// Notice state is keyed by window + reset and outlives mounts, so each test uses its own reset.
-const membersFor = (resetsAt: string): PlanLimitNoticeMember[] => [
-  { name: 'alice', runtimeAdvisory: limited(resetsAt) },
-  { name: 'bob', runtimeAdvisory: limited(resetsAt) },
+// Notice state is keyed by window + block end and outlives mounts, so each test uses its own end.
+const membersFor = (periodEndsAt: string): PlanLimitNoticeMember[] => [
+  { name: 'alice', runtimeAdvisory: limited(periodEndsAt) },
+  { name: 'bob', runtimeAdvisory: limited(periodEndsAt) },
   { name: 'carol' },
 ];
 const connected = (sequence: number, status: GetTokSnapshot['status'] = null): GetTokSnapshot => ({
@@ -98,9 +98,11 @@ it('shows one deduplicated notice and opens the reported upgrade page through ma
 
   expect(host.querySelectorAll('[data-testid="gettok-plan-limit-banner"]')).toHaveLength(1);
   const text = host.textContent ?? '';
-  expect(text).toContain('GetTok plan limit reached (monthly)');
+  expect(text).toContain('GetTok plan limit reached (paid period)');
   expect(text).toContain('Lite plan');
-  expect(text).toContain('Resets:');
+  // A paid-period limit has no reset inside the period, only its end.
+  expect(text).toContain('Paid period ends:');
+  expect(text).not.toContain('Reset time unknown');
   expect(text).toContain('Agents paused: 2');
   expect(text).not.toContain('{');
 
@@ -109,6 +111,7 @@ it('shows one deduplicated notice and opens the reported upgrade page through ma
 
   await act(async () => button('Details').click());
   expect(host.textContent).toContain('alice, bob');
+  expect(host.textContent).toContain('Period ends');
   expect(host.textContent).toContain('GetTok says');
 });
 
@@ -117,7 +120,8 @@ it('localizes the notice and keeps a dismissal across remounts', async () => {
   const members = membersFor('2099-02-12T10:00:00.000Z');
   await act(async () => root.render(<GetTokPlanLimitBanner members={members} />));
 
-  expect(host.textContent).toContain('Достигнут лимит плана GetTok (месячный)');
+  expect(host.textContent).toContain('Достигнут лимит плана GetTok (оплаченный период)');
+  expect(host.textContent).toContain('Оплаченный период закончится:');
   expect(host.textContent).toContain('Улучшить план');
   expect(host.textContent).toContain('Подробнее');
 

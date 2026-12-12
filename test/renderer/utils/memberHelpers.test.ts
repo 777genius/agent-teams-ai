@@ -1178,15 +1178,15 @@ describe('memberHelpers spawn-aware presence', () => {
       message: '{"error":{"code":"native_subscription_allowance_exhausted"}}',
       planLimit: {
         source: 'gettok',
-        window: 'monthly',
-        resetsAt: '2027-01-12T10:00:00.000Z',
+        window: 'paid_period',
+        periodEndsAt: '2027-01-12T10:00:00.000Z',
         planName: 'Lite',
         upgradeUrl: 'https://gettok.example/subscriptions?intent=upgrade',
       },
     };
     expect(getMemberRuntimeAdvisoryLabel(advisory, 'opencode')).toBe('GetTok plan limit');
     expect(getMemberRuntimeAdvisoryTitle(advisory, 'opencode')).toBe(
-      'GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.'
+      'GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.'
     );
   });
 

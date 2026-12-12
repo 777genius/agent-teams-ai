@@ -14,8 +14,8 @@ const MAX_CHILDREN = 32;
 const MAX_URL_CHARS = 2048;
 const MAX_PLAN_CHARS = 80;
 const MAX_DETAIL_CHARS = 400;
-/** Keeps the summary below the 500-char diagnostic bound so the link survives intact. */
-const MAX_SUMMARY_LINK_CHARS = 300;
+/** Keeps the longest summary below the 500-char diagnostic bound so the link survives intact. */
+const MAX_SUMMARY_LINK_CHARS = 280;
 
 // Text patterns run on whitespace-collapsed text, so every quantified run is bounded.
 const WINDOW_PHRASE = /\b(daily|weekly|monthly) usage limit exceeded\b/i;
@@ -27,6 +27,8 @@ const GATEWAY_PLAN_PHRASE = /\bYour (.{1,80}?) plan reached its\b/;
 const GETTOK_UPGRADE_PATH = '/subscriptions';
 const GETTOK_UPGRADE_INTENT = 'upgrade';
 const RESET_MARKER = /\bresets? (?:on|at) /i;
+/** GetTok's "The paid period ends at ..." and our summary's "Paid period ends at ...". */
+const PERIOD_END_MARKER = /\bpaid period ends (?:on|at) /i;
 const RESET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]{5,15})?(?:Z| ?UTC|[+-][\d:]{4,5})?/i;
 const URL_PATTERN = /https?:\/\/[^\s"'<>\\)\]]+/gi;
 const TRAILING_URL_PUNCTUATION = '.,;:!?';
@@ -67,12 +69,19 @@ function plainText(value: unknown, max: number): string | undefined {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
+/** GetTok's message wording for each window; its text calls the paid period "monthly". */
+const WINDOW_WORDING: Record<RuntimePlanLimitWindow, string> = {
+  paid_period: 'monthly',
+  weekly: 'weekly',
+  daily: 'daily',
+};
+
+/** Structured `window` uses the status API names; message text uses `WINDOW_WORDING`. */
 function normalizeWindow(value: unknown): RuntimePlanLimitWindow | undefined {
   if (typeof value !== 'string') return undefined;
   const window = value.trim().toLowerCase();
-  if (window === 'daily' || window === 'weekly' || window === 'monthly') return window;
-  if (window === 'paid_period' || window === 'period') return 'monthly';
-  return undefined;
+  if (window === 'paid_period' || window === 'weekly' || window === 'daily') return window;
+  return window === 'monthly' ? 'paid_period' : undefined;
 }
 
 function normalizeTimestamp(value: unknown): string | undefined {
@@ -184,8 +193,8 @@ function urlFromText(text: string): string | undefined {
   return normalizeUrl((preferred ?? urls[0])?.url);
 }
 
-function resetFromText(text: string): string | undefined {
-  const marker = RESET_MARKER.exec(text);
+function timestampAfter(text: string, pattern: RegExp): string | undefined {
+  const marker = pattern.exec(text);
   if (!marker) return undefined;
   const start = marker.index + marker[0].length;
   return normalizeTimestamp(RESET_TIMESTAMP.exec(text.slice(start, start + 48))?.[0]);
@@ -232,12 +241,14 @@ export function parseGetTokPlanLimitError(
 
   const record = hasCode ? findStructuredError(scan) : null;
   const details = isRecord(record?.gettok) ? record.gettok : {};
-  const plan = isRecord(details.plan) ? details.plan.name : details.plan_name;
+  const plan = isRecord(details.plan) ? details.plan.name : undefined;
   const textPlan = summary ? summary[1] : GATEWAY_PLAN_PHRASE.exec(flat)?.[1];
   const planLimit: RuntimePlanLimit = { source: 'gettok' };
   const window =
-    normalizeWindow(details.reason) ?? normalizeWindow(windowPhrase?.[1] ?? summary?.[2]);
-  const resetsAt = normalizeTimestamp(details.resets_at) ?? resetFromText(flat);
+    normalizeWindow(details.window) ?? normalizeWindow(windowPhrase?.[1] ?? summary?.[2]);
+  const resetsAt = normalizeTimestamp(details.resets_at) ?? timestampAfter(flat, RESET_MARKER);
+  const periodEndsAt =
+    normalizeTimestamp(details.period_ends_at) ?? timestampAfter(flat, PERIOD_END_MARKER);
   const planName = plainText(plan, MAX_PLAN_CHARS) ?? plainText(textPlan, MAX_PLAN_CHARS);
   const upgradeUrl = normalizeUrl(details.upgrade_url) ?? textUrl;
   // Our own summary is not GetTok's wording, so it never fills "details".
@@ -245,30 +256,40 @@ export function parseGetTokPlanLimitError(
     plainText(record?.message, MAX_DETAIL_CHARS) ?? (summary ? undefined : textDetail(flat));
   if (window) planLimit.window = window;
   if (resetsAt) planLimit.resetsAt = resetsAt;
+  if (periodEndsAt) planLimit.periodEndsAt = periodEndsAt;
   if (planName) planLimit.planName = planName;
   if (upgradeUrl) planLimit.upgradeUrl = upgradeUrl;
   if (detail) planLimit.detail = detail;
   return planLimit;
 }
 
+function utcMinute(timestamp: string): string {
+  return `${timestamp.slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/** The earliest known end of the block: a refill, otherwise the paid period end. */
+function blockEndSentence(limit: RuntimePlanLimit): string {
+  if (limit.resetsAt) return ` Resets at ${utcMinute(limit.resetsAt)}.`;
+  if (limit.periodEndsAt) return ` Paid period ends at ${utcMinute(limit.periodEndsAt)}.`;
+  return '';
+}
+
 /**
  * Deterministic English summary for diagnostics and member tooltips; the team
  * notice localizes its own copy. Runtime diagnostics travel as strings, so the
- * summary keeps the upgrade link and re-parses to the same window, plan, reset
- * and link. Tooltips pass `link: false`.
+ * summary keeps the upgrade link and re-parses to the same window, plan, link
+ * and block end (the reset, or the paid period end when no reset is known).
+ * Tooltips pass `link: false`.
  */
 export function formatGetTokPlanLimitSummary(
   limit: RuntimePlanLimit,
   options: { link?: boolean } = {}
 ): string {
   const plan = limit.planName ? `GetTok ${limit.planName} plan` : 'GetTok plan';
-  const window = limit.window ? `${limit.window} ` : '';
-  const reset = limit.resetsAt
-    ? ` Resets at ${limit.resetsAt.slice(0, 16).replace('T', ' ')} UTC.`
-    : '';
+  const window = limit.window ? `${WINDOW_WORDING[limit.window]} ` : '';
   const link =
     options.link !== false && limit.upgradeUrl && limit.upgradeUrl.length <= MAX_SUMMARY_LINK_CHARS
       ? `: ${limit.upgradeUrl}`
       : '.';
-  return `${plan}: ${window}usage limit exceeded.${reset} Upgrade the plan in GetTok to continue${link}`;
+  return `${plan}: ${window}usage limit exceeded.${blockEndSentence(limit)} Upgrade the plan in GetTok to continue${link}`;
 }

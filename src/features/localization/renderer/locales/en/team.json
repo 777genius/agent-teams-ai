@@ -3800,11 +3800,12 @@
     "window": {
       "daily": "daily",
       "weekly": "weekly",
-      "monthly": "monthly"
+      "paid_period": "paid period"
     },
     "plan": "{{plan}} plan",
     "resets": "Resets: {{date}}",
     "resetUnknown": "Reset time unknown",
+    "periodEnds": "Paid period ends: {{date}}",
     "agents": "Agents paused: {{total}}",
     "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
     "upgrade": "Upgrade plan",
@@ -3816,6 +3817,7 @@
       "plan": "Plan",
       "window": "Limit",
       "resets": "Resets",
+      "periodEnds": "Period ends",
       "agents": "Agents",
       "message": "GetTok says"
     }

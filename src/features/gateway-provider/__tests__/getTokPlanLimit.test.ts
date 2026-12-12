@@ -1,69 +1,64 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+  GETTOK_DAILY_EXHAUSTED,
+  GETTOK_PAID_PERIOD_EXHAUSTED,
+  GETTOK_UPGRADE_URL as UPGRADE_URL,
+} from '../../../../test/fixtures/gettok/nativeAllowanceExhausted';
 import { formatGetTokPlanLimitSummary, parseGetTokPlanLimitError } from '../contracts';
 import { resolveGetTokPortalUrl } from '../core/domain/getTokPortalUrl';
 import { buildGetTokPlanLimitNotice } from '../renderer/view-models/getTokPlanLimitNotice';
 
-import type { MemberRuntimeAdvisory } from '@shared/types';
+import type { MemberRuntimeAdvisory, RuntimePlanLimit } from '@shared/types';
 
-const UPGRADE_URL = 'https://gettok.example/subscriptions?intent=upgrade';
 // eslint-disable-next-line sonarjs/code-eval -- inert untrusted-link fixture, never navigated
 const SCRIPT_URL = 'javascript:alert(1)';
-// Verbatim `error.message` from the GetTok contract (get-tok/get-tok#37).
-const CONTRACT_MESSAGE = `Your Lite plan reached its limit: monthly usage limit exceeded. It resets at 2027-01-12 10:00 UTC. Upgrade your plan to keep working now: ${UPGRADE_URL}`;
-const CONTRACT_BODY = JSON.stringify({
-  error: {
-    message: CONTRACT_MESSAGE,
-    type: 'insufficient_quota',
-    param: null,
-    code: 'native_subscription_allowance_exhausted',
-    gettok: {
-      reason: 'monthly',
-      resets_at: '2027-01-12T10:00:00Z',
-      period_ends_at: '2027-01-12T10:00:00Z',
-      plan: { id: '12', name: 'Lite', offer_id: 'gettok-lite' },
-      upgrade_url: UPGRADE_URL,
-    },
-  },
-});
+const PERIOD_MESSAGE = GETTOK_PAID_PERIOD_EXHAUSTED.error.message;
+const PERIOD_BODY = JSON.stringify(GETTOK_PAID_PERIOD_EXHAUSTED);
+const PERIOD_LIMIT: RuntimePlanLimit = {
+  source: 'gettok',
+  window: 'paid_period',
+  periodEndsAt: '2027-01-12T10:00:00.000Z',
+  planName: 'Lite',
+  upgradeUrl: UPGRADE_URL,
+  detail: PERIOD_MESSAGE,
+};
+const DAILY_MESSAGE = GETTOK_DAILY_EXHAUSTED.error.message;
+const DAILY_LIMIT: RuntimePlanLimit = {
+  source: 'gettok',
+  window: 'daily',
+  resetsAt: '2026-12-11T00:00:00.000Z',
+  periodEndsAt: '2027-01-12T10:00:00.000Z',
+  planName: 'Lite',
+  upgradeUrl: UPGRADE_URL,
+  detail: DAILY_MESSAGE,
+};
 
 describe('parseGetTokPlanLimitError', () => {
   it('reads the structured 402 body even when wrapped by a runtime error line', () => {
     expect(
       parseGetTokPlanLimitError(
-        `Latest assistant message msg_1 failed with APIError - Payment Required: ${CONTRACT_BODY}`
+        `Latest assistant message msg_1 failed with APIError - Payment Required: ${PERIOD_BODY}`
       )
-    ).toEqual({
-      source: 'gettok',
-      window: 'monthly',
-      resetsAt: '2027-01-12T10:00:00.000Z',
-      planName: 'Lite',
-      upgradeUrl: UPGRADE_URL,
-      detail: CONTRACT_MESSAGE,
-    });
+    ).toEqual(PERIOD_LIMIT);
+    expect(parseGetTokPlanLimitError(JSON.stringify(GETTOK_DAILY_EXHAUSTED))).toEqual(DAILY_LIMIT);
   });
 
   it('finds a body retained as a JSON string inside a diagnostic object', () => {
-    const diagnostic = JSON.stringify({ statusCode: 402, responseBody: CONTRACT_BODY });
-    expect(parseGetTokPlanLimitError(diagnostic)).toMatchObject({
-      window: 'monthly',
-      planName: 'Lite',
-      upgradeUrl: UPGRADE_URL,
-    });
+    const diagnostic = JSON.stringify({ statusCode: 402, responseBody: PERIOD_BODY });
+    expect(parseGetTokPlanLimitError(diagnostic)).toEqual(PERIOD_LIMIT);
   });
 
-  it('recovers plan, window, reset and link when only the human message survives', () => {
+  it('recovers plan, window, block end and link when only the human message survives', () => {
     expect(
       parseGetTokPlanLimitError(
-        `Latest assistant message msg_1 failed with APIError - ${CONTRACT_MESSAGE}`
+        `Latest assistant message msg_1 failed with APIError - ${PERIOD_MESSAGE}`
       )
-    ).toEqual({
-      source: 'gettok',
-      window: 'monthly',
-      resetsAt: '2027-01-12T10:00:00.000Z',
-      planName: 'Lite',
-      upgradeUrl: UPGRADE_URL,
-      detail: CONTRACT_MESSAGE,
+    ).toEqual(PERIOD_LIMIT);
+    // The daily message names only the reset; the period end is not in its text.
+    expect(parseGetTokPlanLimitError(DAILY_MESSAGE)).toEqual({
+      ...DAILY_LIMIT,
+      periodEndsAt: undefined,
     });
   });
 
@@ -98,7 +93,7 @@ describe('parseGetTokPlanLimitError', () => {
         code: 'native_subscription_allowance_exhausted',
         message: 'limit\u001b[31m reached\u202e',
         gettok: {
-          reason: 'daily',
+          window: 'daily',
           plan: { name: 'Pro\u0007\u200b' },
           upgrade_url: SCRIPT_URL,
         },
@@ -119,21 +114,28 @@ describe('parseGetTokPlanLimitError', () => {
   });
 
   it('round-trips its own summary, link included, because diagnostics travel as text', () => {
-    const parsed = parseGetTokPlanLimitError(CONTRACT_BODY)!;
-    const summary = formatGetTokPlanLimitSummary(parsed);
+    const summary = formatGetTokPlanLimitSummary(PERIOD_LIMIT);
     expect(summary).toBe(
-      `GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`
+      `GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`
     );
-    expect(summary).not.toContain('{');
     // Our own wording is not GetTok's message, so it never fills "details".
-    expect(parseGetTokPlanLimitError(summary)).toEqual({
-      source: 'gettok',
-      window: 'monthly',
-      planName: 'Lite',
-      resetsAt: parsed.resetsAt,
-      upgradeUrl: UPGRADE_URL,
+    expect(parseGetTokPlanLimitError(summary)).toEqual({ ...PERIOD_LIMIT, detail: undefined });
+    // A refill inside the period is the earlier block end, so it replaces the period end.
+    expect(parseGetTokPlanLimitError(formatGetTokPlanLimitSummary(DAILY_LIMIT))).toEqual({
+      ...DAILY_LIMIT,
+      periodEndsAt: undefined,
+      detail: undefined,
     });
-    expect(formatGetTokPlanLimitSummary(parsed, { link: false })).not.toContain('https://');
+    expect(formatGetTokPlanLimitSummary(PERIOD_LIMIT, { link: false })).not.toContain('https://');
+
+    // The longest summary still fits the 500-char diagnostic bound with its link.
+    const longest = formatGetTokPlanLimitSummary({
+      ...PERIOD_LIMIT,
+      planName: 'P'.repeat(80),
+      upgradeUrl: `https://gettok.example/${'a'.repeat(280 - 23)}`,
+    });
+    expect(longest).toContain('https://');
+    expect(longest.length).toBeLessThanOrEqual(500);
 
     const punctuated = { source: 'gettok', planName: 'Pro 2.0, annual: EU' } as const;
     expect(parseGetTokPlanLimitError(formatGetTokPlanLimitSummary(punctuated))).toEqual(punctuated);
@@ -164,50 +166,58 @@ describe('resolveGetTokPortalUrl', () => {
 
 describe('buildGetTokPlanLimitNotice', () => {
   const advisory = (
-    resetsAt: string,
-    window: 'daily' | 'monthly',
+    planLimit: Omit<RuntimePlanLimit, 'source'>,
     observedAt = '2026-12-12T10:00:00Z'
   ): MemberRuntimeAdvisory => ({
     kind: 'api_error',
     observedAt,
     reasonCode: 'quota_exhausted',
-    planLimit: {
-      source: 'gettok',
-      window,
-      resetsAt,
-    },
+    planLimit: { source: 'gettok', ...planLimit },
   });
+  const periodEndsAt = '2027-01-12T10:00:00Z';
   const now = Date.parse('2026-12-12T12:00:00Z');
 
   it('collapses every blocked agent into one notice on the window that refills last', () => {
     const notice = buildGetTokPlanLimitNotice(
       [
-        { name: 'bob', runtimeAdvisory: advisory('2026-12-13T00:00:00Z', 'daily') },
-        { name: 'alice', runtimeAdvisory: advisory('2027-01-12T10:00:00Z', 'monthly') },
-        { name: 'carol', runtimeAdvisory: advisory('2027-01-12T10:00:00Z', 'monthly') },
+        {
+          name: 'bob',
+          runtimeAdvisory: advisory({
+            window: 'daily',
+            resetsAt: '2026-12-13T00:00:00Z',
+            periodEndsAt,
+          }),
+        },
+        { name: 'alice', runtimeAdvisory: advisory({ window: 'paid_period', periodEndsAt }) },
+        { name: 'carol', runtimeAdvisory: advisory({ window: 'paid_period', periodEndsAt }) },
         {
           name: 'gone',
           removedAt: 1,
-          runtimeAdvisory: advisory('2027-02-01T00:00:00Z', 'monthly'),
+          runtimeAdvisory: advisory({
+            window: 'paid_period',
+            periodEndsAt: '2027-02-01T00:00:00Z',
+          }),
         },
         { name: 'dave' },
       ],
       now
     );
     expect(notice).toEqual({
-      key: 'gettok:monthly:2027-01-12T10:00:00Z',
-      window: 'monthly',
-      resetsAt: '2027-01-12T10:00:00Z',
+      key: `gettok:paid_period:${periodEndsAt}`,
+      window: 'paid_period',
+      periodEndsAt,
       memberNames: ['alice', 'bob', 'carol'],
     });
   });
 
-  it('retires the notice once the blocking window has reset', () => {
-    expect(
-      buildGetTokPlanLimitNotice(
-        [{ name: 'bob', runtimeAdvisory: advisory('2026-12-12T11:00:00Z', 'daily') }],
-        now
-      )
-    ).toBeNull();
+  it('retires the notice once the blocking window has reset or the period has ended', () => {
+    for (const planLimit of [
+      { window: 'daily', resetsAt: '2026-12-12T11:00:00Z', periodEndsAt },
+      { window: 'paid_period', periodEndsAt: '2026-12-12T11:00:00Z' },
+    ] as const) {
+      expect(
+        buildGetTokPlanLimitNotice([{ name: 'bob', runtimeAdvisory: advisory(planLimit) }], now)
+      ).toBeNull();
+    }
   });
 });

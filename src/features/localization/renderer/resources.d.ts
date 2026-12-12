@@ -6275,11 +6275,13 @@ export default interface Resources {
       "labels": {
         "agents": "Agents",
         "message": "GetTok says",
+        "periodEnds": "Period ends",
         "plan": "Plan",
         "resets": "Resets",
         "window": "Limit"
       },
       "openFailed": "Could not open GetTok. Try again or use Manage subscription in Settings.",
+      "periodEnds": "Paid period ends: {{date}}",
       "plan": "{{plan}} plan",
       "resetUnknown": "Reset time unknown",
       "resets": "Resets: {{date}}",
@@ -6288,7 +6290,7 @@ export default interface Resources {
       "upgrade": "Upgrade plan",
       "window": {
         "daily": "daily",
-        "monthly": "monthly",
+        "paid_period": "paid period",
         "weekly": "weekly"
       }
     },

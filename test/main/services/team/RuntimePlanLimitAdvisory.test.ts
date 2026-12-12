@@ -2,25 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { classifyRuntimeDiagnostic } from '../../../../src/main/services/team/runtime/RuntimeDiagnosticClassifier';
 import { withRuntimePlanLimit } from '../../../../src/main/services/team/runtime/RuntimePlanLimitAdvisory';
+import {
+  GETTOK_PAID_PERIOD_EXHAUSTED,
+  GETTOK_UPGRADE_URL as UPGRADE_URL,
+} from '../../../fixtures/gettok/nativeAllowanceExhausted';
 
-const UPGRADE_URL = 'https://gettok.example/subscriptions?intent=upgrade';
-const GATEWAY_MESSAGE = `Your Lite plan reached its limit: monthly usage limit exceeded. It resets at 2027-01-12 10:00 UTC. Upgrade your plan to keep working now: ${UPGRADE_URL}`;
+const GATEWAY_MESSAGE = GETTOK_PAID_PERIOD_EXHAUSTED.error.message;
 const GATEWAY_FAILURE = `Latest assistant message msg_1 failed with APIError - Payment Required: ${JSON.stringify(
-  {
-    error: {
-      message: GATEWAY_MESSAGE,
-      type: 'insufficient_quota',
-      code: 'native_subscription_allowance_exhausted',
-      gettok: {
-        reason: 'monthly',
-        resets_at: '2027-01-12T10:00:00Z',
-        plan: { id: '12', name: 'Lite' },
-        upgrade_url: UPGRADE_URL,
-      },
-    },
-  }
+  GETTOK_PAID_PERIOD_EXHAUSTED
 )}`;
-const SUMMARY = `GetTok Lite plan: monthly usage limit exceeded. Resets at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`;
+const SUMMARY = `GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`;
 
 describe('GetTok plan-limit runtime advisories', () => {
   it('classifies the gateway refusal as action-required quota without the provider payload', () => {
@@ -56,10 +47,10 @@ describe('GetTok plan-limit runtime advisories', () => {
       statusCode: 402,
       planLimit: {
         source: 'gettok',
-        window: 'monthly',
+        window: 'paid_period',
         planName: 'Lite',
-        resetsAt: '2027-01-12T10:00:00.000Z',
-        upgradeUrl: 'https://gettok.example/subscriptions?intent=upgrade',
+        periodEndsAt: '2027-01-12T10:00:00.000Z',
+        upgradeUrl: UPGRADE_URL,
       },
     });
     expect(advisory.message).not.toContain('{');
