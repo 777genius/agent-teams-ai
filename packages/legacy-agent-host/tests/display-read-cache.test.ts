@@ -262,7 +262,10 @@ test('Host display readiness does not revive an original guard already refused b
   const originalReadPairs = PreparedRuntimeProfileIdentity.readMemberPairs;
   let unavailable = false, refusedReads = 0;
   const identities = new Set<unknown>();
-  t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs', (entry, readMetadata) => {
+  t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs', (
+    entry: Parameters<typeof originalReadPairs>[0],
+    readMetadata: Parameters<typeof originalReadPairs>[1]
+  ) => {
     if (entry.profile.memberId !== 'worker-id') return originalReadPairs(entry, readMetadata);
     identities.add(entry.profileIdentity);
     return originalReadPairs(entry, () => {
