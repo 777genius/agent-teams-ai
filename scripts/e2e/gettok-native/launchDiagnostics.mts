@@ -224,6 +224,71 @@ export async function captureNativeLaunchDiagnostics(
   await desktop.evidence('launch-failure-diagnostics.json', observation);
 }
 
+export interface LaunchDialogUi {
+  dialogOpen: boolean;
+  /** Visible dialog text: UI labels and Host messages, never credentials. */
+  text: string;
+  /** Red error notices (local error, funding error) and alerts of the open dialog. */
+  errorNotice: string | null;
+}
+
+function readLaunchDialogUi(): LaunchDialogUi {
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"][data-state="open"]');
+  const visible = (element: HTMLElement) => element.innerText.replace(/\s+/g, ' ').trim();
+  const notices = dialog
+    ? [
+        ...dialog.querySelectorAll<HTMLElement>(
+          '[role="alert"], [class~="border-red-500/40"][class~="bg-red-500/10"]'
+        ),
+      ]
+        .map(visible)
+        .filter(Boolean)
+    : [];
+  return {
+    dialogOpen: Boolean(dialog),
+    text: dialog ? visible(dialog).slice(0, 1800) : '',
+    errorNotice: notices.length ? [...new Set(notices)].join(' | ').slice(0, 600) : null,
+  };
+}
+
+/** One bounded read of the open Launch dialog. */
+export function readLaunchDialog(page: Pick<Page, 'evaluate'>): Promise<LaunchDialogUi> {
+  return withDeadline(
+    'launch dialog observation',
+    () => page.evaluate<LaunchDialogUi>(`(${serializedFunction(readLaunchDialogUi)})()`),
+    5_000
+  );
+}
+
+/** Model checks still running: a 'checking...' row or the in-progress provider summary. */
+export function launchDialogChecking(ui: LaunchDialogUi): boolean {
+  return /checking/i.test(ui.text);
+}
+
+/**
+ * A definitive dialog failure, or null. The harness runs the English UI: a failed preparation reads
+ * 'Runtime environment is not available - launch is blocked', a failed provider row shows 'ERR'.
+ */
+export function launchDialogError(ui: LaunchDialogUi): string | null {
+  if (ui.errorNotice) return ui.errorNotice;
+  return /\bis blocked\b|Failed to prepare selected providers|\bERR\b/.test(ui.text)
+    ? ui.text
+    : null;
+}
+
+/** Diagnostic only: the dialog as the user saw it when a Launch step failed. */
+export async function captureLaunchDialogEvidence(
+  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  file: string,
+  facts: Record<string, unknown> = {}
+): Promise<void> {
+  try {
+    await desktop.evidence(file, { ...facts, dialog: await readLaunchDialog(desktop.page) });
+  } catch {
+    /* Preserve the original failure. */
+  }
+}
+
 type AcceptanceInput = {
   teamName: string;
   previousRunId: TeamAgentRuntimeSnapshot['runId'];
@@ -267,7 +332,7 @@ export async function captureNativeLaunchAcceptanceFailure(
   previousRunId: AcceptanceInput['previousRunId']
 ): Promise<void> {
   const input = JSON.stringify({ teamName, previousRunId });
-  const [ui, runtime] = await Promise.all([
+  const [ui, runtime, dialog] = await Promise.all([
     withDeadline(
       'launch acceptance UI observation',
       () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceUi)})(${input})`),
@@ -278,6 +343,8 @@ export async function captureNativeLaunchAcceptanceFailure(
       () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceRuntime)})(${input})`),
       5_000
     ).catch(() => null),
+    // The same dialog capture as a failed preparation: its text and the local error notice.
+    readLaunchDialog(desktop.page).catch(() => null),
   ]);
-  await desktop.evidence('launch-acceptance-failure.json', { ui, runtime });
+  await desktop.evidence('launch-acceptance-failure.json', { ui, runtime, dialog });
 }

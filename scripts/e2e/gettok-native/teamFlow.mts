@@ -15,8 +15,12 @@ import {
   type NativeGatewayDetach,
 } from './gatewayDraftProof.mts';
 import {
+  captureLaunchDialogEvidence,
   captureNativeLaunchAcceptanceFailure,
   captureNativeLaunchDiagnostics,
+  launchDialogChecking,
+  launchDialogError,
+  readLaunchDialog,
 } from './launchDiagnostics.mts';
 import {
   invoke,
@@ -37,6 +41,7 @@ import {
   isHostTeamRunId,
   parseHostTeamRunId,
 } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../../../packages/legacy-agent-host/src/management/readinessEpoch.ts';
 import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections.ts';
 import type { BackendOperationResult } from '../../../src/features/agent-backend/contracts/operations.ts';
 import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
@@ -675,6 +680,10 @@ export async function launchOwnedTeam(
   }
   const submit = dialog.getByRole('button', { name: 'Launch team', exact: true });
   reportStage('prepare-launch-roster');
+  // The Host checks the participants' models one after another, each within one Launch check budget.
+  const prepareTimeoutMs = (1 + saved.members.length) * LAUNCH_CAPTURE_BUDGET_MS + 60_000;
+  let failedReads = 0;
+  let dialogFailure: string | null = null;
   await poll(
     'original Host Launch dialog prepares its saved roster',
     async () => {
@@ -684,21 +693,33 @@ export async function launchOwnedTeam(
         (await experimental.getAttribute('aria-checked')) !== 'true'
       )
         await experimental.click();
+      const ui = await readLaunchDialog(page);
+      const failure = launchDialogError(ui);
+      // A failed check or error notice is final for this preparation. A second read rules out a
+      // single render that swaps one state for the next.
+      if (failure) {
+        if (++failedReads < 2) return false;
+        dialogFailure = failure;
+        throw new Error(`The Launch dialog reported a failure before launch: ${failure}`);
+      }
+      failedReads = 0;
+      // While any model check runs, an enabled submit only queues the click behind the checks.
+      if (launchDialogChecking(ui)) return false;
       // The submit button is replaced by 'Skip preflight and launch' while the model checks run.
       if ((await submit.count()) === 0) return false;
       return !(await submit.isDisabled({ timeout: 2_000 }).catch(() => true));
     },
-    240_000
+    prepareTimeoutMs
   ).catch(async (error: unknown) => {
     // Diagnostic only: visible dialog text (UI labels, no credentials) when the roster never prepares.
-    try {
-      await desktop.evidence('launch-dialog-prepare-timeout.json', {
-        text: (await dialog.innerText({ timeout: 5_000 })).replace(/\s+/g, ' ').slice(0, 1800),
+    await captureLaunchDialogEvidence(
+      desktop,
+      dialogFailure ? 'launch-dialog-prepare-error.json' : 'launch-dialog-prepare-timeout.json',
+      {
+        prepareTimeoutMs,
         submitDisabled: await submit.isDisabled({ timeout: 2_000 }).catch(() => 'unknown'),
-      });
-    } catch {
-      /* Preserve the original timeout. */
-    }
+      }
+    );
     throw error;
   });
   // The existing dialog supplies the roster command, project owner and model

@@ -2,11 +2,13 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { LAUNCH_CAPTURE_BUDGET_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { expect, it, vi } from 'vitest';
 
 import {
   nextQueuedSubmitStep,
   QUEUED_SUBMIT_TIMEOUT_MS,
+  queuedLaunchTimeoutMs,
   scopedQueuedSubmitKey,
   useQueuedSubmit,
 } from './useQueuedSubmit';
@@ -21,6 +23,12 @@ it('only submits the exact draft that was queued once it is ready', () => {
   expect(step('a', 'a', 'ready')).toBe('submit');
   expect(step('a', 'a', 'blocked')).toBe('cancel-blocked');
   expect(step('a', 'b', 'ready')).toBe('cancel-draft-changed');
+});
+
+it('waits for every serialized Launch model check, never less than one check', () => {
+  expect(queuedLaunchTimeoutMs(0)).toBe(QUEUED_SUBMIT_TIMEOUT_MS);
+  expect(queuedLaunchTimeoutMs(1)).toBe(QUEUED_SUBMIT_TIMEOUT_MS);
+  expect(queuedLaunchTimeoutMs(6)).toBeGreaterThan(6 * LAUNCH_CAPTURE_BUDGET_MS);
 });
 
 const Probe = (props: {
@@ -99,7 +107,14 @@ it('queues a click on a pending draft, submits once ready, and cancels on edit o
 
     render('e', 'pending');
     act(() => api.request());
-    await act(async () => void vi.advanceTimersByTime(QUEUED_SUBMIT_TIMEOUT_MS + 1));
+    // A queued click outlives one whole Launch model check instead of giving up in the middle of it.
+    await act(async () => void vi.advanceTimersByTime(LAUNCH_CAPTURE_BUDGET_MS));
+    expect(api.queued).toBe(true);
+    expect(cancelled).toEqual(['draft-changed', 'draft-changed', 'blocked']);
+    await act(
+      async () =>
+        void vi.advanceTimersByTime(QUEUED_SUBMIT_TIMEOUT_MS - LAUNCH_CAPTURE_BUDGET_MS + 1)
+    );
     expect(cancelled).toEqual(['draft-changed', 'draft-changed', 'blocked', 'timeout']);
     render('e', 'ready');
     expect(submit).toHaveBeenCalledTimes(2);

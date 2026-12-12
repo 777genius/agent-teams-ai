@@ -24,7 +24,13 @@ const hostExecution = hostTeamSelectionKey('project-owner');
 const hostRun = hostTeamRunId('project-owner', 'launch', 'roster');
 
 /** The real launch helper must accept through the existing dialog before observing a run. */
-function hostRenderer(api: Api, submitError?: Error): Page {
+const preparedDialog = { dialogOpen: true, text: 'Launch team', errorNotice: null };
+
+function hostRenderer(
+  api: Api,
+  submitError?: Error,
+  dialog: { dialogOpen: boolean; text: string; errorNotice: string | null } = preparedDialog
+): Page {
   let accepted = false;
   const locator = (name: string): Locator =>
     ({
@@ -52,6 +58,7 @@ function hostRenderer(api: Api, submitError?: Error): Page {
         assert(accepted, 'A Host run can only be observed after the rendered launch intent');
         return hostRun;
       }
+      if (typeof fn === 'string' && fn.includes('errorNotice')) return structuredClone(dialog);
       return undefined;
     },
   } as unknown as Page;
@@ -322,7 +329,7 @@ for (const writeFails of [false, true]) {
     const page = hostRenderer({
       gatewayProvider: { listGatewayBindings: () => [lead] },
       teams: {
-        getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
+        getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
         getProvisioningStatus: () => ({ state: 'ready' }),
         getProjectContextView: () => ({
           mode: 'per_project',
@@ -381,7 +388,7 @@ await test('a rejected launch before acceptance does not query another latest pa
         ],
       },
       teams: {
-        getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
+        getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
         getTeamAgentRuntime: () => ({ members: {} }),
         getLaunchFailureDiagnostics: () => {
           reads += 1;
@@ -403,7 +410,50 @@ await test('a rejected launch before acceptance does not query another latest pa
   assert.equal(reads, 0);
 });
 
-await test('failed acceptance observes UI and runtime once without exporting identities or raw notices', async () => {
+await test('a failed model check in the dialog fails before Launch with the visible dialog text', async () => {
+  const failure =
+    'Runtime environment is not available - launch is blocked The captured Team selection or model evidence changed during preflight.';
+  const evidence: { name: string; value: unknown }[] = [];
+  const page = hostRenderer(
+    {
+      gatewayProvider: {
+        listGatewayBindings: () => [
+          {
+            memberName: 'team-lead',
+            managed: { modelId: 'gateway/model' },
+            managedModelRoute: 'gateway/model',
+          },
+        ],
+      },
+      teams: {
+        getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
+        getTeamAgentRuntime: () => ({ members: {} }),
+      },
+    },
+    new Error('Launch must not be clicked after a failed model check'),
+    { dialogOpen: true, text: failure, errorNotice: null }
+  );
+  const desktop = {
+    page,
+    dirs: { sandbox: '/TEST-owned-project' },
+    evidence: async (name: string, value: unknown) => {
+      evidence.push({ name, value });
+    },
+  } as unknown as DesktopFixture;
+  await assert.rejects(
+    () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
+    /model evidence changed during preflight/
+  );
+  const captured = evidence.find((row) => row.name === 'launch-dialog-prepare-error.json');
+  assert.deepEqual((captured?.value as { dialog?: unknown } | undefined)?.dialog, {
+    dialogOpen: true,
+    text: failure,
+    errorNotice: null,
+  });
+  assert(!evidence.some((row) => row.name === 'launch-dialog-prepare-timeout.json'));
+});
+
+await test('failed acceptance observes UI, runtime and the visible dialog once without exporting identities', async () => {
   let reads = 0;
   const outputs: unknown[] = [];
   const realm = {
@@ -423,10 +473,12 @@ await test('failed acceptance observes UI and runtime once without exporting ide
     },
     document: {
       querySelector: () => ({
+        innerText: 'Launch team\n  The checks took too long',
         querySelector: (selector: string) =>
           selector.startsWith('button')
             ? { disabled: true, querySelector: () => ({ textContent: secret }) }
             : { textContent: secret },
+        querySelectorAll: () => [{ innerText: 'The checks took too long' }],
       }),
     },
   };
@@ -455,6 +507,11 @@ await test('failed acceptance observes UI and runtime once without exporting ide
             alertPresent: true,
           },
           runtime: { runIdPresent: true, runIdChanged: true },
+          dialog: {
+            dialogOpen: true,
+            text: 'Launch team The checks took too long',
+            errorNotice: 'The checks took too long',
+          },
         });
       },
     },
@@ -462,7 +519,7 @@ await test('failed acceptance observes UI and runtime once without exporting ide
     null
   );
   assert.equal(reads, 1);
-  assert.equal(outputs.length, 2);
+  assert.equal(outputs.length, 3);
   assert(!JSON.stringify(outputs).includes(secret));
   assert(!JSON.stringify(outputs).includes(hostRun));
 });

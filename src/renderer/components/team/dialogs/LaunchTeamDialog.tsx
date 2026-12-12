@@ -190,7 +190,7 @@ import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProvider
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProviderModelChecks } from './useProviderModelChecks';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
-import { useQueuedSubmit } from './useQueuedSubmit';
+import { queuedLaunchTimeoutMs, useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -2480,6 +2480,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     ]),
     state: launchSubmitState,
     submit: handleSubmit,
+    // The lead and every teammate get their own serialized model check.
+    timeoutMs: queuedLaunchTimeoutMs(1 + membersDrafts.length),
     onCancel: (reason) =>
       setLocalError(
         reason === 'blocked'

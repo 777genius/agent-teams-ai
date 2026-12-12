@@ -3,7 +3,10 @@ import { constants, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'node:path';
 
-import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+import {
+  LAUNCH_CAPTURE_BUDGET_MS,
+  READINESS_EPOCH_MAX_MS,
+} from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import {
   createOpenCodeGlobalConfigEnvironmentResolver,
@@ -84,7 +87,7 @@ export function captureRequestReadinessBudget(
   if (!Number.isSafeInteger(requestTimeoutMs) || !requestTimeoutMs || requestTimeoutMs <= 0)
     return held();
   const admitted = performance.now(),
-    duration = Math.min(170000, requestTimeoutMs);
+    duration = Math.min(LAUNCH_CAPTURE_BUDGET_MS, requestTimeoutMs);
   return { remainingMs: () => duration - (performance.now() - admitted) };
 }
 

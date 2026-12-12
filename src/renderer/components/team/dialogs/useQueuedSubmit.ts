@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import {
+  LAUNCH_CAPTURE_BUDGET_MS,
+  READINESS_EPOCH_MAX_MS,
+} from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+
 /**
  * ready   - the dialog would accept the submit right now (same condition that used to enable the button)
  * pending - only still-running checks stand in the way, so a click can wait for them
@@ -11,8 +16,26 @@ export type QueuedSubmitCancelReason = 'draft-changed' | 'blocked' | 'timeout';
 
 export type QueuedSubmitStep = 'wait' | 'submit' | 'cancel-draft-changed' | 'cancel-blocked';
 
-/** Longest a queued submit waits for the checks before it gives up and tells the user. */
-export const QUEUED_SUBMIT_TIMEOUT_MS = 150_000;
+/** Slack for the last Host reply and the dialog's own state update after a check's budget ends. */
+const QUEUED_SUBMIT_MARGIN_MS = 30_000;
+
+/**
+ * Longest a queued submit waits for the checks before it gives up and tells the user. A queued click must
+ * outlive the checks it waits for: every Create group and every single Launch model check
+ * (LAUNCH_CAPTURE_BUDGET_MS) runs inside the readiness epoch, so the epoch plus a margin bounds them.
+ */
+export const QUEUED_SUBMIT_TIMEOUT_MS = READINESS_EPOCH_MAX_MS + QUEUED_SUBMIT_MARGIN_MS;
+
+/**
+ * A queued Launch waits for one model check per participant. The Host runs them one after another
+ * (one management command per auth namespace), each within its own Launch check budget.
+ */
+export function queuedLaunchTimeoutMs(participants: number): number {
+  return Math.max(
+    QUEUED_SUBMIT_TIMEOUT_MS,
+    Math.max(1, participants) * LAUNCH_CAPTURE_BUDGET_MS + QUEUED_SUBMIT_MARGIN_MS
+  );
+}
 
 /** Bind queued intent to the exact account context without changing the submitted draft. */
 export function scopedQueuedSubmitKey(draftKey: string, contextToken?: string | null): string {

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { LAUNCH_CAPTURE_BUDGET_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { capturedTeamSelectionSignature } from '@shared/utils/capturedTeamReadiness';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
 
@@ -425,7 +426,7 @@ export async function prepareCapturedTeamModels(options: {
       const connected = selection.draft
         ? selection.draft.providerId === 'opencode'
         : member?.selected?.provider === 'opencode';
-      const preparationDeadline = connected ? Date.now() + 170000 : undefined;
+      const preparationDeadline = connected ? Date.now() + LAUNCH_CAPTURE_BUDGET_MS : undefined;
       if (result.value === null) {
         // Current Host durable absence proves this exact intent has not been admitted.
         result = await invoke(
@@ -437,7 +438,7 @@ export async function prepareCapturedTeamModels(options: {
             : { view, remainingMs: () => preparationDeadline - Date.now() }
         );
       }
-      const deadline = preparationDeadline ?? Date.now() + 170000;
+      const deadline = preparationDeadline ?? Date.now() + LAUNCH_CAPTURE_BUDGET_MS;
       for (;;) {
         if (!alive()) throw new Error('Team context changed.');
         if (!result.ok && result.code === 'budget-blocked' && result.outcome === 'not-dispatched')

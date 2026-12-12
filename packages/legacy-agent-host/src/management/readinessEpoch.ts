@@ -13,3 +13,10 @@ export const READINESS_EPOCH_MAX_MS = 240_000;
  * maximum; an OpenCode V2 probe keeps its own 90 s allowance (it caps itself and the team identity pins it).
  */
 export const PURPOSE_PROBE_MAX_MS = 180_000;
+
+/**
+ * Budget of one Launch model check and of one live roster / Launch capture: the most `remainingMs` the
+ * Desktop hands the Host for a single check and the most the capture schemas accept. It stays below
+ * PURPOSE_PROBE_MAX_MS, so a probe admitted inside it can still finish and clean up within its allowance.
+ */
+export const LAUNCH_CAPTURE_BUDGET_MS = 170_000;
