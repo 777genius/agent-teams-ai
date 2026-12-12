@@ -938,3 +938,37 @@ input не выполняет повторный admit или автоматич
 Закрытие начинает физическую очистку всех известных originals и одновременно
 дожидается уже начатой подготовки; дефект одной записи не пропускает независимую
 очистку остальных. Неустановленная custody остаётся HOLD.
+
+## 13. Security cutover: конечный набор слабых material proof
+
+Это дополнение по Stage1 §0 заменяет прежнее разрешение проверять секретный material
+через фактический markerless original. Оно не меняет generic decoder и не означает
+успешную реализацию или security qualification: точные результаты остаются в recovery ledger.
+
+Историческая запись остаётся immutable для inventory, исходного custody и cleanup,
+но поле без обязательной защиты не подтверждает текущий секрет, приватный profile,
+selected-file material или executable source. Конечный набор отказов:
+
+- `credential.set.fingerprint` без `fingerprintKdf`; Host/Main OAuth start/intent без него;
+  code completion без `completionFingerprintKdf`; обе markerless пары `mcp.install`.
+- Прямые незащищённые account/auth/selection proofs, selected-file witness V1,
+  initial profile proof V1 и фактически отсутствующие material companions из §12.
+
+Отказ применяется в существующем owner перед использованием слабого proof: held/unavailable,
+без нового claim, обновления ID/deadline, пропуска pending intent или повторного native эффекта.
+Public-ID/checksum и известная публичная `{commandId, code:null}` completion identity
+не являются секретным verifier; code-capable native browser completion сохраняет этот путь.
+Поданный code не хешируется для markerless null replay. Protected originals и независимо
+сильные поля используют только свои исходные descriptor/algorithm/scope; настоящий
+`authWitnessKdf` поверх исторического preimage не объявляется прямым слабым verifier.
+
+Read/cancel/Stop/close сохраняют независимо достаточную исходную ownership authority;
+отказ material proof не снимает uncertain custody и не создаёт replacement Header/owner.
+Нет автоматического rewrite, deletion, revocation или миграции. После подтверждённого Stop
+и согласованного stopped-data custody явный новый Connect/Launch использует новый intent
+и текущий protected proof выбранного аккаунта; такой запуск не называется Resume старого proof.
+Transient raw observations, необходимые fresh protected producer, не запрещены этим правилом.
+
+Старые архивы остаются чувствительными. Отказ от применения слабого verifier не усиливает
+его сохранённые копии и не доказывает provider-side revocation; эти ограничения и актуальный
+полный CodeQL результат должны оставаться явными, без suppression или переименования SHA.

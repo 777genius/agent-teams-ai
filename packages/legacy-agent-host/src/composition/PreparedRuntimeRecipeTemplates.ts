@@ -7,7 +7,7 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import { verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { verificationBarrier, verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -539,6 +539,7 @@ export class PreparedRuntimeProfileIdentity {
           else original.#current(observation);
         } else if (!ProfilePairObservation.includes(observation, issued)) {
           verificationFence(() => checkTemplateGuard(originalCurrent.call(options)));
+          verificationBarrier();
         }
         assertParent();
         if (

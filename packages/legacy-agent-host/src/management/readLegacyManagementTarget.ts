@@ -1,26 +1,21 @@
 import { ManagementCommandError, storedManagementCommandSchema } from './commandRecords.js';
-import { managementDigest, managementValuesEqual } from './identity.js';
+import { managementValuesEqual } from './identity.js';
 import type { ManagementCommandStore, ManagementTarget, StoredManagementCommand } from './commandRecords.js';
 import type { ProviderManagementProfile } from './profile.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { SecretFingerprintKdf } from './secretFingerprint.js';
 
-/** Comparison with a retained original only; new admissions never select this identity version. */
+/** A retained weak target stays decodable but cannot requalify private material. */
 export function readLegacyManagementTarget(
   profile: ProviderManagementProfile,
-  coordinates: { resourceId: string; directories: unknown },
+  _coordinates: { resourceId: string; directories: unknown },
   original: ManagementTarget,
-  directoryField: 'roots' | 'directories'
+  _directoryField: 'roots' | 'directories'
 ): ManagementTarget {
   if (original.selectionFingerprintKdf !== undefined ||
       original.profileId !== profile.profileId || original.configRevision !== profile.configRevision)
     throw new ManagementCommandError('conflict');
-  return {
-    profileId: profile.profileId,
-    configRevision: profile.configRevision,
-    selectionDigest: managementDigest({ profile, [directoryField]: coordinates.directories }),
-    resourceId: coordinates.resourceId,
-  };
+  throw new ManagementCommandError('held');
 }
 
 /** Checking-only facts. Neither check supplies current material or a mutation target. */

@@ -283,10 +283,8 @@ export function createOAuthContinuations(ports: {
       header = ports.options.captureOriginal(original);
       assertOriginal();
     }
-    const actualFingerprint =
-      original.fingerprintKdf === undefined
-        ? managementDigest(input)
-        : (await deriveFingerprint(input, original.fingerprintKdf)).fingerprint;
+    if (original.fingerprintKdf === undefined) throw new ManagementCommandError('held');
+    const actualFingerprint = (await deriveFingerprint(input, original.fingerprintKdf)).fingerprint;
     assertOriginal();
     if (!secretFingerprintsEqual(original.fingerprint, actualFingerprint))
       throw new ManagementCommandError('conflict');
@@ -303,10 +301,8 @@ export function createOAuthContinuations(ports: {
       ports.fenceChangedReceipt(active, false);
       throw new ManagementCommandError('conflict');
     }
-    const fingerprint =
-      original.fingerprintKdf === undefined
-        ? managementDigest(input)
-        : (await deriveFingerprint(input, original.fingerprintKdf)).fingerprint;
+    if (original.fingerprintKdf === undefined) throw new ManagementCommandError('held');
+    const fingerprint = (await deriveFingerprint(input, original.fingerprintKdf)).fingerprint;
     ports.assertAdmission();
     let latest: StoredOAuthCommand | undefined;
     try {
@@ -385,10 +381,18 @@ export function createOAuthContinuations(ports: {
       throw new ManagementCommandError('conflict');
     }
     const captured = same ? active : undefined;
-    const fingerprint =
-      original.completionFingerprintKdf === undefined
-        ? managementDigest({ commandId: input.commandId, code: input.code ?? null })
-        : (await deriveFingerprint(input, original.completionFingerprintKdf)).fingerprint;
+    let fingerprint: string;
+    if (original.completionFingerprintKdf === undefined) {
+      fingerprint = managementDigest({ commandId: input.commandId, code: null });
+      // Native browser completion may retain the code-capable method with this public identity.
+      if (
+        original.completionMethod === 'code' &&
+        !secretFingerprintsEqual(original.completionFingerprint, fingerprint)
+      )
+        throw new ManagementCommandError('held');
+      if (input.code !== undefined) throw new ManagementCommandError('conflict');
+    } else
+      fingerprint = (await deriveFingerprint(input, original.completionFingerprintKdf)).fingerprint;
     ports.assertAdmission();
     let latest: StoredOAuthCommand | undefined;
     try {

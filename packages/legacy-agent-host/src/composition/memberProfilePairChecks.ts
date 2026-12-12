@@ -1,5 +1,4 @@
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
-import { runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import type { MemberProfilePairs } from './MemberEntry.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
@@ -34,27 +33,25 @@ export function normalizeMemberProfilePairs(value: MemberProfilePairs): MemberPr
 
 /** The caller obtains fresh digests from the actual nominal profile identities. */
 export function assertMemberProfilePairsMatch(
-  entry: { baseProfile: RuntimeMemberProfile; profile: RuntimeMemberProfile },
+  _entry: { baseProfile: RuntimeMemberProfile; profile: RuntimeMemberProfile },
   selected: MemberProfilePairs,
   fresh: MemberProfilePairs
 ): void {
   const stored = normalizeMemberProfilePairs(selected);
   if (
+    stored.baseConfigurationIdentity === undefined ||
+    stored.configurationIdentity === undefined ||
     !sameProfileDigestPair(
       stored.baseConfigurationDigest,
       stored.baseConfigurationIdentity,
-      stored.baseConfigurationIdentity === undefined
-        ? runtimeDigest(entry.baseProfile)
-        : fresh.baseConfigurationDigest,
-      stored.baseConfigurationIdentity === undefined ? undefined : fresh.baseConfigurationIdentity
+      fresh.baseConfigurationDigest,
+      fresh.baseConfigurationIdentity
     ) ||
     !sameProfileDigestPair(
       stored.configurationDigest,
       stored.configurationIdentity,
-      stored.configurationIdentity === undefined
-        ? runtimeDigest(entry.profile)
-        : fresh.configurationDigest,
-      stored.configurationIdentity === undefined ? undefined : fresh.configurationIdentity
+      fresh.configurationDigest,
+      fresh.configurationIdentity
     )
   )
     held();

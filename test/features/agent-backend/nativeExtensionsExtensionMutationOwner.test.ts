@@ -276,7 +276,7 @@ function legacyRow(): StoredExtensionCommand {
   };
 }
 
-it('retains a markerless original byte-for-byte on identical replay and refuses a changed secret', async () => {
+it('holds markerless install material without skipping the retained intent or claiming a replacement', async () => {
   const f = fixture();
   const row = legacyRow();
   f.store.write(row);
@@ -292,9 +292,10 @@ it('retains a markerless original byte-for-byte on identical replay and refuses 
   });
   syncBuiltinESMExports();
   try {
-    expect(await cold.execute(input)).toMatchObject({ commandId: input.commandId, phase: 'held' });
-    expect(
-      await cold.pending({
+    expect(cold.lookup(query)).toMatchObject({ commandId: input.commandId, phase: 'held' });
+    await expect(cold.execute(input)).rejects.toMatchObject({ code: 'held' });
+    await expect(
+      cold.pending({
         profileId: input.profileId,
         configRevision: input.configRevision,
         targetId,
@@ -302,13 +303,16 @@ it('retains a markerless original byte-for-byte on identical replay and refuses 
         scope: 'global',
         command,
       })
-    ).toMatchObject({ commandId: input.commandId });
+    ).rejects.toMatchObject({ code: 'held' });
+    await expect(cold.execute({ ...input, commandId: 'TEST-no-new-install' }))
+      .rejects.toMatchObject({ code: 'held' });
+    expect(f.store.read('TEST-no-new-install')).toBeUndefined();
     await expect(
       cold.execute({
         ...input,
         command: { ...command, headers: [{ key: 'Authorization', value: 'TEST changed' }] },
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: 'held' });
     expect(derive).not.toHaveBeenCalled();
     expect(f.perform).not.toHaveBeenCalled();
     expect(readFileSync(path, 'utf8')).toBe(before);
@@ -318,6 +322,56 @@ it('retains a markerless original byte-for-byte on identical replay and refuses 
     syncBuiltinESMExports();
   }
 });
+
+it.each([
+  { action: 'mcp.uninstall', scope: 'global', serverName: 'TEST-server' },
+  { action: 'plugin.install', scope: 'user', qualifiedName: 'TEST-plugin@TEST-market' },
+  { action: 'plugin.uninstall', scope: 'user', qualifiedName: 'TEST-plugin@TEST-market' },
+] as const)(
+  'retains the original public $action identity without accepting a secret install',
+  async (command) => {
+    const f = fixture();
+    const panel = command.action.startsWith('plugin.') ? 'plugins' : 'mcp';
+    const publicInput = { ...input, panel, scope: command.scope, command };
+    const pending = {
+      profileId: input.profileId,
+      configRevision: input.configRevision,
+      targetId,
+      panel,
+      scope: command.scope,
+      command,
+    };
+    f.store.write({
+      ...legacyRow(),
+      action: command.action,
+      scope: command.scope,
+      fingerprint: managementDigest(publicInput),
+      intentDigest: managementDigest({ targetId, panel, scope: command.scope, command }),
+    });
+    const path = join(
+      f.root,
+      'management-commands',
+      readdirSync(join(f.root, 'management-commands'))[0]!
+    );
+    const before = readFileSync(path, 'utf8'), cold = f.reopen();
+    const derive = vi.spyOn(crypto, 'scrypt').mockImplementation(() => {
+      throw new Error('TEST public comparison must not derive a secret fingerprint');
+    });
+    syncBuiltinESMExports();
+    try {
+      expect(await cold.execute(publicInput)).toMatchObject({ commandId: input.commandId, phase: 'held' });
+      expect(await cold.pending(pending)).toMatchObject({ commandId: input.commandId, phase: 'held' });
+      await expect(cold.execute(input)).rejects.toMatchObject({ code: 'conflict' });
+      expect(derive).not.toHaveBeenCalled();
+      expect(f.perform).not.toHaveBeenCalled();
+      expect(readFileSync(path, 'utf8')).toBe(before);
+      await cold.close();
+    } finally {
+      derive.mockRestore();
+      syncBuiltinESMExports();
+    }
+  }
+);
 
 it.each([
   { fingerprintKdf: undefined },

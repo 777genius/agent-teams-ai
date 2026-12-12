@@ -171,10 +171,11 @@ export class ExtensionMutationOwner {
     };
     const matches: StoredExtensionCommand[] = [];
     for (const row of candidates) {
+      if (input.command.action === 'mcp.install' && !Object.hasOwn(row, 'intentFingerprintKdf'))
+        throw new ManagementCommandError('held');
       const digest = Object.hasOwn(row, 'intentFingerprintKdf')
         ? (await this.fingerprint(intent(input), row.intentFingerprintKdf)).fingerprint
-        : // A fast legacy comparison is permitted only against an actual retained markerless row.
-          managementDigest(intent(input));
+        : managementDigest(intent(input));
       assertCandidates();
       if (secretFingerprintsEqual(row.intentDigest, digest)) matches.push(row);
     }
@@ -210,6 +211,9 @@ export class ExtensionMutationOwner {
     const previous = this.options.store.read(input.commandId);
     if (previous) {
       const original = this.original(previous);
+      if (original.action !== input.command.action) throw new ManagementCommandError('conflict');
+      if (input.command.action === 'mcp.install' && !Object.hasOwn(original, 'fingerprintKdf'))
+        throw new ManagementCommandError('held');
       const fingerprint = Object.hasOwn(original, 'fingerprintKdf')
         ? (await this.fingerprint(input, original.fingerprintKdf)).fingerprint
         : managementDigest(input);

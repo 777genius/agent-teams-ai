@@ -239,7 +239,7 @@ export function sameRuntimeSourceGrantAuthority(
   return runtimeDigest(normalize(a)) === runtimeDigest(normalize(b));
 }
 
-/** Legacy verification is read-only; a new publication must use a prepared strong seed proof. */
+/** Material verification requires the original protected seed proof, including historical rows. */
 export function originalRuntimeSourceSelectionDigest(
   saved: Pick<StoredRuntimeSourceCommand, 'selectionFingerprintKdf'>,
   grant: RuntimeSourceGrant,
@@ -247,7 +247,7 @@ export function originalRuntimeSourceSelectionDigest(
   prepared?: PreparedRuntimeSourceSeeds,
   assertOriginal?: () => void
 ): string {
-  if (saved.selectionFingerprintKdf === undefined) return runtimeDigest({ grant, seed });
+  if (saved.selectionFingerprintKdf === undefined) return held();
   return (prepared ?? held())
     .current(seed, saved.selectionFingerprintKdf, assertOriginal)
     .selectionDigest(grant);

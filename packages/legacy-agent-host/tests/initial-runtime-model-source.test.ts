@@ -14,11 +14,12 @@ import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesyste
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 import { createMemberObservation, qualifyMemberObservation, readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { captureInitialRuntimeMemberAdmission, captureInitialRuntimeModelAdmission, initialRuntimeModelAdmissionSchema, initialRuntimeModelProbeScope, prepareInitialRuntimeModelAdmissionSource } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { attachInitialRuntimeModelAdmission, inspectInitialRuntimeModelAdmission } from '../dist/composition/PreparedModelReadinessSource.js';
-import { prepareInitialRuntimeSource } from '../dist/composition/prepareInitialRuntimeSource.js';
+import { assertInitialParent, prepareInitialRuntimeSource } from '../dist/composition/prepareInitialRuntimeSource.js';
 import { runtimeMemberProfileSchema, runtimeProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
@@ -94,12 +95,13 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
     commandId: 'TEST-initial-open', payload: { memberId: member.memberId } };
   const writeAuth = (key: string) =>
     writeFileSync(authPath, JSON.stringify({ [providerId]: { type: 'api', key } }), { mode: 0o600 });
-  const writeConfig = (key: string) => {
+  const writeConfig = async (key: string) => {
     writeFileSync(configPath, JSON.stringify({ provider: { [providerId]: {
       npm: '@ai-sdk/openai-compatible', options: { baseURL: 'https://example.test/v1', apiKey: key },
       models: { [modelId]: { name: 'TEST model' } },
     } } }), { mode: 0o600 });
-    if (member.embedded) member.embedded.configurationSource = captureOpenCodeConfigurationSource(member).reference;
+    if (member.embedded) member.embedded.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
+      member, testOpenCodeFingerprintKdf, () => true, () => {})).reference;
   };
   let team: HostedTeam | undefined, launch: TeamLaunchOwner | undefined, opens = 0;
   const identityOwner = new FileHostFingerprintIdentity(root,
@@ -188,7 +190,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
 test('initial model readiness rechecks only its active preparation and retains the original claim clock', options, async t => {
   const f = fixture(t);
   f.member.limits.timeoutMs = 30_000;
-  f.writeConfig('TEST-original-preparation-key');
+  await f.writeConfig('TEST-original-preparation-key');
   const admission = await captureInitialRuntimeModelAdmission(f.profile, f.action);
   const flight = Promise.withResolvers<RuntimeSessionPreparation>();
   let preparation: RuntimeLaunchPreparationEvidence | undefined;
@@ -537,7 +539,7 @@ test('a previous member source is rechecked after later member preparation', opt
 
 test('manual file authoring retains only the original descriptor and never materializes a native key', options, async t => {
   const f = fixture(t), absent = join(f.member.cwd, 'TEST-missing-manual.key');
-  f.writeConfig('{file:TEST-missing-manual.key}');
+  await f.writeConfig('{file:TEST-missing-manual.key}');
   assert.equal(existsSync(absent), false);
   const before = files(f.root);
   const admission = await captureInitialRuntimeModelAdmission(f.profile, f.action);
@@ -548,7 +550,7 @@ test('manual file authoring retains only the original descriptor and never mater
   assert.equal(f.opens(), 0);
 });
 
-test('legacy ordinary qualification compares only the exact retained old record without new crypto', options, async t => {
+test('legacy ordinary qualification refuses the old profile proof without new crypto or effects', options, async t => {
   const f = fixture(t), key = 'TEST-legacy-original-auth';
   f.writeAuth(key);
   const fresh = originalV1(f, await captureInitialRuntimeModelAdmission(f.profile, f.action));
@@ -563,7 +565,7 @@ test('legacy ordinary qualification compares only the exact retained old record 
   body.targets[0]!.accountDigest = managementDigest({ binding: f.member.accountBinding, providerId,
     home: f.home, data: f.data, key: oldKey, deferred: null });
   const legacy = initialRuntimeModelAdmissionSchema.parse({ ...body, captureDigest: managementDigest(body) });
-  const installed = await f.install(legacy), actual = crypto.scrypt;
+  const before = files(f.root), original = structuredClone(legacy), actual = crypto.scrypt;
   let calls = 0;
   const spy = t.mock.method(crypto, 'scrypt',
     (...[input, salt, length, parameters, callback]: Parameters<typeof crypto.scrypt>) => {
@@ -571,34 +573,31 @@ test('legacy ordinary qualification compares only the exact retained old record 
     });
   syncBuiltinESMExports();
   try {
-    await installed.attach();
-    const before = installed.read();
-    installed.inspect().assertCurrent();
-    assert.equal(calls, 0, 'legacy read-only comparison never creates a new KDF witness');
-    f.writeAuth('TEST-other-legacy-auth');
-    assert.throws(() => installed.inspect(), held);
-    assert.deepEqual(installed.read(), before);
-    assert.equal(calls, 0);
+    assert.deepEqual(initialRuntimeModelAdmissionSchema.parse(legacy), original);
+    assert.throws(() => assertInitialParent(f.profile, legacy, f.member), held);
+    assert.deepEqual(legacy, original);
+    assert.deepEqual(files(f.root), before);
+    assert.equal(calls, 0, 'a retired profile proof does not mint a replacement KDF witness');
     assert.equal(f.opens(), 0);
   } finally { spy.mock.restore(); syncBuiltinESMExports(); }
 });
 
-test('retained V1 with its older inline descriptor keeps the historical profile algorithm', options, async t => {
+test('retained schema1 profile material remains retired even when its source has a protected descriptor', options, async t => {
   const f = fixture(t, 'v1');
   const admission = originalV1(f, await captureInitialRuntimeModelAdmission(f.profile, f.action));
-  const installed = await f.install(admission), actual = crypto.scrypt, domains: string[] = [];
+  const before = files(f.root), original = structuredClone(admission), actual = crypto.scrypt, domains: string[] = [];
   const spy = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
     domains.push(JSON.parse(args[0].toString()).domain); actual(...args);
   });
   syncBuiltinESMExports();
   try {
-    await installed.attach();
-    installed.inspect().assertCurrent();
-    assert.deepEqual(domains, ['agent-teams/initial-runtime-source/v2', 'agent-teams/initial-runtime-account/v2']);
-    const pairs = readMemberProfilePairs(installed.entry), consumer = installed.read().consumer;
-    assert.ok(pairs.configurationIdentity && pairs.baseConfigurationIdentity);
-    for (const name of Object.keys(pairs) as (keyof typeof pairs)[]) assert.deepEqual(consumer[name], pairs[name]);
-    assert.notEqual(consumer.configurationDigest, admission.targets[0]!.recipeDigest);
+    assert.ok(admission.sourceFingerprintKdf);
+    assert.deepEqual(initialRuntimeModelAdmissionSchema.parse(admission), original);
+    assert.throws(() => assertInitialParent(f.profile, admission, f.member), held);
+    assert.deepEqual(domains, []);
+    assert.deepEqual(admission, original);
+    assert.deepEqual(files(f.root), before);
+    assert.equal(f.opens(), 0);
   } finally { spy.mock.restore(); syncBuiltinESMExports(); }
 });
 

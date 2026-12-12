@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
@@ -264,11 +263,9 @@ export class CapturedProviderOAuth {
         throw new Error('OAuth context changed');
     };
     await check();
+    if (saved.fingerprintKdf === undefined) throw new Error('OAuth original unavailable');
     const values = oauthIntentValues(saved.targetId, input, saved.targetIdentity);
-    const proof =
-      saved.fingerprintKdf === undefined
-        ? createHash('sha256').update(JSON.stringify(values)).digest('hex')
-        : (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
+    const proof = (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
     await check();
     if (!secretFingerprintsEqual(saved.fingerprint, proof))
       throw new Error('OAuth intent conflict');
@@ -375,11 +372,9 @@ export class CapturedProviderOAuth {
     saved: ProviderOAuthIntent
   ): Promise<CapturedProviderManagement> {
     if (!matchesRoute(saved, target.targetId, input)) throw new Error('OAuth intent conflict');
+    if (saved.fingerprintKdf === undefined) throw new Error('OAuth original unavailable');
     const values = oauthIntentValues(saved.targetId, input, saved.targetIdentity);
-    const fingerprint =
-      saved.fingerprintKdf === undefined
-        ? createHash('sha256').update(JSON.stringify(values)).digest('hex')
-        : (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
+    const fingerprint = (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
     this.assertPending(pending);
     if (!secretFingerprintsEqual(saved.fingerprint, fingerprint))
       throw new Error('OAuth intent conflict');

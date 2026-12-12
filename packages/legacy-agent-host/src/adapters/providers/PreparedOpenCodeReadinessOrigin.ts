@@ -104,7 +104,7 @@ const material = (source: ReadinessSourceReference, value: Observation) => ({
   ...value.identity, bytes: value.bytes?.toString('base64') ?? null,
 });
 
-/** Historical comparison remains synchronous and never creates a new protected reference. */
+/** Retained reads require protected present material; absent-source metadata remains synchronous. */
 export function readOpenCodeReadinessSource(source: ReadinessSourceReference, maximum: number,
   current: () => void, prepared?: PreparedOpenCodeReadinessOrigin): string | null {
   current();
@@ -112,6 +112,7 @@ export function readOpenCodeReadinessSource(source: ReadinessSourceReference, ma
     const reference = readinessSourceReferenceSchema.parse(source);
     if ('fingerprintKdf' in reference)
       return PreparedOpenCodeReadinessOrigin.read(prepared, reference, maximum);
+    if (reference.present) held();
     const value = observe(reference, maximum);
     assertLegacy(reference, value);
     return value.raw;
@@ -134,6 +135,7 @@ async function captureSources(origin: LocalModelReadinessOrigin, current: () => 
     check();
     const maximum = !('notConsulted' in origin.approval) && source.path === origin.approval.source.path
       ? 131072 : 1024 * 1024;
+    if (source.present && !('fingerprintKdf' in source) && !protectLegacy) held();
     const value = observe(source, maximum);
     if (!('fingerprintKdf' in source)) assertLegacy(source, value);
     const item = { reference: source, maximum, observed: value };
@@ -175,7 +177,9 @@ export class PreparedOpenCodeReadinessOrigin {
   static async prepare(raw: LocalModelReadinessOrigin, profile: Profile, providerId: string,
     isCurrent: () => boolean, assertPreparing: () => void): Promise<PreparedOpenCodeReadinessOrigin | undefined> {
     const origin = localModelReadinessOriginSchema.parse(raw), selected = profileIdentity(profile);
-    if (!readinessOriginSources(origin).some(source => 'fingerprintKdf' in source)) return undefined;
+    const references = readinessOriginSources(origin);
+    if (references.some(source => source.present && !('fingerprintKdf' in source))) held();
+    if (!references.some(source => 'fingerprintKdf' in source)) return undefined;
     let lost = false;
     const current = () => {
       if (lost) held();
@@ -272,9 +276,9 @@ export function preparedReadinessOrigin(factory: object): PreparedOpenCodeReadin
 
 export function assertReadinessOriginAdmission(origin: LocalModelReadinessOrigin,
   input: { profileId: string; configRevision: string; providerId: string },
-  prepared: PreparedOpenCodeReadinessOrigin | undefined, fresh: boolean): void {
+  prepared: PreparedOpenCodeReadinessOrigin | undefined, _fresh: boolean): void {
   const sources = readinessOriginSources(localModelReadinessOriginSchema.parse(origin));
-  if (fresh && sources.some(source => source.present && !('fingerprintKdf' in source))) held();
+  if (sources.some(source => source.present && !('fingerprintKdf' in source))) held();
   if (sources.some(source => 'fingerprintKdf' in source))
     PreparedOpenCodeReadinessOrigin.assertInput(prepared, origin, input);
 }

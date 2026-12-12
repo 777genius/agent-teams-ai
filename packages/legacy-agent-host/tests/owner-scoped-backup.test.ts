@@ -401,6 +401,60 @@ test('completed task comment attachment restores its original effect and bytes a
   assert.deepEqual(f.controls(), controls);
 });
 
+test('completed comment attachment reopens a new owner and restores exact bytes without replaying controls', async t => {
+  const f = await completedAttachmentFixture(t, true), controls = f.controls();
+  const product = readFileSync(f.taskPath), manifest = readFileSync(f.manifestPath);
+  assert.deepEqual((await f.backup.snapshot()).held, []);
+  const selectedStore = new TeamOwnerStore(f.root, f.binding.teamName);
+  // Existing ready state supplies the original grants; reopening does not bootstrap new authority.
+  const selectedOwner = createFilesystemTeamOwner({ root: f.root, binding: f.binding, store: selectedStore, members: [], grants: [] });
+  const assertWriter = () => selectedOwner.withLaunchAuthority('human', 'control', () => {});
+  const identity = createOwnerLifecycleIdentity({ store: selectedStore, binding: f.binding, coordinator: f.coordinator, assertWriter,
+    withReadAuthority: operation => selectedOwner.withLaunchAuthority('human', 'read', operation) });
+  const reopened = new OwnerScopedTeamBackup({ store: selectedStore, binding: f.binding, roots: f.roots,
+    backupDirectory: join(f.roots.backups, 'teams', f.binding.teamName), assertWriter, publishRegistryEntry: f.registry.publish,
+    withIdentityFence: operation => f.coordinator.withTeamIdentityFence(f.binding.teamName, operation),
+    assertPublicationCurrent: identity.assertProductPublicationCurrent });
+  const reader = new AttachmentArtifactStore(f.root, f.binding, selectedStore), api = selectedOwner.connect('human');
+  assert.deepEqual(f.controls(), controls, 'reopening preserves the retained owner and command authority');
+  unlinkSync(f.payloadPath); unlinkSync(f.manifestPath);
+  assert.deepEqual(await reopened.restoreMissing(), { restored: 2, held: [] });
+  const read = selectedOwner.withLaunchAuthority('human', 'read', () => {
+    const task = api.getTask(f.taskId) as { attachments?: unknown[]; comments?: { attachments?: unknown[] }[] };
+    const metadata = [...(task.attachments ?? []), ...(task.comments ?? []).flatMap(comment => comment.attachments ?? [])];
+    return reader.read(metadata, f.request.attachment.id, 0, f.request.digest);
+  });
+  assert.ok(read, 'the reopened ordinary reader must recover the original completed attachment');
+  assert.equal(read.nextOffset, null); assert.equal(read.sha256, f.request.digest);
+  assert.deepEqual(Buffer.from(read.base64, 'base64'), NATIVE_MESSAGE_PNG);
+  assert.deepEqual(readFileSync(f.manifestPath), manifest); assert.deepEqual(readFileSync(f.taskPath), product);
+  assert.deepEqual(f.controls(), controls, 'recovery cannot replay or restore private owner controls');
+  assert.deepEqual(await reopened.restoreMissing(), { restored: 0, held: [] });
+  assert.deepEqual(f.controls(), controls);
+});
+
+test('duplicate Task and comment metadata cannot acquire attachment backup authority', async t => {
+  const f = await completedAttachmentFixture(t, true), task = JSON.parse(readFileSync(f.taskPath, 'utf8'));
+  task.attachments = structuredClone(task.comments[0].attachments);
+  writeFileSync(f.taskPath, JSON.stringify(task));
+  const product = readFileSync(f.taskPath), controls = f.controls();
+  const metadata = [...task.attachments,
+    ...task.comments.flatMap((comment: { attachments?: unknown[] }) => comment.attachments ?? [])];
+  assert.throws(() => f.artifacts.read(metadata, f.request.attachment.id, 0, f.request.digest), { code: 'hold' });
+  const snapshot = await f.backup.snapshot();
+  assert.ok(snapshot.held.some(path => path.startsWith('host-attachments/')));
+  const archiveRoot = join(f.roots.backups, 'teams', f.binding.teamName);
+  const manifest = JSON.parse(readFileSync(getBackupManifestPath(archiveRoot), 'utf8'));
+  assert.equal(Object.keys(manifest.hostOwner.attachments ?? {}).length, 0);
+  assert.equal(existsSync(join(archiveRoot, 'host-attachments', f.reference.artifactId)), false);
+  unlinkSync(f.payloadPath); unlinkSync(f.manifestPath);
+  const restored = await f.backup.restoreMissing();
+  assert.equal(restored.restored, 0);
+  assert.ok(restored.held.some(path => path.startsWith('host-attachments/')));
+  assert.equal(existsSync(f.payloadPath), false); assert.equal(existsSync(f.manifestPath), false);
+  assert.deepEqual(readFileSync(f.taskPath), product); assert.deepEqual(f.controls(), controls);
+});
+
 test('completed same-id deduplication does not authorize the unused attachment artifact', async t => {
   const f = await completedAttachmentFixture(t), originalMetadata = f.metadata();
   const other = f.artifacts.upload({ ...f.request, uploadId: 'TEST-deduplicated-upload' });

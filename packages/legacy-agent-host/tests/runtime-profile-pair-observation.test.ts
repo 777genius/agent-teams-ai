@@ -8,8 +8,11 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import type { MemberProfilePairs } from '../dist/composition/MemberEntry.js';
+import { assertMemberProfilePairsMatch, normalizeMemberProfilePairs } from '../dist/composition/memberProfilePairChecks.js';
+import { runtimeDigest } from '../dist/runtime/identity.js';
 
 async function fixture(t: TestContext, nominal = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-pair-observation-')));
@@ -200,4 +203,83 @@ test('profile pair observation rejects accessor material without invoking it', a
   });
   assert.throws(() => f.read(), { code: 'hold' });
   assert.equal(reads, 0);
+});
+
+test('shared original methods preserve distinct receivers and invalidate an enclosing guard after caller code', async (t) => {
+  const f = await fixture(t), secondPath = `${f.path}.second`;
+  writeFileSync(secondPath, 'TEST-original');
+  const firstProfile = structuredClone(f.entry.baseProfile), secondProfile = structuredClone(f.entry.baseProfile);
+  const paths = new WeakMap<object, string>([[firstProfile, f.path], [secondProfile, secondPath]]);
+  function assertCurrent(this: { profile: object }): void {
+    const path = paths.get(this.profile);
+    assert.ok(path, 'the original method receives its captured profile receiver');
+    assert.equal(readFileSync(path, 'utf8'), 'TEST-original');
+  }
+  const first = await PreparedRuntimeProfileIdentity.prepareDerived({
+    profile: firstProfile, previous: f.base, assertCurrent, assertPreparationCurrent() {},
+  });
+  const second = await PreparedRuntimeProfileIdentity.prepareDerived({
+    profile: secondProfile, previous: f.base, assertCurrent, assertPreparationCurrent() {},
+  });
+  withVerificationPass(() => {
+    first.assertCurrent();
+    writeFileSync(secondPath, 'TEST-replacement');
+    assert.throws(() => second.assertCurrent());
+  });
+  writeFileSync(secondPath, 'TEST-original');
+  assert.throws(() => second.assertCurrent(), { code: 'hold' });
+  assert.doesNotThrow(() => first.assertCurrent(), 'the independent receiver remains current');
+  const enclosing = {}, check = () => first.assertCurrent();
+  withVerificationPass(() => {
+    passGuard(enclosing, check);
+    writeFileSync(f.path, 'TEST-replacement');
+    assert.throws(() => passGuard(enclosing, check));
+  });
+  writeFileSync(f.path, 'TEST-original');
+  assert.throws(() => first.assertCurrent(), { code: 'hold' });
+});
+
+for (const boundary of ['profile-parser', 'header-callback'] as const) {
+  test(`physical Header loss inside the ${boundary} is observed by the closing profile check`, async (t) => {
+    const f = await fixture(t), header = f.originalInput.identity;
+    const path = join(f.entry.baseProfile.cwd, '.host-fingerprint-identity.json'), bytes = readFileSync(path);
+    let changed = false;
+    const lose = () => { if (!changed) { changed = true; rmSync(path); } };
+    let check: () => unknown;
+    if (boundary === 'profile-parser') {
+      const profile = { ...f.entry.baseProfile };
+      Object.defineProperty(profile, 'model', {
+        enumerable: true,
+        get() { lose(); return f.entry.baseProfile.model; },
+      });
+      check = () => f.base.digest(profile);
+    } else {
+      check = () => f.base.assertHeader({
+        value: header.value,
+        assertCurrent() { header.assertCurrent(); lose(); },
+      });
+    }
+    assert.throws(() => withVerificationPass(check));
+    assert.equal(changed, true, 'the actual caller-code boundary removed the physical Header');
+    writeFileSync(path, bytes, { mode: 0o600 });
+    assert.throws(() => f.base.assertCurrent(), { code: 'hold' });
+  });
+}
+
+for (const kind of ['base', 'effective'] as const)
+test(`retained ${kind} material without its companion stays metadata and cannot qualify a profile`, async (t) => {
+  const f = await fixture(t), selected = structuredClone(f.expected);
+  if (kind === 'base') {
+    delete selected.baseConfigurationIdentity;
+    selected.baseConfigurationDigest = runtimeDigest(f.entry.baseProfile);
+  } else {
+    delete selected.configurationIdentity;
+    selected.configurationDigest = runtimeDigest(f.entry.profile);
+  }
+  const original = structuredClone(selected);
+  assert.deepEqual(normalizeMemberProfilePairs(selected), original);
+  assert.throws(() => assertMemberProfilePairsMatch(f.entry, selected, f.expected),
+    { code: 'hold', reason: 'runtime-profile-original' });
+  assert.deepEqual(selected, original);
+  assert.doesNotThrow(() => assertMemberProfilePairsMatch(f.entry, f.expected, f.read()));
 });

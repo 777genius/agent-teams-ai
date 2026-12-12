@@ -254,7 +254,7 @@ test('changed actual private source holds original command rather than compiling
   assert.equal(source.commandId, 'TEST-command');
 });
 
-test('old unversioned captures preserve exact existing recipe semantics without new catalog reads', async (t) => {
+test('old unversioned captures retain their bytes but cannot replace protected recipe material', async (t) => {
   const f = await fixture(t);
   delete f.recipe.mcpCatalogSource;
   delete f.profile.runtime!.providerTemplates![0]!.mcpCatalogSource;
@@ -270,8 +270,10 @@ test('old unversioned captures preserve exact existing recipe semantics without 
     );
   }
   writeFileSync(f.originalPath, JSON.stringify(source), { mode: 0o600 });
-  const result = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.captureTemplates(), f.captureContext());
-  assert.ok(result.profiles.every((profile) => profile.capturedMcpServers === undefined));
+  const before = readFileSync(f.originalPath);
+  assert.throws(() => compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined,
+    f.captureTemplates(), f.captureContext()), { code: 'hold', reason: 'capture-profile-original' });
+  assert.deepEqual(readFileSync(f.originalPath), before);
 });
 
 test('Create uses same policy compiler and never exposes private MCP credentials in selections', async (t) => {

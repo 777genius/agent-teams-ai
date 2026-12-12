@@ -494,29 +494,22 @@ export function compileRuntimeCapture(
     context.memberIds === undefined
       ? source.members
       : source.members.filter((member) => context.memberIds!.includes(member.memberId));
-  const assertOriginal = () => {
-    if (!context.readOriginal || !managementValuesEqual(context.readOriginal(), source))
-      throw new TeamLaunchError('hold', 'capture-profile-original');
-  };
   const profiles = members.map((member, index) => {
     const base = selectedRecipes[index]!;
     const identity = context.profileIdentity?.(base);
     if (!PreparedRuntimeProfileIdentity.is(identity))
       throw new TeamLaunchError('hold', 'capture-profile-unprepared');
     identity.digest(base);
-    if (member.recipeIdentity === undefined) assertOriginal();
-    else if (!managementValuesEqual(member.recipeIdentity, identity.identity))
+    if (member.recipeIdentity === undefined)
+      throw new TeamLaunchError('hold', 'capture-profile-original');
+    if (!managementValuesEqual(member.recipeIdentity, identity.identity))
       throw new TeamLaunchError('hold', 'capture-profile-descriptor');
-    if (
-      (member.recipeIdentity === undefined ? runtimeDigest(base) : identity.digest(base)) !==
-      member.recipeDigest
-    ) {
+    if (identity.digest(base) !== member.recipeDigest) {
       if (mode === 'restore') throw new RuntimeSourceUnavailable();
       throw new TeamLaunchError('hold', 'capture-recipe-changed');
     }
     return compileRuntimeMemberProfile(base, source, member, leadProvider, launchId);
   });
-  if (members.some((member) => member.recipeIdentity === undefined)) assertOriginal();
   const registration = runtimeCaptureRegistration(team, source);
   return { source, registration, profiles };
 }

@@ -439,6 +439,8 @@ export class CredentialCommandOwner {
     if ('read' in observation) observation.read.assertOriginal();
     else assertManagementTarget(original, observation.target);
     const identity = this.commandIdentity(original);
+    if (command.kind === 'credential.set' && identity.fingerprintKdf === undefined)
+      throw new ManagementCommandError('held');
     const fingerprint =
       identity.fingerprintKdf === undefined
         ? managementDigest(command)

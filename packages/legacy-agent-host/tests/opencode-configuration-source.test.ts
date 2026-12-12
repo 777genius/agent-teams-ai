@@ -7,6 +7,7 @@ import { dirname, join, parse as parsePath, sep } from 'node:path';
 import { test } from 'node:test';
 
 import { captureOpenCodeReadinessOrigin, captureReadinessPreparation, originalReadinessSubset, readOpenCodeReadinessSource } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
+import { PreparedOpenCodeReadinessOrigin, protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
@@ -84,8 +85,9 @@ test('protected configuration references retain complete raw material and expose
       () => true, undefined, undefined, cold.prepared);
     assert.equal(observed.isCurrent(), true);
     assert.equal(observed.selectedKeyOrigin('TEST-local')?.value, 'TEST-protected-reference-key');
-    assert.deepEqual(captureOpenCodeConfigurationSource(f.input, legacy.reference).reference, legacy.reference,
-      'the exact historical original remains a synchronous read');
+    assert.throws(() => captureOpenCodeConfigurationSource(f.input, legacy.reference),
+      { reason: 'configuration-changed' }, 'retained weak material cannot requalify without its protected proof');
+    assert.deepEqual(openCodeConfigurationReferenceSchema.parse(legacy.reference), legacy.reference);
   } finally { noKdf.mock.restore(); syncBuiltinESMExports(); }
   const padded = { ...f.input, environment: { ...f.input.environment,
     OPENCODE_CONFIG_CONTENT: ' \n' + f.input.environment.OPENCODE_CONFIG_CONTENT + '\n ' } };
@@ -726,7 +728,7 @@ test('OpenDesign Go readiness preserves the original remote keyed route and reje
   f.write(config, { provider: { [providerId]: declaration } });
   const originalBytes = readFileSync(config, 'utf8');
   const names = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'];
-  const origin: LocalModelReadinessOrigin = {
+  const origin = await protectRetainedReadinessOrigin({
     schemaVersion: 1, kind: 'team', ownerDigest: managementDigest({ owner: 'TEST-owner' }),
     contextId: 'TEST-context', commandId: 'TEST-opendesign-readiness',
     selectionDigest: managementDigest({ providerId, modelId: 'TEST-model' }),
@@ -736,7 +738,7 @@ test('OpenDesign Go readiness preserves the original remote keyed route and reje
       providers: [{ providerId, baseUrl, preset: 'opendesign-go', hasConfiguredApiKey: true }],
     }, global: { notConsulted: 'project-precedence' } }],
     approval: { notConsulted: 'no-private-target' },
-  };
+  }, () => {});
   assert.deepEqual(localModelReadinessOriginSchema.parse(origin), origin);
   assert.equal(localModelReadinessOriginSchema.safeParse({ ...origin,
     workspaces: origin.workspaces.map(workspace => ({ ...workspace, project: { ...workspace.project,
@@ -748,13 +750,14 @@ test('OpenDesign Go readiness preserves the original remote keyed route and reje
     profileId: 'TEST-opendesign-profile', accountBinding: 'TEST-account', configRevision: 'TEST-revision',
     executable: { path: process.execPath, sha256: 'a'.repeat(64) },
     endpoint: 'http://127.0.0.1:12345', timeoutMs: 5000, modelProbeTimeoutMs: 5000 };
-  const captured = captureOpenCodeReadinessOrigin(origin, profile, providerId, () => ownerCurrent);
-  assert.deepEqual(captured.policy, origin.workspaces[0]!.project.providers[0]);
-  assert.equal(captured.privateNetworkApproved, false);
-  assert.equal(captured.isCurrent(), true);
   const input = { commandId: origin.commandId, profileId: profile.profileId,
     configRevision: profile.configRevision, providerId, modelId: 'TEST-model' };
   const prepared = await prepareOpenCodeTestAccount(profile, input, () => ownerCurrent, { capturedOrigin: origin });
+  const captured = captureOpenCodeReadinessOrigin(origin, profile, providerId, () => ownerCurrent,
+    prepared.account.readinessOrigin);
+  assert.deepEqual(captured.policy, origin.workspaces[0]!.project.providers[0]);
+  assert.equal(captured.privateNetworkApproved, false);
+  assert.equal(captured.isCurrent(), true);
   const probe = createOpenCodeLocalModelReadiness(profile, input, () => ownerCurrent, {
     ordinary: (observe, isCurrent) => ({ timeoutMs: 5000, run: async () => {
       ordinaryRuns++;
@@ -778,7 +781,8 @@ test('OpenDesign Go readiness preserves the original remote keyed route and reje
   assert.equal(readFileSync(config, 'utf8'), originalBytes);
   ownerCurrent = false;
   assert.equal(captured.isCurrent(), false, 'the supported preset cannot outlive its original owner');
-  assert.throws(() => captureOpenCodeReadinessOrigin(origin, profile, providerId, () => ownerCurrent), { code: 'held' });
+  assert.throws(() => captureOpenCodeReadinessOrigin(origin, profile, providerId, () => ownerCurrent,
+    prepared.account.readinessOrigin), { code: 'held' });
 });
 
 test('original Main source, exact approval and whole-command commitment survive bounded grouped probes', async (t) => {
@@ -792,8 +796,8 @@ test('original Main source, exact approval and whole-command commitment survive 
   } } } });
   const tuple = { configPath: config, providerId, baseUrl };
   f.write(approvals, { schemaVersion: 1, approvals: [tuple] });
-  assert.equal(readOpenCodeReadinessSource(readinessReference(approvals, parsePath(approvals).root),
-    131072, () => {}), readFileSync(approvals, 'utf8'), 'filesystem root retains its single separator');
+  assert.throws(() => readOpenCodeReadinessSource(readinessReference(approvals, parsePath(approvals).root),
+    131072, () => {}), { code: 'held' }, 'retained present-source reads cannot use a fast reference');
   const otherPolicies = Array.from({ length: 96 }, (_, index) => ({ providerId: 'test-' + index,
     baseUrl: 'https://example.test/' + 'x'.repeat(900) + '/v1', preset: 'custom' as const, hasConfiguredApiKey: false }));
   f.write(join(second, 'opencode.json'), { provider: Object.fromEntries(otherPolicies.map(row => [row.providerId,
@@ -804,18 +808,28 @@ test('original Main source, exact approval and whole-command commitment survive 
     return { selectedPath: paths[0]!, invalid: false, sources: paths.map(path => readinessReference(path, global ? f.home : workspace)), providers };
   };
   const owner = { ownerId: 'TEST-owner' }, selection = { preparationId: 'TEST-preparation', workspaces: [f.project, second] };
-  const origin: LocalModelReadinessOrigin = {
+  const origin = await protectRetainedReadinessOrigin({
     schemaVersion: 1, kind: 'create', ownerDigest: managementDigest(owner), contextId: 'TEST-main-context',
     commandId: 'TEST-preparation', selectionDigest: managementDigest(selection),
     workspaces: [
       { path: f.project, project: scope(f.project, false, [policy]), global: scope(f.project, true, []) },
       { path: second, project: scope(second, false, otherPolicies), global: scope(second, true, []) },
     ], approval: { source: readinessReference(approvals, f.root), approved: [tuple] },
-  };
+  }, () => {});
   assert.ok(Buffer.byteLength(JSON.stringify(origin)) > 64 * 1024);
   const subset = originalReadinessSubset(origin, f.project, providerId);
   assert.ok(Buffer.byteLength(JSON.stringify(subset)) < 64 * 1024);
-  const observedSource = readinessReference(approvals, f.root);
+  const sourceProof = await PreparedOpenCodeReadinessOrigin.prepare(subset, { cwd: f.project }, providerId,
+    () => true, () => {});
+  assert.ok('source' in subset.approval);
+  const observedSource = subset.approval.source;
+  const rootOrigin = await protectRetainedReadinessOrigin({ ...subset,
+    approval: { source: readinessReference(approvals, parsePath(approvals).root), approved: [tuple] } }, () => {});
+  const rootProof = await PreparedOpenCodeReadinessOrigin.prepare(rootOrigin, { cwd: f.project }, providerId,
+    () => true, () => {});
+  assert.ok('source' in rootOrigin.approval);
+  assert.equal(readOpenCodeReadinessSource(rootOrigin.approval.source, 131072, () => {}, rootProof),
+    readFileSync(approvals, 'utf8'), 'filesystem root retains its single separator');
   const missingSource = readinessReference(join(f.root, 'missing-approvals.json'), f.root);
   let ownerCurrent = false, filesystemObservations = 0;
   let invalidateDuringRead = false, invalidateDuringMissing = false, observedFd: number | undefined;
@@ -834,24 +848,24 @@ test('original Main source, exact approval and whole-command commitment survive 
   }) as typeof fs.readSync);
   try {
     syncBuiltinESMExports();
-    assert.throws(() => readOpenCodeReadinessSource(observedSource, 131072, current), { code: 'held' });
+    assert.throws(() => readOpenCodeReadinessSource(observedSource, 131072, current, sourceProof), { code: 'held' });
     assert.equal(filesystemObservations, 0, 'a stale owner cannot begin a filesystem observation');
     ownerCurrent = true;
     invalidateDuringRead = true;
-    assert.throws(() => readOpenCodeReadinessSource(observedSource, 131072, current), { code: 'held' },
+    assert.throws(() => readOpenCodeReadinessSource(observedSource, 131072, current, sourceProof), { code: 'held' },
       'authority lost during the real read cannot return its bytes');
     assert.notEqual(observedFd, undefined);
     assert.throws(() => fstatSync(observedFd!), { code: 'EBADF' }, 'refusal closes the actual descriptor');
     ownerCurrent = true;
     observedFds.clear();
-    assert.throws(() => captureOpenCodeReadinessOrigin(subset, { cwd: f.project }, providerId, () => ownerCurrent),
+    assert.throws(() => captureOpenCodeReadinessOrigin(subset, { cwd: f.project }, providerId, () => ownerCurrent, sourceProof),
       { code: 'held' }, 'authority lost during a source read cannot return the complete origin');
     assert.ok(observedFds.size > 0, 'the whole-origin refusal follows an actual file read');
     for (const fd of observedFds)
       assert.throws(() => fstatSync(fd), { code: 'EBADF' }, 'the complete observation closes every observed descriptor');
     invalidateDuringRead = false;
     ownerCurrent = true;
-    assert.equal(readOpenCodeReadinessSource(observedSource, 131072, current), readFileSync(approvals, 'utf8'));
+    assert.equal(readOpenCodeReadinessSource(observedSource, 131072, current, sourceProof), readFileSync(approvals, 'utf8'));
     invalidateDuringMissing = true;
     assert.throws(() => readOpenCodeReadinessSource(missingSource, 131072, current), { code: 'held' },
       'authority lost during missing-source observation cannot return clean absence');
@@ -863,7 +877,7 @@ test('original Main source, exact approval and whole-command commitment survive 
     statObservation.mock.restore();
     syncBuiltinESMExports();
   }
-  const captured = captureOpenCodeReadinessOrigin(subset, { cwd: f.project }, providerId, () => true);
+  const captured = captureOpenCodeReadinessOrigin(subset, { cwd: f.project }, providerId, () => true, sourceProof);
   assert.equal(captured.privateNetworkApproved, true);
   assert.equal(captured.policy?.hasConfiguredApiKey, true);
   assert.equal(JSON.stringify(subset).includes('TEST-never-read-this-secret'), false);
@@ -941,16 +955,22 @@ test('original Main source, exact approval and whole-command commitment survive 
   mkdirSync(dirname(unusedGlobal), { recursive: true });
   writeFileSync(unusedGlobal, Buffer.alloc(1024 * 1024 + 1));
   writeFileSync(join(dependency.root, 'unused-approvals.json'), Buffer.alloc(131073));
-  const dependencyOrigin: LocalModelReadinessOrigin = { ...projectOnly,
+  const dependencyOrigin = await protectRetainedReadinessOrigin({ ...projectOnly,
     workspaces: [{ path: dependency.project, project: scope(dependency.project, false, [publicPolicy]),
       global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' },
-  };
-  const independent = captureOpenCodeReadinessOrigin(dependencyOrigin, { cwd: dependency.project }, providerId, () => true);
+  }, () => {});
+  const dependencyProof = await PreparedOpenCodeReadinessOrigin.prepare(dependencyOrigin,
+    { cwd: dependency.project }, providerId, () => true, () => {});
+  const independent = captureOpenCodeReadinessOrigin(dependencyOrigin, { cwd: dependency.project }, providerId, () => true,
+    dependencyProof);
   assert.equal(independent.policy?.baseUrl, publicPolicy.baseUrl);
   assert.equal(independent.privateNetworkApproved, false, 'unconsulted approval is never approval');
   const uncovered = structuredClone(dependencyOrigin);
   uncovered.workspaces[0]!.project.providers = [];
-  assert.throws(() => captureOpenCodeReadinessOrigin(uncovered, { cwd: dependency.project }, providerId, () => true), { code: 'held' });
+  const uncoveredProof = await PreparedOpenCodeReadinessOrigin.prepare(uncovered,
+    { cwd: dependency.project }, providerId, () => true, () => {});
+  assert.throws(() => captureOpenCodeReadinessOrigin(uncovered, { cwd: dependency.project }, providerId, () => true,
+    uncoveredProof), { code: 'held' });
   dependency.write(dependencyConfig, { provider: {} });
   assert.equal(independent.isCurrent(), false, 'the consulted project identity remains mandatory');
   const profile: OpenCodeManagementProfile = { ...f.input, provider: 'opencode', profileId: 'TEST-profile',
@@ -965,13 +985,15 @@ test('original Main source, exact approval and whole-command commitment survive 
   const originalGlobal = globalRefusal.workspaces[0]!.global;
   assert.ok('sources' in originalGlobal);
   globalRefusal.workspaces[0]!.global = refuse(originalGlobal);
-  assert.equal(captureOpenCodeReadinessOrigin(globalRefusal, profile, providerId, () => true).invalid,
+  const globalProof = await PreparedOpenCodeReadinessOrigin.prepare(globalRefusal, profile, providerId, () => true, () => {});
+  assert.equal(captureOpenCodeReadinessOrigin(globalRefusal, profile, providerId, () => true, globalProof).invalid,
     false, 'a clean project provider keeps original precedence over a global selector refusal');
   const unavailable = structuredClone(globalRefusal);
   unavailable.workspaces[0]!.project = refuse(unavailable.workspaces[0]!.project);
   assert.ok('approved' in unavailable.approval);
   unavailable.approval.approved = [];
-  const unknown = captureOpenCodeReadinessOrigin(unavailable, profile, providerId, () => true);
+  const unavailableProof = await PreparedOpenCodeReadinessOrigin.prepare(unavailable, profile, providerId, () => true, () => {});
+  const unknown = captureOpenCodeReadinessOrigin(unavailable, profile, providerId, () => true, unavailableProof);
   assert.equal(unknown.invalid, true);
   assert.equal(unknown.policy, undefined);
   let ordinaryAdmissions = 0, ordinaryRuns = 0;
@@ -1044,11 +1066,11 @@ test('original Main source, exact approval and whole-command commitment survive 
         sources: paths.map(path => readinessReference(path, global ? v.home : v.project)),
         providers: global ? [] : [{ providerId, baseUrl: url, preset: 'custom' as const, hasConfiguredApiKey: keyedPolicy }] };
     };
-    const keyOrigin: LocalModelReadinessOrigin = { ...origin,
+    const keyOrigin = await protectRetainedReadinessOrigin({ ...origin,
       selectionDigest: managementDigest({ preparationId: 'TEST-keyed-preparation', workspaces: [v.project] }),
       workspaces: [{ path: v.project, project: originalScope(false), global: originalScope(true) }],
       approval: { source: readinessReference(approvalPath, v.root), approved },
-    };
+    }, () => {});
     let keyCurrent = true;
     const keyProfile: OpenCodeManagementProfile = { ...profile, ...v.input,
       environment: { ...v.input.environment, XDG_DATA_HOME: data, XDG_CACHE_HOME: v.xdg },
@@ -1061,8 +1083,8 @@ test('original Main source, exact approval and whole-command commitment survive 
           ? { providerConfiguration: { package: 'aisdk:@ai-sdk/openai-compatible', settings: { baseURL: url, apiKey: originalKey } } } : {}),
       },
     };
-    keyProfile.embedded!.configurationSource = captureOpenCodeConfigurationSource(keyProfile, undefined,
-      () => keyCurrent, baseline ? 'global' : 'project').reference;
+    keyProfile.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(keyProfile,
+      testOpenCodeFingerprintKdf, () => keyCurrent, () => {}, baseline ? 'global' : 'project')).reference;
     const capturedKey = new OpenCodeV2CredentialScope(keyProfile, providerId, () => keyCurrent).capture();
     assert.equal(capturedKey.present, !absent);
     const prepared = await prepareOpenCodeTestAccount(keyProfile, { providerId, modelId: probeInput.modelId },
@@ -1119,7 +1141,10 @@ test('original Main source, exact approval and whole-command commitment survive 
   assert.equal(captured.isCurrent(), false, 'approval-source replacement invalidates the original reference');
   const newOrigin = structuredClone(subset);
   newOrigin.approval = { source: readinessReference(approvals, f.root), approved: [foreign] };
-  assert.equal(captureOpenCodeReadinessOrigin(newOrigin, { cwd: f.project }, providerId, () => true).privateNetworkApproved,
+  const protectedNewOrigin = await protectRetainedReadinessOrigin(newOrigin, () => {});
+  const newProof = await PreparedOpenCodeReadinessOrigin.prepare(protectedNewOrigin, { cwd: f.project }, providerId,
+    () => true, () => {});
+  assert.equal(captureOpenCodeReadinessOrigin(protectedNewOrigin, { cwd: f.project }, providerId, () => true, newProof).privateNetworkApproved,
     false, 'same URL at a different config file cannot borrow approval');
   await probes.close(); await cold.close();
 });

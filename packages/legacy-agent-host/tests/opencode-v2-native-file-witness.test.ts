@@ -98,20 +98,36 @@ async function releasedProbe(t: TestContext, f: ReturnType<typeof fixture>) {
   return { issued, saved, bytes, store, owner, input, receiptPath };
 }
 
-test('legacy original file scope is stable across child issuers and cold retained reads preserve exact bytes', async t => {
-  const f = fixture(t), first = await f.issue({ policy: { kind: 'legacy' }, method: 'GET' });
-  const second = await f.issue({ policy: first.accepted.originalPolicy(), method: 'GET', original: first.accepted,
-    nonce: 'f'.repeat(64), pid: process.pid + 1 });
-  assert.notEqual(first.live, second.live);
-  assert.equal(first.encoded, second.encoded, 'a legacy observation cannot replace original stored bytes');
-  assert.equal(first.accepted.scopeDigest, second.accepted.scopeDigest,
-    'the legacy algorithm already excludes child identity from its scope');
-  assert.equal(openCodeV2NativeFileWitnessSchema.safeParse(first.encoded).success, true);
+test('a retained legacy file witness stays decodable but cannot grant selected-file authority', async t => {
+  const f = fixture(t), protectedOriginal = await f.issue();
+  const protectedBody = JSON.parse(Buffer.from(protectedOriginal.encoded, 'base64url').toString('utf8'));
+  // Exact historical TEST format; the current issuer must never manufacture this weak proof.
+  const dependencies = protectedBody.dependencies.map((file: { path: string }) => ({ ...file,
+    sha256: crypto.createHash('sha256').update(readFileSync(file.path)).digest('hex') }));
+  const materializedKeyDigest = crypto.createHash('sha256').update(f.key).digest('hex');
+  const descriptor = f.source.descriptor;
+  const body = { schemaVersion: 1, descriptorDigest: descriptor.digest, sourceDigest: descriptor.sourceDigest,
+    namespaceDigest: descriptor.namespaceDigest, authDigest: descriptor.authDigest,
+    providerId: descriptor.providerId, modelId: descriptor.modelId, cwd: descriptor.cwd,
+    issuer: protectedOriginal.issuer, materializedKeyDigest, dependencies,
+    scopeDigest: managementDigest({ kind: 'native-selected-file-key-v1', descriptorDigest: descriptor.digest,
+      materializedKeyDigest, dependencies }) };
+  const encoded = Buffer.from(JSON.stringify(body)).toString('base64url');
+  const path = join(f.root, 'TEST-retained-legacy-witness.json');
+  writeFileSync(path, JSON.stringify({ nativeFileKeyWitness: encoded }), { mode: 0o600 });
+  const before = readFileSync(path), controlled = controlledFingerprints(t);
+  assert.equal(openCodeV2NativeFileWitnessSchema.safeParse(encoded).success, true);
   let reads = 0;
-  const retained = await AcceptedOpenCodeV2FileKey.retained(f.source, first.encoded, () => { reads++; });
-  assert.equal(retained.encoded, first.encoded); assert.equal(reads, 2);
-  assert.equal(retained.scopeDigest, first.accepted.scopeDigest);
-  assert.equal(retained.filesCurrent(), true);
+  await assert.rejects(AcceptedOpenCodeV2FileKey.retained(f.source, encoded, () => {
+    reads++; assert.deepEqual(readFileSync(path), before);
+  }), /selected file source unavailable/);
+  assert.equal(reads, 1, 'the exact original is checked, then its weak material is refused');
+  assert.throws(() => AcceptedOpenCodeV2FileKey.accept(f.source, encoded, protectedOriginal.issuer, () => true, {
+    policy: { kind: 'legacy', scopeDigest: body.scopeDigest }, password: protectedOriginal.password,
+    request: { method: 'GET', deadline: protectedOriginal.request.deadline, originalScopeDigest: body.scopeDigest },
+  }), /selected file source unavailable/);
+  assert.equal(controlled.started(), 0);
+  assert.deepEqual(readFileSync(path), before);
 });
 
 test('a released ModelProbe durable file witness contains no fast secret-derived or live issuer fields', async t => {
@@ -278,21 +294,20 @@ test('same-child prepared GET and synchronous currentness perform no further der
   assert.equal(accepted.originalPolicy().kind, 'protected');
 });
 
-test('explicit legacy checkpoint observation has no durable encoding and missing policy cannot select legacy', async t => {
-  const f = fixture(t), original = await f.issue({ policy: { kind: 'legacy' }, method: 'GET' });
-  const transient = AcceptedOpenCodeV2FileKey.accept(f.source, original.live, original.issuer, () => true, {
-    policy: { kind: 'legacy' }, password: original.password,
-    request: { ...original.request, originalScopeDigest: original.accepted.scopeDigest },
-  });
-  assert.equal(transient.originalPolicy().kind, 'legacy');
-  assert.equal(transient.scopeDigest, original.accepted.scopeDigest);
-  assert.throws(() => transient.encoded);
-  assert.throws(() => originalOpenCodeV2FilePolicy(f.source, 'fresh', transient));
-  assert.throws(() => originalOpenCodeV2FilePolicy(f.source, 'restore'));
+test('explicit legacy checkpoint policy refuses before materialization and cannot select a fresh algorithm', async t => {
+  const f = fixture(t), before = readFileSync(f.path), controlled = controlledFingerprints(t);
+  for (const mode of ['fresh', 'restore'] as const) {
+    assert.throws(() => parseOpenCodeV2FilePolicy({ kind: 'legacy' }, mode));
+    assert.throws(() => parseOpenCodeV2FilePolicy({ kind: 'legacy', scopeDigest: 'a'.repeat(64) }, mode));
+  }
   assert.throws(() => parseOpenCodeV2FilePolicy(undefined, 'fresh'));
-  assert.throws(() => parseOpenCodeV2FilePolicy({ kind: 'legacy' }, 'fresh'));
-  assert.deepEqual(originalOpenCodeV2FilePolicy(f.source, 'restore', { kind: 'legacy-checkpoint' }), { kind: 'legacy' });
+  assert.throws(() => originalOpenCodeV2FilePolicy(f.source, 'restore'));
+  assert.throws(() => originalOpenCodeV2FilePolicy(f.source, 'restore', { kind: 'legacy-checkpoint' }));
+  assert.throws(() => createOpenCodeV2FileMaterialization(f.source.descriptor, () => {}, { kind: 'legacy' }));
+  await assert.rejects(f.issue({ policy: { kind: 'legacy' }, method: 'GET' }));
   assert.equal(originalOpenCodeV2FilePolicy(f.source, 'catalog'), undefined);
+  assert.equal(controlled.started(), 0);
+  assert.deepEqual(readFileSync(f.path), before);
 });
 
 test('the original 256KiB source admission retains its range with at most 384KiB total native verification reads', async t => {

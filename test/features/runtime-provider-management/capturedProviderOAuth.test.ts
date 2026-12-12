@@ -686,7 +686,7 @@ it.each(['one-character', 'empty'] as const)(
   }
 );
 
-it('retains the exact markerless Main start vector on cold completed replay after context and expiry drift', async () => {
+it('holds a markerless Main start without reauthorization while retaining exact cold cancellation', async () => {
   const f = await fixture('auto');
   const preimage = JSON.stringify([
     'a'.repeat(64),
@@ -711,7 +711,7 @@ it('retains the exact markerless Main start vector on cold completed replay afte
     const bytes = await readFile(path, 'utf8');
     f.target.request = async (operation, payload) => {
       f.calls.push({ operation, payload });
-      expect(operation).toBe('oauth.read');
+      expect(operation).toBe('oauth.cancel');
       return {
         ok: true,
         value: {
@@ -720,7 +720,7 @@ it('retains the exact markerless Main start vector on cold completed replay afte
           configRevision: f.target.configRevision,
           providerId: f.input.providerId,
           methodIndex: 2,
-          phase: 'completed',
+          phase: 'cancelled',
           completionMethod: 'auto',
           sequence: 17,
           expiresAt: f.expiresAt,
@@ -731,7 +731,8 @@ it('retains the exact markerless Main start vector on cold completed replay afte
     const current = vi.spyOn(f.target, 'isCurrent');
     const clock = vi.spyOn(Date, 'now').mockReturnValue(f.expiresAt + 1);
     try {
-      await new CapturedProviderOAuth(f.deps).connect(f.target, f.input);
+      await expect(new CapturedProviderOAuth(f.deps).connect(f.target, f.input))
+        .rejects.toThrow('OAuth original unavailable');
       expect(current).not.toHaveBeenCalled();
     } finally {
       current.mockRestore();
@@ -739,7 +740,13 @@ it('retains the exact markerless Main start vector on cold completed replay afte
     }
     expect(await readFile(path, 'utf8')).toBe(bytes);
     expect(await f.store.read(f.input.operationId)).toEqual(legacy);
-    expect(f.calls.map((call) => call.operation)).toEqual(['oauth.read']);
+    expect(f.calls).toEqual([]);
+    expect(f.deps.restore).not.toHaveBeenCalled();
+    expect(await new CapturedProviderOAuth(f.deps).cancel({ operationId: f.input.operationId }))
+      .toEqual({ ok: true });
+    expect(f.deps.restore).toHaveBeenCalledExactlyOnceWith(legacy, 'cancel');
+    expect(f.calls.map((call) => call.operation)).toEqual(['oauth.cancel']);
+    expect(await readFile(path, 'utf8')).toBe(bytes);
     expect(f.openExternal).not.toHaveBeenCalled();
   } finally {
     await rm(f.directory, { recursive: true, force: true });
@@ -1872,7 +1879,7 @@ async function completedOriginalFixture(marked: boolean, differentHostFields = f
 }
 
 it.each([false, true])(
-  'verifies actual completed Host original and joins one captured result without current catalog (marked=%s)',
+  'retains one captured result without current catalog and requires protected Main material (marked=%s)',
   async (marked) => {
     const f = await completedOriginalFixture(marked);
     try {
@@ -1894,19 +1901,21 @@ it.each([false, true])(
           f.finalize
         )
       ).toBe(pending);
-      expect(await pending).toEqual({
-        schemaVersion: 1,
-        runtimeId: 'opencode',
-        completion: {
-          kind: 'completed-original',
-          operationId: f.saved.operationId,
-          providerId: f.saved.providerId,
-          methodIndex: f.saved.methodIndex,
-          authOptionId: f.saved.authOptionId,
-        },
-      });
+      if (marked)
+        expect(await pending).toEqual({
+          schemaVersion: 1,
+          runtimeId: 'opencode',
+          completion: {
+            kind: 'completed-original',
+            operationId: f.saved.operationId,
+            providerId: f.saved.providerId,
+            methodIndex: f.saved.methodIndex,
+            authOptionId: f.saved.authOptionId,
+          },
+        });
+      else await expect(pending).rejects.toThrow('OAuth original unavailable');
       expect(f.identify).toHaveBeenCalledTimes(1);
-      expect(f.calls).toEqual(['oauth.verify-original']);
+      expect(f.calls).toEqual(marked ? ['oauth.verify-original'] : []);
       expect(f.prepare).not.toHaveBeenCalled();
       expect(f.finalize).not.toHaveBeenCalled();
       expect(f.capture).not.toHaveBeenCalled();

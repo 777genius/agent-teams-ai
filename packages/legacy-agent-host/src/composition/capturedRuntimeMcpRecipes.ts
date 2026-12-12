@@ -207,11 +207,11 @@ function read(
 ) {
   const artifact = readArtifact(store, commandId, base.memberId, expected);
   if (!artifact) return undefined;
-  // Only the actual retained artifact may select the historical comparator.
-  const pair =
-    artifact.baseRecipeIdentity === undefined
-      ? { baseRecipeDigest: runtimeDigest(base), baseRecipeIdentity: undefined }
-      : preparedBasePair(base, identity?.());
+  if (artifact.baseRecipeIdentity === undefined) {
+    if (restoring) throw new RuntimeSourceUnavailable();
+    return held();
+  }
+  const pair = preparedBasePair(base, identity?.());
   if (
     artifact.provider !== base.provider ||
     artifact.cwd !== base.cwd ||

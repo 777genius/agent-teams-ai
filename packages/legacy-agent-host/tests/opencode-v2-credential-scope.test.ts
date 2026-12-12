@@ -12,7 +12,7 @@ import { assertWindowsTestFileAcl, protectWindowsTestDirectory,
   qualifyWindowsTestFileAclRefusal } from './fixtures/windows-test-acl.ts';
 
 import { captureOpenCodeV2SessionCredential } from '../dist/adapters/providers/OpenCodeV2SessionCredential.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import { bindOpenCodeV2ConfigurationKey, OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
@@ -24,6 +24,7 @@ import { prepareOpenCodeTestAccount, prepareOpenCodeTestAuth, testOpenCodeFinger
 import { testLegacyOpenCodeAuthDigest } from './fixtures/opencode-auth-material.ts';
 import { storedCredentialCommandSchema } from '../dist/management/commandRecords.js';
 import { matchesOpenCodeV2AuthWitness } from '../dist/management/openCodeV2AuthWitness.js';
+import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 
@@ -73,7 +74,7 @@ test('Windows credential leaf ACL oracle refuses additional access on a syntheti
     await qualifyWindowsTestFileAclRefusal(root);
   });
 
-test('historical auth witnesses remain stable when account-source metadata is added', async t => {
+test('direct historical auth verifiers refuse while protected overhash retains its exact original', async t => {
   const f = fixture(); t.after(f.cleanup);
   f.write({ 'TEST-provider': { type: 'api', key: 'TEST-historical-key' } });
   const original = storedCredentialCommandSchema.parse({
@@ -85,7 +86,11 @@ test('historical auth witnesses remain stable when account-source metadata is ad
       beforeAuthDigest: 'e'.repeat(64), authDigest: testLegacyOpenCodeAuthDigest(f.profile, 'TEST-provider'),
       credentialId: 'cred_TEST', verification: { commandId: 'TEST-verification', modelId: 'TEST-model', ok: true } },
   });
-  const originalBytes = JSON.stringify(original), authBytes = readFileSync(f.file);
+  const proof = await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1',
+    digest: original.openCodeV2!.authDigest }, testOpenCodeFingerprintKdf);
+  const protectedOriginal = storedCredentialCommandSchema.parse({ ...original,
+    openCodeV2: { ...original.openCodeV2, authDigest: proof.fingerprint, authWitnessKdf: proof.fingerprintKdf } });
+  const originalBytes = JSON.stringify(original), protectedBytes = JSON.stringify(protectedOriginal), authBytes = readFileSync(f.file);
   const native = new OpenCodeV2CredentialScope(
     { ...f.profile, credentialSource: 'native' },
     'TEST-provider',
@@ -98,16 +103,20 @@ test('historical auth witnesses remain stable when account-source metadata is ad
   ).capture();
 
   for (const captured of [native, managed]) {
-    assert.equal(await matchesOpenCodeV2AuthWitness(captured, original, () => {}), true,
-      'account-source metadata preserves the same complete historical witness');
-    assert.equal(await matchesOpenCodeV2AuthWitness(captured, { ...original, resourceHeld: true }, () => {}), false,
+    assert.equal(await matchesOpenCodeV2AuthWitness(captured, original, () => {}), false,
+      'an unchanged raw key cannot requalify a directly stored fast verifier');
+    assert.equal(await matchesOpenCodeV2AuthWitness(captured, protectedOriginal, () => {}), true,
+      'account-source metadata preserves the complete protected historical witness');
+    assert.equal(await matchesOpenCodeV2AuthWitness(captured, { ...protectedOriginal, resourceHeld: true }, () => {}), false,
       'metadata compatibility cannot admit an unreleased original');
   }
   assert.equal(JSON.stringify(original), originalBytes);
+  assert.equal(JSON.stringify(protectedOriginal), protectedBytes);
   assert.deepEqual(readFileSync(f.file), authBytes, 'historical comparison cannot rewrite the selected auth source');
   f.write({ 'TEST-provider': { type: 'api', key: 'TEST-changed-key' } });
-  assert.equal(await matchesOpenCodeV2AuthWitness(f.scope().capture(), original, () => {}), false,
-    'a changed selected key cannot inherit the historical witness');
+  assert.equal(await matchesOpenCodeV2AuthWitness(f.scope().capture(), protectedOriginal, () => {}), false,
+    'a changed selected key cannot inherit the protected historical witness');
+  assert.equal(JSON.stringify(protectedOriginal), protectedBytes);
 });
 
 test('original captured credential absence rejects later keys, revoked owners and throwing callbacks', async t => {
@@ -144,7 +153,7 @@ test('original captured credential absence rejects later keys, revoked owners an
   'original preparation failure is not swallowed by the compatibility predicate');
 });
 
-test('V2 literal configured key remains fresh only while original auth and owner stay unchanged', t => {
+test('V2 literal configured key remains fresh only while original auth and owner stay unchanged', async t => {
   const f = fixture(); t.after(f.cleanup);
   const cwd = join(f.root, 'TEST-config-only');
   mkdirSync(cwd, { mode: 0o700 });
@@ -164,10 +173,13 @@ test('V2 literal configured key remains fresh only while original auth and owner
       platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
       arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
   };
-  profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
   let ownerCurrent = true;
+  const preparedSource = await PreparedOpenCodeConfigurationSource.fresh(profile, testOpenCodeFingerprintKdf,
+    () => ownerCurrent, () => assert.equal(ownerCurrent, true));
+  profile.embedded!.configurationSource = preparedSource.reference;
+  const source = preparedSource.capture(profile, preparedSource.reference, () => ownerCurrent, 'project');
   const captured = captureOpenCodeV2Configuration(profile,
-    { providerId: 'TEST-provider', modelId: 'TEST-model' }, () => ownerCurrent);
+    { providerId: 'TEST-provider', modelId: 'TEST-model' }, () => ownerCurrent, 'model', { source, config: source.read() });
   assert.ok(captured.key, 'configured literal must bind the original auth source');
   assert.equal(captured.isCurrent(), true);
   f.write({ 'TEST-provider': { type: 'api', key: 'TEST-rotated-foreign-key' } });
@@ -214,6 +226,7 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
     const accepted = mode === 'configured' || mode === 'absent' || mode === 'explicit' || fromConfig;
     const effectiveKey = fromConfig ? 'TEST-config-original-key' : 'TEST-corrected-key';
     let configProfile: OpenCodeManagementProfile | undefined, managedKey: string | undefined;
+    let configuredSource: ReturnType<typeof captureOpenCodeConfigurationSource> | undefined;
     if (fromConfig) {
       const cwd = join(f.root, mode); mkdirSync(cwd, { mode: 0o700 });
       const leaf = join(cwd, 'opencode.json');
@@ -236,7 +249,9 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
           platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
           arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
       };
-      configProfile.embedded!.configurationSource = captureOpenCodeConfigurationSource(configProfile).reference;
+      const preparedSource = await PreparedOpenCodeConfigurationSource.fresh(configProfile, testOpenCodeFingerprintKdf, () => true, () => {});
+      configProfile.embedded!.configurationSource = preparedSource.reference;
+      configuredSource = preparedSource.capture(configProfile, preparedSource.reference, () => true, 'project');
     }
     const nativeDirectory = configProfile?.cwd ?? f.root;
     const requests: string[] = [], failures: unknown[] = [];
@@ -309,7 +324,8 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
       const address = server.address();
       assert.ok(address && typeof address !== 'string');
       const originalConfiguration = configProfile ? captureOpenCodeV2Configuration(configProfile,
-        { providerId: 'TEST-provider', modelId: 'TEST-model' }, () => true) : undefined;
+        { providerId: 'TEST-provider', modelId: 'TEST-model' }, () => true, 'model',
+        { source: configuredSource!, config: configuredSource!.read() }) : undefined;
       const credential = await PreparedOpenCodeV2Credential.fresh(
         originalConfiguration?.key ?? f.scope().capture(), () => {}, testOpenCodeFingerprintKdf);
       const config = { endpoint: 'http://127.0.0.1:' + address.port, directory: nativeDirectory,
@@ -344,7 +360,8 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
       if (configProfile) {
         const witness = await original; assert.ok(witness);
         const selected = { providerId: 'TEST-provider', modelId: 'TEST-model' };
-        const coldConfig = captureOpenCodeV2Configuration(configProfile, selected, () => true);
+        const coldConfig = captureOpenCodeV2Configuration(configProfile, selected, () => true, 'model',
+          { source: configuredSource!, config: configuredSource!.read() });
         const restored = { id: 'ses_TEST', directory: nativeDirectory, agent: 'TEST-agent',
           model: { providerID: 'TEST-provider', id: 'TEST-model' },
           permissions: [{ action: '*', resource: '*', effect: 'deny' as const }], credential: witness };
@@ -359,7 +376,8 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
         if (mode === 'config-file') {
           writeFileSync(managedKey!, 'TEST-changed-file-key', { mode: 0o600 });
           assert.equal(originalConfiguration!.isCurrent(), false);
-          const changed = captureOpenCodeV2Configuration(configProfile, selected, () => true);
+          const changed = captureOpenCodeV2Configuration(configProfile, selected, () => true, 'model',
+            { source: configuredSource!, config: configuredSource!.read() });
           assert.ok(changed.key);
           const changedCredential = await PreparedOpenCodeV2Credential.fresh(changed.key, () => {}, testOpenCodeFingerprintKdf);
           const refused = captureOpenCodeV2SessionCredential(configProfile, 'TEST-provider', changed.isCurrent,
@@ -397,10 +415,13 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
         platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
         arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
     };
-    profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
+    const preparedSource = await PreparedOpenCodeConfigurationSource.fresh(profile, testOpenCodeFingerprintKdf, () => true, () => {});
+    profile.embedded!.configurationSource = preparedSource.reference;
+    const configurationSource = preparedSource.capture(profile, preparedSource.reference, () => true, 'project');
     const selection = { providerId: 'TEST-provider', modelId: 'TEST-model' };
     const auth = await prepareOpenCodeTestAuth(profile, selection.providerId);
-    const configuration = captureOpenCodeV2Configuration(profile, selection, () => true, 'model', undefined, auth),
+    const configuration = captureOpenCodeV2Configuration(profile, selection, () => true, 'model',
+      { source: configurationSource, config: configurationSource.read() }, auth),
       source = configuration.selectedFile;
     assert.ok(source); assert.equal(configuration.key, undefined);
     const policy = originalOpenCodeV2FilePolicy(source, 'fresh'); assert.ok(policy);
@@ -508,7 +529,8 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
       if (success) {
         const witness = await original; assert.ok(witness);
         if (mode === 'cold-file') writeFileSync(file, effectiveKey + '-changed', { mode: 0o600 });
-        const coldConfiguration = captureOpenCodeV2Configuration(profile, selection, () => true, 'model', undefined, auth),
+        const coldConfiguration = captureOpenCodeV2Configuration(profile, selection, () => true, 'model',
+          { source: configurationSource, config: configurationSource.read() }, auth),
           coldSource = coldConfiguration.selectedFile;
         assert.ok(coldSource);
         const cold = captureOpenCodeV2SessionCredential(profile, selection.providerId, coldConfiguration.isCurrent, undefined, undefined, coldSource);

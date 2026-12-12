@@ -199,3 +199,9 @@ The unchanged `capturedManagement.safe-e2e.test.ts` passed on `a01484ee4787698f7
 The [execution manifest](evidence/e2e-a014-local-2026-11-28/manifest.json) and [verification note](evidence/e2e-a014-local-2026-11-28/README.md) record real Main IPC, captured Desktop ownership, standalone Host and separate TEST HTTP process execution. The receipt binds the tested Main files and complete Host source/dist trees, records credential/OAuth/model-limit scenarios, and confirms that all 18 fixture process IDs were absent after two shutdowns. Receipt SHA-256 is `2e33711a9ea897ab5e42669a43118bac8e60285f2bbc590d278ea191cfa58972`.
 
 This is controlled-process integration qualification. It does not exercise Electron controls, real vendor OAuth/accounts, native platform custody or real model services, and it does not replace current-head full CI or the remaining G2 security work.
+
+## Security cutover amendment — retained secret proofs
+
+[Stage1 contracts §13](stage-1-contracts.md#13-security-cutover-конечный-набор-слабых-material-proof) supersedes only this plan's historical markerless-secret comparison permission. Actual Main/Host start originals without their own `fingerprintKdf` return existing unavailable/held before raw-secret hashing; neither replay path creates a replacement intent or dispatches OAuth. Protected replay retains every original route, byte, scope, expiry and post-await guard.
+
+A markerless pasted-code proof is retired. The existing auto/native-browser producer's exact public `{commandId, code:null}` fingerprint remains usable, including its code-capable method; a supplied code cannot enter that fast comparison. The generic journal remains decodable, and read/cancel/close keep independently sufficient original ownership and all uncertain custody. No bytes are rewritten, no provider credential is revoked, and no historical exposure or current security PASS is implied.

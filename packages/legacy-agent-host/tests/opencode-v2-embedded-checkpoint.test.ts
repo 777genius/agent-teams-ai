@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { readOpenCodeV2CheckpointSessionId } from '@agent-teams/provider-implementations/opencode';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
 import { captureOpenCodeTestFingerprintIdentity, prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 import {
@@ -27,6 +27,7 @@ import {
   AcceptedOpenCodeV2FileKey,
   createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference,
+  originalOpenCodeV2FilePolicy,
   selectedFilePaths,
 } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { PreparedOpenCodeV2MemberBinding } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
@@ -74,7 +75,6 @@ async function sourceFixture(t: TestContext) {
   );
   const profile = runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root));
   assert.ok(profile.provider === 'opencode' && profile.embedded);
-  profile.embedded.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
   let current = true,
     checks = 0;
   const isCurrent = () => {
@@ -84,8 +84,11 @@ async function sourceFixture(t: TestContext) {
   const check = () => {
     assert.equal(current, true, 'original selected TEST source remains current');
   };
-  const management = await teamModelProbeProfile({ ...profile, generation: 2 },
-    captureOpenCodeTestFingerprintIdentity(root), check);
+  const fingerprintIdentity = captureOpenCodeTestFingerprintIdentity(root);
+  const configuration = await PreparedOpenCodeConfigurationSource.fresh(
+    profile, fingerprintIdentity.value.fingerprintKdf, isCurrent, check);
+  profile.embedded.configurationSource = configuration.reference;
+  const management = await teamModelProbeProfile({ ...profile, generation: 2 }, fingerprintIdentity, check);
   assert.ok(management.provider === 'opencode');
   const { account } = await prepareOpenCodeTestAccount(management,
     { providerId: 'TEST-provider', modelId: 'TEST-model' }, isCurrent);
@@ -593,7 +596,7 @@ test('a later SPI read rechecks original payload, request and owner instead of r
   assert.equal(original.reads(), reads + 1);
 });
 
-test('original plain legacy checkpoint is unchanged and selects explicit restore-only policy without KDF', async (t) => {
+test('original plain legacy checkpoint remains readable without a selected-file execution policy', async (t) => {
   const f = await sourceFixture(t),
     original = originalCheckpoint(f, legacyCheckpoint),
     bytes = readFileSync(original.path, 'utf8');
@@ -620,77 +623,22 @@ test('original plain legacy checkpoint is unchanged and selects explicit restore
   }
 });
 
-test('legacy checkpoint observation stays plain without reading its intentionally absent durable encoding', async (t) => {
-  const f = await sourceFixture(t),
-    legacy = { kind: 'legacy' } as const,
-    originalPlain = originalCheckpoint(f, legacyCheckpoint);
-  const prepared = await prepareOpenCodeV2EmbeddedCheckpoint({ request: originalPlain.request,
-    readCheckpoint: originalPlain.read, source: f.source, assertCurrent: f.check });
-  const input = context(f, originalPlain);
-  const binding = await PreparedOpenCodeV2MemberBinding.prepare({
-    profile: input.profile, binding: input.endpoint.binding, request: input.request,
-    fingerprintKdf: f.account.fingerprintKdf, checkpoint: prepared, assertCurrent: f.check,
-  });
+test('legacy checkpoint observation preserves plain bytes while weak file execution is unavailable', async (t) => {
+  const f = await sourceFixture(t), original = originalCheckpoint(f, legacyCheckpoint);
+  const bytes = readFileSync(original.path, 'utf8');
+  const prepared = await prepareOpenCodeV2EmbeddedCheckpoint({ request: original.request,
+    readCheckpoint: original.read, source: f.source, assertCurrent: f.check });
   const source = prepared.selectedFile;
   assert.ok(source);
-  const material = createOpenCodeV2FileMaterialization(source.descriptor, f.check, legacy);
-  const value = selectedFilePaths(source.descriptor)
-    .map((path) => material.readFileString(path).trim())
-    .join('');
-  material.materializedKey(value);
-  const issuer = {
-    nonce: '5'.repeat(64),
-    pid: process.pid,
-    integrationId: 'TEST-provider',
-    reference: openCodeV2SelectedSourceReference(
-      source.descriptor,
-      '5'.repeat(64),
-      'TEST-provider',
-      'restore'
-    ),
-  };
-  const request = { method: 'GET' as const, deadline: Date.now() + 30000 },
-    password = Buffer.alloc(32, 8).toString('base64url');
   const mocked = t.mock.method(crypto, 'scrypt', () =>
-    assert.fail('original legacy observation must not run KDF')
+    assert.fail('retired file material cannot create another credential proof')
   );
   syncBuiltinESMExports();
   try {
-    await material.prepareIssue(value, issuer, request, password);
-    const wire = material.issue(value, issuer),
-      observed = JSON.parse(Buffer.from(wire, 'base64url').toString('utf8'));
-    assert.equal(typeof observed.scopeDigest, 'string');
-    const proof = AcceptedOpenCodeV2FileKey.accept(source, wire, issuer, f.isCurrent, {
-      policy: legacy,
-      password,
-      request: { ...request, originalScopeDigest: observed.scopeDigest },
-    });
-    assert.equal(proof.originalPolicy().kind, 'legacy');
-    assert.throws(
-      () => proof.encoded,
-      'plain checkpoint has no independently retained durable v1 encoding'
-    );
-    const original = originalCheckpoint(f, {
-      kind: 'opencode-v2-file-checkpoint',
-      version: 1,
-      checkpoint: legacyCheckpoint,
-      nativeFileKeyWitness: wire,
-    }, 'TEST-legacy-invalid-wrapper');
-    await assert.rejects(
-      prepareOpenCodeV2EmbeddedCheckpoint({
-        request: original.request,
-        readCheckpoint: original.read,
-        source: f.source,
-        assertCurrent: f.check,
-      }),
-      /unavailable/
-    );
-    f.revoke();
-    assert.deepEqual(
-      capture(f, proof, binding, source),
-      legacyCheckpoint,
-      'closing legacy capture cannot touch the throwing encoding getter'
-    );
+    assert.throws(() => originalOpenCodeV2FilePolicy(source, 'restore', prepared.fileKeyOriginal), /unavailable/);
+    assert.throws(() => createOpenCodeV2FileMaterialization(source.descriptor, f.check, { kind: 'legacy' }), /unavailable/);
+    assert.deepEqual(await prepared.readCheckpoint(original.reference, original.request), legacyCheckpoint);
+    assert.equal(readFileSync(original.path, 'utf8'), bytes);
   } finally {
     mocked.mock.restore();
     syncBuiltinESMExports();

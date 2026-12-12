@@ -101,12 +101,10 @@ export function createClaudeCheckpointSource(options: {
       item.status === 'published' && item.reference === reference) ?? [];
     if (published.length !== 1 || published[0]!.historyDigest !== historyDigest(sourceRecord) ||
         !/^[a-f0-9]{64}$/.test(published[0]!.payloadDigest ?? '') ||
-        (claim.configurationDigest !== undefined && !sameProfileDigestPair(
+        (claim.configurationDigest !== undefined && (claim.configurationIdentity === undefined || !sameProfileDigestPair(
           claim.configurationDigest, claim.configurationIdentity,
-          claim.configurationIdentity === undefined
-            ? runtimeDigest({ ...profile, generation: sourceRecord.config.generation })
-            : entry.profileIdentity.digest({ ...profile, generation: sourceRecord.config.generation }),
-          claim.configurationIdentity === undefined ? undefined : entry.profileIdentity.identity)))
+          entry.profileIdentity.digest({ ...profile, generation: sourceRecord.config.generation }),
+          entry.profileIdentity.identity))))
       return hold();
     const originalExecutable = baseProfile.executable, selectedExecutable = profile.executable;
     if (!isAbsolute(originalExecutable.path) || originalExecutable.path.includes('\0') ||

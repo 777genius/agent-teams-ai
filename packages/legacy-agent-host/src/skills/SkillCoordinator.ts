@@ -434,7 +434,8 @@ export class SkillCoordinator {
       saved.trash?.token !== input.token
     )
       throw new ManagementCommandError('conflict');
-    const read = this.observeRead(input, saved);
+    // Completion uses the existing namespace/whole-row reader, never a new material target.
+    const read = this.observeRead(input, saved, true);
     const original = read ? undefined : this.resolve(input, saved);
     if (original) assertManagementTarget(saved, original.target);
     if (saved.phase === 'completed') return this.receipt(saved);
@@ -460,9 +461,9 @@ export class SkillCoordinator {
     return this.receipt(saved);
   }
 
-  private observeRead(input: Selection, original?: StoredManagementCommand) {
+  private observeRead(input: Selection, original?: StoredManagementCommand, finishingTrash = false) {
     const capture = this.options.captureRead;
-    if (!capture || original && original.selectionFingerprintKdf === undefined) return undefined;
+    if (!capture || original && original.selectionFingerprintKdf === undefined && !finishingTrash) return undefined;
     const profile = this.readProfile(input);
     if (original && (original.kind !== 'skill.mutation' || original.targetId !== input.targetId ||
         original.scope !== input.scope || original.rootKind !== input.rootKind || original.providerId !== profile.provider))

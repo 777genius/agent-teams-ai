@@ -279,18 +279,10 @@ function decode(encoded: string): Witness | ProtectedWitness {
       protectedScope({ key: proof.key, files: proof.files, dependencies: proof.dependencies }) !== proof.scopeDigest) return held();
   return freeze(proof);
 }
-function matchesLegacy(proof: Witness, source: OpenCodeV2SelectedFileDescriptor): boolean {
-  return proof.descriptorDigest === source.digest && proof.sourceDigest === source.sourceDigest &&
-    proof.namespaceDigest === source.namespaceDigest && proof.authDigest === source.authDigest &&
-    proof.providerId === source.providerId && proof.modelId === source.modelId && proof.cwd === source.cwd &&
-    proof.dependencies.every(file => selectedFilePaths(source).includes(file.path));
-}
-
 export function parseOpenCodeV2FilePolicy(value: unknown, mode: OpenCodeV2SelectedFileMode): OpenCodeV2FilePolicy | undefined {
   if (mode === 'catalog') return value === undefined ? undefined : held();
   const policy = filePolicySchema.parse(value);
-  if (policy.kind === 'protected' && mode === 'restore' && policy.scopeDigest === undefined ||
-      policy.kind === 'legacy' && mode === 'fresh' && policy.scopeDigest === undefined) return held();
+  if (policy.kind === 'legacy' || mode === 'restore' && policy.scopeDigest === undefined) return held();
   return freeze(policy);
 }
 
@@ -300,14 +292,13 @@ export function originalOpenCodeV2FilePolicy(source: DeferredOpenCodeV2FileKey, 
   if (DeferredOpenCodeV2FileKey.isLegacyRestore(source) && (mode !== 'restore' || original === undefined)) return held();
   if (mode === 'catalog') return original === undefined ? undefined : held();
   if (original instanceof AcceptedOpenCodeV2FileKey) {
-    if (!AcceptedOpenCodeV2FileKey.matches(original, source) || !original.filesCurrent()) return held();
-    if (original.originalPolicy().kind === 'legacy') void original.encoded;
-    return parseOpenCodeV2FilePolicy(original.originalPolicy(), mode);
+    if (!AcceptedOpenCodeV2FileKey.matches(original, source)) return held();
+    const policy = original.originalPolicy();
+    if (policy.kind === 'legacy' || !original.filesCurrent()) return held();
+    return parseOpenCodeV2FilePolicy(policy, mode);
   }
-  if (original !== undefined) {
-    if (mode !== 'restore' || Object.keys(original).length !== 1 || original.kind !== 'legacy-checkpoint') return held();
-    return freeze({ kind: 'legacy' as const });
-  }
+  // A plain historical checkpoint supplies no protected selected-file original.
+  if (original !== undefined) return held();
   if (mode !== 'fresh') return held();
   return freeze({ kind: 'protected' as const,
     key: { version: 1 as const, salt: randomBytes(16).toString('hex') },
@@ -373,6 +364,7 @@ export function createOpenCodeV2FileMaterialization(source: OpenCodeV2SelectedFi
   originalPolicy: OpenCodeV2FilePolicy) {
   const descriptor = parseOpenCodeV2SelectedFileDescriptor(source), allowed = selectedFilePaths(descriptor);
   const policy = freeze(filePolicySchema.parse(originalPolicy));
+  if (policy.kind === 'legacy') return held();
   const captured = new Map<string, Dependency>();
   const contents = new Map<string, string>();
   let total = 0, reads = 0, failed = false, preparing = false, issued = false;
@@ -432,18 +424,7 @@ export function createOpenCodeV2FileMaterialization(source: OpenCodeV2SelectedFi
         if (proof) {
           const body = { ...proof, issuer, request };
           wire = encode(liveWitnessSchema.parse({ ...body, mac: liveMac(password, body, descriptor, files) }));
-        } else {
-          if (original !== undefined) return held();
-          const materializedKeyDigest = bytesHash(key);
-          const legacy = witnessSchema.parse({ schemaVersion: 1, descriptorDigest: descriptor.digest,
-            sourceDigest: descriptor.sourceDigest, namespaceDigest: descriptor.namespaceDigest, authDigest: descriptor.authDigest,
-            providerId: descriptor.providerId, modelId: descriptor.modelId, cwd: descriptor.cwd, issuer,
-            materializedKeyDigest, dependencies: rows,
-            scopeDigest: effectiveDigest(descriptor.digest, materializedKeyDigest, rows) });
-          if (policy.scopeDigest !== undefined && policy.scopeDigest !== legacy.scopeDigest ||
-              request.method === 'POST' && policy.scopeDigest === undefined) return held();
-          wire = encode(legacy);
-        }
+        } else return held();
         check(); if (Date.now() >= request.deadline) return held();
         prepared = { wire, key: bytesHash(key), issuer: digest(issuer) };
         return originalMaterial;
@@ -499,20 +480,8 @@ export class AcceptedOpenCodeV2FileKey {
       !Number.isSafeInteger(deadline) || Date.now() >= deadline) return held(); };
     check(); const policy = filePolicySchema.parse(input.policy);
     let result: AcceptedOpenCodeV2FileKey;
-    if (policy.kind === 'legacy') {
-      const proof = decode(encoded), expected = policy.scopeDigest ?? input.request.originalScopeDigest;
-      if (policy.scopeDigest === undefined && input.request.method !== 'GET' ||
-          proof.schemaVersion !== 1 || !expected || proof.scopeDigest !== expected ||
-          input.request.originalScopeDigest !== undefined && input.request.originalScopeDigest !== expected ||
-          !matchesLegacy(proof, source.descriptor) || digest(proof.issuer) !== digest(issuer)) return held();
-      let originalEncoding: string | undefined;
-      if (input.original !== undefined) {
-        if (!this.matches(input.original, source) || input.original.originalPolicy().kind !== 'legacy' ||
-            input.original.scopeDigest !== expected) return held();
-        originalEncoding = input.original.encoded;
-      }
-      result = new AcceptedOpenCodeV2FileKey(source.descriptor, proof, proof.dependencies, originalEncoding);
-    } else {
+    if (policy.kind === 'legacy') return held();
+    else {
       const parsed = parsedEncoding(encoded), live = liveWitnessSchema.parse(parsed.value);
       if (JSON.stringify(live) !== parsed.json || !dependencyOrder(live.dependencies) ||
           digest(live.issuer) !== digest(issuer) || live.request.method !== input.request.method ||
@@ -544,9 +513,8 @@ export class AcceptedOpenCodeV2FileKey {
     if (!DeferredOpenCodeV2FileKey.is(source) || !source.isCurrent()) return held();
     const proof = decode(encoded);
     let snapshots: readonly Dependency[];
-    if (proof.schemaVersion === 1) {
-      if (!matchesLegacy(proof, source.descriptor)) return held(); snapshots = proof.dependencies;
-    } else {
+    if (proof.schemaVersion === 1) return held();
+    else {
       const observed = observeFiles(proof.dependencies, source.descriptor, () => {
         if (!source.isCurrent()) return held();
       });

@@ -4,7 +4,7 @@ import {
   managementValuesEqual,
   managementValuesEqualToProven,
 } from '../management/identity.js';
-import { verificationFence } from '../adapters/fs/verificationPass.js';
+import { verificationBarrier, verificationFence } from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -118,6 +118,8 @@ export class ManagementFingerprintIdentity {
             : canonicalOf(this.commands.read(original.commandId));
           if (current !== originalForm || !managementValuesEqualToProven(saved, original))
             throw new ManagementCommandError('held');
+          // Opaque store/caller work cannot be reused by an enclosing composite guard.
+          verificationBarrier();
           header.assertCurrent();
         });
       } catch (error) {

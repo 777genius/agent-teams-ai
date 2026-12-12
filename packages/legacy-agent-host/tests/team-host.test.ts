@@ -1043,13 +1043,13 @@ test('Host disposal retains the real writer lease through management initializat
   { concurrency: false, timeout: 15_000 }, async t => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-preparation-drain-')));
     const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
-    const original = RuntimeSourceIndex.prototype.initialize;
+    const original = RuntimeSourceIndex.prototype.initializeMetadata;
     let preparations = 0, callbacks = 0, native = 0;
-    t.mock.method(RuntimeSourceIndex.prototype, 'initialize', async function(this: RuntimeSourceIndex) {
+    t.mock.method(RuntimeSourceIndex.prototype, 'initializeMetadata', async function(this: RuntimeSourceIndex) {
       preparations++;
-      await original.call(this);
+      const value = original.call(this);
       entered.resolve();
-      try { await release.promise; } finally { callbacks++; }
+      try { await release.promise; return value; } finally { callbacks++; }
     });
     const profile: TeamHostProfile = {
       schemaVersion: 1, owner: { ownerId: 'TEST-owner', profileId: 'TEST-host', revision: 'TEST-revision',
@@ -1063,6 +1063,13 @@ test('Host disposal retains the real writer lease through management initializat
         endpoint: 'http://127.0.0.1:12345', timeoutMs: 1000,
       }],
     };
+    // Metadata initialization observes an existing Header; it cannot create one.
+    const setupLease = acquireProfileWriterLease(root);
+    try {
+      new ManagementFingerprintIdentity(root,
+        { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+        () => setupLease.assertCurrent(), new FileManagementCommandStore(root)).capture();
+    } finally { setupLease.release(); }
     const input = new PassThrough(), output = new PassThrough();
     const returned = Promise.withResolvers<unknown>();
     let frames = '';

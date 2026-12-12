@@ -449,24 +449,26 @@ test('changed original seed becomes unavailable and corrupt or dangling successf
   );
 });
 
-test('only explicit recovery reads an original prepared never-allocated snapshot', (t) => {
-  const f = fixture(t);
-  // Explicit historical markerless input; this fixture does not create a new weak source proof.
+test('only explicit recovery reads a protected original prepared never-allocated snapshot', async (t) => {
+  const f = fixture(t), owner = f.open(), header = f.captureFingerprintIdentity();
+  const current = () => header.assertCurrent();
+  const proof = await f.proofs.prepare(f.profile.management![0]!, header.value.fingerprintKdf, current, current);
   const input: PublishRuntimeSource = {
     grant: f.grant,
     commandId: 'TEST-prepared',
-    expectedRevision: runtimeDigest({ grant: f.grant, seed: f.profile.management![0]! }),
+    expectedRevision: proof.selectionDigest(f.grant),
     candidate: f.candidate('TEST-next'),
   };
-  f.pending(input);
+  const original = f.pending(input, 'prepared', { selectionDigest: proof.selectionDigest(f.grant),
+    selectionFingerprintKdf: header.value.fingerprintKdf });
   assert.deepEqual(
-    readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}),
+    readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}, f.proofs),
     input
   );
   for (const phase of ['verifying', 'held', 'verified'] as const) {
     f.pending(input, phase);
     assert.equal(
-      readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}),
+      readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}, f.proofs),
       undefined
     );
   }
@@ -475,14 +477,20 @@ test('only explicit recovery reads an original prepared never-allocated snapshot
     readPreparedRuntimeSourcePublication(
       f.context(),
       { ...f.grant, contextId: 'TEST-foreign' },
-      () => {}
+      () => {},
+      f.proofs
     )
   );
   const store = new FileManagementCommandStore(f.root),
     saved = store.read(input.commandId)!;
   store.write({ ...saved, fingerprint: 'd'.repeat(64) });
-  assert.throws(() => readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}));
+  assert.throws(() => readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}, f.proofs));
+  const { selectionFingerprintKdf: _descriptor, ...weak } = original;
+  store.write(weak);
+  assert.throws(() => readPreparedRuntimeSourcePublication(f.context(), f.grant, () => {}, f.proofs), { code: 'held' });
+  assert.deepEqual(store.read(input.commandId), weak, 'retirement preserves the original receipt and custody');
   assert.equal(f.reads(), 0);
+  await owner.close();
 });
 
 test('configuration version check uses its exact published predecessor or original prepared snapshot', async (t) => {

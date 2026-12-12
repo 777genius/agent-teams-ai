@@ -349,7 +349,7 @@ test('new one-character credential commands retain a salted fingerprint through 
   assert.equal(f.count(), 1);
 });
 
-test('legacy credentials replay their original fingerprint and bytes without calling the new KDF', async t => {
+test('legacy credential material is held while its original receipt and bytes remain unchanged', async t => {
   const f = fixture(); t.after(f.cleanup);
   f.store.write({ ...target, schemaVersion: 1, commandId: command.commandId,
     providerId: command.providerId, kind: 'credential.set', fingerprint: managementDigest(command),
@@ -359,11 +359,13 @@ test('legacy credentials replay their original fingerprint and bytes without cal
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const cold = f.owner(), receipt = cold.lookup(lookup);
-  assert.deepEqual(await cold.execute(command), receipt);
-  assert.deepEqual(await cold.resume(command), receipt);
-  await assert.rejects(cold.resume({ ...command, key: 'TEST-other-key' }), { code: 'conflict' });
+  await assert.rejects(cold.execute(command), { code: 'held' });
+  await assert.rejects(cold.resume(command), { code: 'held' });
+  await assert.rejects(cold.resume({ ...command, key: 'TEST-other-key' }), { code: 'held' });
+  assert.deepEqual(cold.lookup(lookup), receipt, 'retirement does not remove the original receipt');
   assert.deepEqual(readFileSync(path), bytes);
   assert.equal(f.count(), 0);
+  await cold.close();
 });
 
 test('same command ID claimed in another namespace during derivation cannot be overwritten or dispatched twice', async t => {

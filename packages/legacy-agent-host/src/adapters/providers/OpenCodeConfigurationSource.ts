@@ -458,7 +458,7 @@ export class PreparedOpenCodeConfigurationSource {
 }
 const readPreparedConfiguration = PreparedOpenCodeConfigurationSource.prototype.capture;
 
-/** Legacy captures remain synchronous. A protected original requires its actual completed capture. */
+/** Fresh transient capture feeds preparation; a retained original requires its completed protected capture. */
 export function captureOpenCodeConfigurationSource(raw: Input, expected?: LegacyOpenCodeConfigurationReference,
   ownerCurrent?: () => boolean, scope?: 'global' | 'project', inspectCaptured?: (config: Config) => undefined,
   prepared?: PreparedOpenCodeConfigurationSource): LegacyCapture;
@@ -475,7 +475,8 @@ export function captureOpenCodeConfigurationSource(raw: Input, expected?: OpenCo
     if (!expected || !('version' in expected)) changed();
     return readPreparedConfiguration.call(prepared, raw, expected, ownerCurrent, scope, inspectCaptured);
   }
-  return captureOriginalConfiguration(raw, reference, ownerCurrent, scope, inspectCaptured).captured;
+  if (reference !== undefined) changed();
+  return captureOriginalConfiguration(raw, undefined, ownerCurrent, scope, inspectCaptured).captured;
 }
 
 /** Selected read-only preparation; the caller's existing operation retains all actual settlement. */

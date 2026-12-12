@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import { readOpenCodeV2CheckpointSessionId } from '@agent-teams/provider-implementations/opencode';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import {
   captureOpenCodeV2EmbeddedCheckpoint, prepareOpenCodeV2EmbeddedCheckpoint,
   PreparedOpenCodeV2EmbeddedCheckpoint, readOpenCodeV2EmbeddedCheckpoint,
@@ -64,9 +64,10 @@ async function fixture(t: TestContext, present = true) {
       arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
   });
   assert.ok(profile.embedded);
-  profile.embedded.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
   let current = true;
   const check = () => { if (!current) throw new Error('TEST original owner unavailable'); };
+  const configuration = await PreparedOpenCodeConfigurationSource.fresh(profile, descriptor, () => current, check);
+  profile.embedded.configurationSource = configuration.reference;
   const target = await PreparedManagementTarget.create(profile,
     { resourceId: 'c'.repeat(64), directories: { root, home, data, cwd, config, cache } }, descriptor, check);
   const account = await prepareOpenCodeProbeAccount({
@@ -463,8 +464,9 @@ async function selectedFileFixture(t: TestContext) {
     provider: { [providerId]: { options: { apiKey: '{file:' + file + '}' },
       models: { [modelId]: { name: 'TEST model' } } } },
   }), { mode: 0o600 });
-  f.profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(f.profile).reference;
   const current = () => { try { f.check(); return true; } catch { return false; } };
+  const configuration = await PreparedOpenCodeConfigurationSource.fresh(f.profile, descriptor, current, f.check);
+  f.profile.embedded!.configurationSource = configuration.reference;
   const { account } = await prepareOpenCodeTestAccount(f.profile, { providerId, modelId }, current);
   const source = account.configuration?.selectedFile;
   assert.ok(source);
@@ -512,7 +514,7 @@ async function issueFile(source: DeferredOpenCodeV2FileKey, check: () => void,
   return { proof, wire, issuer, password, request, policy, scopeDigest: observed.scopeDigest };
 }
 
-test('the exact plain legacy selected-file checkpoint retains its GET-only source and original native scope', testOptions, async t => {
+test('the exact plain legacy selected-file checkpoint stays readable but cannot authorize a native file policy', testOptions, async t => {
   const f = await selectedFileFixture(t);
   f.write(nativeCheckpoint);
   const before = f.bytes();
@@ -529,23 +531,8 @@ test('the exact plain legacy selected-file checkpoint retains its GET-only sourc
   assert.notEqual(source.descriptor.authDigest, f.source.descriptor.authDigest);
   assert.throws(() => originalOpenCodeV2FilePolicy(source, 'fresh'));
   assert.throws(() => originalOpenCodeV2FilePolicy(source, 'catalog'));
-  assert.deepEqual(originalOpenCodeV2FilePolicy(source, 'restore', prepared.fileKeyOriginal), { kind: 'legacy' });
-  const observed = await issueFile(source, f.check, true);
-  const binding = await PreparedOpenCodeV2MemberBinding.prepare({ ...bindingOptions(f), checkpoint: prepared });
-  assert.throws(() => AcceptedOpenCodeV2FileKey.accept(source, observed.wire, observed.issuer, f.current, {
-    policy: observed.policy, password: observed.password,
-    request: { ...observed.request, originalScopeDigest: 'f'.repeat(64) },
-  }));
-  assert.throws(() => AcceptedOpenCodeV2FileKey.accept(source, observed.wire, observed.issuer, f.current, {
-    policy: observed.policy, password: observed.password,
-    request: { ...observed.request, method: 'POST', originalScopeDigest: observed.scopeDigest },
-  }));
-  const result = captureOpenCodeV2EmbeddedCheckpoint({
-    result: { ok: true, value: nativeCheckpoint }, source, proof: observed.proof,
-    binding,
-    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: observed.scopeDigest,
-  });
-  assert.deepEqual(result, { ok: true, value: nativeCheckpoint });
+  assert.throws(() => originalOpenCodeV2FilePolicy(source, 'restore', prepared.fileKeyOriginal), unavailable);
+  await assert.rejects(issueFile(source, f.check, true), unavailable);
   assert.deepEqual(await prepared.readCheckpoint(f.request.checkpointRef!, f.request), nativeCheckpoint);
   assert.equal(f.bytes(), before);
 });

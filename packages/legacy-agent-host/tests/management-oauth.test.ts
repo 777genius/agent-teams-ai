@@ -623,7 +623,7 @@ test('one-character OAuth code gets a private salted fingerprint and cold replay
   assert.equal(JSON.stringify(f.events).includes('completionFingerprint'), false);
 });
 
-test('legacy pasted-code and code-capable native null-code completions retain their original algorithm and bytes', async (t) => {
+test('legacy pasted-code material is held while the actual native null-code completion retains its public identity', async (t) => {
   for (const browser of [false, true]) {
     const f = fixture({ browser });
     t.after(() => f.cleanup());
@@ -654,13 +654,17 @@ test('legacy pasted-code and code-capable native null-code completions retain th
     });
     syncBuiltinESMExports();
     try {
-      assert.equal(
-        (await cold.complete({ ...lookup, commandId, ...(code ? { code } : {}) })).phase,
-        'completed'
-      );
+      const replay = cold.complete({ ...lookup, commandId, ...(code ? { code } : {}) });
+      if (browser) assert.equal((await replay).phase, 'completed');
+      else {
+        await assert.rejects(replay, { code: 'held' });
+        await assert.rejects(cold.complete({ ...lookup, commandId }), { code: 'held' });
+      }
       await assert.rejects(cold.complete({ ...lookup, commandId, code: 'TEST-changed' }), {
-        code: 'conflict',
+        code: browser ? 'conflict' : 'held',
       });
+      assert.equal(cold.read(lookup)?.phase, 'completed');
+      assert.equal((await cold.cancel(lookup)).phase, 'completed', 'independent original control is retained');
       assert.equal(f.serialized(), bytes);
       assert.equal(native.completeCalls, browser ? 1 : 0);
     } finally {
@@ -1864,7 +1868,7 @@ test('released cancelled original recovery stays distinct from completed verific
   assert.throws(() => cold.assertCancelledOriginal(original(f)), { code: 'held' });
 });
 
-test('G1d markerless completed start replay retains exact legacy preimage without derivation, migration or selection', async (t) => {
+test('G1d markerless completed start and verification hold without derivation, migration or selection', async (t) => {
   const f = fixture();
   t.after(() => f.cleanup());
   const input = { ...initial, fields: { z: 'TEST-last', a: 'TEST-first' } };
@@ -1890,13 +1894,15 @@ test('G1d markerless completed start replay retains exact legacy preimage withou
     t.mock.restoreAll();
     syncBuiltinESMExports();
   });
-  assert.equal(
-    (await cold.start({ ...input, fields: { a: 'TEST-first', z: 'TEST-last' } })).phase,
-    'completed'
-  );
-  await assert.rejects(cold.start({ ...input, fields: { z: 'TEST-changed', a: 'TEST-first' } }), {
-    code: 'conflict',
+  await assert.rejects(cold.start({ ...input, fields: { a: 'TEST-first', z: 'TEST-last' } }), {
+    code: 'held',
   });
+  await assert.rejects(cold.start({ ...input, fields: { z: 'TEST-changed', a: 'TEST-first' } }), {
+    code: 'held',
+  });
+  await assert.rejects(cold.verifyOriginal(input), { code: 'held' });
+  assert.equal(cold.read(lookup)?.phase, 'completed');
+  assert.equal((await cold.cancel(lookup)).phase, 'completed');
   assert.equal(f.serialized(), bytes);
   assert.equal(original(f).fingerprintKdf, undefined);
   assert.equal(f.conversations.length, 0);

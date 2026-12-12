@@ -18,7 +18,6 @@ import {
   prepareInitialRuntimeSource,
   capturedInitialRuntimeTeam,
   assertInitialParent,
-  captureLegacyInitialRuntimeSource,
   initialRuntimeModelReadinessScope,
 } from './prepareInitialRuntimeSource.js';
 
@@ -580,52 +579,41 @@ async function prepareInitialSources(
   };
   preparing();
   if (selected.every((row) => row.existing)) return;
-  const admission = first.admission,
-    descriptor = admission.sourceFingerprintKdf;
-  if (admission.schemaVersion === 2) {
-    const aggregate = await prepareInitialRuntimeProfileFingerprint(
-      first.record.parent,
-      admission.action.teamId,
-      admission.sourceFingerprintKdf,
-      assertOriginal,
-      preparing
-    );
-    if (!secretFingerprintsEqual(aggregate, admission.profileDigest)) held();
-  }
+  const admission = first.admission;
+  if (admission.schemaVersion !== 2) held();
+  const descriptor = admission.sourceFingerprintKdf;
+  const aggregate = await prepareInitialRuntimeProfileFingerprint(
+    first.record.parent,
+    admission.action.teamId,
+    descriptor,
+    assertOriginal,
+    preparing
+  );
+  if (!secretFingerprintsEqual(aggregate, admission.profileDigest)) held();
   const prepared: { record: InitialMemberRecord; key: string; source: InitialSource }[] = [];
   for (const row of selected) {
     preparing();
     if (row.existing) continue;
-    if (admission.schemaVersion === 2) {
-      const owner = row.record.parent.owner;
-      const recipe = await prepareInitialRuntimeRecipeFingerprint(
-        row.profile,
-        { ownerId: owner.ownerId, profileId: owner.profileId },
-        admission.sourceFingerprintKdf,
-        row.record.assertCurrent,
-        preparing
-      );
-      if (!secretFingerprintsEqual(recipe, row.target.recipeDigest)) held();
-    }
-    const source =
-      descriptor === undefined
-        ? captureLegacyInitialRuntimeSource(row.profile, admission, row.record.assertCurrent)
-        : await prepareInitialRuntimeSource(
-            row.profile,
-            descriptor,
-            row.record.assertCurrent,
-            preparing
-          );
+    const owner = row.record.parent.owner;
+    const recipe = await prepareInitialRuntimeRecipeFingerprint(
+      row.profile,
+      { ownerId: owner.ownerId, profileId: owner.profileId },
+      descriptor,
+      row.record.assertCurrent,
+      preparing
+    );
+    if (!secretFingerprintsEqual(recipe, row.target.recipeDigest)) held();
+    const source = await prepareInitialRuntimeSource(
+      row.profile,
+      descriptor,
+      row.record.assertCurrent,
+      preparing
+    );
     preparing();
     source.assertCurrent();
     if (
-      descriptor !== undefined &&
-      (!('sourceDigest' in source) ||
-        !('accountDigest' in source) ||
-        typeof source.sourceDigest !== 'string' ||
-        typeof source.accountDigest !== 'string' ||
-        !secretFingerprintsEqual(source.sourceDigest, row.target.sourceDigest) ||
-        !secretFingerprintsEqual(source.accountDigest, row.target.accountDigest))
+      !secretFingerprintsEqual(source.sourceDigest, row.target.sourceDigest) ||
+      !secretFingerprintsEqual(source.accountDigest, row.target.accountDigest)
     )
       held();
     prepared.push({ record: row.record, key: row.key, source });

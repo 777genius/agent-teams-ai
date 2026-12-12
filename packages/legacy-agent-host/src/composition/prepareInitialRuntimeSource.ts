@@ -1,4 +1,4 @@
-import { captureOpenCodeConfigurationSource, prepareOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { prepareOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import {
   capturedOpenCodeV2KeysEqual,
@@ -10,7 +10,6 @@ import { managementDigest, managementValuesEqual } from '../management/identity.
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
-import { matchesRetainedOpenCodeInitialAccount } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import type { ModelReadinessProbeScope } from '../management/commandRecords.js';
 import type { InitialRuntimeModelAdmission } from './initialRuntimeModelAdmission.js';
 import {
@@ -243,78 +242,6 @@ export function capturedInitialRuntimeTeam(profile: TeamHostProfile, teamId: str
     held();
   return team;
 }
-function profileDigest(profile: TeamHostProfile, teamId: string): string {
-  return managementDigest({
-    owner: profile.owner,
-    principalId: profile.principalId,
-    team: capturedInitialRuntimeTeam(profile, teamId),
-    members: profile.runtime?.members.filter((member) => member.teamId === teamId),
-    providerTemplates: profile.runtime?.providerTemplates ?? null,
-    management: profile.management ?? null,
-  });
-}
-
-/** Historical source comparison only; no legacy key digest or new credential proof escapes. */
-export function captureLegacyInitialRuntimeSource(
-  profile: OpenCodeMemberProfile,
-  original: InitialRuntimeModelAdmission,
-  assertOriginal: () => void
-) {
-  let lost = false;
-  const check = () => {
-    try {
-      if (lost) held();
-      assertOriginal();
-    } catch (error) {
-      lost = true;
-      throw error;
-    }
-  };
-  const ownerCurrent = () => {
-    try {
-      check();
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const source =
-    profile.nativeGeneration !== 'v2' || profile.embedded?.configurationSource
-      ? captureOpenCodeConfigurationSource(
-          profile,
-          profile.embedded?.configurationSource,
-          ownerCurrent
-        )
-      : undefined;
-  const target = original.targets.find((row) => row.memberId === profile.memberId);
-  const assertCurrent = () => {
-    try {
-      check();
-      if (
-        original.sourceFingerprintKdf !== undefined ||
-        !target ||
-        !(source?.isCurrent() ?? true) ||
-        target.sourceDigest !==
-          (source?.digest ?? managementDigest(profile.embedded?.providerConfiguration ?? null)) ||
-        !matchesRetainedOpenCodeInitialAccount({
-          original,
-          memberId: profile.memberId,
-          profile,
-          ...(source ? { source } : {}),
-          assertOriginal: check,
-        })
-      )
-        held();
-      check();
-    } catch (error) {
-      lost = true;
-      throw error;
-    }
-  };
-  assertCurrent();
-  return Object.freeze({ assertCurrent });
-}
-
 export function assertInitialParent(
   profile: TeamHostProfile,
   admission: InitialRuntimeModelAdmission,
@@ -327,6 +254,7 @@ export function assertInitialParent(
   );
   const delivery = team.members.find((row) => row.memberId === member.memberId)?.delivery;
   if (
+    admission.schemaVersion !== 2 ||
     !target ||
     !originalMember ||
     !delivery ||
@@ -340,10 +268,7 @@ export function assertInitialParent(
         teamId: team.binding.teamId,
         teamName: team.binding.teamName,
       }) ||
-    managementDigest(target.binding) !== managementDigest(normalizeBinding(delivery)) ||
-    (admission.schemaVersion === 1 &&
-      (admission.profileDigest !== profileDigest(profile, team.binding.teamId) ||
-        target.recipeDigest !== managementDigest(member)))
+    managementDigest(target.binding) !== managementDigest(normalizeBinding(delivery))
   )
     held();
 }

@@ -1,8 +1,7 @@
-import { isDeepStrictEqual } from 'node:util';
 import { initialContextDigest } from '../team-launch/context.js';
 import { memberInitialInstructions } from './TeamLaunchComposition.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
-import { liveRuntimeCaptureSchema, retainedLiveCaptures } from './liveRuntimeCaptureSchema.js';
+import { liveRuntimeCaptureSchema } from './liveRuntimeCaptureSchema.js';
 import type { LiveRuntimeCapture, LiveRuntimeCaptureSeed } from './liveRuntimeCaptureSchema.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 
@@ -140,10 +139,9 @@ export function compileNativeMemberRuntimeCapture(
 ) {
   const capture = nativeMemberRuntimeCaptureSchema.parse(raw);
   if (
-    (original && !validProfileDigestPairs(original)) ||
-    (capture.recipeIdentity
-      ? !PreparedRuntimeProfileIdentity.is(proofs?.recipe)
-      : original === undefined)
+    (original && (!validProfileDigestPairs(original) || original.baseConfigurationIdentity === undefined)) ||
+    capture.recipeIdentity === undefined ||
+    !PreparedRuntimeProfileIdentity.is(proofs?.recipe)
   )
     throw new TeamLaunchError('hold', 'native-member-profile-original');
   if (capture.mcpRecipeReference.memberId !== capture.member.memberId)
@@ -171,13 +169,11 @@ export function compileNativeMemberRuntimeCapture(
     restoring,
     proofs?.base
   );
-  const recipeDigest = capture.recipeIdentity
-    ? proofs?.recipe.digest(selected)
-    : runtimeDigest(selected);
+  const recipeDigest = proofs!.recipe.digest(selected);
   if (
     !sameProfileDigestPair(
       recipeDigest,
-      capture.recipeIdentity ? proofs?.recipe.identity : undefined,
+      proofs!.recipe.identity,
       capture.recipeDigest,
       capture.recipeIdentity
     )
@@ -186,11 +182,10 @@ export function compileNativeMemberRuntimeCapture(
     throw new TeamLaunchError('hold', 'native-member-recipe');
   }
   const compiled = compileNativeMemberProfile(team, capture, selected);
-  const legacy = original !== undefined && original.baseConfigurationIdentity === undefined;
-  if (!legacy && !PreparedRuntimeProfileIdentity.is(proofs?.compiled))
+  if (!PreparedRuntimeProfileIdentity.is(proofs?.compiled))
     throw new TeamLaunchError('hold', 'native-member-profile-unprepared');
-  const configurationDigest = legacy ? runtimeDigest(compiled) : proofs!.compiled.digest(compiled);
-  const configurationIdentity = legacy ? undefined : proofs!.compiled.identity;
+  const configurationDigest = proofs!.compiled.digest(compiled);
+  const configurationIdentity = proofs!.compiled.identity;
   if (
     original &&
     !sameProfileDigestPair(
@@ -291,12 +286,12 @@ export function liveMemberSeedRecipe(
     restoring,
     templates
   );
-  if (seed.templateDigestIdentity && !PreparedRuntimeProfileIdentity.is(prepared?.template))
+  if (!seed.templateDigestIdentity || !PreparedRuntimeProfileIdentity.is(prepared?.template))
     return held();
   if (
     !sameProfileDigestPair(
-      seed.templateDigestIdentity ? prepared!.template.digest(base) : runtimeDigest(base),
-      seed.templateDigestIdentity ? prepared!.template.identity : undefined,
+      prepared!.template.digest(base),
+      prepared!.template.identity,
       seed.templateDigest,
       seed.templateDigestIdentity
     )
@@ -362,11 +357,11 @@ function compile(
     restoring,
     proofs?.base
   );
-  if (capture.recipeIdentity && !PreparedRuntimeProfileIdentity.is(proofs?.recipe)) return held();
+  if (!capture.recipeIdentity || !PreparedRuntimeProfileIdentity.is(proofs?.recipe)) return held();
   if (
     !sameProfileDigestPair(
-      capture.recipeIdentity ? proofs!.recipe.digest(selected) : runtimeDigest(selected),
-      capture.recipeIdentity ? proofs!.recipe.identity : undefined,
+      proofs!.recipe.digest(selected),
+      proofs!.recipe.identity,
       capture.recipeDigest,
       capture.recipeIdentity
     )
@@ -375,12 +370,10 @@ function compile(
     return held('live-roster-recipe-changed');
   }
   const { profile: compiled, delivery } = compileLiveProfile(team, capture, selected);
-  if (capture.configurationIdentity && !PreparedRuntimeProfileIdentity.is(proofs?.compiled))
+  if (!capture.configurationIdentity || !PreparedRuntimeProfileIdentity.is(proofs?.compiled))
     return held();
-  const digest = capture.configurationIdentity
-    ? proofs!.compiled.digest(compiled)
-    : runtimeDigest(compiled);
-  const identity = capture.configurationIdentity ? proofs!.compiled.identity : undefined;
+  const digest = proofs!.compiled.digest(compiled);
+  const identity = proofs!.compiled.identity;
   const expected: ExpectedLaunchMember = {
     memberId: capture.member.memberId,
     binding: normalizeBinding(delivery),
@@ -486,14 +479,9 @@ export function compileLiveRosterMember(
   const capture = structuredClone(raw as LiveRuntimeCapture);
   if (Buffer.byteLength(JSON.stringify(capture)) > 512 * 1024) return held();
   if (
-    (!capture.templateDigestIdentity ||
-      !capture.recipeIdentity ||
-      !capture.configurationIdentity) &&
-    !isDeepStrictEqual(
-      retainedLiveCaptures(profile, team).find((row) => row.capture.commandId === capture.commandId)
-        ?.capture,
-      capture
-    )
+    !capture.templateDigestIdentity ||
+    !capture.recipeIdentity ||
+    !capture.configurationIdentity
   )
     return held('live-roster-original');
   const result = compile(profile, team, capture, sources, restoring, templates, proofs);

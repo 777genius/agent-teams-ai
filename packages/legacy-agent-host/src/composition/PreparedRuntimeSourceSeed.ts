@@ -682,12 +682,10 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       return;
     }
     stable(read);
-    const selected =
-      receipt.selectionFingerprintKdf === undefined
-        ? runtimeDigest({ grant, seed })
-        : read === undefined
-          ? (seedProof ?? held()).selectionDigest(grant)
-          : readActualSeedSelection.call(seedProof ?? held(), grant, read);
+    if (receipt.selectionFingerprintKdf === undefined) held();
+    const selected = read === undefined
+      ? (seedProof ?? held()).selectionDigest(grant)
+      : readActualSeedSelection.call(seedProof ?? held(), grant, read);
     if (selected !== receipt.selectionDigest) held();
     stable(read);
   };

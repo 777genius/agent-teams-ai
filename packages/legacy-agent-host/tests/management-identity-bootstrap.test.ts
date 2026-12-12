@@ -11,6 +11,7 @@ import { ProviderManagementCoordinator } from '../dist/composition/ProviderManag
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { managementDigest } from '../dist/management/identity.js';
+import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { ManagementCommandError, storedManagementCommandSchema } from '../dist/management/commandRecords.js';
 import * as originalReads from '../dist/management/readLegacyManagementTarget.js';
 import type { ManagementCommandStore, StoredManagementCommand } from '../dist/management/commandRecords.js';
@@ -383,6 +384,87 @@ test('checking-only Header and receipt observations do not census, derive, creat
   assert.deepEqual(receipt.value, header.value);
   assert.ok(reads > 0, 'the full canonical receipt is read rather than trusting the caller DTO');
   assert.deepEqual(f.bytes(), original);
+});
+
+for (const boundary of ['read', 'readCanonical', 'caller'] as const) {
+  test('receipt closing Header observes loss during ' + boundary + ' work and remains retired', t => {
+    const f = physicalFixture(t), bytes = f.bytes(), parked = f.file + '.parked';
+    let armed = false, changed = false;
+    const moveHeader = () => {
+      if (!armed || changed) return;
+      renameSync(f.file, parked);
+      changed = true;
+    };
+    const commands: ManagementCommandStore = {
+      read(id) {
+        const row = f.store.read(id);
+        if (boundary === 'read') moveHeader();
+        return row;
+      },
+      ...(boundary === 'readCanonical' ? { readCanonical(id: string) {
+        const form = f.store.readCanonical(id);
+        moveHeader();
+        return form;
+      } } : {}),
+      list: () => f.store.list(),
+      write: row => f.store.write(row),
+    };
+    const saved = { ...f.first };
+    if (boundary === 'caller') Object.defineProperty(saved, 'commandId', {
+      enumerable: true,
+      get() { moveHeader(); return f.first.commandId; },
+    });
+    const identity = new ManagementFingerprintIdentity(f.root, owner, current, commands);
+    const captured = identity.captureOriginal(saved);
+    armed = true;
+    try { assert.throws(() => captured.assertCurrent(), { code: 'held' }); }
+    finally {
+      armed = false;
+      if (changed) renameSync(parked, f.file);
+    }
+    assert.equal(changed, true);
+    assert.throws(() => captured.assertCurrent(), { code: 'held' });
+    assert.throws(() => identity.captureOriginal(f.second));
+    new ManagementFingerprintIdentity(f.root, owner, current, f.store)
+      .captureOriginal(f.second).assertCurrent();
+    assert.deepEqual(f.bytes(), bytes);
+  });
+}
+
+test('an enclosing guard repeats generic receipt work and retains its second observed Header loss', t => {
+  const f = physicalFixture(t), bytes = f.bytes(), parked = f.file + '.parked';
+  let reads = 0, retire = false, changed = false;
+  const commands: ManagementCommandStore = {
+    read(id) {
+      reads++;
+      const row = f.store.read(id);
+      if (retire && !changed) { renameSync(f.file, parked); changed = true; }
+      return row;
+    },
+    list: () => f.store.list(),
+    write: row => f.store.write(row),
+  };
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, commands);
+  const captured = identity.captureOriginal(f.first), enclosing = {};
+  reads = 0;
+  try {
+    withVerificationPass(() => {
+      passGuard(enclosing, captured.assertCurrent);
+      assert.equal(reads, 1);
+      retire = true;
+      assert.throws(() => passGuard(enclosing, captured.assertCurrent), { code: 'held' });
+    });
+  } finally {
+    retire = false;
+    if (changed) renameSync(parked, f.file);
+  }
+  assert.equal(reads, 2);
+  assert.equal(changed, true);
+  assert.throws(() => captured.assertCurrent(), { code: 'held' });
+  assert.throws(() => identity.captureOriginal(f.second));
+  new ManagementFingerprintIdentity(f.root, owner, current, f.store)
+    .captureOriginal(f.second).assertCurrent();
+  assert.deepEqual(f.bytes(), bytes);
 });
 
 test('foreign Header descriptors and caller receipts do not poison another original', t => {

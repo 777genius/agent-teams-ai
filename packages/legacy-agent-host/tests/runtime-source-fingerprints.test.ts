@@ -189,9 +189,9 @@ function fixture(t: TestContext) {
       },
       () => {}
     );
-  const legacy = () => {
+  const legacy = (protectedSelection?: { selectionDigest: string; fingerprintKdf: { version: 1; salt: string } }) => {
     const seed = profile.management![0]!,
-      selectionDigest = runtimeDigest({ grant, seed });
+      selectionDigest = protectedSelection?.selectionDigest ?? runtimeDigest({ grant, seed });
     const input = { grant, commandId: 'TEST-legacy', expectedRevision: selectionDigest, candidate };
     const selected = {
       previousRevision: input.expectedRevision,
@@ -209,6 +209,7 @@ function fixture(t: TestContext) {
       providerId: seed.provider,
       fingerprint: runtimeDigest(input),
       selectionDigest,
+      ...(protectedSelection ? { selectionFingerprintKdf: protectedSelection.fingerprintKdf } : {}),
       resourceId: grant.targetId,
       resourceHeld: false,
       sourceId: grant.targetId,
@@ -220,6 +221,15 @@ function fixture(t: TestContext) {
     new FileManagementCommandStore(root).write(receipt);
     new FileRuntimeSourceIndex(root, assertWriter).publish(record, selectionDigest);
     return { record, receipt, selectionDigest };
+  };
+  const protectedLegacy = async () => {
+    const identity = new FileHostFingerprintIdentity(root,
+      { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter)
+      .createInitial(assertWriter);
+    const current = () => { assertWriter(); identity.assertCurrent(); };
+    const proof = await new PreparedRuntimeSourceSeeds().prepare(profile.management![0]!,
+      identity.value.fingerprintKdf, current, current);
+    return legacy({ selectionDigest: proof.selectionDigest(grant), fingerprintKdf: proof.fingerprintKdf });
   };
   const files = () =>
     readdirSync(root, { recursive: true, encoding: 'utf8' })
@@ -237,6 +247,7 @@ function fixture(t: TestContext) {
     open,
     publish,
     legacy,
+    protectedLegacy,
     files,
     assertWriter,
     commands: () => new FileManagementCommandStore(root),
@@ -368,9 +379,9 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
     }),
   ];
   f.grant.runtimeId = 'opencode';
-  // Fresh OpenCode requires an installed family. Start this cold-resume fixture with a
-  // real historical markerless publication, then update that same retained legacy grant.
-  f.legacy();
+  // Retain the historical family shape with an actual protected seed proof; no weak
+  // selection becomes executable authority for the new credential-source publication.
+  await f.protectedLegacy();
   const warmSource = f.open();
   const publication = await f.publish(warmSource, 'TEST-credential-source');
   await warmSource.initialize();
@@ -1168,7 +1179,7 @@ test('intact selected history remains observable when current private source mat
   await owner.close();
 });
 
-test('selected legacy originals retain their historical algorithm without creating a Header', async (t) => {
+test('selected markerless originals remain metadata but refuse material qualification without creating a Header', async (t) => {
   const f = selectedFixture(t),
     legacy = f.legacy(),
     owner = f.open();
@@ -1186,9 +1197,10 @@ test('selected legacy originals retain their historical algorithm without creati
     },
   });
   const selected = owner.prepareRecipeSelection(original, () => {});
-  (await selected.result).assertCurrent();
+  await assert.rejects(selected.result, { code: 'held' });
   assert.deepEqual(await selected.settlement, { confirmed: true });
-  assert.deepEqual(owner.resolvePreparedRecipe(original, f.recipe), f.recipe);
+  original.assertCurrent();
+  assert.throws(() => owner.resolvePreparedRecipe(original, f.recipe), { code: 'held' });
   assert.equal(existsSync(f.headerPath), false);
   assert.equal(derive.mock.callCount(), 0);
   assert.deepEqual(f.commands().read(legacy.receipt.commandId), legacy.receipt);
@@ -1789,16 +1801,16 @@ test('new publication retains its strong marker and cold bootstrap prepares only
   assert.equal(f.nativeChecks(), 0);
 });
 
-test('legacy-to-strong continuation preserves the first receipt anchor and exact original replay', async (t) => {
+test('a retained seed-protected selection preserves the first receipt anchor across continuation and replay', async (t) => {
   const f = fixture(t),
-    legacy = f.legacy(),
+    legacy = await f.protectedLegacy(),
     owner = f.open();
   assert.equal((await owner.current({ grant: f.grant })).revision, legacy.record.revision);
   const next = await f.publish(owner, 'TEST-strong-continuation');
   const saved = f.commands().read('TEST-strong-continuation');
   assert.ok(saved?.kind === 'runtime.source' && saved.selectionFingerprintKdf);
   assert.equal(saved.expectedRevision, legacy.record.revision);
-  assert.notEqual(saved.selectionDigest, legacy.selectionDigest);
+  assert.equal(saved.selectionDigest, legacy.selectionDigest, 'the same protected seed keeps its exact original digest');
   assert.deepEqual(f.commands().read(legacy.receipt.commandId), legacy.receipt);
   await owner.close();
   const cold = f.open();
@@ -3658,7 +3670,7 @@ test('management material caller DTO mismatch leaves its shared original and ano
   assert.doesNotThrow(() => f.prepared.assertCurrent());
 });
 
-test('management material legacy receipt keeps its original full guard path and zero new material', async t => {
+test('management material markerless receipt refuses qualification without a replacement Header or native work', async t => {
   const f = fixture(t), { record } = f.legacy();
   const commands = f.commands(), index = new FileRuntimeSourceIndex(f.root, f.assertWriter);
   let reads = 0;
@@ -3674,10 +3686,11 @@ test('management material legacy receipt keeps its original full guard path and 
       return { result, settlement: result.then(() => ({ confirmed: true as const })) };
     },
   }, { profileId: `runtime-source:${record.revision}`, configRevision: `runtime-source:${record.revision}` });
-  const flight = original.prepare(() => {}), prepared = await flight.result;
-  await flight.settlement;
-  reads = 0; prepared.assertCurrent();
-  assert.equal(reads, 8, 'the original markerless algorithm keeps every full nested guard');
+  const before = f.files(), flight = original.prepare(() => {});
+  await Promise.all([assert.rejects(flight.result, { code: 'held' }),
+    assert.rejects(flight.settlement, { code: 'held' })]);
+  assert.ok(reads > 0, 'the actual original is checked before material refusal');
+  assert.deepEqual(f.files(), before);
   assert.equal(existsSync(f.headerPath), false);
   assert.equal(f.nativeChecks(), 0);
 });
@@ -4134,7 +4147,23 @@ async function legacyRecipeObservationFixture(t: TestContext, protectedSeed = tr
 }
 
 for (const protectedSeed of [false, true])
-test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} observation brackets each read with four actual journal observations`, async t => {
+test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} preserves only protected qualification`, async t => {
+  if (!protectedSeed) {
+    const f = selectedFixture(t), saved = f.legacy(), before = f.files(), owner = f.open();
+    const derive = t.mock.method(PreparedRuntimeSourceSeed, 'create', PreparedRuntimeSourceSeed.create);
+    try {
+      const original = owner.captureRecipeSelection(f.selection);
+      const flight = owner.prepareRecipeSelection(original, () => {});
+      await assert.rejects(flight.result, { code: 'held' });
+      assert.deepEqual(await flight.settlement, { confirmed: true });
+      original.assertCurrent();
+      assert.deepEqual(f.commands().read(saved.receipt.commandId), saved.receipt);
+      assert.deepEqual(f.files(), before);
+      assert.equal(derive.mock.callCount(), 0);
+      assert.equal(f.nativeChecks(), 0);
+    } finally { derive.mock.restore(); await owner.close(); }
+    return;
+  }
   const f = await legacyRecipeObservationFixture(t, protectedSeed), before = f.files();
   const list = FileManagementCommandStore.prototype.list;
   const derive = t.mock.method(crypto, 'scrypt', crypto.scrypt);
@@ -4194,13 +4223,14 @@ test('runtime legacy material remembers owner loss observed through its public m
     seed: f.profile.management![0]!, proofs: new PreparedRuntimeSourceSeeds(),
     assertOriginal() { reads++; f.assertWriter(); if (!current) throw unavailable; },
   });
-  await material.prepare(() => {});
-  material.assertRecipeCurrent();
+  await assert.rejects(material.prepare(() => {}), { code: 'held' });
+  assert.throws(() => material.assertRecipeCurrent(), { code: 'held' });
   current = false;
   assert.throws(() => material.assertCurrent(), error => error === unavailable);
   current = true;
-  reads = 0; material.assertCurrent();
-  assert.equal(reads, 4, 'the generic legacy reader retains its existing full guard behavior');
+  reads = 0;
+  assert.throws(() => material.assertCurrent(), { code: 'held' });
+  assert.ok(reads > 0, 'restored owner authority cannot revive retired material');
   assert.throws(() => material.assertRecipeCurrent(), { code: 'held' });
   assert.deepEqual(f.files(), before);
   assert.equal(existsSync(f.headerPath), false);

@@ -158,10 +158,17 @@ function message(rows: unknown, id: string): Record<string, unknown> | undefined
 }
 function metadata(receipt: CommandReceipt, product: unknown, reference: AttachmentReference): Record<string, unknown> | undefined {
   const command = receipt.command, result = object(receipt.result);
-  let current: unknown, original: unknown;
+  let current: unknown, original: unknown, taskRows: Record<string, unknown>[] | undefined;
   if (command.operation === 'task.attachment.add' || command.operation === 'task.comment') {
     const task = object(product);
     if (task.id !== command.payload.taskId) held();
+    const comments = task.comments ?? [];
+    if (!Array.isArray(comments)) held();
+    taskRows = [task.attachments, ...comments.map(comment => object(comment).attachments)].flatMap(rows => {
+      if (rows === undefined || rows === null) return [];
+      if (!Array.isArray(rows)) return held();
+      return rows.map(object);
+    });
     if (command.operation === 'task.attachment.add') {
       if (result.id !== task.id) held();
       current = task.attachments; original = result.attachments;
@@ -184,6 +191,9 @@ function metadata(receipt: CommandReceipt, product: unknown, reference: Attachme
   } else return held();
   const selected = attachment(current, reference);
   if (!selected) return undefined;
+  // The ordinary Task reader selects an ID across the Task and every comment together.
+  if (taskRows && (taskRows.filter(row => row.artifactId === reference.artifactId).length !== 1 ||
+    taskRows.filter(row => row.id === selected.id).length !== 1)) held();
   const retained = attachment(original, reference);
   if (!retained || digest(selected) !== digest(retained)) held();
   return selected;

@@ -988,7 +988,7 @@ test('fresh private recipe requires its real protected base proof before catalog
   assert(!readdirSync(f.root).includes('.host-fingerprint-identity.json'));
 });
 
-test('only an actual markerless private artifact retains the legacy comparator without material derivation', async (t) => {
+test('an actual markerless private artifact stays structural but cannot requalify executable material', async (t) => {
   const f = fixture();
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
   // Keep the v1 writer's field order: the original artifact reference is a JSON digest.
@@ -1012,23 +1012,21 @@ test('only an actual markerless private artifact retains the legacy comparator w
   t.mock.method(PreparedRuntimeProfileIdentity, 'prepare', () =>
     assert.fail('Retained legacy read must not derive material')
   );
-  assert.deepEqual(loadCapturedRuntimeMcpRecipe(f.store, 'TEST-command', f.profile, reference), {
-    ...f.profile,
-    capturedMcpServers: {},
-    capturedMcpCatalog: f.catalog,
-  });
-  assert.deepEqual(
-    await prepareCapturedRuntimeMcpRecipes({
+  validateCapturedRuntimeMcpRecipe(f.store, 'TEST-command', reference, f.profile.cwd);
+  assert.deepEqual(readCapturedRuntimeMcpRecipeArtifact(artifact), artifact);
+  assert.throws(() => loadCapturedRuntimeMcpRecipe(f.store, 'TEST-command', f.profile, reference), isHeld);
+  await assert.rejects(
+    prepareCapturedRuntimeMcpRecipes({
       store: f.store,
       commandId: 'TEST-command',
       baseRecipes: [f.profile],
       selectedRecipes: [{ ...f.profile, capturedMcpServers: {} }],
-      profileIdentity: () => assert.fail('An actual legacy original selects its own comparator'),
+      profileIdentity: () => assert.fail('A retired original cannot request replacement material'),
       assertCurrent() {},
       withAuthority: f.withAuthority,
       readCatalog: async () => assert.fail('Retained legacy recipe cannot repeat catalog IO'),
     }),
-    [reference]
+    isHeld
   );
   assert.deepEqual(readFileSync(f.file), before);
   assert.equal(f.header.readExisting(), undefined);

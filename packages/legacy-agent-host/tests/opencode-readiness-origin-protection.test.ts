@@ -204,7 +204,7 @@ for (const change of ['bytes', 'identity', 'owner'] as const)
     assert.equal([...store.list()].length, 0); assert.equal(factories, 0);
   });
 
-test('fresh admission refuses marker stripping while exact historical replay retains its fast reference and selection marker', async t => {
+test('fresh and retained admission refuse weak present-source material while historical reads preserve the original', async t => {
   const f = fixture(t), protectedOrigin = await protectRetainedReadinessOrigin(f.origin, noop);
   const store = new FileManagementCommandStore(f.root);
   const target = { profileId: f.input.profileId, configRevision: f.input.configRevision,
@@ -229,9 +229,13 @@ test('fresh admission refuses marker stripping while exact historical replay ret
   store.write(saved);
   const bytes = readdirSync(join(f.root, 'management-commands')).map(name => readFileSync(join(f.root, 'management-commands', name), 'utf8'));
   const derivations = f.crypto.materials.length;
-  assert.equal(owner.startPrepared(f.input, () => true, { origin, anchor }).phase, 'cancelled');
-  assert.equal(owner.readCurrent({ commandId: f.input.commandId, profileId: f.input.profileId,
-    configRevision: f.input.configRevision })?.phase, 'cancelled');
+  assert.throws(() => owner.startPrepared(f.input, () => true, { origin, anchor }), { code: 'held' });
+  await assert.rejects(PreparedOpenCodeReadinessOrigin.prepare(origin, f.profile, f.providerId, () => true, noop),
+    { code: 'held' });
+  assert.throws(() => readOpenCodeReadinessSource(present(origin), 1024 * 1024, noop), { code: 'held' });
+  const read = { commandId: f.input.commandId, profileId: f.input.profileId, configRevision: f.input.configRevision };
+  assert.throws(() => owner.readCurrent(read), { code: 'held' });
+  assert.equal(owner.read(read)?.phase, 'cancelled', 'original metadata remains readable without material qualification');
   assert.equal(f.crypto.materials.length, derivations); assert.equal(effects, 0);
   assert.deepEqual(store.read(f.input.commandId), saved);
   assert.deepEqual(readdirSync(join(f.root, 'management-commands')).map(name => readFileSync(join(f.root, 'management-commands', name), 'utf8')), bytes);
