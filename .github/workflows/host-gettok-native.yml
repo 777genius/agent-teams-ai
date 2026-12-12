@@ -48,7 +48,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 env:
-  GETTOK_SERVER_REVISION: de24bfbfc117a0d5b22faa2b3dadbfefde139fb6
+  GETTOK_SERVER_REVISION: a29be6d4bf3384776806f060660cc505de8bd524
   GETTOK_DESKTOP_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
   GETTOK_POSTGRES_BIN: /usr/lib/postgresql/18/bin
 
