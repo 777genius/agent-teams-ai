@@ -186,7 +186,8 @@ export function createOpenCodeMemberProvider(
       new URL(request.url).origin !== profile.endpoint
     )
       throw new Error('Foreign OpenCode endpoint');
-    if (!serverOrigin) throw new Error('OpenCode server unavailable');
+    const nativeOrigin = serverOrigin;
+    if (!nativeOrigin) throw new Error('OpenCode server unavailable');
     const target = new URL(request.url);
     const headers = new Headers(request.headers);
     headers.set('authorization', 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64'));
@@ -197,9 +198,14 @@ export function createOpenCodeMemberProvider(
       request,
       headers,
       openCodeCallerSignal(input, init),
-      serverOrigin + target.pathname + target.search
+      nativeOrigin + target.pathname + target.search
     );
-    // Redirects are refused above; the reply is presented under the logical endpoint it answered.
+    if (
+      response.redirected ||
+      (response.url.length > 0 && new URL(response.url).origin !== nativeOrigin)
+    )
+      throw new Error('Foreign OpenCode response');
+    // The validated reply is presented under the logical endpoint it answered.
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

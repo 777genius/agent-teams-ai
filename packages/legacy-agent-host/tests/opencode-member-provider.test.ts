@@ -81,6 +81,7 @@ function fixture(
     foreignCatalogBinding?: boolean;
     disconnectDuringProof?: boolean;
     foreignSession?: boolean;
+    preflightResponse?: 'redirected' | 'foreign-origin';
     failedCreation?: boolean;
     promptMismatch?: boolean;
     checkpoint?: boolean;
@@ -272,8 +273,17 @@ function fixture(
       const request = new Request(input, init);
       const url = new URL(request.url);
       // A real fetch reports the server URL it answered from.
-      const fromServer = (response: Response) =>
-        Object.defineProperty(response, 'url', { value: request.url });
+      const fromServer = (response: Response) => {
+        if (url.pathname === '/session/ses_TESTowned/message') {
+          if (options.preflightResponse === 'redirected')
+            Object.defineProperty(response, 'redirected', { value: true });
+          if (options.preflightResponse === 'foreign-origin')
+            return Object.defineProperty(response, 'url', {
+              value: 'http://test-foreign.invalid' + url.pathname,
+            });
+        }
+        return Object.defineProperty(response, 'url', { value: request.url });
+      };
       if (request.method === 'GET') reads.push(url.pathname);
       if (failingReads && request.method === 'GET' && url.pathname === failingReads.path) {
         failingReads.since ??= Date.now();
@@ -567,6 +577,37 @@ test(
     }
   }
 );
+
+for (const preflightResponse of ['redirected', 'foreign-origin'] as const)
+  test(
+    `OpenCode ${preflightResponse} native response refuses input before prompt submission`,
+    async () => {
+      const f = fixture({ preflightResponse });
+      const opened = await f.provider.factory.open(f.context.request);
+      try {
+        assert.equal((await opened.driver.checkReadiness()).ok, true);
+        assert.equal(f.reads.includes('/session/ses_TESTowned/message'), false);
+        const reply = await opened.driver.submit({
+          inputId: 'TEST-response-origin-input',
+          operationRef: 'TEST-response-origin-operation',
+          content: 'TEST response boundary',
+        });
+        assert.deepEqual(reply, {
+          ok: false,
+          code: 'dependency-unavailable',
+          delivery: 'known-not-sent',
+        });
+        assert.equal(f.reads.filter((path) => path === '/session/ses_TESTowned/message').length, 1);
+        assert.equal(f.writes.filter((row) => row.path.endsWith('/prompt_async')).length, 0);
+        assert.deepEqual(f.messages, []);
+        assert.equal(f.writes.filter((row) => row.path === '/session').length, 1);
+        assert.equal(f.launches.length, 1);
+      } finally {
+        assert.equal((await opened.driver.close()).cleanup, 'confirmed');
+        assert.equal(f.running(), false);
+      }
+    }
+  );
 
 for (const scenario of [
   'missingTools',
