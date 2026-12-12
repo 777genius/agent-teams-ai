@@ -132,7 +132,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       this,
       'read:' + commandId,
       () => {
-        const record = this.readRecord(commandId);
+        const record = this.readRecord(commandId, false);
         if (record?.kind === 'model.probe.cancelled') throw new ManagementCommandError('conflict');
         return record && { record };
       },
@@ -181,7 +181,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     this.persist(body);
   }
 
-  private readRecord(commandId: string): StoredCommand | undefined {
+  private readRecord(commandId: string, copy = true): StoredCommand | undefined {
     let path: string;
     try {
       this.checkDirectory();
@@ -192,7 +192,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       throw error;
     }
     try {
-      const parsed = this.parse(path);
+      const parsed = this.parse(path, copy);
       if (parsed.commandId !== commandId) throw new ManagementCommandError('held');
       return parsed;
     } catch (error) {
@@ -304,7 +304,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   private path(commandId: string): string {
     return join(this.directory, managementDigest(commandId) + '.json');
   }
-  private parse(path: string): StoredCommand {
+  private parse(path: string, copy = true): StoredCommand {
     const previous = this.decoded;
     this.decoded = [];
     let completed: DecodedCommand[] = [];
@@ -325,7 +325,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         // No per-file directory re-check: a swapped directory would present other inodes for every
         // name, which the signature comparison above already rejects; list() checked it at its start.
         completed = previous; // The two-entry decode cache is untouched by a snapshot hit.
-        return structuredClone(reusable.value);
+        return copy ? structuredClone(reusable.value) : reusable.value;
       }
       this.verified.delete(path);
       fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -362,7 +362,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         if (digest !== managementDigest(body)) throw new ManagementCommandError('held');
         decoded = { path, bytes, value: storedCommandSchema.parse(body) };
       }
-      const result = structuredClone(decoded.value);
+      const result = copy ? structuredClone(decoded.value) : decoded.value;
       this.rememberVerified(path, before, decoded.value);
       completed = [decoded];
       const retained = previous.find((entry) => entry.path !== path);

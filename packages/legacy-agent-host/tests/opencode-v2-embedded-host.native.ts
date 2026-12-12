@@ -1,6 +1,6 @@
 /** TEST-only complete native V2 turn through the original Host/Runtime/MCP composition. */
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -142,6 +142,10 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     typeof import('../dist/composition/applyOpenCodeRuntimeSource.js');
   const { PreparedOpenCodeConfigurationSource } = await import(pathToFileURL(join(pkg, 'dist/adapters/providers/OpenCodeConfigurationSource.js')).href) as
     typeof import('../dist/adapters/providers/OpenCodeConfigurationSource.js');
+  const { FileHostFingerprintIdentity } = await import(pathToFileURL(join(pkg, 'dist/adapters/profile/FileHostFingerprintIdentity.js')).href) as
+    typeof import('../dist/adapters/profile/FileHostFingerprintIdentity.js');
+  const { acquireProfileWriterLease } = await import(pathToFileURL(join(pkg, 'dist/adapters/profile/ProfileWriterLease.js')).href) as
+    typeof import('../dist/adapters/profile/ProfileWriterLease.js');
   const node = packaged ? packaged.node : await realpath(process.execPath);
   const entry = packaged ? packaged.entry : join(pkg, 'dist/cli.js');
   assert.equal(await realpath(process.execPath), node, 'scenario and Host must use the selected original Node');
@@ -273,10 +277,18 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     }), { mode: 0o600 });
     const member = profile.runtime!.members[0]!;
     assert(member.provider === 'opencode' && member.embedded);
-    member.embedded.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
-      member, { version: 1, salt: randomBytes(16).toString('hex') }, () => true,
-      () => signal?.throwIfAborted()
-    )).reference;
+    const configurationLease = acquireProfileWriterLease(owner.storageRoot);
+    try {
+      const current = () => { signal?.throwIfAborted(); configurationLease.assertCurrent(); };
+      // This original TEST namespace has no Host or retained commands yet.
+      const identity = new FileHostFingerprintIdentity(owner.storageRoot,
+        { ownerId: owner.ownerId, profileId: owner.profileId }, current).createInitial(current);
+      const preparing = () => { current(); identity.assertCurrent(); };
+      const configuration = await PreparedOpenCodeConfigurationSource.fresh(member,
+        identity.value.fingerprintKdf, () => { preparing(); return true; }, preparing);
+      preparing();
+      member.embedded.configurationSource = configuration.reference;
+    } finally { configurationLease.release(); }
     profile.runtime!.members[0] = applyLaunchConfiguration(applyOpenCodeRuntimeSource(member, {
       sourceKind: 'captured', executable: member.executable,
       openCodeDefault: { providerId: 'TEST-local', modelId: 'TEST-model' },

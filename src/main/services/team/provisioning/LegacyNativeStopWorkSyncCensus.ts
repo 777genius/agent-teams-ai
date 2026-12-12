@@ -349,6 +349,14 @@ export type LegacyEmptyWorkSyncFailureStage =
   | 'work-sync-root-identity'
   | 'work-sync-root-entries'
   | 'work-sync-root-shape'
+  | 'work-sync-root-lstat'
+  | 'work-sync-root-directory'
+  | 'work-sync-root-symlink'
+  | 'work-sync-root-canonical'
+  | 'work-sync-root-readdir'
+  | 'work-sync-root-entry-limit'
+  | 'work-sync-root-count'
+  | 'work-sync-root-name'
   | 'team-root'
   | 'member-tree'
   | 'replica-read'
@@ -374,15 +382,20 @@ export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
     const files = new Map<string, Stats>();
     let entries = 0;
     const directory = (relative: string): string[] => {
-      const rootObservation = stage === 'work-sync-root' && relative === ROOT;
+      const root = stage === 'work-sync-root';
       const path = join(teamDir, relative);
-      if (rootObservation) stage = 'work-sync-root-stat';
+      if (root) stage = 'work-sync-root-lstat';
       const stat = lstatSync(path);
-      if (rootObservation) stage = 'work-sync-root-identity';
-      if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) refuse();
-      if (rootObservation) stage = 'work-sync-root-entries';
+      if (root) stage = 'work-sync-root-directory';
+      if (!stat.isDirectory()) refuse();
+      if (root) stage = 'work-sync-root-symlink';
+      if (stat.isSymbolicLink()) refuse();
+      if (root) stage = 'work-sync-root-canonical';
+      if (realpathSync(path) !== path) refuse();
+      if (root) stage = 'work-sync-root-readdir';
       const names = readdirSync(path).sort();
       entries += names.length;
+      if (root) stage = 'work-sync-root-entry-limit';
       if (entries > MAX_ENTRIES) refuse();
       directories.set(relative, { stat, names });
       return names;
@@ -406,8 +419,10 @@ export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
     // Reject an unrelated shape before taking another census of the team root.
     stage = 'work-sync-root';
     const names = directory(ROOT);
-    stage = 'work-sync-root-shape';
-    if (names.length !== 1 || names[0] !== 'sqlite-fallback-replica.json') refuse();
+    stage = 'work-sync-root-count';
+    if (names.length !== 1) refuse();
+    stage = 'work-sync-root-name';
+    if (names[0] !== 'sqlite-fallback-replica.json') refuse();
     stage = 'team-root';
     const roots = directory('');
     if (

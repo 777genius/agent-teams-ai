@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
+  LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES,
   LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES,
   LEGACY_STOPPED_OWNER_FACT_NAMES,
 } from '../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract.ts';
@@ -458,14 +459,15 @@ test('History projects one original-window native refusal and finite guard facts
   assert.deepEqual(projectHistoryImportDiagnostics({ main: ordinary + historyLine(), rotated: ordinary }, historyWindow),
     historyObserved);
   for (const nativeCustody of [
-    { ...historyFacts, emptyWorkSyncStage: 'work-sync-root' },
-    ...['work-sync-root-stat', 'work-sync-root-identity', 'work-sync-root-entries', 'work-sync-root-shape']
-      .map(emptyWorkSyncStage => ({ ...historyFacts, emptyWorkSyncStage })),
+    ...LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES.map(emptyWorkSyncStage => ({ ...historyFacts, emptyWorkSyncStage })),
     { ...historyFacts, firstBlockingArtifact: 'other-native' },
     { ...historyFacts, nativeIdentityEmpty: false, firstBlockingArtifact: 'not-read' },
     { ...historyFacts, launchAbsent: false, originalReleasePresent: true, firstBlockingArtifact: 'not-read' },
-  ]) assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine({ nativeCustody }) }, historyWindow),
-    { ...historyObserved, nativeCustody });
+  ]) {
+    const projected = projectHistoryImportDiagnostics({ main: historyLine({ nativeCustody }) }, historyWindow);
+    assert.deepEqual(projected, { ...historyObserved, nativeCustody });
+    assert.ok(Buffer.byteLength(JSON.stringify(projected)) < 512);
+  }
   const result = JSON.stringify(projectHistoryImportDiagnostics({ main: ordinary + historyLine() }, historyWindow));
   assert.equal(result.includes('TEST-private'), false);
   assert.equal(result.includes('2026'), false);
@@ -510,8 +512,7 @@ const historyStreamLine = (fields: Record<string, unknown> = {}, outer: Record<s
     atMs: Date.parse('2026-11-18T10:00:00.000Z'), observation: { ...historyPayload, ...fields }, ...outer }) + '\n';
 
 test('History accepts one finite original stderr observation on Windows without reading or accepting a Windows file', () => {
-  for (const emptyWorkSyncStage of ['work-sync-root', 'work-sync-root-stat', 'work-sync-root-identity',
-    'work-sync-root-entries', 'work-sync-root-shape']) {
+  for (const emptyWorkSyncStage of LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES) {
     const text = 'PRIVATE-output-before\n' + historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage } });
     for (const platform of ['linux', 'darwin', 'win32'] as const) {
       const output = projectHistoryImportOutput({ text, overflow: false }, { ...historyWindow, platform });

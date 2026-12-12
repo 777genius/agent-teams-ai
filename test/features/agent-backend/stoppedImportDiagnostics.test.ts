@@ -90,7 +90,7 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     const getter = vi.fn(() => { throw new Error('PRIVATE-getter'); });
     const facts = { launchAbsent: true, nativeIdentityEmpty: true,
-      originalReleasePresent: false, firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root' };
+      originalReleasePresent: false, firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-entry-limit' };
     const original = (emptyWorkSyncStage = facts.emptyWorkSyncStage) => {
       const error = new LegacyStoppedImportHold('native-custody-unverified');
       rememberLegacyStoppedSourceBoundary(error, 'native-release',

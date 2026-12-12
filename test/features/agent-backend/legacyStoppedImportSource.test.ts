@@ -531,9 +531,15 @@ describe('actual legacy source owners and existing fences', () => {
   });
 
   it('keeps foreign WorkSync entries, nested journals and physical aliases held', async () => {
-    for (const kind of ['extra-file', 'prefix', 'nested', 'hard-link', 'directory-link', 'member-link'] as const) {
+    for (const kind of ['extra-file', 'empty-root', 'wrong-name', 'root-file', 'prefix', 'nested', 'hard-link', 'directory-link', 'member-link'] as const) {
       const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
       if (kind === 'extra-file') writeFileSync(join(replica.directory, 'report-token-secret.json'), '{}');
+      if (kind === 'empty-root') rmSync(replica.path);
+      if (kind === 'wrong-name') renameSync(replica.path, join(replica.directory, 'TEST-other-replica'));
+      if (kind === 'root-file') {
+        rmSync(replica.directory, { recursive: true });
+        writeFileSync(replica.directory, '{}');
+      }
       if (kind === 'prefix') renameSync(replica.directory, `${replica.directory}-other`);
       if (kind === 'nested') mkdirSync(join(f.team, 'members/team-lead/.member-work-sync-extra'), { recursive: true });
       if (kind === 'hard-link') fs.linkSync(replica.path, join(f.root, 'TEST-other-link'));
@@ -547,8 +553,10 @@ describe('actual legacy source owners and existing fences', () => {
         fs.symlinkSync(replica.directory, join(f.team, 'members/team-lead'), 'junction');
       }
       await expectEmptyWorkSyncHold(f, {
-        'extra-file': 'work-sync-root-shape', prefix: undefined, nested: 'member-tree',
-        'hard-link': 'replica-read', 'directory-link': 'work-sync-root-identity', 'member-link': 'member-tree',
+        'extra-file': 'work-sync-root-count', 'empty-root': 'work-sync-root-count',
+        'wrong-name': 'work-sync-root-name', 'root-file': 'work-sync-root-directory',
+        prefix: undefined, nested: 'member-tree', 'hard-link': 'replica-read',
+        'directory-link': 'work-sync-root-directory', 'member-link': 'member-tree',
       }[kind] as LegacyEmptyWorkSyncFailureStage | undefined);
     }
     const f = fixture();
@@ -556,7 +564,7 @@ describe('actual legacy source owners and existing fences', () => {
     expect(() => readLegacyEmptyWorkSyncCensus(`${f.team}/.`)).toThrow();
   });
 
-  it.each(['team-path', 'work-sync-root-stat', 'work-sync-root-identity', 'work-sync-root-entries'] as const)(
+  it.each(['team-path', 'work-sync-root-lstat', 'work-sync-root-canonical', 'work-sync-root-readdir'] as const)(
     'records a frozen original %s census error without replacing it and leaves reuse unclassified',
     (stage) => {
       const f = fixture();
@@ -568,8 +576,8 @@ describe('actual legacy source owners and existing fences', () => {
       const fail = () => { throw original; };
       const capture = () => {
         if (stage === 'team-path') realpath.mockImplementationOnce(fail);
-        else if (stage === 'work-sync-root-stat') stat.mockImplementationOnce(fail);
-        else if (stage === 'work-sync-root-identity')
+        else if (stage === 'work-sync-root-lstat') stat.mockImplementationOnce(fail);
+        else if (stage === 'work-sync-root-canonical')
           realpath.mockImplementationOnce(() => originalRealpath(f.team)).mockImplementationOnce(fail);
         else entries.mockImplementationOnce(fail);
         try { return readLegacyEmptyWorkSyncCensus(f.team); } catch (error) { return error; }
@@ -585,9 +593,9 @@ describe('actual legacy source owners and existing fences', () => {
         expect(readLegacyEmptyWorkSyncFailureStage('TEST-private-original')).toBeUndefined();
         expect(Reflect.ownKeys(original)).toEqual(ownKeys);
         expect(original.message).toBe('TEST-private-original');
-        expect(realpath).toHaveBeenCalledTimes(stage === 'team-path' || stage === 'work-sync-root-stat' ? 2 : 4);
+        expect(realpath).toHaveBeenCalledTimes(stage === 'team-path' || stage === 'work-sync-root-lstat' ? 2 : 4);
         expect(stat).toHaveBeenCalledTimes(stage === 'team-path' ? 0 : 2);
-        expect(entries).toHaveBeenCalledTimes(stage === 'work-sync-root-entries' ? 2 : 0);
+        expect(entries).toHaveBeenCalledTimes(stage === 'work-sync-root-readdir' ? 2 : 0);
       } finally {
         realpath.mockRestore(); stat.mockRestore(); entries.mockRestore();
         syncBuiltinESMExports();
@@ -709,7 +717,7 @@ describe('actual legacy source owners and existing fences', () => {
       expect(held).toBeInstanceOf(LegacyStoppedImportHold);
       expect(readLegacyStoppedNativeCustody(held)).toEqual({
         launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-shape',
+        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-count',
       });
       expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
     } finally {
@@ -759,7 +767,7 @@ describe('actual legacy source owners and existing fences', () => {
           launchAbsent: kind !== 'launch', nativeIdentityEmpty: kind !== 'identity',
           originalReleasePresent: false,
           firstBlockingArtifact: kind === 'work-sync' || kind === 'other-native' ? kind : 'not-read',
-          ...(kind === 'work-sync' ? { emptyWorkSyncStage: 'work-sync-root-shape' } : {}),
+          ...(kind === 'work-sync' ? { emptyWorkSyncStage: 'work-sync-root-name' } : {}),
         });
         expect(Object.isFrozen(facts)).toBe(true);
         expect(Object.hasOwn(error as object, 'nativeCustody')).toBe(false);
@@ -768,6 +776,8 @@ describe('actual legacy source owners and existing fences', () => {
         expect(census.mock.calls.slice(guardStart).filter(([path]) => path === f.team)).toHaveLength(
           kind === 'work-sync' || kind === 'other-native' ? 1 : 0
         );
+        expect(census.mock.calls.slice(guardStart).filter(([path]) =>
+          path === join(f.team, '.member-work-sync'))).toHaveLength(kind === 'work-sync' ? 1 : 0);
         expect(stage).not.toHaveBeenCalled();
         expect(readdirSync(targetRoot)).toEqual([]);
         expect(readFileSync(join(f.team, 'config.json'), 'utf8')).toBe(before);
