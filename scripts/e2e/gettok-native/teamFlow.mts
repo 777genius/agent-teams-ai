@@ -1312,7 +1312,26 @@ export async function detachPaidMemberThroughUi(
   assert.equal(savedDetach.before.receipt.boundAt, beforeCancel.boundAt);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   onStage?.('wait-editor-close');
-  await dialog.waitFor({ state: 'hidden' });
+  await dialog.waitFor({ state: 'hidden' }).catch(async (error: unknown) => {
+    // Failure-only: record the visible Save outcome; it never changes the refusal.
+    const outcome = await withDeadline(
+      'read the open editor save outcome',
+      async () => ({
+        error: (await dialog.locator('p.text-red-400').count())
+          ? (await dialog.locator('p.text-red-400').first().innerText()).slice(0, 300)
+          : null,
+        saving: (await dialog.locator('svg.animate-spin').count()) > 0,
+        saveDisabled: await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(),
+      }),
+      10_000
+    ).catch(() => null);
+    await page
+      .screenshot({ path: path.join(desktop.dirs.evidence, 'detach-editor-open.png') })
+      .catch(() => undefined);
+    throw new Error(
+      `Editor stayed open ${JSON.stringify(outcome)}: ${error instanceof Error ? error.message : String(error)}`
+    );
+  });
   onStage?.('verify-saved-request');
   const saved = await invokeBounded<TeamCreateRequest | null>(
     page,
