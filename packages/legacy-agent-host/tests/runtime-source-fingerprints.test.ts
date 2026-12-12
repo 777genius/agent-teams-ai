@@ -40,9 +40,12 @@ import {
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { captureManagementRuntimeSourceLauncherSelection } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
+import { createRuntimeSourceMethods } from '../dist/composition/createRuntimeSourceMethods.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
+import { OAuthOperationOwner } from '../dist/management/OAuthOperationOwner.js';
+import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
@@ -440,6 +443,7 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
     sourceProfiles,
     account,
     store,
+    target,
     set,
     forget,
     setReceipt,
@@ -454,6 +458,123 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
 const openCodeSourceTuple =
   (process.platform === 'linux' && process.arch === 'x64') ||
   (['darwin', 'win32'].includes(process.platform) && ['x64', 'arm64'].includes(process.arch));
+
+test(
+  'cold cancelled OAuth source join requires cancellation purpose and preserves released originals',
+  { skip: !openCodeSourceTuple },
+  async (t) => {
+    const f = await retainedOpenCodeCredentialFixture(t);
+    const authorization = Promise.withResolvers<{
+      authorizationUrl: string;
+      instructions: string;
+      completionMethod: 'code';
+    }>();
+    let nativeConstructions = 0;
+    const oauth = new OAuthOperationOwner({
+      store: f.store,
+      fence: new ManagementResourceFence(f.store.list()),
+      assertWriter: f.assertWriter,
+      select: (profileId, configRevision) => {
+        assert.equal(profileId, f.target.profileId);
+        assert.equal(configRevision, f.target.configRevision);
+        return f.target;
+      },
+      prepare: () => {
+        nativeConstructions++;
+        return {
+          timeoutMs: f.selected.timeoutMs,
+          authorize: () => authorization.promise,
+          complete: async () => assert.fail('TEST cancelled original cannot complete'),
+          close: async () => true,
+        };
+      },
+    });
+    const input = {
+      operationId: 'TEST-cancelled-source-original',
+      profileId: f.selected.profileId,
+      configRevision: f.selected.configRevision,
+      providerId: 'TEST-provider',
+      methodIndex: 0,
+    };
+    try {
+      await oauth.start(input);
+      assert.equal((await oauth.cancel(input)).phase, 'cancelled');
+      const saved = f.store.read(input.operationId);
+      assert.ok(saved?.kind === 'oauth');
+      assert.equal(saved.resourceHeld, false);
+      assert.equal(saved.completionMethod, null);
+      await oauth.close();
+      const forbidden = [
+        t.mock.method(PreparedRuntimeSourceSeed, 'create', () =>
+          assert.fail('TEST no source material')
+        ),
+        t.mock.method(PreparedManagementTarget, 'create', () =>
+          assert.fail('TEST no target material')
+        ),
+        t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial', () =>
+          assert.fail('TEST no new Header')
+        ),
+        t.mock.method(RuntimeSourceNativeVersion.prototype, 'run', () =>
+          assert.fail('TEST no source verification')
+        ),
+      ];
+      const before = f.files(),
+        cold = f.cold();
+      assert.ok(cold.sources && cold.management);
+      const method = createRuntimeSourceMethods(cold.sources, cold.management, f.assertWriter)[
+        'runtime.source.management-original'
+      ];
+      assert.ok(method);
+      const context = {
+        requestId: 'TEST-original-source-read',
+        signal: new AbortController().signal,
+      };
+      const request = { grant: f.grant, operationId: input.operationId };
+      assert.deepEqual(await method.handle(request, context), { ok: false, code: 'held' });
+      assert.deepEqual(
+        await method.handle({ ...request, purpose: 'cancel' }, context),
+        {
+          ok: true,
+          value: {
+            operationId: input.operationId,
+            sourceId: f.grant.targetId,
+            revision: f.selected.profileId.slice('runtime-source:'.length),
+            commandId: 'TEST-credential-source',
+            profileId: f.selected.profileId,
+            configRevision: f.selected.configRevision,
+          },
+        }
+      );
+      assert.deepEqual(
+        await method.handle({ ...request, purpose: 'complete' }, context),
+        { ok: false, code: 'invalid' }
+      );
+      assert.deepEqual(
+        await method.handle(
+          {
+            ...request,
+            grant: { ...f.grant, ownerRevision: 'TEST-foreign-owner' },
+            purpose: 'cancel',
+          },
+          context
+        ),
+        { ok: false, code: 'conflict' }
+      );
+      assert.equal((await cold.management.oauth.cancel(input)).phase, 'cancelled');
+      assert.deepEqual(f.files(), before);
+      assert.equal(nativeConstructions, 1);
+      for (const spy of forbidden) assert.equal(spy.mock.callCount(), 0);
+    } finally {
+      authorization.resolve({
+        authorizationUrl: 'https://TEST.invalid',
+        instructions: 'TEST retired authorization',
+        completionMethod: 'code',
+      });
+      await oauth.close();
+      await f.close();
+    }
+  }
+);
 
 test(
   'cold retained OpenCode V2 credential resume checks originals before catalog or source material admission',

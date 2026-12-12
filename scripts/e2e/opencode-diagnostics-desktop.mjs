@@ -66,6 +66,14 @@ const root = process.argv[3];
 const afterRestart = mode === 'verify' && process.argv[4] === '--after-restart';
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function prepareIsolatedAppData(data) {
+  // These paths are already part of this TEST profile's child environment.
+  const env = isolatedEnvironment(data, {});
+  for (const key of ['APPDATA', 'LOCALAPPDATA']) {
+    await mkdir(env[key], { recursive: true });
+  }
+}
+
 async function manifest() {
   assert(
     root && path.basename(root).startsWith('opencode-diagnostics-e2e-'),
@@ -240,6 +248,7 @@ if (mode === 'seed-packaged') {
     cdpPort: await allocateIsolatedCdpPort(),
   };
   await prepareRealRuntimeFixture(data, repo);
+  await prepareIsolatedAppData(data);
   await writeFile(path.join(dir, 'scenario'), 'real-connected');
   await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(data, null, 2));
   console.log(dir);
@@ -262,6 +271,7 @@ if (mode === 'seed-packaged') {
   };
   for (const value of [data.home, data.userData, data.bin, data.temp])
     await mkdir(value, { recursive: true });
+  await prepareIsolatedAppData(data);
   await writeFile(path.join(dir, 'scenario'), seededScenario);
   if (seededScenario === cleanupScenario) await seedStartupCleanup(dir);
   await writeFile(

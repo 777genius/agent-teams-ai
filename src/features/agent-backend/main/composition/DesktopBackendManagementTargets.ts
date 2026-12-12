@@ -131,9 +131,9 @@ export class DesktopBackendManagementTargets {
             oauth: {
               ...options.oauth,
               intents: options.createIntents(),
-              restore: (intent) => {
+              restore: (intent, purpose) => {
                 const frame = options.captureContext();
-                return this.restoreOAuthManagement(frame.contextId, intent, frame.guard);
+                return this.restoreOAuthManagement(frame.contextId, intent, frame.guard, purpose);
               },
             },
           }
@@ -264,7 +264,8 @@ export class DesktopBackendManagementTargets {
   async restoreOriginalManagementTarget(
     selected: NonNullable<DesktopBackendDescriptor['management']>[number],
     raw: ProviderOAuthIntent,
-    guard: BackendRequestGuard
+    guard: BackendRequestGuard,
+    purpose?: 'cancel'
   ): Promise<CapturedProviderManagement> {
     const saved = captureProviderOAuthIntent(raw);
     assertBackendRequestGuard(guard);
@@ -316,7 +317,7 @@ export class DesktopBackendManagementTargets {
         : await this.captureLegacySourceOriginal(selected, guard);
       assertCurrent();
       if (!sources) throw new BackendRoutingError('hold');
-      const original = await sources.managementOriginal(saved.operationId);
+      const original = await sources.managementOriginal(saved.operationId, purpose);
       assertCurrent();
       if (
         original.operationId !== saved.operationId ||
@@ -347,7 +348,8 @@ export class DesktopBackendManagementTargets {
   private async restoreOAuthManagement(
     contextId: string,
     raw: ProviderOAuthIntent,
-    guard: BackendRequestGuard
+    guard: BackendRequestGuard,
+    purpose?: 'cancel'
   ) {
     const saved = captureProviderOAuthIntent(raw);
     assertBackendRequestGuard(guard);
@@ -360,7 +362,7 @@ export class DesktopBackendManagementTargets {
       ) ?? [];
     for (const selected of rows) {
       try {
-        return await this.restoreOriginalManagementTarget(selected, saved, guard);
+        return await this.restoreOriginalManagementTarget(selected, saved, guard, purpose);
       } catch {
         assertBackendRequestGuard(guard);
       }

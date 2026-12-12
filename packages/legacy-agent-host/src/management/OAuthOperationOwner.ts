@@ -185,12 +185,23 @@ export class OAuthOperationOwner {
 
   /** Check one actual released original for the bounded source metadata join. */
   assertCompletedOriginal(saved: StoredOAuthCommand): void {
+    this.assertReleasedOriginal(saved, 'completed');
+  }
+
+  assertCancelledOriginal(saved: StoredOAuthCommand): void {
+    this.assertReleasedOriginal(saved, 'cancelled');
+  }
+
+  private assertReleasedOriginal(
+    saved: StoredOAuthCommand,
+    phase: 'completed' | 'cancelled'
+  ): void {
     this.assertAdmission();
     const original = storedOAuthCommandSchema.parse(saved);
     if (
-      original.phase !== 'completed' ||
+      original.phase !== phase ||
       original.resourceHeld ||
-      !original.completionMethod ||
+      (phase === 'completed' && !original.completionMethod) ||
       this.pendingStarts.has(original.commandId)
     )
       throw new ManagementCommandError('held');

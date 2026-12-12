@@ -174,8 +174,14 @@ export function createRuntimeSourceMethods(
     current: (raw) => sources.current(raw),
     retained: (raw) => sources.retained(raw),
     lookup: (raw) => sources.lookup(raw),
-    'management-original': (raw) =>
-      sources.managementOriginal(raw, (saved) => management.oauth.assertCompletedOriginal(saved)),
+    'management-original': (raw) => {
+      const request = runtimeSourceManagementOriginalRequestSchema.parse(raw);
+      return sources.managementOriginal(request, (saved) =>
+        request.purpose === 'cancel' && saved.phase === 'cancelled'
+          ? management.oauth.assertCancelledOriginal(saved)
+          : management.oauth.assertCompletedOriginal(saved)
+      );
+    },
     publish: (raw) =>
       sources.publish(raw, (profile) => management.admitRuntimeSourceProfile(profile)),
     recover: (raw) =>
@@ -212,7 +218,7 @@ export function createRuntimeSourceMethods(
     ])
   );
 }
-/** One completed OAuth original selects one published source; no material preparation occurs here. */
+/** One released OAuth original selects its source; no material preparation occurs here. */
 export function readRuntimeSourceManagementOriginal(
   state: RuntimeSourcePublicationPorts,
   raw: unknown,
@@ -241,7 +247,8 @@ export function readRuntimeSourceManagementOriginal(
   const oauth = parsed.data;
   if (
     oauth.commandId !== request.operationId ||
-    oauth.phase !== 'completed' ||
+    (oauth.phase !== 'completed' &&
+      !(request.purpose === 'cancel' && oauth.phase === 'cancelled')) ||
     oauth.resourceHeld ||
     oauth.profileId !== oauth.configRevision ||
     !/^runtime-source:[a-f0-9]{64}$/.test(oauth.profileId)

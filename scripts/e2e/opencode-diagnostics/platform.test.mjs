@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
 import { mkdtemp, copyFile, writeFile, rm, mkdir, utimes, link } from 'node:fs/promises';
@@ -713,6 +713,18 @@ test('real diagnostic seed stages its closed peer in the normal private vendor s
       fixtureShim(data.node, data.fixture, 'orchestrator')
     );
     const env = isolatedEnvironment(data, {});
+    const canonicalHome = realpathSync(data.home);
+    for (const key of ['APPDATA', 'LOCALAPPDATA']) {
+      const directory = env[key];
+      const entry = lstatSync(directory);
+      assert(entry.isDirectory() && !entry.isSymbolicLink(), `${key} must be a physical directory`);
+      const relative = path.relative(canonicalHome, realpathSync(directory));
+      assert(
+        relative !== '' && relative !== '..' &&
+        !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative),
+        `${key} must remain inside the owned HOME`
+      );
+    }
     assert.equal(env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, undefined);
     assert.equal(env.CLAUDE_CLI_PATH, undefined);
     assert.equal(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, path.join(data.home, '.claude'));

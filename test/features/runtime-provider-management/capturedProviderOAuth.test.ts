@@ -206,6 +206,9 @@ it('persists the original target before native start; opens privately and restor
   }
   const startCount = f.calls.filter((call) => call.operation === 'oauth.start').length;
   await restored.connect(f.target, f.input);
+  expect(f.deps.restore).toHaveBeenLastCalledWith(
+    expect.objectContaining({ operationId: f.input.operationId, targetId: f.target.targetId })
+  );
   expect(f.calls.filter((call) => call.operation === 'oauth.start')).toHaveLength(startCount);
   expect(f.openExternal).toHaveBeenCalledTimes(1);
 });
@@ -293,6 +296,10 @@ it('foreground switch refuses code while retained cancellation restores the orig
     await restored.submitCode({ operationId: f.input.operationId, code: 'TEST-wrong-context' })
   ).toEqual(expect.objectContaining({ ok: false }));
   expect(await restored.cancel({ operationId: f.input.operationId })).toEqual({ ok: true });
+  expect(f.deps.restore).toHaveBeenLastCalledWith(
+    expect.objectContaining({ operationId: f.input.operationId, targetId: f.target.targetId }),
+    'cancel'
+  );
   await pending;
   expect(
     f.calls.some((call) => call.operation === 'credential' || call.operation === 'oauth.complete')

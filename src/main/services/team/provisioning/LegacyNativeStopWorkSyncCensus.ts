@@ -401,8 +401,7 @@ export function readLegacyEmptyWorkSyncCensus(teamDir: string): unknown {
     )
       refuse();
   }
-  for (const [name, stat] of files)
-    if (!same(stat, lstatSync(join(teamDir, name)))) refuse();
+  for (const [name, stat] of files) if (!same(stat, lstatSync(join(teamDir, name)))) refuse();
   return {
     version: 1,
     kind: 'empty-replica',

@@ -234,6 +234,7 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     const legacyEnvironment: Record<string, string> = { ...environment };
     delete legacyEnvironment.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH;
     delete legacyEnvironment.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256;
+    legacyEnvironment.AGENT_TEAMS_BACKEND = 'legacy';
     app = await start(0, legacyEnvironment).catch(async error => {
       try { console.error('TEST retained startup diagnostic', JSON.stringify(await readRetainedStartupDiagnostic(root))); } catch { /* Preserve original startup failure. */ }
       throw error;

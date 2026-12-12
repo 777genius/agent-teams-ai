@@ -48,7 +48,7 @@ import type { CapturedProviderManagement } from '@features/agent-backend/main';
 
 export interface CapturedProviderOAuthDependencies {
   intents: ProviderOAuthIntentStore;
-  restore(intent: ProviderOAuthIntent): Promise<CapturedProviderManagement>;
+  restore(intent: ProviderOAuthIntent, purpose?: 'cancel'): Promise<CapturedProviderManagement>;
   openExternal(url: string): Promise<void>;
   emitProgress?(event: Dto.RuntimeProviderOAuthProgressDto): void;
 }
@@ -747,7 +747,7 @@ export class CapturedProviderOAuth {
         !matchesRoute(intent, pending.target.targetId, pending.input, pending.target.targetIdentity)
       )
         return failed();
-      const target = pending?.target ?? (await this.deps.restore(intent));
+      const target = pending?.target ?? (await this.deps.restore(intent, 'cancel'));
       assertOriginalToken();
       if (target.targetId !== intent.targetId) return failed();
       const profileId = target.profileId,

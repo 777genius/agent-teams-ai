@@ -1831,6 +1831,39 @@ test('G1d salted cold start replay keeps its descriptor and original route after
   assert.equal(f.conversations[0]!.authorizeCalls, 1);
 });
 
+test('released cancelled original recovery stays distinct from completed verification', async (t) => {
+  const f = fixture();
+  t.after(() => f.cleanup());
+  await f.owner.start(initial);
+  assert.throws(() => f.owner.assertCancelledOriginal(original(f)), { code: 'held' });
+  assert.equal((await f.owner.cancel(lookup)).phase, 'cancelled');
+  const saved = original(f),
+    bytes = f.serialized();
+  assert.equal(saved.resourceHeld, false);
+  assert.equal(saved.completionMethod, null, 'cancel before authorization needs no completion');
+  assert.throws(() => f.owner.assertCompletedOriginal(saved), { code: 'held' });
+
+  f.changeTarget();
+  const cold = f.restart();
+  const replay = cold.start(initial);
+  assert.throws(() => cold.assertCancelledOriginal(saved), { code: 'held' });
+  assert.equal((await replay).phase, 'cancelled');
+  assert.doesNotThrow(() => cold.assertCancelledOriginal(saved));
+  assert.throws(() => cold.assertCompletedOriginal(saved), { code: 'held' });
+  assert.equal((await cold.cancel(lookup)).phase, 'cancelled');
+  assert.equal(f.serialized(), bytes);
+  assert.equal(f.conversations.length, 1);
+  assert.equal(f.conversations[0]!.authorizeCalls, 1);
+  assert.equal(f.conversations[0]!.completeCalls, 0);
+
+  f.base.write({ ...saved, selectionDigest: 'f'.repeat(64) });
+  const changed = f.serialized();
+  assert.throws(() => cold.assertCancelledOriginal(saved), { code: 'held' });
+  assert.equal(f.serialized(), changed);
+  cold.seal();
+  assert.throws(() => cold.assertCancelledOriginal(original(f)), { code: 'held' });
+});
+
 test('G1d markerless completed start replay retains exact legacy preimage without derivation, migration or selection', async (t) => {
   const f = fixture();
   t.after(() => f.cleanup());
@@ -1997,6 +2030,8 @@ for (const protectedTarget of [false, true]) {
       { code: 'conflict' }
     );
     const result = await first;
+    assert.doesNotThrow(() => verifier.assertCompletedOriginal(saved));
+    assert.throws(() => verifier.assertCancelledOriginal(saved), { code: 'held' });
     assert.deepEqual(result, {
       operationId: initial.operationId,
       profileId: initial.profileId,

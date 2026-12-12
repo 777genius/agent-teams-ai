@@ -57,7 +57,10 @@ export interface CapturedRuntimeSources {
   refreshConfiguration(input: RuntimeConfigurationRefreshIntent): Promise<RuntimeSourcePublication>;
   recover(): Promise<RuntimeSourcePublication | null>;
   lookup(commandId: string): Promise<RuntimeSourcePublication | null>;
-  managementOriginal(operationId: string): Promise<RuntimeSourceManagementOriginalResponse>;
+  managementOriginal(
+    operationId: string,
+    purpose?: 'cancel'
+  ): Promise<RuntimeSourceManagementOriginalResponse>;
 }
 
 export function captureRuntimeSources(options: {
@@ -227,9 +230,12 @@ export function captureRuntimeSources(options: {
       : {}),
     ...(options.capturePreferences ? { capturePreferences: options.capturePreferences } : {}),
     current: async () => summary(await request('current')),
-    managementOriginal: async (operationId: string) => {
+    managementOriginal: async (operationId: string, purpose?: 'cancel') => {
       const result = runtimeSourceManagementOriginalResponseSchema.parse(
-        await request('management-original', { operationId })
+        await request('management-original', {
+          operationId,
+          ...(purpose === undefined ? {} : { purpose }),
+        })
       );
       if (
         result.operationId !== operationId ||

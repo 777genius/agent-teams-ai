@@ -495,6 +495,7 @@ export const runtimeSourceManagementOriginalRequestSchema = z
   .object({
     grant: runtimeSourceInputGrantSchema,
     operationId: id,
+    purpose: z.literal('cancel').optional(),
   })
   .strict();
 export const runtimeSourceManagementOriginalResponseSchema = z
