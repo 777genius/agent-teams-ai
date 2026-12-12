@@ -321,7 +321,7 @@ export class PreparedRuntimeProfileIdentity {
   readonly #header: CapturedHostFingerprintIdentity;
   readonly #material: ReturnType<typeof profileMaterial>;
   readonly #fingerprint: string;
-  readonly #current: (observation?: ProfilePairObservation) => void;
+  readonly #current: (observation?: ProfileObservation) => void;
   readonly #original: PreparedRuntimeProfileIdentity | undefined;
 
   private constructor(
@@ -329,7 +329,7 @@ export class PreparedRuntimeProfileIdentity {
     header: CapturedHostFingerprintIdentity,
     material: ReturnType<typeof profileMaterial>,
     fingerprint: string,
-    current: (observation?: ProfilePairObservation) => void,
+    current: (observation?: ProfileObservation) => void,
     original?: PreparedRuntimeProfileIdentity
   ) {
     if (issuer !== profileIdentityIssuer) profileHeld();
@@ -412,6 +412,43 @@ export class PreparedRuntimeProfileIdentity {
     // Public reads and original callbacks cannot borrow another read's active observations.
     return verificationFence(() =>
       withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
+    );
+  }
+
+  /**
+   * The owner of `guard` reads it once before and once after `inspect`. Inside, a digest of a proof
+   * issued for exactly this guard does not read it a third time; any other proof runs its complete
+   * original. The token is local to this call and dead once it returns. A failed closing read loses
+   * every proof it covered, exactly as that proof's own failed read would. `guard` is called without
+   * a receiver, so it must be a closure that does not depend on `this` (the Team guard is one).
+   */
+  static withGuard<T>(
+    guard: () => void,
+    inspect: (
+      digest: (proof: PreparedRuntimeProfileIdentity, profile: RuntimeMemberProfile) => string
+    ) => T
+  ): T {
+    return verificationFence(() =>
+      withVerificationPass(() => {
+        verificationFence(() => checkTemplateGuard(guard()));
+        const observation = new ProfileGuardObservation(guard);
+        let result: T;
+        try {
+          result = inspect((proof, profile) => {
+            if (!PreparedRuntimeProfileIdentity.is(proof)) profileHeld();
+            return proof.#digest(profile, observation);
+          });
+        } finally {
+          observation.close();
+        }
+        try {
+          verificationFence(() => checkTemplateGuard(guard()));
+        } catch (error) {
+          for (const lose of observation.covered) lose();
+          throw error;
+        }
+        return result;
+      })
     );
   }
 
@@ -528,7 +565,7 @@ export class PreparedRuntimeProfileIdentity {
     };
     let lost = false;
     let issued: PreparedRuntimeProfileIdentity | undefined = undefined;
-    const current = (observation?: ProfilePairObservation) => {
+    const current = (observation?: ProfileObservation) => {
       if (lost) profileHeld();
       try {
         assertParent();
@@ -537,6 +574,10 @@ export class PreparedRuntimeProfileIdentity {
         if (original !== undefined) {
           if (observation === undefined) original.assertCurrent();
           else original.#current(observation);
+        } else if (ProfileGuardObservation.covers(observation, originalCurrent)) {
+          observation.covered.add(() => {
+            lost = true;
+          });
         } else if (!ProfilePairObservation.includes(observation, issued)) {
           verificationFence(() => checkTemplateGuard(originalCurrent.call(options)));
           verificationBarrier();
@@ -605,7 +646,7 @@ export class PreparedRuntimeProfileIdentity {
     return verificationFence(() => withVerificationPass(() => this.#digest(profile)));
   }
 
-  #digest(profile: RuntimeMemberProfile, observation?: ProfilePairObservation): string {
+  #digest(profile: RuntimeMemberProfile, observation?: ProfileObservation): string {
     const check = () =>
       observation === undefined ? this.assertCurrent() : this.#current(observation);
     check();
@@ -623,7 +664,7 @@ class ProfilePairObservation {
   #live = true;
   constructor(readonly original: PreparedRuntimeProfileIdentity) {}
   static includes(
-    value: ProfilePairObservation | undefined,
+    value: ProfileObservation | undefined,
     original: PreparedRuntimeProfileIdentity | undefined
   ): boolean {
     return value !== undefined && #live in value && value.#live && value.original === original;
@@ -632,6 +673,24 @@ class ProfilePairObservation {
     this.#live = false;
   }
 }
+
+/** Local to one withGuard call whose owner reads `guard` itself right before and after it. */
+class ProfileGuardObservation {
+  #live = true;
+  readonly covered = new Set<() => void>();
+  constructor(readonly guard: () => void) {}
+  static covers(
+    value: ProfileObservation | undefined,
+    guard: () => void
+  ): value is ProfileGuardObservation {
+    return value !== undefined && #live in value && value.#live && value.guard === guard;
+  }
+  close(): void {
+    this.#live = false;
+  }
+}
+
+type ProfileObservation = ProfilePairObservation | ProfileGuardObservation;
 
 function profileError(): TeamLaunchError {
   return new TeamLaunchError('hold', 'runtime-profile-original');

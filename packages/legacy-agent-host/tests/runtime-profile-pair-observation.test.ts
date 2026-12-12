@@ -14,7 +14,7 @@ import type { MemberProfilePairs } from '../dist/composition/MemberEntry.js';
 import { assertMemberProfilePairsMatch, normalizeMemberProfilePairs } from '../dist/composition/memberProfilePairChecks.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 
-async function fixture(t: TestContext, nominal = true) {
+function testRoot(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-pair-observation-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'TEST-original.json');
@@ -24,13 +24,17 @@ async function fixture(t: TestContext, nominal = true) {
     { ownerId: 'TEST-owner', profileId: 'TEST-profile' },
     () => {}
   ).createInitial(() => {});
-  const baseProfile = runtimeMemberProfileSchema.parse({
+  return { root, path, identity };
+}
+
+function testProfile(root: string, memberId = 'TEST-member') {
+  return runtimeMemberProfileSchema.parse({
     provider: 'claude',
     cwd: root,
     executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
     environment: { HOME: root },
     teamId: 'TEST-team',
-    memberId: 'TEST-member',
+    memberId,
     principalId: 'TEST-principal',
     sessionId: 'TEST-base',
     generation: 1,
@@ -48,6 +52,11 @@ async function fixture(t: TestContext, nominal = true) {
       timeoutMs: 1000,
     },
   });
+}
+
+async function fixture(t: TestContext, nominal = true) {
+  const { root, path, identity } = testRoot(t);
+  const baseProfile = testProfile(root);
   const profile = { ...structuredClone(baseProfile), sessionId: 'TEST-effective', generation: 2 };
   let reads = 0,
     onRead = () => {};
@@ -282,4 +291,59 @@ test(`retained ${kind} material without its companion stays metadata and cannot 
     { code: 'hold', reason: 'runtime-profile-original' });
   assert.deepEqual(selected, original);
   assert.doesNotThrow(() => assertMemberProfilePairsMatch(f.entry, f.expected, f.read()));
+});
+
+test('one guard brackets nominal checks of every proof issued for it and loses them on a failed close', async (t) => {
+  const { root, path, identity } = testRoot(t);
+  let reads = 0;
+  const read = () => {
+    reads++;
+    assert.equal(readFileSync(path, 'utf8'), 'TEST-original');
+  };
+  const guard = () => read(),
+    foreign = () => read();
+  const profiles = ['TEST-a', 'TEST-b', 'TEST-c'].map((memberId) => testProfile(root, memberId));
+  const prepare = (profile: (typeof profiles)[number], assertCurrent: () => void) =>
+    PreparedRuntimeProfileIdentity.prepare({
+      profile,
+      identity,
+      assertCurrent,
+      assertPreparationCurrent() {},
+    });
+  const proofs = await Promise.all(profiles.map((profile) => prepare(profile, guard)));
+  const other = await prepare(profiles[0]!, foreign);
+  const expected = proofs.map((proof, index) => proof.digest(profiles[index]!));
+  reads = 0;
+  assert.deepEqual(
+    PreparedRuntimeProfileIdentity.withGuard(guard, (digest) =>
+      proofs.map((proof, index) => digest(proof, profiles[index]!))
+    ),
+    expected
+  );
+  assert.equal(reads, 2, 'one opening and one closing read cover every proof issued for the guard');
+  reads = 0;
+  PreparedRuntimeProfileIdentity.withGuard(guard, (digest) => digest(other, profiles[0]!));
+  assert.equal(reads, 4, 'a proof issued for another guard still reads its own original twice');
+  let leaked:
+    | ((proof: (typeof proofs)[number], profile: (typeof profiles)[number]) => string)
+    | undefined;
+  PreparedRuntimeProfileIdentity.withGuard(guard, (digest) => {
+    leaked = digest;
+  });
+  reads = 0;
+  assert.equal(leaked!(proofs[0]!, profiles[0]!), expected[0]);
+  assert.equal(reads, 2, 'the bracket token never outlives its call');
+  assert.throws(() =>
+    PreparedRuntimeProfileIdentity.withGuard(guard, (digest) => {
+      digest(proofs[1]!, profiles[1]!);
+      writeFileSync(path, 'TEST-replacement');
+    })
+  );
+  writeFileSync(path, 'TEST-original');
+  assert.throws(() => proofs[1]!.digest(profiles[1]!), { code: 'hold' }, 'covered loss is sticky');
+  assert.equal(
+    proofs[2]!.digest(profiles[2]!),
+    expected[2],
+    'an uncovered proof keeps its own state'
+  );
 });

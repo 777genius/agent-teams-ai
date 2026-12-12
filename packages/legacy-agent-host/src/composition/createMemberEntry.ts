@@ -349,6 +349,12 @@ function assertMatches(
   assertMemberProfilePairsMatch(entry, selected, protectedPairs(entry));
 }
 
+/**
+ * The qualified original without its own base-proof check, for pair metadata only: undefined unless
+ * the entry still has that base proof (observed by readMemberProfilePairs around it) and callback.
+ */
+const bracketedOriginals = new WeakMap<MemberEntry, () => MemberProfileOriginal | undefined>();
+
 /** Metadata reader only. readMemberProfilePairs brackets it with the actual material proofs. */
 function retainPairs(
   entry: MemberEntry,
@@ -490,10 +496,10 @@ export async function qualifyMemberObservation(options: {
   const readActual = options.readOriginal;
   let originalSeen = captured.pairs !== undefined,
     originalLost = false;
-  const readProfileOriginal = () => {
+  const readOriginalAs = (proofs: boolean) => {
     if (originalLost) held();
     try {
-      baseProfileIdentity.assertCurrent();
+      if (proofs) baseProfileIdentity.assertCurrent();
       const value = original(readActual);
       if (value.pairs === undefined && originalSeen) held();
       if (value.pairs !== undefined) originalSeen = true;
@@ -503,6 +509,7 @@ export async function qualifyMemberObservation(options: {
       throw error;
     }
   };
+  const readProfileOriginal = () => readOriginalAs(true);
   const entry: MemberEntry = {
     profile,
     baseProfile,
@@ -518,10 +525,17 @@ export async function qualifyMemberObservation(options: {
   };
   const selected = captured.pairs ?? protectedPairs(entry);
   assertMatches(entry, selected);
+  const readBracketed = () => readOriginalAs(false);
+  bracketedOriginals.set(entry, () =>
+    entry.baseProfileIdentity === baseProfileIdentity &&
+    entry.readProfileOriginal === readProfileOriginal
+      ? readBracketed()
+      : undefined
+  );
   entry.readProfilePairs = retainPairs(
     entry,
     selected,
-    readProfileOriginal,
+    readBracketed,
     captured.pairs !== undefined
   );
   readMemberProfilePairs(entry);
@@ -723,7 +737,7 @@ export function adoptMemberProfiles<T>(options: {
       entry.readProfilePairs = retainPairs(
         entry,
         change.pairs,
-        () => readMemberProfileOriginal(entry),
+        () => bracketedOriginals.get(entry)?.() ?? readMemberProfileOriginal(entry),
         true
       );
       readMemberProfilePairs(entry);

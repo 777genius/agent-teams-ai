@@ -638,25 +638,25 @@ export async function prepareRuntimeCaptureProfiles(options: {
   });
   const baseProofs = proofs.map((row) => row.identity);
   const recipeStable = () => {
-    stable();
     try {
       if (material.mcpRecipeReferences || recipeOriginal.references) {
-        const store = new TeamOwnerStore(
-          options.profile.owner.storageRoot,
-          team.definition.binding.teamName,
-          { createNamespace: false }
-        );
-        for (const [index, member] of members.entries()) {
-          const reference =
-            recipeOriginal.references?.find((row) => row.memberId === member.memberId) ?? held();
-          validateCapturedRuntimeMcpRecipe(
-            store,
-            recipeOriginal.commandId,
-            reference,
-            recipeOriginal.bases[index]!.cwd
+        // The whole Team guard brackets all member checks once; base proofs never re-run it per member.
+        PreparedRuntimeProfileIdentity.withGuard(stable, (digest) => {
+          const store = new TeamOwnerStore(
+            options.profile.owner.storageRoot,
+            team.definition.binding.teamName,
+            { createNamespace: false }
           );
-          if (profileIdentity(bases[index] ?? held()) !== baseProofs[index]) held();
-        }
+          for (const [index, member] of members.entries()) {
+            validateCapturedRuntimeMcpRecipe(
+              store,
+              recipeOriginal.commandId,
+              recipeOriginal.references?.find((row) => row.memberId === member.memberId) ?? held(),
+              recipeOriginal.bases[index]!.cwd
+            );
+            digest(baseProofs[index] ?? held(), bases[index] ?? held()); // mapping checked below
+          }
+        });
         if (
           material.commandId !== recipeOriginal.commandId ||
           !managementValuesEqual(
@@ -671,11 +671,11 @@ export async function prepareRuntimeCaptureProfiles(options: {
           )
         )
           held();
-      } else if (
-        material.mcpCaptureVersion === 1 &&
-        recipes.some((recipe) => !capturedMcpSourceCurrent(recipe))
-      )
-        held();
+      } else {
+        stable();
+        if (material.mcpCaptureVersion === 1 && recipes.some((r) => !capturedMcpSourceCurrent(r)))
+          held();
+      }
     } catch (error) {
       lost = true;
       throw error;
