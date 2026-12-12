@@ -7,13 +7,7 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import {
-  verificationBarrier,
-  verificationFence,
-  withVerificationPass,
-} from '../adapters/fs/verificationPass.js';
-import { displayVerdict } from './displayReadCache.js';
-import { ProfileGuardBracket } from './profileGuardBrackets.js';
+import { verificationBarrier, verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -42,14 +36,6 @@ const checkTemplateGuard = (result: unknown): void => {
     void Promise.resolve(result).catch(() => {});
     held();
   }
-};
-
-/** One display read shares a successful template guard verdict (displayReadCache). */
-const readTemplateGuard = (guard: () => void): void => {
-  displayVerdict(guard, 'template-guard', () => {
-    verificationFence(() => checkTemplateGuard(guard()));
-    return true;
-  });
 };
 
 /** At most three original raw proofs, prepared once by the Host before synchronous recipe selection. */
@@ -423,20 +409,18 @@ export class PreparedRuntimeProfileIdentity {
     entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
     readMetadata: () => MemberProfilePairs
   ): MemberProfilePairs {
-    // Public reads and original callbacks cannot borrow another read's active observations; only
-    // an enclosing withCurrent owner's own boundary reads of the base proof cover its guard.
+    // Public reads and original callbacks cannot borrow another read's active observations.
     return verificationFence(() =>
       withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
     );
   }
 
   /**
-   * `guard` is read before and after `inspect`. Inside, a digest of a proof issued for exactly this
-   * guard does not read it a third time; any other proof runs its complete original. The token is
-   * local to this call and dead once it returns. Inside a profile bracket (profileGuardBrackets) the
-   * reads around `inspect` may be the bracket's own reads of the same guard. A failed closing read
-   * loses every proof it covered, exactly as that proof's own failed read would. `guard` is called
-   * without a receiver, so it must be a closure that does not depend on `this` (the Team guard is).
+   * The owner of `guard` reads it once before and once after `inspect`. Inside, a digest of a proof
+   * issued for exactly this guard does not read it a third time; any other proof runs its complete
+   * original. The token is local to this call and dead once it returns. A failed closing read loses
+   * every proof it covered, exactly as that proof's own failed read would. `guard` is called without
+   * a receiver, so it must be a closure that does not depend on `this` (the Team guard is one).
    */
   static withGuard<T>(
     guard: () => void,
@@ -446,9 +430,7 @@ export class PreparedRuntimeProfileIdentity {
   ): T {
     return verificationFence(() =>
       withVerificationPass(() => {
-        const read = () => readTemplateGuard(guard),
-          bracket = ProfileGuardBracket.guard(guard);
-        if (bracket.opens) read();
+        verificationFence(() => checkTemplateGuard(guard()));
         const observation = new ProfileGuardObservation(guard);
         let result: T;
         try {
@@ -459,27 +441,15 @@ export class PreparedRuntimeProfileIdentity {
         } finally {
           observation.close();
         }
-        bracket.close(observation.covered, read);
+        try {
+          verificationFence(() => checkTemplateGuard(guard()));
+        } catch (error) {
+          for (const lose of observation.covered) lose();
+          throw error;
+        }
         return result;
       })
     );
-  }
-
-  /**
-   * One synchronous read-only check whose owner reads `proof` completely right before and right
-   * after `check`. Inside, a read of this proof (directly, through a proof derived from it or
-   * through a member pair read) skips only its original guard, which both boundary reads run
-   * themselves; raw aliases, nominal digests, the Header and metadata are still read every time.
-   * Template guards read by the boundaries bracket the whole scope once (profileGuardBrackets).
-   * This is a bracket, not an observation memo: it spans nested fences because its boundary reads
-   * are outside all of them, and a failed closing read loses `proof` like its own read would. An
-   * original write inside the scope ends the cover for every later read. A scope already covering
-   * `proof` adds nothing. Nothing outlives the synchronous call.
-   */
-  static withCurrent<T>(proof: PreparedRuntimeProfileIdentity, check: () => T): T {
-    if (!PreparedRuntimeProfileIdentity.is(proof)) profileHeld();
-    if (ProfileGuardBracket.covers(proof)) return check();
-    return ProfileGuardBracket.run(proof, 'current', () => proof.assertCurrent(), check);
   }
 
   static #readPairs(
@@ -531,24 +501,26 @@ export class PreparedRuntimeProfileIdentity {
       if (!isDeepStrictEqual(raw(), before)) profileHeld();
       return { raw: before, fresh };
     };
-    // Both complete reads of the base proof bracket the pair; its template guards close once.
-    const selected = ProfileGuardBracket.run(
-      base,
-      'pair',
-      () => base.#current(),
-      () => {
-        const observation = new ProfilePairObservation(base);
-        try {
-          inspect(observation);
-          const value = normalizeMemberProfilePairs(verificationFence(readMetadata));
-          const current = inspect(observation);
-          assertMemberProfilePairsMatch(current.raw, value, current.fresh);
-          return value;
-        } finally {
-          observation.close();
-        }
+    base.#current();
+    const observation = new ProfilePairObservation(base);
+    let selected: MemberProfilePairs | undefined, failure: { error: unknown } | undefined;
+    try {
+      inspect(observation);
+      selected = normalizeMemberProfilePairs(verificationFence(readMetadata));
+      const current = inspect(observation);
+      assertMemberProfilePairsMatch(current.raw, selected, current.fresh);
+    } catch (error) {
+      failure = { error };
+    } finally {
+      observation.close();
+      try {
+        base.#current();
+      } catch (error) {
+        failure ??= { error };
       }
-    );
+    }
+    if (failure) throw failure.error;
+    if (!selected) profileHeld();
     // The closing owner may reenter a public read. It receives no scoped token;
     // recheck every raw alias and nominal after that callback has returned.
     const finalObservation = new ProfilePairObservation(base);
@@ -606,16 +578,9 @@ export class PreparedRuntimeProfileIdentity {
           observation.covered.add(() => {
             lost = true;
           });
-        } else if (
-          !ProfilePairObservation.includes(observation, issued) &&
-          !ProfileGuardBracket.covers(issued)
-        ) {
-          const mark = ProfileGuardBracket.mark();
+        } else if (!ProfilePairObservation.includes(observation, issued)) {
           verificationFence(() => checkTemplateGuard(originalCurrent.call(options)));
           verificationBarrier('opaque-check');
-          ProfileGuardBracket.depend(mark, () => {
-            lost = true;
-          });
         }
         assertParent();
         if (

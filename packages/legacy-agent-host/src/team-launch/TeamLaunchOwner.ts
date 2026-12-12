@@ -580,10 +580,7 @@ export class TeamLaunchOwner {
   /** Native/control continuations capture facts even if the original business grant was revoked. */
   refresh(): void {
     const record = this.options.store.fenced(() => structuredClone(this.load()));
-    // Never hold Team's authority fence while reading Runtime/provider facts. The projection is
-    // pure, so the Runtime owner may bracket it once and project a fresh copy again.
-    const project = () => this.project(structuredClone(record));
-    const projected = this.options.runtime.readProjection?.(project) ?? project();
+    const projected = this.project(record); // Never hold Team's authority fence while reading Runtime/provider facts.
     this.options.store.fenced(() => {
       const current = this.load();
       for (const member of projected.members) {

@@ -14,8 +14,6 @@ import {
   qualifyMemberObservation,
   readMemberProfilePairs,
 } from './createMemberEntry.js';
-import { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
-import { ProfileGuardBracket } from './profileGuardBrackets.js';
 import { readRuntimeCaptureRecord } from './retainedRuntimeCapture.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
@@ -335,7 +333,7 @@ export function createRuntimeLaunchOpeningPorts(
     'entries' | 'runtime' | 'team' | 'isCurrent' | 'isSealed' | 'assertWriter' | 'trackOpening'
   >,
   readLaunch: () => TeamLaunchOwner
-): Pick<RuntimeLaunchPort, 'prepareMember' | 'open' | 'readProjection'> {
+): Pick<RuntimeLaunchPort, 'prepareMember' | 'open'> {
   const { entries, runtime } = options;
   const selected = (memberId: string) => {
     const entry = entries.find((row) => row.profile.memberId === memberId);
@@ -372,23 +370,20 @@ export function createRuntimeLaunchOpeningPorts(
         input = request(entry, launch);
       const profile = structuredClone(entry.profile),
         pairs = readMemberProfilePairs(entry);
-      // The member check and the pair comparison share one bracket of the base proof's guard.
       const stable = () =>
-        withVerificationPass(() =>
-          PreparedRuntimeProfileIdentity.withCurrent(entry.baseProfileIdentity, () => {
-            options.assertWriter();
-            if (
-              options.entries !== entries ||
-              options.runtime !== runtime ||
-              selected(memberId) !== entry ||
-              readLaunch() !== launch ||
-              !isDeepStrictEqual(entry.profile, profile) ||
-              !isDeepStrictEqual(request(entry, launch), input) ||
-              !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
-            )
-              throw new RuntimeOwnerError('hold');
-          })
-        );
+        withVerificationPass(() => {
+          options.assertWriter();
+          if (
+            options.entries !== entries ||
+            options.runtime !== runtime ||
+            selected(memberId) !== entry ||
+            readLaunch() !== launch ||
+            !isDeepStrictEqual(entry.profile, profile) ||
+            !isDeepStrictEqual(request(entry, launch), input) ||
+            !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
+          )
+            throw new RuntimeOwnerError('hold');
+        });
       const assertAttempt: typeof original.assertAttempt = (before, current) => {
         stable();
         const phase = original.assertAttempt(before, current);
@@ -446,6 +441,5 @@ export function createRuntimeLaunchOpeningPorts(
         }
       );
     },
-    readProjection: (project) => ProfileGuardBracket.read(project),
   };
 }

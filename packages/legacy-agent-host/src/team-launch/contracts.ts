@@ -59,11 +59,6 @@ export interface RuntimeLaunchObservation {
 }
 export interface RuntimeLaunchPort {
   read(memberId: string, expectedBinding?: RuntimeBinding): RuntimeLaunchObservation;
-  /**
-   * Run one synchronous, side-effect-free projection of `read` facts. The owner may bracket its
-   * custody guards once around the whole projection and run it again if a closing guard fails.
-   */
-  readProjection?<T>(project: () => T): T;
   captureAuthority?(memberId: string): () => void;
   assertModelReadiness?(
     memberId: string,

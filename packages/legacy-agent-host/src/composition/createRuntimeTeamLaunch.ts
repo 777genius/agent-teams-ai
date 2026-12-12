@@ -639,7 +639,6 @@ export async function prepareRuntimeCaptureProfiles(options: {
   const baseProofs = proofs.rows.map((row) => row.identity);
   const recipeStable = () => {
     try {
-      if (lost) held(); // A Team guard left open by a profile bracket is not read again here.
       if (material.mcpRecipeReferences || recipeOriginal.references) {
         // The whole Team guard brackets all member checks once; base proofs never re-run it per member.
         PreparedRuntimeProfileIdentity.withGuard(stable, (digest) => {
