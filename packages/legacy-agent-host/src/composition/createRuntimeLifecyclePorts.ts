@@ -14,6 +14,7 @@ import {
   qualifyMemberObservation,
   readMemberProfilePairs,
 } from './createMemberEntry.js';
+import { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
 import { readRuntimeCaptureRecord } from './retainedRuntimeCapture.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
@@ -370,20 +371,23 @@ export function createRuntimeLaunchOpeningPorts(
         input = request(entry, launch);
       const profile = structuredClone(entry.profile),
         pairs = readMemberProfilePairs(entry);
+      // The member check and the pair comparison share one bracket of the base proof's guard.
       const stable = () =>
-        withVerificationPass(() => {
-          options.assertWriter();
-          if (
-            options.entries !== entries ||
-            options.runtime !== runtime ||
-            selected(memberId) !== entry ||
-            readLaunch() !== launch ||
-            !isDeepStrictEqual(entry.profile, profile) ||
-            !isDeepStrictEqual(request(entry, launch), input) ||
-            !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
-          )
-            throw new RuntimeOwnerError('hold');
-        });
+        withVerificationPass(() =>
+          PreparedRuntimeProfileIdentity.withCurrent(entry.baseProfileIdentity, () => {
+            options.assertWriter();
+            if (
+              options.entries !== entries ||
+              options.runtime !== runtime ||
+              selected(memberId) !== entry ||
+              readLaunch() !== launch ||
+              !isDeepStrictEqual(entry.profile, profile) ||
+              !isDeepStrictEqual(request(entry, launch), input) ||
+              !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
+            )
+              throw new RuntimeOwnerError('hold');
+          })
+        );
       const assertAttempt: typeof original.assertAttempt = (before, current) => {
         stable();
         const phase = original.assertAttempt(before, current);

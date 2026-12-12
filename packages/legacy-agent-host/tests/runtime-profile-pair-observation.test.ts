@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
-import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
+import { passGuard, verificationBarrier, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import type { MemberProfilePairs } from '../dist/composition/MemberEntry.js';
 import { assertMemberProfilePairsMatch, normalizeMemberProfilePairs } from '../dist/composition/memberProfilePairChecks.js';
@@ -346,4 +346,37 @@ test('one guard brackets nominal checks of every proof issued for it and loses t
     expected[2],
     'an uncovered proof keeps its own state'
   );
+});
+
+test('a current scope reads the base guard only at its boundaries and loses the proof on a failed close', async (t) => {
+  const f = await fixture(t);
+  f.reset();
+  const digest = PreparedRuntimeProfileIdentity.withCurrent(f.base, () => {
+    for (let index = 0; index < 3; index++) {
+      assert.deepEqual(f.read(), f.expected);
+      f.effective.assertCurrent();
+    }
+    return f.base.digest(f.entry.baseProfile);
+  });
+  assert.equal(digest, f.expected.baseConfigurationDigest);
+  assert.equal(f.reads(), 2, 'nested pair, derived and digest reads reuse the two boundary reads');
+  f.reset();
+  assert.deepEqual(f.read(), f.expected);
+  assert.equal(f.reads(), 2, 'the cover never outlives its synchronous call');
+  f.reset();
+  PreparedRuntimeProfileIdentity.withCurrent(f.base, () => {
+    f.read();
+    verificationBarrier('write');
+    f.read();
+  });
+  assert.equal(f.reads(), 4, 'an original write ends the cover for every later read');
+  assert.throws(() =>
+    PreparedRuntimeProfileIdentity.withCurrent(f.base, () => {
+      f.read();
+      writeFileSync(f.path, 'TEST-replacement');
+      f.read();
+    })
+  );
+  writeFileSync(f.path, 'TEST-original');
+  assert.throws(() => f.read(), { code: 'hold' }, 'the failed closing read loses the proof');
 });

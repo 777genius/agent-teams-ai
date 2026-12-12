@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
+import { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
 import { assertLaunchReadinessConsumable } from '../team-launch/launchReadiness.js';
 import { captureMemberProviderAuthority } from './captureMemberProviderAuthority.js';
 import { teamModelProbeProfile } from './teamLaunchModelProbe.js';
@@ -141,33 +142,44 @@ export function prepareRuntimeOpenCodeMember(
   });
   let lost = false,
     observing = 0;
+  const assertEntryCurrent = () => {
+    if (
+      options.isSealed() ||
+      ![...options.entries.values()].includes(entry) ||
+      entry.team !== team ||
+      team.owner !== owner ||
+      entry.baseProfileIdentity !== baseProfileIdentity ||
+      entry.profileIdentity !== profileIdentity ||
+      entry.readProfilePairs !== readProfilePairs ||
+      entry.readProfileOriginal !== readProfileOriginal ||
+      !isDeepStrictEqual(entry.baseProfile, originalBaseProfile) ||
+      !isDeepStrictEqual(entry.profile, originalProfile) ||
+      !isDeepStrictEqual(entry.binding, originalBinding) ||
+      !isDeepStrictEqual(entry.config, originalConfig) ||
+      !isDeepStrictEqual(request, originalRequest)
+    )
+      throw new RuntimeOwnerError('hold');
+  };
+  /** One synchronous member check: the base proof's guard chain (the whole Team recipe) is read at
+   * its two boundaries only, never again by the pair reads and member checks nested inside. */
+  const memberCheck = (check: () => void) => {
+    if (lost) throw new RuntimeOwnerError('hold');
+    PreparedRuntimeProfileIdentity.withCurrent(baseProfileIdentity, check);
+  };
   const assertCurrent = () => {
     if (lost) throw new RuntimeOwnerError('hold');
     try {
-      if (
-        options.isSealed() ||
-        ![...options.entries.values()].includes(entry) ||
-        entry.team !== team ||
-        team.owner !== owner ||
-        entry.baseProfileIdentity !== baseProfileIdentity ||
-        entry.profileIdentity !== profileIdentity ||
-        entry.readProfilePairs !== readProfilePairs ||
-        entry.readProfileOriginal !== readProfileOriginal ||
-        !isDeepStrictEqual(entry.baseProfile, originalBaseProfile) ||
-        !isDeepStrictEqual(entry.profile, originalProfile) ||
-        !isDeepStrictEqual(entry.binding, originalBinding) ||
-        !isDeepStrictEqual(entry.config, originalConfig) ||
-        !isDeepStrictEqual(request, originalRequest)
-      )
-        throw new RuntimeOwnerError('hold');
       // One read-only observation checks the actual profile originals and Team authority at both
       // boundaries. Nested source checks still validate every live in-memory input above and their
       // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
-      if (!observing) {
-        if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
-          throw new RuntimeOwnerError('hold');
-        authority.assertCurrent();
-      }
+      if (observing) assertEntryCurrent();
+      else
+        memberCheck(() => {
+          assertEntryCurrent();
+          if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
+            throw new RuntimeOwnerError('hold');
+          authority.assertCurrent();
+        });
     } catch (error) {
       lost = true;
       throw error;
@@ -184,37 +196,41 @@ export function prepareRuntimeOpenCodeMember(
   /** Account, credential and file sources call `current` for each nested read. Full physical
    * profile/Team checks bracket this read-only scope; effects and asynchronous work are outside it. */
   const observe = <T>(read: () => T): T => {
-    assertCurrent();
-    let result: T;
-    observing++;
-    try {
-      result = read();
-    } finally {
-      observing--;
-    }
-    if (
-      result !== null &&
-      (typeof result === 'object' || typeof result === 'function') &&
-      typeof (result as { then?: unknown }).then === 'function'
-    ) {
-      lost = true;
-      throw new RuntimeOwnerError('hold');
-    }
-    assertCurrent();
+    let result!: T;
+    memberCheck(() => {
+      assertCurrent();
+      observing++;
+      try {
+        result = read();
+      } finally {
+        observing--;
+      }
+      if (
+        result !== null &&
+        (typeof result === 'object' || typeof result === 'function') &&
+        typeof (result as { then?: unknown }).then === 'function'
+      ) {
+        lost = true;
+        throw new RuntimeOwnerError('hold');
+      }
+      assertCurrent();
+    });
     return result;
   };
   let assertReadinessOriginal = () => {};
   const assertPreparationCurrent = () =>
-    withVerificationPass(() => {
-      assertCurrent();
-      if (
-        preparation.launch !== launchAdmission ||
-        launchAdmission?.deadlineMs !== originalDeadlineMs
-      )
-        throw new RuntimeOwnerError('hold');
-      assertReadinessOriginal();
-      preparation.assertCurrent();
-    });
+    withVerificationPass(() =>
+      memberCheck(() => {
+        assertCurrent();
+        if (
+          preparation.launch !== launchAdmission ||
+          launchAdmission?.deadlineMs !== originalDeadlineMs
+        )
+          throw new RuntimeOwnerError('hold');
+        assertReadinessOriginal();
+        preparation.assertCurrent();
+      })
+    );
   const prepareLauncher = async (
     deadlineMs?: number
   ): Promise<PreparedRuntimeMemberLaunch | undefined> => {

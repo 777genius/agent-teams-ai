@@ -7,7 +7,12 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import { verificationBarrier, verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import {
+  originalWriteEpoch,
+  verificationBarrier,
+  verificationFence,
+  withVerificationPass,
+} from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -409,7 +414,8 @@ export class PreparedRuntimeProfileIdentity {
     entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
     readMetadata: () => MemberProfilePairs
   ): MemberProfilePairs {
-    // Public reads and original callbacks cannot borrow another read's active observations.
+    // Public reads and original callbacks cannot borrow another read's active observations; only
+    // an enclosing withCurrent owner's own boundary reads of the base proof cover its guard.
     return verificationFence(() =>
       withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
     );
@@ -450,6 +456,31 @@ export class PreparedRuntimeProfileIdentity {
         return result;
       })
     );
+  }
+
+  /**
+   * One synchronous read-only check whose owner reads `proof` completely right before and right
+   * after `check`. Inside, a read of this proof (directly, through a proof derived from it or
+   * through a member pair read) skips only its original guard, which both boundary reads run
+   * themselves; raw aliases, nominal digests, the Header and metadata are still read every time.
+   * This is a bracket, not an observation memo: it spans nested fences because its boundary reads
+   * are outside all of them, and a failed closing read loses `proof` like its own read would. An
+   * original write inside the scope ends the cover for every later read. A nested scope, and a read
+   * of any other proof, read completely. Nothing outlives the synchronous call.
+   */
+  static withCurrent<T>(proof: PreparedRuntimeProfileIdentity, check: () => T): T {
+    if (!PreparedRuntimeProfileIdentity.is(proof)) profileHeld();
+    if (ProfileCurrentCover.open()) return check();
+    proof.assertCurrent();
+    const cover = ProfileCurrentCover.start(proof);
+    let result: T;
+    try {
+      result = check();
+    } finally {
+      cover.close();
+    }
+    proof.assertCurrent();
+    return result;
   }
 
   static #readPairs(
@@ -578,7 +609,10 @@ export class PreparedRuntimeProfileIdentity {
           observation.covered.add(() => {
             lost = true;
           });
-        } else if (!ProfilePairObservation.includes(observation, issued)) {
+        } else if (
+          !ProfilePairObservation.includes(observation, issued) &&
+          !ProfileCurrentCover.covers(issued)
+        ) {
           verificationFence(() => checkTemplateGuard(originalCurrent.call(options)));
           verificationBarrier('opaque-check');
         }
@@ -692,6 +726,31 @@ class ProfileGuardObservation {
 }
 
 type ProfileObservation = ProfilePairObservation | ProfileGuardObservation;
+
+/** The single live withCurrent bracket; never passed to caller code or retained across an await. */
+class ProfileCurrentCover {
+  static #live: ProfileCurrentCover | undefined;
+  readonly #epoch = originalWriteEpoch();
+  private constructor(readonly proof: PreparedRuntimeProfileIdentity) {}
+  static open(): boolean {
+    return ProfileCurrentCover.#live !== undefined;
+  }
+  static start(proof: PreparedRuntimeProfileIdentity): ProfileCurrentCover {
+    return (ProfileCurrentCover.#live = new ProfileCurrentCover(proof));
+  }
+  static covers(proof: PreparedRuntimeProfileIdentity | undefined): boolean {
+    const cover = ProfileCurrentCover.#live;
+    return (
+      cover !== undefined &&
+      proof !== undefined &&
+      cover.proof === proof &&
+      cover.#epoch === originalWriteEpoch()
+    );
+  }
+  close(): void {
+    if (ProfileCurrentCover.#live === this) ProfileCurrentCover.#live = undefined;
+  }
+}
 
 function profileError(): TeamLaunchError {
   return new TeamLaunchError('hold', 'runtime-profile-original');
