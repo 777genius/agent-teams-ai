@@ -170,10 +170,6 @@ export function GetTokModelPane({
             <p role="alert" className="text-xs text-text-muted" data-testid="gettok-profile-unavailable">
               GetTok did not return distinct names for the available profiles. Refresh the catalog before selecting a model.
             </p>
-          ) : legacyProfileAmbiguous && !profileChoiceExplicit ? (
-            <p role="status" className="text-xs text-text-muted" data-testid="gettok-profile-reselect">
-              Select the profile used for this participant before continuing. The existing model binding will remain unchanged.
-            </p>
           ) : (
             <>
               {profiles.length > 1 && (
@@ -203,7 +199,40 @@ export function GetTokModelPane({
                   </Tabs>
                 </div>
               )}
-              {visibleModels.length === 0 ? (
+              {legacyProfileAmbiguous && !profileChoiceExplicit ? (
+                <p role="status" className="text-xs text-text-muted" data-testid="gettok-profile-reselect">
+                  Select the profile used for this participant before continuing. The existing model binding will remain unchanged.
+                </p>
+              ) : visibleModels.length === 0 ? (
+                <p role="status" className="text-xs">No eligible models are available for this profile.</p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2" data-testid="gettok-model-list">
+                  {visibleModels.map((model) => (
+                    <button
+                      key={`${model.groupId}:${model.subscriptionId}:${model.id}`}
+                      type="button"
+                      data-testid="gettok-model-option"
+                      data-model-id={model.id}
+                      data-group-id={model.groupId}
+                      data-subscription-id={model.subscriptionId}
+                      disabled={!model.available || !picker.canChoose || picker.busy || Boolean(disabledReason)}
+                      onClick={() => {
+                        setProfileChoiceExplicit(true);
+                        setSelectedProfileKey(JSON.stringify([model.groupId, model.subscriptionId]));
+                        void picker.choose(model);
+                      }}
+                      className="rounded-md border border-border p-3 text-left text-sm hover:bg-surface-raised disabled:opacity-50"
+                    >
+                      <span className="block font-medium">{model.displayName}</span>
+                      <span className="mt-1 block text-xs text-text-muted">
+                        {model.available ? 'OpenCode · GetTok subscription' : (model.reason ?? 'Unavailable')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}              {visibleModels.length === 0 ? (
                 <p role="status" className="text-xs">No eligible models are available for this profile.</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2" data-testid="gettok-model-list">

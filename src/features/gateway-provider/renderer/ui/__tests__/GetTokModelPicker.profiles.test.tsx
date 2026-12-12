@@ -114,6 +114,7 @@ describe('GetTok native profile selection', () => {
     const { container, root } = render(selected);
 
     expect(container.querySelector('[data-testid="gettok-profile-reselect"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="gettok-profile-selector"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="gettok-model-list"]')).toBeNull();
 
     act(() => root.unmount());
