@@ -136,14 +136,17 @@ test('retained c226 records remain inspectable without authorizing markerless ma
     assert.deepEqual(input, JSON.parse(publication.publicationJson!));
     assert.equal(input.commandId, publication.commandId);
     assert.equal(input.grant.targetId, publication.sourceId);
-    assert.deepEqual(runtimeSourcePublicationRecord(publication), {
-      revision: publication.revision,
-      previousRevision: input.expectedRevision,
-      commandId: input.commandId,
-      grant: input.grant,
-      candidate: input.candidate,
-      ...(input.intent ? { intent: input.intent } : {}),
-    });
+    assert.deepEqual(
+      readStoredRuntimeSourcePublication(publication, {
+        revision: publication.revision,
+        previousRevision: input.expectedRevision,
+        commandId: input.commandId,
+        grant: input.grant,
+        candidate: input.candidate,
+        ...(input.intent ? { intent: input.intent } : {}),
+      }),
+      input
+    );
     assert.throws(() => assert.equal(command.profileId, profile.management![0]!.profileId));
     assert.equal(publication.selectionFingerprintKdf, undefined);
     assert.equal(command.selectionFingerprintKdf, undefined);
@@ -1125,11 +1128,12 @@ test('original Host rejects old other-project cwd and accepts only its separate 
       cwd: join(evidence.root, 'workspace-other'),
     };
     profile.management!.push(other);
-    evidence.descriptor.management[2].profileId = other.profileId;
+    const descriptor = structuredClone(evidence.descriptor);
+    descriptor.management[2].profileId = other.profileId;
     const corrected = captureDesktopV2ManagementAuthority(
       evidence.root,
       profile,
-      evidence.descriptor
+      descriptor
     );
     assert.deepEqual(
       corrected.grants.map((grant) => selectRuntimeSourceSeed(profile, grant).profileId),
