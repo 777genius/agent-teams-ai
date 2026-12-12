@@ -381,7 +381,8 @@ export function invokeBounded<T>(
   namespace: keyof ElectronAPI,
   method: string,
   payload?: unknown,
-  timeoutMs = 30_000
+  // A launching team keeps the Host busy for tens of seconds while members open.
+  timeoutMs = 90_000
 ): Promise<T> {
   return withDeadline(
     `${namespace}.${method}`,
