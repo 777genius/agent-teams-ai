@@ -496,9 +496,14 @@ test(
       providerId: 'TEST-provider',
       methodIndex: 0,
     };
+    const identity = {
+      operationId: input.operationId,
+      profileId: input.profileId,
+      configRevision: input.configRevision,
+    };
     try {
       await oauth.start(input);
-      assert.equal((await oauth.cancel(input)).phase, 'cancelled');
+      assert.equal((await oauth.cancel(identity)).phase, 'cancelled');
       const saved = f.store.read(input.operationId);
       assert.ok(saved?.kind === 'oauth');
       assert.equal(saved.resourceHeld, false);
@@ -560,7 +565,7 @@ test(
         ),
         { ok: false, code: 'conflict' }
       );
-      assert.equal((await cold.management.oauth.cancel(input)).phase, 'cancelled');
+      assert.equal((await cold.management.oauth.cancel(identity)).phase, 'cancelled');
       assert.deepEqual(f.files(), before);
       assert.equal(nativeConstructions, 1);
       for (const spy of forbidden) assert.equal(spy.mock.callCount(), 0);
