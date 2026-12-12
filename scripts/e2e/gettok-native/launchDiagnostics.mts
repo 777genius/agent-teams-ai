@@ -244,7 +244,7 @@ function readLaunchDialogUi(): LaunchDialogUi {
         .filter(Boolean)
     : [];
   // Arbitrary UI/Host messages stay in the renderer; only closed facts cross evaluate.
-  const text = dialog ? visible(dialog).slice(0, 1800) : '';
+  const text = dialog ? visible(dialog) : '';
   return { dialogOpen: Boolean(dialog), checking: /checking/i.test(text),
     errorNoticePresent: notices.length > 0,
     failure: notices.length > 0 ? 'notice'

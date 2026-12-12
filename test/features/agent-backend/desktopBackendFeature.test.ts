@@ -953,11 +953,18 @@ it('uses two lazily captured subprocess hosts and captured context grants for fi
         permissions: 'bypass' as const, effort: 'high' as const }] } };
     const beforeStarts = await readFile(join(workspace, 'launch-starts'), 'utf8');
     const beforeProbes = await readFile(join(workspace, 'probe-requests'), 'utf8');
-    expect(await invoke(trusted, { handle: { handleId: 'opaque-A' }, commandId: 'initial-start',
-      operation: 'team.launch.start', payload: initialPayload })).toMatchObject({
+    const initialStartedAt = performance.now();
+    const initialResult = await invoke(trusted, { handle: { handleId: 'opaque-A' }, commandId: 'initial-start',
+      operation: 'team.launch.start', payload: initialPayload });
+    const initialElapsedMs = performance.now() - initialStartedAt;
+    const afterStarts = await readFile(join(workspace, 'launch-starts'), 'utf8');
+    expect(initialResult, JSON.stringify({
+      response: initialResult, elapsedMs: initialElapsedMs,
+      originalRequestTimeoutMs: setup.descriptor.owners[0].profile.requestTimeoutMs,
+      startRequestRecorded: afterStarts !== beforeStarts,
+    })).toMatchObject({
       ok: true, value: { launchId: 'initial-launch', admission: { commandId: 'initial-start' } },
     });
-    const afterStarts = await readFile(join(workspace, 'launch-starts'), 'utf8');
     expect(afterStarts.startsWith(beforeStarts)).toBe(true);
     const initialLines = afterStarts.slice(beforeStarts.length).trim().split('\n');
     expect(initialLines).toHaveLength(1);

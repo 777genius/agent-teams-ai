@@ -68,15 +68,17 @@ const diagnosticOperations = [
   ['window.electronAPI.schedules.triggerNow(', 'schedule-trigger-now'],
   ['window.electronAPI.startup.getStatus(', 'startup-status'],
 ] as const;
-type DiagnosticOperation = (typeof diagnosticOperations)[number][1] | 'renderer-evaluate';
+type DiagnosticOperation = (typeof diagnosticOperations)[number][1] | 'renderer-evaluate' | 'renderer-bridge';
 let diagnosticStage: { label: DiagnosticStage; startedAtMs: number } = {
   label: 'startup', startedAtMs: Date.now(),
 };
 interface DiagnosticEvaluation {
   label: DiagnosticOperation; startedAtMs: number; finishedAtMs?: number;
   outcome: 'pending' | 'fulfilled' | 'rejected';
+  connectionOrdinal: number; attemptNumber: number; fulfilledBefore: number; bridgeResult?: boolean;
 }
 let lastEvaluation: DiagnosticEvaluation | null = null;
+let observedConnectionCount = 0;
 
 function noteStage(label: DiagnosticStage): void {
   diagnosticStage = { label, startedAtMs: Date.now() };
@@ -85,18 +87,26 @@ function noteStage(label: DiagnosticStage): void {
 
 /** Record fixed labels only: never serialize renderer expressions or IPC arguments. */
 function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof cdp> {
+  const connectionOrdinal = ++observedConnectionCount;
+  let attempts = 0, fulfilled = 0;
   const evaluate = client.evaluate.bind(client);
   client.evaluate = async (...args: [expression: string, timeoutMs?: number]) => {
     const [expression] = args;
+    const bridge = expression ===
+      '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()';
     const operation: DiagnosticEvaluation = {
-      label: diagnosticOperations.find(([prefix]) => expression.includes(prefix))?.[1]
-        ?? 'renderer-evaluate',
+      label: bridge ? 'renderer-bridge' :
+        diagnosticOperations.find(([prefix]) => expression.includes(prefix))?.[1]
+          ?? 'renderer-evaluate',
+      connectionOrdinal, attemptNumber: ++attempts, fulfilledBefore: fulfilled,
       startedAtMs: Date.now(), outcome: 'pending',
     };
     lastEvaluation = operation;
     try {
       const result = await evaluate(...args);
       operation.outcome = 'fulfilled';
+      fulfilled += 1;
+      if (bridge && typeof result === 'boolean') operation.bridgeResult = result;
       return result;
     } catch (error) {
       operation.outcome = 'rejected';
@@ -117,6 +127,10 @@ function failureDiagnostics() {
     operation: lastEvaluation ? {
       label: lastEvaluation.label,
       outcome: lastEvaluation.outcome,
+      connectionOrdinal: lastEvaluation.connectionOrdinal,
+      attemptNumber: lastEvaluation.attemptNumber,
+      fulfilledBefore: lastEvaluation.fulfilledBefore,
+      bridgeResult: lastEvaluation.bridgeResult,
       elapsedMs: Math.max(0, (lastEvaluation.finishedAtMs ?? now) - lastEvaluation.startedAtMs),
     } : null,
   };

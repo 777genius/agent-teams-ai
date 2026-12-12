@@ -5,6 +5,9 @@ import { runInNewContext } from 'node:vm';
 
 import {
   captureNativeLaunchAcceptanceFailure,
+  launchDialogChecking,
+  launchDialogError,
+  readLaunchDialog,
   nativeLaunchDiagnostics,
 } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
 import { launchOwnedTeam } from '../../scripts/e2e/gettok-native/teamFlow.mts';
@@ -424,6 +427,28 @@ await test('a rejected launch before acceptance does not query another latest pa
   );
   assert.equal(reads, 0);
 });
+
+for (const status of ['Checking models', 'Runtime environment is not available - launch is blocked']) {
+  await test('the original dialog observation classifies a long footer without exporting private text: ' + status, async () => {
+    const privateValues = [secret, hostTeam, hostExecution, hostRun];
+    const prefix = 'Participant '.repeat(200) + privateValues.join(' ');
+    const observations = { dialogs: [] as unknown[], submissions: 0 };
+    const page = hostRenderer({}, undefined,
+      { dialogOpen: true, text: prefix + ' ' + status, errorNotice: null }, observations);
+    const ui = await readLaunchDialog(page);
+    const checking = status === 'Checking models';
+    assert.deepEqual(ui, {
+      dialogOpen: true, checking, errorNoticePresent: false,
+      failure: checking ? null : 'blocked',
+    });
+    assert.equal(launchDialogChecking(ui), checking);
+    assert.equal(launchDialogError(ui), checking ? null : 'blocked');
+    assert.equal(observations.dialogs.length, 1);
+    assert.equal(observations.submissions, 0);
+    for (const value of privateValues)
+      assert(!JSON.stringify({ ui, observed: observations.dialogs }).includes(value));
+  });
+}
 
 for (const clearsBeforeExpiry of [false, true]) {
   await test(clearsBeforeExpiry

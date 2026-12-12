@@ -130,6 +130,7 @@ function bridgeFixture(t: TestContext) {
   const pauses: number[] = [];
   let onSend = (_socket: EventEmitter, _request: WireRequest, _client: TimedClient): void => {};
   const context = { assert, Date, isCdpCommandTimeout: transport.isCdpCommandTimeout,
+    observedConnectionCount: 0,
     cdp: null as TimedClient | null, lastReconnectMs: 0, lastEvaluation: null, diagnosticOperations: [],
     pause: async (ms: number) => { pauses.push(ms); t.mock.timers.tick(ms); },
     reconnectRenderer: async () => false };

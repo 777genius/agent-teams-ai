@@ -1367,9 +1367,33 @@ for (const catchInner of [false, true]) {
 
 for (const fileVersion of [1, 2] as const)
   test('the actual Runtime restore completes selected-file checkpoint v' + fileVersion + ' before opening custody is claimed',
-  { timeout: 600000 }, async t => {
+  // Open and Restore each retain their own 30s operation budget; allow the remaining
+  // fixture, checkpoint, Stop, cold restart and cleanup work within the full lifecycle.
+  { timeout: 120000 }, async t => {
+    type RestorePhase = 'fixture-start' | 'fixture-returned' | 'initial-open-start' | 'initial-open-returned' |
+      'checkpoint-start' | 'checkpoint-returned' | 'stop-start' | 'stop-returned' |
+      'cold-restart-start' | 'cold-restart-returned' | 'restore-start' | 'restore-returned' |
+      'with-file-key-entered' | 'with-file-key-returned' | 'body-completed';
+    const startedAtMs = Date.now(), phases: { phase: RestorePhase; atMs: number }[] = [];
+    const markPhase = (phase: RestorePhase) => {
+      try {
+        if (phases.length < 15 && !phases.some(row => row.phase === phase))
+          phases.push({ phase, atMs: Date.now() });
+      } catch { /* Observation cannot replace the original result. */ }
+    };
+    let phasesEmitted = false;
+    const emitPhases = () => {
+      if (phasesEmitted) return;
+      phasesEmitted = true;
+      try {
+        console.error('TEST_SELECTED_FILE_RESTORE_PHASES ' + JSON.stringify({ fileVersion, startedAtMs, phases }));
+      } catch { /* Reporting cannot replace the original failure or cleanup. */ }
+    };
+    t.signal.addEventListener('abort', emitPhases, { once: true });
+    t.after(() => { t.signal.removeEventListener('abort', emitPhases); emitPhases(); });
     let originalFile: AcceptedOpenCodeV2FileKey | undefined;
     let completedAccounts = 0;
+    markPhase('fixture-start');
     const f = await openCodeInitialFixture(t, { key: '{file:./TEST-selected-key}', fileContent: 'TEST-native-file-key',
       async onOpen(context) {
         const account = context.preparedOpenCodeAccount;
@@ -1416,7 +1440,10 @@ for (const fileVersion of [1, 2] as const)
         account.configuration.bindRunningSession();
       },
     });
+    markPhase('fixture-returned');
+    markPhase('initial-open-start');
     const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+    markPhase('initial-open-returned');
     assert.equal(opened.ok, true, JSON.stringify(opened)); assert.equal(f.opens(), 1);
     assert.ok(originalFile);
     const originalContext = f.contexts[0]!, account = originalContext.preparedOpenCodeAccount;
@@ -1435,13 +1462,19 @@ for (const fileVersion of [1, 2] as const)
           binding: originalMemberBinding,
           proof: originalProof, nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: originalProof.scopeDigest,
         });
+    markPhase('checkpoint-start');
     const checkpoint = await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-file-original' }) as {
       ok: boolean; value: { status: string; reference: string } };
+    markPhase('checkpoint-returned');
     assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');
     const retained = new FileRuntimeStore(f.root);
     const originalOpaque = JSON.stringify(retained.readCheckpointPayload(checkpoint.value.reference));
+    markPhase('stop-start');
     assert.equal((await f.rpc('runtime.stop', f.target) as { ok: boolean }).ok, true);
+    markPhase('stop-returned');
+    markPhase('cold-restart-start');
     await f.restart();
+    markPhase('cold-restart-returned');
     const originalWithFileKey = PreparedOpenCodeAccount.prototype.withFileKey;
     const assertBeforeClaim = () => {
       const records = new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
@@ -1453,18 +1486,22 @@ for (const fileVersion of [1, 2] as const)
     t.mock.method(PreparedOpenCodeAccount.prototype, 'withFileKey', async function (
       this: PreparedOpenCodeAccount, ...args: Parameters<PreparedOpenCodeAccount['withFileKey']>
     ) {
+      markPhase('with-file-key-entered');
       assertBeforeClaim();
       assert.ok(args[3] instanceof PreparedOpenCodeV2EmbeddedCheckpoint);
       assert.equal(args[1], args[3].fileKeyOriginal, 'only this exact checkpoint proof can finish its account');
       const configuration = this.configuration;
       const prepared = await originalWithFileKey.apply(this, args);
+      markPhase('with-file-key-returned');
       assert.equal(prepared.configuration, configuration, 'completion preserves the same captured configuration');
       assertBeforeClaim(); completedAccounts++;
       return prepared;
     });
+    markPhase('restore-start');
     const resumed = await f.rpc('runtime.restore', { ...f.target,
       expectedGeneration: originalContext.endpoint.binding.generation, reference: checkpoint.value.reference,
     }, { commandId: 'TEST-file-original-restore' }) as { ok: boolean };
+    markPhase('restore-returned');
     assert.equal(resumed.ok, true, JSON.stringify(resumed));
     assert.equal(completedAccounts, 1); assert.equal(f.opens(), 2);
     assert.equal(f.contexts[1]!.isCurrent(), true);
@@ -1477,6 +1514,7 @@ for (const fileVersion of [1, 2] as const)
       restoredContext.endpoint.binding, restoredContext.request),
       runtimeDigest(openCodeV2MemberBindingSelection(restoredContext.profile, restoredContext.endpoint.binding)));
     assert.equal(JSON.stringify(retained.readCheckpointPayload(checkpoint.value.reference)), originalOpaque);
+    markPhase('body-completed');
   });
 
 
@@ -3743,7 +3781,9 @@ async function crashRetainedOpenCodeProducer(t: TestContext, root: string): Prom
 
 for (const deny of [false, true]) {
   const name = 'C10 actual OpenCode producer keeps a crashed original claim: revoke=' + deny;
-  test(name, { timeout: 600000 }, async (t) => {
+  // Compose the separate 30s Open and original 30s Restore; cold recovery keeps that cutoff.
+  // The remaining 60s bounds fixture, process, checkpoint, restart and cleanup work together.
+  test(name, { timeout: 120000 }, async (t) => {
     const childRoot = process.env.AGENT_TEAMS_TEST_C10_CRASH_ROOT;
     if (childRoot !== undefined) {
       assert.equal(realpathSync(childRoot), childRoot);

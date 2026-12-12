@@ -232,10 +232,10 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
           externalDirectory: 'deny' },
         nativeOptions: { providerId: 'TEST-local', agent: 'TEST-member', toolApprovalMode: 'manual',
           instructions: `${CONTEXT_MARKER}. You are carol of test-native-team working only in ${join(root, 'workspace')}.` },
-        // TEST readiness includes cold startup and custody/policy readback; the
-        // original Darwin x64 trace reached the initial context PUT at 60.7s.
+        // Match the ordinary Desktop member budget from buildHostProfile.
+        // Embedded engine, RPC and read-only snapshot deadlines remain independent.
         limits: { queuedInputs: 2, inputBytes: 8192, outputBytes: 1_000_000,
-          outputEvents: 1500, pendingInteractions: 4, timeoutMs: 120_000 },
+          outputEvents: 1500, pendingInteractions: 4, timeoutMs: 300_000 },
       }] },
     };
     const globalDirectory = join(root, 'home/.config/opencode');
@@ -336,7 +336,7 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     const replies = new Set<string>();
     for (const command of commands) {
     const original = await host.rpc('team.execute', command); originals.push(original);
-    // One post-ACK TEST window from the captured runtime policy (120s here), including approvals.
+    // One post-ACK TEST window from the captured runtime policy, including approvals.
     // A smaller selected ceiling stays smaller; no progress/read/grant renews this anchor.
     const observation = captureNativeInputObservation(profile.runtime!.members[0]!.limits.timeoutMs, startedAt);
     inputObservationWindows.push(observation.evidence);
@@ -525,7 +525,7 @@ if (process.env.OPENCODE_V2_PACKAGED_GO !== '1')
     // Windows bf604 reached the second input at 245s; the old outer 300s
     // watchdog cancelled its still-current 120s window before cold Resume.
     // Ten minutes is a bounded aggregate TEST allowance, not a product deadline.
-    // Original startup/input/RPC/disposal cutoffs and all assertions stay fixed.
+    // Each phase retains its captured cutoff; this outer watchdog does not renew it.
     // Exact c57 Darwin x64 receipt completed both turns and cold restore in 323s.
     timeout: process.platform === 'win32' ? 600_000 :
       process.platform === 'darwin' && process.arch === 'x64' ? 420_000 : 300_000,
