@@ -7,6 +7,7 @@ import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/ope
 import {
   fetchOpenCodeNative,
   isOpenCodeRequestTimeout,
+  isOpenCodeStaleSocket,
   openCodeCallerSignal,
 } from '../dist/adapters/providers/fetchOpenCodeNative.js';
 import { collectGarbage } from './stalled-native-reply.ts';
@@ -51,6 +52,55 @@ test(
     assert.ok(Date.now() - aborted < 2_000, 'the in-flight native call ends with its caller abort');
   }
 );
+
+test('a native read survives a closed keep-alive socket; a mutation is never repeated', async (t) => {
+  const seen: string[] = [];
+  let drops = 0;
+  const server = createServer((request, response) => {
+    seen.push(request.method!);
+    // The server closes the socket before any response, as with a stale pooled connection.
+    if (drops > 0) {
+      drops--;
+      request.socket.destroy();
+      return;
+    }
+    response.setHeader('content-type', 'application/json');
+    response.end('{"TEST":true}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/session/ses_TEST`;
+  const send = (method: 'GET' | 'POST') => {
+    const init: RequestInit = {
+      method,
+      ...(method === 'POST' ? { body: '{}' } : {}),
+      signal: new AbortController().signal,
+    };
+    const request = new Request(url, init);
+    return fetchOpenCodeNative(fetch, request, new Headers(), openCodeCallerSignal(url, init));
+  };
+
+  drops = 2;
+  const read = await send('GET');
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), { TEST: true });
+  assert.deepEqual(seen, ['GET', 'GET', 'GET'], 'bounded resend of the same read');
+
+  seen.length = 0;
+  drops = 3;
+  const exhausted = await send('GET').catch((error: unknown) => error);
+  assert.equal(isOpenCodeStaleSocket(exhausted), true, 'the original transport error surfaces');
+  assert.deepEqual(seen, ['GET', 'GET', 'GET'], 'the resend budget is finite');
+
+  seen.length = 0;
+  drops = 1;
+  const mutation = await send('POST').catch((error: unknown) => error);
+  assert.equal(isOpenCodeStaleSocket(mutation), true);
+  assert.deepEqual(seen, ['POST'], 'a native mutation is never sent twice');
+});
 
 test('only an explicit caller signal is passed on, never a Request-derived one', () => {
   const controller = new AbortController();
