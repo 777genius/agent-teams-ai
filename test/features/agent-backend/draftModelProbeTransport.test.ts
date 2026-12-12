@@ -92,6 +92,38 @@ it('preserves desired provider/workspace and the original model intent through a
       payload: request.payload,
       control: false,
     });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      for (const [phase, remainingMs, allowed] of [
+        ['running', 195_000, true],
+        ['running', 195_001, false],
+        ['held', 1_815_000, true],
+        ['held', 1_815_001, false],
+        ['cancelled', 195_000, true],
+        ['cancelled', 195_001, false],
+        ['completed', 1_815_000, true],
+        ['completed', 1_815_001, false],
+      ] as const) {
+        const value = {
+          ...request.payload,
+          commandId: request.commandId,
+          phase,
+          ok: phase === 'completed',
+          expiresAt: 1_000_000 + remainingMs,
+        };
+        router.request.mockClear();
+        router.request.mockResolvedValue({ ok: true, value });
+        const expected = allowed
+          ? { ok: true, value }
+          : { ok: false, code: 'hold', outcome: 'unknown' };
+        expect(await bridge.invoke(request)).toEqual(expected);
+        expect(await http.invoke(request)).toEqual(expected);
+        expect(router.request).toHaveBeenCalledTimes(2);
+        expect(router.lookup).not.toHaveBeenCalled();
+      }
+    } finally {
+      clock.mockRestore();
+    }
     router.request.mockClear();
     for (const draft of [
       { ...request.payload.draft, executable: '/PRIVATE/cli' },

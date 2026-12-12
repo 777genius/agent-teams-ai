@@ -861,14 +861,14 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode, diagnostic: (me
   const input = { ...start, providerId, modelId: providerId + '/TEST-model', context: 'b'.repeat(64) };
   let ordinaryRuns = 0, ordinaryCloses = 0, coordinationRuns = 0, coordinationCloses = 0;
   const requests: string[] = [], sequence: string[] = [], nativeRequests: string[] = [];
-  const deadline = Date.now() + 5000;
+  let deadline = 0;
   const phases: { phase: string; at: number }[] = [];
   const mark = (phase: string) => { phases.push({ phase, at: Date.now() }); };
   let bodyFailed = false;
   const report = (phase: string, error?: unknown, clean?: boolean) => {
     try {
       mark(phase);
-      diagnostic(JSON.stringify({ mode, deadline, phases, clean, ordinaryRuns, ordinaryCloses,
+      diagnostic(JSON.stringify({ mode, admitted: deadline !== 0, deadline: deadline || undefined, phases, clean, ordinaryRuns, ordinaryCloses,
         coordinationRuns, coordinationCloses, requests, sequence, nativeRequests,
         error: error === undefined ? undefined : inspect(error, { depth: 4 }) }));
     } catch { /* An observation cannot replace the original failure. */ }
@@ -988,6 +988,8 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode, diagnostic: (me
       assert.throws(() => createOpenCodeLocalModelReadiness(profile, input, () => true, adapters, undefined, prepared), { code: 'held' });
       assert.equal(ordinaryRuns, 0); return;
     }
+    // The original owner admits only after account preparation; keep one cutoff through cleanup.
+    deadline = Date.now() + 5000;
     probe = createOpenCodeLocalModelReadiness(profile, input, () => true, adapters, undefined, prepared);
     mark('probe-created');
     assert.equal(ordinaryRuns, 0); assert.equal(requests.length, 0);

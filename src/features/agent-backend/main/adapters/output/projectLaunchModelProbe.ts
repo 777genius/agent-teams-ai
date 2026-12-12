@@ -1,4 +1,7 @@
-import { LAUNCH_EVIDENCE_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+import {
+  LAUNCH_EVIDENCE_MAX_MS,
+  PURPOSE_PROBE_MAX_MS,
+} from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 
 import type { BackendLaunchModelProbe } from '../../../contracts/launch';
 import type { BackendOperationRequest } from '../../../contracts/operations';
@@ -32,8 +35,13 @@ export function projectLaunchModelProbe(
     (value.ok && value.phase !== 'completed') ||
     !Number.isSafeInteger(value.expiresAt) ||
     Number(value.expiresAt) < 1 ||
-    // A completed Launch check stays evidence for its whole capture epoch, never past the hard ceiling.
-    Number(value.expiresAt) > Date.now() + LAUNCH_EVIDENCE_MAX_MS + PROBE_EXPIRY_SLACK_MS
+    // A held projection can retain a completed original's evidence cutoff without granting readiness.
+    Number(value.expiresAt) >
+      Date.now() +
+        (value.phase === 'completed' || value.phase === 'held'
+          ? LAUNCH_EVIDENCE_MAX_MS
+          : PURPOSE_PROBE_MAX_MS) +
+        PROBE_EXPIRY_SLACK_MS
   )
     throw new Error('Invalid launch model probe');
   const result: BackendLaunchModelProbe = {
