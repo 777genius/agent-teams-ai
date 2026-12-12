@@ -348,7 +348,15 @@ test('selected native Desktop acceptance is required by the existing Full qualif
   assert.match(job, /printf 'TMPDIR=%s\\n' "\$RUNNER_TEMP" >> "\$GITHUB_ENV"/);
   assert.doesNotMatch(job, /continue-on-error:/);
   assert.match(job, /OPENCODE_V1_V2_COEXISTENCE_GO: '1'/);
-  assert.match(job, /node --test scripts\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts/);
+  assert.match(job, /dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --retained-opencode-coexistence/);
+  const retainedSession = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
+  assert.match(retainedSession, /const retainedOpenCode = process\.argv\.includes\('--retained-opencode-coexistence'\);/);
+  assert.match(retainedSession,
+    /if \(retainedOpenCode\) \{\s*assert\.equal\(process\.env\.OPENCODE_V1_V2_COEXISTENCE_GO, '1'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--retained-opencode-coexistence'\]\);/);
+  assert.match(retainedSession,
+    /const harness = start\(process\.execPath, retainedOpenCode \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
+  assert.match(retainedSession,
+    /const exitCode = await new Promise<number>\(\(resolve\) => \{\s*harness\.once\('error', \(\) => resolve\(1\)\);\s*harness\.once\('exit', \(code\) => resolve\(code \?\? 1\)\);\s*\}\);\s*process\.exitCode = exitCode;/);
   assert.match(job, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);
   assert.match(job, /path: \.runtime-download\/TEST-retained-runtime-source/);
   assert.match(job, /repository: 777genius\/agent_teams_orchestrator\n {10}ref: f5c69c2e9024ffc36a5db5eafe30f53539b52f62/);

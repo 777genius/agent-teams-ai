@@ -26,6 +26,8 @@ if (process.type === 'browser' && process.versions.electron) {
   assert.ok(tarball.length > 0 && tarball.length < 256 * 1024);
   assert.equal(sha(tarball), fixture.tarball.sha256);
   assert.equal('sha512-' + createHash('sha512').update(tarball).digest('base64'), fixture.integrity);
+  assert.equal(fixture.latestMetadata.version, '0.169.0');
+  const qualifiedUrl = 'https://registry.npmjs.org/%40openai%2Fcodex/' + fixture.latestMetadata.version;
   const log = join(fixture.root, 'registry.ndjson');
   let calls = 0, platforms = 0, downloads = 0;
   const effect = value => appendFileSync(log, JSON.stringify({ pid: process.pid, ...value }) + '\n', { mode: 0o600 });
@@ -34,7 +36,7 @@ if (process.type === 'browser' && process.versions.electron) {
   effect({ event: 'armed', processType: process.type, electron: process.versions.electron, fixtureSha256: sha(bytes) });
   globalThis.fetch = async (input, options) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const kind = url === fixture.latestUrl ? 'latest' : url === fixture.platformUrl ? 'platform' : url === fixture.tarballUrl ? 'tarball' : undefined;
+    const kind = url === fixture.latestUrl || url === qualifiedUrl ? 'latest' : url === fixture.platformUrl ? 'platform' : url === fixture.tarballUrl ? 'tarball' : undefined;
     if (!kind) {
       const parsed = new URL(url);
       if (parsed.hostname === 'registry.npmjs.org' && /(?:@|%40)openai(?:\/|%2f)codex/i.test(parsed.pathname)) {

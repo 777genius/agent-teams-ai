@@ -2,9 +2,11 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -62,6 +64,7 @@ afterEach(async () => {
 it.skipIf(process.platform === 'win32')('selects the finite installer source with cold and warm shell PATH, then yields to the installed source', async () => {
   const { prepareDesktopEmulatedCodexInstaller } = await import('../../scripts/legacy-agent-host/desktop-emulated-codex-installer-fixture');
   const { CodexBinaryResolver } = await import('@main/services/infrastructure/codexAppServer/CodexBinaryResolver');
+  const { getPreferredQualifiedCodexVersion } = await import('@agent-teams/legacy-agent-host/runtime-sources');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-desktop-backend-')));
   selected.root = root;
   const node = await realpath(process.execPath);
@@ -81,6 +84,29 @@ it.skipIf(process.platform === 'win32')('selects the finite installer source wit
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   Object.defineProperty(process, 'arch', { value: 'arm64', configurable: true });
   const installer = await prepareDesktopEmulatedCodexInstaller(fixture, resolve(import.meta.dirname, '../..'), sources);
+  const qualifiedVersion = getPreferredQualifiedCodexVersion('darwin', 'arm64');
+  expect(qualifiedVersion).toBe(installer.binaryVersionB);
+  const metadata = JSON.parse(await readFile(installer.fixture.path, 'utf8'));
+  const nativeFetch = vi.fn<typeof fetch>(async () => {
+    throw new Error('No registry network fallback is allowed in this test');
+  });
+  const registry = {
+    require: createRequire(import.meta.url), __filename: installer.preload.path, Buffer, URL, Response,
+    process: { type: 'browser', versions: { electron: 'TEST' }, platform: 'darwin', arch: 'arm64',
+      pid: process.pid, env: fixture.appEnvironment },
+    fetch: nativeFetch as typeof fetch,
+  };
+  runInNewContext(await readFile(installer.preload.path, 'utf8'), registry);
+  const packageUrl = 'https://registry.npmjs.org/%40openai%2Fcodex/';
+  for (const version of [qualifiedVersion, 'latest']) {
+    const response = await registry.fetch(packageUrl + version);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(metadata.latestMetadata);
+  }
+  await expect(registry.fetch(packageUrl + '0.170.0')).rejects.toThrow(
+    'TEST Codex registry refuses any other package request'
+  );
+  expect(nativeFetch).not.toHaveBeenCalled();
   expect(fixture.appEnvironment.CODEX_CLI_PATH).toBeUndefined();
   vi.stubEnv('PATH', fixture.appEnvironment.PATH);
   vi.stubEnv('CODEX_CLI_PATH', undefined);

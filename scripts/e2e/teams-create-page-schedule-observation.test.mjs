@@ -626,11 +626,12 @@ function actualOrganizationCreationWait({ publishedAt = Infinity, editorClosedAt
   const classEnd = source.indexOf('\nasync function waitForProcessGroupExit(', classStart);
   const label = source.indexOf("'organization team saved and editor closed'");
   const waitStart = source.lastIndexOf('    await cdp.waitFor(', label);
-  const waitEnd = source.indexOf('\n    const structure =', label);
+  const waitEnd = source.indexOf('\n    const orgCreated =', label);
   assert.ok(classStart > 0 && classEnd > classStart && waitStart > classEnd && waitEnd > label);
   const state = { now: 0, reads: 0, timeouts: [] }, orgTeamName = 'org-team-e2e-observed';
-  const teamByName = { 'org-team-e2e-foreign': { teamName: 'org-team-e2e-foreign' } };
-  if (wrongEntry) teamByName[orgTeamName] = { teamName: 'org-team-e2e-foreign' };
+  const orgSelection = 'host-team:TEST-original';
+  const teamByName = { 'host-team:TEST-foreign': { teamName: 'host-team:TEST-foreign', displayName: 'org-team-e2e-foreign' } };
+  if (wrongEntry) teamByName[orgSelection] = { teamName: orgSelection, displayName: 'org-team-e2e-foreign' };
   const document = { querySelector: () => state.now < editorClosedAt ? {} : null };
   const window = { __agentTeamsDevStore: { getState: () => ({ teamByName }) } };
   const { CdpClient, wait } = runInNewContext(
@@ -642,7 +643,7 @@ function actualOrganizationCreationWait({ publishedAt = Infinity, editorClosedAt
   const cdp = new CdpClient({ on() {} });
   cdp.evaluate = async expression => {
     state.reads++;
-    if (state.now >= publishedAt) teamByName[orgTeamName] = { teamName: orgTeamName };
+    if (state.now >= publishedAt) teamByName[orgSelection] = { teamName: orgSelection, displayName: orgTeamName };
     return runInNewContext(expression, { document, window });
   };
   const originalWait = cdp.waitFor.bind(cdp);

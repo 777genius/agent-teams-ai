@@ -14,16 +14,16 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { expect, it, vi } from 'vitest';
+
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/composition/ManagementFingerprintIdentity.js';
 import { ManagementResourceFence } from '../../../packages/legacy-agent-host/dist/management/ManagementResourceFence.js';
 import { OAuthOperationOwner } from '../../../packages/legacy-agent-host/dist/management/OAuthOperationOwner.js';
 import { PreparedManagementTargets } from '../../../packages/legacy-agent-host/dist/management/PreparedManagementTargets.js';
-import { ManagementFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/composition/ManagementFingerprintIdentity.js';
-import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
-
-import { createCapturedRuntimeProviderManagementClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient';
 import { CapturedProviderOAuth } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedProviderOAuth';
+import { createCapturedRuntimeProviderManagementClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient';
 import {
   FileProviderOAuthIntentStore,
   oauthIntentValues,
@@ -1651,7 +1651,7 @@ it.each(['current', 'stale', 'journal', 'successor', 'listener-stale'] as const)
         expect(coldProgress[0]?.authorizationUrl).toBeUndefined();
       }
       expect(second).toHaveBeenCalledTimes(mode === 'current' ? 1 : 0);
-      expect(f.deps.restore).toHaveBeenCalledExactlyOnceWith(originalIntent);
+      expect(f.deps.restore).toHaveBeenCalledExactlyOnceWith(originalIntent, 'cancel');
       expect(f.calls.filter((call) => call.operation === 'oauth.start')).toHaveLength(1);
       expect(f.calls.filter((call) => call.operation === 'oauth.complete')).toEqual([]);
       expect(f.openExternal).toHaveBeenCalledTimes(1);

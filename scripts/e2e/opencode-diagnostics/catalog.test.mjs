@@ -88,10 +88,10 @@ const catalogSources = ['opencode', 'anthropic', 'google', 'openrouter'];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nativeRequestBudgetMs = 12000;
 
-async function settledFixtureAudit(read, deadline, { now = Date.now, wait = pause } = {}) {
+async function settledFixtureAudit(read, deadline, { expectedRequests = 16, now = Date.now, wait = pause } = {}) {
   let calls = await read();
   const original = nativeCatalogRequests(calls).map(request => request.start);
-  assert.equal(original.length, 16, 'The four original scenarios must issue exactly sixteen requests');
+  assert.equal(original.length, expectedRequests, `The original scenarios must issue exactly ${expectedRequests} requests`);
   for (;;) {
     const requests = nativeCatalogRequests(calls);
     assert.deepEqual(requests.map(request => request.start), original,
@@ -250,6 +250,7 @@ test('8-second native delay keeps the original request scenario across a subsequ
   await f.select('delayed8s');
   const started = Date.now();
   const delayed = f.request('/provider');
+  const originalDeadline = f.requestDeadline();
   for (let attempt = 0; attempt < 100; attempt++) {
     if ((await f.calls()).some((event) => event.event === 'native-request' && event.path === '/provider')) break;
     await pause(10);
@@ -260,7 +261,7 @@ test('8-second native delay keeps the original request scenario across a subsequ
   assert.equal(response.status, 200);
   assert(Date.now() - started >= 7900);
   assert.deepEqual((await response.json()).connected, catalogSources);
-  const reads = nativeCatalogRequests(await f.calls());
+  const reads = nativeCatalogRequests(await settledFixtureAudit(f.calls, originalDeadline, { expectedRequests: 2 }));
   const original = reads.find((request) => request.start.scenario === 'delayed8s');
   assert.equal(original.end.scenario, 'delayed8s');
   assert(original.end.at - original.start.at >= 7900);
