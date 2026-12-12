@@ -2493,8 +2493,15 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   assert.equal(transferred.groups.length, 1);
   assert.equal(transferred.groups[0]!.commandId, commandId);
   assert.equal(transferred.groups[0]!.context, captured.context);
-  assert.equal(transferred.groups[0]!.expiresAt, original.expiresAt);
-  assert.equal(transferred.capture.cutoff, original.expiresAt);
+  // A completed Launch check is evidence for its capture epoch, beyond its own 1 s run allowance;
+  // the capture itself still ends with its own remaining budget.
+  const evidenceCutoff = original.readinessScope?.evidenceCutoff;
+  assert.ok(evidenceCutoff !== undefined && evidenceCutoff > original.expiresAt);
+  assert.equal(transferred.groups[0]!.expiresAt, evidenceCutoff);
+  assert.equal(
+    transferred.capture.cutoff,
+    Math.min(options.admittedAt + transfer.remainingMs, evidenceCutoff)
+  );
   assert.equal(transferred.capture.rosterRevision, published.revision);
   assert.equal(transferred.capture.targets[0]!.originalProbeCommandId, commandId);
   assert.equal(transferred.capture.targets[0]!.originalContext, captured.context);
@@ -2518,7 +2525,9 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   await assert.rejects(() => captureLaunchModelReadiness({ ...options, transfer: { ...transfer,
     probes: [{ commandId, selection: { ...payload, model: providerId + '/TEST-other-model' } }] } }), { code: 'conflict' });
   try {
-    records.write({ ...original, expiresAt: Date.now() - 1 });
+    // Without a Launch evidence window the spent run deadline still bounds the evidence.
+    const { evidenceCutoff: _window, ...runBound } = original.readinessScope!;
+    records.write({ ...original, readinessScope: runBound, expiresAt: Date.now() - 1 });
     await assert.rejects(() => captureLaunchModelReadiness(options), { code: 'held' });
   } finally {
     records.write(original); assert.deepEqual(files(join(own.root, 'management-commands')), originalBytes);
@@ -2526,9 +2535,11 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   t.mock.timers.setTime(original.expiresAt - 1);
   assert.deepEqual(await captureLaunchModelReadiness(options), transferred,
     'the original readiness remains usable strictly before its unchanged cutoff');
+  // A later Launch capture with its own fresh budget still uses the same unchanged evidence; the
+  // in-inspection expiry case below shows it ends exactly at the evidence cutoff.
   t.mock.timers.setTime(original.expiresAt);
-  await assert.rejects(() => captureLaunchModelReadiness(options), { code: 'held' },
-    'the original readiness expires exactly at its cutoff without any lease extension');
+  assert.deepEqual((await captureLaunchModelReadiness({ ...options, admittedAt: Date.now() })).groups,
+    transferred.groups, 'the completed check outlives its spent run deadline as evidence');
   assert.deepEqual(files(join(own.root, 'management-commands')), originalBytes);
   assert.equal(runs, 1); assert.equal(closes, 1); assert.equal(allocations, 0);
 
@@ -2562,7 +2573,8 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
         changed = true;
         if (change === 'main-origin') writeFileSync(consulted, '{}', { flag: 'wx', mode: 0o600 });
         else if (change === 'owner') active = false;
-        else if (change === 'expiry') t.mock.timers.setTime(original.expiresAt);
+        // The selected reference carries the Launch evidence cutoff, not the spent run deadline.
+        else if (change === 'expiry') t.mock.timers.setTime(selectedReference.expiresAt);
       }
       return target(selected);
     } };

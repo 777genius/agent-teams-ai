@@ -715,7 +715,9 @@ export async function launchOwnedTeam(
         failureSince ??= Date.now();
         if (Date.now() - failureSince < LAUNCH_DIALOG_FAILURE_GRACE_MS) return false;
         dialogFailure = failure;
-        throw new Error(`The Launch dialog reported a failure before launch (${failure}).`);
+        throw new Error(
+          `The Launch dialog reported a failure before launch (${failure}${ui.reason ? `: ${ui.reason}` : ''}).`
+        );
       }
       failureSince = null;
       // While any model check runs, an enabled submit only queues the click behind the checks.

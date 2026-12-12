@@ -229,6 +229,8 @@ export interface LaunchDialogUi {
   checking: boolean;
   errorNoticePresent: boolean;
   failure: 'notice' | 'blocked' | 'provider-preparation' | 'provider-error' | null;
+  /** Closed reason of a failed model check preparation, from the Desktop's fixed messages. */
+  reason?: 'evidence-expired' | 'selection-changed' | 'check-failed' | 'check-unavailable' | null;
 }
 
 function readLaunchDialogUi(): LaunchDialogUi {
@@ -245,12 +247,18 @@ function readLaunchDialogUi(): LaunchDialogUi {
     : [];
   // Arbitrary UI/Host messages stay in the renderer; only closed facts cross evaluate.
   const text = dialog ? visible(dialog) : '';
+  const reason: LaunchDialogUi['reason'] = /model check expired/i.test(text) ? 'evidence-expired'
+    : /selection changed during the model checks/.test(text) ? 'selection-changed'
+      : /model check did not succeed/.test(text) ? 'check-failed'
+        : /model check (?:timed out|outcome is unknown|is unavailable)/.test(text)
+          ? 'check-unavailable' : null;
   return { dialogOpen: Boolean(dialog), checking: /checking/i.test(text),
     errorNoticePresent: notices.length > 0,
     failure: notices.length > 0 ? 'notice'
       : /\bis blocked\b/.test(text) ? 'blocked'
         : /Failed to prepare selected providers/.test(text) ? 'provider-preparation'
           : /\bERR\b/.test(text) ? 'provider-error' : null,
+    ...(reason ? { reason } : {}),
   };
 }
 

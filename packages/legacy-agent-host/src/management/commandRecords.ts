@@ -13,6 +13,7 @@ import {
   modelProbeCoordinationIdentitySchema,
   storedCredentialCommandSchema,
   storedOAuthCommandSchema,
+  modelProbeEvidenceExpiresAt,
   modelReadinessReferenceSchema,
   storedModelProbeSchema,
   storedRuntimeSourceCommandSchema,
@@ -29,6 +30,7 @@ export {
   modelProbeIdentitySchema,
   modelProbeInputSchema,
   modelProbeCoordinationIdentitySchema,
+  modelProbeEvidenceExpiresAt,
   projectModelProbeSnapshot,
   storedCredentialCommandSchema,
   storedOAuthCommandSchema,
@@ -382,12 +384,20 @@ export function createModelProbeReads(ports: {
         saved.resourceHeld
       )
         held();
+      // A completed team Launch check carries one evidence cutoff for its whole capture epoch; it
+      // replaces the run-bound cutoffs below. Every identity, origin and account check still applies.
+      const evidenceCutoff = saved.readinessScope.evidenceCutoff;
       phase = 'probe-expiry';
-      if ((probeNow = Date.now()) >= (probeCutoff = saved.expiresAt)) held();
+      if ((probeNow = Date.now()) >= (probeCutoff = modelProbeEvidenceExpiresAt(saved))) held();
       phase = 'scope-cutoff';
-      if ((scopeNow = Date.now()) >= (scopeCutoff = saved.readinessScope.cutoff)) held();
+      if (
+        evidenceCutoff === undefined &&
+        (scopeNow = Date.now()) >= (scopeCutoff = saved.readinessScope.cutoff)
+      )
+        held();
       phase = 'preparation-expiry';
       if (
+        evidenceCutoff === undefined &&
         saved.localModelReadinessPreparation &&
         (preparationNow = Date.now()) >=
           (preparationCutoff = saved.localModelReadinessPreparation.expiresAt)
@@ -425,7 +435,7 @@ export function createModelProbeReads(ports: {
         selectionDigest: saved.selectionDigest,
         resourceId: saved.resourceId,
         purpose: saved.purpose ?? 'ordinary',
-        expiresAt: saved.expiresAt,
+        expiresAt: modelProbeEvidenceExpiresAt(saved),
         preparationDigest: managementDigest({
           scope: saved.readinessScope,
           anchor: saved.localModelReadinessPreparation ?? null,
@@ -492,7 +502,7 @@ export function createModelProbeReads(ports: {
       saved.resourceId !== input.resourceId ||
       saved.profileId !== input.profileId ||
       saved.configRevision !== input.configRevision ||
-      saved.expiresAt !== input.expiresAt ||
+      modelProbeEvidenceExpiresAt(saved) !== input.expiresAt ||
       (saved.purpose ?? 'ordinary') !== input.purpose ||
       saved.readinessScope.mechanismDigest !== input.mechanismDigest ||
       managementDigest({

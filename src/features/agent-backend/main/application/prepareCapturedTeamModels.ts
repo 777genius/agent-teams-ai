@@ -478,11 +478,14 @@ export async function prepareCapturedTeamModels(options: {
       }
     }
     const after = await readConfiguration();
-    if (
-      configurationFingerprint(after) !== configurationFingerprint(view) ||
-      completed.some((probe) => probe.expiresAt <= Date.now())
-    )
-      return unavailable('The captured Team selection or model evidence changed during preflight.');
+    if (configurationFingerprint(after) !== configurationFingerprint(view))
+      return unavailable(
+        'The captured Team selection changed during the model checks. Check the models again.'
+      );
+    if (completed.some((probe) => probe.expiresAt <= Date.now()))
+      return unavailable(
+        'A model check expired before the remaining checks finished. Check the models again.'
+      );
     return {
       ready: true,
       ...(request.preparationId && completed.length === selected.length

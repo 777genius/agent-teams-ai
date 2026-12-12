@@ -582,7 +582,9 @@ await test('failed acceptance observes UI, runtime and closed dialog facts once 
     },
     document: {
       querySelector: () => ({
-        innerText: 'Launch team\n  The checks took too long ' + privateValues.join(' '),
+        innerText:
+          'Launch team\n  A model check expired before the remaining checks finished. ' +
+          privateValues.join(' '),
         querySelector: (selector: string) =>
           selector.startsWith('button')
             ? { disabled: true, querySelector: () => ({ textContent: secret }) }
@@ -621,6 +623,7 @@ await test('failed acceptance observes UI, runtime and closed dialog facts once 
             checking: false,
             errorNoticePresent: true,
             failure: 'notice',
+            reason: 'evidence-expired',
           },
         });
       },

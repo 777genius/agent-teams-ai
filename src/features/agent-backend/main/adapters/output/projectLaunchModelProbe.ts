@@ -1,5 +1,10 @@
+import { LAUNCH_EVIDENCE_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+
 import type { BackendLaunchModelProbe } from '../../../contracts/launch';
 import type { BackendOperationRequest } from '../../../contracts/operations';
+
+/** Clock slack between the Host deadline and this read. */
+const PROBE_EXPIRY_SLACK_MS = 15_000;
 
 /** Only application scope and finite model observations cross the Desktop boundary. */
 export function projectLaunchModelProbe(
@@ -27,7 +32,8 @@ export function projectLaunchModelProbe(
     (value.ok && value.phase !== 'completed') ||
     !Number.isSafeInteger(value.expiresAt) ||
     Number(value.expiresAt) < 1 ||
-    Number(value.expiresAt) > Date.now() + 195000
+    // A completed Launch check stays evidence for its whole capture epoch, never past the hard ceiling.
+    Number(value.expiresAt) > Date.now() + LAUNCH_EVIDENCE_MAX_MS + PROBE_EXPIRY_SLACK_MS
   )
     throw new Error('Invalid launch model probe');
   const result: BackendLaunchModelProbe = {

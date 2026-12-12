@@ -7,6 +7,7 @@ import {
   originalReadinessSubset,
 } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { localModelReadinessPreparationSchema } from '../management/commandRecords.js';
+import { launchEvidenceWindowMs } from '../management/readinessEpoch.js';
 import type {
   LocalModelReadinessPreparation,
   StoredModelProbe,
@@ -236,9 +237,11 @@ function captureTeamModelProbeRaw(options: {
           ),
   });
   const admittedAuthority = authority();
+  let participants = 1;
   const checkSelection = () => {
     (options.assertOriginal ?? options.assertCurrent)();
     const current = launch.readModelProbeSelection(options.action === 'start' ? 'control' : 'read');
+    participants = current.memberIds.length;
     if (options.action === 'cancel') return;
     if (
       !input.draft &&
@@ -282,6 +285,7 @@ function captureTeamModelProbeRaw(options: {
     launcherSource: options.launcherSource,
     ...(processOrigin ? { processOrigin } : {}),
     ...(productRosterRevision === undefined ? {} : { productRosterRevision }),
+    launchEvidenceParticipants: participants,
     provenance: {
       teamBindingDigest: runtimeDigest(options.team.definition.binding),
       selectionDigest: runtimeDigest(input),
@@ -636,6 +640,21 @@ export async function executeTeamModelProbe(options: {
     const legacyActionDigest = teamModelProbeActionDigest(options.commandId, captured.context);
     const productRosterRevision =
       'productRosterRevision' in captured ? captured.productRosterRevision : undefined;
+    const scopeCutoff =
+      retained?.readinessScope?.cutoff ??
+      Math.min(
+        prepared?.anchor.expiresAt ?? admittedAt + (captured.profile.modelProbeTimeoutMs ?? 90000),
+        parent?.cutoff ?? Infinity
+      );
+    // A Launch dialog check stays evidence for its whole serialized preflight. A retained original keeps
+    // exactly what it was admitted with; a Launch continuation stays inside its capture cutoff.
+    const participants =
+      'launchEvidenceParticipants' in captured ? captured.launchEvidenceParticipants : undefined;
+    const evidenceCutoff = retained?.readinessScope
+      ? retained.readinessScope.evidenceCutoff
+      : parent || participants === undefined
+        ? undefined
+        : Math.max(scopeCutoff, admittedAt + launchEvidenceWindowMs(participants));
     const privateScope =
       captured.profile.provider === 'opencode' && (!retained || retained.readinessScope)
         ? {
@@ -655,13 +674,8 @@ export async function executeTeamModelProbe(options: {
               identity.configRevision
             ),
             workspace: captured.profile.cwd,
-            cutoff:
-              retained?.readinessScope?.cutoff ??
-              Math.min(
-                prepared?.anchor.expiresAt ??
-                  admittedAt + (captured.profile.modelProbeTimeoutMs ?? 90000),
-                parent?.cutoff ?? Infinity
-              ),
+            cutoff: scopeCutoff,
+            ...(evidenceCutoff === undefined ? {} : { evidenceCutoff }),
             ...(bundle.account?.hasAccount() ? { accountDigest: bundle.account.digest } : {}),
           }
         : undefined;

@@ -271,6 +271,7 @@ async function activeTeamReadFixture(t: TestContext) {
       if (action === 'cancel') return { ...common, profile: null, assertOperationAuthority: noop };
       assert.equal(action, 'read');
       return { ...common, profile: f.profile, providerId: f.providerId, launcherSource: undefined,
+        launchEvidenceParticipants: 1,
         provenance: { teamBindingDigest: 'a'.repeat(64), selectionDigest: 'b'.repeat(64),
           sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster', destinationKeys: ['TEST-destination'] },
         readinessCapture: undefined, assertReadinessCapture: noop };

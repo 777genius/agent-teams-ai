@@ -198,6 +198,7 @@ export async function captureSavedTeamModelProbe(
     profile: preparedProfile,
     ...(processOrigin ? { processOrigin } : {}),
     launcherSource,
+    launchEvidenceParticipants: saved.captured.members.length,
     provenance: {
       teamBindingDigest: runtimeDigest(team.definition.binding),
       selectionDigest: runtimeDigest(input),

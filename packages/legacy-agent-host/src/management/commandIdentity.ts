@@ -273,8 +273,19 @@ export function projectModelProbeSnapshot(
     ...(current.limits ? { limits: current.limits } : {}),
     phase: held ? 'held' : current.phase,
     ok: !held && current.phase === 'completed' && current.ok && !current.readinessRetired,
-    expiresAt: current.expiresAt,
+    expiresAt: modelProbeEvidenceExpiresAt(current),
   };
+}
+
+/**
+ * When a probe's result stops being usable evidence. A completed team Launch check keeps its scope's
+ * evidence cutoff; anything else (and every running probe) keeps its own run deadline. The run deadline
+ * itself, which bounds execution, cleanup and the fence, never changes.
+ */
+export function modelProbeEvidenceExpiresAt(saved: StoredModelProbe): number {
+  return saved.phase === 'completed' && saved.readinessScope?.evidenceCutoff !== undefined
+    ? saved.readinessScope.evidenceCutoff
+    : saved.expiresAt;
 }
 
 export const storedCredentialCommandSchema = z
@@ -579,13 +590,17 @@ export const modelReadinessProbeScopeSchema = z
     workspace: originPath,
     accountDigest: hash.optional(),
     cutoff: z.number().int().positive().safe(),
+    /** Team Launch checks only: end of the capture epoch the completed evidence stays usable in. */
+    evidenceCutoff: z.number().int().positive().safe().optional(),
     destinationKeys: z.array(id).min(1).max(256),
   })
   .strict()
   .refine(
     (value) =>
       new Set(value.destinationKeys).size === value.destinationKeys.length &&
-      (value.kind === 'create' || value.teamBindingDigest !== undefined)
+      (value.kind === 'create' || value.teamBindingDigest !== undefined) &&
+      (value.evidenceCutoff === undefined ||
+        (value.kind === 'team' && value.evidenceCutoff >= value.cutoff))
   );
 export type ModelReadinessProbeScope = z.infer<typeof modelReadinessProbeScopeSchema>;
 
