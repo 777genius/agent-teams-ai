@@ -28,6 +28,7 @@ import {
   startLiveMembershipClaude,
 } from './gettok-native/liveMembership.mts';
 import {
+  allowNativeReadThroughSheet,
   assertFinalNativeUpstreamObservation,
   assertNoSecretFields,
   assertQualifiedRequests,
@@ -465,6 +466,12 @@ async function run(): Promise<void> {
       executionTeam,
       managedMember,
       'NATIVE_GETTOK_TOOL_READ. Read the fixture README using the actual read tool, then reply.'
+    );
+    // Project launches keep manual approvals: the operator allows this one read.
+    await allowNativeReadThroughSheet(
+      desktop,
+      managedMember,
+      path.join(desktop.dirs.sandbox, 'README.md')
     );
     await poll('actual OpenCode read result returned to native inference', async () => {
       const events = upstream!.events.slice(toolEventStart);
