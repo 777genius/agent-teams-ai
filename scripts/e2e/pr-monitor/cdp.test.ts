@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
+import { test, type TestContext } from 'node:test';
+import { Script } from 'node:vm';
 
 import { connectFixtureCdp, requestFixtureAppQuit } from './cdp.ts';
 
@@ -11,6 +14,7 @@ interface FixtureSocket {
   send(data: string): void;
   close(): void;
 }
+
 interface FixtureServer {
   once(event: 'listening', listener: () => void): void;
   address(): AddressInfo | string | null;
@@ -96,3 +100,156 @@ for (const mode of [
     }
   });
 }
+
+interface TimedClient {
+  evaluate(expression: string, timeoutMs?: number): Promise<unknown>;
+  send(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  pending: Map<number, unknown>;
+}
+type WireRequest = { id: number; method: string; params: { expression?: string } };
+type BridgeProbe = (client: TimedClient, deadline: number) => Promise<boolean>;
+const transport = await import(new URL('../comment-notification/cdp.mjs', import.meta.url).href) as {
+  CdpClient: new (socket: EventEmitter & { send(data: string): void }) => TimedClient;
+  isCdpCommandTimeout(error: unknown, client: TimedClient, method: string): boolean;
+};
+const history = stripTypeScriptTypes(readFileSync(
+  new URL('../project-scoped-team-history-desktop.ts', import.meta.url), 'utf8'), { mode: 'strip' });
+// Execute the actual private wait and observation bodies without importing the app launcher.
+const declarations = ['observeEvaluations', 'observeRendererBridge', 'waitFor'].map(name => {
+  const found = history.match(new RegExp(`^(?:async )?function ${name}\\b[\\s\\S]*?^}`, 'm'));
+  assert.ok(found, 'original history declaration: ' + name); return found[0];
+}).join('\n');
+const reply = (socket: EventEmitter, request: WireRequest, error?: string) => socket.emit('message',
+  JSON.stringify({ id: request.id, ...(error ? { error: { message: error } }
+    : { result: { result: { type: 'boolean', value: true } } }) }));
+const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+
+function bridgeFixture(t: TestContext) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const calls: { client: TimedClient; request: WireRequest; budget?: number }[] = [];
+  const pauses: number[] = [];
+  let onSend = (_socket: EventEmitter, _request: WireRequest, _client: TimedClient): void => {};
+  const context = { assert, Date, isCdpCommandTimeout: transport.isCdpCommandTimeout,
+    cdp: null as TimedClient | null, lastReconnectMs: 0, lastEvaluation: null, diagnosticOperations: [],
+    pause: async (ms: number) => { pauses.push(ms); t.mock.timers.tick(ms); },
+    reconnectRenderer: async () => false };
+  const actual = new Script(declarations + '\n({ waitFor, observeRendererBridge, observeEvaluations })')
+    .runInNewContext(context) as {
+      waitFor(expression: string, label: string, timeoutMs: number, probe?: BridgeProbe): Promise<void>;
+      observeRendererBridge: BridgeProbe; observeEvaluations(client: TimedClient): TimedClient;
+    };
+  const client = () => {
+    let budget: number | undefined;
+    const socket = Object.assign(new EventEmitter(), { send(data: string) {
+      const request = JSON.parse(data) as WireRequest;
+      calls.push({ client: value, request, budget }); onSend(socket, request, value);
+    } });
+    const value = new transport.CdpClient(socket), send = value.send.bind(value);
+    value.send = (...args) => { budget = args[2]; return send(...args); };
+    return actual.observeEvaluations(value);
+  };
+  context.cdp = client();
+  return { ...actual, context, calls, pauses, client,
+    onSend(handler: typeof onSend) { onSend = handler; },
+    wait: (budget = 60_000) => actual.waitFor('unused by fixed probe', 'renderer bridge', budget,
+      actual.observeRendererBridge) };
+}
+
+test('first bridge local timer remains pending, forwards remaining budget and ignores late reply', async t => {
+  const f = bridgeFixture(t); let reconnects = 0;
+  f.context.reconnectRenderer = async () => { reconnects++; return false; };
+  let first!: [EventEmitter, WireRequest];
+  f.onSend((socket, request) => { if (f.calls.length === 1) first = [socket, request]; else reply(socket, request); });
+  const pending = f.wait(); t.mock.timers.tick(30_000); await pending;
+  assert.equal(reconnects, 0); assert.deepEqual(f.calls.map(c => c.budget), [30_000, 29_925]);
+  assert.ok(f.calls.every(c => c.client === f.context.cdp && c.request.method === 'Runtime.evaluate'));
+  assert.ok(f.calls.every(c => c.request.params.expression ===
+    '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()'));
+  assert.equal(f.context.cdp!.pending.size, 0); reply(...first); assert.equal(f.context.cdp!.pending.size, 0);
+});
+
+test('permanent bridge timeout stops at the original cutoff and never sends without remaining time', async t => {
+  const f = bridgeFixture(t), failure = assert.rejects(f.wait(), /Timed out: renderer bridge/);
+  t.mock.timers.tick(30_000); await turn(); t.mock.timers.tick(29_925); await failure;
+  assert.equal(Date.now(), 61_000); assert.deepEqual(f.calls.map(c => c.budget), [30_000, 29_925]);
+  assert.equal(await f.observeRendererBridge(f.context.cdp!, Date.now()), false);
+  assert.equal(f.calls.length, 2); assert.deepEqual(f.pauses, [75]);
+});
+
+test('readiness at the cutoff is not accepted and the last passive pause is clamped', async t => {
+  const f = bridgeFixture(t); let original!: [EventEmitter, WireRequest];
+  f.onSend((socket, request) => { original = [socket, request]; });
+  const failure = assert.rejects(f.wait(20), /Timed out: renderer bridge/);
+  t.mock.timers.setTime(1020); reply(...original); await failure;
+  assert.equal(f.calls.length, 1); assert.deepEqual(f.pauses, []);
+  f.onSend((socket, request) => socket.emit('message', JSON.stringify({ id: request.id,
+    result: { result: { type: 'boolean', value: false } } })));
+  await assert.rejects(f.wait(20), /Timed out: renderer bridge/);
+  assert.deepEqual(f.pauses, [20]); assert.equal(Date.now(), 1040);
+});
+
+test('same-text wire error is fatal instead of being mistaken for the local timer', async t => {
+  const f = bridgeFixture(t); f.onSend((socket, request) => reply(socket, request,
+    'CDP command timed out: Runtime.evaluate'));
+  await assert.rejects(f.wait(), /CDP command timed out: Runtime.evaluate/);
+  assert.equal(f.calls.length, 1); assert.deepEqual(f.pauses, []);
+});
+
+for (const foreign of ['client', 'method'] as const) {
+  test('bridge retains exact timer ownership: wrong ' + foreign, async t => {
+    const f = bridgeFixture(t), original = f.context.cdp!, other = f.client();
+    const method = foreign === 'method' ? 'Page.captureScreenshot' : 'Runtime.evaluate';
+    const timed = original.send(method, {}, 1).catch((error: unknown) => error);
+    t.mock.timers.tick(1); const error = await timed;
+    assert.equal(transport.isCdpCommandTimeout(error, original, method), true);
+    const selected = foreign === 'client' ? other : original;
+    selected.evaluate = async () => { throw error; };
+    await assert.rejects(f.observeRendererBridge(selected, Date.now() + 1000), value => value === error);
+    assert.equal(original.pending.size, 0);
+  });
+}
+
+test('known close and context replacement recover on the current client without refreshing cutoff', async t => {
+  const f = bridgeFixture(t), first = f.context.cdp!, next = f.client(); let reconnects = 0;
+  f.context.reconnectRenderer = async () => {
+    reconnects++; t.mock.timers.tick(700); f.context.cdp = next; return true;
+  };
+  f.onSend((socket, request, client) => {
+    if (client === first) socket.emit('close');
+    else reply(socket, request, f.calls.length === 2 ? 'Execution context was destroyed.' : undefined);
+  });
+  await f.wait(30_000);
+  assert.equal(reconnects, 1); assert.deepEqual(f.calls.map(c => c.client), [first, next, next]);
+  assert.deepEqual(f.calls.map(c => c.budget), [30_000, 29_225, 29_150]);
+  assert.equal(f.context.lastReconnectMs, 1000); assert.deepEqual(f.pauses, [75, 75]);
+});
+
+test('generic startup IPC still propagates its original local command timeout without retry', async t => {
+  const f = bridgeFixture(t), original = f.context.cdp!;
+  const failure = assert.rejects(f.waitFor('window.electronAPI.startup.getStatus()', 'app startup', 60_000),
+    error => transport.isCdpCommandTimeout(error, original, 'Runtime.evaluate'));
+  t.mock.timers.tick(30_000); await failure;
+  assert.equal(f.calls.length, 1); assert.equal(f.calls[0]!.budget, undefined); assert.deepEqual(f.pauses, []);
+});
+
+test('native Quit still rejects its actual local timer after exactly one call', async t => {
+  const f = bridgeFixture(t), original = f.context.cdp!;
+  const failure = assert.rejects(requestFixtureAppQuit(original),
+    error => transport.isCdpCommandTimeout(error, original, 'Runtime.evaluate'));
+  t.mock.timers.tick(30_000); await failure;
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0]!.request.params.expression, 'window.electronAPI.windowControls.close()');
+});
+
+test('only the initial bridge call opts in and existing platform startup budgets remain unchanged', async () => {
+  const start = history.indexOf('const rendererStartupBudgetMs ='), end = history.indexOf('const beforeIndex =', start);
+  assert.ok(start >= 0 && end > start);
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    const calls: unknown[][] = [], probe = () => {};
+    await new Script('(async () => {' + history.slice(start, end) + '})()').runInNewContext({
+      process: { platform }, observeRendererBridge: probe, waitFor: async (...args: unknown[]) => { calls.push(args); } });
+    assert.equal(calls.length, 2); assert.equal(calls[0]![3], probe); assert.equal(calls[1]!.length, 3);
+    assert.equal(calls[0]![0], 'window.electronAPI?.teams && window.__agentTeamsDevStore');
+    assert.ok(calls.every(call => call[2] === (platform === 'linux' ? 60_000 : 180_000)));
+  }
+});

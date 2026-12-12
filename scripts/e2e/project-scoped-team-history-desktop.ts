@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // @ts-expect-error The existing shared CDP transport has no TypeScript declaration.
-import { CdpClient } from './comment-notification/cdp.mjs';
+import { CdpClient, isCdpCommandTimeout } from './comment-notification/cdp.mjs';
 import { startGroupChatModelServer, type Json as ModelRequest } from './group-chat-model-server.ts';
 import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from './anthropic-compatible-status/packaged-default-processes.ts';
 // @ts-expect-error Existing shared JavaScript native identity controls have no declarations.
@@ -47,7 +47,7 @@ let externalMcpClient: HistoryMcpClient | undefined;
 let externalMcpConnection: Awaited<ReturnType<typeof connectHistoryMcp>> | undefined;
 let neverCapturedMcpRefusal: string | undefined;
 let cdp: {
-  evaluate(expression: string): Promise<unknown>;
+  evaluate(expression: string, timeoutMs?: number): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
   screenshot(file: string): Promise<void>;
   close(): Promise<void>;
@@ -86,7 +86,8 @@ function noteStage(label: DiagnosticStage): void {
 /** Record fixed labels only: never serialize renderer expressions or IPC arguments. */
 function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof cdp> {
   const evaluate = client.evaluate.bind(client);
-  client.evaluate = async (expression: string) => {
+  client.evaluate = async (...args: [expression: string, timeoutMs?: number]) => {
+    const [expression] = args;
     const operation: DiagnosticEvaluation = {
       label: diagnosticOperations.find(([prefix]) => expression.includes(prefix))?.[1]
         ?? 'renderer-evaluate',
@@ -94,7 +95,7 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
     };
     lastEvaluation = operation;
     try {
-      const result = await evaluate(expression);
+      const result = await evaluate(...args);
       operation.outcome = 'fulfilled';
       return result;
     } catch (error) {
@@ -829,12 +830,30 @@ function hasVisibleTeam(alias: string): string {
     ')).some(node => node.getClientRects().length > 0)';
 }
 
-async function waitFor(expression: string, label: string, timeoutMs = 45_000) {
+/** Only this fixed property read may remain pending after its own local CDP timer. */
+async function observeRendererBridge(client: NonNullable<typeof cdp>, deadline: number): Promise<boolean> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return false;
+  try {
+    return Boolean(await client.evaluate(
+      '(async () => Boolean(await (window.electronAPI?.teams && window.__agentTeamsDevStore)))()',
+      Math.min(30_000, remaining)
+    ));
+  } catch (error) {
+    if (isCdpCommandTimeout(error, client, 'Runtime.evaluate')) return false;
+    throw error;
+  }
+}
+
+async function waitFor(expression: string, label: string, timeoutMs = 45_000,
+  observe?: (client: NonNullable<typeof cdp>, deadline: number) => Promise<boolean>) {
   assert(cdp);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      if (await cdp.evaluate('(async () => Boolean(await (' + expression + ')))()')) return;
+      const ready = observe ? await observe(cdp, deadline)
+        : await cdp.evaluate('(async () => Boolean(await (' + expression + ')))()');
+      if (ready && (!observe || Date.now() < deadline)) return;
     } catch (error) {
       const message = String(error);
       const lostTarget = /inspected target navigated or closed|CDP connection closed|target closed|WebSocket is not open/i.test(message);
@@ -845,7 +864,9 @@ async function waitFor(expression: string, label: string, timeoutMs = 45_000) {
         await reconnectRenderer().catch(() => false);
       }
     }
-    await pause(75);
+    const remaining = deadline - Date.now();
+    if (observe && remaining <= 0) break;
+    await pause(observe ? Math.min(75, remaining) : 75);
   }
   throw new Error('Timed out: ' + label);
 }
@@ -2754,7 +2775,8 @@ async function run() {
     await waitFor(
       'window.electronAPI?.teams && window.__agentTeamsDevStore',
       'renderer bridge',
-      rendererStartupBudgetMs
+      rendererStartupBudgetMs,
+      observeRendererBridge
     );
     await waitFor(
       '(async () => Boolean((await window.electronAPI.startup.getStatus()).ready))()',

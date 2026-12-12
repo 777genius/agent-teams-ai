@@ -1,6 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import WebSocket from 'ws';
 
+const localCommandTimeouts = new WeakMap();
+export function isCdpCommandTimeout(error, client, method) {
+  const original = localCommandTimeouts.get(error);
+  return original !== undefined && original.client === client && original.method === method;
+}
+
 export class CdpClient {
   constructor(socket) {
     this.socket = socket;
@@ -55,7 +61,9 @@ export class CdpClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`CDP command timed out: ${method}`));
+        const error = new Error(`CDP command timed out: ${method}`);
+        localCommandTimeouts.set(error, { client: this, method });
+        reject(error);
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.socket.send(JSON.stringify({ id, method, params }));
