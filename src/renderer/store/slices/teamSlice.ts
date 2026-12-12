@@ -215,7 +215,10 @@ import {
   structurallySharePlainValue,
   structurallyShareTeamSnapshot,
 } from '../team/teamSnapshotStructuralSharing';
-import { buildTeamSummaryIndexes } from '../team/teamSummaryIndexes';
+import {
+  buildTeamSummaryIndexes,
+  removeProvisioningSnapshotsForTeams,
+} from '../team/teamSummaryIndexes';
 import {
   collectTaskChangeInvalidationState,
   preserveKnownTaskChangePresence,
@@ -369,6 +372,9 @@ const queuedTeamMessagesHeadRefreshesAfterOlder = new Map<
   QueuedMessagesHeadRead & { scope: TeamRequestScope }
 >();
 const inFlightTeamMemberActivityMetaRequests = new ScopedReadRequests<void>(() => undefined);
+// Slow Host reads must not stack overlapping full reads behind refresh timers.
+const inFlightTeamsFetchRequests = new ScopedReadRequests<void>(() => undefined);
+const inFlightMemberSpawnStatusRequests = new ScopedReadRequests<void>(() => undefined);
 const pendingTeamPendingReplyRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let latestTeamsFetchRequestId = 0,
   deletedTasksFetchId = 0;
@@ -521,6 +527,8 @@ export function __resetTeamSliceModuleStateForTests(): void {
   inFlightTeamMessagesOlderRequests.clear();
   queuedTeamMessagesHeadRefreshesAfterOlder.clear();
   inFlightTeamMemberActivityMetaRequests.clear();
+  inFlightTeamsFetchRequests.clear();
+  inFlightMemberSpawnStatusRequests.clear();
   for (const timer of pendingTeamPendingReplyRefreshTimers.values()) {
     clearTimeout(timer);
   }
@@ -566,6 +574,7 @@ function clearTeamScopedTransientState(teamName: string, get: () => AppState): v
   inFlightTeamMessagesOlderRequests.delete(teamName);
   queuedTeamMessagesHeadRefreshesAfterOlder.delete(teamName);
   inFlightTeamMemberActivityMetaRequests.delete(teamName);
+  inFlightMemberSpawnStatusRequests.delete(teamName);
   clearLastResolvedTeamDataRefreshAt(teamName);
   clearMemberSpawnStatusesIpcBackoff(teamName);
   clearTeamRefreshBurstDiagnostics(teamName);
@@ -696,23 +705,6 @@ function isTeamRequestScopeCurrent(
     isContextRequestScopeCurrent(get, scope) &&
     isTeamLocalStateEpochCurrent(teamName, scope.teamStateEpoch)
   );
-}
-
-function removeProvisioningSnapshotsForTeams(
-  snapshots: Record<string, TeamSummary>,
-  teams: readonly TeamSummary[]
-): Record<string, TeamSummary> {
-  let nextSnapshots = snapshots;
-  for (const team of teams) {
-    if (!Object.prototype.hasOwnProperty.call(nextSnapshots, team.teamName)) {
-      continue;
-    }
-    if (nextSnapshots === snapshots) {
-      nextSnapshots = { ...snapshots };
-    }
-    delete nextSnapshots[team.teamName];
-  }
-  return nextSnapshots;
 }
 
 function schedulePostPaintTeamEnrichments(params: {
@@ -1766,51 +1758,61 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       return;
     }
     const requestScope = captureTeamRequestScope(get, teamName);
-    try {
-      const snapshot = await api.teams.getMemberSpawnStatuses(teamName);
-      if (!isTeamRequestScopeCurrent(get, teamName, requestScope)) {
-        return;
-      }
-      clearMemberSpawnStatusesIpcBackoff(teamName);
-      const previousRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
-      set((prev) => {
-        const projected = projectIncomingMemberSpawnSnapshot({
-          teamName,
-          snapshot,
-          prev,
-          onEqualSuppressed: maybeLogMemberSpawnUiEqualSuppressed,
-        });
-        return {
-          ...projected,
-          ...projectProvisioningRuntimeAdoption(
-            prev,
+    const read = async (): Promise<void> => {
+      try {
+        const snapshot = await api.teams.getMemberSpawnStatuses(teamName);
+        if (!isTeamRequestScopeCurrent(get, teamName, requestScope)) {
+          return;
+        }
+        clearMemberSpawnStatusesIpcBackoff(teamName);
+        const previousRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
+        set((prev) => {
+          const projected = projectIncomingMemberSpawnSnapshot({
             teamName,
-            projected.currentRuntimeRunIdByTeam?.[teamName]
-          ),
-        };
-      });
-      const nextRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
-      if (
-        snapshot.runId &&
-        previousRuntimeRunId &&
-        nextRuntimeRunId === snapshot.runId &&
-        previousRuntimeRunId !== snapshot.runId
-      ) {
-        refreshAdoptedProvisioningRun(get, snapshot.runId);
+            snapshot,
+            prev,
+            onEqualSuppressed: maybeLogMemberSpawnUiEqualSuppressed,
+          });
+          return {
+            ...projected,
+            ...projectProvisioningRuntimeAdoption(
+              prev,
+              teamName,
+              projected.currentRuntimeRunIdByTeam?.[teamName]
+            ),
+          };
+        });
+        const nextRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
+        if (
+          snapshot.runId &&
+          previousRuntimeRunId &&
+          nextRuntimeRunId === snapshot.runId &&
+          previousRuntimeRunId !== snapshot.runId
+        ) {
+          refreshAdoptedProvisioningRun(get, snapshot.runId);
+        }
+      } catch (error) {
+        if (!isTeamRequestScopeCurrent(get, teamName, requestScope)) {
+          return;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes("No handler registered for 'team:memberSpawnStatuses'")) {
+          recordMemberSpawnStatusesIpcRetryBackoff(
+            teamName,
+            MEMBER_SPAWN_STATUSES_IPC_RETRY_BACKOFF_MS
+          );
+        }
+        // ignore — spawn statuses are best-effort
       }
-    } catch (error) {
-      if (!isTeamRequestScopeCurrent(get, teamName, requestScope)) {
-        return;
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("No handler registered for 'team:memberSpawnStatuses'")) {
-        recordMemberSpawnStatusesIpcRetryBackoff(
-          teamName,
-          MEMBER_SPAWN_STATUSES_IPC_RETRY_BACKOFF_MS
-        );
-      }
-      // ignore — spawn statuses are best-effort
-    }
+    };
+    // Interval and event refreshes share one fresh successor instead of stacking.
+    return inFlightMemberSpawnStatusRequests.join(
+      teamName,
+      requestScope,
+      read,
+      () => get().fetchMemberSpawnStatuses(teamName),
+      () => isTeamRequestScopeCurrent(get, teamName, requestScope)
+    );
   },
   fetchTeamAgentRuntime: async (teamName: string) => {
     if (!api.teams?.getTeamAgentRuntime) return;
@@ -2037,122 +2039,135 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   fetchTeams: async (options) => {
-    // Guard: prevent concurrent fetches (component mount + centralized init chain).
-    // Only effective during initial load (when teamsLoading is set to true below).
-    // Refreshes are already serialized by the throttle timer in onTeamChange.
+    // Guard: during the initial load (teamsLoading below) concurrent callers defer
+    // to one follow-up. Later refreshes join one fresh successor below.
     if (get().teamsLoading) {
       pendingTeamsRefreshScope = captureContextRequestScope(get);
       return;
     }
     const requestScope = captureContextRequestScope(get);
-    const requestId = ++latestTeamsFetchRequestId;
-    const noticesAtStart = get().teamManagementNoticeByTeam;
-    // Only show loading spinner on initial load — avoids flickering when refreshing
-    const isInitialLoad = get().teams.length === 0;
-    if (isInitialLoad) {
-      set({ teamsLoading: true, teamsError: null });
-    }
-    try {
-      const { items: teams, unavailable } = normalizeTeamAggregateRead(
-        await withTimeout(
-          unwrapIpc('team:list', () => api.teams.list()),
-          TEAM_FETCH_TIMEOUT_MS,
-          'fetchTeams'
-        )
-      );
-      if (
-        !isContextRequestScopeCurrent(get, requestScope) ||
-        latestTeamsFetchRequestId !== requestId
-      ) {
-        return;
+    const read = async (): Promise<void> => {
+      const requestId = ++latestTeamsFetchRequestId;
+      const noticesAtStart = get().teamManagementNoticeByTeam;
+      // Only show loading spinner on initial load — avoids flickering when refreshing
+      const isInitialLoad = get().teams.length === 0;
+      if (isInitialLoad) {
+        set({ teamsLoading: true, teamsError: null });
       }
-      // Atomic update: set teams AND clean up provisioning snapshots in one call
-      // to prevent any render cycle with duplicate cards.
-      set((state) => {
-        const visibleTeams = teams.filter((team) => {
-          const notice = state.teamManagementNoticeByTeam[team.teamName];
-          return !(notice?.kind === 'trashed' && notice !== noticesAtStart[team.teamName]);
-        });
-        const nextTeams = structurallySharePlainValue(state.teams, visibleTeams);
-        const indexes = buildTeamSummaryIndexes(nextTeams);
-        const retained = Object.fromEntries(
-          Object.entries(state.teamByName).filter(
-            ([name, team]) =>
-              state.teamManagementNoticeByTeam[name] && isTeamReadUnavailable(unavailable, team)
+      try {
+        const { items: teams, unavailable } = normalizeTeamAggregateRead(
+          await withTimeout(
+            unwrapIpc('team:list', () => api.teams.list()),
+            TEAM_FETCH_TIMEOUT_MS,
+            'fetchTeams'
           )
         );
-        const nextTeamByName = structurallySharePlainValue(state.teamByName, {
-          ...retained,
-          ...indexes.teamByName,
+        if (
+          !isContextRequestScopeCurrent(get, requestScope) ||
+          latestTeamsFetchRequestId !== requestId
+        ) {
+          return;
+        }
+        // Atomic update: set teams AND clean up provisioning snapshots in one call
+        // to prevent any render cycle with duplicate cards.
+        set((state) => {
+          const visibleTeams = teams.filter((team) => {
+            const notice = state.teamManagementNoticeByTeam[team.teamName];
+            return !(notice?.kind === 'trashed' && notice !== noticesAtStart[team.teamName]);
+          });
+          const nextTeams = structurallySharePlainValue(state.teams, visibleTeams);
+          const indexes = buildTeamSummaryIndexes(nextTeams);
+          const retained = Object.fromEntries(
+            Object.entries(state.teamByName).filter(
+              ([name, team]) =>
+                state.teamManagementNoticeByTeam[name] && isTeamReadUnavailable(unavailable, team)
+            )
+          );
+          const nextTeamByName = structurallySharePlainValue(state.teamByName, {
+            ...retained,
+            ...indexes.teamByName,
+          });
+          const nextUnavailable = structurallySharePlainValue(state.teamsUnavailable, unavailable);
+          const nextTeamBySessionId = structurallySharePlainValue(
+            state.teamBySessionId,
+            indexes.teamBySessionId
+          );
+          const nextSnapshots = removeProvisioningSnapshotsForTeams(
+            state.provisioningSnapshotByTeam,
+            nextTeams
+          );
+
+          const nextNotices = reconcileTeamManagementNotices(
+            state.teamManagementNoticeByTeam,
+            noticesAtStart,
+            nextTeams,
+            unavailable,
+            state.teamByName
+          );
+          if (
+            nextNotices === state.teamManagementNoticeByTeam &&
+            nextUnavailable === state.teamsUnavailable &&
+            nextTeams === state.teams &&
+            nextTeamByName === state.teamByName &&
+            nextTeamBySessionId === state.teamBySessionId &&
+            nextSnapshots === state.provisioningSnapshotByTeam &&
+            state.teamsLoading === false &&
+            state.teamsError === null
+          ) {
+            return {};
+          }
+
+          return {
+            teams: nextTeams,
+            teamsUnavailable: nextUnavailable,
+            teamByName: nextTeamByName,
+            teamBySessionId: nextTeamBySessionId,
+            teamsLoading: false,
+            teamsError: null,
+            provisioningSnapshotByTeam: nextSnapshots,
+            teamManagementNoticeByTeam: nextNotices,
+          };
         });
-        const nextUnavailable = structurallySharePlainValue(state.teamsUnavailable, unavailable);
-        const nextTeamBySessionId = structurallySharePlainValue(
-          state.teamBySessionId,
-          indexes.teamBySessionId
-        );
-        const nextSnapshots = removeProvisioningSnapshotsForTeams(
-          state.provisioningSnapshotByTeam,
-          nextTeams
-        );
-
-        const nextNotices = reconcileTeamManagementNotices(
-          state.teamManagementNoticeByTeam,
-          noticesAtStart,
-          nextTeams,
-          unavailable,
-          state.teamByName
-        );
-        if (
-          nextNotices === state.teamManagementNoticeByTeam &&
-          nextUnavailable === state.teamsUnavailable &&
-          nextTeams === state.teams &&
-          nextTeamByName === state.teamByName &&
-          nextTeamBySessionId === state.teamBySessionId &&
-          nextSnapshots === state.provisioningSnapshotByTeam &&
-          state.teamsLoading === false &&
-          state.teamsError === null
-        ) {
-          return {};
+        try {
+          if (
+            isContextRequestScopeCurrent(get, requestScope) &&
+            latestTeamsFetchRequestId === requestId
+          ) {
+            options?.onCurrentRead?.(teams);
+          }
+        } catch {
+          // Optional read witnesses cannot turn a successful list into a failed list.
         }
-
-        return {
-          teams: nextTeams,
-          teamsUnavailable: nextUnavailable,
-          teamByName: nextTeamByName,
-          teamBySessionId: nextTeamBySessionId,
+      } catch (error) {
+        if (
+          !isContextRequestScopeCurrent(get, requestScope) ||
+          latestTeamsFetchRequestId !== requestId
+        ) {
+          return;
+        }
+        // On refresh failure, keep existing teams visible
+        set({
           teamsLoading: false,
-          teamsError: null,
-          provisioningSnapshotByTeam: nextSnapshots,
-          teamManagementNoticeByTeam: nextNotices,
-        };
-      });
-      try {
-        if (
-          isContextRequestScopeCurrent(get, requestScope) &&
-          latestTeamsFetchRequestId === requestId
-        ) {
-          options?.onCurrentRead?.(teams);
-        }
-      } catch {
-        // Optional read witnesses cannot turn a successful list into a failed list.
-      }
-    } catch (error) {
-      if (
-        !isContextRequestScopeCurrent(get, requestScope) ||
-        latestTeamsFetchRequestId !== requestId
-      ) {
-        return;
-      }
-      // On refresh failure, keep existing teams visible
-      set({
-        teamsLoading: false,
-        teamsError:
-          error instanceof IpcError
-            ? error.message
-            : error instanceof Error
+          teamsError:
+            error instanceof IpcError
               ? error.message
-              : 'Failed to fetch teams',
-      });
+              : error instanceof Error
+                ? error.message
+                : 'Failed to fetch teams',
+        });
+      }
+    };
+    try {
+      // Concurrent refreshes share one fresh successor; a read witness keeps its own read.
+      await (options?.onCurrentRead
+        ? read()
+        : inFlightTeamsFetchRequests.join(
+            'teams',
+            { ...requestScope, teamStateEpoch: 0 },
+            read,
+            () => get().fetchTeams(),
+            () => isContextRequestScopeCurrent(get, requestScope)
+          ));
     } finally {
       if (pendingTeamsRefreshScope && isContextRequestScopeCurrent(get, requestScope)) {
         const pending = pendingTeamsRefreshScope;

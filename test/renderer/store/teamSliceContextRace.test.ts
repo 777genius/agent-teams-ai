@@ -246,7 +246,9 @@ describe('team slice context races', () => {
     const old = deferred<TeamAggregateReadResult<TeamSummary>>();
     const current = deferred<TeamAggregateReadResult<TeamSummary>>();
     apiMock.teams.list.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
-    const first = store.getState().fetchTeams(), second = store.getState().fetchTeams();
+    // A read witness starts its own overlapping list instead of joining the live one.
+    const first = store.getState().fetchTeams(),
+      second = store.getState().fetchTeams({ onCurrentRead: () => undefined });
     const unavailable: TeamReadUnavailable[] = [
       { kind: 'owner', ownerResourceRef: 'TEST-current-owner', code: 'busy', outcome: 'rejected' },
     ];
