@@ -25,7 +25,10 @@ function model(overrides: Partial<GetTokModelOption> = {}): GetTokModelOption {
   };
 }
 
-function picker(models: GetTokModelOption[], selection: { groupId?: string; subscriptionId?: string } = {}) {
+function picker(
+  models: GetTokModelOption[],
+  selection: { groupId?: string; subscriptionId?: string; modelId?: string; managed?: boolean } = {}
+) {
   const snapshot: GetTokSnapshot = {
     sequence: 1,
     phase: 'connected',
@@ -48,8 +51,10 @@ function picker(models: GetTokModelOption[], selection: { groupId?: string; subs
     error: null,
     bindingsReady: true,
     canChoose: true,
+    managed: selection.managed ?? false,
     managedGroupId: selection.groupId,
     managedSubscriptionId: selection.subscriptionId,
+    managedModelId: selection.modelId,
   } as unknown as GetTokModelPicker;
 }
 
@@ -99,6 +104,18 @@ describe('GetTok native profile selection', () => {
     expect(options[0].dataset.subscriptionId).toBe('100');
     await act(async () => options[0].click());
     expect(selected.choose).toHaveBeenCalledWith(economy);
+    act(() => root.unmount());
+  });
+
+  it('requires an explicit profile choice when a legacy receipt matches multiple groups', () => {
+    const economy = model({ groupId: '10', groupName: 'Economy', subscriptionId: '100' });
+    const standard = model({ groupId: '20', groupName: 'Standard', subscriptionId: '200' });
+    const selected = picker([economy, standard], { managed: true, modelId: 'same-model' });
+    const { container, root } = render(selected);
+
+    expect(container.querySelector('[data-testid="gettok-profile-reselect"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="gettok-model-list"]')).toBeNull();
+
     act(() => root.unmount());
   });
 

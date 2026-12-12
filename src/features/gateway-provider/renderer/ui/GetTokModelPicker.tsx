@@ -112,18 +112,32 @@ export function GetTokModelPane({
     picker.managedGroupId && picker.managedSubscriptionId
       ? JSON.stringify([picker.managedGroupId, picker.managedSubscriptionId])
       : undefined;
-  const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(preferredKey ?? null);
+  const legacyMatches = picker.managedModelId
+    ? profiles.filter((profile) => profile.models.some((model) => model.id === picker.managedModelId))
+    : [];
+  const legacyKey = legacyMatches.length === 1 ? legacyMatches[0].key : undefined;
+  const legacyProfileAmbiguous =
+    picker.managed && profiles.length > 1 && !preferredKey && !legacyKey;
+  const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(
+    preferredKey ?? legacyKey ?? (legacyProfileAmbiguous ? null : profiles[0]?.key ?? null)
+  );
+  const [profileChoiceExplicit, setProfileChoiceExplicit] = useState(false);
   useEffect(() => {
+    setProfileChoiceExplicit(false);
     setSelectedProfileKey((current) => {
-      if (current && profiles.some((profile) => profile.key === current)) return current;
       if (preferredKey && profiles.some((profile) => profile.key === preferredKey)) return preferredKey;
+      if (legacyKey && profiles.some((profile) => profile.key === legacyKey)) return legacyKey;
+      if (legacyProfileAmbiguous) return null;
+      if (current && profiles.some((profile) => profile.key === current)) return current;
       return profiles[0]?.key ?? null;
     });
-  }, [profiles, preferredKey]);
+  }, [profiles, preferredKey, legacyKey, legacyProfileAmbiguous]);
   const activeProfileKey =
-    profiles.some((profile) => profile.key === selectedProfileKey)
-      ? selectedProfileKey
-      : profiles[0]?.key ?? null;
+    legacyProfileAmbiguous && !profileChoiceExplicit
+      ? null
+      : profiles.some((profile) => profile.key === selectedProfileKey)
+        ? selectedProfileKey
+        : profiles[0]?.key ?? null;
   const visibleModels = profiles.find((profile) => profile.key === activeProfileKey)?.models ?? [];
   const profileSelectionUnavailable = profiles.length > 1 && !labelsAreUsable;
   return (
@@ -156,12 +170,22 @@ export function GetTokModelPane({
             <p role="alert" className="text-xs text-text-muted" data-testid="gettok-profile-unavailable">
               GetTok did not return distinct names for the available profiles. Refresh the catalog before selecting a model.
             </p>
+          ) : legacyProfileAmbiguous && !profileChoiceExplicit ? (
+            <p role="status" className="text-xs text-text-muted" data-testid="gettok-profile-reselect">
+              Select the profile used for this participant before continuing. The existing model binding will remain unchanged.
+            </p>
           ) : (
             <>
               {profiles.length > 1 && (
                 <div className="space-y-1" data-testid="gettok-profile-selector">
                   <p className="text-xs font-medium text-text-muted">Usage mode</p>
-                  <Tabs value={activeProfileKey ?? undefined} onValueChange={setSelectedProfileKey}>
+                  <Tabs
+                    value={activeProfileKey ?? undefined}
+                    onValueChange={(value) => {
+                      setProfileChoiceExplicit(true);
+                      setSelectedProfileKey(value);
+                    }}
+                  >
                     <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
                       {profiles.map((profile) => (
                         <TabsTrigger
@@ -193,6 +217,7 @@ export function GetTokModelPane({
                       data-subscription-id={model.subscriptionId}
                       disabled={!model.available || !picker.canChoose || picker.busy || Boolean(disabledReason)}
                       onClick={() => {
+                        setProfileChoiceExplicit(true);
                         setSelectedProfileKey(JSON.stringify([model.groupId, model.subscriptionId]));
                         void picker.choose(model);
                       }}

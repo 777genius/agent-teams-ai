@@ -194,6 +194,7 @@ describe('GetTok source selection within the existing picker', () => {
     expect(latest.managed).toBe(true);
     expect(latest.managedGroupId).toBe('1');
     expect(latest.managedSubscriptionId).toBe('10');
+    expect(latest.managedModelId).toBe('fixture-model');
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
   });
