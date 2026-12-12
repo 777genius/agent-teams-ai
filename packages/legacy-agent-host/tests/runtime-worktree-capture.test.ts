@@ -39,6 +39,11 @@ import { effectId } from '../dist/team/identity.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
+import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
+import type { MemberProvider } from '../dist/adapters/providers/MemberProvider.js';
+import type { TeamMcpEndpoint } from '../dist/mcp/contracts.js';
+import { MemberWorkSyncNudgeDispatchScheduler } from '../dist/work-sync/scheduling/MemberWorkSyncNudgeDispatchScheduler.js';
+import { closeRuntimeAfterSeal, sealRuntimeEntries } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import { canFinalizeWorktreeLaunch } from '../dist/team-launch/worktreePreparation.js';
@@ -200,6 +205,8 @@ async function fixture(t: TestContext) {
     operatorPrincipalId: 'human',
   };
   const observed: { memberId: string; cwd: string }[] = [];
+  const created: { provider: MemberProvider; endpoint: TeamMcpEndpoint; session: Session }[] = [];
+  let checkedClose: Promise<void> | undefined;
   let current = true;
   const assertWriter = () => { if (!current) throw new Error('TEST stale writer'); };
   const header = new FileHostFingerprintIdentity(storageRoot,
@@ -248,7 +255,7 @@ async function fixture(t: TestContext) {
             return { logicallyClosed: true, cleanup: 'confirmed' };
           },
         };
-        return {
+        const provider: MemberProvider = {
           factory: {
             open: async () => {
               assert.equal(context.canAllocate(), true);
@@ -264,12 +271,14 @@ async function fixture(t: TestContext) {
           seal() {},
           cleanup: async () => true,
         };
+        created.push({ provider, endpoint: context.endpoint, session });
+        return provider;
       },
     });
   runtime = makeRuntime();
   t.after(async () => {
     current = true;
-    await runtime.close();
+    await (checkedClose ?? runtime.close());
     rmSync(root, { recursive: true, force: true });
   });
   const roster = connection.readRoster();
@@ -293,6 +302,12 @@ async function fixture(t: TestContext) {
     connection,
     store,
     observed,
+    created,
+    async assertClose(check: (closing: Promise<void>) => Promise<void>) {
+      assert.equal(checkedClose, undefined, 'this original close is checked exactly once');
+      checkedClose = check(runtime.close());
+      await checkedClose;
+    },
     record,
     captureTemplates,
     captureFingerprintIdentity,
@@ -864,6 +879,21 @@ test('historical capture remains readable while a fresh cold launch captures the
     'restoring the original owner cannot revive the captured launch after observed loss');
   assert.equal(foreignAuthorityCalls, 0);
   assert.equal(f.observed.length, 0);
+  const dispose = MemberWorkSyncNudgeDispatchScheduler.prototype.dispose;
+  let wakeDisposed = false;
+  const wake = t.mock.method(MemberWorkSyncNudgeDispatchScheduler.prototype, 'dispose',
+    async function (this: MemberWorkSyncNudgeDispatchScheduler) {
+      await dispose.call(this);
+      wakeDisposed = true;
+    });
+  try {
+    await f.assertClose(async closing => {
+      await assert.rejects(closing, { code: 'hold', reason: 'original-lost' });
+      assert.equal(wake.mock.callCount(), 1, 'the original scheduler cleanup is reached after refusal');
+      assert.equal(wakeDisposed, true, 'close joins actual owned cleanup before preserving HOLD');
+    });
+    assert.equal(f.observed.length, 0, 'refused shutdown never allocates a native replacement');
+  } finally { wake.mock.restore(); }
 });
 
 test('captured original checks close each row and then all rows after actual member callbacks', async (t) => {
@@ -1130,6 +1160,88 @@ if (!fs.existsSync(${JSON.stringify(release)})) process.exit(2);
   assert.equal(f.owner.runtimeCaptures('human').length, 0);
   assert.equal(f.record('TEST-close-during-checkout').members.length, 0);
   assert.equal(f.observed.length, 0);
+});
+
+test('a refused launch seal still seals later owners and drains original sessions and endpoints', async (t) => {
+  const f = await fixture(t), teamId = f.team.definition.binding.teamId;
+  await f.capture('TEST-close-first');
+  await f.capture('TEST-close-second');
+  for (const member of f.record('TEST-close-second').definition.members)
+    await f.runtime().execute(teamId, 'open', { memberId: member.memberId });
+  assert.equal(f.created.length, 2);
+  for (const row of f.created) {
+    assert.equal(new URL(row.endpoint.url).hostname, '127.0.0.1');
+    const response = await fetch(row.endpoint.url, { signal: AbortSignal.timeout(1000) });
+    await response.arrayBuffer();
+  }
+  const firstFailure = new Error('TEST original launch seal refusal');
+  const laterFailure = new Error('TEST later provider seal refusal');
+  const originalSeal = TeamLaunchOwner.prototype.seal;
+  const events: string[] = [];
+  const launches = t.mock.method(TeamLaunchOwner.prototype, 'seal', function (this: TeamLaunchOwner) {
+    originalSeal.call(this);
+    events.push('launch');
+    if (events.length === 1) throw firstFailure;
+  });
+  const providers = f.created.map((row, index) => {
+    const seal = row.provider.seal.bind(row.provider);
+    const sealed = t.mock.method(row.provider, 'seal', () => {
+      seal();
+      events.push(`provider-${index}`);
+      if (index === 0) throw laterFailure;
+    });
+    return { sealed, session: t.mock.method(row.session, 'close'), endpoint: row.endpoint };
+  });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const provider = f.created[0]!.provider, cleanup = provider.cleanup.bind(provider);
+  const pendingCleanup = t.mock.method(provider, 'cleanup', async () => {
+    const result = await cleanup();
+    entered.resolve();
+    await release.promise;
+    return result;
+  });
+  let finished = false;
+  const checked = f.assertClose(async closing => {
+    await assert.rejects(closing, error => error === firstFailure);
+    assert.equal(launches.mock.callCount(), 2, 'the later retained launch seals after the first refusal');
+    assert.deepEqual(events, ['launch', 'launch', 'provider-0', 'provider-1']);
+    for (const row of providers) {
+      assert.equal(row.sealed.mock.callCount(), 1);
+      assert.equal(row.session.mock.callCount(), 1, 'the original native driver is closed');
+      assert.deepEqual(await row.session.mock.calls[0]!.result,
+        { logicallyClosed: true, cleanup: 'confirmed' });
+      await assert.rejects(fetch(row.endpoint.url, { signal: AbortSignal.timeout(1000) }),
+        { name: 'TypeError' }, 'the original owned server must be closed, not merely revoked');
+    }
+    assert.equal(pendingCleanup.mock.callCount(), 1);
+    assert.equal(f.observed.length, 2, 'shutdown creates no provider replacement');
+    await assert.rejects(f.runtime().execute(teamId, 'open', { memberId: 'lead' }), { code: 'hold' });
+  });
+  void checked.then(() => { finished = true; }, () => { finished = true; });
+  try {
+    await Promise.race([entered.promise, checked.then(() => assert.fail('close skipped the original cleanup'))]);
+    assert.equal(finished, false, 'the seal refusal cannot overtake pending owned cleanup');
+  } finally { release.resolve(); }
+  await checked;
+});
+
+test('close keeps the exact first seal refusal, including falsy values, after all original cleanup', async () => {
+  for (const refusal of [undefined, null, false, 0]) {
+    const events: string[] = [];
+    const closing = closeRuntimeAfterSeal(() => sealRuntimeEntries([
+      { launch: { seal() { events.push('first'); throw refusal; } } },
+      { launch: { seal() { events.push('later'); } } },
+    ], [
+      { provider: { seal() { events.push('provider'); throw new Error('TEST later seal'); } } },
+    ]), async () => { events.push('cleanup'); throw new Error('TEST cleanup refusal'); });
+    const [result] = await Promise.allSettled([closing]);
+    assert.ok(result && result.status === 'rejected');
+    assert.equal(result.reason, refusal);
+    assert.deepEqual(events, ['first', 'later', 'provider', 'cleanup']);
+  }
+  const cleanupFailure = new Error('TEST cleanup alone');
+  await assert.rejects(closeRuntimeAfterSeal(() => {}, async () => { throw cleanupFailure; }),
+    error => error === cleanupFailure);
 });
 
 test('private raw selection keeps the first canonical refusal for unsupported actual template material', async (t) => {

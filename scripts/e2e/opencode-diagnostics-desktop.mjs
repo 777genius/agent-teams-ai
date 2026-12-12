@@ -18,7 +18,7 @@ import {
   retainPackagedLineage,
 } from './opencode-diagnostics/packaged.mjs';
 import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
-import { installObservedCatalogBridge } from './opencode-diagnostics/catalog-observation.mjs';
+import { installObservedCatalogBridge, readVersionCopyFailure } from './opencode-diagnostics/catalog-observation.mjs';
 import {
   diagnosticRestartPins, retainDiagnosticRestart, readDiagnosticRestartMessage,
   clickDiagnosticWindowClose, projectDiagnosticRetryFailure, isDiagnosticRestartReady,
@@ -930,6 +930,24 @@ if (mode === 'seed-packaged') {
           ).includes('Copied');
           if (copiedLabelObserved) break;
           await delay(100);
+        }
+        if (!copiedLabelObserved) {
+          let state = { available: false };
+          try {
+            state = await evaluate(`(${readVersionCopyFailure.toString()})(document, navigator, ${JSON.stringify({
+              point, scenario,
+              previousClipboard: typeof previousClipboard === 'string' && previousClipboard.length <= 16384
+                ? previousClipboard : null,
+            })})`);
+          } catch { /* Missing observation must preserve the original Copy failure. */ }
+          try {
+            const diagnostic = JSON.stringify({ schemaVersion: 1, phase: 'version-copy',
+              scenario: ['version-exit', 'version-timeout'].includes(scenario) ? scenario : null,
+              refreshClicked, observerAvailable: typeof observe === 'function',
+              ...state }, null, 2) + '\n';
+            if (Buffer.byteLength(diagnostic, 'utf8') <= 2048)
+              await writeFile(path.join(root, 'version-copy-failure.json'), diagnostic);
+          } catch { /* Artifact failure cannot replace the original assertion. */ }
         }
         assert(copiedLabelObserved, 'Copy did not complete');
         const copied = await evaluate('navigator.clipboard.readText()');
