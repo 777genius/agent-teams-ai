@@ -89,6 +89,18 @@ export async function configureOrdinaryRuntime(
     }),
     { mode: 0o600 }
   );
+  // The Host profile carries only public provider settings (stripProviderSecrets) and gives
+  // OpenCode its own config directory, so the config key above never reaches the Host server.
+  // That server keeps this user's XDG_DATA_HOME, so the same credential goes into OpenCode's own
+  // auth store. The config key stays: it keeps Main's credential-backed classification, which
+  // performs no direct endpoint probes and keeps the upstream arrival counts exact.
+  const dataDir = path.join(desktop.dirs.data, 'opencode');
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(dataDir, 'auth.json'),
+    JSON.stringify({ [ordinaryProvider]: { type: 'api', key: credential } }),
+    { mode: 0o600, flag: 'wx' }
+  );
   await writeFile(
     path.join(desktop.dirs.claude, 'agent-teams-config.json'),
     JSON.stringify({
