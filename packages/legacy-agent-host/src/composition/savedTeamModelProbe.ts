@@ -64,6 +64,7 @@ export async function readSavedTeamModelConfiguration(options: Options): Promise
       source: {
         sourceId: saved.sourceId,
         rosterRevision: saved.captured.configurationRevision,
+        ...(saved.projectPath === undefined ? {} : { projectPath: saved.projectPath }),
       },
       members: saved.captured.members.map((member, index) => ({
         memberId: member.memberId,
@@ -118,11 +119,15 @@ export async function captureSavedTeamModelProbe(
     action === 'start' ? 'control' : 'read',
     () => undefined
   );
-  const draftPreparation = captureDraftModelRecipe(options, input);
-  const saved = await source(options, action === 'start' ? 'control' : 'read');
+  // A probe names the exact project its configuration read applied, never another.
+  const sourceOptions =
+    input.projectPath === undefined ? options : { ...options, projectPath: input.projectPath };
+  const draftPreparation = captureDraftModelRecipe(sourceOptions, input);
+  const saved = await source(sourceOptions, action === 'start' ? 'control' : 'read');
   if (
     input.launchId !== saved.sourceId ||
-    input.rosterRevision !== saved.captured.configurationRevision
+    input.rosterRevision !== saved.captured.configurationRevision ||
+    input.projectPath !== saved.projectPath
   )
     throw new TeamLaunchError('conflict', 'saved-model-source');
   const preparedDraft = await draftPreparation?.prepare(saved.identity);
@@ -350,6 +355,8 @@ export function captureTeamModelProbeSelection(options: {
       },
     });
   }
+  // A captured launch already owns its workspace; only saved sources take a selected project.
+  if (input.projectPath !== undefined) throw new TeamLaunchError('invalid', 'probe-project');
   assertCapturedRosterCurrent(team);
   const originalSource = structuredClone(team.capture);
   const selection = launch.readModelProbeSelection(action === 'start' ? 'control' : 'read');

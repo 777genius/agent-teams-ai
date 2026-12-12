@@ -442,7 +442,10 @@ export function projectBackendResult(
       ),
     };
   if (request.operation === 'team.launch.model.configuration.read')
-    return { ok: true, value: projectLaunchModelConfiguration(source.value) };
+    return {
+      ok: true,
+      value: projectLaunchModelConfiguration(source.value, request.payload.projectPath),
+    };
   if (request.operation.startsWith('team.launch.probe.'))
     return { ok: true, value: projectLaunchModelProbe(source.value, request) };
   if (isMemberActionRequest(request))

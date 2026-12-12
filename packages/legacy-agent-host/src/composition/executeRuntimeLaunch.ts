@@ -20,6 +20,7 @@ import {
 } from './createMemberEntry.js';
 import type { PreparedMemberProfileChange } from './createMemberEntry.js';
 import { runtimeControlId as id } from './runtimeControlValues.js';
+import { savedModelProjectPathSchema } from './savedTeamModelProject.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { JsonValue } from '../contracts.js';
@@ -241,7 +242,10 @@ export function executeRuntimeLaunch(
   )
     throw new TeamLaunchError('invalid', 'launch-readiness-operation');
   if (operation === 'model.configuration.read') {
-    z.object({}).strict().parse(raw);
+    const { projectPath } = z
+      .object({ projectPath: savedModelProjectPathSchema.optional() })
+      .strict()
+      .parse(raw);
     const initial =
       options.capturedTeams.get(teamId) === undefined && options.launches.get(teamId) === undefined;
     const initialRuntimeEditable = options.initialRuntimeEditable;
@@ -277,6 +281,7 @@ export function executeRuntimeLaunch(
       ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
       ...(options.prepareTemplates ? { prepareTemplates: options.prepareTemplates } : {}),
       ...(options.sources ? { sources: options.sources } : {}),
+      ...(projectPath === undefined ? {} : { projectPath }),
       team,
       assertOriginal: options.assertCurrent,
       assertCurrent: () => {

@@ -28,6 +28,7 @@ import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { TeamModelProbeSelection } from './teamLaunchModelProbe.js';
 import { captureRecipeLauncherSourceSelection } from './captureRuntimeProcessOrigin.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
+import { savedModelProjectPath } from './savedTeamModelProject.js';
 
 export {
   V1_NATIVE_MODEL_PROBE_PREFIX,
@@ -49,6 +50,8 @@ export type SavedTeamModelPreparationOptions = {
   profile: TeamHostProfile;
   sources?: RuntimeRecipeSources;
   team: HostedTeam;
+  /** Launch dialog project; completes only a saved definition that awaits one. */
+  projectPath?: string;
   captureFingerprintIdentity(): CapturedHostFingerprintIdentity;
   captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
   prepareTemplates?: PrepareRuntimeRecipeTemplates;
@@ -91,8 +94,11 @@ function observeSavedSelection(
   if (options.assertRuntimeHistory) options.assertRuntimeHistory();
   else if (hasCaptures || team.definition.members.some((member) => member.delivery))
     throw new TeamLaunchError('hold', 'saved-model-runtime-history');
-  const roster = team.connection.readRoster(),
-    saved = roster.savedSettings ?? held();
+  const persisted = team.connection.readRoster(),
+    stored = persisted.savedSettings ?? held();
+  const cwd = savedModelProjectPath(stored.cwd, options.projectPath);
+  const saved = { ...stored, cwd },
+    roster = { ...persisted, savedSettings: saved };
   const leads = roster.members.filter((member) => member.role === 'lead');
   if (leads.length !== 1 || (saved.runtimeSelectionVersion === 1 && saved.providerId === undefined))
     held();
@@ -123,6 +129,7 @@ function observeSavedSelection(
     roster,
     selected,
     hasCaptures,
+    ...(stored.cwd ? {} : { projectPath: cwd }),
   };
 }
 
@@ -390,6 +397,8 @@ export async function prepareSavedTeamModelSource(
     proof,
     sources: preparedSources,
     sourceId: proof.token('saved-model-'),
+    /** Present only when the selected project completed a definition awaiting one. */
+    projectPath: observed.projectPath,
     readProcessOrigin(memberId: string) {
       material();
       const row = selected.find((row) => row.member.memberId === memberId) ?? held();
@@ -458,11 +467,12 @@ export function captureDraftModelRecipe(
     input.memberId,
     draft.providerId
   );
+  const savedCwd = roster.savedSettings?.cwd ?? definition.savedSettings?.cwd;
   const projectPath =
     selectedProjectPath ??
-    roster.savedSettings?.cwd ??
-    definition.savedSettings?.cwd ??
-    raw.recipe.cwd;
+    (savedCwd === undefined
+      ? raw.recipe.cwd
+      : savedModelProjectPath(savedCwd, options.projectPath));
   const scope = {
       teamId: definition.scope.teamId,
       projectId: definition.scope.projectId,

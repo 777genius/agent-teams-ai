@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { capturedTeamSelectionSignature } from '@shared/utils/capturedTeamReadiness';
@@ -50,7 +50,7 @@ export function capturedTeamModelRequestProviders(
 }
 
 type ModelView = Pick<BackendLaunchConfigurationView, 'members'> & {
-  launch: { launchId: string; rosterRevision: string };
+  launch: { launchId: string; rosterRevision: string; projectPath?: string };
 };
 
 const unavailable = (message: string): TeamProvisioningPrepareResult => ({
@@ -124,7 +124,8 @@ export async function prepareCapturedTeamModels(options: {
       handle,
       commandId: randomUUID(),
       operation: 'team.launch.model.configuration.read',
-      payload: {},
+      // A saved definition may await its project; the dialog's selection completes it.
+      payload: request.cwd && isAbsolute(request.cwd) ? { projectPath: resolve(request.cwd) } : {},
     });
     if (!alive()) throw new Error('Team context changed.');
     if (!result.ok || !result.value || !('source' in result.value) || !('members' in result.value))
@@ -134,6 +135,7 @@ export async function prepareCapturedTeamModels(options: {
       launch: {
         launchId: view.source.sourceId,
         rosterRevision: view.source.rosterRevision,
+        ...(view.source.projectPath === undefined ? {} : { projectPath: view.source.projectPath }),
       },
       members: view.members,
     };
@@ -357,6 +359,7 @@ export async function prepareCapturedTeamModels(options: {
       selected.push({
         launchId: view.launch.launchId,
         rosterRevision: view.launch.rosterRevision,
+        ...(view.launch.projectPath === undefined ? {} : { projectPath: view.launch.projectPath }),
         memberId: row.memberId,
         model,
         ...(draft ? { draft } : {}),

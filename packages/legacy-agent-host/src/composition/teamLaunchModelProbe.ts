@@ -26,6 +26,7 @@ import {
 } from './prepareTeamModelIdentity.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import { isNativeProfilePath } from './nativeProcessProfile.js';
+import { savedModelProjectPathSchema } from './savedTeamModelProject.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import {
   resolveTeamModelProbeRecipe,
@@ -55,6 +56,8 @@ export const teamModelProbeSelectionSchema = z
       .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
       .optional(),
     context: z.enum(['model-default', 'one-million']).optional(),
+    /** The project a saved source read applied to a definition awaiting one. */
+    projectPath: savedModelProjectPathSchema.optional(),
     draft: z
       .object({
         providerId: z.enum(['anthropic', 'codex', 'opencode']),

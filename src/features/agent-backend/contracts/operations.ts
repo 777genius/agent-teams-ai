@@ -225,7 +225,8 @@ export interface BackendOperationPayloads
       };
   'team.launch.read': { launchId?: string };
   'team.launch.configuration.read': { launchId?: string };
-  'team.launch.model.configuration.read': Record<string, never>;
+  /** The Launch dialog project; the Host applies it only to a definition awaiting one. */
+  'team.launch.model.configuration.read': { projectPath?: string };
   'team.launch.restorations.read': { launchId: string };
   'team.launch.resume.prepare': BackendResumePrepareRequest;
   'team.launch.probe.start': BackendLaunchModelSelection;

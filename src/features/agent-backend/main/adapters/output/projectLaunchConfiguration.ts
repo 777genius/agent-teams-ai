@@ -39,14 +39,24 @@ export function projectLaunchConfiguration(value: unknown): BackendLaunchConfigu
 
 /** Explicit model source identities only; never synthesize a launch observation. */
 export function projectLaunchModelConfiguration(
-  value: unknown
+  value: unknown,
+  requestedProjectPath?: string
 ): BackendLaunchModelConfigurationView {
   if (Buffer.byteLength(JSON.stringify(value)) > 256 * 1024)
     throw new Error('Oversized model configuration');
   const source = row(value),
     identity = row(source.source);
+  // The Host may only apply the exact requested project, never choose another one.
+  if (identity.projectPath !== undefined && identity.projectPath !== requestedProjectPath)
+    throw new Error('Wrong model configuration project');
   return {
-    source: { sourceId: text(identity.sourceId), rosterRevision: text(identity.rosterRevision) },
+    source: {
+      sourceId: text(identity.sourceId),
+      rosterRevision: text(identity.rosterRevision),
+      ...(identity.projectPath === undefined
+        ? {}
+        : { projectPath: text(identity.projectPath, 8192) }),
+    },
     members: projectMembers(source.members),
   };
 }

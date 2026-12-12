@@ -34,6 +34,7 @@ export function projectLaunchModelProbe(
     commandId: request.commandId,
     launchId: input.launchId,
     rosterRevision: input.rosterRevision,
+    ...(input.projectPath === undefined ? {} : { projectPath: input.projectPath }),
     memberId: input.memberId,
     model: input.model,
     ...(input.draft === undefined ? {} : { draft: input.draft }),

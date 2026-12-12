@@ -1,9 +1,10 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { projectLaunchModelConfiguration } from '../../../src/features/agent-backend/main/adapters/output/projectLaunchConfiguration';
 import { prepareCapturedTeamModels } from '../../../src/features/agent-backend/main/application/prepareCapturedTeamModels';
 import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/main/infrastructure/FileTeamModelProbeIntents';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
@@ -138,6 +139,35 @@ describe('captured Team preparation from existing dialog requests', () => {
     expect((await prepareCapturedTeamModels(f.options)).ready).toBe(true);
     expect(reads).toBe(2);
     expect(f.starts).toHaveLength(1);
+  });
+  it('checks a definition awaiting its project in the dialog project and names it in every check', async () => {
+    const f = fixture();
+    const project = resolve('/TEST/workspace');
+    const original = f.backend.invoke;
+    f.backend.invoke = async (request) => {
+      const result = await original(request);
+      if (request.operation !== 'team.launch.model.configuration.read') return result;
+      expect(request.payload).toEqual({ projectPath: project });
+      if (!result.ok || !result.value || !('source' in result.value)) throw new Error('TEST');
+      const value = { ...result.value, source: { ...result.value.source, projectPath: project } };
+      // The Desktop boundary refuses a project the request did not select.
+      expect(() => projectLaunchModelConfiguration(value, resolve('/TEST/other'))).toThrow();
+      expect(() => projectLaunchModelConfiguration(value)).toThrow();
+      return { ok: true, value: projectLaunchModelConfiguration(value, project) };
+    };
+    const directory = await mkdtemp(join(tmpdir(), 'TEST-awaiting-project-'));
+    const prepared = await prepareCapturedTeamModels({
+      ...f.options,
+      request: { ...f.options.request, preparationId: 'TEST-preparation' },
+      intents: new FileTeamModelProbeIntents(directory),
+    }).finally(() => rm(directory, { recursive: true, force: true }));
+    expect(prepared.ready).toBe(true);
+    expect(f.starts.map((row) => row.payload)).toEqual([
+      expect.objectContaining({ launchId: 'TEST-launch', projectPath: project }),
+    ]);
+    expect(prepared.capturedTeamReadiness?.selections).toEqual([
+      expect.objectContaining({ projectPath: project }),
+    ]);
   });
   it('reads the original ID before dispatch and reuses Host evidence after warm and cold caller recreation', async () => {
     const f = fixture();

@@ -73,10 +73,17 @@ function launchConfiguration(value: unknown): BackendLaunchConfiguration {
   return { members };
 }
 
+function workspacePath(value: unknown): string {
+  const path = text(value, 8192);
+  if (!isAbsolute(path) || /[\r\n]/u.test(path)) throw new InvalidBackendOperation();
+  return path;
+}
+
 function launchModelSelection(value: unknown): BackendLaunchModelSelection {
   const p = object(value, [
     'launchId',
     'rosterRevision',
+    'projectPath',
     'memberId',
     'model',
     'effort',
@@ -103,9 +110,7 @@ function launchModelSelection(value: unknown): BackendLaunchModelSelection {
     if (target.kind !== 'lead' && target.kind !== 'member') throw new InvalidBackendOperation();
     if (target.kind === 'lead' && (target.name !== undefined || target.originalName !== undefined))
       throw new InvalidBackendOperation();
-    const workspace = raw.workspace === undefined ? undefined : text(raw.workspace, 8192);
-    if (workspace !== undefined && (!isAbsolute(workspace) || /[\r\n]/u.test(workspace)))
-      throw new InvalidBackendOperation();
+    const workspace = raw.workspace === undefined ? undefined : workspacePath(raw.workspace);
     draft = {
       providerId: raw.providerId as NonNullable<typeof draft>['providerId'],
       target:
@@ -124,6 +129,7 @@ function launchModelSelection(value: unknown): BackendLaunchModelSelection {
   const selection: BackendLaunchModelSelection = {
     launchId: text(p.launchId),
     rosterRevision: text(p.rosterRevision),
+    ...(p.projectPath === undefined ? {} : { projectPath: workspacePath(p.projectPath) }),
     memberId: member.memberId,
     model: member.model!,
     ...(draft === undefined ? {} : { draft }),
@@ -172,10 +178,13 @@ export function parseBackendTeamOperation(
     case 'team.review-flow.read':
     case 'team.lead.activity.read':
     case 'team.lead.context.read':
-    case 'team.launch.model.configuration.read':
     case 'team.roster.read':
       object(value, []);
       return {};
+    case 'team.launch.model.configuration.read': {
+      const p = object(value, ['projectPath']);
+      return p.projectPath === undefined ? {} : { projectPath: workspacePath(p.projectPath) };
+    }
     case 'team.snapshot': {
       const p = object(value, ['cursor']);
       return p.cursor === undefined ? {} : { cursor: text(p.cursor) };

@@ -21,6 +21,8 @@ export interface BackendLaunchModelSelection {
   };
   launchId: string;
   rosterRevision: string;
+  /** Echoes the project the saved source read applied; absent for any other source. */
+  projectPath?: string;
   memberId: string;
   model: string;
   effort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
@@ -66,7 +68,8 @@ export interface BackendLaunchConfigurationView {
 
 /** Model-only saved/captured source; no native allocation or launch-readiness statement. */
 export interface BackendLaunchModelConfigurationView {
-  source: { sourceId: string; rosterRevision: string };
+  /** `projectPath`: the requested project completed a saved definition that awaits one. */
+  source: { sourceId: string; rosterRevision: string; projectPath?: string };
   members: BackendLaunchConfigurationView['members'];
 }
 

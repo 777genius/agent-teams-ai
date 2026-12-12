@@ -1884,6 +1884,63 @@ test('saved workspace projection distinguishes canonical inheritance from an exp
   );
 });
 
+// A saved-only definition may await its project; the Launch dialog's project must complete
+// the prospective source exactly, and a saved project must stay authoritative.
+test('saved definition awaiting its project checks models only in the exact selected project', async (t) => {
+  const f = await fixture(t, true, profile => { profile.teams[0]!.savedSettings!.cwd = ''; });
+  await f.sources!.publish('TEST-awaiting-project-source');
+  type View = {
+    source: { sourceId: string; rosterRevision: string; projectPath?: string };
+    members: {
+      memberId: string;
+      selected: { model: string; workspace: string; effort?: 'low' | 'high'; context: 'model-default' };
+    }[];
+  };
+  const read = async (payload: unknown) => await f.runtime.executeLaunch(
+    'TEST-imported-team', 'model.configuration.read', 'TEST-read', payload) as unknown as View;
+  const probe = (input: TeamModelProbeSelection) =>
+    f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'read');
+  const before = files(f.root);
+  await assert.rejects(() => read({}), { reason: 'saved-model-project' });
+  await assert.rejects(() => read({ projectPath: 'TEST-relative-project' }));
+  await assert.rejects(() => read({ projectPath: `${f.root}${sep}` }), 'only the canonical form is accepted');
+  const view = await read({ projectPath: f.root });
+  assert.equal(view.source.projectPath, f.root);
+  assert.deepEqual(view.members.map((row) => row.selected.workspace), [f.root, f.root]);
+  assert.deepEqual(await read({ projectPath: f.root }), view);
+  const other = join(f.root, 'TEST-other-project');
+  mkdirSync(other);
+  const elsewhere = await read({ projectPath: other });
+  assert.notEqual(elsewhere.source.sourceId, view.source.sourceId, 'a project is part of the source');
+  const lead = view.members.find((row) => row.memberId === 'team-lead')!.selected;
+  const input: TeamModelProbeSelection = {
+    launchId: view.source.sourceId, rosterRevision: view.source.rosterRevision,
+    projectPath: f.root, memberId: 'team-lead', model: lead.model, effort: lead.effort!,
+    context: lead.context,
+  };
+  const captured = await probe(input);
+  assert.ok(captured.profile && 'launcherSource' in captured && captured.launcherSource);
+  assert.equal(captured.profile.cwd, f.root);
+  assert.equal(captured.launcherSource.selection?.projectPath, f.root, 'the source is the selected project one');
+  assert.equal(captured.isCurrent(), true);
+  await assert.rejects(() => probe({ ...input, projectPath: other }), { reason: 'saved-model-source' });
+  const { projectPath: _projectPath, ...unnamed } = input;
+  await assert.rejects(() => probe(unnamed), { reason: 'saved-model-project' });
+  assert.deepEqual(files(f.root), before, 'reads and probe preparation never persist the selected project');
+  const roster = f.team.connection.readRoster();
+  f.team.connection.replaceRoster({
+    commandId: 'TEST-project-saved', expectedRevision: roster.revision,
+    savedSettings: { ...roster.savedSettings!, cwd: f.root },
+    members: [{ name: 'alice', ...roster.members.find((row) => row.name === 'alice')!.settings }],
+  });
+  const saved = await read({ projectPath: other });
+  assert.equal(saved.source.projectPath, undefined, 'a saved project is not replaced by the selection');
+  assert.deepEqual(saved.members.map((row) => row.selected.workspace), [f.root, f.root]);
+  await assert.rejects(() => probe({ ...input, launchId: saved.source.sourceId,
+    rosterRevision: saved.source.rosterRevision }), { reason: 'saved-model-source' });
+  assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
+});
+
 for (const provider of ['codex', 'opencode'] as const)
   test(`${provider} model preflight preserves private default native options and binds explicit effort without rewriting the source`, async (t) => {
     const f = await fixture(t);
