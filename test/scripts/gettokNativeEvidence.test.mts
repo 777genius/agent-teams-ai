@@ -43,6 +43,7 @@ import {
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
+  pollPauseMs,
   redactNativeEvidence,
   withDeadline,
   type DesktopFixture,
@@ -880,6 +881,31 @@ await test(
       rejectRead(new Error('Late synthetic read rejection'));
     }
     await delay(0);
+  }
+);
+
+await test(
+  'native evidence polling backs off after a slow read and keeps the fast pace otherwise',
+  { timeout: 5000 },
+  async () => {
+    assert.equal(pollPauseMs(5), 200);
+    assert.equal(pollPauseMs(700), 700);
+    assert.equal(pollPauseMs(60_000), 2000);
+    assert.equal(pollPauseMs(Number.NaN), 2000);
+    const reads: { start: number; end: number }[] = [];
+    const value = await poll(
+      'slow synthetic read',
+      async () => {
+        const start = Date.now();
+        await delay(400);
+        reads.push({ start, end: Date.now() });
+        return reads.length === 2 && 'ready';
+      },
+      5000
+    );
+    assert.equal(value, 'ready');
+    // A busy backend gets back at least the time its read took, not the 200 ms fast pace.
+    assert(reads[1]!.start - reads[0]!.end >= 380);
   }
 );
 

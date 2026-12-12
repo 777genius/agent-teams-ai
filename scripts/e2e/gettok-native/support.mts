@@ -268,6 +268,17 @@ export async function withDeadline<T>(
     if (timer) clearTimeout(timer);
   }
 }
+const POLL_MIN_PAUSE_MS = 200;
+const POLL_MAX_PAUSE_MS = 2_000;
+/**
+ * Pause after an unsatisfied read. Many polls go through the Host (a single JS thread shared with
+ * the app's own pollers): a slow read means the Host is busy, so the next attempt waits at least as
+ * long, keeping one poll to about half of the Host's time. Fast store/DOM reads keep the 200 ms pace.
+ */
+export function pollPauseMs(readMs: number): number {
+  if (!Number.isFinite(readMs)) return POLL_MAX_PAUSE_MS;
+  return Math.min(POLL_MAX_PAUSE_MS, Math.max(POLL_MIN_PAUSE_MS, Math.round(readMs)));
+}
 export async function poll<T>(
   label: string,
   read: () => Promise<T | false | null | undefined>,
@@ -278,9 +289,10 @@ export async function poll<T>(
   while (Date.now() < deadline) {
     // An unresponsive renderer read must also exhaust the polling budget.
     // Closing the owned browser during cleanup releases a timed-out CDP read.
+    const startedAt = Date.now();
     const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
     if (value) return value;
-    await delay(Math.min(200, Math.max(0, deadline - Date.now())));
+    await delay(Math.min(pollPauseMs(Date.now() - startedAt), Math.max(0, deadline - Date.now())));
   }
   throw new Error(`Timed out: ${label}`);
 }
