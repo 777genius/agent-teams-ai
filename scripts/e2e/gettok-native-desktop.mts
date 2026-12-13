@@ -21,7 +21,7 @@ import {
 import {
   observeNativeControlPlane,
   observeNativeLifecycle,
-  observeOriginalHostProbeDiagnostics,
+  captureOriginalHostProbeDiagnostics,
   captureOriginalModelProbeReceipts,
 } from './gettok-native/runtimeDiagnostic.mts';
 import {
@@ -281,6 +281,7 @@ async function run(): Promise<void> {
     // Retain ordinary team cleanup for every attempt on this owned fixture.
     teamNeedsCleanup = true;
     const executionTeam = await launchOwnedTeam(desktop, team, 'saved-draft');
+    await captureOriginalHostProbeDiagnostics(desktop, 'after-first-readiness');
     stage = 'native-lead-send';
     const leadTurn = await sendTurn(
       desktop,
@@ -861,12 +862,7 @@ async function run(): Promise<void> {
       observation: await observeNativeLifecycle(desktop.dirs.data),
     });
     await captureOriginalModelProbeReceipts(desktop);
-    try {
-      await desktop.evidence('runtime-host-probe-after-failure.json', {
-        phase: 'before-desktop-stop',
-        observation: await observeOriginalHostProbeDiagnostics(desktop.dirs.data),
-      });
-    } catch { /* Diagnostic retention cannot replace the original failure or cleanup. */ }
+    await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
     );

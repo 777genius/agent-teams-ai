@@ -1,4 +1,4 @@
-/** Failure-only diagnostics; never changes the joined outcome or native readiness. */
+/** Passive diagnostics; never changes the joined outcome or native readiness. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -24,6 +24,7 @@ import { parseHostTeamRunId } from '../../../src/features/agent-backend/contract
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
+import { createHostPreparationTail } from './preparationDiagnostics.mts';
 import {
   nativeDesktopInheritedEnvironment,
   nativeStagedOpenCodePath,
@@ -470,66 +471,116 @@ export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
     ...(catalog ? { catalogProviderPresent: value.catalogProviderPresent, catalogModelPresent: value.catalogModelPresent } : {}) };
 }
 
-/** Failure-only evidence from fixed files under the original private Desktop root. */
-export async function observeOriginalHostProbeDiagnostics(dataRoot: string) {
+/** Passive evidence from fixed files under the original private Desktop root. */
+export async function observeOriginalHostProbeDiagnostics(dataRoot: string, deadline = Date.now() + 5_000) {
   const events: Json[] = [], files: { kind: string; state: string; bytesRead: number }[] = [];
+  const preparation = createHostPreparationTail();
   let sourceTruncated = false, eventsTruncated = false;
   const snapshot = (code: 'observed' | 'unknown' | DiagnosticCode) => ({
-    diagnosticOnly: true, code, correlation: 'file-order-only', files, sourceTruncated, eventsTruncated, events,
+    diagnosticOnly: true, code, correlation: 'file-order-only',
+    files: files.map(file => ({ ...file })), sourceTruncated, eventsTruncated, events: [...events],
+    preparation: preparation.snapshot(),
   });
   try {
-    await verifyFixtureDataRoot(dataRoot);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
     for (const [kind, name] of [['rotated', 'app-errors.1.ndjson'], ['current', 'app-errors.ndjson']] as const) {
+      checkDiagnosticDeadline(deadline);
       const source = { kind, state: 'unavailable', bytesRead: 0 };
       files.push(source);
       let file: Awaited<ReturnType<typeof open>> | undefined;
       try {
         const filename = path.join(path.dirname(dataRoot), 'user-data', 'logs', name);
         const before = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
         if (!before.isFile() || before.nlink !== 1 || before.uid !== process.getuid?.() ||
             (await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+        checkDiagnosticDeadline(deadline);
         file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        checkDiagnosticDeadline(deadline);
         const stat = await file.stat();
+        checkDiagnosticDeadline(deadline);
         if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() ||
             stat.dev !== before.dev || stat.ino !== before.ino || !Number.isSafeInteger(stat.size) || stat.size < 0)
           throw new DiagnosticFault('receipt_invalid');
         if (stat.size > 2 * 1024 * 1024) { source.state = 'refused'; sourceTruncated = true; continue; }
         const buffer = Buffer.alloc(stat.size);
+        checkDiagnosticDeadline(deadline);
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        checkDiagnosticDeadline(deadline);
         source.bytesRead = bytesRead;
-        const after = await lstat(filename), retained = await file.stat();
+        const after = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        const retained = await file.stat();
+        checkDiagnosticDeadline(deadline);
         if (!after.isFile() || after.nlink !== 1 || after.uid !== stat.uid || retained.nlink !== 1 ||
             retained.uid !== stat.uid || after.dev !== stat.dev || after.ino !== stat.ino ||
             retained.dev !== stat.dev || retained.ino !== stat.ino || (await realpath(filename)) !== filename)
           throw new DiagnosticFault('receipt_invalid');
-        await verifyFixtureDataRoot(dataRoot);
+        checkDiagnosticDeadline(deadline);
+        await verifyFixtureDataRoot(dataRoot, deadline);
+        checkDiagnosticDeadline(deadline);
         source.state = 'read';
         const lines = buffer.subarray(0, bytesRead).toString('utf8').split('\n');
         if (lines.pop()) sourceTruncated = true; // Never parse an unfinished last record.
         sourceTruncated ||= bytesRead < stat.size || after.size > bytesRead;
         for (const line of lines) {
+          checkDiagnosticDeadline(deadline);
           if (!line.trim()) continue;
           if (Buffer.byteLength(line) > 16_384) { sourceTruncated = true; continue; }
           try {
-            const event = projectOriginalHostProbeEvent(JSON.parse(line));
+            const row: unknown = JSON.parse(line);
+            preparation.accept(row);
+            const event = projectOriginalHostProbeEvent(row);
             if (!event || Buffer.byteLength(JSON.stringify(event)) > 512) continue;
             events.push(event);
             if (events.length > 64) { events.shift(); eventsTruncated = true; }
           } catch { /* An unrelated or malformed record provides no observation. */ }
         }
       } catch (error) {
+        if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
+        checkDiagnosticDeadline(deadline);
         source.state = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing'
           : error instanceof DiagnosticFault ? 'refused' : 'unavailable';
       } finally { await file?.close().catch(() => {}); }
     }
-    await verifyFixtureDataRoot(dataRoot);
-    const result = snapshot(events.length ? 'observed' : 'unknown');
-    if (Buffer.byteLength(JSON.stringify(result)) <= 32_768) return result;
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
+    const result = snapshot(events.length || preparation.snapshot().events.length ? 'observed' : 'unknown');
+    const size = Buffer.byteLength(JSON.stringify(result));
+    checkDiagnosticDeadline(deadline);
+    if (size <= 192 * 1024) return result;
     events.length = 0; eventsTruncated = true;
+    preparation.clear();
     return snapshot('receipt_limit');
   } catch (error) {
     events.length = 0;
+    preparation.clear();
     return snapshot(error instanceof DiagnosticFault ? error.code : 'operation_failed');
+  }
+}
+
+/** Best-effort retention shares one original deadline for observation and its evidence write. */
+export async function captureOriginalHostProbeDiagnostics(
+  desktop: Pick<DesktopFixture, 'dirs' | 'evidence'>,
+  phase: 'after-first-readiness' | 'after-failure',
+  observe: typeof observeOriginalHostProbeDiagnostics = observeOriginalHostProbeDiagnostics
+): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  let active = true;
+  try {
+    await withDeadline('original Host probe evidence', async () => {
+      const observation = await observe(desktop.dirs.data, deadline);
+      if (!active || Date.now() >= deadline) return;
+      await desktop.evidence(`runtime-host-probe-${phase}.json`, {
+        phase: phase === 'after-failure' ? 'before-desktop-stop' : phase,
+        observation,
+      });
+    }, 5_000);
+  } catch {
+    /* Diagnostic retention cannot replace the original failure or cleanup. */
+  } finally {
+    active = false;
   }
 }
 

@@ -791,6 +791,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
     NODE_BINARY: process.execPath,
     AGENT_TEAMS_GETTOK_ORIGIN: fixture.origin,
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
+    LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1',
     CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS: '120000',
     CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS: '120000',
   });
