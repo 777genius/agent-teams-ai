@@ -143,6 +143,13 @@ it('original Activity/Stream/Exact surfaces show actual source facts or stale re
     });
     expect(mocks.detail).toHaveBeenCalledWith('host-team:original', 'task', summary.id);
     expect(node.textContent).toContain('actual exit seven');
+    const taskTrigger = node.querySelector<HTMLButtonElement>('[aria-expanded="true"]')!;
+    const taskContent = document.getElementById(taskTrigger.getAttribute('aria-controls')!);
+    expect(taskContent).not.toBeNull();
+    const memberTrigger = taskContent!.querySelector<HTMLButtonElement>('[aria-expanded="true"]')!;
+    const memberContent = document.getElementById(memberTrigger.getAttribute('aria-controls')!);
+    expect(memberContent).not.toBeNull();
+    expect(memberContent!.textContent).toContain('actual exit seven');
     const failedResult = node.querySelector<HTMLElement>(
       '[data-host-log-event-id="actual-source:3"]'
     )!;
@@ -225,6 +232,50 @@ it('an old expanded detail cannot paint after Task/context changes', async () =>
     await act(async () => finish(detail));
     expect(node.textContent).not.toContain('actual exit seven');
     expect(node.querySelector('[aria-expanded="true"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    node.remove();
+  }
+});
+
+it('closing a shared Task log expander retires its in-flight detail without reopening it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let finish!: (value: typeof detail) => void;
+  mocks.detail.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    })
+  );
+  mocks.detail.mockResolvedValueOnce(detail);
+  const node = document.createElement('div'),
+    root = createRoot(node);
+  document.body.appendChild(node);
+  try {
+    await act(async () => {
+      root.render(
+        <HostTaskActivityIndex teamName="host-team:original" value={activity} mode="activity" />
+      );
+    });
+    const trigger = node.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(trigger.getAttribute('aria-controls')!)?.textContent).toContain(
+      'Loading retained activity'
+    );
+    await act(async () => trigger.click());
+    await act(async () => finish(detail));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(node.textContent).not.toContain('actual exit seven');
+    await act(async () => trigger.click());
+    expect(node.textContent).toContain('actual exit seven');
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+    const content = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+    const memberTrigger = content.querySelector<HTMLButtonElement>('[aria-expanded="true"]')!;
+    await act(async () => memberTrigger.click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(node.textContent).not.toContain('actual exit seven');
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
     node.remove();

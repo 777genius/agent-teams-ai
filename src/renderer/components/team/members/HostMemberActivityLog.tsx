@@ -9,6 +9,11 @@ import {
 } from '@renderer/components/chat/items/linkedTool/renderHelpers';
 import { highlightQueryInText } from '@renderer/components/chat/searchHighlightUtils';
 import { MarkdownViewer } from '@renderer/components/chat/viewers/MarkdownViewer';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@renderer/components/ui/collapsible';
 import { Brain, Info, MessageSquare, Users, Wrench } from 'lucide-react';
 
 import { DEFAULT_CLAUDE_LOGS_FILTER } from '../claudeLogsFilterState';
@@ -302,69 +307,68 @@ export const HostMemberActivityLog = ({
   };
   const renderedChildren = new Set<string>();
   return (
-    <div className="rounded-md border border-[var(--color-border)] text-xs">
-      <button
-        type="button"
-        className="w-full px-3 py-2 text-left"
-        aria-expanded={open}
-        onClick={
-          view
-            ? () =>
-                change({ ...state, collapsedGroupIds: toggle(state.collapsedGroupIds, groupId) })
-            : onToggle
+    <Collapsible
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen === open) return;
+        if (view) {
+          change({ ...state, collapsedGroupIds: toggle(state.collapsedGroupIds, groupId) });
+        } else {
+          onToggle();
         }
-      >
+      }}
+      className="rounded-md border border-[var(--color-border)] text-xs"
+    >
+      <CollapsibleTrigger className="w-full px-3 py-2 text-left">
         {log.memberName || 'Task'} · Captured runtime activity{' '}
         {log.generation ? '· generation ' + log.generation : ''}
         <span className="ml-2 text-[var(--color-text-muted)]">
           {log.messageCount} observed messages · timestamps unavailable
         </span>
-      </button>
+      </CollapsibleTrigger>
       {gaps.length > 0 && (
         <p role="status" className="px-3 pb-2 text-amber-500">
           Partial activity: {gaps.join('; ')}
         </p>
       )}
-      {open && (
-        <div className="space-y-2 border-t border-[var(--color-border)] p-3">
-          {visible.map((event) => {
-            const child = childKey(event);
-            if (!child) return renderFact(event);
-            if (renderedChildren.has(child)) return null;
-            renderedChildren.add(child);
-            const key = JSON.stringify([log.sessionId, 'child', child]);
-            return (
-              <div key={key} data-host-log-anchor={key}>
-                <BaseItem
-                  icon={<Users size={16} />}
-                  label="Subagent"
-                  summary={
-                    event.data.kind === 'subagent'
-                      ? (event.data.childId ?? event.data.reason ?? 'Unknown attribution')
-                      : undefined
-                  }
-                  isExpanded={state.expandedSubagentIds.has(key)}
-                  onClick={() =>
-                    change({
-                      ...state,
-                      expandedSubagentIds: toggle(state.expandedSubagentIds, key),
-                    })
-                  }
-                >
-                  {children.get(child)!.map(renderFact)}
-                </BaseItem>
-              </div>
-            );
-          })}
-          {visible.length === 0 && (
-            <p>
-              {log.events.length
-                ? teamText('claudeLogs.noMatchingLogs')
-                : 'No retained content facts are available.'}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
+      <CollapsibleContent className="space-y-2 border-t border-[var(--color-border)] p-3">
+        {visible.map((event) => {
+          const child = childKey(event);
+          if (!child) return renderFact(event);
+          if (renderedChildren.has(child)) return null;
+          renderedChildren.add(child);
+          const key = JSON.stringify([log.sessionId, 'child', child]);
+          return (
+            <div key={key} data-host-log-anchor={key}>
+              <BaseItem
+                icon={<Users size={16} />}
+                label="Subagent"
+                summary={
+                  event.data.kind === 'subagent'
+                    ? (event.data.childId ?? event.data.reason ?? 'Unknown attribution')
+                    : undefined
+                }
+                isExpanded={state.expandedSubagentIds.has(key)}
+                onClick={() =>
+                  change({
+                    ...state,
+                    expandedSubagentIds: toggle(state.expandedSubagentIds, key),
+                  })
+                }
+              >
+                {children.get(child)!.map(renderFact)}
+              </BaseItem>
+            </div>
+          );
+        })}
+        {visible.length === 0 && (
+          <p>
+            {log.events.length
+              ? teamText('claudeLogs.noMatchingLogs')
+              : 'No retained content facts are available.'}
+          </p>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 };

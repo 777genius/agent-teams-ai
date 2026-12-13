@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '@renderer/api';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@renderer/components/ui/collapsible';
 
 import { HostMemberActivityLog } from '../members/HostMemberActivityLog';
 
@@ -37,8 +42,9 @@ export const HostTaskActivityIndex = ({
     setStatus('');
     return invalidate;
   }, [teamName, value.taskId, revision, invalidate]);
-  async function toggle(item: HostTaskLogSummary) {
-    if (expanded === item.id) {
+  async function setOpen(item: HostTaskLogSummary, open: boolean) {
+    if (!open) {
+      if (expanded !== item.id) return;
       serial.current++;
       setExpanded(null);
       setDetail(null);
@@ -109,29 +115,31 @@ export const HostTaskActivityIndex = ({
       )}
       {value.items.length === 0 && <p>No retained input facts are available for this Task.</p>}
       {value.items.map((item) => (
-        <div key={item.id} className="rounded-md border border-[var(--color-border)]">
-          <button
-            type="button"
-            className="w-full px-3 py-2 text-left"
-            aria-expanded={expanded === item.id}
-            onClick={() => void toggle(item)}
-          >
+        <Collapsible
+          key={item.id}
+          open={expanded === item.id}
+          onOpenChange={(open) => void setOpen(item, open)}
+          className="rounded-md border border-[var(--color-border)]"
+        >
+          <CollapsibleTrigger className="w-full px-3 py-2 text-left">
             {item.memberName} · Captured Task input · generation {item.generation} ·{' '}
             {item.eventCount} retained facts
-          </button>
-          {expanded === item.id && (
-            <div className="border-t border-[var(--color-border)] p-3">
-              {status && <p role="status">{status}</p>}
-              {detail && (
-                <HostMemberActivityLog
-                  log={detail.log}
-                  expanded={true}
-                  onToggle={() => void toggle(item)}
-                />
-              )}
-            </div>
-          )}
-        </div>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="border-t border-[var(--color-border)] p-3">
+            {expanded === item.id && (
+              <>
+                {status && <p role="status">{status}</p>}
+                {detail && (
+                  <HostMemberActivityLog
+                    log={detail.log}
+                    expanded={true}
+                    onToggle={() => void setOpen(item, false)}
+                  />
+                )}
+              </>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
       ))}
     </div>
   );
