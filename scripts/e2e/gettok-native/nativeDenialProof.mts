@@ -74,13 +74,18 @@ export async function readCurrentNativeDenialRequestId(
         throw new Error('Invalid native denial JSON');
       }
     };
-    const parsed = messages.map((row) => ({ ...row, value: parse(row.data) }));
+    const parsed = messages.map((row) => ({
+      id: row.id,
+      session_id: row.session_id,
+      value: parse(row.data),
+    }));
     let ambiguousTag = false;
     const tagged = parts.flatMap((row) => {
       const part = parse(row.data);
       if (part.type !== 'text' || part.synthetic === true || part.ignored === true) return [];
       if (typeof part.text !== 'string') return [];
-      const tags = part.text.match(/\bHOST_GETTOK_DENIAL_[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g) ?? [];
+      const tags: string[] =
+        part.text.match(/\bHOST_GETTOK_DENIAL_[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g) ?? [];
       if (!tags.includes(`HOST_GETTOK_DENIAL_${messageId}`)) return [];
       if (tags.length !== 1) ambiguousTag = true;
       const parent = parsed.find((message) => message.id === row.message_id);
