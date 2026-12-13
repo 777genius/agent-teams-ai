@@ -8,7 +8,7 @@ import {
   readSync,
   readdirSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
 import { importCategories, snapshotHeaderSchema } from './contracts.js';
@@ -42,10 +42,14 @@ export function safeImportPath(value: string): string {
     return hold();
   return value;
 }
+/** Convert native filesystem separators only; stored paths retain their existing validation. */
+export function relativeImportPath(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/');
+}
 export function plainImportAncestors(path: string): void {
   if (!isAbsolute(path) || resolve(path) !== path) hold();
   let part = parse(path).root;
-  for (const name of path.slice(part.length).split('/').filter(Boolean)) {
+  for (const name of path.slice(part.length).split(sep).filter(Boolean)) {
     part = join(part, name);
     const stat = lstatSync(part);
     if (!stat.isDirectory() || stat.isSymbolicLink()) hold();
@@ -237,7 +241,7 @@ function captureFiles(source: StoppedTeamSource): {
           files.length >= STOPPED_IMPORT_LIMITS.files
         )
           hold();
-        const relativePath = safeImportPath(relative(root.path, path)),
+        const relativePath = safeImportPath(relativeImportPath(root.path, path)),
           selected = disposition(root.category, relativePath);
         if (root.category === 'tasks' && relativePath === '.lock' && info.size !== 0) hold();
         const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -363,7 +367,7 @@ function validateProduct(
         const selected = source.roots
           .filter((root) => root.category === 'attachments' || root.category === 'task-attachments')
           .flatMap((root) => {
-            const path = relative(root.path, row.filePath as string);
+            const path = relativeImportPath(root.path, row.filePath as string);
             return attachments.filter(
               (file) => file.category === root.category && file.path === path
             );
@@ -591,13 +595,14 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
     const mappings = raw.blobs.filter((blob) => blob.category === category);
     const inferred = mappings.map((blob) => {
       safeImportPath(blob.path);
+      const nativeSuffix = sep + blob.path.split('/').join(sep);
       if (
         !isAbsolute(blob.originalPath) ||
         resolve(blob.originalPath) !== blob.originalPath ||
-        !blob.originalPath.endsWith(`/${blob.path}`)
+        !blob.originalPath.endsWith(nativeSuffix)
       )
         return hold();
-      return blob.originalPath.slice(0, -blob.path.length - 1);
+      return blob.originalPath.slice(0, -nativeSuffix.length);
     });
     if (new Set(inferred).size > 1) hold();
     return { category, path: inferred[0] ?? `/__host_import_without_source_reads__/${category}` };

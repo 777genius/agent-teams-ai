@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest, safeSegment } from '../team/identity.js';
-import { readImportBytes, safeImportPath } from '../stopped-team-import/snapshot.js';
+import { readImportBytes, relativeImportPath, safeImportPath } from '../stopped-team-import/snapshot.js';
 import {
   ATTACHMENT_CHUNK_BYTES,
   ATTACHMENT_MAX_BYTES,
@@ -150,7 +150,7 @@ function readImportedAttachmentBytes(
     resolve(retained.filePath) !== retained.filePath
   )
     return hold();
-  const path = safeImportPath(relative(authority.root, retained.filePath));
+  const path = safeImportPath(relativeImportPath(authority.root, retained.filePath));
   const prefix = `teams/${team}/.host-owner/import/blobs/`;
   if (
     !path.startsWith(prefix) ||

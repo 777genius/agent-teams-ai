@@ -3,7 +3,7 @@ import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdir
 import { dirname, join } from 'node:path';
 import { digest } from '../team/identity.js';
 import { TeamOwnerError } from '../team/contracts.js';
-import { plainImportAncestors, readImportBytes, safeImportPath } from './snapshot.js';
+import { plainImportAncestors, readImportBytes, relativeImportPath, safeImportPath } from './snapshot.js';
 import type { TeamBinding } from '../team/contracts.js';
 import type { TeamPermanentDeletionIntent } from '../adapters/lifecycle/TeamPermanentDeletionTypes.js';
 
@@ -41,7 +41,7 @@ export function createImportPublication(options: {
         const path = join(directory, name), info = lstatSync(path);
         if (info.isSymbolicLink()) hold();
         if (info.isDirectory()) walk(path);
-        else if (info.isFile()) seen.add(path.slice(options.root.length + 1));
+        else if (info.isFile()) seen.add(safeImportPath(relativeImportPath(options.root, path)));
         else hold();
       }
     };
