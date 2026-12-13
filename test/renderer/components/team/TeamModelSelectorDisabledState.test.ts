@@ -23,6 +23,7 @@ import type { ElectronAPI } from '@shared/types/api';
 const mountedRoots = new Set<Root>();
 let nativeSnapshot: GetTokSnapshot | undefined;
 const nativeOpenPortal = vi.fn(async () => undefined);
+const nativeConnectionRefresh = vi.fn(async () => undefined);
 
 // Keep the Host notice's background read on its own fixture port; model and
 // provider operations below still exercise the actual Electron API adapter.
@@ -57,7 +58,7 @@ vi.mock('@features/gateway-provider/renderer/hooks/useGetTokConnection', () => (
     signIn: async () => undefined,
     cancel: async () => undefined,
     disconnect: async () => undefined,
-    refresh: async () => undefined,
+    refresh: nativeConnectionRefresh,
     openPortal: nativeOpenPortal,
   }),
 }));
@@ -479,6 +480,22 @@ describe('TeamModelSelector disabled Codex models', () => {
     };
     await act(async () => render());
     expect(activeGroup()).toBe('10');
+    const expectedReceipt = structuredClone(receipt);
+    const refresh = createDeferred<undefined>();
+    nativeConnectionRefresh.mockReturnValueOnce(refresh.promise);
+    const refreshButton = subscription!.querySelector<HTMLButtonElement>(
+      'button[aria-label="Refresh GetTok subscription"]'
+    )!;
+    await act(async () => refreshButton.click());
+    expect(nativeConnectionRefresh).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain('Preparing GetTok for this participant');
+    expect(activeGroup()).toBe('10');
+    expect(receipt).toEqual(expectedReceipt);
+    await act(async () => refresh.resolve(undefined));
+    expect(host.textContent).not.toContain('Preparing GetTok for this participant');
+    expect(nativeConnectionRefresh).toHaveBeenCalledOnce();
+    expect(activeGroup()).toBe('10');
+    expect(receipt).toEqual(expectedReceipt);
     await act(async () => {
       Array.from(subscription!.querySelectorAll('button'))
         .find((button) => button.textContent === 'Manage subscription')!
@@ -1448,6 +1465,7 @@ describe('TeamModelSelector disabled Codex models', () => {
 
     nativeSnapshot = undefined;
     nativeOpenPortal.mockReset().mockResolvedValue(undefined);
+    nativeConnectionRefresh.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(async () => {

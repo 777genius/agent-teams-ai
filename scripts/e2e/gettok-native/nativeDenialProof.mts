@@ -45,7 +45,8 @@ export async function readCurrentNativeDenialRequestId(
   }
   const database = new DatabaseSync(filename, { readOnly: true, timeout: 0 });
   try {
-    // One read transaction prevents joining rows from different snapshots. No writes or migrations.
+    // One read transaction joins a consistent snapshot without application-data
+    // writes or migrations. SQLite may coordinate WAL/SHM sidecars in this owned fixture.
     database.exec('BEGIN');
     const messages = database
       .prepare(

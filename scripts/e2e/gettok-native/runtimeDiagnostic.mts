@@ -244,6 +244,41 @@ export async function observeNativeLifecycle(dataRoot: string) {
   }
 }
 // Closed copies of the original Main decoder values; the native script has no TS module loader.
+const hostNativeFailurePhases = new Set([
+  'admission',
+  'start-admission',
+  'launch',
+  'config-poll',
+  'config-witness',
+  'config-deadline',
+  'verify-config',
+  'catalog-action',
+  'final-current',
+]);
+const hostNativeFailureCodes = new Set([
+  'invalid-profile',
+  'unavailable',
+  'profile-changed',
+  'held',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOENT',
+  'EACCES',
+  'ABORT_ERR',
+  'transport_failure',
+  'http_failure',
+  'invalid_response',
+  'disposed',
+  'body_limit',
+  'media_type',
+  'request_timeout',
+  'operation_deadline',
+  'body_byte_limit',
+  'json_depth_token_limit',
+  'json_list_limit',
+]);
 const hostProbePhases = new Set([
   'run', 'graph-start', 'graph-done',
   'native-launch', 'native-ready', 'graph-manifest-verified',
@@ -309,19 +344,75 @@ const hostProbeCloseCodes = new Set([
   'disposed',
 ]);
 
-/** Project only the two already decoded Main Host observations; never retain identities or text. */
+/** Project only already decoded Main Host observations; never retain identities or text. */
 export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
   const entry = record(row);
   if (entry.v !== 1 || entry.process !== 'main' || entry.level !== 'diagnostic' ||
       typeof entry.message !== 'string' || Buffer.byteLength(entry.message) > 16_384) return;
   const close = entry.namespace === 'Host:OpenCodeProbeClose';
-  const prefix = close ? 'OpenCode probe close failure ' : 'OpenCode probe phase ';
-  if ((!close && entry.namespace !== 'Host:OpenCodeProbe') || !entry.message.startsWith(prefix)) return;
+  const metadata = entry.namespace === 'Host:OpenCodeMetadata';
+  const prefix = metadata
+    ? 'OpenCode metadata stage '
+    : close
+      ? 'OpenCode probe close failure '
+      : 'OpenCode probe phase ';
+  if (
+    (!metadata && !close && entry.namespace !== 'Host:OpenCodeProbe') ||
+    !entry.message.startsWith(prefix)
+  )
+    return;
   let value: Json;
   try { value = record(JSON.parse(entry.message.slice(prefix.length))); } catch { return; }
   const integer = (v: unknown, min: number, max: number): v is number =>
     typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
   const closed = (v: unknown, values: ReadonlySet<string>) => typeof v === 'string' && values.has(v);
+  if (metadata) {
+    const keys = [
+      'profileHash',
+      'mode',
+      'providerHash',
+      'stage',
+      'phase',
+      'code',
+      'status',
+      'source',
+      'line',
+      'column',
+      'hostPid',
+    ];
+    const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+    if (
+      Object.keys(value).length !== keys.length ||
+      !keys.every((key) => Object.hasOwn(value, key)) ||
+      value.stage !== 'native-failed' ||
+      !hash(value.profileHash) ||
+      !(value.mode === 'directory' || value.mode === 'provider') ||
+      !(value.providerHash === null || hash(value.providerHash)) ||
+      (value.mode === 'directory') !== (value.providerHash === null) ||
+      !integer(value.hostPid, 2, Number.MAX_SAFE_INTEGER) ||
+      !closed(value.phase, hostNativeFailurePhases) ||
+      !(value.code === null || closed(value.code, hostNativeFailureCodes)) ||
+      !(value.status === null || integer(value.status, 100, 599)) ||
+      !(
+        value.source === null ||
+        value.source === 'OpenCodeManagementHost' ||
+        value.source === 'readOpenCodeCatalog'
+      ) ||
+      ![value.line, value.column].every((v) => v === null || integer(v, 0, 9_999_999)) ||
+      (value.line === null) !== (value.column === null) ||
+      (value.source === null) !== (value.line === null && value.column === null)
+    )
+      return;
+    return {
+      kind: 'native-failed',
+      phase: value.phase,
+      code: value.code,
+      status: value.status,
+      source: value.source,
+      line: value.line,
+      column: value.column,
+    };
+  }
   const identity = ['profileHash', 'commandHash', 'probeDigest', 'hostPid'];
   if (!identity.slice(0, 3).every(key => typeof value[key] === 'string' && /^[a-f0-9]{64}$/.test(value[key] as string)) ||
       !integer(value.hostPid, 2, Number.MAX_SAFE_INTEGER)) return;

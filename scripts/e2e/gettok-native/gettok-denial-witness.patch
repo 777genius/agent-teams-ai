@@ -1,5 +1,5 @@
 diff --git a/backend/internal/app/native_subscription_scenario_integration_test.go b/backend/internal/app/native_subscription_scenario_integration_test.go
-index b584cc4..601783e 100644
+index bc554bb..187278d 100644
 --- a/backend/internal/app/native_subscription_scenario_integration_test.go
 +++ b/backend/internal/app/native_subscription_scenario_integration_test.go
 @@ -20,6 +20,7 @@ import (
@@ -28,7 +28,7 @@ index b584cc4..601783e 100644
  	// nativeJoinedInputCaptureLimit bounds private diagnostic storage independently of
  	// purchased input admission; neither the real handler nor its limit uses it.
  	nativeJoinedInputCaptureLimit = 1 << 20
-@@ -115,6 +120,13 @@ type nativeJoinedFixture struct {
+@@ -123,6 +128,13 @@ type nativeJoinedFixture struct {
  	SubscriptionID string                `json:"subscriptionId"` // evidence-issued paid grant identity
  	CheckoutOrigin string                `json:"checkoutOrigin"` // exact synthetic HTTPS origin
  	MeteredCost    bool                  `json:"meteredCost"`    // actual native settlement witness
@@ -42,7 +42,7 @@ index b584cc4..601783e 100644
  }
  
  // nativeJoinedPayment describes one privately started synthetic SDK payment host.
-@@ -213,6 +225,7 @@ func TestNativePaymentEvidenceEmbeddedRoutes(t *testing.T) {
+@@ -221,6 +233,7 @@ func TestNativePaymentEvidenceEmbeddedRoutes(t *testing.T) {
  // source. The commercial fallback remains unqualified, while the fixture's local
  // publication must establish its exact charge amounts through ordinary billing.
  func TestNativeSubscriptionFixtureCatalog(t *testing.T) {
@@ -50,7 +50,7 @@ index b584cc4..601783e 100644
  	groupID := int64(1)
  	terms := billing.NativePaidTerms{
  		PlanName: "Catalog regression", OfferID: "catalog-regression", OfferVersion: "1", PolicyVersion: "1",
-@@ -349,6 +362,8 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
+@@ -357,6 +370,8 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
  	application, err := Initialize(run, cfg, BuildInfo{Version: "native-subscriptions-synthetic"}, restarter)
  	require.NoError(t, err)
  	application.Server.Handler = nativeJoinedObserveInput(application.Server.Handler, func(summary []byte) { t.Log(string(summary)) })
@@ -59,7 +59,7 @@ index b584cc4..601783e 100644
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -457,6 +472,325 @@ func nativeJoinedObserveInput(next http.Handler, emit func([]byte)) http.Handler
+@@ -466,6 +481,355 @@ func nativeJoinedObserveInput(next http.Handler, emit func([]byte)) http.Handler
  	})
  }
  
@@ -297,15 +297,22 @@ index b584cc4..601783e 100644
 +	}
 +	t.Run("real HTTP early owner refusal keeps committed response ID", func(t *testing.T) {
 +		filename := filepath.Join(t.TempDir(), "denial.json")
++		type handlerResult struct {
++			incomingID string
++			canFlush   bool
++			writeErr   error
++			flushErr   error
++		}
++		handled := make(chan handlerResult, 1)
 +		next := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-+			require.Equal(t, otherID, request.Header.Get("X-TokenRouter-Request-ID"))
++			incomingID := request.Header.Get("X-TokenRouter-Request-ID")
 +			// Deliberately do not consume Body, matching exhausted native admission.
 +			w.Header().Set("X-TokenRouter-Request-ID", requestID)
 +			w.WriteHeader(http.StatusPaymentRequired)
-+			_, err := io.WriteString(w, rejected)
-+			require.NoError(t, err)
-+			require.Implements(t, (*http.Flusher)(nil), w)
-+			require.NoError(t, http.NewResponseController(w).Flush())
++			_, writeErr := io.WriteString(w, rejected)
++			_, canFlush := w.(http.Flusher)
++			flushErr := http.NewResponseController(w).Flush()
++			handled <- handlerResult{incomingID: incomingID, canFlush: canFlush, writeErr: writeErr, flushErr: flushErr}
 +		})
 +		server := httptest.NewServer(nativeJoinedObserveDenials(t, next, filename))
 +		defer server.Close()
@@ -320,6 +327,15 @@ index b584cc4..601783e 100644
 +		t.Cleanup(func() { require.NoError(t, response.Body.Close()) })
 +		body, err := io.ReadAll(response.Body)
 +		require.NoError(t, err)
++		select {
++		case result := <-handled:
++			require.Equal(t, otherID, result.incomingID)
++			require.True(t, result.canFlush, "original response writer must preserve http.Flusher")
++			require.NoError(t, result.writeErr)
++			require.NoError(t, result.flushErr)
++		default:
++			t.Fatal("original handler did not finish")
++		}
 +		require.Equal(t, http.StatusPaymentRequired, response.StatusCode)
 +		require.Equal(t, requestID, response.Header.Get("X-TokenRouter-Request-ID"))
 +		require.Equal(t, rejected, string(body))
@@ -335,13 +351,19 @@ index b584cc4..601783e 100644
 +		request.Body = body
 +		response := httptest.NewRecorder()
 +		finished := make(chan struct{})
++		type handlerResult struct {
++			canFlush bool
++			writeErr error
++			flushErr error
++		}
++		handled := make(chan handlerResult, 1)
 +		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 +			w.Header().Set("X-TokenRouter-Request-ID", requestID)
 +			w.WriteHeader(http.StatusPaymentRequired)
-+			_, err := io.WriteString(w, rejected)
-+			require.NoError(t, err)
-+			require.Implements(t, (*http.Flusher)(nil), w)
-+			require.NoError(t, http.NewResponseController(w).Flush())
++			_, writeErr := io.WriteString(w, rejected)
++			_, canFlush := w.(http.Flusher)
++			flushErr := http.NewResponseController(w).Flush()
++			handled <- handlerResult{canFlush: canFlush, writeErr: writeErr, flushErr: flushErr}
 +		})
 +		go func() {
 +			defer close(finished)
@@ -353,6 +375,14 @@ index b584cc4..601783e 100644
 +			require.NoError(t, sender.Close())
 +			<-finished
 +			t.Fatal("denial observer waited for unread request bytes")
++		}
++		select {
++		case result := <-handled:
++			require.True(t, result.canFlush, "original response writer must preserve http.Flusher")
++			require.NoError(t, result.writeErr)
++			require.NoError(t, result.flushErr)
++		default:
++			t.Fatal("original handler did not finish")
 +		}
 +		require.Same(t, body, request.Body)
 +		require.True(t, response.Flushed)
@@ -385,7 +415,7 @@ index b584cc4..601783e 100644
  // Write accepts every observed byte while retaining one bounded private prefix.
  // Truncation affects diagnostics only; every read requested by the handler
  // continues through its original reader, preserving reader errors and closing
-@@ -635,6 +969,7 @@ func nativeJoinedPaidTariff(t *testing.T, cfg *config.Config, fixture nativeJoin
+@@ -644,6 +1008,7 @@ func nativeJoinedPaidTariff(t *testing.T, cfg *config.Config, fixture nativeJoin
  	}
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())

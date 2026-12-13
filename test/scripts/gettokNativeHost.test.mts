@@ -274,6 +274,13 @@ await test('native refusal joins one fresh USER part to its own same-session API
   );
   assert.equal((await readNativeDenialWitness(witness, observed!, since))?.requestId, requestId);
   assert.equal(await readNativeDenialWitness(witness, messageId, since), null);
+  await t.test('valid error envelope at the response byte limit', async () => {
+    const state = fresh();
+    state.api.responseBody = state.api.responseBody.padEnd(8192, ' ');
+    assert.equal(Buffer.byteLength(state.api.responseBody), 8192);
+    seed(state);
+    assert.equal(await read(), requestId);
+  });
   for (const variant of [
     'same-session',
     'other-session',
@@ -545,7 +552,8 @@ await test('native refusal joins one fresh USER part to its own same-session API
     [
       'oversized error envelope',
       (s) => {
-        s.api.responseBody = ' '.repeat(8193);
+        s.api.responseBody = s.api.responseBody.padEnd(8193, ' ');
+        assert.equal(Buffer.byteLength(s.api.responseBody), 8193);
       },
     ],
   ];

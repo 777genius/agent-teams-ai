@@ -374,7 +374,7 @@ describe('GetTok native profile selection', () => {
     expect(selected.choose).not.toHaveBeenCalled();
   });
 
-  it('restores the next participant preference instead of carrying over a browsing choice', () => {
+  it('restores saved preferences across a participant round trip without changing funding', () => {
     const models = [model(), model({ groupId: '20', groupName: 'Standard' })];
     const saved = { managed: true, groupId: '20', subscriptionId: '100', modelId: 'same-model' };
     const first = { ...picker(models, saved), participantKey: 'team:first' };
@@ -385,6 +385,9 @@ describe('GetTok native profile selection', () => {
     rerender(second);
     expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('20');
     expect(second.choose).not.toHaveBeenCalled();
+    rerender(first);
+    expect(buttons(container, '[data-testid="gettok-model-option"]')[0].dataset.groupId).toBe('20');
+    expect(first.choose).not.toHaveBeenCalled();
   });
 
   it('waits for participant funding before accepting a mode choice', () => {

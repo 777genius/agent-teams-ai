@@ -113,7 +113,7 @@ export async function authorizeDesktop(
     assert.equal(
       connected.models[0]?.groupId,
       fixture.groupId,
-      'The restored second profile must differ from the catalog default'
+      'The first catalog row must belong to the fixture default group'
     );
     assert.equal(new URL(portal.url()).hostname, '127.0.0.1');
     assert.equal(new URL(portal.url()).pathname, '/gettok/callback');

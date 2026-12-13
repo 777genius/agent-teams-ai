@@ -372,7 +372,13 @@ export async function loadFixture(): Promise<NativeFixture> {
       path.dirname(fixture.denialWitness) === path.dirname(filename),
     'The server denial witness must remain with its original private fixture'
   );
-  return fixture;
+  return {
+    ...fixture,
+    profiles: fixture.profiles.map((profile) => ({
+      ...profile,
+      groupName: profile.groupName.trim(),
+    })),
+  };
 }
 export async function invoke<T>(
   page: Page,

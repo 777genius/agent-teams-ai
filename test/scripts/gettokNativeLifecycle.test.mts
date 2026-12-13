@@ -428,7 +428,164 @@ const probeRecord = (fields: Record<string, unknown>, close = false) => ({
 });
 const probeFields = { phase: 'native-ready', sequence: 5, elapsedMs: 17 };
 const probeCloseFields = { runState: 'threw', outcome: 'unknown', errorClass: 'held', stage: 'driver-close', reason: 'threw', runErrorCode: 'ECONNRESET', runCauseCode: null };
+const metadataFields = {
+  phase: 'config-deadline',
+  code: 'ECONNREFUSED',
+  status: null,
+  source: 'OpenCodeManagementHost',
+  line: 266,
+  column: 17,
+};
+const metadataRecord = (fields: Record<string, unknown> = {}) => ({
+  v: 1,
+  process: 'main',
+  level: 'diagnostic',
+  namespace: 'Host:OpenCodeMetadata',
+  message:
+    'OpenCode metadata stage ' +
+    JSON.stringify({
+      profileHash: 'a'.repeat(64),
+      mode: 'directory',
+      providerHash: null,
+      hostPid: 42,
+      stage: 'native-failed',
+      ...metadataFields,
+      ...fields,
+    }),
+});
 
+await test('original V1 metadata retains only the Main native-failed contract', () => {
+  const providerFields = {
+    phase: 'catalog-action',
+    code: 'http_failure',
+    status: 503,
+    source: 'readOpenCodeCatalog',
+    line: 0,
+    column: 9_999_999,
+  };
+  const unknownFields = {
+    phase: 'admission',
+    code: null,
+    status: null,
+    source: null,
+    line: null,
+    column: null,
+  };
+  const rows = [
+    metadataRecord(),
+    metadataRecord({ mode: 'provider', providerHash: 'b'.repeat(64), ...providerFields }),
+    metadataRecord(unknownFields),
+  ];
+  assert.deepEqual(rows.map(projectOriginalHostProbeEvent), [
+    { kind: 'native-failed', ...metadataFields },
+    { kind: 'native-failed', ...providerFields },
+    { kind: 'native-failed', ...unknownFields },
+  ]);
+  const privateValue = 'PRIVATE_METADATA_SECRET_URL_AND_ERROR';
+  const retained = projectOriginalHostProbeEvent({
+    ...rows[0],
+    path: privateValue,
+    error: privateValue,
+  });
+  assert.deepEqual(retained, { kind: 'native-failed', ...metadataFields });
+  assert(!JSON.stringify(retained).includes(privateValue));
+  assert(!JSON.stringify(retained).includes('Hash'));
+  assert(!JSON.stringify(retained).includes('hostPid'));
+  for (const fields of [
+    { stage: 'read-failed' },
+    { stage: 'ready' },
+    { phase: privateValue },
+    { code: privateValue },
+    { profileHash: privateValue },
+    { mode: privateValue },
+    { providerHash: 'b'.repeat(64) },
+    { mode: 'provider' },
+    { mode: 'provider', providerHash: privateValue },
+    { hostPid: 1 },
+    { hostPid: 2.5 },
+    { hostPid: Number.MAX_SAFE_INTEGER + 1 },
+    { status: 99 },
+    { status: 600 },
+    { status: 402.5 },
+    { status: '402' },
+    { source: privateValue },
+    { source: null },
+    { line: null },
+    { column: null },
+    { source: null, line: null },
+    { line: -1 },
+    { column: 10_000_000 },
+    { line: 1.5 },
+    { phase: ['admission'] },
+    { code: ['held'] },
+    { message: privateValue },
+    { apiKey: privateValue },
+    { responseBody: privateValue },
+    { url: privateValue },
+    { phase: undefined },
+    { line: undefined },
+  ])
+    assert.equal(projectOriginalHostProbeEvent(metadataRecord(fields)), undefined);
+  for (const outer of [
+    { v: 2 },
+    { process: 'renderer' },
+    { level: 'error' },
+    { namespace: 'Host:OpenCodeProbe' },
+    { message: 'OpenCode metadata stage {' },
+    { message: 'OpenCode metadata stage []' },
+    { message: 'OpenCode metadata stage null' },
+    { message: 'unrecognized ' + privateValue },
+    { message: 'OpenCode metadata stage ' + privateValue.repeat(1000) },
+  ])
+    assert.equal(projectOriginalHostProbeEvent({ ...rows[0], ...outer }), undefined);
+});
+
+await test(
+  'original V1 metadata failure reaches the existing bounded Host log observer',
+  { skip: process.platform !== 'linux' },
+  async () => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data'),
+      logs = path.join(root, 'user-data', 'logs');
+    try {
+      await mkdir(data, { mode: 0o700 });
+      await mkdir(logs, { recursive: true, mode: 0o700 });
+      await writeFile(
+        path.join(logs, 'app-errors.1.ndjson'),
+        JSON.stringify(probeRecord(probeFields)) + '\n'
+      );
+      await writeFile(
+        path.join(logs, 'app-errors.ndjson'),
+        [
+          JSON.stringify(metadataRecord()),
+          JSON.stringify(metadataRecord({ message: 'PRIVATE_METADATA_SECRET_URL_AND_ERROR' })),
+          JSON.stringify(metadataRecord({ code: 'PRIVATE_METADATA_SECRET_URL_AND_ERROR' })),
+          JSON.stringify(metadataRecord({ phase: 'catalog-action' })),
+        ].join('\n')
+      ); // The final metadata row is incomplete and cannot be retained.
+      const observed = await observeOriginalHostProbeDiagnostics(data);
+      assert.equal(observed.code, 'observed');
+      assert.equal(observed.diagnosticOnly, true);
+      assert.equal(observed.correlation, 'file-order-only');
+      assert.deepEqual(
+        observed.files.map((file) => file.state),
+        ['read', 'read']
+      );
+      assert.deepEqual(observed.events, [
+        { kind: 'probe', ...probeFields },
+        { kind: 'native-failed', ...metadataFields },
+      ]);
+      assert.equal(observed.sourceTruncated, true);
+      assert.equal(observed.eventsTruncated, false);
+      assert(observed.events.every((event) => Buffer.byteLength(JSON.stringify(event)) <= 512));
+      assert(Buffer.byteLength(JSON.stringify(observed)) <= 32_768);
+      assert(!JSON.stringify(observed).includes('PRIVATE'));
+      assert(!JSON.stringify(observed).includes(root));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 await test('original Host probe retention accepts only Main decoder shapes and omits private fields', () => {
   const rows = [
     probeRecord(probeFields),
@@ -482,8 +639,23 @@ await test('original Host probe retained enums remain aligned with the Main deco
     assert.ok(match, name);
     return [...match[1].matchAll(/'([^']+)'/g)].map((value) => value[1]);
   };
-  for (const name of ['probePhases', 'currentnessPhases', 'submitFailureCodes', 'probeCloseRunStates', 'probeCloseOutcomes', 'probeCloseErrorClasses', 'probeCloseStages', 'probeCloseReasons', 'probeCloseCodes']) {
-    assert.deepEqual(values(collector, 'host' + name.charAt(0).toUpperCase() + name.slice(1)), values(decoder, name));
+  for (const name of [
+    'nativeFailurePhases',
+    'nativeFailureCodes',
+    'probePhases',
+    'currentnessPhases',
+    'submitFailureCodes',
+    'probeCloseRunStates',
+    'probeCloseOutcomes',
+    'probeCloseErrorClasses',
+    'probeCloseStages',
+    'probeCloseReasons',
+    'probeCloseCodes',
+  ]) {
+    assert.deepEqual(
+      values(collector, 'host' + name.charAt(0).toUpperCase() + name.slice(1)),
+      values(decoder, name)
+    );
   }
 });
 

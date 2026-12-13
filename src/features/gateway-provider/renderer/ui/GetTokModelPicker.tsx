@@ -153,6 +153,9 @@ export function GetTokModelPane({
     null
   );
   useEffect(() => {
+    setProfileChoice(null);
+  }, [managedIdentity]);
+  useEffect(() => {
     // End browsing on collapse while keeping subscription actions and feedback mounted.
     if (!visible) setProfileChoice(null);
   }, [visible]);

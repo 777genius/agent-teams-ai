@@ -709,6 +709,11 @@ export async function assertColdSavedTeam(
     .filter((model) => model.id === selected.modelId)
     .map(({ groupId, groupName, subscriptionId }) => ({ groupId, groupName, subscriptionId }));
   assert.equal(profiles.length, 2);
+  assert.notDeepEqual(
+    [profiles[0]!.groupId, profiles[0]!.subscriptionId],
+    [selected.groupId, selected.subscriptionId],
+    'Cold restoration must use a saved profile other than the reopened default'
+  );
   const selectedProfile = profiles.find(
     (profile) =>
       profile.groupId === selected.groupId && profile.subscriptionId === selected.subscriptionId
@@ -960,6 +965,8 @@ export async function launchOwnedTeam(
       leadModelMatchesSelection: prepared?.model === lead?.managed?.modelId,
       leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
     });
+    assert(prepared, 'The saved launch intent must remain available after readiness');
+    assert.equal(prepared.model, saved.model, 'The saved lead model must remain unchanged');
     assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
     reportStage('wait-project-context');
     const context = await poll('owned project execution context', async () => {

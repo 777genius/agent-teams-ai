@@ -404,6 +404,8 @@ for (const fault of [
   'cancelled',
   'disconnected',
   'saved-pending',
+  'saved-missing',
+  'saved-model-changed',
   'bindings-pending',
   'changed-source',
 ] as const) {
@@ -479,7 +481,10 @@ for (const fault of [
             if (savedReads === 1) return saved;
             if (fault === 'saved-pending') return new Promise<never>(() => undefined);
             await ownerReady;
-            return saved;
+            if (fault === 'saved-missing') return null;
+            return fault === 'saved-model-changed'
+              ? { ...saved, model: 'gateway/another-model' }
+              : saved;
           },
           getProvisioningStatus: async (selectedRun) => {
             assert.equal(selectedRun, hostRun);
@@ -594,6 +599,8 @@ for (const fault of [
       assert(
         Date.now() >= 1000 + ownerCompletionMs && Date.now() <= 1000 + ownerCompletionMs + 2_000
       );
+      for (const call of ['ui-ready-publication', 'saved-after', 'bindings-after', 'context'])
+        assert(calls.includes(call), `The launch path must include ${call}`);
       assert(calls.indexOf('ui-ready-publication') < calls.indexOf('saved-after'));
       assert(calls.indexOf('saved-after') < calls.indexOf('context'));
       assert(calls.indexOf('bindings-after') < calls.indexOf('context'));
@@ -602,6 +609,12 @@ for (const fault of [
         2,
         'Original previous-runtime and qualified live-runtime reads remain'
       );
+      for (const stage of [
+        'wait-native-readiness',
+        'verify-ready-launch-configuration',
+        'wait-project-context',
+      ])
+        assert(stages.includes(stage), `The launch path must report ${stage}`);
       assert(
         stages.indexOf('wait-native-readiness') <
           stages.indexOf('verify-ready-launch-configuration')
@@ -662,7 +675,15 @@ for (const fault of [
       assert(!calls.includes('context'));
       assert(!calls.includes('runtime'));
       assert.equal(calls.filter((call) => call === 'diagnostic').length, 1);
-      if (fault !== 'saved-pending' && fault !== 'bindings-pending' && fault !== 'changed-source')
+      if (
+        ![
+          'saved-pending',
+          'saved-missing',
+          'saved-model-changed',
+          'bindings-pending',
+          'changed-source',
+        ].includes(fault)
+      )
         assert.equal(savedReads, 1);
     }
     assert.equal(calls.filter((call) => call === 'direct-status').length, 0);
