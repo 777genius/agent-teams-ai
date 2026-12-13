@@ -2347,7 +2347,7 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   const { call, refusal } = externalMcpConnection;
   // Import the same stopped shared partner through its original Launch dialog, then Close.
   await selectProject(f, 'project-a'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
-  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch Team"]', 'original shared partner Launch');
+  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch team"]', 'original shared partner Launch');
   const selectedHost = 'Array.from(document.querySelector("[role=dialog]")?.querySelectorAll("span") ?? [])' +
     '.map(span=>span.textContent?.trim()).find(text=>text?.startsWith("host-team:"))';
   await waitFor('Boolean(' + selectedHost + ')', 'shared partner captured selection');
@@ -2772,9 +2772,9 @@ async function verifyBudgetEnforcement(f: Fixture) {
   const before = await Promise.all([f.host.a, f.host.b].map(team => hostRead<BackendLaunchSnapshot | null>(team, 'team.launch.read')));
   assert(before.every(launch => !launch || launch.members.every(member => member.generation === null && member.noAllocation)));
   assert.equal(nativeObservations.length, 0, 'The budget oracle precedes the first actual native input');
-  const openLaunch = '(' + card + ')?.querySelector("button[aria-label=\\"Launch Team\\"]")';
+  const openLaunch = '(' + card + ')?.querySelector("button[aria-label=\\"Launch team\\"]")';
   await waitFor('Boolean(' + openLaunch + ')', 'ordinary Launch action on the budgeted team');
-  await clickSelector('div[role=button][data-team-name="' + f.host.logical.key + '"] button[aria-label="Launch Team"]',
+  await clickSelector('div[role=button][data-team-name="' + f.host.logical.key + '"] button[aria-label="Launch team"]',
     'ordinary Launch on the same imported family');
   // Observe the same original dialog selection; never manufacture a Host handle.
   const dialog = 'document.querySelector("[role=dialog]")';
