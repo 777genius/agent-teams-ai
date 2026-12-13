@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { createHostPreparationTiming } from '../../diagnostics/preparationTiming.js';
 import { createOpenCodeMetadataDiagnostic, projectOpenCodeNativeFailure } from './createClaudeCloseDiagnostic.js';
 import type { OpenCodeNativeFailure, OpenCodeNativeFailurePhase } from './createClaudeCloseDiagnostic.js';
 import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
@@ -69,6 +70,7 @@ export class OpenCodeManagementHost {
   private sealed = false;
   private ready = false;
   private startupFailure?: OpenCodeNativeFailure;
+  private startupTiming: ReturnType<typeof createHostPreparationTiming> = undefined;
   private readonly directories = new Map<string, { dev: number; ino: number }>();
 
   constructor(
@@ -177,13 +179,18 @@ export class OpenCodeManagementHost {
   }
 
   private assertCurrent(): void {
-    if (this.sealed || !this.authority.isCurrent() || !this.custody.isRunning())
-      throw new OpenCodeManagementError('unavailable');
-    if (this.coordination)
-      assertCoordinationDeadline(this.coordination.deadline, this.abort.signal, this.coordination.isCurrent);
-    if (this.admittedDeadline !== undefined && Date.now() >= this.admittedDeadline)
-      throw new OpenCodeManagementError('unavailable');
-    this.verifyDirectories();
+    const finish = this.startupTiming?.beginAuthority();
+    try {
+      if (this.sealed || !this.authority.isCurrent() || !this.custody.isRunning())
+        throw new OpenCodeManagementError('unavailable');
+      if (this.coordination)
+        assertCoordinationDeadline(this.coordination.deadline, this.abort.signal, this.coordination.isCurrent);
+      if (this.admittedDeadline !== undefined && Date.now() >= this.admittedDeadline)
+        throw new OpenCodeManagementError('unavailable');
+      this.verifyDirectories();
+    } finally {
+      finish?.();
+    }
   }
 
   private verifyDirectories(): void {
@@ -234,6 +241,10 @@ export class OpenCodeManagementHost {
   private async open(): Promise<void> {
     let phase: OpenCodeNativeFailurePhase = 'start-admission';
     let pollFailure: OpenCodeNativeFailure | undefined;
+    // Only bounded native probes participate in the existing opt-in timing recorder.
+    const timing = this.admittedDeadline === undefined ? undefined : createHostPreparationTiming();
+    this.startupTiming = timing;
+    timing?.mark('management-start', 'enter');
     try {
       if (!this.authority.canAllocate() || !this.authority.isCurrent())
         throw new OpenCodeManagementError('unavailable');
@@ -248,33 +259,40 @@ export class OpenCodeManagementHost {
         signal: this.abort.signal,
       });
       child.stdout.resume();
+      timing?.mark('management-start', 'return');
       const admitted = this.coordination?.deadline ?? this.admittedDeadline;
       const deadline = performance.now() + (admitted !== undefined
         ? Math.min(this.profile.timeoutMs, admitted - Date.now()) : this.profile.timeoutMs);
-      while (performance.now() < deadline) {
-        this.assertCurrent();
-        const client = this.factory.create(this.profile.endpoint, {
-          signal: this.abort.signal,
-          remainingMs: () => Math.min(1000, deadline - performance.now()),
-        });
-        let config: unknown;
-        phase = 'config-poll';
-        try {
-          config = await client.getConfig();
-        } catch (error) {
-          pollFailure = projectOpenCodeNativeFailure(phase, error);
+      timing?.mark('management-poll', 'enter');
+      try {
+        while (performance.now() < deadline) {
           this.assertCurrent();
-          await delay(25, undefined, { signal: this.abort.signal });
-          continue;
+          const client = this.factory.create(this.profile.endpoint, {
+            signal: this.abort.signal,
+            remainingMs: () => Math.min(1000, deadline - performance.now()),
+          });
+          let config: unknown;
+          phase = 'config-poll';
+          try {
+            config = await client.getConfig();
+          } catch (error) {
+            pollFailure = projectOpenCodeNativeFailure(phase, error);
+            this.assertCurrent();
+            await delay(25, undefined, { signal: this.abort.signal });
+            continue;
+          }
+          phase = 'config-witness';
+          this.assertConfig(config);
+          this.assertCurrent();
+          this.ready = true;
+          return;
         }
-        phase = 'config-witness';
-        this.assertConfig(config);
-        this.assertCurrent();
-        this.ready = true;
-        return;
+        phase = 'config-deadline';
+        throw new OpenCodeManagementError('unavailable');
+      } finally {
+        timing?.mark('management-poll', 'return');
+        this.startupTiming = undefined;
       }
-      phase = 'config-deadline';
-      throw new OpenCodeManagementError('unavailable');
     } catch (error) {
       this.startupFailure = phase === 'config-deadline' && pollFailure
         ? { ...pollFailure, phase } : projectOpenCodeNativeFailure(phase, error);
@@ -283,6 +301,8 @@ export class OpenCodeManagementHost {
       throw error instanceof OpenCodeManagementError
         ? error
         : new OpenCodeManagementError('unavailable');
+    } finally {
+      this.startupTiming = undefined;
     }
   }
 
