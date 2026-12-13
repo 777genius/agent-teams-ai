@@ -1114,6 +1114,23 @@ await test(
   }
 );
 
+for (const elapsed of [239_999, 240_000, 270_000]) {
+  await test(`native readiness response after ${elapsed}ms respects the original poll deadline`, async (t) => {
+    let clock = 1000;
+    t.mock.method(Date, 'now', () => clock);
+    let reads = 0;
+    const readiness = poll('actual native team readiness', async () => {
+      reads++;
+      // Completion can beat the timer callback even though the absolute deadline passed.
+      clock += elapsed;
+      return 'ready';
+    }, 240_000);
+    if (elapsed < 240_000) assert.equal(await readiness, 'ready');
+    else await assert.rejects(readiness, { message: 'Timed out: actual native team readiness' });
+    assert.equal(reads, 1);
+  });
+}
+
 await test(
   'native evidence polling backs off after a slow read and keeps the fast pace otherwise',
   { timeout: 5000 },

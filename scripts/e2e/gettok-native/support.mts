@@ -297,6 +297,8 @@ export async function poll<T>(
     // Closing the owned browser during cleanup releases a timed-out CDP read.
     const startedAt = Date.now();
     const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
+    // A delayed timer cannot make a result obtained after the absolute deadline valid.
+    if (Date.now() >= deadline) break;
     if (value) return value;
     await delay(Math.min(pollPauseMs(Date.now() - startedAt), Math.max(0, deadline - Date.now())));
   }
