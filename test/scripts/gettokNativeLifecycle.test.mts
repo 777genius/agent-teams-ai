@@ -22,7 +22,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { managementDigest } from '../../packages/legacy-agent-host/src/management/identity.ts';
-import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
+import { createNativeFixtureRoot, type DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import {
   captureOriginalModelProbeReceipts,
@@ -79,6 +79,129 @@ for (const delayed of ['read', 'write']) {
     } finally {
       gate.resolve();
       await pending;
+    }
+  });
+}
+
+for (const delayed of ['on time', 'receipt read', 'owner marker read', 'replacement stat']) {
+  await test(`model probe capture stops follow-up I/O after expiry: ${delayed}`, {
+    skip: process.platform !== 'linux',
+  }, async (t) => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data');
+    const directory = path.join(root, 'user-data', 'agent-backend', 'host', 'store', 'management-commands');
+    const marker = path.join(root, '.gettok-native-e2e-owner');
+    const secondMarker = path.join(root, '.gettok-native-runtime-diagnostic-owner');
+    const ids = ['preflight-one', 'preflight-two'].sort((a, b) =>
+      managementDigest(a).localeCompare(managementDigest(b))
+    );
+    const first = path.join(directory, managementDigest(ids[0]) + '.json');
+    const gate = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const writes: string[] = [];
+    const events: string[] = [];
+    let blocked: FileHandle | undefined;
+    let blockedAt = 0;
+    let observed: ReturnType<typeof observeOriginalModelProbeReceipts> | undefined;
+    let capture: Promise<void> | undefined;
+    let settled = false;
+    const body = (commandId: string) => ({
+      kind: 'model.probe', commandId, providerId: 'gateway-fixture', modelId: 'gpt-5.1',
+      phase: 'completed', ok: true, expiresAt: 1234, resourceHeld: false,
+    });
+    const publish = (filename: string, commandId: string) => {
+      const value = body(commandId);
+      return writeFile(filename, JSON.stringify({ ...value, digest: managementDigest(value) }), { mode: 0o600 });
+    };
+    const block = async (file: FileHandle) => {
+      blocked = file;
+      blockedAt = events.length;
+      started.resolve();
+      await gate.promise;
+    };
+    try {
+      await mkdir(data, { mode: 0o700 });
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      for (const id of ids) await publish(path.join(directory, managementDigest(id) + '.json'), id);
+      if (delayed === 'owner marker read') {
+        await writeFile(marker, 'not the fixture owner');
+        await writeFile(secondMarker, root, { mode: 0o600 });
+      }
+      const inodes = new Map<number, string>();
+      for (const [filename, label] of [
+        [marker, 'owner'], [first, 'first'],
+        [path.join(directory, managementDigest(ids[1]) + '.json'), 'second'],
+        ...(delayed === 'owner marker read' ? [[secondMarker, 'second owner']] : []),
+      ]) inodes.set((await lstat(filename!)).ino, label!);
+      const sample = await open(first, 'r');
+      const prototype: Pick<FileHandle, 'stat' | 'read' | 'readFile'> = Object.getPrototypeOf(sample);
+      await sample.close();
+      const { stat, read, readFile } = prototype;
+      const handles = new Map<FileHandle, string>();
+      let firstStats = 0;
+      t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
+        const result = await stat.call(this, options);
+        const label = typeof result.ino === 'number' ? inodes.get(result.ino) : undefined;
+        if (label) {
+          handles.set(this, label);
+          events.push(`stat:${label}`);
+          if (label === 'first' && ++firstStats === 2 && delayed === 'replacement stat') {
+            const temporary = path.join(directory, '.tmp-completed');
+            await publish(temporary, ids[0]!);
+            await rename(temporary, first);
+            inodes.set((await lstat(first)).ino, 'first');
+            await block(this);
+          }
+        }
+        return result;
+      });
+      t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
+        const label = handles.get(this);
+        events.push(`read:${label}`);
+        const result = await Reflect.apply(read, this, args);
+        if (label === 'first' && !blocked && (delayed === 'on time' || delayed === 'receipt read'))
+          await block(this);
+        return result;
+      });
+      t.mock.method(prototype, 'readFile', async function (this: FileHandle, ...args: unknown[]) {
+        const label = handles.get(this);
+        events.push(`readFile:${label}`);
+        const result = await Reflect.apply(readFile, this, args);
+        if (label === 'owner' && !blocked && delayed === 'owner marker read') await block(this);
+        return result;
+      });
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+      capture = captureOriginalModelProbeReceipts({
+        dirs: { data } as DesktopFixture['dirs'],
+        evidence: async (name) => { writes.push(name); },
+      }, (ownedData, deadline) => {
+        observed = observeOriginalModelProbeReceipts(ownedData, deadline);
+        return observed;
+      }).then(() => { settled = true; });
+      await started.promise;
+      t.mock.timers.tick(delayed === 'on time' ? 4999 : 5000);
+      await flush();
+      assert.equal(settled, delayed !== 'on time', 'Cleanup is released at the original capture deadline');
+      gate.resolve();
+      const result = await observed!;
+      await capture;
+      assert.equal(blocked?.fd, -1, 'The handle retained by the delayed operation is always closed');
+      if (delayed === 'on time') {
+        assert.equal(result.code, 'observed');
+        assert.equal(result.records.length, 2);
+        assert.deepEqual(writes, ['runtime-model-probes-after-failure.json']);
+      } else {
+        assert.deepEqual(events.slice(blockedAt), [], 'No read, retry or next owner marker starts after expiry');
+        assert.equal(result.code, 'observation_deadline');
+        assert.deepEqual(result.records, []);
+        assert.deepEqual(writes, []);
+      }
+    } finally {
+      gate.resolve();
+      await observed;
+      await capture;
+      t.mock.restoreAll();
+      await rm(root, { recursive: true, force: true });
     }
   });
 }
@@ -991,6 +1114,10 @@ await test(
         },
         { readiness: { evidence: { decision: 'block' } } },
         { resourceHeld: false, readiness: { evidence: { decision: 'block' } } },
+        ...[
+          null, [], {}, { evidence: null }, { evidence: [] }, { evidence: {} },
+          { evidence: { decision: null } }, { evidence: { decision: 'PRIVATE_DECISION' } },
+        ].map((readiness) => ({ phase: 'completed', ok: false, resourceHeld: false, readiness })),
         { readiness: { evidence: { decision: 'PRIVATE_DECISION' } } },
         { payload: 'x'.repeat(65_537) },
       ]) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -15,6 +15,7 @@ import {
   readLaunchDialog,
   nativeLaunchDiagnostics,
 } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
+import { observeOriginalLaunchReceipt } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 import { launchOwnedTeam } from '../../scripts/e2e/gettok-native/teamFlow.mts';
 import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
@@ -22,6 +23,8 @@ import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRu
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 
 import type { DesktopFixture, Locator, Page } from '../../scripts/e2e/gettok-native/support.mts';
+import type { StatOptions } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 
 const team = 'native-gettok-test';
 const physicalTeam = 'owned-project-copy';
@@ -944,7 +947,7 @@ for (const writeFails of [false, true]) {
 await test(
   'accepted launch preserves its failure when the durable original stores ready',
   { skip: process.platform !== 'linux' },
-  async () => {
+  async (t) => {
     const root = await createNativeFixtureRoot(os.tmpdir());
     const data = path.join(root, 'data');
     const backend = path.join(root, 'user-data', 'agent-backend');
@@ -1087,6 +1090,81 @@ await test(
       assert.equal(retained.observation.record.members[0]?.storedStatus, 'ready');
       assert(!JSON.stringify(retained).includes(secret));
       assert(!JSON.stringify(retained).includes(root));
+      await t.test(
+        'late binding read closes its handle without starting another durable read',
+        async (t) => {
+          const bindingFile = path.join(backend, 'bindings', hash('project-owner') + '.json');
+          const inode = (await lstat(bindingFile)).ino;
+          const sample = await open(bindingFile, 'r');
+          const prototype: Pick<FileHandle, 'stat'> = Object.getPrototypeOf(sample);
+          await sample.close();
+          const stat = prototype.stat;
+          const gate = Promise.withResolvers<void>();
+          const entered = Promise.withResolvers<void>();
+          const observed =
+            Promise.withResolvers<Awaited<ReturnType<typeof observeOriginalLaunchReceipt>>>();
+          let bindingDescriptor: (() => number) | undefined;
+          let bindingStats = 0;
+          let lateStats = 0;
+          t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+          t.mock.method(
+            prototype,
+            'stat',
+            async function (this: FileHandle, options?: StatOptions) {
+              if (Date.now() >= 6000) lateStats++;
+              const value = await stat.call(this, options);
+              if (value.ino === inode) {
+                bindingDescriptor = () => this.fd;
+                if (++bindingStats === 2) {
+                  entered.resolve();
+                  await gate.promise;
+                }
+              }
+              return value;
+            }
+          );
+          evidence.length = 0;
+          calls.length = 0;
+          const pending = captureNativeLaunchDiagnostics(desktop, hostTeam, hostRun, (...args) => {
+            const observation = observeOriginalLaunchReceipt(...args);
+            observation.then(observed.resolve, observed.reject);
+            return observation;
+          }).then(() => {
+            throw original;
+          });
+          const failure = assert.rejects(pending, (error) => error === original);
+          try {
+            await entered.promise;
+            t.mock.timers.tick(5000);
+            await failure;
+            assert.equal(evidence.length, 1, 'The original failure classification is retained');
+            assert.equal(evidence[0]?.name, 'launch-failure-diagnostics.json');
+            gate.resolve();
+            const result = await observed.promise;
+            assert.equal(
+              bindingDescriptor?.(),
+              -1,
+              'The handle opened before expiry must still close'
+            );
+            assert.equal(
+              lateStats,
+              0,
+              'No launch receipt may be opened after the binding read expires'
+            );
+            assert.equal(result.code, 'observation_deadline');
+            assert.equal(
+              evidence.length,
+              1,
+              'The expired observer must not start an artifact write'
+            );
+            assert.deepEqual(calls, [[hostTeam, hostRun]]);
+          } finally {
+            gate.resolve();
+            await failure;
+            await observed.promise;
+          }
+        }
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -54,6 +54,10 @@ class DiagnosticFault extends Error {
     this.code = code;
   }
 }
+function checkDiagnosticDeadline(deadline?: number): void {
+  if (deadline !== undefined && Date.now() >= deadline)
+    throw new DiagnosticFault('observation_deadline');
+}
 const record = (value: unknown): Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
 const pause = (milliseconds: number) =>
@@ -79,35 +83,45 @@ async function readJson(filename: string, maximum = 262_144, privateOwner = fals
     await file.close();
   }
 }
-export async function verifyFixtureDataRoot(dataRoot: string): Promise<void> {
+export async function verifyFixtureDataRoot(dataRoot: string, deadline?: number): Promise<void> {
+  checkDiagnosticDeadline(deadline);
   const canonical = await realpath(dataRoot),
     root = path.dirname(canonical);
+  checkDiagnosticDeadline(deadline);
   if (canonical !== dataRoot || path.basename(canonical) !== 'data')
     throw new DiagnosticFault('owner_unverified');
   for (const marker of ['.gettok-native-e2e-owner', '.gettok-native-runtime-diagnostic-owner']) {
     try {
+      checkDiagnosticDeadline(deadline);
       const file = await open(
         path.join(root, marker),
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
       );
       try {
+        checkDiagnosticDeadline(deadline);
         const metadata = await file.stat();
+        checkDiagnosticDeadline(deadline);
         if (
           metadata.isFile() &&
           metadata.nlink === 1 &&
           metadata.size < 4096 &&
           (metadata.mode & 0o077) === 0 &&
-          metadata.uid === process.getuid?.() &&
-          (await file.readFile('utf8')) === root
-        )
-          return;
+          metadata.uid === process.getuid?.()
+        ) {
+          const owner = await file.readFile('utf8');
+          checkDiagnosticDeadline(deadline);
+          if (owner === root) return;
+        }
       } finally {
         await file.close();
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
+      checkDiagnosticDeadline(deadline);
       /* Only an exact private fixture marker grants diagnostic scope. */
     }
   }
+  checkDiagnosticDeadline(deadline);
   throw new DiagnosticFault('owner_unverified');
 }
 interface NativeReference {
@@ -530,7 +544,7 @@ export async function captureOriginalModelProbeReceipts(
     await withDeadline(
       'original model probe failure evidence',
       async () => {
-        const observation = await observe(desktop.dirs.data);
+        const observation = await observe(desktop.dirs.data, deadline);
         // A timed-out read may still settle; it must not start a write after cleanup resumes.
         if (!active || Date.now() >= deadline) return;
         await desktop.evidence('runtime-model-probes-after-failure.json', {
@@ -548,7 +562,7 @@ export async function captureOriginalModelProbeReceipts(
 }
 
 /** Failure-only projection of the existing private journal; never grants launch authority. */
-export async function observeOriginalModelProbeReceipts(dataRoot: string) {
+export async function observeOriginalModelProbeReceipts(dataRoot: string, deadline?: number) {
   const records: Json[] = [];
   let unstableCount = 0;
   const snapshot = (code: 'observed' | 'unknown' | 'partial' | DiagnosticCode) => ({
@@ -559,7 +573,8 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
     unstableCount,
   });
   try {
-    await verifyFixtureDataRoot(dataRoot);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
     const directory = path.join(
       path.dirname(dataRoot),
       'user-data',
@@ -569,6 +584,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
       'management-commands'
     );
     const original = await lstat(directory);
+    checkDiagnosticDeadline(deadline);
     if (
       !original.isDirectory() ||
       original.isSymbolicLink() ||
@@ -577,15 +593,26 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
       (await realpath(directory)) !== directory
     )
       throw new DiagnosticFault('receipt_invalid');
+    checkDiagnosticDeadline(deadline);
     const entries: Dirent[] = [];
-    for await (const entry of await opendir(directory)) {
-      entries.push(entry);
-      if (entries.length > 128) throw new DiagnosticFault('receipt_limit');
+    const listing = await opendir(directory);
+    try {
+      for (;;) {
+        checkDiagnosticDeadline(deadline);
+        const entry = await listing.read();
+        checkDiagnosticDeadline(deadline);
+        if (!entry) break;
+        entries.push(entry);
+        if (entries.length > 128) throw new DiagnosticFault('receipt_limit');
+      }
+    } finally {
+      await listing.close();
     }
     const privateFile = (stat: Stats) =>
       stat.isFile() && stat.uid === original.uid && (stat.mode & 0o077) === 0;
     let remaining = 8 * 1024 * 1024;
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      checkDiagnosticDeadline(deadline);
       if (entry.name.startsWith('.tmp-')) continue; // Uncommitted owner writes have no observation.
       if (!/^[a-f0-9]{64}\.json$/.test(entry.name) || !entry.isFile())
         throw new DiagnosticFault('receipt_invalid');
@@ -593,9 +620,12 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
       let value: Json | undefined;
       let receiptSize = 0;
       for (let attempt = 0; attempt < 2; attempt++) {
+        checkDiagnosticDeadline(deadline);
         const before = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
         if (!privateFile(before) || before.nlink !== 1 || (await realpath(filename)) !== filename)
           throw new DiagnosticFault('receipt_invalid');
+        checkDiagnosticDeadline(deadline);
         if (
           !Number.isSafeInteger(before.size) ||
           before.size < 0 ||
@@ -604,12 +634,15 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
         )
           throw new DiagnosticFault('receipt_limit');
         remaining -= before.size;
+        checkDiagnosticDeadline(deadline);
         const file = await open(
           filename,
           constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
         );
         try {
+          checkDiagnosticDeadline(deadline);
           const selected = await file.stat();
+          checkDiagnosticDeadline(deadline);
           if (
             !privateFile(selected) ||
             selected.dev !== before.dev ||
@@ -620,13 +653,18 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
           const bytes = Buffer.alloc(before.size + 1);
           let length = 0;
           for (;;) {
+            checkDiagnosticDeadline(deadline);
             const read = await file.read(bytes, length, bytes.length - length, length);
+            checkDiagnosticDeadline(deadline);
             length += read.bytesRead;
             if (!read.bytesRead || length === bytes.length) break;
           }
           let after = await file.stat();
+          checkDiagnosticDeadline(deadline);
           const named = await lstat(filename);
+          checkDiagnosticDeadline(deadline);
           const canonical = (await realpath(filename)) === filename;
+          checkDiagnosticDeadline(deadline);
           const replacement =
             privateFile(named) &&
             named.nlink === 1 &&
@@ -635,6 +673,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
             canonical;
           // A rename can occur after the handle stat but before the path stat.
           if (replacement && after.nlink === 1) after = await file.stat();
+          checkDiagnosticDeadline(deadline);
           // The owner atomically replaces a private running receipt at completion.
           // Retry only that replacement, once, charging both reads to the same budget.
           if (
@@ -698,7 +737,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
         ((body.phase === 'completed' || body.phase === 'cancelled') && body.resourceHeld) ||
         !Number.isSafeInteger(body.expiresAt) ||
         Number(body.expiresAt) <= 0 ||
-        (decision !== undefined &&
+        (body.readiness !== undefined &&
           (body.phase !== 'completed' ||
             (decision !== 'allow' && decision !== 'block') ||
             body.ok !== (decision === 'allow')))
@@ -717,7 +756,9 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
       if (records.length > 64 || Buffer.byteLength(JSON.stringify(records)) > 32_000)
         throw new DiagnosticFault('receipt_limit');
     }
+    checkDiagnosticDeadline(deadline);
     const after = await lstat(directory);
+    checkDiagnosticDeadline(deadline);
     if (
       after.dev !== original.dev ||
       after.ino !== original.ino ||
@@ -727,7 +768,9 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
       (await realpath(directory)) !== directory
     )
       throw new DiagnosticFault('receipt_invalid');
-    await verifyFixtureDataRoot(dataRoot);
+    checkDiagnosticDeadline(deadline);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
     return snapshot(unstableCount ? 'partial' : records.length ? 'observed' : 'unknown');
   } catch (error) {
     records.length = 0;
@@ -743,7 +786,11 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
 }
 
 /** Last durable original only: active preparation and current readiness are not stored facts. */
-export async function observeOriginalLaunchReceipt(dataRoot: string, runId: string) {
+export async function observeOriginalLaunchReceipt(
+  dataRoot: string,
+  runId: string,
+  deadline?: number
+) {
   const snapshot = (code: 'observed' | DiagnosticCode, value: Json | null = null) => ({
     diagnosticOnly: true,
     correlation: 'original-run-durable-snapshot',
@@ -752,7 +799,8 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
     record: value,
   });
   try {
-    await verifyFixtureDataRoot(dataRoot);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
     const selected = parseHostTeamRunId(runId);
     // TeamLaunchOwner uses SHA256 of JSON.stringify for both path and definition.
     const launchDigest = (value: string | Json) =>
@@ -766,15 +814,19 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
       throw new DiagnosticFault('receipt_invalid');
     };
     const directory = async (name: string, privateRoot = false) => {
+      checkDiagnosticDeadline(deadline);
       const stat = await lstat(name);
+      checkDiagnosticDeadline(deadline);
       if (
         !stat.isDirectory() ||
         stat.isSymbolicLink() ||
         stat.uid !== process.getuid?.() ||
-        (privateRoot && (stat.mode & 0o077) !== 0) ||
-        (await realpath(name)) !== name
+        (privateRoot && (stat.mode & 0o077) !== 0)
       )
         invalid();
+      const canonical = await realpath(name);
+      checkDiagnosticDeadline(deadline);
+      if (canonical !== name) invalid();
       directories.set(name, stat);
     };
     for (const name of [
@@ -792,31 +844,44 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
     let remaining = 8 * 1024 * 1024;
     const read = async (filename: string, maximum: number): Promise<Json> => {
       for (let attempt = 0; attempt < 2; attempt++) {
+        checkDiagnosticDeadline(deadline);
         const before = await lstat(filename);
-        if (!privateFile(before) || before.nlink !== 1 || (await realpath(filename)) !== filename)
-          invalid();
+        checkDiagnosticDeadline(deadline);
+        if (!privateFile(before) || before.nlink !== 1) invalid();
+        const originalPath = await realpath(filename);
+        checkDiagnosticDeadline(deadline);
+        if (originalPath !== filename) invalid();
         if (before.size > maximum || before.size > remaining)
           throw new DiagnosticFault('receipt_limit');
         remaining -= before.size;
+        checkDiagnosticDeadline(deadline);
         const file = await open(
           filename,
           constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
         );
         try {
+          checkDiagnosticDeadline(deadline);
           const opened = await file.stat();
+          checkDiagnosticDeadline(deadline);
           if (!privateFile(opened) || opened.dev !== before.dev || ![0, 1].includes(opened.nlink))
             invalid();
           if (opened.ino !== before.ino || opened.nlink === 0) continue;
           const bytes = Buffer.alloc(before.size + 1);
           let length = 0;
           for (;;) {
+            checkDiagnosticDeadline(deadline);
             const result = await file.read(bytes, length, bytes.length - length, length);
+            checkDiagnosticDeadline(deadline);
             length += result.bytesRead;
             if (!result.bytesRead || length === bytes.length) break;
           }
+          checkDiagnosticDeadline(deadline);
           let after = await file.stat();
+          checkDiagnosticDeadline(deadline);
           const named = await lstat(filename);
+          checkDiagnosticDeadline(deadline);
           const canonical = (await realpath(filename)) === filename;
+          checkDiagnosticDeadline(deadline);
           const replacement =
             privateFile(named) &&
             named.nlink === 1 &&
@@ -824,7 +889,11 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
             named.ino !== before.ino &&
             canonical;
           // A rename can occur after the handle stat but before the path stat.
-          if (replacement && after.nlink === 1) after = await file.stat();
+          if (replacement && after.nlink === 1) {
+            checkDiagnosticDeadline(deadline);
+            after = await file.stat();
+            checkDiagnosticDeadline(deadline);
+          }
           // The existing writer renames a private file; charge both bounded reads if replaced.
           if (
             length === before.size &&
@@ -870,6 +939,7 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
       ),
       16_384
     );
+    checkDiagnosticDeadline(deadline);
     const owner = record(binding.owner),
       scope = record(binding.scope);
     const keys = ['projectId', 'workspaceId', 'teamId', 'runId', 'memberId', 'generation'];
@@ -888,15 +958,25 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
     )
       invalid();
     const entries: Dirent[] = [];
-    for await (const entry of await opendir(teams)) {
-      entries.push(entry);
-      if (entries.length > 64) throw new DiagnosticFault('receipt_limit');
-      if (
-        !entry.isDirectory() ||
-        entry.isSymbolicLink() ||
-        !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(entry.name)
-      )
-        invalid();
+    checkDiagnosticDeadline(deadline);
+    const teamDirectory = await opendir(teams);
+    try {
+      for (;;) {
+        checkDiagnosticDeadline(deadline);
+        const entry = await teamDirectory.read();
+        checkDiagnosticDeadline(deadline);
+        if (!entry) break;
+        entries.push(entry);
+        if (entries.length > 64) throw new DiagnosticFault('receipt_limit');
+        if (
+          !entry.isDirectory() ||
+          entry.isSymbolicLink() ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(entry.name)
+        )
+          invalid();
+      }
+    } finally {
+      await teamDirectory.close();
     }
     const list = (value: unknown, maximum = 16): Json[] => {
       if (!Array.isArray(value)) return invalid();
@@ -941,6 +1021,7 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
     ];
     let retained: Json | null = null;
     for (const entry of entries) {
+      checkDiagnosticDeadline(deadline);
       const team = path.join(teams, entry.name),
         ownerDirectory = path.join(team, '.host-owner');
       let value: Json;
@@ -951,6 +1032,7 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
           path.join(ownerDirectory, 'launches', launchDigest(selected.launchId) + '.json'),
           1024 * 1024
         );
+        checkDiagnosticDeadline(deadline);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
         throw error;
@@ -1063,19 +1145,24 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
       };
     }
     for (const [name, before] of directories) {
+      checkDiagnosticDeadline(deadline);
       const after = await lstat(name);
+      checkDiagnosticDeadline(deadline);
       if (
         !after.isDirectory() ||
         after.isSymbolicLink() ||
         after.dev !== before.dev ||
         after.ino !== before.ino ||
         after.uid !== before.uid ||
-        after.mode !== before.mode ||
-        (await realpath(name)) !== name
+        after.mode !== before.mode
       )
         invalid();
+      const canonical = await realpath(name);
+      checkDiagnosticDeadline(deadline);
+      if (canonical !== name) invalid();
     }
-    await verifyFixtureDataRoot(dataRoot);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
     const result = snapshot(retained ? 'observed' : 'original_receipt_missing', retained);
     if (Buffer.byteLength(JSON.stringify(result)) > 32_768)
       throw new DiagnosticFault('receipt_limit');

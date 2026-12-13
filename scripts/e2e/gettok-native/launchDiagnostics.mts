@@ -225,7 +225,7 @@ export async function captureNativeLaunchDiagnostics(
         await withDeadline(
           'original Host launch failure evidence',
           async () => {
-            const observation = await observe(desktop.dirs.data, runId);
+            const observation = await observe(desktop.dirs.data, runId, deadline);
             // A late durable read must not start a write after the failure handler resumes.
             if (!active || Date.now() >= deadline) return;
             await desktop.evidence('runtime-launch-owner-after-failure.json', {
