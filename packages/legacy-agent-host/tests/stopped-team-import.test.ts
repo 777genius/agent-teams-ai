@@ -711,6 +711,13 @@ test('complete detached snapshot preserves policy/content/blob/archive census wi
   assert.equal(f.captures(), 2);
   assert.deepEqual(readFileSync(f.path('tasks', 'TEST-a.json')), before);
   assert.equal(snapshot.files.length, 8);
+  assert.deepEqual(snapshot.blobs, [
+    {
+      originalPath: f.path('attachments', 'TEST-message/TEST-blob--diagram.png'),
+      category: 'attachments',
+      path: 'TEST-message/TEST-blob--diagram.png',
+    },
+  ]);
   assert.equal(JSON.stringify(snapshot).includes('TEST-secret-never-copy'), false);
   assert.equal(snapshot.files.find((file) => file.path === 'auth.json')!.disposition, 'excluded');
   assert.equal(snapshot.references.find((ref) => ref.taskId === 'TEST-b')!.target, 'internal');
@@ -768,9 +775,36 @@ test('complete detached snapshot preserves policy/content/blob/archive census wi
     ),
     'the original inbox remains in the immutable import archive'
   );
+  const importedPath = (task.attachments as { filePath: string }[])[0]!.filePath;
   assert.equal(
-    readFileSync((task.attachments as { filePath: string }[])[0]!.filePath, 'utf8'),
-    'TEST-image'
+    importedPath,
+    join(
+      f.destination,
+      'teams',
+      'TEST-imported',
+      '.host-owner',
+      'import',
+      'blobs',
+      'attachments',
+      'TEST-message',
+      'TEST-blob--diagram.png'
+    )
+  );
+  assert.equal(readFileSync(importedPath, 'utf8'), 'TEST-image');
+  const reopened = new FileStoppedTeamImport(f.options);
+  assert.deepEqual(
+    reopened.readTaskAttachment(result.record.teamId, task, {
+      taskId: 'TEST-a',
+      attachmentId: 'TEST-blob',
+      offset: 0,
+    }),
+    {
+      attachment: { id: 'TEST-blob', filename: 'diagram.png', mimeType: 'image/png', size: 10 },
+      sha256: createHash('sha256').update('TEST-image').digest('hex'),
+      offset: 0,
+      base64: Buffer.from('TEST-image').toString('base64'),
+      nextOffset: null,
+    }
   );
   assert.equal(
     f.origins[0]!.references.find((ref) => ref.taskId === 'TEST-external')!.target,

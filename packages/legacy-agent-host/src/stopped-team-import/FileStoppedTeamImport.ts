@@ -10,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join, parse } from 'node:path';
+import { dirname, join, parse, sep } from 'node:path';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
 import type { ImportIntent } from './prepareStoppedImport.js';
@@ -27,6 +27,8 @@ import {
 import {
   plainImportAncestors,
   readImportBytes,
+  relativeImportPath,
+  safeImportPath,
   validateStoppedSnapshot,
 } from './snapshot.js';
 import type {
@@ -82,7 +84,7 @@ export class FileStoppedTeamImport {
   }
   private ensure(directory: string): void {
     let part = parse(directory).root;
-    for (const name of directory.slice(part.length).split('/').filter(Boolean)) {
+    for (const name of directory.slice(part.length).split(sep).filter(Boolean)) {
       part = join(part, name);
       try {
         const stat = lstatSync(part);
@@ -90,7 +92,7 @@ export class FileStoppedTeamImport {
       } catch (error) {
         if (
           (error as NodeJS.ErrnoException).code !== 'ENOENT' ||
-          !part.startsWith(`${this.options.root}/`)
+          !part.startsWith(`${this.options.root}${sep}`)
         )
           throw error;
         this.options.assertWriter();
@@ -285,7 +287,7 @@ export class FileStoppedTeamImport {
     for (const file of intent.files) {
       this.options.assertWriter();
       const path = join(root, file.path),
-        parent = path.slice(0, path.lastIndexOf('/'));
+        parent = dirname(path);
       this.ensure(parent);
       try {
         const existing = lstatSync(path);
@@ -322,7 +324,7 @@ export class FileStoppedTeamImport {
       if (!info.isDirectory() || info.isSymbolicLink()) hold();
       for (const name of readdirSync(directory)) {
         const path = join(directory, name),
-          relative = path.slice(root.length + 1),
+          relative = safeImportPath(relativeImportPath(root, path)),
           stat = lstatSync(path);
         if (stat.isSymbolicLink()) hold();
         if (stat.isDirectory()) {

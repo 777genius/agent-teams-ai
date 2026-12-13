@@ -1240,3 +1240,65 @@ Exactpatch59c3c02a619c8b61642875e61dae0caf9abd179474dbfbfd9694b7a3d1b1d4d1 indep
 ### Continuation qualification — Windows launcher observation
 
 On0996 plus the reviewed observer, canonical Host build4.825s PASS. All three complete existing owners PASS71/71,0skip/0cancel: custody23, Catalog request31, real-runtime artifact17. Original Host-test strict17.221s and Main-host scripts5.609s PASS; scoped lint0errors/0warnings and sourcecap5909/139/800 PASS. All13294 tracked inputs and2014 built runtime inputs remain unchanged within qualification. SummarySHA256 86d21f2fb8561f5b09df2edf31090b6b67ecbdfd05ae5a32eda93536fbaa796b. The new phases retain exact original exceptions, ambiguous settlement and actual qualified success under a throwing observer. This is bounded observation qualification; actual Windows frontier, original Main60000, current root graph/Desktop/native/security and Full qualification remain open. No further identical local Main run is justified by this Windows-only observer.
+
+
+### Continuation PRE — original History Launch action wording
+
+M15/M18; frozen b0 Linux job151123014304/run49127627649 reaches actual imported family, persisted budget and exact100/100 UI indicator, then cannot find its ordinary Launch action. Immutable Main e028, frozen b0 and current0a24 all render list.actions.launchTeam and launch.actions.launchTeam as `Launch team`; the E2E uses impossible case-exact `Launch Team` at four sites. The actual canLaunch gate is identical to Main; no product repair is established. No full action-label DOM snapshot was retained, so this necessary correction is not claimed to be the only runtime cause.
+
+Change exactly four literals in the existing original script: shared partner action, same-family card wait/click and dialog submit check. All selected Host/project/family identities, actual exhausted-budget refusal, disabled submit, no native input/allocation assertions and original clocks remain byte-identical. No broad selector or UI change. Exactpatch358a2535b25d7f8e1b930ea03d1676b8e97b1b014dbda9530d72cf474150cead independently APPROVED source by reviewad1d773ade2ff595b19786b3559921dd77ad4925f41ae95eba4dfc576753178a. Complexity1/10,sourceconfidence10/10 for action-label match. Original script strict graph and complete real History journey remain required; a literal-mirroring unit test is not useful.
+
+
+### Continuation qualification — original History action selectors
+
+Original Desktop E2E strict graph PASS8.241s with the exact four reviewed action-label corrections; all13294 tracked inputs unchanged, compiler log empty. Receipt/source pins retained in history-launch-label-0a24. Actual Linux History is NOT RUN locally: the original isolated Linux session requires Xvfb and gnome-keyring-daemon, both absent; an ordinary package installation cannot acquire the system package lock. No replacement keyring or harness bypass. Current original CI must qualify the complete budget/refusal/history journey.
+
+### Continuation PRE — current compact timeout diagnostic Copy
+
+Stage1 M15, Main e028; frozen b0 Linux151123014034 and Windows151123014165 both finish the real30000ms version timeout with timedOut:true, then refuse the ordinary current Copy control. Main/b0/current compact alert uses a generic unverified-binary headline; timed-out detail belongs to its structured copied report. Current point admission incorrectly requires the expanded-detail phrase in that compact headline.
+
+Remove only the presentation phrase from point admission and early break in the original verifier. Preserve original Refresh completion, exact committed report ID, connected/enabled control and hit-test, actual one press/release, copied acknowledgement, real changed clipboard, timedOut:true/report/log correlation/no-secret assertions, all90x1000ms and30x100ms clocks. Extend the existing actualVersionCopy owner with compact-headline/current-replacement positive and same-report-ID timedOut:false negative. No product UI or runtime change. Exact patchf8be683230a8a56eed6d90742d0cd826194fe89bcbdca75a1fda4d4b91ad882b independently approved by root; reviewb07e93842047d72a6f256ba7d87ee0a72f6cb8f3a80f22a96e9c7a7d518b3097. Two existing files, complexity1/10,sourceconfidence9/10 before execution. Qualify the complete Catalog owner, syntax and scoped lint; actual Desktop qualification remains separate.
+
+
+### Continuation qualification — History/Catalog harness corrections
+
+The complete existing Catalog owner passes57/57,0skip/0cancel, including current compact timeout Copy after pending Refresh/replacement and refusal of copied timedOut:false. Both original JS syntax checks and scoped lint PASS0warnings; all13294 tracked inputs unchanged throughout. SummarySHA256 1fcb2479759c4715a75d6f47f089c7c28bc4a61ff2f7da009a47ee751dac33af. History original Desktop strict graph separately PASS8.241s, unchanged production dependencies. Only three existing E2E/test files plus this ledger change; no Host or UI source. Full original Linux/Windows Catalog and History remain unqualified on these corrections until their actual current Desktop runs complete; prior platform failures are retained, not relabelled.
+
+
+### Continuation PRE — actual Claude cold-boundary original member
+
+M15 Stop/Resume; frozen b0 job151123012657/run49127627448/artifact16686052607 completes actual first Launch/Stop/checkpoint/Quit, all owned processes disappear and the writer is released. Its exact saved member has memberId/name/role and no static delivery. There is one exact original Runtime session and zero predecessor sessions. The new Host-only verifier (absent from Main e028) unconditionally reads record(member.delivery) before inspecting predecessors, so the second app epoch never starts. Boundary/fixture ownership is unchanged through26574.
+
+Move that record read inside its existing predecessor loop and explicitly retain original member presence. Preserve exact original source equality, at-most-one predecessor, original explicit static binding comparison, every empty/released/closed/sealed/no-native tombstone assertion, product/input equality and all actual second-epoch/Resume guards and clocks. Any predecessor with missing original delivery still refuses; do not synthesize a default binding. Existing receipt owner executes the actual original boundary slice with all JSON data materialized in the same VM realm, retaining Node strict assertions. Positive observed short-member/zero-predecessor and explicit-original tombstone cases plus each original negative. Two existing test/harness paths; complexity1/10,sourceconfidence9/10 before execution. Patch2c05c5559c7f13fdd0dc4f65addbabd72b098e75ebeb6c435e91d3a16b72f0a5 independently APPROVED by review03a18422c87d874eb2c67c93b71853d77635b9cecabab934002738f5bc97ea5a. Require complete receipt owner, original Main-host script strict graph and scoped lint; actual cold Desktop journey remains separate.
+
+
+### Continuation PRE — actual lifecycle test slice compilation
+
+First complete receipt-owner run19/21FAIL: two positive controls pass TypeScript non-null syntax directly to the JavaScript VM and fail before any receipt assertion. Preserve the failed run and do not count its negative controls as qualified. Strip only TypeScript syntax using the existing Node runtime before executing the original boundary slice; every new negative must reject specifically with original AssertionError, preventing parser failures from becoming false positives. Same-VM data and all original executable assertions remain. One test-only correction25b761f65e4f9109deb55e8064a14d2e571b91ba5a04b484fe3d579b04664713 independently approved by review01c10470cc1c8f8526923dbd344bfbecd89f167a9f6d2e960f574c96df517f41; combined original two-file patch0efb18ff6103bd1da30ee1c1d173b8b0c61cf11d0dfa21ebdf9159dcd061ced7. Rerun the complete owner and unchanged strict graph.
+
+
+### Continuation qualification — Claude cold-boundary static delivery
+
+After the reviewed test compilation correction, complete existing receipt owner PASS21/21,0skip/cancel. Both positive controls execute the original boundary checks, every negative rejects with original AssertionError, and earlier failed19/21 parser run is preserved separately. Original Main-host scripts strict PASS7.293s and scoped lint0warnings PASS; all13294 tracked inputs unchanged during qualification. SummarySHA256 e405c535492d6c747623f22ecd97623b089d43f0f80beb8e0656099d2ecb8544. Actual original full cold Desktop Resume remains pending. Separately, exact26574 complete root strict graph remained INCOMPLETE: SIGKILL(-9),218.597s, no TypeScript diagnostic, maxChildRss3179760KiB, source unchanged; explicit Go runtime memory target did not complete the graph and cause is not established. No compiler graph or validation flag was removed.
+
+
+### Continuation integration/PRE — incoming portable import and exact RPC source name
+
+Preserve incoming318738a515 strict pinned Electron preparation before original live fixture import and604beaf6b9 portable stopped-import filesystem paths. Independent source review15cd7d4779d19390054da671b391a74a3a6a9819d5b8d163d88794eec853965c: only native separators convert to unchanged safe stored paths; writer/containment/symlink/blob/full-census checks remain. Canonical Host buildPASS13.767s; four complete import/publication/attachment owners54/55,0skip. Single failure in original NDJSON import test198: its exact expected source omits sourceTeamName, which the established closed current producer already returns from the verified snapshot. Windows path changes do not add that field.
+
+M18, currentcombined3d6cb72; add exactly sourceTeamName:snapshot.header.sourceTeamName to the existing strict expected receipt. Retain sourceId/digest/destination secrecy, real RPC and all following cold original replay/no-native checks and original15s clock. No product/schema changes. Test-only one-line patchaebaffeee3694acd16700cb62754df1b70398987b34f0856f84d8707a02a1495 independently APPROVED review86e2ea33e686254f02854618549a03710a53b004f7fba9d8e67177bfe01b56f4; rerun complete RPC owner and affected strict/lint/cap gates against the unchanged canonical production build.
+
+
+### Continuation qualification — exact import RPC receipt on combined incoming source
+
+Corrected complete real NDJSON RPC owner PASS1/1,0skip/cancel, including cold exact-source replay and no native launch. Together with54 unaffected passes from the immediately preceding four-owner run this closes55/55 unique import checks; the only delta since canonical build is this one-line expectation and the ledger. Original Host-test strict17.931s, Main-host scripts5.681s, scoped lint0warnings and sourcecap5909/139/800 PASS. All13294 tracked inputs and2014 built runtime inputs remain unchanged within this qualification; canonical runtime manifestf051bfcb46e89f863eb85c5ac19324710d6aa36730c8baa92146b1a4c4411b97. SummarySHA25668227c6021eae90bb3bc5cc96903f3eb31181c75474fdd6f4a104b9abbeb7e60. This is local combined-source qualification, not actual Windows/Desktop acceptance or current Full qualification.
+
+
+### Continuation integration PRE — shared directory durability for import archive restore
+
+Preserve incoming9104dd69c14b9bfc2052eb2d757a93220ca82fdc. The original import restore flushed the staged file, published by no-clobber link, then directly opened/fsynced a directory; the incoming change calls existing syncDirectorySync with its already-established portable unsupported-directory policy. Storage and descriptor-close errors still reject, original writer/currentness/immutable census/cleanup remain. Existing owner adds exact archive recapture and repeated restore=0. Root independent source reviewSHA2560f706c615730fc446801438fd2bdd72eb00fe6bc453b1e713a91dd0f45214d62. Rebuild canonical Host and run the complete changed publication owner plus scoped strict/lint gates after integration; actual Windows remains required.
+
+
+### Continuation qualification — integrated portable archive restore
+
+On incoming9104 plus both independently reviewed local harness/receipt fixes: canonical Host buildPASS14.734s; complete existing import-publication owner3/3PASS,0skip/cancel, including exact recapture, repeated restore=0 and replacement/corruption refusals. Original Host-test strict17.415s and scoped lint0warnings PASS. All13294 tracked inputs and1526 Host runtime outputs stay unchanged during qualification; all488 dependency runtime outputs still match the preceding canonical-build manifest. SummarySHA256fa5002daf84b23543787e56230316e22d464eeb68ca30e172aaa202380d459b0. Prior55 unique import checks and21 lifecycle controls retain their exact source bounds; no duplicate count inflation. Actual Windows/Desktop and current required/security gates remain open.

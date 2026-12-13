@@ -86,10 +86,11 @@ export async function restartDesktopEmulatedRuntimeApp(options: {
   assert.deepEqual(retained, [source]);
   const profile = await json(fixture.profilePath), definition = record(lifecycleRows(profile.teams)[0]);
   const member = lifecycleRows(definition.members).find(row => row.memberId === 'alice-id')!;
-  const { teamName: _teamName, ...descriptorBinding } = record(member.delivery);
+  assert.ok(member, 'original fixture member remains present');
   const predecessors = afterQuit.filter(row => !isDeepStrictEqual(row.binding, source.binding));
   assert.ok(predecessors.length <= 1, 'only the exact original static descriptor can gain a tombstone on Quit');
   for (const row of predecessors) {
+    const { teamName: _teamName, ...descriptorBinding } = record(member.delivery);
     assert.deepEqual(row.binding, descriptorBinding);
     assert.deepEqual(row.inputs, []); assert.equal(row.config, null);
     assert.equal(row.phase, 'closed'); assert.equal(row.custody, 'released');

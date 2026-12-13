@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
-import { readDesktopOpenCodeCheckpointSession, rows } from './desktop-resume-records.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { runInNewContext } from 'node:vm';
+import { readDesktopOpenCodeCheckpointSession, record, rows } from './desktop-resume-records.ts';
 
 const require = createRequire(import.meta.url);
 const writerPath = require.resolve('../../agent-teams-controller/src/internal/atomicFile.js');
@@ -92,3 +94,48 @@ for (const [name, value] of Object.entries({
   wrongCompatibility: { ...original, checkpoint: { ...native, compatibility: 'bad' } },
   extraNative: { ...original, checkpoint: { ...native, extra: true } },
 })) test('fresh protected checkpoint refuses ' + name, () => assert.throws(() => readDesktopOpenCodeCheckpointSession(value)));
+
+
+/** Exercise the actual original cold-boundary receipt checks without spawning a second app. */
+async function originalColdBoundarySessions(member: Record<string, unknown>, extra: Record<string, unknown>[] = []) {
+  const source = { binding: { teamId: 'TEST-team', memberId: 'alice-id', runId: 'TEST-launched', generation: 'TEST-1' },
+    inputs: [{ terminal: 'succeeded' }], phase: 'closed', custody: 'released' };
+  const script = stripTypeScriptTypes(
+    await readFile(new URL('./desktop-emulated-lifecycle-boundary.ts', import.meta.url), 'utf8'));
+  const start = script.indexOf('  const afterQuit = await readDesktopNativeStopSessions(fixture.root);');
+  const end = script.indexOf('  assert.deepEqual(await readEmulatedLifecycleProduct(fixture), product);', start);
+  assert.ok(start >= 0 && end > start, 'original cold-boundary receipt checks required');
+  return runInNewContext(`(async () => {
+    const source = JSON.parse(sourceJson);
+    const readDesktopNativeStopSessions = async () => JSON.parse(sessionsJson);
+    const json = async () => JSON.parse(profileJson);
+    ${script.slice(start, end)}
+  })()`, {
+    assert, isDeepStrictEqual, record, lifecycleRows: (rows: unknown[]) => rows.map(record),
+    fixture: { root: '/TEST-cold-boundary', profilePath: '/TEST-cold-boundary/profile.json' },
+    sourceJson: JSON.stringify(source), sessionsJson: JSON.stringify([source, ...extra]),
+    profileJson: JSON.stringify({ teams: [{ members: [member] }] }),
+  }) as Promise<void>;
+}
+
+const staticBinding = { teamId: 'TEST-team', memberId: 'alice-id', runId: 'TEST-static', generation: 'TEST-0' };
+const staticTombstone = { binding: staticBinding, inputs: [], config: null, phase: 'closed', custody: 'released',
+  openFingerprint: null, nativeReady: false, sealed: true };
+const shortMember = { memberId: 'alice-id', name: 'alice', role: 'lead' };
+test('cold boundary retains the exact launched source when the original saved member has no static delivery', async () => {
+  await originalColdBoundarySessions(shortMember);
+  await assert.rejects(originalColdBoundarySessions({ ...shortMember, memberId: 'TEST-missing' }), assert.AssertionError);
+});
+test('cold boundary refuses any unexplained predecessor when no static delivery was captured', async () => {
+  await assert.rejects(originalColdBoundarySessions(shortMember, [staticTombstone]), assert.AssertionError);
+});
+test('cold boundary admits only the exact empty released static predecessor and keeps every original refusal', async () => {
+  const member = { ...shortMember, delivery: { ...staticBinding, teamName: 'TEST-team-name' } };
+  await originalColdBoundarySessions(member, [staticTombstone]);
+  for (const changed of [
+    { binding: { ...staticBinding, runId: 'TEST-foreign' } }, { inputs: [{ terminal: 'succeeded' }] },
+    { config: {} }, { phase: 'open' }, { custody: 'held' }, { openFingerprint: 'TEST-open' },
+    { nativeReady: true }, { sealed: false },
+  ]) await assert.rejects(originalColdBoundarySessions(member, [{ ...staticTombstone, ...changed }]), assert.AssertionError);
+  await assert.rejects(originalColdBoundarySessions(member, [staticTombstone, staticTombstone]), assert.AssertionError);
+});
