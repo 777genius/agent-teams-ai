@@ -2,13 +2,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, type Dirent, type Stats } from 'node:fs';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  opendir,
+  readFile,
+  readdir,
+  realpath,
+  writeFile,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity.ts';
+import { modelSelectionSchema } from '../../../packages/legacy-agent-host/src/modelSelection.ts';
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
@@ -413,11 +424,13 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string) {
 /** Failure-only projection of the existing private journal; never grants launch authority. */
 export async function observeOriginalModelProbeReceipts(dataRoot: string) {
   const records: Json[] = [];
-  const snapshot = (code: 'observed' | 'unknown' | DiagnosticCode) => ({
+  let unstableCount = 0;
+  const snapshot = (code: 'observed' | 'unknown' | 'partial' | DiagnosticCode) => ({
     diagnosticOnly: true,
     correlation: 'per-record-snapshot',
     code,
     records,
+    unstableCount,
   });
   try {
     await verifyFixtureDataRoot(dataRoot);
@@ -438,85 +451,114 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
       (await realpath(directory)) !== directory
     )
       throw new DiagnosticFault('receipt_invalid');
-    const entries = await readdir(directory, { withFileTypes: true });
-    if (entries.length > 128) throw new DiagnosticFault('receipt_limit');
+    const entries: Dirent[] = [];
+    for await (const entry of await opendir(directory)) {
+      entries.push(entry);
+      if (entries.length > 128) throw new DiagnosticFault('receipt_limit');
+    }
+    const privateFile = (stat: Stats) =>
+      stat.isFile() && stat.uid === original.uid && (stat.mode & 0o077) === 0;
     let remaining = 8 * 1024 * 1024;
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (entry.name.startsWith('.tmp-')) continue; // Uncommitted owner writes have no observation.
       if (!/^[a-f0-9]{64}\.json$/.test(entry.name) || !entry.isFile())
         throw new DiagnosticFault('receipt_invalid');
       const filename = path.join(directory, entry.name);
-      const before = await lstat(filename);
-      if (
-        !before.isFile() ||
-        before.nlink !== 1 ||
-        before.uid !== process.getuid?.() ||
-        (before.mode & 0o077) !== 0 ||
-        (await realpath(filename)) !== filename
-      )
-        throw new DiagnosticFault('receipt_invalid');
-      if (
-        !Number.isSafeInteger(before.size) ||
-        before.size < 0 ||
-        before.size > 4 * 1024 * 1024 + 65_536 ||
-        before.size > remaining
-      )
-        throw new DiagnosticFault('receipt_limit');
-      remaining -= before.size;
-      const file = await open(
-        filename,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-      );
-      let value: Json;
-      try {
-        const selected = await file.stat();
-        if (selected.dev !== before.dev || selected.ino !== before.ino || !selected.isFile())
+      let value: Json | undefined;
+      let receiptSize = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const before = await lstat(filename);
+        if (!privateFile(before) || before.nlink !== 1 || (await realpath(filename)) !== filename)
           throw new DiagnosticFault('receipt_invalid');
-        const bytes = Buffer.alloc(before.size + 1);
-        let length = 0;
-        for (;;) {
-          const read = await file.read(bytes, length, bytes.length - length, length);
-          length += read.bytesRead;
-          if (!read.bytesRead || length === bytes.length) break;
-        }
-        const after = await file.stat(),
-          named = await lstat(filename);
         if (
-          length !== before.size ||
-          [after, named].some(
-            (stat) =>
-              !stat.isFile() ||
-              stat.nlink !== 1 ||
-              stat.dev !== before.dev ||
-              stat.ino !== before.ino ||
-              stat.size !== before.size ||
-              stat.mtimeMs !== before.mtimeMs ||
-              stat.ctimeMs !== before.ctimeMs ||
-              stat.uid !== before.uid ||
-              stat.mode !== before.mode
-          ) ||
-          (await realpath(filename)) !== filename
+          !Number.isSafeInteger(before.size) ||
+          before.size < 0 ||
+          before.size > 4 * 1024 * 1024 + 65_536 ||
+          before.size > remaining
         )
-          throw new DiagnosticFault('receipt_invalid');
-        value = record(JSON.parse(bytes.subarray(0, length).toString('utf8')));
-      } finally {
-        await file.close();
+          throw new DiagnosticFault('receipt_limit');
+        remaining -= before.size;
+        const file = await open(
+          filename,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+        );
+        try {
+          const selected = await file.stat();
+          if (
+            !privateFile(selected) ||
+            selected.dev !== before.dev ||
+            (selected.nlink !== 0 && selected.nlink !== 1)
+          )
+            throw new DiagnosticFault('receipt_invalid');
+          if (selected.ino !== before.ino || selected.nlink === 0) continue;
+          const bytes = Buffer.alloc(before.size + 1);
+          let length = 0;
+          for (;;) {
+            const read = await file.read(bytes, length, bytes.length - length, length);
+            length += read.bytesRead;
+            if (!read.bytesRead || length === bytes.length) break;
+          }
+          const after = await file.stat(),
+            named = await lstat(filename);
+          const canonical = (await realpath(filename)) === filename;
+          // The owner atomically replaces a private running receipt at completion.
+          // Retry only that replacement, once, charging both reads to the same budget.
+          if (
+            length === before.size &&
+            after.nlink === 0 &&
+            after.dev === before.dev &&
+            after.ino === before.ino &&
+            after.size === before.size &&
+            after.mtimeMs === before.mtimeMs &&
+            after.uid === before.uid &&
+            after.mode === before.mode &&
+            privateFile(named) &&
+            named.nlink === 1 &&
+            named.dev === before.dev &&
+            named.ino !== before.ino &&
+            canonical
+          )
+            continue;
+          if (
+            length !== before.size ||
+            [after, named].some(
+              (stat) =>
+                !stat.isFile() ||
+                stat.nlink !== 1 ||
+                stat.dev !== before.dev ||
+                stat.ino !== before.ino ||
+                stat.size !== before.size ||
+                stat.mtimeMs !== before.mtimeMs ||
+                stat.ctimeMs !== before.ctimeMs ||
+                stat.uid !== before.uid ||
+                stat.mode !== before.mode
+            ) ||
+            !canonical
+          )
+            throw new DiagnosticFault('receipt_invalid');
+          value = record(JSON.parse(bytes.subarray(0, length).toString('utf8')));
+          receiptSize = before.size;
+          break;
+        } finally {
+          await file.close();
+        }
+      }
+      if (value === undefined) {
+        unstableCount++;
+        continue;
       }
       if (value.kind !== 'model.probe') continue;
       const { digest, ...body } = value;
       const publicId = (id: unknown): id is string =>
-        typeof id === 'string' &&
-        id.length > 0 &&
-        id.length <= 1024 &&
-        /^[A-Za-z0-9_.:/%-]+$/.test(id);
+        typeof id === 'string' && id.length > 0 && id.length <= 256;
       const decision = record(record(body.readiness).evidence).decision;
       if (
-        before.size > 65_536 ||
+        receiptSize > 65_536 ||
         digest !== managementDigest(body) ||
         !publicId(body.commandId) ||
         entry.name !== managementDigest(body.commandId) + '.json' ||
         !publicId(body.providerId) ||
-        !publicId(body.modelId) ||
+        !modelSelectionSchema.safeParse(body.modelId).success ||
         typeof body.phase !== 'string' ||
         !['running', 'completed', 'cancelled', 'held'].includes(body.phase) ||
         typeof body.ok !== 'boolean' ||
@@ -551,9 +593,10 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
     )
       throw new DiagnosticFault('receipt_invalid');
     await verifyFixtureDataRoot(dataRoot);
-    return snapshot(records.length ? 'observed' : 'unknown');
+    return snapshot(unstableCount ? 'partial' : records.length ? 'observed' : 'unknown');
   } catch (error) {
     records.length = 0;
+    unstableCount = 0;
     return snapshot(
       error instanceof DiagnosticFault
         ? error.code

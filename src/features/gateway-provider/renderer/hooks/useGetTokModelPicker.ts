@@ -553,6 +553,8 @@ export function useGetTokModelPicker(input: {
     managedGroupId,
     managedSubscriptionId,
     managedModelId,
+    managedGatewayUsageRef: managed ? binding?.gatewayUsageRef : undefined,
+    managedBoundAt: managed ? binding?.boundAt : undefined,
     busy,
     error:
       ownedRoute && bindingsReady && !hasManagedAuthority(connection.snapshot, binding)

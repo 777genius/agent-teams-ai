@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
-import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
 import { LoaderCircle } from 'lucide-react';
 
 import { GetTokSubscriptionStatus } from './GetTokSubscriptionStatus';
@@ -68,7 +68,8 @@ export function GetTokPickerFeedback({ picker }: { readonly picker: GetTokModelP
 
 /**
  * GetTokModelPane presents qualified models without exposing their upstream providers.
- * One authorized group is the implicit default; multiple groups require unique backend labels.
+ * One authorized group is implicit for new or matching receipts; explicit profile choices
+ * require unique backend labels.
  * Switching the profile only filters the catalog. The existing recipient operation persists the
  * exact group and subscription after the user explicitly chooses a model.
  */
@@ -89,7 +90,6 @@ export function GetTokModelPane({
         key: string;
         groupId: string;
         subscriptionId: string;
-        name?: string;
         models: GetTokModelOption[];
       }
     >();
@@ -102,23 +102,29 @@ export function GetTokModelPane({
           key,
           groupId: model.groupId,
           subscriptionId: model.subscriptionId,
-          name: model.groupName,
           models: [model],
         });
       }
     }
-    return Array.from(byIdentity.values());
+    return Array.from(byIdentity.values(), (profile) => {
+      // A missing optional row can inherit the pair's one label; conflicting
+      // or invalid provided labels must remain unavailable in every row order.
+      const names = new Set(
+        profile.models
+          .map((model) => model.groupName?.trim())
+          .filter((name): name is string => name !== undefined)
+      );
+      return { ...profile, name: names.size === 1 ? names.values().next().value : undefined };
+    });
   }, [snapshot.models]);
   const labelsAreUsable =
-    profiles.length <= 1 ||
-    (profiles.every(
+    profiles.every(
       (profile) =>
         typeof profile.name === 'string' &&
         profile.name.trim().length > 0 &&
         profile.name.trim().length <= 120
     ) &&
-      new Set(profiles.map((profile) => profile.name!.trim().toLowerCase())).size ===
-        profiles.length);
+    new Set(profiles.map((profile) => profile.name!.trim().toLowerCase())).size === profiles.length;
   const preferredKey =
     picker.managedGroupId && picker.managedSubscriptionId
       ? JSON.stringify([picker.managedGroupId, picker.managedSubscriptionId])
@@ -136,6 +142,8 @@ export function GetTokModelPane({
     picker.managedGroupId ?? null,
     picker.managedSubscriptionId ?? null,
     picker.managedModelId ?? null,
+    picker.managedGatewayUsageRef ?? null,
+    picker.managedBoundAt ?? null,
   ]);
   // Browsing is local to this participant and receipt. Catalog refreshes keep it;
   // a late or changed receipt supplies its preference without copying props to state.
@@ -150,11 +158,51 @@ export function GetTokModelPane({
   const restoredKey = preferredKey
     ? profiles.find((profile) => profile.key === preferredKey)?.key
     : legacyKey;
-  const profileReselectRequired = picker.managed && profiles.length > 1 && !restoredKey;
+  const profileReselectRequired = picker.managed && profiles.length > 0 && !restoredKey;
+  const showProfileSelector = profiles.length > 1 || profileReselectRequired;
   const activeProfileKey =
     explicitKey ?? restoredKey ?? (profileReselectRequired ? null : (profiles[0]?.key ?? null));
   const visibleModels = profiles.find((profile) => profile.key === activeProfileKey)?.models ?? [];
-  const profileSelectionUnavailable = profiles.length > 1 && !labelsAreUsable;
+  const profileSelectionUnavailable = showProfileSelector && !labelsAreUsable;
+  const modelContent =
+    profileReselectRequired && !explicitKey ? (
+      <p role="status" className="text-xs text-text-muted" data-testid="gettok-profile-reselect">
+        {t('modelSelector.getTokProfileReselect')}
+      </p>
+    ) : visibleModels.length === 0 ? (
+      <p role="status" className="text-xs">
+        {t('modelSelector.getTokProfileNoModels')}
+      </p>
+    ) : (
+      <div className="grid gap-2 sm:grid-cols-2" data-testid="gettok-model-list">
+        {visibleModels.map((model) => (
+          <button
+            key={`${model.groupId}:${model.subscriptionId}:${model.id}`}
+            type="button"
+            data-testid="gettok-model-option"
+            data-model-id={model.id}
+            data-group-id={model.groupId}
+            data-subscription-id={model.subscriptionId}
+            disabled={
+              !model.available || !picker.canChoose || picker.busy || Boolean(disabledReason)
+            }
+            onClick={() => {
+              setProfileChoice({
+                identity: managedIdentity,
+                key: JSON.stringify([model.groupId, model.subscriptionId]),
+              });
+              void picker.choose(model);
+            }}
+            className="rounded-md border border-border p-3 text-left text-sm hover:bg-surface-raised disabled:opacity-50"
+          >
+            <span className="block font-medium">{model.displayName}</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              {model.available ? 'OpenCode · GetTok subscription' : (model.reason ?? 'Unavailable')}
+            </span>
+          </button>
+        ))}
+      </div>
+    );
   return (
     <div className="flex min-h-[320px] min-w-0 flex-col gap-3 p-4" aria-label="GetTok models">
       <h3 className="text-sm font-semibold">GetTok models</h3>
@@ -193,89 +241,47 @@ export function GetTokModelPane({
             >
               {t('modelSelector.getTokProfileNamesUnavailable')}
             </p>
-          ) : (
-            <>
-              {profiles.length > 1 && (
-                <div className="space-y-1" data-testid="gettok-profile-selector">
-                  <p className="text-xs font-medium text-text-muted">
-                    {t('modelSelector.getTokUsageMode')}
-                  </p>
-                  <Tabs
-                    value={activeProfileKey ?? ''}
-                    onValueChange={(value) => {
-                      setProfileChoice({ identity: managedIdentity, key: value });
-                    }}
-                  >
-                    <TabsList
-                      aria-label={t('modelSelector.getTokUsageMode')}
-                      className="h-auto w-full flex-wrap justify-start gap-1"
-                    >
-                      {profiles.map((profile) => (
-                        <TabsTrigger
-                          key={profile.key}
-                          value={profile.key}
-                          disabled={!picker.bindingsReady || picker.busy}
-                          data-testid="gettok-profile-option"
-                          data-group-id={profile.groupId}
-                          data-subscription-id={profile.subscriptionId}
-                          className="min-h-9 focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          {profile.name}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </Tabs>
-                  <p className="text-xs text-text-muted">{t('modelSelector.getTokApplyMode')}</p>
-                </div>
-              )}
-              {profileReselectRequired && !explicitKey ? (
-                <p
-                  role="status"
-                  className="text-xs text-text-muted"
-                  data-testid="gettok-profile-reselect"
+          ) : showProfileSelector ? (
+            <Tabs
+              value={activeProfileKey ?? ''}
+              onValueChange={(value) => {
+                setProfileChoice({ identity: managedIdentity, key: value });
+              }}
+              className="space-y-3"
+            >
+              <div className="space-y-1" data-testid="gettok-profile-selector">
+                <p className="text-xs font-medium text-text-muted">
+                  {t('modelSelector.getTokUsageMode')}
+                </p>
+                <TabsList
+                  aria-label={t('modelSelector.getTokUsageMode')}
+                  className="h-auto w-full flex-wrap justify-start gap-1"
                 >
-                  {t('modelSelector.getTokProfileReselect')}
-                </p>
-              ) : visibleModels.length === 0 ? (
-                <p role="status" className="text-xs">
-                  {t('modelSelector.getTokProfileNoModels')}
-                </p>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2" data-testid="gettok-model-list">
-                  {visibleModels.map((model) => (
-                    <button
-                      key={`${model.groupId}:${model.subscriptionId}:${model.id}`}
-                      type="button"
-                      data-testid="gettok-model-option"
-                      data-model-id={model.id}
-                      data-group-id={model.groupId}
-                      data-subscription-id={model.subscriptionId}
-                      disabled={
-                        !model.available ||
-                        !picker.canChoose ||
-                        picker.busy ||
-                        Boolean(disabledReason)
-                      }
-                      onClick={() => {
-                        setProfileChoice({
-                          identity: managedIdentity,
-                          key: JSON.stringify([model.groupId, model.subscriptionId]),
-                        });
-                        void picker.choose(model);
-                      }}
-                      className="rounded-md border border-border p-3 text-left text-sm hover:bg-surface-raised disabled:opacity-50"
+                  {profiles.map((profile) => (
+                    <TabsTrigger
+                      key={profile.key}
+                      value={profile.key}
+                      disabled={!picker.bindingsReady || picker.busy}
+                      data-testid="gettok-profile-option"
+                      data-group-id={profile.groupId}
+                      data-subscription-id={profile.subscriptionId}
+                      className="min-h-9 focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      <span className="block font-medium">{model.displayName}</span>
-                      <span className="mt-1 block text-xs text-text-muted">
-                        {model.available
-                          ? 'OpenCode · GetTok subscription'
-                          : (model.reason ?? 'Unavailable')}
-                      </span>
-                    </button>
+                      {profile.name}
+                    </TabsTrigger>
                   ))}
-                </div>
-              )}
-            </>
+                </TabsList>
+                <p className="text-xs text-text-muted">{t('modelSelector.getTokApplyMode')}</p>
+              </div>
+              {profileReselectRequired && !explicitKey ? modelContent : null}
+              {profiles.map((profile) => (
+                <TabsContent key={profile.key} value={profile.key}>
+                  {profile.key === activeProfileKey ? modelContent : null}
+                </TabsContent>
+              ))}
+            </Tabs>
+          ) : (
+            modelContent
           )}
         </>
       ) : null}

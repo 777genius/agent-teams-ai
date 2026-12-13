@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import type { StatOptions } from 'node:fs';
 import {
   chmod,
   link,
+  lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -553,8 +558,6 @@ await test('original Host probe reads refuse unowned roots and unsafe fixed log 
     assert.deepEqual(observed.events, []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
-
-
 await test(
   'model probe receipt diagnostics distinguish held and completed without retaining private payloads',
   { skip: process.platform !== 'linux' },
@@ -576,7 +579,7 @@ await test(
         {
           commandId: 'team-preflight-held',
           providerId: 'gateway-fixture',
-          modelId: 'gpt-5.1',
+          modelId: 'model@preview',
           phase: 'held',
           ok: false,
           expiresAt: 1234,
@@ -585,7 +588,7 @@ await test(
         {
           commandId: 'team-preflight-completed',
           providerId: 'gateway-fixture',
-          modelId: 'gpt-5.1',
+          modelId: 'Model Preview #1',
           phase: 'completed',
           ok: true,
           expiresAt: 5678,
@@ -683,6 +686,8 @@ await test(
       for (const patch of [
         { commandId: 'other-command' },
         { phase: 'PRIVATE_UNKNOWN' },
+        { modelId: 'PRIVATE\nMODEL' },
+        { modelId: 'm'.repeat(257) },
         { ok: true },
         { readiness: { evidence: { decision: 'PRIVATE_DECISION' } } },
         { payload: 'x'.repeat(65_537) },
@@ -734,12 +739,12 @@ await test(
       await refused('receipt_limit');
       await rm(directory, { recursive: true });
       await mkdir(directory, { mode: 0o700 });
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 40; i++) {
         const body = {
           ...base,
-          commandId: `long-${i}-` + 'c'.repeat(1000),
-          providerId: 'p'.repeat(1000),
-          modelId: 'm'.repeat(1000),
+          commandId: `long-${i}-` + 'c'.repeat(240),
+          providerId: 'p'.repeat(256),
+          modelId: 'p'.repeat(256) + '/' + 'm'.repeat(256),
         };
         await publish(body, path.join(directory, managementDigest(body.commandId) + '.json'));
       }
@@ -751,6 +756,150 @@ await test(
       await refused('receipt_limit');
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+await test(
+  'model probe receipt diagnostics retain stable records across atomic publication',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    for (const scenario of [
+      'one replacement',
+      'two replacements',
+      'replacement before first stat',
+      'unsafe replacement',
+      'invalid replacement digest',
+      'retry byte budget',
+    ]) {
+      await t.test(scenario, async (t) => {
+        const root = await createNativeFixtureRoot(os.tmpdir());
+        const data = path.join(root, 'data');
+        const directory = path.join(
+          root,
+          'user-data',
+          'agent-backend',
+          'host',
+          'store',
+          'management-commands'
+        );
+        const [stableId, changingId] = ['preflight-one', 'preflight-two'].sort((a, b) =>
+          managementDigest(a).localeCompare(managementDigest(b))
+        );
+        const stable = {
+          kind: 'model.probe',
+          commandId: stableId,
+          providerId: 'gateway-fixture',
+          modelId: 'gpt-5.1',
+          phase: 'completed',
+          ok: true,
+          expiresAt: 1234,
+          resourceHeld: false,
+        };
+        const changing = {
+          ...stable,
+          kind: scenario === 'retry byte budget' ? 'runtime.source' : 'model.probe',
+          commandId: changingId,
+          phase: 'running',
+          ok: false,
+          resourceHeld: true,
+          privatePayload:
+            scenario === 'retry byte budget' ? 'x'.repeat(4 * 1024 * 1024) : 'PRIVATE_PAYLOAD',
+        };
+        const filename = path.join(directory, managementDigest(changingId) + '.json');
+        const publish = (target: string, body: Record<string, unknown>) =>
+          writeFile(target, JSON.stringify({ ...body, digest: managementDigest(body) }), {
+            mode: 0o600,
+          });
+        try {
+          await mkdir(data, { mode: 0o700 });
+          await mkdir(directory, { recursive: true, mode: 0o700 });
+          await publish(path.join(directory, managementDigest(stableId) + '.json'), stable);
+          await publish(filename, changing);
+          let inode = (await lstat(filename)).ino;
+          let replacements = 0;
+          const calls = new Map<number, number>();
+          const sample = await open(filename, 'r');
+          const prototype: Pick<FileHandle, 'stat'> = Object.getPrototypeOf(sample);
+          await sample.close();
+          const stat = prototype.stat;
+          const observation = t.mock.method(
+            prototype,
+            'stat',
+            async function (this: FileHandle, options?: StatOptions) {
+              const result = await stat.call(this, options);
+              if (typeof result.ino === 'number' && result.ino === inode) {
+                const count = (calls.get(inode) ?? 0) + 1;
+                calls.set(inode, count);
+                const maximum = scenario === 'two replacements' ? 2 : 1;
+                const boundary = scenario === 'replacement before first stat' ? 1 : 2;
+                if (count === boundary && replacements < maximum) {
+                  const temporary = path.join(directory, '.tmp-terminal');
+                  const terminal = {
+                    ...changing,
+                    phase: 'completed',
+                    ok: true,
+                    resourceHeld: false,
+                  };
+                  await publish(temporary, terminal);
+                  if (scenario === 'unsafe replacement') await chmod(temporary, 0o644);
+                  if (scenario === 'invalid replacement digest')
+                    await writeFile(
+                      temporary,
+                      JSON.stringify({ ...terminal, digest: '0'.repeat(64) })
+                    );
+                  await rename(temporary, filename);
+                  inode = (await lstat(filename)).ino;
+                  replacements++;
+                  return stat.call(this, options);
+                }
+              }
+              return result;
+            }
+          );
+          try {
+            const result = await observeOriginalModelProbeReceipts(data);
+            assert.equal(
+              replacements,
+              scenario === 'two replacements' ? 2 : 1,
+              `Expected real publication during observation; result=${result.code}, statCalls=${[...calls.values()].join(',')}`
+            );
+            assert.equal(result.diagnosticOnly, true);
+            assert(!JSON.stringify(result).includes('PRIVATE'));
+            assert(!JSON.stringify(result).includes(root));
+            if (
+              scenario === 'retry byte budget' ||
+              scenario === 'unsafe replacement' ||
+              scenario === 'invalid replacement digest'
+            ) {
+              assert.equal(
+                result.code,
+                scenario === 'retry byte budget' ? 'receipt_limit' : 'receipt_invalid'
+              );
+              assert.deepEqual(result.records, []);
+              assert.equal(result.unstableCount, 0);
+            } else {
+              assert(result.records.some((record) => record.commandId === stableId));
+              if (scenario !== 'two replacements') {
+                assert.equal(result.code, 'observed');
+                assert.equal(result.records.length, 2);
+                assert.equal(
+                  result.records.find((record) => record.commandId === changingId)?.ok,
+                  true
+                );
+              } else {
+                assert.equal(result.code, 'partial');
+                assert.equal(result.unstableCount, 1);
+                assert.equal(result.records.length, 1);
+              }
+            }
+          } finally {
+            observation.mock.restore();
+          }
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      });
     }
   }
 );

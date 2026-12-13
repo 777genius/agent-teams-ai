@@ -21,15 +21,21 @@ See [`gateway-provider-per-teammate-plan.md`](../../../docs/plans/gateway-provid
 ## Native usage modes
 
 The native GetTok catalog supplies public group names for the usage-mode tabs.
-One group is the implicit default; multiple groups need distinct names. Group
-names are display metadata, while the exact `groupId` and `subscriptionId` pair
-identifies the selected profile. Other provider pickers keep their own catalogs.
+One group is implicit for new selections or a matching saved receipt. Explicit
+profile choices need distinct, consistent backend names. Within the normalized
+catalog snapshot, missing optional labels can inherit the pair's one provided
+name; conflicting, blank or oversized labels make profile selection unavailable,
+regardless of row order. Group names are display metadata, while the exact
+`groupId` and `subscriptionId` pair identifies the selected profile. Other
+provider pickers keep their own catalogs.
 
 Browsing a mode only filters models. Choosing a model uses the existing recipient
-operation and saves the verified profile pair in the managed receipt. A catalog
-refresh preserves the current browsing choice. Reopening restores the saved
-profile; an older receipt whose model appears in several groups requires an
-explicit choice. Mode controls wait until participant funding has loaded.
+operation and saves the verified profile pair in the managed receipt. A catalog-only
+refresh preserves the current browsing choice. Reopening, changing participant,
+or replacing the receipt's `gatewayUsageRef` or `boundAt` restores the saved profile.
+An ambiguous older receipt or a removed saved pair requires an explicit profile
+choice, even if only one named profile remains. An unnamed remaining profile cannot
+supply that choice. Mode controls wait until participant funding has loaded.
 
 Focused verification:
 

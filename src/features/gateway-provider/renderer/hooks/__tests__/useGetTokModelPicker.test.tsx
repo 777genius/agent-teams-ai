@@ -195,8 +195,31 @@ describe('GetTok source selection within the existing picker', () => {
     expect(latest.managedGroupId).toBe('1');
     expect(latest.managedSubscriptionId).toBe('10');
     expect(latest.managedModelId).toBe('fixture-model');
+    expect(latest.managedGatewayUsageRef).toBe(receipt.gatewayUsageRef);
+    expect(latest.managedBoundAt).toBe(receipt.boundAt);
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+  });
+  it('preserves receipt identity on catalog refresh and exposes a same-pair replacement', async () => {
+    await render();
+    connectionSnapshot = { ...connectionSnapshot, sequence: 2, models: [{ ...model }] };
+    await render();
+    expect(latest.managedGatewayUsageRef).toBe(receipt.gatewayUsageRef);
+    expect(latest.managedBoundAt).toBe(receipt.boundAt);
+    const replaced = {
+      ...receipt,
+      gatewayUsageRef: 'replacement-source',
+      boundAt: '2026-12-06T00:00:01Z',
+    };
+    target = createTarget([replaced]);
+    await render();
+    expect(latest.managedGroupId).toBe(receipt.managed?.groupId);
+    expect(latest.managedSubscriptionId).toBe(receipt.managed?.subscriptionId);
+    expect(latest.managedGatewayUsageRef).toBe(replaced.gatewayUsageRef);
+    expect(latest.managedBoundAt).toBe(replaced.boundAt);
+    expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
   });
   it.each([
     ['disconnected', undefined],
