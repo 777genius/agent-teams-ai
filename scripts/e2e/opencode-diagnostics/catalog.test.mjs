@@ -8,7 +8,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { observeCatalogBridge, installObservedCatalogBridge, readVersionCopyFailure } from './catalog-observation.mjs';
+import { observeCatalogBridge, installObservedCatalogBridge, completedVersionDiagnosticReportId, readVersionCopyFailure } from './catalog-observation.mjs';
 import { isDiagnosticRestartReady } from './diagnostic-restart.mjs';
 import { projectCountsFailure } from './real-runtime.mjs';
 import {
@@ -42,14 +42,18 @@ import {
 async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false,
   unchangedClipboard = false, retireDuringClipboard = false, absentControl = false,
   missingPointReads = 0, failureObservationUnavailable = false, captureClipboardError = false,
-  failureClipboard, copyFallback = false } = {}) {
+  failureClipboard, copyFallback = false, pendingRefreshObservations = 0,
+  replaceAfterRefresh = false, neverCompleteRefresh = false, refreshUnavailable = false,
+  pendingPublicationReads = 0, neverPublishRefresh = false, copyPreviousReport = false } = {}) {
   const source = (await readFile(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const start = source.indexOf('        let found');
   const end = source.indexOf('\n        console.log(\n', start);
   assert(start >= 0 && end > start, 'Original diagnostic wait, Copy and clipboard-verification slice required');
-  const root = '/TEST-version-copy', reportId = 'oc-' + 'a'.repeat(32);
+  const root = '/TEST-version-copy', reportId = 'oc-' + 'a'.repeat(32), oldReportId = 'oc-' + 'b'.repeat(32);
+  let renderedReportId = oldReportId;
   const report = `version_probe\nreportId: ${reportId}\ntimeoutMs: 30000\nExit code: 9`;
-  const state = { clicks: [], points: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
+  const oldReport = report.replace(reportId, oldReportId);
+  const state = { clicks: [], points: [], refreshClicks: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
   let clipboard = 'TEST previous report', label = 'Copy', visible = !absentControl, offset = 10;
   const makeButton = (origin) => {
     let scrolled = false;
@@ -60,6 +64,7 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
   };
   let button = makeButton(offset);
   const makeAlert = (copyButton) => ({ isConnected: true, getClientRects: () => [{}],
+    getAttribute(name) { assert.equal(name, 'data-diagnostic-report-id'); return renderedReportId; },
     innerText: 'TEST version_probe Exit code: 9', querySelector(selector) {
     if (selector === '[role="status"]') return copyFallback ? { getClientRects: () => [{}] } : null;
     assert.equal(selector, 'button');
@@ -67,13 +72,15 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
     return copyButton;
   } });
   let alert = makeAlert(button);
+  const refreshButton = { textContent: 'Refresh status', disabled: false,
+    scrollIntoView() {}, getBoundingClientRect: () => ({ x: 200, y: 10, width: 100, height: 24 }) };
   const document = {
     querySelector(selector) {
       assert(['[data-testid="opencode-version-diagnostics"]',
         '[data-testid="opencode-version-diagnostics"] button'].includes(selector));
       return visible ? (selector.endsWith(' button') ? button : alert) : null;
     },
-    querySelectorAll(selector) { assert.equal(selector, 'button'); return []; },
+    querySelectorAll(selector) { assert.equal(selector, 'button'); return refreshUnavailable ? [] : [refreshButton]; },
     elementFromPoint(x, y) { assert.deepEqual([x, y], [offset + 50, offset + 22]); return visible ? button : null; },
   };
   const navigator = { clipboard: { readText() {
@@ -86,20 +93,69 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
   const evaluate = async expression => {
     if (failureObservationUnavailable && expression.includes('readVersionCopyFailure'))
       throw new Error('TEST private observation failure');
+    if (refreshCompleted && !refreshPublished && expression.includes('const expectedReportId =')) {
+      if (pendingPublicationReads > 0) pendingPublicationReads--;
+      else if (!neverPublishRefresh) publishRefresh();
+    }
     const value = runInNewContext(expression, { document, navigator });
     // Model the existing badge expiring after its successful original read, before any later read.
     if (expiresAfterWitness && value === 'Copied') label = 'Copy';
     return value;
   };
+  let completeRefresh, refreshRequested = false, refreshCompleted = false, refreshPublished = false;
+  const refreshPromise = new Promise(resolve => { completeRefresh = resolve; });
+  const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+    openCodeRuntime: { invalidateStatus: () => Promise.resolve(), getStatus: () => refreshPromise } };
+  const host = {};
+  observeCatalogBridge(api, host);
+  host.__packagedCatalogObservation.active = true;
+  const publishRefresh = () => {
+    refreshPublished = true;
+    renderedReportId = reportId;
+    if (replaceAfterRefresh && !absentControl) {
+      button.isConnected = false;
+      offset = 30; button = makeButton(offset); visible = true;
+    }
+    alert = makeAlert(button);
+  };
+  const finishRefresh = async () => {
+    if (refreshCompleted) return;
+    refreshCompleted = true;
+    completeRefresh({ installed: false, state: 'failed', diagnostics: { stage: 'version_probe', reportId } });
+    await refreshPromise;
+    if (pendingPublicationReads === 0 && !neverPublishRefresh) publishRefresh();
+  };
+  const observe = async expression => {
+    assert.equal(expression, 'globalThis.__packagedCatalogObservation');
+    if (refreshRequested && !refreshCompleted && !neverCompleteRefresh) {
+      if (pendingRefreshObservations > 0) pendingRefreshObservations--;
+      else await finishRefresh();
+    }
+    return host.__packagedCatalogObservation;
+  };
   const send = async (method, input) => {
-    assert.equal(method, 'Input.dispatchMouseEvent'); state.clicks.push(input.type); state.points.push([input.x, input.y]);
+    assert.equal(method, 'Input.dispatchMouseEvent');
+    if (input.x === 250 && input.y === 22) {
+      state.refreshClicks.push(input.type);
+      if (input.type === 'mouseReleased') {
+        refreshRequested = true;
+        await api.openCodeRuntime.invalidateStatus();
+        api.openCodeRuntime.getStatus();
+        if (pendingRefreshObservations === 0 && !neverCompleteRefresh) await finishRefresh();
+      }
+      return;
+    }
+    assert(refreshCompleted, 'Copy was dispatched while its original Refresh was pending');
+    assert.equal(renderedReportId, reportId, 'Copy was dispatched before the refreshed report was committed');
+    state.clicks.push(input.type); state.points.push([input.x, input.y]);
     if (input.type === 'mouseReleased') {
       label = neverCopied ? 'Copy' : 'Copied';
-      if (!unchangedClipboard) clipboard = failureClipboard ?? report;
+      if (!unchangedClipboard) clipboard = failureClipboard ?? (copyPreviousReport ? oldReport : report);
     }
   };
   const run = runInNewContext(`(async () => {${source.slice(start, end)}\n})`, {
-    assert, root, scenario: 'version-exit', afterRestart: false, path, evaluate, send, Buffer, readVersionCopyFailure,
+    assert, root, scenario: 'version-exit', afterRestart: false, path, evaluate, send, observe, Buffer,
+    completedVersionDiagnosticReportId, readVersionCopyFailure,
     delay: async ms => {
       state.pauses.push(ms);
       if (ms === 1000 && retireDuringClipboard && !visible && !absentControl) {
@@ -108,11 +164,11 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
     },
     readFile: async (file, encoding) => {
       assert.equal(file, path.join(root, 'user-data/logs/app-errors.ndjson')); assert.equal(encoding, 'utf8');
-      state.logReads++; return reportId;
+      state.logReads++; return oldReportId + '\n' + reportId;
     },
     writeFile: async (file, text) => { state.writes.push({ file, text }); },
   });
-  return { run, state, report };
+  return { run, state, report, oldReport };
 }
 
 test('original version Copy retains its observed success after the badge expires and verifies the actual clipboard', async () => {
@@ -155,8 +211,8 @@ test('actual failed version Copy emits only bounded closed facts and retains ori
   for (const value of [privateId, 'DO_NOT_COPY_THIS_SECRET', '/TEST/private-path', 'private-error', h.report])
     assert(!text.includes(value));
   assert.deepEqual(diagnostic, {
-    schemaVersion: 1, phase: 'version-copy', scenario: 'version-exit', refreshClicked: false,
-    observerAvailable: false, available: true, alertVisible: true, versionProbeVisible: true,
+    schemaVersion: 1, phase: 'version-copy', scenario: 'version-exit', refreshClicked: true,
+    observerAvailable: true, available: true, alertVisible: true, versionProbeVisible: true,
     buttonPresent: true, buttonConnected: true, buttonDisabled: false, copyLabel: 'copy',
     copyFallbackVisible: true, currentGeometry: true, originalPointHitsCurrentButton: true,
     originalPointMatchesCurrentCenter: true, clipboardRead: 'fulfilled', clipboardChanged: true,
@@ -178,8 +234,8 @@ test('unavailable or oversized failure observations never replace the original C
     assert(Buffer.byteLength(text, 'utf8') <= 2048);
     assert(!text.includes('DO_NOT_COPY_THIS_SECRET')); assert(!text.includes('private'));
     if (options.failureObservationUnavailable) assert.deepEqual(diagnostic,
-      { schemaVersion: 1, phase: 'version-copy', scenario: 'version-exit', refreshClicked: false,
-        observerAvailable: false, available: false });
+      { schemaVersion: 1, phase: 'version-copy', scenario: 'version-exit', refreshClicked: true,
+        observerAvailable: true, available: false });
     else {
       assert.equal(diagnostic.available, true);
       assert.equal(diagnostic.clipboardRead, options.captureClipboardError ? 'rejected' : 'oversized');
@@ -226,6 +282,91 @@ test('original version Copy refuses a permanently missing point after its origin
   assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
   assert.equal(h.state.clipboardReads, 1); assert.equal(h.state.textReads, 0);
   assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
+});
+
+test('original version Copy waits for its Refresh completion and uses the replacement alert', async () => {
+  const h = await actualVersionCopy({ pendingRefreshObservations: 1, replaceAfterRefresh: true });
+  await h.run();
+  assert.deepEqual(h.state.refreshClicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, [1000]);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.points, [[80, 52], [80, 52]]);
+  assert.equal(h.state.textReads, 1); assert.equal(h.state.clipboardReads, 2);
+  assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('original version Copy waits for the corresponding committed report after Refresh IPC settles', async () => {
+  const h = await actualVersionCopy({ pendingPublicationReads: 2, replaceAfterRefresh: true });
+  await h.run();
+  assert.deepEqual(h.state.refreshClicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, [1000, 1000]);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.points, [[80, 52], [80, 52]]);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.textReads, 1);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+  assert(h.state.writes.every(row => row.text !== h.oldReport));
+});
+
+test('settled Refresh cannot publish acceptance through a permanently old visible alert', async () => {
+  const h = await actualVersionCopy({ neverPublishRefresh: true });
+  await assert.rejects(h.run, /Current version diagnostic Copy control unavailable/);
+  assert.deepEqual(h.state.refreshClicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, Array(90).fill(1000));
+  assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+  assert.equal(h.state.clipboardReads, 1); assert.equal(h.state.logReads, 0);
+  assert.deepEqual(h.state.writes, []);
+});
+
+test('version Copy refuses a different report even when both identities exist in the Main log', async () => {
+  const h = await actualVersionCopy({ copyPreviousReport: true });
+  await assert.rejects(h.run, /Clipboard report does not belong to the completed Refresh/);
+  assert.deepEqual(h.state.refreshClicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, []);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.logReads, 1);
+  assert.deepEqual(h.state.writes, []);
+});
+
+test('original version Copy cannot use an old visible alert when Refresh never completes or was not clicked', async () => {
+  for (const options of [{ neverCompleteRefresh: true }, { refreshUnavailable: true }]) {
+    const h = await actualVersionCopy(options);
+    await assert.rejects(h.run, /Original version Refresh did not complete before Copy/);
+    assert.deepEqual(h.state.pauses, Array(90).fill(1000));
+    assert.deepEqual(h.state.clicks, []); assert.deepEqual(h.state.points, []);
+    assert.equal(h.state.clipboardReads, 1); assert.equal(h.state.logReads, 0);
+    assert.deepEqual(h.state.writes, []);
+  }
+});
+
+test('version Refresh completion refuses stale, pending, rejected and wrong-scope original observations', () => {
+  const completed = { statusOverflow: false,
+    invalidations: [{ global: true, startedAt: 10, completedAt: 20 }],
+    statuses: [{ global: true, startedAt: 20, completedAt: 30,
+      status: { state: 'failed', diagnosticsPresent: true, versionReportId: 'oc-' + 'a'.repeat(32) } }] };
+  assert.equal(completedVersionDiagnosticReportId(completed, 10), 'oc-' + 'a'.repeat(32));
+  for (const change of [
+    value => { value.statusOverflow = true; },
+    value => { value.invalidations = []; },
+    value => { value.invalidations[0].global = false; },
+    value => { value.invalidations[0].startedAt = 9; },
+    value => { delete value.invalidations[0].completedAt; },
+    value => { value.invalidations[0].rejected = true; },
+    value => { value.statuses[0].global = false; },
+    value => { value.statuses[0].startedAt = 19; },
+    value => { delete value.statuses[0].completedAt; },
+    value => { value.statuses[0].rejected = true; },
+    value => { value.statuses[0].status.state = 'checking'; },
+    value => { value.statuses[0].status.diagnosticsPresent = false; },
+    value => { delete value.statuses[0].status.versionReportId; },
+    value => { value.statuses[0].status.versionReportId = 'oc-' + 'A'.repeat(32); },
+    value => { value.statuses[0].status.versionReportId += '-private'; },
+    value => { value.statuses.push({ global: true, startedAt: 31 }); },
+    value => { value.invalidations.push({ global: true, startedAt: 31 }); },
+  ]) {
+    const value = structuredClone(completed); change(value);
+    assert.equal(completedVersionDiagnosticReportId(value, 10), null);
+  }
 });
 
 function readyConnectionView({ text = 'OpenCode · Providers: 3 connected',
@@ -984,11 +1125,34 @@ test('Retry observer preserves both original calls and promises and keeps only b
   assert.equal(observed.statuses[0].global, true); assert.equal(observed.statuses[1].global, false);
   assert.deepEqual(Object.keys(observed.statuses[0].status).sort(),
     ['binaryPath', 'diagnosticsPresent', 'installed', 'nativeGeneration', 'restartRequired',
-      'source', 'sourceRevision', 'state', 'version']);
+      'source', 'sourceRevision', 'state', 'version', 'versionReportId']);
   assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
   assert.equal(observed.records.length, 0, 'Version observations do not change catalog completeness');
   for (let i = 0; i < 129; i++) assert.equal(api.openCodeRuntime.getStatus(), status);
   await status; assert.equal(observed.statuses.length, 128); assert.equal(observed.statusOverflow, true);
+});
+
+test('version report observation retains only the exact public version-probe identity', async () => {
+  const reportId = 'oc-' + 'c'.repeat(32);
+  for (const diagnostics of [
+    { stage: 'version_probe', reportId },
+    { stage: 'runtime_command', reportId },
+    { stage: 'version_probe', reportId: 'DO_NOT_RETAIN' },
+    { stage: 'version_probe', reportId: reportId + 'DO_NOT_RETAIN' },
+    { stage: 'version_probe', reportId: 'oc-' + 'C'.repeat(32) },
+    null,
+  ]) {
+    const response = { state: 'failed', diagnostics }, promise = Promise.resolve(response);
+    const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+      openCodeRuntime: { getStatus: () => promise } }, host = {};
+    observeCatalogBridge(api, host);
+    host.__packagedCatalogObservation.active = true;
+    assert.equal(api.openCodeRuntime.getStatus(), promise); assert.equal(await promise, response);
+    await Promise.resolve();
+    assert.equal(host.__packagedCatalogObservation.statuses[0].status.versionReportId,
+      diagnostics?.stage === 'version_probe' && diagnostics.reportId === reportId ? reportId : null);
+    assert(!JSON.stringify(host.__packagedCatalogObservation).includes('DO_NOT_RETAIN'));
+  }
 });
 
 test('status rejection and observation failure do not replace the original promise result', async () => {

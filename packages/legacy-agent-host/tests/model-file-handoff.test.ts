@@ -943,11 +943,17 @@ for (const loss of ['account', 'selected-file'] as const) {
       }
       assert.throws(nativeSource.assertCurrent, { code: 'held' });
       if (loss === 'account') {
-        const recaptured = await captureNativeRestartReadiness(options);
+        // This is a separate readonly observation; the rejected original keeps its own cutoff.
+        const recaptured = await captureNativeRestartReadiness({
+          ...options,
+          cutoff: Date.now() + 30000,
+        });
         assert.doesNotThrow(
           recaptured.assertCurrent,
           'the restored account is valid only for a separately captured source'
         );
+        assert.deepEqual(recaptured.reference, nativeSource.reference);
+        assert.throws(nativeSource.assertCurrent, { code: 'held' });
       }
       assert.deepEqual(f.records.read(nativeSource.reference.commandId), originalProbe);
       assert.equal(f.contexts.length, 1);

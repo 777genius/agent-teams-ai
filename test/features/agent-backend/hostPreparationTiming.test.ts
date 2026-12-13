@@ -302,5 +302,6 @@ test('Linux Host receives only explicit diagnostic opt-in; provider environment 
     .profile.env;
   assert.equal(enabled.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, '1');
   assert.equal('SECRET' in enabled, false);
+  assert.ok('HOME' in enabled);
   assert.equal(enabled.HOME, '/tmp/TEST-home');
 });

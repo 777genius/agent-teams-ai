@@ -120,6 +120,9 @@ export function observeCatalogBridge(api, host) {
                 binaryPath: typeof status?.binaryPath === 'string' && status.binaryPath.length <= 8192 ? status.binaryPath : null,
                 restartRequired: status?.error === 'OpenCode is installed locally. Restart the app to make it available for teams.',
                 diagnosticsPresent: status?.diagnostics != null,
+                versionReportId: status?.diagnostics?.stage === 'version_probe' &&
+                  typeof status.diagnostics.reportId === 'string' && /^oc-[a-f0-9]{32}$/.test(status.diagnostics.reportId)
+                  ? status.diagnostics.reportId : null,
               };
               record.completedAt = Date.now();
             }, () => { record.rejected = true; record.completedAt = Date.now(); })
@@ -130,6 +133,28 @@ export function observeCatalogBridge(api, host) {
       return promise;
     };
   }
+}
+
+/** The original Refresh's report identity; its committed alert must be observed separately. */
+export function completedVersionDiagnosticReportId(observation, started) {
+  const time = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  try {
+    if (!time(started) || observation?.statusOverflow !== false ||
+        !Array.isArray(observation.statuses) || observation.statuses.length > 128 ||
+        !Array.isArray(observation.invalidations) || observation.invalidations.length > 128) return null;
+    if ([...observation.statuses, ...observation.invalidations]
+      .some(row => !row || typeof row.global !== 'boolean')) return null;
+    const settled = row => row && time(row.startedAt) && time(row.completedAt) &&
+      row.completedAt >= row.startedAt && (row.rejected === undefined || row.rejected === false);
+    const invalidation = observation.invalidations.filter(row => row.global).at(-1);
+    const status = observation.statuses.filter(row => row.global).at(-1);
+    if (!settled(invalidation) || invalidation.startedAt < started ||
+        !settled(status) || status.startedAt < invalidation.completedAt ||
+        status.status?.state !== 'failed' || status.status.diagnosticsPresent !== true ||
+        typeof status.status.versionReportId !== 'string' ||
+        !/^oc-[a-f0-9]{32}$/.test(status.status.versionReportId)) return null;
+    return status.status.versionReportId;
+  } catch { return null; }
 }
 
 export function bridgeObservationLocation(source) {
