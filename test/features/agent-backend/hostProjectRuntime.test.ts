@@ -7,7 +7,10 @@ import { createHostTeamLifecycle } from '../../../src/features/agent-backend/ren
 import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
 
 import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
-import type { BackendLaunchSnapshot } from '../../../src/features/agent-backend/contracts/launch';
+import type {
+  BackendLaunchConfigurationView,
+  BackendLaunchSnapshot,
+} from '../../../src/features/agent-backend/contracts/launch';
 import type { AgentBackendApi, BackendRuntimeSnapshot } from '../../../src/features/agent-backend/contracts/operations';
 import type { BackendTeamSnapshot } from '../../../src/features/agent-backend/contracts/teamSnapshot';
 
@@ -31,6 +34,9 @@ function fixture() {
     memberId: 'TEST-lead', generation: `TEST-generation-${index}`, phase: 'allocated', sealed: false,
     custody: 'owned', attached: true, nativeReady: true, inputs: [], interactions: [],
   }]));
+  const extraMembers: BackendLaunchConfigurationView['members'] = [];
+  const extraSessions = new Map<string, BackendRuntimeSnapshot>();
+  let onConfigurationRead: ((launch: BackendLaunchSnapshot) => void) | undefined;
   const snapshot: BackendTeamSnapshot = { teamName: 'TEST-logical', revision: 'a'.repeat(64), runtimeNeverLaunched: true,
     feed: { streamId: 'TEST-stream', sequence: 0, cursor: 'TEST-cursor' }, members: [], tasks: [], messages: [],
     kanbanState: { teamName: 'TEST-logical', reviewers: [], tasks: {} } };
@@ -48,13 +54,35 @@ function fixture() {
       if (request.operation === 'team.launch.read') return { ok: true, value: structuredClone(launches.get(id) ?? null) };
       if (request.operation === 'team.snapshot') return { ok: true, value: structuredClone(snapshot) };
       if (request.operation === 'team.launch.configuration.read') {
-        return { ok: true, value: { launch: structuredClone(launches.get(id)!), members: [{ memberId: 'TEST-lead',
-          label: 'alice', role: 'lead', selected: { provider: 'codex', workspace: '/TEST/execution',
-            model: 'TEST-model', capabilities: [] } }] } };
+        const configuration = structuredClone(launches.get(id)!);
+        onConfigurationRead?.(configuration);
+        return {
+          ok: true,
+          value: {
+            launch: configuration,
+            members: [
+              {
+                memberId: 'TEST-lead',
+                label: 'alice',
+                role: 'lead',
+                selected: {
+                  provider: 'codex',
+                  workspace: '/TEST/execution',
+                  model: 'TEST-model',
+                  capabilities: [],
+                },
+              },
+              ...structuredClone(extraMembers),
+            ],
+          },
+        };
       }
       if (request.operation !== 'runtime.read' && request.operation !== 'runtime.stop') throw new Error('Unexpected operation');
       if (request.operation === 'runtime.stop') onStop?.(id);
-      const session = sessions.get(id)!;
+      const session =
+        request.payload.memberId === 'TEST-lead'
+          ? sessions.get(id)!
+          : extraSessions.get(request.payload.memberId)!;
       if (session.generation !== request.payload.expectedGeneration)
         return { ok: false, code: 'conflict', outcome: 'rejected' };
       if (request.operation === 'runtime.stop') Object.assign(session, { attached: false, custody: 'released', phase: 'closed' });
@@ -65,7 +93,9 @@ function fixture() {
     readOrder: new TeamProductReadOrder(), lifecycle: createHostTeamLifecycle(backend) });
   return { logical, children, bindings, launches, sessions, snapshot, backend, api, events, released,
     key: hostTeamSelectionKey(logical), invalidate: () => { current = false; },
-    onStop: (callback: typeof onStop) => { onStop = callback; } };
+    onStop: (callback: typeof onStop) => { onStop = callback; },
+    extraMembers, extraSessions,
+    onConfigurationRead: (callback: typeof onConfigurationRead) => { onConfigurationRead = callback; } };
 }
 
 describe('logical Host runtime controls retain original physical histories', () => {
@@ -80,6 +110,84 @@ describe('logical Host runtime controls retain original physical histories', () 
       members: { alice: { alive: true, runtimeGeneration: 'TEST-generation-1', providerId: 'codex', runtimeModel: 'TEST-model' } } });
     expect(f.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
   });
+
+  it.each([
+    ['claude', 'failed', true, 'absent', 'same', true],
+    ['codex', 'failed', true, 'unopened', 'same', true],
+    ['codex', 'failed', false, 'absent', 'same', false],
+    ['claude', 'unknown', true, 'absent', 'same', false],
+    ['codex', 'pending-bootstrap', true, 'absent', 'same', false],
+    ['claude', 'skipped', true, 'absent', 'same', false],
+    ['codex', 'failed', true, 'unknown', 'same', false],
+    ['codex', 'failed', true, 'sealed', 'same', false],
+    ['claude', 'failed', true, 'absent', 'unknown', false],
+    ['codex', 'failed', true, 'absent', 'allocated', false],
+  ] as const)(
+    'projects %s %s/noAllocation=%s/%s/%s retry as %s',
+    async (provider, status, noAllocation, state, observed, expected) => {
+      const f = fixture();
+      Object.assign(f.sessions.get(f.children[0])!, {
+        attached: false,
+        custody: 'released',
+        phase: 'closed',
+      });
+      const launch = f.launches.get(f.children[1])!;
+      launch.status = 'partial';
+      launch.expected = 2;
+      const memberId = 'TEST-teammate';
+      const generation = state === 'absent' ? null : 'TEST-teammate-generation';
+      launch.members.push({
+        memberId,
+        generation,
+        attemptId: 'TEST-failed-attempt',
+        status,
+        nativeReady: false,
+        usable: false,
+        controlAvailable: false,
+        noAllocation,
+        reason: 'TEST',
+      });
+      f.extraMembers.push({
+        memberId,
+        label: 'bob',
+        role: 'member',
+        selected: {
+          provider,
+          workspace: '/TEST/execution',
+          model: 'TEST-model',
+          capabilities: [],
+        },
+      });
+      if (generation) {
+        f.extraSessions.set(memberId, {
+          memberId,
+          generation,
+          phase: 'unopened',
+          sealed: state === 'sealed',
+          custody: state === 'unknown' ? 'unknown' : 'released',
+          attached: false,
+          nativeReady: false,
+          inputs: [],
+          interactions: [],
+        });
+      }
+      f.onConfigurationRead((configuration) => {
+        const row = configuration.members.find((member) => member.memberId === memberId)!;
+        if (observed === 'unknown') row.status = 'unknown';
+        if (observed === 'allocated') row.noAllocation = false;
+      });
+
+      const result = await f.api.getTeamAgentRuntime(f.key);
+      expect(result.runId).toBe(hostTeamRunId(f.children[1], launch.launchId, launch.rosterRevision));
+      expect(result.members.alice).toMatchObject({ alive: true, restartable: true });
+      expect(result.members.bob).toMatchObject({
+        alive: false,
+        restartable: expected,
+        providerId: provider === 'claude' ? 'anthropic' : provider,
+      });
+      expect(f.events.some((event) => event.startsWith('runtime.stop:'))).toBe(false);
+    }
+  );
 
   it('captures every child before the first Stop and never follows a concurrent replacement generation', async () => {
     const f = fixture();

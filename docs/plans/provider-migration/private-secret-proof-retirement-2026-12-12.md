@@ -110,3 +110,34 @@ The inspected CodeQL artifact is partial:15 selected `js/insufficient-password-h
 This plan covers the source-proven private families identified above. It is not a repository-wide claim that every SHA is a credential sink. Existing content-integrity hashes, command/operation IDs, process-local HMAC and KDF-derived public-label digests are not renamed to appease the analyzer. Even after implementation, fresh source-bound CodeQL evidence and meaningful functional gates are required before claiming closure.
 
 No credentials, public/native history or old proof bytes are deleted. Some development-branch old private Resume/verification operations will now HOLD and require a genuinely new explicit operation under the normal current preparation flow. No old immutable operation is upgraded in place. Availability of that new explicit path with unchanged key material is a required acceptance test, not an executed claim in this research.
+
+
+## Read-only source follow-up — 2026-12-13
+
+This follow-up preserves the frozen design and J117 retirement decision above. It records an independent semantic review of `managementDigest` at immutable source `f55685ec9289b7c22f19b8eb8c289684a121cdf3`; it is not an implementation or Security PASS.
+
+**Exact warning.** Rule `js/insufficient-password-hash`, HIGH, primary location `packages/legacy-agent-host/src/management/identity.ts:37`: [check 150868515534](https://github.com/777genius/agent-teams-ai/runs/150868515534), [annotation 118048561973](https://github.com/777genius/agent-teams-ai/commit/629e473a62dc1c815536d7d402f2b5cd422c880d#annotation_118048561973), [completed analysis 49043681669](https://github.com/777genius/agent-teams-ai/actions/runs/49043681669). Published head was `629e473a62dc1c815536d7d402f2b5cd422c880d`; annotation source merge was `9a997cef810fe7a6e40812ec75f13ec2f06a7ccf`. All ten files in the exact emitted paths/primary location match the f556 source blobs. Sink blob is `a26b8d7d373a6824502c03721efbe7be9edba604`; journal owner blob is `5f2d35cdf0411dcb287ada84d555f7d357b34e9a`.
+
+The [preserved paths24 projection](https://github.com/777genius/agent-teams-ai/actions/runs/49043681669/artifacts/16648476140), SHA-256 `a16648e11e1be697a3c50bbf1f49ef34e63b8d20b33881c2af3cb4a3ebb7de01`, remains partial. The chosen result has 24 emitted paths and the same 23 unique related locations as the live annotation. Twenty-two paths hash only `commandId` for the journal filename; their `oauth` sources are owner objects/parsed receipt references, not code or token bytes. Two paths intentionally construct historical TEST auth proofs in `opencode-retained-account.test.ts` for the existing refusal controls. The cancelled [52 analysis 49112360784](https://github.com/777genius/agent-teams-ai/actions/runs/49112360784) never ran its JavaScript job and supplies no new JavaScript verdict.
+
+**Independent caller census.** A fresh TypeScript AST census of immutable f556, including `managementDigest as digest` and the `skillDigest` alias/re-export, finds 178 distinct production calls in 42 caller files; 44 production files contain references, including the definition and re-export. All source suffixes were searched; no additional production alias/namespace/dynamic-import use was found. This is a complete direct-caller inventory for that source, not a complete SARIF path export or a claim about future/external callers.
+
+| Actual use | Calls |
+|---|---:|
+| Noncredential identifiers, coordinates and finite intents | 81 |
+| Protected references and receipt integrity | 52 |
+| Private transient measurements | 16 |
+| Content/review/action integrity | 21 |
+| Gated historical read/reconstruction | 7 |
+| Historical prehash inside the mandatory original KDF | 1 |
+| Total | 178 |
+
+**Secret-bearing boundaries.** Credential set, OAuth start/explicit code and MCP install use KDF; their fast-hash branches exclude those inputs, and missing required original descriptors refuse. Profile/account/configuration/source proofs protect raw material before publishing their references. The large-material wrapper KDF-processes raw chunks before combining derived outputs. These claims depend on the existing strict command schemas and actual producer/consumer guards, not field names alone.
+
+Private values do reach this helper: configuration/file measurements remain with the captured owner; current selected-file witnesses persist key/files KDF proofs and metadata, excluding raw key/env, descriptorDigest and private dependency SHA values. Historical `matchesLegacyAuth` requires `authWitnessKdf` before computing its private prehash, then compares only the derived KDF result. Historical file transport may reconstruct an old prehash for a protected leaf, but unprotected file/account authority remains refused; `RetainedOpenCodeProbeOriginal.accountDigest` stays HELD. Skill/document and initial-prompt hashes are content integrity, not credential verifiers. Public identity bytes and all historical HOLD/currentness/custody checks remain unchanged.
+
+**Source verdict and disposition boundary.** No current persisted raw-secret SHA verifier was identified within this complete helper callset; the audited contracts support false-positive review of this rule/sink. This does not adjudicate separate Main/Gateway/GetTok findings, other SHA/HMAC sinks, or close functional/native gates. It supplies no justification for renaming identifiers, replacing the common helper, changing fixtures/scanner thresholds, suppression or dismissal.
+
+An authorized disposition requires the actual current completed warning/analysis identity to be matched to this rule and sink, its source to be verified unchanged against the audited contracts (or changed callers reviewed), and a reviewer with the existing security authority to record that exact finding's disposition through the normal review process. No disposition is authorized or executed by this document. Until that official state and the original security/CI requirements are satisfied, the warning/gate remains pending; a source verdict, cancelled run or capped diagnostic cannot be reported as Security PASS.
+
+Review receipt SHA-256 `6481a63ffaf57072cf6e4c014ea3416a931a54973e1e76d42e23f13d0f67b76d`; per-call classification `847e6314413b27de281789a781b7e208bfa2dca2e65d8cf03e71d5ef83248348`; AST census `173deafba6566c6da335dee4308c255929458cdef784d107fe394018113835a0`. These identify the retained review evidence; raw SARIF and the large inventory are not added to git. No source edit, native test, exploit probe or GitHub mutation was performed for this audit.

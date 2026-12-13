@@ -497,7 +497,59 @@ async function expectEmptyWorkSyncHold(
   });
 }
 
+function inboxOnlyCrossTeamRow(fromTeam: string) {
+  return { messageId: 'TEST-original-message', fromTeam, fromMember: 'team-lead',
+    toTeam: 'test-recipient', toMember: 'team-lead', conversationId: 'TEST-original-conversation',
+    text: 'TEST delivered ordinary message', chainDepth: 0,
+    timestamp: '2026-12-13T00:00:00.000Z', runtimeDeliveryRequired: false };
+}
+
 describe('actual legacy source owners and existing fences', () => {
+  it('archives explicit inbox-only CrossTeam history unchanged while retaining ambiguous and required delivery HOLD', async () => {
+    const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = inboxOnlyCrossTeamRow(f.teamName);
+    const contents = JSON.stringify([row], null, 2);
+    writeFileSync(file, contents);
+    const snapshot = await exportStoppedTeam(f.source);
+    const archived = snapshot.files.find(entry => entry.category === 'team' && entry.path === 'sent-cross-team.json');
+    expect(archived?.disposition).toBe('archive');
+    expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(contents);
+    expect(readFileSync(file, 'utf8')).toBe(contents);
+    const legacy: Record<string, unknown> = { ...row };
+    delete legacy.runtimeDeliveryRequired;
+    for (const rows of [[legacy], [{ ...row, runtimeDeliveryRequired: true }],
+      [{ ...row, runtimeDeliveryRequired: true, runtimeDeliveryAcceptedAt: row.timestamp }],
+      [{ ...row, runtimeDeliveryAcceptedAt: row.timestamp }], [{ ...row, runtimeDeliveryRequired: 'false' }],
+      [{ ...row, fromTeam: 'foreign-team' }], [{ ...row, authorityFingerprint: 'a'.repeat(64) }],
+      [{ ...row, unknownDebt: true }], [{ runtimeDeliveryRequired: false }], [row, legacy]]) {
+      const before = JSON.stringify(rows);
+      writeFileSync(file, before);
+      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'delivery-unknown' });
+      await expect(exportStoppedTeam(f.source)).rejects.toMatchObject({ code: 'hold' });
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    }
+  });
+
+  it('retains source revalidation when inbox history becomes runtime-required during the original export', async () => {
+    const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = inboxOnlyCrossTeamRow(f.teamName);
+    writeFileSync(file, JSON.stringify([row]));
+    const original = f.source.describe.bind(f.source);
+    let changed = false;
+    const describe = vi.spyOn(f.source, 'describe').mockImplementation(async () => {
+      const header = await original();
+      if (!changed) {
+        changed = true;
+        writeFileSync(file, JSON.stringify([{ ...row, runtimeDeliveryRequired: true }]));
+      }
+      return header;
+    });
+    try {
+      await expect(exportStoppedTeam(f.source)).rejects.toMatchObject({ code: 'hold' });
+      expect(describe).toHaveBeenCalledTimes(2);
+      expect(changed).toBe(true);
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([{ ...row, runtimeDeliveryRequired: true }]);
+    } finally { describe.mockRestore(); }
+  });
+
   it('preserves never-launched source admission after an ordinary empty WorkSync metrics read', async () => {
     const untouched = fixture();
     expect(existsSync(join(untouched.team, '.member-work-sync'))).toBe(false);
@@ -1511,8 +1563,12 @@ describe('actual legacy source owners and existing fences', () => {
       expect(existsSync(join(f.team, 'config.json'))).toBe(false);
     }
   );
-  it('prepares the original canonical saved project family without changing source tasks or lead identity', async () => {
+  it('prepares the original canonical saved project family without changing source tasks, inbox history or lead identity', async () => {
     const f = await savedProjectFamilyFixture();
+    const historySource = f.options.family.entries.at(-1)!.source;
+    const historyPath = join(historySource.roots.find(root => root.category === 'team')!.path, 'sent-cross-team.json');
+    const history = JSON.stringify([inboxOnlyCrossTeamRow(historySource.teamName)], null, 2);
+    writeFileSync(historyPath, history);
     const request = await prepareStoppedLegacyImport(f.options);
     expect(request.family).toEqual(
       f.options.family.entries.map((entry) => ({
@@ -1544,6 +1600,11 @@ describe('actual legacy source owners and existing fences', () => {
     }
     for (const [index, child] of children.entries()) {
       expect(child.header.sourceTeamName).toBe(f.projects[index]!.teamName);
+      if (child.header.sourceTeamName === historySource.teamName) {
+        const archived = child.files.find(file => file.category === 'team' && file.path === 'sent-cross-team.json');
+        expect(archived?.disposition).toBe('archive');
+        expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(history);
+      }
       expect(child.header.savedSettings.projectContextMode).toBe('shared');
       const task = child.files.find((file) => file.category === 'tasks' && file.path === '1.json');
       expect(task?.disposition).toBe('product');
@@ -1559,6 +1620,7 @@ describe('actual legacy source owners and existing fences', () => {
     expect(existsSync(join(f.options.target.root, 'teams'))).toBe(false);
     expect(await prepareStoppedLegacyImport(f.options)).toEqual(request);
     expect(readdirSync(snapshotDirectory).sort()).toEqual(staged);
+    expect(readFileSync(historyPath, 'utf8')).toBe(history);
     for (const [path, contents] of f.unchanged) expect(readFileSync(path, 'utf8')).toBe(contents);
   });
 

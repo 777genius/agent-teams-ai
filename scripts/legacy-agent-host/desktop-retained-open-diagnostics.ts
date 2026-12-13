@@ -288,7 +288,7 @@ interface HistoryNativeCustodyFacts {
   readonly firstBlockingArtifact: 'not-read' | 'work-sync' | 'other-native';
   readonly emptyWorkSyncStage?: (typeof LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES)[number];
 }
-interface HistoryObservedProjection {
+interface HistoryNativeCustodyProjection {
   readonly status: 'observed';
   readonly phase: 'prepare';
   readonly category: 'native-custody-unverified';
@@ -296,6 +296,15 @@ interface HistoryObservedProjection {
   readonly prepareBoundary?: (typeof importPrepareBoundaries)[number];
   readonly nativeCustody: HistoryNativeCustodyFacts;
 }
+interface HistoryDeliveryProjection {
+  readonly status: 'observed';
+  readonly phase: 'prepare';
+  readonly category: 'delivery-unknown';
+  readonly outcome: 'not-dispatched';
+  readonly prepareBoundary?: (typeof importPrepareBoundaries)[number];
+  readonly sourceBoundary: 'notification-facts' | 'delivery-outbox';
+}
+type HistoryObservedProjection = HistoryNativeCustodyProjection | HistoryDeliveryProjection;
 type HistoryImportDiagnosticProjection = HistoryObservedProjection | UnknownProjection;
 const importPrepareBoundaries = ['capture-inputs', 'initial-source-guard', 'initial-target-guard',
   'source-construction', 'source-fence-before-callback', 'source-describe', 'snapshot-export',
@@ -311,11 +320,20 @@ function historyWindow(value: HistoryImportDiagnosticWindow | undefined): Histor
 
 function projectHistoryPayload(parsed: unknown, message: string): HistoryObservedProjection {
   const boundary = own(parsed, 'prepareBoundary');
+  const delivery = own(parsed, 'category') === 'delivery-unknown';
   const payload = exactObject(parsed, ['source', 'phase', 'category', 'outcome',
-    ...(boundary === undefined ? [] : ['prepareBoundary']), 'nativeCustody']);
-  if (JSON.stringify(payload) !== message || payload.category !== 'native-custody-unverified' ||
+    ...(boundary === undefined ? [] : ['prepareBoundary']), delivery ? 'sourceBoundary' : 'nativeCustody']);
+  if (JSON.stringify(payload) !== message ||
+      payload.category !== (delivery ? 'delivery-unknown' : 'native-custody-unverified') ||
       payload.outcome !== 'not-dispatched' || boundary !== undefined && !oneOf(boundary, importPrepareBoundaries))
     refuse('invalid-log');
+  if (delivery) {
+    const sourceBoundary = payload.sourceBoundary;
+    if (!oneOf(sourceBoundary, ['notification-facts', 'delivery-outbox'] as const)) refuse('invalid-log');
+    return Object.freeze({ status: 'observed', phase: 'prepare', category: 'delivery-unknown',
+      outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
+      sourceBoundary });
+  }
   const emptyWorkSyncStage = own(payload.nativeCustody, 'emptyWorkSyncStage');
   const facts = exactObject(payload.nativeCustody,
     ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact',

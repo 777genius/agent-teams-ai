@@ -511,6 +511,52 @@ const historyStreamLine = (fields: Record<string, unknown> = {}, outer: Record<s
   '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify({ schemaVersion: 1,
     atMs: Date.parse('2026-11-18T10:00:00.000Z'), observation: { ...historyPayload, ...fields }, ...outer }) + '\n';
 
+test('History projects only the two original delivery refusal boundaries without promoting them to authority', () => {
+  for (const sourceBoundary of ['notification-facts', 'delivery-outbox'] as const) {
+    const fields = { category: 'delivery-unknown', nativeCustody: undefined, sourceBoundary };
+    const expected = { status: 'observed', phase: 'prepare', category: 'delivery-unknown',
+      outcome: 'not-dispatched', prepareBoundary: 'source-describe', sourceBoundary };
+    assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine(fields) }, historyWindow), expected);
+    for (const platform of ['linux', 'darwin', 'win32'] as const) {
+      const projected = projectHistoryImportOutput({ text: 'PRIVATE-output\n' + historyStreamLine(fields),
+        overflow: false }, { ...historyWindow, platform });
+      assert.deepEqual(projected, expected);
+      assert.ok(Object.isFrozen(projected));
+      assert.doesNotMatch(JSON.stringify(projected), /PRIVATE|TEST-private|2026|1763460000000/);
+    }
+  }
+});
+
+test('History delivery projection retains unknown for absent foreign mixed stale and duplicate evidence', () => {
+  const delivery = { category: 'delivery-unknown', nativeCustody: undefined, sourceBoundary: 'delivery-outbox' };
+  for (const fields of [
+    { ...delivery, sourceBoundary: undefined },
+    { ...delivery, sourceBoundary: 'command-facts' },
+    { ...delivery, sourceBoundary: 'delivery-outbox/PRIVATE' },
+    { ...delivery, sourceBoundary: { boundary: 'delivery-outbox' } },
+    { ...delivery, nativeCustody: historyFacts },
+    { ...delivery, category: 'held' },
+    { ...delivery, outcome: 'unknown' },
+    { ...delivery, PRIVATE: 'token' },
+    { sourceBoundary: 'delivery-outbox' },
+  ]) {
+    assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine(fields) }, historyWindow),
+      { status: 'diagnostic-unknown', reason: 'invalid-log' });
+    assert.deepEqual(projectHistoryImportOutput({ text: historyStreamLine(fields), overflow: false }, historyWindow),
+      { status: 'diagnostic-unknown', reason: 'invalid-log' });
+  }
+  for (const text of [historyStreamLine(delivery) + historyStreamLine(),
+    historyStreamLine() + historyStreamLine(delivery),
+    historyStreamLine(delivery) + historyStreamLine({ ...delivery, sourceBoundary: 'notification-facts' })])
+    assert.deepEqual(projectHistoryImportOutput({ text, overflow: false }, historyWindow),
+      { status: 'diagnostic-unknown', reason: 'duplicate-record' });
+  assert.deepEqual(projectHistoryImportOutput({ text: historyStreamLine(delivery,
+    { atMs: historyWindow.startedAtMs - 1 }), overflow: false }, historyWindow),
+    { status: 'diagnostic-unknown', reason: 'record-absent' });
+  assert.deepEqual(projectHistoryImportOutput({ text: historyStreamLine(delivery), overflow: true }, historyWindow),
+    { status: 'diagnostic-unknown', reason: 'log-limit' });
+});
+
 test('History accepts one finite original stderr observation on Windows without reading or accepting a Windows file', () => {
   for (const emptyWorkSyncStage of LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES) {
     const text = 'PRIVATE-output-before\n' + historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage } });

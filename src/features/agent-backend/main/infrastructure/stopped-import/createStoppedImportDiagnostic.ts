@@ -1,4 +1,7 @@
-import { readLegacyStoppedNativeCustody } from './legacyStoppedSourceDiagnostic.js';
+import {
+  readLegacyStoppedNativeCustody,
+  readLegacyStoppedSourceBoundary,
+} from './legacyStoppedSourceDiagnostic.js';
 
 import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic.js';
 
@@ -73,6 +76,7 @@ export interface StoppedImportDiagnostic {
   outcome: 'not-dispatched' | 'unknown';
   prepareBoundary?: StoppedImportPrepareBoundary;
   nativeCustody?: LegacyStoppedNativeCustodyFacts;
+  sourceBoundary?: 'notification-facts' | 'delivery-outbox';
 }
 export type StoppedImportDiagnosticSink = (observation: StoppedImportDiagnostic) => unknown;
 
@@ -161,24 +165,28 @@ function category(error: unknown): StoppedImportDiagnosticCategory {
   }
 }
 
-let capturedNativeCustody = 0;
+let capturedImportRefusals = 0;
 /** TEST opt-in only; one bounded scalar copy, never the exception or custody authority. */
-function captureNativeCustodyForTest(observation: StoppedImportDiagnostic): void {
+function captureImportRefusalForTest(observation: StoppedImportDiagnostic): void {
   try {
     if (
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' ||
       observation.source !== 'application' ||
       observation.phase !== 'prepare' ||
-      observation.category !== 'native-custody-unverified' ||
       observation.outcome !== 'not-dispatched' ||
-      !observation.nativeCustody ||
-      capturedNativeCustody > 32
+      !(
+        (observation.category === 'native-custody-unverified' && observation.nativeCustody) ||
+        (observation.category === 'delivery-unknown' &&
+          (observation.sourceBoundary === 'notification-facts' ||
+            observation.sourceBoundary === 'delivery-outbox'))
+      ) ||
+      capturedImportRefusals > 32
     )
       return;
     const atMs = Date.now();
     if (!Number.isSafeInteger(atMs) || atMs < 0) return;
     const record =
-      capturedNativeCustody++ === 32
+      capturedImportRefusals++ === 32
         ? { schemaVersion: 1, atMs, truncated: true }
         : { schemaVersion: 1, atMs, observation };
     const line = JSON.stringify(record);
@@ -230,6 +238,10 @@ export function createStoppedImportDiagnostic(
         classified === 'native-custody-unverified'
           ? readLegacyStoppedNativeCustody(error)
           : undefined;
+      const sourceBoundary =
+        source === 'application' && phase === 'prepare' && classified === 'delivery-unknown'
+          ? readLegacyStoppedSourceBoundary(error)
+          : undefined;
       const observation: StoppedImportDiagnostic = {
         source,
         phase,
@@ -239,8 +251,11 @@ export function createStoppedImportDiagnostic(
           ? {}
           : { prepareBoundary: boundary as StoppedImportPrepareBoundary }),
         ...(nativeCustody ? { nativeCustody } : {}),
+        ...(sourceBoundary === 'notification-facts' || sourceBoundary === 'delivery-outbox'
+          ? { sourceBoundary }
+          : {}),
       };
-      captureNativeCustodyForTest(observation);
+      captureImportRefusalForTest(observation);
       void Promise.resolve(sink(observation)).catch(() => {
         // Diagnostics cannot replace the original refusal or its uncertainty.
       });
