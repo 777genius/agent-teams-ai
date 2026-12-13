@@ -394,6 +394,46 @@ test('Lead views use the current exact captured session, clear old usage after c
     assertCurrent: () => undefined,
   };
   assert.equal((readLeadObservation(options, 'activity') as { state: string }).state, 'idle');
+  // Structural original witnesses also retain prior launches and generations.
+  // These rows are current as historical captures, while the actual roster selects f.binding.
+  const retained = [
+    { ...entry, binding: { ...entry.binding, runId: 'TEST-retained-prior-launch' } },
+    { ...entry, binding: { ...entry.binding, generation: 'TEST-retained-prior-generation' } },
+  ];
+  for (const entries of [
+    [...retained, entry],
+    [entry, ...retained],
+  ]) {
+    assert.deepEqual(readLeadObservation({ ...options, entries }, 'activity'), {
+      kind: 'team-lead-activity',
+      state: 'idle',
+      launch: options.launch,
+    });
+    assert.deepEqual(readLeadObservation({ ...options, entries }, 'context'), {
+      kind: 'team-lead-context',
+      usage: null,
+      launch: options.launch,
+    });
+  }
+  assert.throws(
+    () => readLeadObservation({ ...options, entries: retained }, 'activity'),
+    { code: 'hold' },
+    'historical observations cannot stand in for a missing current delivery'
+  );
+  assert.throws(
+    () => readLeadObservation({ ...options, entries: [entry, { ...entry }] }, 'activity'),
+    { code: 'hold' },
+    'two candidates for the same current delivery remain ambiguous'
+  );
+  assert.throws(
+    () =>
+      readLeadObservation(
+        { ...options, entries: [...retained, entry], launch: undefined },
+        'activity'
+      ),
+    { code: 'hold' },
+    'an owned native session without its current launch is still unknown'
+  );
   await f.admit('TEST-lead-work');
   await f.runtime.dispatchNext(f.binding);
   assert.equal((readLeadObservation(options, 'activity') as { state: string }).state, 'active');
