@@ -7,13 +7,33 @@ import type { GetTokSnapshot } from '../../../src/features/gateway-provider/cont
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { OpenCodeRuntimeDeliveryStatus, SendMessageResult } from '../../../src/shared/types/team.ts';
 
+/**
+ * Owner-defined native allowance refusals. GetTok answers an exhausted paid
+ * allowance with HTTP 402 `native_subscription_allowance_exhausted`; servers
+ * before that contract used `USAGE_LIMIT_EXCEEDED`. Both keep the lowercase
+ * window phrase, so a message match alone cannot tell which code was sent.
+ */
 const allowanceRefusals = [
+  { code: 'native_subscription_allowance_exhausted', message: 'monthly usage limit exceeded' },
   { code: 'USAGE_LIMIT_EXCEEDED', message: 'monthly usage limit exceeded' },
   {
     code: 'NATIVE_ALLOWANCE_UNAVAILABLE',
     message: 'The paid allowance or accepted-request capacity is unavailable.',
   },
 ] as const;
+
+type AllowanceRefusal = (typeof allowanceRefusals)[number];
+
+export interface MatchedAllowanceRefusal {
+  /** Code present in the runtime text; null when only the refusal message survived. */
+  code: AllowanceRefusal['code'] | null;
+  message: AllowanceRefusal['message'];
+}
+
+type RefusalText = Pick<
+  NonNullable<SendMessageResult['runtimeDelivery']>,
+  'reason' | 'diagnostics' | 'userVisibleImpact'
+>;
 
 /** Fresh owner status must prove exhaustion of the original purchased interval. */
 export async function expectExhaustedPeriod(
@@ -53,21 +73,28 @@ export async function expectExhaustedPeriod(
   });
 }
 
-/** Match only the two explicit, owner-defined native allowance refusal contracts. */
-function matchedAllowanceRefusal(
-  delivery: NonNullable<SendMessageResult['runtimeDelivery']> | undefined
-) {
+/**
+ * Match only the explicit, owner-defined native allowance refusal contracts.
+ * A code that is present wins and is recorded as observed; a message-only match
+ * records no code instead of attributing one the runtime never showed.
+ */
+export function matchedAllowanceRefusal(
+  delivery: RefusalText | undefined
+): MatchedAllowanceRefusal | undefined {
   if (!delivery) return undefined;
   const messages = [
     delivery.reason,
     delivery.userVisibleImpact?.message,
     ...(delivery.diagnostics ?? []),
   ];
-  return allowanceRefusals.find((known) =>
-    messages.some(
-      (message) => message?.includes(known.code) || message?.includes(known.message)
-    )
+  const byCode = allowanceRefusals.find((known) =>
+    messages.some((message) => message?.includes(known.code))
   );
+  if (byCode) return { code: byCode.code, message: byCode.message };
+  const byMessage = allowanceRefusals.find((known) =>
+    messages.some((message) => message?.includes(known.message))
+  );
+  return byMessage ? { code: null, message: byMessage.message } : undefined;
 }
 
 /** Resolve the status owner used by the UI when this turn is queued behind another one. */
@@ -239,7 +266,7 @@ export async function expectAllowanceRefusal(
   // Keep the last safe status in an explicit mutable holder for timeout evidence.
   const lastBlocker: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
   const lastDelivery: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
-  let refusal: { code: string; message: string; messageId: string; responseState?: string; ledgerStatus?: string };
+  let refusal: MatchedAllowanceRefusal & { messageId: string; responseState?: string; ledgerStatus?: string };
   try {
     refusal = await poll(
       `current ${member} turn receives the native allowance refusal`,

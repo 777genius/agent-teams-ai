@@ -6,6 +6,11 @@ import {
   OPENCODE_RUNTIME_DELIVERY_GENERIC_PROOF_GRACE_MS,
   toOpenCodeRuntimeDeliveryStatus,
 } from '../../../../src/main/services/team/opencode/delivery/OpenCodeRuntimeDeliveryAdvisoryPolicy';
+import { withRuntimePlanLimit } from '../../../../src/main/services/team/runtime/RuntimePlanLimitAdvisory';
+import {
+  GETTOK_PAID_PERIOD_EXHAUSTED,
+  GETTOK_UPGRADE_URL,
+} from '../../../fixtures/gettok/nativeAllowanceExhausted';
 
 import type { OpenCodePromptDeliveryLedgerRecord } from '../../../../src/main/services/team/opencode/delivery/OpenCodePromptDeliveryLedger';
 
@@ -179,6 +184,35 @@ describe('OpenCodeRuntimeDeliveryAdvisoryPolicy', () => {
       action: 'surface',
       severity: 'error',
       reasonCode: 'auth_error',
+    });
+  });
+
+  it('keeps GetTok plan-limit facts, including the upgrade link, through delivery diagnostics', () => {
+    const body = JSON.stringify(GETTOK_PAID_PERIOD_EXHAUSTED);
+    const failure = `Latest assistant message msg_1 failed with APIError - Payment Required: ${body}`;
+    const record = makeRecord({
+      lastReason: failure,
+      diagnostics: [failure],
+    });
+
+    const decision = decideOpenCodeRuntimeDeliveryAdvisory({
+      record,
+      now: Date.parse(record.failedAt!) + OPENCODE_RUNTIME_DELIVERY_GENERIC_PROOF_GRACE_MS + 1,
+    });
+    expect(decision).toMatchObject({ action: 'surface', reasonCode: 'quota_exhausted' });
+    const advisory = withRuntimePlanLimit({
+      kind: 'api_error',
+      observedAt: record.updatedAt,
+      reasonCode: 'quota_exhausted',
+      message: decision.action === 'surface' ? decision.reason : '',
+    });
+    expect(advisory.message).not.toContain('{');
+    expect(advisory.planLimit).toEqual({
+      source: 'gettok',
+      window: 'paid_period',
+      periodEndsAt: '2027-01-12T10:00:00.000Z',
+      planName: 'Lite',
+      upgradeUrl: GETTOK_UPGRADE_URL,
     });
   });
 

@@ -3,6 +3,8 @@ import {
   parseOpenCodeFreeTierRequiredVersion,
 } from '../opencode/readiness/OpenCodeFailureDiagnostics';
 
+import { summarizeRuntimePlanLimit } from './RuntimePlanLimitAdvisory';
+
 import type { MemberRuntimeAdvisory } from '@shared/types';
 
 export interface RuntimeDiagnosticClassification {
@@ -247,6 +249,16 @@ const RUNTIME_DIAGNOSTIC_RULES: readonly RuntimeDiagnosticRule[] = [
     priority: 100,
     actionRequired: true,
     normalizeMessage: () => DISK_FULL_MESSAGE,
+  },
+  {
+    // GetTok's exhausted paid allowance. The summary drops the provider payload but
+    // keeps window, plan, reset and the upgrade link, because delivery diagnostics
+    // reach the advisory only as this string; main re-checks the link before opening.
+    reasonCode: 'quota_exhausted',
+    match: (message) => summarizeRuntimePlanLimit(message) !== null,
+    priority: 96,
+    actionRequired: true,
+    normalizeMessage: (message) => summarizeRuntimePlanLimit(message) ?? message,
   },
   {
     reasonCode: 'quota_exhausted',
