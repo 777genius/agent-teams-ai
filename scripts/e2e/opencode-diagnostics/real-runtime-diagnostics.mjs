@@ -62,6 +62,46 @@ function projectHostStage(row) {
     code: value.code, status: value.status, source: value.source, line: value.line, column: value.column };
 }
 
+// Exact existing Main decoder values; collection remains dependency-free before build.
+const claudeStages = new Set([
+  'auth-cleanup', 'host-metadata-guard', 'host-metadata', 'host-probe-guard', 'host-probe',
+  'host-probe-entry', 'host-probe-current', 'host-probe-result', 'host-cleanup', 'host-result-current',
+  'probe-target', 'probe-current', 'probe-aborted', 'probe-namespace-held', 'probe-live',
+  'probe-metadata-missing', 'probe-metadata-wait', 'probe-host', 'probe-native',
+]);
+const claudeCodes = new Set([
+  'management.invalid', 'management.conflict', 'management.busy', 'management.held',
+  'claude.probe.invalid-config', 'claude.probe.started', 'claude.probe.confirmed', 'claude.probe.refused',
+  'claude.probe.refused.eof', 'claude.probe.refused.initialization-invalid',
+  'claude.probe.refused.assistant-invalid', 'claude.probe.refused.assistant-before-init',
+  'claude.probe.refused.assistant-session', 'claude.probe.refused.assistant-parent',
+  'claude.probe.refused.assistant-model', 'claude.probe.refused.assistant-content',
+  'claude.probe.refused.assistant-content-block', 'claude.probe.refused.assistant-api-authentication_failed',
+  'claude.probe.refused.assistant-api-billing_error', 'claude.probe.refused.assistant-api-rate_limit',
+  'claude.probe.refused.assistant-api-invalid_request', 'claude.probe.refused.assistant-api-server_error',
+  'claude.probe.refused.assistant-api-unknown', 'claude.probe.refused.result-invalid',
+  'claude.probe.refused.forbidden-event', 'claude.probe.refused.authority-lost', 'claude.probe.cancelled',
+  'claude.probe.timeout', 'claude.probe.invalid-response', 'claude.probe.output-limit',
+  'claude.probe.unavailable', 'claude.probe.cleanup-unconfirmed', 'claude.metadata.invalid-config',
+  'claude.metadata.cancelled', 'claude.metadata.timeout', 'claude.metadata.invalid-response',
+  'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed', 'unavailable',
+]);
+
+/** Validate existing Claude records, then omit every private join hash. */
+function projectClaudeStage(row) {
+  if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
+      row.namespace !== 'Host:ClaudeManagement' || typeof row.message !== 'string' ||
+      !row.message.startsWith('Claude management stage ')) return;
+  const value = JSON.parse(row.message.slice('Claude management stage '.length));
+  const hash = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).sort().join(',') !== 'code,commandHash,namespaceHash,profileHash,stage' ||
+      !hash(value.profileHash) || !hash(value.namespaceHash) ||
+      !(value.commandHash === null || hash(value.commandHash)) ||
+      !claudeStages.has(value.stage) || !claudeCodes.has(value.code)) return;
+  return { stage: value.stage, code: value.code };
+}
+
 async function readDiagnosticLog(filePath) {
   let file;
   try {
@@ -83,8 +123,12 @@ async function readDiagnosticLog(filePath) {
 export async function readCreateCheckDiagnostics(userData) {
   const receipt = { schemaVersion: 1, observationOnly: true, files: [], checks: [], truncated: false };
   try {
-    const original = typeof userData === 'string' && path.isAbsolute(userData) &&
-      path.basename(userData) === 'user-data' && /^TEST-oc-[A-Za-z0-9]{6}$/.test(path.basename(path.dirname(userData)));
+    const profile = typeof userData === 'string' && path.isAbsolute(userData) &&
+      path.basename(userData) === 'user-data' ? path.basename(path.dirname(userData)) : '';
+    const compatible = /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile);
+    const original = compatible || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile);
+    // Profile-wide observations cannot identify the last selected preflight request.
+    if (compatible) { receipt.claudeStages = []; receipt.claudeStagesTruncated = false; }
     for (const [kind, name] of [['rotated', 'app-errors.1.ndjson'], ['current', 'app-errors.ndjson']]) {
       const read = original ? await readDiagnosticLog(path.join(userData, 'logs', name)) : { state: 'refused', lines: [] };
       receipt.files.push({ kind, state: read.state });
@@ -92,6 +136,14 @@ export async function readCreateCheckDiagnostics(userData) {
         if (line.length > 16_384) continue;
         try {
           const row = JSON.parse(line);
+          const claude = compatible ? projectClaudeStage(row) : undefined;
+          if (claude) {
+            receipt.claudeStages.push(claude);
+            if (receipt.claudeStages.length > 64) {
+              receipt.claudeStages.shift(); receipt.claudeStagesTruncated = true;
+            }
+            continue;
+          }
           if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
               row.namespace !== 'IPC:AgentBackend' || typeof row.message !== 'string' ||
               !row.message.startsWith('Create check ')) continue;

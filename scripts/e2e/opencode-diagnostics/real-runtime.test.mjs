@@ -402,8 +402,8 @@ test('existing Host stages and finite outcomes remain available before the Host 
   assert.equal(receipt.hostStagesTruncated, false);
 });
 
-async function createCheckFixture(t) {
-  const root = await mkdtemp(path.join(tmpdir(), 'TEST-oc-'));
+async function createCheckFixture(t, prefix = 'TEST-oc-') {
+  const root = await mkdtemp(path.join(tmpdir(), prefix));
   t.after(() => rm(root, { recursive: true, force: true }));
   const userData = path.join(root, 'user-data'), logs = path.join(userData, 'logs');
   await mkdir(logs, { recursive: true });
@@ -476,4 +476,83 @@ test('Create evidence preserves the existing byte/line bounds and marks row over
   const bounded = await readCreateCheckDiagnostics(userData);
   assert.deepEqual(bounded.files, [{ kind: 'rotated', state: 'refused' }, { kind: 'current', state: 'read' }]);
   assert.deepEqual(bounded.checks, [last]); assert.equal(bounded.truncated, false);
+});
+
+
+function claudeStageLog(value, overrides = {}) {
+  return createCheckLog(value, { namespace: 'Host:ClaudeManagement',
+    message: `Claude management stage ${JSON.stringify(value)}`, ...overrides });
+}
+const claudeStage = { profileHash: 'a'.repeat(64), namespaceHash: 'b'.repeat(64),
+  commandHash: null, stage: 'host-probe-entry', code: 'claude.probe.started' };
+
+test('packaged Create evidence admits only the exact Anthropic TEST profile namespace', async t => {
+  for (const prefix of ['anthropic-compatible-status-state-',
+    'other-anthropic-compatible-status-state-', 'anthropic-compatible-status-state-extra-',
+    'anthropic-compatible-status-state-TEST']) {
+    const { userData, logs } = await createCheckFixture(t, prefix);
+    const check = { stage: 'prepare', reason: 'held' }, bytes = createCheckLog(check);
+    await writeFile(path.join(logs, 'app-errors.ndjson'), bytes);
+    const receipt = await readCreateCheckDiagnostics(userData);
+    const valid = prefix === 'anthropic-compatible-status-state-';
+    assert.deepEqual(receipt.checks, valid ? [check] : []);
+    assert.deepEqual(receipt.files, valid
+      ? [{ kind: 'rotated', state: 'missing' }, { kind: 'current', state: 'read' }]
+      : [{ kind: 'rotated', state: 'refused' }, { kind: 'current', state: 'refused' }]);
+    assert.deepEqual(receipt.claudeStages, valid ? [] : undefined);
+    assert.equal(receipt.claudeStagesTruncated, valid ? false : undefined);
+    assert.equal(receipt.observationOnly, true);
+    assert.equal(await readFile(path.join(logs, 'app-errors.ndjson'), 'utf8'), bytes);
+  }
+});
+
+test('packaged Create retains existing finite Claude stages while omitting all private joins', async t => {
+  const { userData, logs } = await createCheckFixture(t, 'anthropic-compatible-status-state-');
+  const held = { ...claudeStage, commandHash: 'c'.repeat(64), stage: 'probe-target', code: 'management.held' };
+  const cleanup = { ...claudeStage, stage: 'host-cleanup', code: 'cleanup-unconfirmed' };
+  const check = { stage: 'prepare', reason: 'unavailable' }, privateValue = 'TEST-private-key-path-and-error';
+  const invalid = [null, [], privateValue, { ...claudeStage, stage: privateValue },
+    { ...claudeStage, code: privateValue }, { ...claudeStage, profileHash: privateValue },
+    { ...claudeStage, namespaceHash: null }, { ...claudeStage, commandHash: privateValue },
+    { ...claudeStage, error: privateValue }, { ...claudeStage, code: undefined }];
+  const foreign = [{ v: 2 }, { process: 'renderer' }, { level: 'warn' },
+    { namespace: 'Host:OpenCodeMetadata' }, { message: privateValue }];
+  const rotated = claudeStageLog(claudeStage) + createCheckLog(check);
+  const current = '{broken\n' + invalid.map(value => claudeStageLog(value)).join('') +
+    foreign.map(value => claudeStageLog(claudeStage, value)).join('') +
+    claudeStageLog(held, { extra: privateValue }) + claudeStageLog(cleanup);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), rotated);
+  await writeFile(path.join(logs, 'app-errors.ndjson'), current);
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.checks, [check]);
+  assert.deepEqual(receipt.claudeStages, [claudeStage, held, cleanup].map(({ stage, code }) => ({ stage, code })));
+  assert.equal(receipt.claudeStagesTruncated, false);
+  for (const value of [privateValue, claudeStage.profileHash, claudeStage.namespaceHash, held.commandHash])
+    assert(!JSON.stringify(receipt).includes(value));
+  assert.equal(await readFile(path.join(logs, 'app-errors.1.ndjson'), 'utf8'), rotated);
+  assert.equal(await readFile(path.join(logs, 'app-errors.ndjson'), 'utf8'), current);
+});
+
+
+test('Claude evidence keeps the original file and line budgets plus a bounded stage tail', async t => {
+  const { userData, logs } = await createCheckFixture(t, 'anthropic-compatible-status-state-');
+  const last = { ...claudeStage, stage: 'host-probe-result', code: 'claude.probe.refused.result-invalid' };
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), claudeStageLog(claudeStage).repeat(64));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), claudeStageLog(last));
+  const overflow = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(overflow.claudeStages, [...Array(63).fill({ stage: claudeStage.stage, code: claudeStage.code }),
+    { stage: last.stage, code: last.code }]);
+  assert.equal(overflow.claudeStagesTruncated, true);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  const row = claudeStageLog(last).trimEnd(), exact = Buffer.alloc(2 * 1024 * 1024, 32);
+  exact.write(row.padEnd(16_384) + '\n' + row.padEnd(16_385) + '\n');
+  await writeFile(path.join(logs, 'app-errors.ndjson'), exact);
+  const bounded = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(bounded.files, [{ kind: 'rotated', state: 'refused' }, { kind: 'current', state: 'read' }]);
+  assert.deepEqual(bounded.claudeStages, [{ stage: last.stage, code: last.code }]);
+  assert.equal(bounded.claudeStagesTruncated, false);
+  const original = await createCheckFixture(t);
+  await writeFile(path.join(original.logs, 'app-errors.ndjson'), claudeStageLog(claudeStage));
+  assert.deepEqual(await readCreateCheckDiagnostics(original.userData), { schemaVersion: 1, observationOnly: true,
+    files: [{ kind: 'rotated', state: 'missing' }, { kind: 'current', state: 'read' }], checks: [], truncated: false });
 });
