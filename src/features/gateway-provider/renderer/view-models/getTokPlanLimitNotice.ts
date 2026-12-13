@@ -57,8 +57,8 @@ function blocksLonger(hit: PlanLimitHit, best: PlanLimitHit): boolean {
 
 /**
  * Deduplicates per-agent plan-limit advisories into a single notice. The window
- * that refills last is the one that keeps the team blocked; a block end that has
- * already passed retires the notice even before the advisories expire.
+ * that refills last is the one that keeps the team blocked. An advisory whose
+ * block end has already passed no longer blocks anyone, even before it expires.
  */
 export function buildGetTokPlanLimitNotice(
   members: readonly PlanLimitNoticeMember[],
@@ -66,9 +66,10 @@ export function buildGetTokPlanLimitNotice(
 ): GetTokPlanLimitNotice | null {
   const hits = members.flatMap((member): PlanLimitHit[] => {
     const planLimit = member.runtimeAdvisory?.planLimit;
-    return !member.removedAt && planLimit?.source === 'gettok'
-      ? [{ name: member.name, planLimit, observedAt: member.runtimeAdvisory?.observedAt ?? '' }]
-      : [];
+    if (member.removedAt || planLimit?.source !== 'gettok') return [];
+    const until = blockedUntilMs(planLimit);
+    if (Number.isFinite(until) && until <= nowMs) return [];
+    return [{ name: member.name, planLimit, observedAt: member.runtimeAdvisory?.observedAt ?? '' }];
   });
   if (hits.length === 0) return null;
 
@@ -76,8 +77,6 @@ export function buildGetTokPlanLimitNotice(
     .slice(1)
     .reduce((best, hit) => (blocksLonger(hit, best) ? hit : best), hits[0]);
   const { planLimit } = primary;
-  const primaryUntil = blockedUntilMs(planLimit);
-  if (Number.isFinite(primaryUntil) && primaryUntil <= nowMs) return null;
 
   const blockEnd = planLimit.resetsAt ?? planLimit.periodEndsAt ?? 'unknown';
   const notice: GetTokPlanLimitNotice = {

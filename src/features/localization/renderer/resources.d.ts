@@ -6272,6 +6272,7 @@ export default interface Resources {
       "dismiss": "Dismiss plan limit notice",
       "hideDetails": "Hide details",
       "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
+      "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your GetTok account.",
       "labels": {
         "agents": "Agents",
         "message": "GetTok says",

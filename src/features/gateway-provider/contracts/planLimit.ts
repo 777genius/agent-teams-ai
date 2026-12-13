@@ -183,14 +183,33 @@ function withoutTrailingPunctuation(value: string): string {
   return value.slice(0, end);
 }
 
+/** GetTok's cabinet link (`/subscriptions?intent=upgrade`) attributes a bare usage-limit message. */
+function isGetTokUpgradeLink(value: string | undefined): boolean {
+  if (!value) return false;
+  const url = new URL(value);
+  return (
+    url.pathname === GETTOK_UPGRADE_PATH && url.searchParams.get('intent') === GETTOK_UPGRADE_INTENT
+  );
+}
+
+/**
+ * GetTok's cabinet link wins wherever it is; otherwise only a link that follows
+ * "upgrade" wording. Any other URL (an API endpoint in a wrapper line, say) is
+ * not an upgrade page, so main opens its own fallback page instead.
+ */
 function urlFromText(text: string): string | undefined {
   const urls = [...text.matchAll(URL_PATTERN)]
     .filter((match) => match[0].length <= MAX_URL_CHARS)
-    .map((match) => ({ url: withoutTrailingPunctuation(match[0]), index: match.index }));
+    .flatMap((match) => {
+      const url = normalizeUrl(withoutTrailingPunctuation(match[0]));
+      return url ? [{ url, index: match.index }] : [];
+    });
+  const cabinetLink = urls.find((candidate) => isGetTokUpgradeLink(candidate.url));
+  if (cabinetLink) return cabinetLink.url;
   const upgradeIndex = text.toLowerCase().indexOf('upgrade');
-  const preferred =
-    upgradeIndex >= 0 ? urls.find((candidate) => candidate.index > upgradeIndex) : undefined;
-  return normalizeUrl((preferred ?? urls[0])?.url);
+  return upgradeIndex >= 0
+    ? urls.find((candidate) => candidate.index > upgradeIndex)?.url
+    : undefined;
 }
 
 function timestampAfter(text: string, pattern: RegExp): string | undefined {
@@ -203,15 +222,6 @@ function timestampAfter(text: string, pattern: RegExp): string | undefined {
 function textDetail(text: string): string | undefined {
   if (text.includes('{')) return undefined;
   return plainText(text.trim().replace(RUNTIME_ERROR_PREFIX, ''), MAX_DETAIL_CHARS);
-}
-
-/** GetTok's cabinet link (`/subscriptions?intent=upgrade`) attributes a bare usage-limit message. */
-function isGetTokUpgradeLink(value: string | undefined): boolean {
-  if (!value) return false;
-  const url = new URL(value);
-  return (
-    url.pathname === GETTOK_UPGRADE_PATH && url.searchParams.get('intent') === GETTOK_UPGRADE_INTENT
-  );
 }
 
 /**

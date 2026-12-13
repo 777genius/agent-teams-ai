@@ -86,7 +86,9 @@ export const GetTokPlanLimitBanner = ({ members }: Props): React.JSX.Element | n
               : t('planLimit.title')}
           </p>
           <p className="mt-0.5">{facts.join(' · ')}</p>
-          <p className="mt-0.5 opacity-80">{t('planLimit.hint')}</p>
+          <p className="mt-0.5 opacity-80">
+            {periodEndOnly ? t('planLimit.hintPeriodEnd') : t('planLimit.hint')}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {connection.supported ? (

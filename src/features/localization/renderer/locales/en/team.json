@@ -3808,6 +3808,7 @@
     "periodEnds": "Paid period ends: {{date}}",
     "agents": "Agents paused: {{total}}",
     "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
+    "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your GetTok account.",
     "upgrade": "Upgrade plan",
     "details": "Details",
     "hideDetails": "Hide details",

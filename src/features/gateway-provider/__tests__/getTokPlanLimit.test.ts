@@ -87,6 +87,20 @@ describe('parseGetTokPlanLimitError', () => {
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
+  it('takes the cabinet link, never another URL from the same error line', () => {
+    const endpoint = 'https://gettok.example/v1/chat/completions';
+    // A wrapper that names the request URL first still yields the cabinet link.
+    expect(
+      parseGetTokPlanLimitError(`Request to ${endpoint} failed: ${PERIOD_MESSAGE}`)
+    ).toMatchObject({ window: 'paid_period', planName: 'Lite', upgradeUrl: UPGRADE_URL });
+    // Without a cabinet link, an API endpoint is not an upgrade page: main falls back.
+    const parsed = parseGetTokPlanLimitError(
+      `402 native_subscription_allowance_exhausted url=${endpoint} monthly usage limit exceeded`
+    );
+    expect(parsed).toMatchObject({ source: 'gettok', window: 'paid_period' });
+    expect(parsed?.upgradeUrl).toBeUndefined();
+  });
+
   it('drops unsafe links and control bytes instead of passing them on', () => {
     const body = JSON.stringify({
       error: {
@@ -219,5 +233,18 @@ describe('buildGetTokPlanLimitNotice', () => {
         buildGetTokPlanLimitNotice([{ name: 'bob', runtimeAdvisory: advisory(planLimit) }], now)
       ).toBeNull();
     }
+    // An expired advisory neither hides nor joins a limit that still blocks.
+    expect(
+      buildGetTokPlanLimitNotice(
+        [
+          {
+            name: 'bob',
+            runtimeAdvisory: advisory({ window: 'daily', resetsAt: '2026-12-12T11:00:00Z' }),
+          },
+          { name: 'alice', runtimeAdvisory: advisory({ window: 'weekly' }) },
+        ],
+        now
+      )
+    ).toEqual({ key: 'gettok:weekly:unknown', window: 'weekly', memberNames: ['alice'] });
   });
 });

@@ -102,6 +102,7 @@ it('shows one deduplicated notice and opens the reported upgrade page through ma
   expect(text).toContain('Lite plan');
   // A paid-period limit has no reset inside the period, only its end.
   expect(text).toContain('Paid period ends:');
+  expect(text).toContain('comes back when the paid period renews');
   expect(text).not.toContain('Reset time unknown');
   expect(text).toContain('Agents paused: 2');
   expect(text).not.toContain('{');
