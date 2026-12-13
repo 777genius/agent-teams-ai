@@ -7,6 +7,8 @@ const stages = [
   'account',
   'file-key',
   'prepared',
+  'management-start',
+  'management-poll',
 ] as const;
 const numbers = ['atMs', 'elapsedMs', 'authorityTotalMs', 'authorityMaxMs'] as const;
 export type HostPreparationTiming =

@@ -8,7 +8,9 @@ type Stage =
   | 'target'
   | 'account'
   | 'file-key'
-  | 'prepared';
+  | 'prepared'
+  | 'management-start'
+  | 'management-poll';
 type Edge = 'enter' | 'return';
 // Stable tuple order: profile pairs, provider authority, launch readiness/preparation.
 type AuthorityPart = 0 | 1 | 2;

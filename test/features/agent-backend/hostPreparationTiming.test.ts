@@ -146,6 +146,33 @@ test('authority sub-spans are bounded, inclusive and preserve nested accounting'
   }]);
 });
 
+test('bounded management startup records distinguish process launch and poll settlement', () => {
+  const lines: string[] = [], records: HostPreparationTiming[] = [];
+  let now = 10;
+  const timing = createPreparationTimingRecorder({
+    enabled: true, now: () => now, write: (line) => { lines.push(line); },
+  }).begin()!;
+  timing.mark('management-start', 'enter');
+  now = 30;
+  timing.mark('management-start', 'return');
+  timing.mark('management-poll', 'enter');
+  const check = timing.beginAuthority();
+  now = 50;
+  check?.();
+  now = 100;
+  timing.mark('management-poll', 'return');
+  const decode = createHostPreparationTimingDecoder((row) => { records.push(row); });
+  for (const line of lines) {
+    assert.ok(Buffer.byteLength(line) <= 256);
+    decode(line.trimEnd());
+  }
+  assert.equal(records.length, 4);
+  assert.deepEqual(records.at(-1), {
+    ordinal: 1, stage: 'management-poll', edge: 'return', atMs: 100, elapsedMs: 90,
+    authorityCount: 1, authorityTotalMs: 20, authorityMaxMs: 20,
+  });
+});
+
 test('a clock failure during cleanup preserves the exact owner exception and stops only observation', () => {
   const lines: string[] = [],
     original = new Error('TEST-private-error');
