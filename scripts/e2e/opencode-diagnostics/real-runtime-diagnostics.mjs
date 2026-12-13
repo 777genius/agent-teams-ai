@@ -37,6 +37,8 @@ function projectHostStage(row) {
         !['directory', 'include-models', 'explicit-provider'].includes(value.inputKind) ||
         (!main && (!hostPid || !['queued', 'started', 'returned',
           'capture-failed', 'initialize-failed', 'prepare-failed', 'admission-failed',
+          'prepare-source-failed', 'prepare-target-profile-failed',
+          'prepare-win-launcher-failed', 'prepare-final-current-failed',
           'v1-read-failed', 'v1-result-failed', 'failure-truncated'].includes(value.phase)))) return;
     return { kind: 'catalog', phase: value.phase, inputKind: value.inputKind };
   }

@@ -24,7 +24,7 @@ export class PreparedOpenCodeV2Credential {
 
   private constructor(capture: CapturedOpenCodeV2Key, proof: SecretFingerprint, assertOriginal: () => void) {
     assertOriginal();
-    if (!capturedOpenCodeV2KeysEqual(capture, capture) || !capture.isCurrent()) held();
+    if (!capturedOpenCodeV2KeysEqual(capture, capture)) held();
     capture.readKey();
     this.#capture = capture;
     this.present = capture.present;
@@ -63,7 +63,7 @@ export class PreparedOpenCodeV2Credential {
     if (this.#lost) return false;
     try {
       this.assertOriginal();
-      if (!this.#capture.isCurrent()) { this.#lost = true; return false; }
+      // The nominal read checks its bound owner and original raw source before returning.
       this.#capture.readKey();
       return true;
     } catch { this.#lost = true; return false; }
@@ -88,7 +88,7 @@ export class PreparedOpenCodeV2Credential {
   }
 
   assertMatches(capture: CapturedOpenCodeV2Key): void {
-    if (!this.isCurrent() || !capturedOpenCodeV2KeysEqual(this.#capture, capture) || !capture.isCurrent())
+    if (!this.isCurrent() || !capturedOpenCodeV2KeysEqual(this.#capture, capture))
       return held();
     capture.readKey();
     if (!this.isCurrent()) return held();

@@ -17,6 +17,7 @@ import { type FullPeerObservation,type FullPeerTarget, settleFullTeamPeers } fro
 import {
   classifyFailure,
   cleanupMetadata,
+  initialLaunchFailureMetadata,
   ownedRegistryMetadata,
   snapshotMetadata,
   transcriptMetadata,
@@ -55,6 +56,7 @@ import type {
   TeamAgentRuntimeSnapshot,
   TeamProvisioningProgress,
 } from '../../../../src/shared/types';
+import type { FullInitialLaunchStep } from './openCodeFullTeamProofDiagnostics';
 import type { OpenCodeOriginalTranscriptBinding } from './openCodeLiveTestHarness';
 
 const liveDescribe =
@@ -95,6 +97,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
       // Individual waits in the work phase are bounded by the harness.
       const workStartedAt = performance.now();
       let phase = 'setup';
+      let initialLaunchStep: FullInitialLaunchStep | null = null;
       let cleanupFailure = false;
       let pendingProofWrite = Promise.resolve();
       async function checkpoint(nextPhase: string) {
@@ -212,6 +215,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
           });
         }
         await checkpoint('initial-launch');
+        initialLaunchStep = 'create';
         const { runId } = await svc.createTeam(
           {
             teamName,
@@ -235,8 +239,11 @@ liveDescribe('OpenCode full paid team collaboration', () => {
           },
           (event) => progress.push(event)
         );
+        initialLaunchStep = 'ready';
         await ready(progress);
+        initialLaunchStep = 'snapshot';
         const snapshot = await svc.getTeamAgentRuntimeSnapshot(teamName);
+        initialLaunchStep = 'assertions';
         expect(snapshot.runId).toBe(runId);
         for (const member of members) {
           expect(snapshot.members[member]).toMatchObject({
@@ -643,7 +650,19 @@ liveDescribe('OpenCode full paid team collaboration', () => {
         proof.finalStopConfirmed = true;
         proof.status = 'passed';
       } catch (error) {
-        proof.failure = { phase, classification: classifyFailure(error) };
+        proof.failure = {
+          phase,
+          classification: classifyFailure(error),
+          ...(phase === 'initial-launch'
+            ? {
+                initialLaunch: initialLaunchFailureMetadata(
+                  initialLaunchStep,
+                  progress.at(-1),
+                  error
+                ),
+              }
+            : {}),
+        };
         // Raw bridge/provider errors can contain credentials; retain raw state, expose phase only.
         proof.status = 'failed';
         throw new Error(

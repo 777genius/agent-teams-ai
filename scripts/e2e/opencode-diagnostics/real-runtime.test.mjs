@@ -188,6 +188,8 @@ test('retained Host stages preserve finite producer facts and original outcomes 
 test('retained V1 catalog failures preserve every closed boundary and reject private or unknown variants', async t => {
   const { root, logs } = await logFixture(t);
   const phases = ['capture-failed', 'initialize-failed', 'prepare-failed', 'admission-failed',
+    'prepare-source-failed', 'prepare-target-profile-failed',
+    'prepare-win-launcher-failed', 'prepare-final-current-failed',
     'v1-read-failed', 'v1-result-failed', 'failure-truncated'];
   const inputKinds = ['directory', 'include-models', 'explicit-provider'];
   const valid = phases.map((phase, index) => catalogStage(phase, {
@@ -196,6 +198,7 @@ test('retained V1 catalog failures preserve every closed boundary and reject pri
   const invalid = [
     ...phases.map(phase => catalogStage(phase, { token: 'TEST-private-token' })),
     catalogStage('v1-read-failed:TEST-private'),
+    catalogStage('prepare-win-launcher-failed:TEST-private'),
     catalogStage('v1-read-failed', { requestIdHash: 'TEST-private-request' }),
     catalogStage('v1-read-failed', { hostPid: undefined }),
     catalogStage('v1-read-failed', { hostPid: 1 }),

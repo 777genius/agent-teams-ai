@@ -71,6 +71,7 @@ import type {
   RuntimeSourceManagementOriginal,
 } from './runtimeSourceContracts.js';
 import type { InstalledRuntimeSourceAuthority } from './readProfile.js';
+import type { CatalogPreparationPhase } from '../diagnostics/catalogFailure.js';
 
 async function settledPreparation<T>(flight: {
   result: Promise<T>;
@@ -333,7 +334,10 @@ export function createHostProviderManagementComposition(
     };
     assertOriginal();
     return Object.freeze({
-      prepare: async (assertOperation, prepareTarget, parentDeadline) => {
+      prepare: async (assertOperation, prepareTarget, parentDeadline, observePreparation) => {
+        const observe = (phase: CatalogPreparationPhase) => {
+          try { observePreparation?.(phase); } catch { /* Observation cannot replace original preparation. */ }
+        };
         let preparedSource: PreparedRuntimeSourceManagement | undefined;
         let preparedRuntime: PreparedRuntimeSourceLauncher | undefined;
         const captured: { header?: CapturedHostFingerprintIdentity; cutoff?: number | undefined } = {};
@@ -351,10 +355,12 @@ export function createHostProviderManagementComposition(
             throw new ManagementCommandError('held');
           stable();
         };
+        observe('prepare-source-failed');
         preparing();
         if (managementOriginal)
           preparedSource = await settledPreparation(managementOriginal.prepare(preparing));
         preparing();
+        observe('prepare-target-profile-failed');
         const selectedRaw = preparedSource?.profile ?? rawOriginal;
         if (
           !selectedRaw ||
@@ -373,11 +379,14 @@ export function createHostProviderManagementComposition(
         captured.header = captureFingerprintIdentity(target.fingerprintKdf);
         preparing();
         const inProcess = selected.provider === 'opencode' && selected.nativeGeneration === 'v2';
-        if (runtimeOriginal && !inProcess)
+        if (runtimeOriginal && !inProcess) {
+          observe('prepare-source-failed');
           preparedRuntime = await settledPreparation(runtimeOriginal.prepare(captured.header, preparing));
+        }
         preparing();
         let launcher: PreparedHostLauncher | undefined;
-        if (retainedWindowsLaunch && !inProcess)
+        if (retainedWindowsLaunch && !inProcess) {
+          observe('prepare-win-launcher-failed');
           launcher = await settledPreparation(
             retainedWindowsLaunch.prepareLauncher({
               identity: captured.header,
@@ -387,6 +396,8 @@ export function createHostProviderManagementComposition(
               ...(captured.cutoff === undefined ? {} : { parentDeadlineMs: captured.cutoff }),
             })
           );
+        }
+        observe('prepare-final-current-failed');
         preparing();
         // Final BASE/source observation follows both real local preparation and the matching qualifier.
         const origin = runtimeOriginal
@@ -686,7 +697,9 @@ export type ProviderProcessPreparation = Readonly<{
       current: () => void,
       source?: PreparedRuntimeSourceManagement
     ) => Promise<PreparedManagementTarget>,
-    parentDeadline?: number | ((profile: ProviderManagementProfile) => number)
+    parentDeadline?: number | ((profile: ProviderManagementProfile) => number),
+    /** Private finite Catalog observation; no authority or provider data. */
+    observePreparation?: (phase: CatalogPreparationPhase) => void
   ): Promise<PreparedProviderProcessSelection>;
 }>;
 

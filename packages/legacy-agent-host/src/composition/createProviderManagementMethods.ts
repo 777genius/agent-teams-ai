@@ -465,7 +465,8 @@ export async function readProviderCatalog(
         if (selected.provider !== 'opencode') throw new ManagementCommandError('invalid');
         return ports.prepareProfileTarget(selected, current, source);
       },
-      (selected) => admittedAt + selected.timeoutMs
+      (selected) => admittedAt + selected.timeoutMs,
+      (phase) => { failurePhase = phase; }
     );
     failurePhase = 'admission-failed';
     process.assertCurrent();

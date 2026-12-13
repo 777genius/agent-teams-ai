@@ -732,6 +732,8 @@ test('TEST CPU method details retain only known method ancestry and partition un
   const team = (name: string) => frame('adapters/team/TeamOwnerStore.js', name);
   const lock = (name: string) => frame('agent-teams-controller/dist/internal/fileLock.js', name);
   const credential = (name: string) => frame('adapters/providers/OpenCodeV2CredentialScope.js', name);
+  const family = (name: string) => frame('composition/runtimeSourceGrantAuthority.js', name);
+  const authority = (name: string) => frame('composition/readProfile.ts', name);
   const cases = [
     { key: 'header:read', stack: [header('read'), leaf] },
     { key: 'header:directory', stack: [header('read'), header('checkDirectory'), leaf] },
@@ -747,6 +749,18 @@ test('TEST CPU method details retain only known method ancestry and partition un
     { key: 'unknown:unknown', stack: [frame('adapters/profile/FileHostFingerprintIdentity.ts?TEST-secret', 'read'), leaf] },
     { key: 'unknown:unknown', stack: [frame('adapters/profile/FileHostFingerprintIdentityExtra.ts', 'read'), leaf] },
     { key: 'unknown:unknown', stack: [frame('foreign/src/internal/fileLock.js', 'writeComplete'), leaf] },
+    { key: 'source-family:member', stack: [family('familyFor'), leaf] },
+    { key: 'source-family:current', stack: [family('familyFor'), family('assertCurrent'), leaf] },
+    { key: 'source-authority:read', stack: [family('assertCurrent'), authority('readCurrent'), leaf] },
+    { key: 'source-authority:original', stack: [authority('readCurrent'), authority('#assertOriginal'), leaf] },
+    { key: 'source-authority:parent', stack: [authority('#assertOriginal'), authority('#assertParent'), leaf] },
+    { key: 'source-authority:read', stack: [{ ...authority('readCurrent'), url: authority('readCurrent').url.replaceAll('/', '\\') }, leaf] },
+    { key: 'unknown:unknown', stack: [frame('foreign/runtimeSourceGrantAuthority.ts', 'assertCurrent'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('composition/readProfile.js?TEST-secret', 'readCurrent'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('composition/runtimeSourceGrantAuthorityExtra.js', 'familyFor'), leaf] },
+    { key: 'unknown:unknown', stack: [family('TEST-private-method-token'), leaf] },
+    { key: 'unknown:unknown', stack: [authority('assertOriginal'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('foreign/readProfile.ts', '#assertParent'), leaf] },
   ];
   const projected = await projectControlledCpuStacks(cases.map(row => row.stack));
   assert.equal(projected.methodDetails.attribution, 'nearest-allowlisted-method-on-sampled-stack');
@@ -763,13 +777,15 @@ test('TEST CPU method details retain only known method ancestry and partition un
   const original = JSON.stringify(projected), compact = projectOriginalHostCpuFailure(projected);
   assert.ok(compact);
   assert.deepEqual(compact.methods, { rows: [
-    ['unknown.unknown', 5, 600], ['header.read', 2, 100], ['session-credential.check', 1, 80],
-  ], omitted: 6 });
+    ['unknown.unknown', 11, 2010], ['source-authority.read', 2, 370], ['source-authority.parent', 1, 190],
+  ], omitted: 11 });
   assert.equal(compact.sampledUs, projected.sampledUs);
   assert.equal(JSON.stringify(projected), original, 'failure projection must not mutate the artifact');
-  for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots'])
+  for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots',
+    'familyFor', 'readCurrent', '#assertOriginal', '#assertParent'])
     assert.equal(JSON.stringify(compact).includes(secret), false);
-  for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots'])
+  for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots',
+    'familyFor', 'readCurrent', '#assertOriginal', '#assertParent'])
     assert.equal(JSON.stringify(projected).includes(secret), false);
 });
 

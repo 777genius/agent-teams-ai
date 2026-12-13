@@ -400,6 +400,13 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   assert.equal(env.OPENCODE_BIN_PATH, data.opencode);
   assert.equal(env.HOME, data.home);
   assert(env.APPDATA.startsWith(path.normalize(data.home)));
+  const fixture = { ...data, platform: 'linux', fixture: '/test/fixture.cjs' };
+  const foreign = { NODE_OPTIONS: '--require evil --inspect=0 --max-old-space-size=8192' };
+  assert.equal(isolatedEnvironment(fixture, foreign).NODE_OPTIONS,
+    process.platform === 'linux' ? '--max-old-space-size=4096' : undefined);
+  for (const patch of [{ packaged: true }, { realRuntime: true }, { fixture: undefined },
+    { platform: 'darwin' }, { platform: 'win32' }])
+    assert.equal(isolatedEnvironment({ ...fixture, ...patch }, foreign).NODE_OPTIONS, undefined);
 });
 
 const cmakeDiagnosticCache = 'CMAKE_CACHE_MAJOR_VERSION:INTERNAL=4\nCMAKE_CACHE_MINOR_VERSION:INTERNAL=5\n' +
@@ -725,6 +732,7 @@ test('real diagnostic seed stages its closed peer in the normal private vendor s
       fixtureShim(data.node, data.fixture, 'orchestrator')
     );
     const env = isolatedEnvironment(data, {});
+    assert.equal(env.NODE_OPTIONS, process.platform === 'linux' ? '--max-old-space-size=4096' : undefined);
     const canonicalHome = realpathSync(data.home);
     for (const key of ['APPDATA', 'LOCALAPPDATA']) {
       const directory = env[key];

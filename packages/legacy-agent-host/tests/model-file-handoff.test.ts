@@ -811,6 +811,34 @@ test('historical native Restart permits own retirement but never renews the orig
       );
     }
   );
+  for (const loss of ['owner', 'cutoff'] as const) {
+    await t.test(
+      'initial readonly account observation checks ' + loss + ' before publishing a source',
+      async (context) => {
+        const read = f.management.probes.readReadinessProvenance.bind(f.management.probes);
+        let observed = false;
+        const changed = context.mock.method(
+          f.management.probes,
+          'readReadinessProvenance',
+          (...args: Parameters<typeof read>) => {
+            const result = read(...args);
+            observed = true;
+            if (loss === 'owner') f.denied.add('A');
+            else t.mock.timers.setTime(options.cutoff);
+            return result;
+          }
+        );
+        try {
+          await assert.rejects(captureNativeRestartReadiness(options), { code: 'held' });
+          assert.ok(observed, 'refusal follows the actual initial provenance read');
+        } finally {
+          changed.mock.restore();
+          if (loss === 'owner') f.denied.delete('A');
+          else t.mock.timers.setTime(observationNow);
+        }
+      }
+    );
+  }
   await t.test('a completed readonly observation does not survive a later owner loss', async () => {
     let current = true;
     const rejected = await captureNativeRestartReadiness({

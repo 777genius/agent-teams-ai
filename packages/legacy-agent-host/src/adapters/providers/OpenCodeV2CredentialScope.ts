@@ -94,7 +94,7 @@ class CapturedKey implements CapturedOpenCodeV2Key {
   static async derive(value: CapturedOpenCodeV2Key, original: SecretFingerprintKdf | undefined,
     assertOriginal: () => void): Promise<SecretFingerprint> {
     if (!(value instanceof CapturedKey) || !(#material in value)) held();
-    const check = () => { assertOriginal(); if (!value.isCurrent()) held(); value.readKey(); };
+    const check = () => { assertOriginal(); value.readKey(); };
     check();
     try {
       return await deriveSecretFingerprint({
