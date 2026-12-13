@@ -65,7 +65,14 @@ function readCurrentEntryActivitySources(
   const liveSelections = selected.liveSelections;
   const member = runtimeDigest(selected.member.binding) === currentKey ? selected.member
     : liveSelections.find(row => runtimeDigest(row.source.binding) === currentKey)?.source;
-  if (!member || (observation ? retained.team !== entry.team : !retained.entries.some(row => row === entry)) &&
+  // Live membership keeps the original owner/capture but gives its target a separate Team view.
+  // Its observation already closes the exact retained receipt and target definition above/below.
+  const observedTeam = retained.team === entry.team || observation &&
+    retained.team.owner === entry.team.owner && retained.team.connection === entry.team.connection &&
+    retained.team.capture === entry.team.capture && retained.team.launchId === entry.team.launchId &&
+    runtimeDigest(retained.team.definition.binding) === runtimeDigest(entry.team.definition.binding) &&
+    runtimeDigest(retained.team.definition.scope) === runtimeDigest(entry.team.definition.scope);
+  if (!member || (observation ? !observedTeam : !retained.entries.some(row => row === entry)) &&
       !liveSelections.some(row => runtimeDigest(row.source.binding) === currentKey)) fail();
   if (selected.launchId !== entry.binding.runId ||
       runtimeDigest(member.binding) !== currentKey ||

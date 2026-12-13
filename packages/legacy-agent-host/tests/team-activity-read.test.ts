@@ -8,6 +8,7 @@ import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { readTeamActivity, summarizeTeamActivity } from '../dist/composition/readTeamActivity.js';
 import { readEntryActivitySources, readRuntimeActivitySources } from '../dist/composition/runtimeActivitySources.js';
 import { captureHostCostCommand } from '../dist/team/hostCostCommand.js';
+import { liveRosterHostedTeam } from '../dist/composition/nativeMemberRuntimeCapture.js';
 import type { TeamActivityReadOptions } from '../dist/composition/readTeamActivity.js';
 import type { TeamGrant } from '../dist/team/contracts.js';
 import type { HostedTeam, RuntimeMemberObservation } from '../dist/composition/MemberEntry.js';
@@ -265,6 +266,67 @@ test('original provider classification survives live replacements without borrow
   assert.equal(incomplete.find(source => source.binding.generation === '1')!.provider, undefined);
   assert.equal(incomplete.find(source => source.binding.generation === '2')!.provider, undefined);
   assert.equal(incomplete.find(source => source.binding.generation === '3')!.provider, 'claude');
+});
+
+
+test('live target activity keeps the exact original owner and capture while rejecting foreign lineage', t => {
+  const f = fixture(t), original = f.options.team;
+  const originalCapture = { source: 'TEST-original-capture' }, originalLaunchId = f.intent.binding.runId;
+  original.capture = originalCapture;
+  original.launchId = originalLaunchId;
+  const member = original.definition.members.find(row => row.memberId === f.intent.binding.memberId)!;
+  assert.equal(member.role, 'member');
+  const target = liveRosterHostedTeam(original, { ...member, role: 'member', settings: {} }, {
+    principalId: 'human', delivery: { ...f.intent.binding, teamName: original.definition.binding.teamName },
+  }, 'TEST-live-target-revision');
+  assert.notEqual(target, original);
+  const entry: RuntimeMemberObservation = {
+    team: target, binding: normalizeBinding(f.intent.binding), delivery: f.intent.binding,
+    profile: { teamId: f.intent.binding.teamId, memberId: member.memberId, principalId: 'human',
+      sessionId: 'TEST-live-session', generation: 2, configRevision: 'TEST-live-config', provider: 'claude', cwd: f.root },
+    profilePairs: { configurationDigest: 'a'.repeat(64), baseConfigurationDigest: 'b'.repeat(64) },
+    config: { tenantId: 'TEST-owner', projectId: 'TEST-project', sessionId: 'TEST-live-session',
+      generation: 2, configRevision: 'TEST-live-config', requiredCapabilities: [] },
+    assertOriginal: () => f.options.assertCurrent(),
+    assertProfileIdentity: () => original.owner.withLaunchAuthority('human', 'read', () => {}),
+  };
+  const selected = { memberId: member.memberId, binding: entry.binding, ...entry.profilePairs!,
+    runtimeGeneration: entry.profile.generation, configRevision: entry.config.configRevision,
+    contextDigest: 'c'.repeat(64), skipped: false, timeoutMs: 1000 };
+  const lineage = { launchId: entry.binding.runId, member: selected, recordRequired: true,
+    restorations: [], actions: [], liveSelections: [] };
+  let revokeDuringLineage = false;
+  const launch = { readActivityLineage: () => {
+    const selected = structuredClone(lineage);
+    if (revokeDuringLineage) f.connection.revoke('human');
+    return selected;
+  } } as unknown as RetainedNativeLaunch['launch'];
+  const launches = new Map([[runtimeDigest({ teamId: entry.binding.teamId, launchId: entry.binding.runId }),
+    { team: original, launch, entries: [] }]]);
+  const read = () => readEntryActivitySources(entry, launches);
+  const expected = [{ binding: entry.binding, team: target, costScope: runtimeDigest(entry.binding),
+    provider: 'claude', recordRequired: true }];
+  assert.deepEqual(read(), expected, 'an Add has no predecessor edge and keeps its actual source owner');
+  const foreignOwner = fixture(t).options.team.owner;
+  const held = (change: () => void, restore: () => void) => {
+    change(); try { assert.throws(read, { code: 'hold' }); } finally { restore(); }
+  };
+  held(() => { target.owner = foreignOwner; }, () => { target.owner = original.owner; });
+  held(() => { target.connection = { ...original.connection }; }, () => { target.connection = original.connection; });
+  held(() => { target.capture = structuredClone(originalCapture); }, () => { target.capture = originalCapture; });
+  held(() => { target.launchId = 'TEST-other-launch'; }, () => { target.launchId = originalLaunchId; });
+  held(() => { target.definition.scope.workspaceId = 'TEST-other-workspace'; },
+    () => { target.definition.scope.workspaceId = original.definition.scope.workspaceId; });
+  held(() => { target.definition.binding.teamName = 'test-foreign-team'; },
+    () => { target.definition.binding.teamName = original.definition.binding.teamName; });
+  held(() => { lineage.member = { ...selected, configRevision: 'TEST-replaced-config' }; },
+    () => { lineage.member = selected; });
+  held(() => { lineage.member = { ...selected, binding: { ...selected.binding, generation: 'TEST-replaced-generation' } }; },
+    () => { lineage.member = selected; });
+  assert.deepEqual(read(), expected);
+  revokeDuringLineage = true;
+  assert.throws(read, { code: 'forbidden' }, 'authority lost during the lineage read is rejected by the closing guard');
+  assert.throws(read, { code: 'forbidden' }, 'the next read still requires original Team read authority');
 });
 
 test('actual normalized content/tool/usage/compaction facts remain scoped to original task after reassignment', (t) => {

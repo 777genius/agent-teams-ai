@@ -12,6 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {prepareNativeDesktopEnvironment} from './opencode-native-desktop-environment.ts';
 import {startGroupChatModelServer} from './group-chat-model-server.ts';
 import {CdpClient} from './comment-notification/cdp.mjs';
+import {readCreateCheckDiagnostics} from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
 readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
@@ -360,6 +361,8 @@ result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
  result.hostStartup=projectWindowsHostStartupLogs(logs);
+ if(result.phase==='create-real-team') result.createChecks=await readCreateCheckDiagnostics(
+   env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
  try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}
  catch{/* Preserve the original product failure. */}
  // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.

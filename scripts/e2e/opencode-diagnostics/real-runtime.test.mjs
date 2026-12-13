@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
+import { readCreateCheckDiagnostics, retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 
 import {
   closeProviderManageDialog,
@@ -400,4 +400,80 @@ test('existing Host stages and finite outcomes remain available before the Host 
     phase: 'config-witness', code: 'held', status: null, source: 'OpenCodeManagementHost',
     line: 270, column: 10 }]);
   assert.equal(receipt.hostStagesTruncated, false);
+});
+
+async function createCheckFixture(t) {
+  const root = await mkdtemp(path.join(tmpdir(), 'TEST-oc-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userData = path.join(root, 'user-data'), logs = path.join(userData, 'logs');
+  await mkdir(logs, { recursive: true });
+  return { userData, logs };
+}
+function createCheckLog(value, overrides = {}) {
+  return JSON.stringify({ v: 1, process: 'main', level: 'diagnostic', namespace: 'IPC:AgentBackend',
+    t: 'TEST-private-timestamp', message: `Create check ${JSON.stringify(value)}`, ...overrides }) + '\n';
+}
+
+test('Create failure evidence keeps only closed stage/reason from both original log files', async t => {
+  const { userData, logs } = await createCheckFixture(t);
+  const values = ['capture', 'draft', 'prepare'].flatMap(stage =>
+    ['invalid', 'conflict', 'busy', 'held', 'hold', 'unavailable'].map(reason => ({ stage, reason })));
+  const rotated = values.slice(0, 9).map(value => createCheckLog(value)).join('');
+  const current = values.slice(9).map(value => createCheckLog(value, { extra: 'TEST-private-secret' })).join('');
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), rotated);
+  await writeFile(path.join(logs, 'app-errors.ndjson'), current);
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt, { schemaVersion: 1, observationOnly: true,
+    files: [{ kind: 'rotated', state: 'read' }, { kind: 'current', state: 'read' }], checks: values, truncated: false });
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+  assert.equal(await readFile(path.join(logs, 'app-errors.1.ndjson'), 'utf8'), rotated);
+  assert.equal(await readFile(path.join(logs, 'app-errors.ndjson'), 'utf8'), current);
+});
+
+test('Create projection rejects malformed, foreign and free-form records without exporting them', async t => {
+  const { userData, logs } = await createCheckFixture(t);
+  const valid = { stage: 'prepare', reason: 'held' }, privateValue = 'TEST-private-key-prompt-and-path';
+  const invalid = [null, [], privateValue, { ...valid, stage: privateValue },
+    { ...valid, reason: privateValue }, { ...valid, error: privateValue }, { stage: 'prepare' }];
+  const foreign = [{ v: 2 }, { process: 'renderer' }, { level: 'warn' },
+    { namespace: privateValue }, { message: privateValue }, { message: { privateValue } }];
+  await writeFile(path.join(logs, 'app-errors.ndjson'), '{broken\n' +
+    invalid.map(value => createCheckLog(value)).join('') +
+    foreign.map(value => createCheckLog(valid, value)).join('') + createCheckLog(valid));
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.checks, [valid]); assert.equal(receipt.truncated, false);
+  assert(!JSON.stringify(receipt).includes(privateValue));
+});
+
+test('Create evidence reports missing/refused inputs and read failures without an admission claim', async t => {
+  const { userData, logs } = await createCheckFixture(t);
+  await writeFile(path.join(logs, 'app-errors.2.ndjson'), createCheckLog({ stage: 'draft', reason: 'invalid' }));
+  const missing = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(missing.files, [{ kind: 'rotated', state: 'missing' }, { kind: 'current', state: 'missing' }]);
+  assert.deepEqual(missing.checks, []); assert.equal(missing.observationOnly, true);
+  for (const value of [undefined, 'relative/user-data', path.dirname(userData)]) {
+    const refused = await readCreateCheckDiagnostics(value);
+    assert.deepEqual(refused.files, [{ kind: 'rotated', state: 'refused' }, { kind: 'current', state: 'refused' }]);
+    assert.deepEqual(refused.checks, []);
+  }
+  await mkdir(path.join(logs, 'app-errors.ndjson'));
+  const failed = await readCreateCheckDiagnostics(userData);
+  assert(['refused', 'unavailable'].includes(failed.files[1].state));
+  assert.deepEqual(failed.checks, []); assert.equal(failed.observationOnly, true);
+});
+
+test('Create evidence preserves the existing byte/line bounds and marks row overflow across rotation', async t => {
+  const { userData, logs } = await createCheckFixture(t);
+  const first = { stage: 'capture', reason: 'unavailable' }, last = { stage: 'prepare', reason: 'hold' };
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), createCheckLog(first).repeat(64));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), createCheckLog(last));
+  const overflow = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(overflow.checks, [...Array(63).fill(first), last]); assert.equal(overflow.truncated, true);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  const row = createCheckLog(last).trimEnd(), exact = Buffer.alloc(2 * 1024 * 1024, 32);
+  exact.write(row.padEnd(16_384) + '\n' + row.padEnd(16_385) + '\n');
+  await writeFile(path.join(logs, 'app-errors.ndjson'), exact);
+  const bounded = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(bounded.files, [{ kind: 'rotated', state: 'refused' }, { kind: 'current', state: 'read' }]);
+  assert.deepEqual(bounded.checks, [last]); assert.equal(bounded.truncated, false);
 });
