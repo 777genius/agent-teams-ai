@@ -134,6 +134,9 @@ function fixture() {
     events: string[] = [];
   const lostReplies = new Set<string>(),
     unknownReads = new Map<string, number>();
+  // Launched before, then a saved roster change after Stop: no current launch, not never-launched.
+  const launchedBefore = new Set<string>(),
+    released = new Set<string>();
   const completed = new Map<string, typeof sessions extends Map<string, infer T> ? T : never>();
   const request = vi.fn<ConstructorParameters<typeof BackendOperationsFacade>[0]['request']>(
     async (handle, command): Promise<JsonValue> => {
@@ -146,7 +149,7 @@ function fixture() {
           value: {
             teamName: name,
             revision: 'a'.repeat(64),
-            ...(!launches.has(id) ? { runtimeNeverLaunched: true } : {}),
+            ...(!launches.has(id) && !launchedBefore.has(id) ? { runtimeNeverLaunched: true } : {}),
             feed: {
               streamId: '11111111-1111-4111-8111-111111111111',
               sequence: 0,
@@ -159,8 +162,18 @@ function fixture() {
           },
         };
       }
-      if (command.method === 'team.launch.read')
+      if (command.method === 'team.launch.read') {
+        const proof =
+          !!command.payload &&
+          typeof command.payload === 'object' &&
+          !Array.isArray(command.payload) &&
+          command.payload.requireReleased === true;
+        if (proof && !launches.has(id))
+          return released.has(id)
+            ? { ok: true, value: null }
+            : { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-release-unproven' };
         return { ok: true, value: structuredClone(launches.get(id) ?? null) };
+      }
       if (command.method !== 'runtime.read' && command.method !== 'runtime.stop')
         throw new Error('Unexpected operation');
       if (!command.payload || typeof command.payload !== 'object' || Array.isArray(command.payload))
@@ -255,6 +268,8 @@ function fixture() {
     events,
     lostReplies,
     unknownReads,
+    launchedBefore,
+    released,
     request,
     contexts,
     feature,
@@ -376,6 +391,32 @@ describe('local Host budget stop uses the original ordinary lifecycle', () => {
       ).toHaveLength(2);
       expect(f.sessions.get(f.foreign)!.attached).toBe(true);
       expect(f.warn.mock.calls.length).toBeGreaterThan(1);
+    }
+  );
+
+  it.each([false, true])(
+    'stops the running sibling of a child edited after Stop only with its released proof (%s)',
+    async (proven) => {
+      const f = fixture(),
+        [edited, running] = f.children;
+      f.launches.delete(edited);
+      f.launchedBefore.add(edited);
+      if (proven) f.released.add(edited);
+      await f.publish();
+      expect(f.effects).toEqual(proven ? [running] : []);
+      if (proven) expect(f.warn).not.toHaveBeenCalled();
+      else expect(f.warn).toHaveBeenCalledOnce();
+      // The proof read passes the real Main operation validation unchanged.
+      expect(
+        f.request.mock.calls.some(
+          ([handle, command]) =>
+            handle.handleId === edited &&
+            command.method === 'team.launch.read' &&
+            JSON.stringify(command.payload) === JSON.stringify({ requireReleased: true })
+        )
+      ).toBe(true);
+      expect(f.sessions.get(f.foreign)).toMatchObject({ attached: true, custody: 'owned' });
+      expect(f.legacyStop).not.toHaveBeenCalled();
     }
   );
 

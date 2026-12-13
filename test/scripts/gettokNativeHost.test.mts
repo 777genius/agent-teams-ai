@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import {
   currentHostTurnFailure,
   readNativeDenialWitness,
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
+import { readCurrentNativeDenialRequestId } from '../../scripts/e2e/gettok-native/nativeDenialProof.mts';
 import { captureNativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
 import {
   assertManagedNativeRestartRequests,
@@ -128,13 +130,13 @@ await test('allowance proof requires the exact failed Host delivery, never nearb
   );
 });
 
-await test('server witness requires the current public tag, actual 402 and the exact native paid-limit code', async (t) => {
+await test('server witness requires the original response UUID, actual 402 and the exact native paid-limit code', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'native-denial-proof-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const filename = path.join(directory, 'denial.json');
   const since = Date.now();
   const valid = {
-    messageId,
+    requestId: messageId,
     status: 402,
     code: 'native_subscription_allowance_exhausted',
     observedAt: new Date(since).toISOString(),
@@ -147,7 +149,7 @@ await test('server witness requires the current public tag, actual 402 and the e
     (await readNativeDenialWitness(filename, messageId, since))?.code,
     'native_subscription_allowance_exhausted'
   );
-  await publish({ ...valid, messageId: 'older-message' });
+  await publish({ ...valid, requestId: '22345678-1234-1234-1234-123456789abc' });
   assert.equal(await readNativeDenialWitness(filename, messageId, since), null);
   await publish({ ...valid, observedAt: new Date(since - 1).toISOString() });
   assert.equal(await readNativeDenialWitness(filename, messageId, since), null);
@@ -162,6 +164,8 @@ await test('server witness requires the current public tag, actual 402 and the e
     { ...valid, code: 'NATIVE_ALLOWANCE_UNAVAILABLE' },
     { ...valid, code: 'RATE_LIMIT' },
     { ...valid, observedAt: 'invalid' },
+    { ...valid, requestId: 'invalid' },
+    { ...valid, requestId: messageId.toUpperCase() },
     { ...valid, prompt: 'PRIVATE_PROMPT_MUST_NOT_REACH_EVIDENCE' },
   ]) {
     await publish(value);
@@ -174,6 +178,313 @@ await test('server witness requires the current public tag, actual 402 and the e
     await chmod(filename, 0o644);
     await assert.rejects(() => readNativeDenialWitness(filename, messageId, since));
   }
+});
+
+await test('native refusal joins one fresh USER part to its own same-session APIError', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'native-denial-store-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dataRoot = path.join(directory, 'data');
+  await mkdir(path.join(dataRoot, 'opencode'), { recursive: true });
+  const marker = path.join(directory, '.gettok-native-e2e-owner');
+  await writeFile(marker, directory, { mode: 0o600 });
+  const file = path.join(dataRoot, 'opencode', 'opencode.db');
+  const database = new DatabaseSync(file);
+  t.after(() => database.close());
+  database.exec(`PRAGMA journal_mode = WAL;
+    CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+    CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, data TEXT);`);
+  const since = Date.now();
+  const requestId = '22345678-1234-1234-1234-123456789abc';
+  const tag = `HOST_GETTOK_DENIAL_${messageId}`;
+  const fresh = () => {
+    const user = {
+      id: 'msg_user',
+      session_id: 'ses_current',
+      time_created: since,
+      data: { role: 'user', time: { created: since }, system: `PRIVATE_SYSTEM ${tag}` },
+    };
+    const api = {
+      statusCode: 402,
+      isRetryable: false,
+      responseHeaders: {
+        'X-TokenRouter-Request-ID': requestId,
+        'set-cookie': 'PRIVATE_COOKIE',
+      } as Record<string, string>,
+      responseBody: JSON.stringify({
+        error: {
+          type: 'insufficient_quota',
+          code: 'native_subscription_allowance_exhausted',
+          message: 'PRIVATE_ERROR',
+        },
+      }),
+      message: 'PRIVATE_PROMPT',
+    };
+    const assistant = {
+      id: 'msg_assistant',
+      session_id: 'ses_current',
+      time_created: since + 1,
+      data: {
+        role: 'assistant',
+        parentID: user.id,
+        time: { created: since + 1 },
+        error: { name: 'APIError', data: api },
+      },
+    };
+    const part = {
+      id: 'prt_user',
+      message_id: user.id,
+      session_id: user.session_id,
+      data: {
+        type: 'text',
+        text: `Output only this exact token: ${tag}`,
+        synthetic: false,
+        ignored: false,
+      },
+    };
+    return { user, assistant, api, part, messages: [user, assistant], parts: [part] };
+  };
+  const seed = (state: ReturnType<typeof fresh>) => {
+    database.exec('DELETE FROM part; DELETE FROM message;');
+    for (const row of state.messages)
+      database
+        .prepare('INSERT INTO message VALUES (?, ?, ?, ?)')
+        .run(row.id, row.session_id, row.time_created, JSON.stringify(row.data));
+    for (const row of state.parts)
+      database
+        .prepare('INSERT INTO part VALUES (?, ?, ?, ?)')
+        .run(row.id, row.message_id, row.session_id, JSON.stringify(row.data));
+  };
+  const read = () => readCurrentNativeDenialRequestId(dataRoot, messageId, since);
+  seed(fresh());
+  const version = database.prepare('PRAGMA data_version').get();
+  const observed = await read();
+  assert.equal(observed, requestId);
+  assert(!JSON.stringify(observed).includes('PRIVATE_'));
+  assert.deepEqual(database.prepare('PRAGMA data_version').get(), version);
+  const witness = path.join(directory, 'denial.json');
+  await writeFile(
+    witness,
+    JSON.stringify({
+      requestId,
+      status: 402,
+      code: 'native_subscription_allowance_exhausted',
+      observedAt: new Date(since).toISOString(),
+    }),
+    { mode: 0o600 }
+  );
+  assert.equal((await readNativeDenialWitness(witness, observed!, since))?.requestId, requestId);
+  assert.equal(await readNativeDenialWitness(witness, messageId, since), null);
+  const negatives: [string, (state: ReturnType<typeof fresh>) => void][] = [
+    [
+      'system field alone',
+      (s) => {
+        s.part.data.text = 'unrelated current user';
+      },
+    ],
+    [
+      'system role',
+      (s) => {
+        s.user.data.role = 'system';
+      },
+    ],
+    [
+      'assistant part',
+      (s) => {
+        s.part.message_id = s.assistant.id;
+      },
+    ],
+    [
+      'reasoning part',
+      (s) => {
+        s.part.data.type = 'reasoning';
+      },
+    ],
+    [
+      'synthetic part',
+      (s) => {
+        s.part.data.synthetic = true;
+      },
+    ],
+    [
+      'ignored part',
+      (s) => {
+        s.part.data.ignored = true;
+      },
+    ],
+    [
+      'historical user',
+      (s) => {
+        s.user.time_created = since - 1;
+        s.user.data.time.created = since - 1;
+      },
+    ],
+    [
+      'historical error',
+      (s) => {
+        s.assistant.data.time.created = since - 1;
+      },
+    ],
+    [
+      'another parent',
+      (s) => {
+        s.assistant.data.parentID = 'msg_older';
+      },
+    ],
+    [
+      'another error session',
+      (s) => {
+        s.assistant.session_id = 'ses_other';
+      },
+    ],
+    [
+      'another part session',
+      (s) => {
+        s.part.session_id = 'ses_other';
+      },
+    ],
+    [
+      'tag prefix',
+      (s) => {
+        s.part.data.text += 'Z';
+      },
+    ],
+    [
+      'tag trailing separator',
+      (s) => {
+        s.part.data.text += '-';
+      },
+    ],
+    [
+      'repeated tag',
+      (s) => {
+        s.part.data.text += ` ${tag}`;
+      },
+    ],
+    [
+      'two current user parts',
+      (s) => {
+        s.parts.push({ ...s.part, id: 'prt_second' });
+      },
+    ],
+    [
+      'two current parents',
+      (s) => {
+        s.messages.push({ ...s.user, id: 'msg_other' });
+        s.parts.push({ ...s.part, id: 'prt_other', message_id: 'msg_other' });
+      },
+    ],
+    [
+      'conflicting errors',
+      (s) => {
+        s.messages.push({ ...s.assistant, id: 'msg_other_error' });
+      },
+    ],
+    [
+      'UUID from another error',
+      (s) => {
+        s.messages.push({
+          ...s.assistant,
+          id: 'msg_other_error',
+          data: {
+            ...s.assistant.data,
+            parentID: 'msg_older',
+            error: { name: 'APIError', data: { ...s.api } },
+          },
+        });
+        s.api.responseHeaders = {};
+      },
+    ],
+    [
+      'non-API error',
+      (s) => {
+        s.assistant.data.error.name = 'UnknownError';
+      },
+    ],
+    [
+      'nonterminal retry',
+      (s) => {
+        s.api.isRetryable = true;
+      },
+    ],
+    [
+      'nearby status',
+      (s) => {
+        s.api.statusCode = 429;
+      },
+    ],
+    [
+      'old ordinary code',
+      (s) => {
+        s.api.responseBody = s.api.responseBody.replace(
+          'native_subscription_allowance_exhausted',
+          'USAGE_LIMIT_EXCEEDED'
+        );
+      },
+    ],
+    [
+      'wrong error type',
+      (s) => {
+        s.api.responseBody = s.api.responseBody.replace('insufficient_quota', 'rate_limit');
+      },
+    ],
+    [
+      'malformed response',
+      (s) => {
+        s.api.responseBody = '{';
+      },
+    ],
+    [
+      'missing response UUID',
+      (s) => {
+        s.api.responseHeaders = {};
+      },
+    ],
+    [
+      'malformed response UUID',
+      (s) => {
+        s.api.responseHeaders['X-TokenRouter-Request-ID'] = 'not-a-uuid';
+      },
+    ],
+    [
+      'noncanonical response UUID',
+      (s) => {
+        s.api.responseHeaders['X-TokenRouter-Request-ID'] = requestId.toUpperCase();
+      },
+    ],
+    [
+      'conflicting duplicate header',
+      (s) => {
+        s.api.responseHeaders['x-tokenrouter-request-id'] = messageId;
+      },
+    ],
+    [
+      'oversized error envelope',
+      (s) => {
+        s.api.responseBody = ' '.repeat(8193);
+      },
+    ],
+  ];
+  for (const [name, mutate] of negatives)
+    await t.test(name, async () => {
+      const state = fresh();
+      mutate(state);
+      seed(state);
+      assert.equal(await read(), null);
+    });
+  seed(fresh());
+  database
+    .prepare('UPDATE message SET data = ? WHERE id = ?')
+    .run('PRIVATE_BROKEN_JSON', 'msg_user');
+  await assert.rejects(read, { message: 'Invalid native denial JSON' });
+  seed(fresh());
+  database.prepare('UPDATE part SET data = ?').run('x'.repeat(65537));
+  await assert.rejects(read, /field limit/);
+  seed(fresh());
+  const insert = database.prepare('INSERT INTO message VALUES (?, ?, ?, ?)');
+  for (let index = 0; index < 255; index++) insert.run(`msg_${index}`, 'ses_other', since, '{}');
+  await assert.rejects(read, /row limit/);
+  await rm(marker);
+  await assert.rejects(read, /owner_unverified/);
 });
 
 await test('Host Usage queries the opaque selection while retained paid and ordinary ownership stays canonical', async (t) => {

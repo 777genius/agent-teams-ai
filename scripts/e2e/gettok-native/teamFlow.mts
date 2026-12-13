@@ -735,6 +735,7 @@ export async function assertColdSavedTeam(
     assert(profile.groupName);
     assert(await target.getByRole('tab', { name: profile.groupName, exact: true }).isVisible());
   }
+  await activeTab.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: path.join(desktop.dirs.evidence, 'native-profile-cold-reopen.png'),
     fullPage: true,

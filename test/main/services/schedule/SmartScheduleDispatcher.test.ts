@@ -175,6 +175,37 @@ describe('SmartScheduleDispatcher (source-level dispatch E2E)', () => {
     expect(invoke.mock.calls.filter(([request]) => request.operation === 'task.start')).toHaveLength(1);
   });
 
+  it('reads a Host team edited after Stop as offline only with the Host released proof', async () => {
+    const selection = 'host-team:TEST-handle';
+    let released = false;
+    const invoke = vi.fn<CapturedHostScheduleTarget['invoke']>(async request => {
+      switch (request.operation) {
+        case 'team.roster.read': return { ok: true, value: { revision: 'TEST-edited-roster', removedMembers: [],
+          members: [{ memberId: 'TEST-member', name: 'alice', role: 'member', settings: {} }] } };
+        // Launched before: no runtimeNeverLaunched, and the saved edit left no current launch.
+        case 'team.snapshot': return { ok: true, value: { teamName: selection, revision: 'TEST-revision',
+          feed: { streamId: 'TEST-stream', sequence: 0, cursor: 'TEST-cursor' }, members: [], tasks: [], messages: [],
+          kanbanState: { teamName: selection, reviewers: [], tasks: {} } } };
+        case 'team.launch.read':
+          if (!(request.payload as { requireReleased?: true }).requireReleased) return { ok: true, value: null };
+          return released ? { ok: true, value: null } : { ok: false, code: 'hold', outcome: 'unknown' };
+        default: throw new Error('Unexpected TEST scheduled operation');
+      }
+    });
+    const target: CapturedHostScheduleTarget = { target: { kind: 'host', contextId: 'TEST-context',
+      handleId: 'TEST-handle', ownerResourceRef: 'TEST-owner', teamResourceRef: 'TEST-team' },
+      isCurrent: () => true, invoke, prepareModels: async () => { throw new Error('Unexpected TEST model preparation'); } };
+    const adapter = new HostSmartScheduleRuntimeAdapter({ target, selection, runId: 'TEST-occurrence',
+      getPreviousRuns: async () => [] });
+    await expect(adapter.isTeamAlive(selection)).rejects.toThrow('Scheduled launch state is unavailable');
+    released = true;
+    expect(await adapter.isTeamAlive(selection)).toBe(false);
+    expect(await adapter.isTeamLaunching(selection)).toBe(false);
+    expect(await adapter.getMemberStatuses(selection)).toMatchObject({
+      runId: null, statuses: { alice: { status: 'offline' } } });
+    expect(invoke.mock.calls.filter(([request]) => request.operation === 'runtime.read')).toHaveLength(0);
+  });
+
   it('awaits the final owner check after task creation before starting a task', async () => {
     enableTaskFirstPorts();
     let busy = false;

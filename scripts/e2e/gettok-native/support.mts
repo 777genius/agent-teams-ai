@@ -29,6 +29,7 @@ export interface Locator {
   filter(options: { hasText?: string | RegExp; has?: Locator }): Locator;
   first(): Locator;
   nth(index: number): Locator;
+  scrollIntoViewIfNeeded(options?: { timeout?: number }): Promise<void>;
   count(): Promise<number>;
   getAttribute(name: string): Promise<string | null>;
   textContent(): Promise<string | null>;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 
+import { nativeRequestIdPattern, readCurrentNativeDenialRequestId } from './nativeDenialProof.mts';
 import { sendTurn } from './runtimeProof.mts';
 import { invoke, invokeBounded, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -19,9 +20,10 @@ import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/shared/constants/op
 /** The test-only server observer retains public facts from the original handler. */
 export async function readNativeDenialWitness(
   filename: string,
-  messageId: string,
+  requestId: string,
   since: number
-): Promise<{ messageId: string; status: 402; code: string; observedAt: string } | null> {
+): Promise<{ requestId: string; status: 402; code: string; observedAt: string } | null> {
+  assert(nativeRequestIdPattern.test(requestId));
   let raw: string;
   try {
     const metadata = await lstat(filename);
@@ -42,8 +44,9 @@ export async function readNativeDenialWitness(
     throw error;
   }
   assert(observed && typeof observed === 'object' && !Array.isArray(observed));
-  assert.deepEqual(Object.keys(observed).sort(), ['code', 'messageId', 'observedAt', 'status']);
-  if (observed.messageId !== messageId) return null;
+  assert.deepEqual(Object.keys(observed).sort(), ['code', 'observedAt', 'requestId', 'status']);
+  assert(typeof observed.requestId === 'string' && nativeRequestIdPattern.test(observed.requestId));
+  if (observed.requestId !== requestId) return null;
   assert.equal(
     observed.status,
     402,
@@ -58,7 +61,7 @@ export async function readNativeDenialWitness(
     typeof observed.observedAt === 'string' && Number.isFinite(Date.parse(observed.observedAt))
   );
   if (Date.parse(observed.observedAt) < since) return null;
-  return { messageId, status: 402, code: observed.code, observedAt: observed.observedAt };
+  return { requestId, status: 402, code: observed.code, observedAt: observed.observedAt };
 }
 
 /** A nearby session error or an older failed turn cannot witness this dispatch. */
@@ -302,7 +305,13 @@ export async function expectAllowanceRefusal(
         expectedMemberId
       );
       if (!failure) return false;
-      const matched = await readNativeDenialWitness(denialWitness, messageId, startedAt);
+      const requestId = await readCurrentNativeDenialRequestId(
+        desktop.dirs.data,
+        messageId,
+        startedAt
+      );
+      if (!requestId) return false;
+      const matched = await readNativeDenialWitness(denialWitness, requestId, startedAt);
       if (!matched) return false;
       // Persist only the allowlisted owner refusal, never raw runtime diagnostics.
       return {

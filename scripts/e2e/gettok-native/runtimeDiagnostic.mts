@@ -60,7 +60,7 @@ async function readJson(filename: string, maximum = 262_144, privateOwner = fals
     await file.close();
   }
 }
-async function verifyFixtureDataRoot(dataRoot: string): Promise<void> {
+export async function verifyFixtureDataRoot(dataRoot: string): Promise<void> {
   const canonical = await realpath(dataRoot),
     root = path.dirname(canonical);
   if (canonical !== dataRoot || path.basename(canonical) !== 'data')

@@ -103,6 +103,8 @@ function fixture() {
     processAlive: vi.fn(),
     getAllTasks: vi.fn().mockResolvedValue([]),
   } as unknown as TeamsAPI;
+  // An absent launch of a launched Team stays unknown unless the Host proves it released.
+  const releaseProof = { released: false };
   const backend: AgentBackendApi = {
     getConnections: vi.fn().mockResolvedValue({
       state: 'ready',
@@ -111,18 +113,22 @@ function fixture() {
     invoke: vi.fn().mockImplementation(async (request) =>
       request.operation === 'team.messages.page'
         ? mockOwnerMessagesPage(snapshot, request.payload)
-        : {
-            ok: true,
-            value:
-              request.operation === 'team.launch.read'
-                ? null
-                : request.operation === 'process.list'
-                  ? structuredClone(snapshot.processes ?? [])
-                  : structuredClone(snapshot),
-          }
+        : request.operation === 'team.launch.read' && request.payload.requireReleased
+          ? releaseProof.released
+            ? { ok: true, value: null }
+            : { ok: false, code: 'hold', outcome: 'unknown' }
+          : {
+              ok: true,
+              value:
+                request.operation === 'team.launch.read'
+                  ? null
+                  : request.operation === 'process.list'
+                    ? structuredClone(snapshot.processes ?? [])
+                    : structuredClone(snapshot),
+            }
     ),
   };
-  return { key, snapshot, legacy, backend };
+  return { key, snapshot, legacy, backend, releaseProof };
 }
 
 function savedDescription(f: ReturnType<typeof fixture>) {
@@ -1017,6 +1023,32 @@ describe('authoritative never-launched Host teams', () => {
     const teams = createHostTeamsApi(f.legacy, f.backend);
     expect((await teams.getData(f.key)).isAlive).toBeUndefined();
     await expect(teams.processAlive(f.key)).rejects.toThrow('runtime state unavailable');
+  });
+
+  it('shows a Team stopped before a saved roster change offline only with the Host released proof', async () => {
+    const f = fixture();
+    f.snapshot.members.push({ name: 'bob', role: 'member' });
+    const configuration = savedDescription(f);
+    configuration.members[1].settings = { providerId: 'codex', model: 'TEST-saved-model' };
+    const unavailableSettings = 'Captured runtime settings are unavailable for some team members.';
+    const teams = createHostTeamsApi(f.legacy, f.backend);
+    const unproven = await teams.getData(f.key);
+    expect(unproven.isAlive).toBeUndefined();
+    expect(unproven.warnings).toContain(unavailableSettings);
+    await expect(teams.processAlive(f.key)).rejects.toThrow('runtime state unavailable');
+    f.releaseProof.released = true;
+    const data = await teams.getData(f.key);
+    expect(data.isAlive).toBe(false);
+    expect(data.warnings ?? []).not.toContain(unavailableSettings);
+    expect(await teams.processAlive(f.key)).toBe(false);
+    const proofs = vi
+      .mocked(f.backend.invoke)
+      .mock.calls.filter(
+        ([request]) => request.operation === 'team.launch.read' && request.payload.requireReleased
+      );
+    expect(proofs.length).toBeGreaterThan(0);
+    for (const [request] of proofs) expect(request.payload).toEqual({ requireReleased: true });
+    expect(f.legacy.getData).not.toHaveBeenCalled();
   });
 
   it('does not override attached or uncertain current capture, or pending cleanup', async () => {

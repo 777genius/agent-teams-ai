@@ -631,6 +631,7 @@ for (const kind of ['FULL', 'MIXED']) {
             GOOGLE_APPLICATION_CREDENTIALS: root, NODE_OPTIONS: '--require=/TEST/no-load',
             NODE_PATH: root, LD_PRELOAD: '/TEST/no-load', HTTP_PROXY: 'http://TEST.invalid',
             AGENT_TEAMS_VITEST_TEMP_CLEANUP_DONE: '1',
+            NoDefaultCurrentDirectoryInExePath: '1',
           })) {
             const candidate = { ...runEnv, [key]: injected };
             save({ version: 1, kind, env: candidate });
@@ -659,6 +660,12 @@ for (const kind of ['FULL', 'MIXED']) {
             VITEST_WORKER_ID: '1', VITEST_POOL_ID: '1',
           }, kind));
           assertRejected({ ...runEnv, VITEST_MODE: 'WATCH' });
+          assert.doesNotThrow(() => assertOwnedSmokeEnvironment({ ...runEnv,
+            NoDefaultCurrentDirectoryInExePath: '1',
+          }, kind));
+          for (const value of ['0', '2', 'true', '', '1\n', '1\r', 1])
+            assertRejected({ ...runEnv, NoDefaultCurrentDirectoryInExePath: value });
+          assertRejected({ ...runEnv, TEST_UNKNOWN_NUMERIC_ENV: '1' });
 
           // Even matching env AND self-authored project metadata cannot authorize arbitrary layout.
           const external = fs.mkdtempSync(path.join(root, 'external-TEST-'));

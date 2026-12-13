@@ -185,7 +185,15 @@ replacement/exit/custody/storage-lock policy belongs to Desktop composition.
 
 `team.launch.read/start/retry` is also available through the finite captured Desktop
 facade. With no Runtime profile, an authorized `read` returns null; start/retry refuse
-before allocation. Ordinary Team presence and Stop consume Launch/Runtime state while
+before allocation. A saved roster change after Stop also leaves no current launch.
+`read` with `requireReleased: true` (never with `launchId`) still returns a current
+launch unchanged; without one it returns null only with the stopped proof every
+definition edit requires (no launch of the Team in flight, every retained launch and
+original delivery released) and otherwise refuses with `hold`
+(`runtime-release-unproven`). Checking retained launches needs Team admin authority, so
+a read-only principal never proves a launched Team stopped. A launch still capturing,
+with no runtime allocated yet, reads like a never-launched Team. Ordinary Team presence
+and Stop consume Launch/Runtime state while
 product snapshots remain free of inferred native/process/session provenance. This does
 not qualify ordinary Launch/Resume controls or full Desktop cutover.
 

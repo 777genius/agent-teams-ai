@@ -218,7 +218,7 @@ export function GetTokModelPane({
                           data-testid="gettok-profile-option"
                           data-group-id={profile.groupId}
                           data-subscription-id={profile.subscriptionId}
-                          className="min-h-9"
+                          className="min-h-9 focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           {profile.name}
                         </TabsTrigger>

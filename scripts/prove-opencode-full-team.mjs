@@ -116,6 +116,8 @@ const VITEST_ENV_VALUES = {
   VITEST_WORKER_ID: /^\d+$/,
   VITEST_POOL_ID: /^\d+$/,
   TINYPOOL_WORKER_ID: /^\d+$/,
+  // Pinned Claude SDK 0.3.305 sets this literal while the Host schema export loads.
+  NoDefaultCurrentDirectoryInExePath: /^1$(?![\s\S])/,
   // Vite supplies these constants inside the Node test worker.
   PROD: /^(?:|false)$/,
   DEV: /^(?:1|true)$/,
