@@ -712,6 +712,8 @@ export function isolatedEnvironment(data, inherited = process.env) {
     if (allowed.has(key.toLowerCase())) env[key.toUpperCase() === 'PATH' ? 'PATH' : key] = value;
   return {
     ...env,
+    ...(process.platform === 'linux' && data.platform === 'linux' && data.fixture && !data.packaged && !data.realRuntime
+      ? { NODE_OPTIONS: '--max-old-space-size=4096' } : {}),
     pnpm_config_verify_deps_before_run: 'false',
     HOME: data.home,
     USERPROFILE: data.home,

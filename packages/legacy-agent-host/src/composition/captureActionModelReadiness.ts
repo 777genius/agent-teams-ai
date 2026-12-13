@@ -487,24 +487,29 @@ export async function captureNativeRestartReadiness(options: {
         ...(account ? { accountDigest: account.digest } : {}),
       };
     });
-  const original = read();
+  const readCurrent = () => {
+    if (observingRead) held();
+    provenance.assertCurrent();
+    let observed: ReturnType<typeof read> | undefined;
+    // This private reader only inspects retained source/account metadata. Repeated
+    // callbacks share one original observation; no await or allocation enters it.
+    observingRead = true;
+    try {
+      provenance.assertCurrent(() => (observed = read()));
+    } finally {
+      observingRead = false;
+      provenance.assertCurrent();
+    }
+    return observed ?? held();
+  };
+  const original = readCurrent();
   if (!managementValuesEqual(initial, original) || !managementValuesEqual(source, readSource()))
     held();
   return {
     reference,
     original,
     assertCurrent() {
-      if (observingRead) held();
-      provenance.assertCurrent();
-      // This private reader only inspects retained source/account metadata. Repeated
-      // callbacks share one original observation; no await or allocation enters it.
-      observingRead = true;
-      try {
-        provenance.assertCurrent(read);
-      } finally {
-        observingRead = false;
-        provenance.assertCurrent();
-      }
+      readCurrent();
     },
   };
 }

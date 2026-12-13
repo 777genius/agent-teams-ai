@@ -436,7 +436,7 @@ export class PreparedOpenCodeConfigurationSource {
           !managementValuesEqual(expected, this.#reference)) changed();
     };
     const isCurrent = () => { try { current(); return true; } catch { return false; } };
-    current();
+    if (inspectCaptured !== undefined) current();
     inspectCaptured?.(this.#source.read());
     current();
     return Object.freeze({

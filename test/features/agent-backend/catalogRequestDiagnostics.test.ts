@@ -80,8 +80,10 @@ it('keeps catalog framing closed, bounded and separate from all custody/lifecycl
   await Promise.resolve(); expect(failedSinks).toBe(2); expect(otherCalls).toBe(0);
 });
 
+const preparationPhases = ['prepare-source-failed', 'prepare-target-profile-failed',
+  'prepare-win-launcher-failed', 'prepare-final-current-failed'] as const;
 const failurePhases = ['capture-failed', 'initialize-failed', 'prepare-failed',
-  'admission-failed', 'v1-read-failed', 'v1-result-failed'] as const;
+  'admission-failed', 'v1-read-failed', 'v1-result-failed', ...preparationPhases] as const;
 
 it('passes finite preparation failures through the original catalog collector without private values', async () => {
   vi.resetModules();
@@ -98,9 +100,9 @@ it('passes finite preparation failures through the original catalog collector wi
         lines.push(line); collect(Buffer.from(line));
       });
       for (const phase of failurePhases) observe(phase);
-      expect(records.slice(-6)).toEqual(failurePhases.map(phase => ({ requestIdHash, inputKind, phase, hostPid: 42 })));
+      expect(records.slice(-failurePhases.length)).toEqual(failurePhases.map(phase => ({ requestIdHash, inputKind, phase, hostPid: 42 })));
     }
-    expect(records).toHaveLength(18);
+    expect(records).toHaveLength(inputs.length * failurePhases.length);
     expect(lines.every(line => Buffer.byteLength(line, 'utf8') <= 193)).toBe(true);
     expect(JSON.stringify(records)).not.toMatch(/12345678|TEST-private/);
   } finally { remove(); vi.unstubAllEnvs(); }
@@ -161,11 +163,12 @@ it('caps finite failure observations across requests with one final truncation f
   } finally { vi.unstubAllEnvs(); }
 });
 
-function catalogBoundaryFixture(failAt?: string) {
+function catalogBoundaryFixture(failAt?: string, preparationPhase?: catalogFailureDiagnostics.CatalogPreparationPhase) {
   const calls: string[] = [];
   const refusal = Object.freeze(Object.defineProperties({}, {
     message: { get() { throw new Error('The original private error must not be inspected'); } },
     code: { get() { throw new Error('The original private error must not be inspected'); } },
+    stack: { get() { throw new Error('The original private error must not be inspected'); } },
   }));
   const step = (name: string) => { calls.push(name); if (name === failAt) throw refusal; };
   const profile = { provider: 'opencode', nativeGeneration: 'v1', profileId: 'TEST-private-profile',
@@ -180,7 +183,9 @@ function catalogBoundaryFixture(failAt?: string) {
       return {
         async prepare(current: () => void,
           target: (selected: typeof profile, check: () => void) => unknown,
-          deadline: (selected: typeof profile) => number) {
+          deadline: (selected: typeof profile) => number,
+          observePreparation?: (phase: catalogFailureDiagnostics.CatalogPreparationPhase) => void) {
+          if (preparationPhase !== undefined) observePreparation?.(preparationPhase);
           step('prepare'); current();
           expect(deadline(profile)).toBe(6000);
           await target(profile, current);
@@ -223,6 +228,25 @@ for (const [failure, phase] of [
     expect(fixture.calls).toEqual(catalogCalls.slice(0, catalogCalls.indexOf(failure) + 1));
     expect(observations).toEqual([phase]);
     expect(observer).toHaveBeenCalledExactlyOnceWith(requestId, fixture.input);
+  } finally { observer.mockRestore(); clock.mockRestore(); }
+});
+
+for (const phase of preparationPhases) it(`retains ${phase} only on the original preparation failure`, async () => {
+  const observe = vi.fn();
+  const observer = vi.spyOn(catalogFailureDiagnostics, 'createCatalogFailureDiagnostic').mockReturnValue(observe);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  const failed = catalogBoundaryFixture('prepare', phase), successful = catalogBoundaryFixture(undefined, phase);
+  try {
+    await expect(readProviderCatalog(failed.ports as unknown as ProviderManagementOperationPorts,
+      failed.input, requestId)).rejects.toBe(failed.refusal);
+    expect(failed.calls).toEqual(catalogCalls.slice(0, 4));
+    expect(observe).toHaveBeenCalledExactlyOnceWith(phase);
+    observe.mockClear();
+    const result = await readProviderCatalog(successful.ports as unknown as ProviderManagementOperationPorts,
+      successful.input, requestId);
+    expect(result).toEqual({ ...successful.result, runtime: { generation: 'v1' } });
+    expect(successful.calls).toEqual(catalogCalls); expect(observe).not.toHaveBeenCalled();
+    expect(clock).toHaveBeenCalledTimes(3);
   } finally { observer.mockRestore(); clock.mockRestore(); }
 });
 

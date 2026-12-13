@@ -404,6 +404,10 @@ const cpuMethodRules = [
       isCurrent: 'current', readKey: 'value' } },
   { file: 'session-credential', path: /\/adapters\/providers\/OpenCodeV2SessionCredential\.[jt]s$/,
     names: { check: 'check', assertBinding: 'binding', current: 'current' } },
+  { file: 'source-family', path: /\/composition\/runtimeSourceGrantAuthority\.[jt]s$/,
+    names: { familyFor: 'member', assertCurrent: 'current' } },
+  { file: 'source-authority', path: /\/composition\/readProfile\.[jt]s$/,
+    names: { readCurrent: 'read', '#assertOriginal': 'original', '#assertParent': 'parent' } },
 ] as const;
 const cpuMethodLabels = [{ file: 'unknown', method: 'unknown' }, ...cpuMethodRules.flatMap(rule =>
   Object.values(rule.names).map(method => ({ file: rule.file, method })))];
