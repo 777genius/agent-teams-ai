@@ -239,17 +239,22 @@ it('preserves existing task group edits, reassociation and unlink through the or
   expect(await f.teams.getTask(f.key, linked.id)).toMatchObject({ groupChatId: secondId });
 
   const command = {
-    commandId: 'TEST-update-unlink',
+    commandId: 'TEST-update-retain',
     operation: 'task.update' as const,
-    payload: { taskId: linked.id, groupChatId: null },
+    payload: { taskId: linked.id, groupChatId: secondId, subject: 'Retained' },
   };
   // The catalog no longer contains the original link. Ordinary edits and unlink
-  // must still work, and committed replay must not create a second task.
+  // must still work; replay of the old association must never resurrect it.
   writeCatalog([]);
-  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: secondId, subject: 'Retained' });
+  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: secondId, subject: 'Still linked' });
   const receipt = f.human.execute(command);
   expect(receipt.phase).toBe('completed');
   expect(f.human.execute(command)).toEqual(receipt);
+  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: null });
+  expect(f.human.execute(command)).toEqual(receipt);
+  expect(() => f.human.execute({
+    ...command, payload: { ...command.payload, groupChatId: groupId },
+  })).toThrow();
   const readback = await f.teams.getTask(f.key, linked.id);
   expect(readback).toMatchObject({ subject: 'Retained' });
   expect(readback).not.toHaveProperty('groupChatId');
