@@ -831,8 +831,7 @@ if (mode === 'seed-packaged') {
               const text = alert?.innerText ?? '', button = alert?.querySelector('button');
               const expectedReportId = ${JSON.stringify(versionReportId)};
               if (!button?.isConnected || button.disabled || !text.includes('version_probe') ||
-                !expectedReportId || alert.getAttribute('data-diagnostic-report-id') !== expectedReportId ||
-                (${JSON.stringify(scenario)} === 'version-timeout' && !text.includes('timed out'))) return { text, point: null };
+                !expectedReportId || alert.getAttribute('data-diagnostic-report-id') !== expectedReportId) return { text, point: null };
               button.scrollIntoView({block:'center'});
               const r = button.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
               if (![x, y, r.width, r.height].every(Number.isFinite) || r.width <= 0 || r.height <= 0) return { text, point: null };
@@ -872,7 +871,7 @@ if (mode === 'seed-packaged') {
           if (
             scenario === 'ready'
               ? recovered || restart
-              : versionReportId && found && point && (scenario !== 'version-timeout' || found.includes('timed out'))
+              : versionReportId && found && point
           )
             break;
           await delay(1000);

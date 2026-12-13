@@ -1240,3 +1240,26 @@ Exactpatch59c3c02a619c8b61642875e61dae0caf9abd179474dbfbfd9694b7a3d1b1d4d1 indep
 ### Continuation qualification — Windows launcher observation
 
 On0996 plus the reviewed observer, canonical Host build4.825s PASS. All three complete existing owners PASS71/71,0skip/0cancel: custody23, Catalog request31, real-runtime artifact17. Original Host-test strict17.221s and Main-host scripts5.609s PASS; scoped lint0errors/0warnings and sourcecap5909/139/800 PASS. All13294 tracked inputs and2014 built runtime inputs remain unchanged within qualification. SummarySHA256 86d21f2fb8561f5b09df2edf31090b6b67ecbdfd05ae5a32eda93536fbaa796b. The new phases retain exact original exceptions, ambiguous settlement and actual qualified success under a throwing observer. This is bounded observation qualification; actual Windows frontier, original Main60000, current root graph/Desktop/native/security and Full qualification remain open. No further identical local Main run is justified by this Windows-only observer.
+
+
+### Continuation PRE — original History Launch action wording
+
+M15/M18; frozen b0 Linux job151123014304/run49127627649 reaches actual imported family, persisted budget and exact100/100 UI indicator, then cannot find its ordinary Launch action. Immutable Main e028, frozen b0 and current0a24 all render list.actions.launchTeam and launch.actions.launchTeam as `Launch team`; the E2E uses impossible case-exact `Launch Team` at four sites. The actual canLaunch gate is identical to Main; no product repair is established. No full action-label DOM snapshot was retained, so this necessary correction is not claimed to be the only runtime cause.
+
+Change exactly four literals in the existing original script: shared partner action, same-family card wait/click and dialog submit check. All selected Host/project/family identities, actual exhausted-budget refusal, disabled submit, no native input/allocation assertions and original clocks remain byte-identical. No broad selector or UI change. Exactpatch358a2535b25d7f8e1b930ea03d1676b8e97b1b014dbda9530d72cf474150cead independently APPROVED source by reviewad1d773ade2ff595b19786b3559921dd77ad4925f41ae95eba4dfc576753178a. Complexity1/10,sourceconfidence10/10 for action-label match. Original script strict graph and complete real History journey remain required; a literal-mirroring unit test is not useful.
+
+
+### Continuation qualification — original History action selectors
+
+Original Desktop E2E strict graph PASS8.241s with the exact four reviewed action-label corrections; all13294 tracked inputs unchanged, compiler log empty. Receipt/source pins retained in history-launch-label-0a24. Actual Linux History is NOT RUN locally: the original isolated Linux session requires Xvfb and gnome-keyring-daemon, both absent; an ordinary package installation cannot acquire the system package lock. No replacement keyring or harness bypass. Current original CI must qualify the complete budget/refusal/history journey.
+
+### Continuation PRE — current compact timeout diagnostic Copy
+
+Stage1 M15, Main e028; frozen b0 Linux151123014034 and Windows151123014165 both finish the real30000ms version timeout with timedOut:true, then refuse the ordinary current Copy control. Main/b0/current compact alert uses a generic unverified-binary headline; timed-out detail belongs to its structured copied report. Current point admission incorrectly requires the expanded-detail phrase in that compact headline.
+
+Remove only the presentation phrase from point admission and early break in the original verifier. Preserve original Refresh completion, exact committed report ID, connected/enabled control and hit-test, actual one press/release, copied acknowledgement, real changed clipboard, timedOut:true/report/log correlation/no-secret assertions, all90x1000ms and30x100ms clocks. Extend the existing actualVersionCopy owner with compact-headline/current-replacement positive and same-report-ID timedOut:false negative. No product UI or runtime change. Exact patchf8be683230a8a56eed6d90742d0cd826194fe89bcbdca75a1fda4d4b91ad882b independently approved by root; reviewb07e93842047d72a6f256ba7d87ee0a72f6cb8f3a80f22a96e9c7a7d518b3097. Two existing files, complexity1/10,sourceconfidence9/10 before execution. Qualify the complete Catalog owner, syntax and scoped lint; actual Desktop qualification remains separate.
+
+
+### Continuation qualification — History/Catalog harness corrections
+
+The complete existing Catalog owner passes57/57,0skip/0cancel, including current compact timeout Copy after pending Refresh/replacement and refusal of copied timedOut:false. Both original JS syntax checks and scoped lint PASS0warnings; all13294 tracked inputs unchanged throughout. SummarySHA256 1fcb2479759c4715a75d6f47f089c7c28bc4a61ff2f7da009a47ee751dac33af. History original Desktop strict graph separately PASS8.241s, unchanged production dependencies. Only three existing E2E/test files plus this ledger change; no Host or UI source. Full original Linux/Windows Catalog and History remain unqualified on these corrections until their actual current Desktop runs complete; prior platform failures are retained, not relabelled.

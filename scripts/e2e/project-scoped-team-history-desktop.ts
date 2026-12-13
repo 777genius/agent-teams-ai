@@ -2799,7 +2799,7 @@ async function verifyBudgetEnforcement(f: Fixture) {
   assert.match(String(await cdp.evaluate('(' + dialog + ')?.innerText')),
     /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
   const submit = 'Array.from((' + dialog + ')?.querySelectorAll("button") ?? [])' +
-    '.find((button) => button.textContent?.trim() === "Launch Team")';
+    '.find((button) => button.textContent?.trim() === "Launch team")';
   assert.equal(await cdp.evaluate('Boolean((' + submit + ')?.disabled)'), true,
     'The exhausted budget must leave the ordinary Launch action disabled');
   assert.equal(nativeObservations.length, 0, 'Budgeted Host Launch must not dispatch native model input');

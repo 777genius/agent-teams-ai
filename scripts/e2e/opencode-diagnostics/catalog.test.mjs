@@ -40,6 +40,7 @@ import {
 } from './packaged-verify.mjs';
 
 async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = false,
+  scenario = 'version-exit', alertText = 'TEST version_probe Exit code: 9',
   unchangedClipboard = false, retireDuringClipboard = false, absentControl = false,
   missingPointReads = 0, failureObservationUnavailable = false, captureClipboardError = false,
   failureClipboard, copyFallback = false, pendingRefreshObservations = 0,
@@ -51,7 +52,7 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
   assert(start >= 0 && end > start, 'Original diagnostic wait, Copy and clipboard-verification slice required');
   const root = '/TEST-version-copy', reportId = 'oc-' + 'a'.repeat(32), oldReportId = 'oc-' + 'b'.repeat(32);
   let renderedReportId = oldReportId;
-  const report = `version_probe\nreportId: ${reportId}\ntimeoutMs: 30000\nExit code: 9`;
+  const report = `version_probe\nreportId: ${reportId}\ntimeoutMs: 30000\n${scenario === 'version-timeout' ? 'timedOut: true' : 'Exit code: 9'}`;
   const oldReport = report.replace(reportId, oldReportId);
   const state = { clicks: [], points: [], refreshClicks: [], textReads: 0, clipboardReads: 0, pauses: [], writes: [], logReads: 0 };
   let clipboard = 'TEST previous report', label = 'Copy', visible = !absentControl, offset = 10;
@@ -65,7 +66,7 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
   let button = makeButton(offset);
   const makeAlert = (copyButton) => ({ isConnected: true, getClientRects: () => [{}],
     getAttribute(name) { assert.equal(name, 'data-diagnostic-report-id'); return renderedReportId; },
-    innerText: 'TEST version_probe Exit code: 9', querySelector(selector) {
+    innerText: alertText, querySelector(selector) {
     if (selector === '[role="status"]') return copyFallback ? { getClientRects: () => [{}] } : null;
     assert.equal(selector, 'button');
     if (missingPointReads > 0) { missingPointReads--; return null; }
@@ -154,7 +155,7 @@ async function actualVersionCopy({ expiresAfterWitness = false, neverCopied = fa
     }
   };
   const run = runInNewContext(`(async () => {${source.slice(start, end)}\n})`, {
-    assert, root, scenario: 'version-exit', afterRestart: false, path, evaluate, send, observe, Buffer,
+    assert, root, scenario, afterRestart: false, path, evaluate, send, observe, Buffer,
     completedVersionDiagnosticReportId, readVersionCopyFailure,
     delay: async ms => {
       state.pauses.push(ms);
@@ -178,6 +179,31 @@ test('original version Copy retains its observed success after the badge expires
   assert.equal(h.state.textReads, 1); assert.deepEqual(h.state.pauses, []);
   assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.logReads, 1);
   assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('original timeout Copy accepts the current compact headline and verifies the actual timeout report', async () => {
+  const h = await actualVersionCopy({ scenario: 'version-timeout',
+    alertText: 'Could not verify the explicitly selected OpenCode binary.\nversion_probe\nCopy\nShow details',
+    pendingRefreshObservations: 1, replaceAfterRefresh: true });
+  await h.run();
+  assert.deepEqual(h.state.refreshClicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, [1000]);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.points, [[80, 52], [80, 52]]);
+  assert.equal(h.state.clipboardReads, 2); assert.equal(h.state.textReads, 1); assert.equal(h.state.logReads, 1);
+  assert.match(h.report, /timedOut: true/);
+  assert.deepEqual(h.state.writes.map(row => row.text), [h.report, h.report]);
+});
+
+test('compact timeout headline cannot qualify a copied report without the original timedOut proof', async () => {
+  const h = await actualVersionCopy({ scenario: 'version-timeout',
+    alertText: 'Could not verify the explicitly selected OpenCode binary.\nversion_probe\nCopy\nShow details',
+    failureClipboard: `version_probe\nreportId: oc-${'a'.repeat(32)}\ntimeoutMs: 30000\ntimedOut: false` });
+  await assert.rejects(h.run, /timedOut: true/);
+  assert.deepEqual(h.state.refreshClicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.clicks, ['mousePressed', 'mouseReleased']);
+  assert.deepEqual(h.state.pauses, []); assert.equal(h.state.clipboardReads, 2);
+  assert.equal(h.state.logReads, 0); assert.deepEqual(h.state.writes, []);
 });
 
 test('original version Copy still refuses missing acknowledgement and unchanged clipboard', async () => {
