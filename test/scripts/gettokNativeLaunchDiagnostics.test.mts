@@ -802,6 +802,7 @@ for (const delayed of ['durable read', 'durable write', 'classification write'])
     const gate = Promise.withResolvers<void>();
     const calls: unknown[][] = [];
     const writes: { name: string; value: unknown }[] = [];
+    const observedAt: number[] = [];
     let settled = false;
     const page = hostRenderer({
       teams: {
@@ -824,6 +825,7 @@ for (const delayed of ['durable read', 'durable write', 'classification write'])
       },
     } as Parameters<typeof captureNativeLaunchDiagnostics>[0];
     const pending = captureNativeLaunchDiagnostics(desktop, hostTeam, hostRun, async (data, run) => {
+      observedAt.push(Date.now());
       assert.equal(data, desktop.dirs.data);
       assert.equal(run, hostRun);
       if (delayed === 'durable read') await gate.promise;
@@ -855,8 +857,16 @@ for (const delayed of ['durable read', 'durable write', 'classification write'])
       t.mock.timers.tick(4999);
       await flush();
       assert.equal(settled, false);
+      if (delayed === 'classification write')
+        assert.deepEqual(observedAt, [], 'The durable read must wait for the classification write');
       t.mock.timers.tick(1);
       await flush();
+      if (delayed === 'classification write')
+        assert.deepEqual(
+          observedAt,
+          [6000],
+          'The durable read starts after the classification deadline'
+        );
       assert.equal(settled, true, 'A delayed diagnostic must not hold the original launch failure');
       const expectedWrites = delayed === 'durable read' ? 1 : 2;
       assert.equal(writes.length, expectedWrites);

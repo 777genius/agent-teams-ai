@@ -695,9 +695,13 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
         (body.ok && body.phase !== 'completed') ||
         typeof body.resourceHeld !== 'boolean' ||
         (body.phase === 'running' && !body.resourceHeld) ||
+        ((body.phase === 'completed' || body.phase === 'cancelled') && body.resourceHeld) ||
         !Number.isSafeInteger(body.expiresAt) ||
         Number(body.expiresAt) <= 0 ||
-        (decision !== undefined && decision !== 'allow' && decision !== 'block')
+        (decision !== undefined &&
+          (body.phase !== 'completed' ||
+            (decision !== 'allow' && decision !== 'block') ||
+            body.ok !== (decision === 'allow')))
       )
         throw new DiagnosticFault('receipt_invalid');
       records.push({
