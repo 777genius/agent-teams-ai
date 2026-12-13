@@ -67,7 +67,6 @@ export class PreparedTeamModelIdentity {
     fingerprintKdf: SecretFingerprintKdf,
     current: () => void
   ) {
-    current();
     this.#purpose = purpose;
     this.#material = material;
     this.#current = current;
@@ -271,7 +270,6 @@ export async function prepareTeamModelProbeProfile(
     assertCurrent: check,
     assertPreparationCurrent,
   });
-  proof.assertCurrent();
   const prefix =
     original.provider === 'opencode' &&
     original.nativeGeneration !== 'v2' &&

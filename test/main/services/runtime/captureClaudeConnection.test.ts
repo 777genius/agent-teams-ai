@@ -9,6 +9,8 @@ import { ApiKeyService } from '../../../../src/main/services/extensions/apikeys/
 import { ConfigManager } from '../../../../src/main/services/infrastructure/ConfigManager';
 import { captureClaudeConnection } from '../../../../src/main/services/runtime/captureClaudeConnection';
 
+import type { ClaudeConnectionReference } from '@agent-teams/legacy-agent-host/runtime-sources';
+
 vi.mock('electron', () => ({ safeStorage: {
   isEncryptionAvailable: () => false, getSelectedStorageBackend: () => 'basic_text',
 } }));
@@ -24,12 +26,13 @@ async function fixture(baseUrl = 'http://127.0.0.1:18439', enabled = true, authM
   const config = new ConfigManager(file);
   await config.waitForPersistence();
   const keys = new ApiKeyService(root);
-  const key = await keys.save({ name: 'TEST compatible key', envVarName: 'ANTHROPIC_AUTH_TOKEN',
-    scope: 'user', value: 'TEST-private-token' });
+  const key = await keys.save({ name: 'TEST connection key',
+    envVarName: authMode === 'api_key' ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN',
+    scope: 'user', value: authMode === 'api_key' ? 'TEST-private-direct-key' : 'TEST-private-token' });
   let external = 'TEST-external-token';
   const env: Record<string, string | undefined> = {};
-  const capture = () => {
-    const options = { keys, config, projectPath: root,
+  const capture = (original?: ClaudeConnectionReference) => {
+    const options = { keys, config, projectPath: root, ...(original ? { original } : {}),
       externalEnv: (name: string) => name === 'ANTHROPIC_AUTH_TOKEN' ? external : env[name] };
     return captureClaudeConnection(options);
   };
@@ -131,8 +134,8 @@ it('refuses inherited token rotation during the asynchronous credential metadata
   await expect(f.capture()).rejects.toThrow('Captured Claude connection changed');
 });
 
-it.each(['oauth', 'api_key'] as const)('does not inherit the compatible route in explicit %s mode', async authMode => {
-  const f = await fixture('', false, authMode), read = vi.spyOn(f.keys, 'capturePreferredOriginal');
+it('does not inherit the compatible route in explicit oauth mode', async () => {
+  const f = await fixture('', false, 'oauth'), read = vi.spyOn(f.keys, 'capturePreferredOriginal');
   Object.assign(f.env, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440/v1', ANTHROPIC_MODEL: 'gateway/default' });
   expect(await f.capture()).toBeUndefined();
   expect(read).not.toHaveBeenCalled();
@@ -151,3 +154,81 @@ it.each(['ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL'])
     expect(() => captured!.assertCurrent()).toThrow();
   }
 );
+
+
+it('captures the selected direct API key without inheriting a compatible endpoint or model', async () => {
+  const f = await fixture('', false, 'api_key'), read = vi.spyOn(f.keys, 'capturePreferredOriginal');
+  Object.assign(f.env, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440/v1',
+    ANTHROPIC_API_KEY: 'TEST-unused-external', ANTHROPIC_MODEL: 'gateway/unused',
+    ANTHROPIC_SMALL_FAST_MODEL: 'gateway/unused-small' });
+  const captured = await f.capture();
+  expect(captured?.material).toMatchObject({ mode: 'api_key', projectPath: f.root,
+    credential: { source: 'app-vault', id: f.key.id }, apiKey: 'TEST-private-direct-key' });
+  expect(read).toHaveBeenCalledExactlyOnceWith('ANTHROPIC_API_KEY', undefined, undefined);
+  for (const field of ['baseUrl', 'authToken', 'model', 'smallFastModel'])
+    expect(captured?.material).not.toHaveProperty(field);
+  f.env.ANTHROPIC_API_KEY = 'TEST-other-unused-external';
+  f.external('TEST-other-unused-token');
+  expect(() => captured!.assertCurrent()).not.toThrow();
+  await f.keys.replaceByEnvVarName({ name: 'TEST same direct key', envVarName: 'ANTHROPIC_API_KEY',
+    scope: 'user', value: 'TEST-private-direct-key' });
+  expect(() => captured!.assertCurrent()).toThrow();
+});
+
+it('captures the original external direct key and keeps rotation loss sticky', async () => {
+  const f = await fixture('', false, 'api_key'); await f.keys.delete(f.key.id);
+  f.env.ANTHROPIC_API_KEY = 'TEST-original-direct-env';
+  const captured = await f.capture();
+  expect(captured?.material).toMatchObject({ mode: 'api_key', apiKey: 'TEST-original-direct-env',
+    credential: { source: 'environment' } });
+  f.env.ANTHROPIC_API_KEY = 'TEST-rotated-direct-env';
+  expect(() => captured!.assertCurrent()).toThrow();
+  f.env.ANTHROPIC_API_KEY = 'TEST-original-direct-env';
+  expect(() => captured!.assertCurrent()).toThrow();
+});
+
+it('holds explicit API-key mode without a selected key instead of falling back to subscription', async () => {
+  const f = await fixture('', false, 'api_key'); await f.keys.delete(f.key.id);
+  await expect(f.capture()).rejects.toThrow('Configured Anthropic API key unavailable');
+});
+
+it('holds direct capture if its config changes during the original key read', async () => {
+  const f = await fixture('', false, 'api_key'), read = f.keys.capturePreferredOriginal.bind(f.keys);
+  vi.spyOn(f.keys, 'capturePreferredOriginal').mockImplementationOnce(async (...args) => {
+    const original = await read(...args); await writeFile(f.file, 'TEST physically replaced config'); return original;
+  });
+  await expect(f.capture()).rejects.toMatchObject({ code: 'held' });
+});
+
+it.each(['project', 'credential-kind'] as const)('refuses a direct original with changed %s', async change => {
+  const f = await fixture('', false, 'api_key');
+  const other = await f.keys.save({ name: 'TEST compatible original', envVarName: 'ANTHROPIC_AUTH_TOKEN',
+    scope: 'user', value: 'TEST-compatible-original' });
+  const original: ClaudeConnectionReference = { version: 1, fingerprint: 'a'.repeat(64),
+    fingerprintKdf: { version: 1, salt: 'b'.repeat(32) },
+    projectPath: change === 'project' ? join(f.root, 'TEST-other-project') : f.root,
+    credential: { source: 'app-vault', id: change === 'project' ? f.key.id : other.id } };
+  await expect(f.capture(original)).rejects.toThrow(/Captured credential/);
+});
+
+
+it('keeps Main direct-key user selection when the exact project has a competing key', async () => {
+  const f = await fixture('', false, 'api_key');
+  await f.keys.save({ name: 'TEST competing project key', envVarName: 'ANTHROPIC_API_KEY',
+    scope: 'project', projectPath: f.root, value: 'TEST-project-key-must-not-win' });
+  const captured = await f.capture();
+  expect(captured?.material).toMatchObject({ mode: 'api_key', projectPath: f.root,
+    credential: { source: 'app-vault', id: f.key.id }, apiKey: 'TEST-private-direct-key' });
+});
+
+it('does not borrow a project-only key for Main direct-key selection', async () => {
+  const f = await fixture('', false, 'api_key');
+  await f.keys.delete(f.key.id);
+  const projectKey = await f.keys.save({ name: 'TEST project-only key', envVarName: 'ANTHROPIC_API_KEY',
+    scope: 'project', projectPath: f.root, value: 'TEST-project-key-must-not-be-borrowed' });
+  await expect(f.capture()).rejects.toThrow('Configured Anthropic API key unavailable');
+  const original: ClaudeConnectionReference = { version: 1, fingerprint: 'a'.repeat(64),
+    fingerprintKdf: { version: 1, salt: 'b'.repeat(32) }, projectPath: f.root,
+    credential: { source: 'app-vault', id: projectKey.id } };
+  await expect(f.capture(original)).rejects.toThrow('Captured credential unavailable');
+});

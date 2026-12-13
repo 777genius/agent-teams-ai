@@ -18,7 +18,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { nativeLocalReadinessEvidenceSchema } from '../../../packages/legacy-agent-host/src/management/commandIdentity.ts';
+// Native workflows build the exact Host before running this observer.
+import { nativeLocalReadinessEvidenceSchema } from '../../../packages/legacy-agent-host/dist/management/commandIdentity.js';
 import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity.ts';
 import { modelSelectionSchema } from '../../../packages/legacy-agent-host/src/modelSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';

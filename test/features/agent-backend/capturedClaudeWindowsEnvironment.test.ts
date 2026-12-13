@@ -15,10 +15,15 @@ import type { RetainedRuntimeSourceSelection, RuntimeSourceProcessContext, Runti
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-async function fixture() {
+async function fixture(mode: 'compatible' | 'api_key' = 'compatible') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-windows-env-'))); roots.push(root);
   const config = join(root, 'config'); mkdirSync(config);
-  const material = { version: 1 as const, mode: 'compatible' as const, projectPath: root,
+  const material = mode === 'api_key'
+    ? { version: 1 as const, mode: 'api_key' as const, projectPath: root,
+        credential: { source: 'app-vault' as const, id: 'TEST-key' }, apiKey: 'TEST-private-direct-key',
+        configFile: captureClaudeConnectionFile(join(root, 'settings.json')),
+        keyFile: captureClaudeConnectionFile(join(root, 'vault.json')) }
+    : { version: 1 as const, mode: 'compatible' as const, projectPath: root,
     baseUrl: 'http://127.0.0.1:18439', authToken: 'TEST-private-token', apiKey: 'TEST-private-api-key',
     model: 'gateway/qwen-default', smallFastModel: 'gateway/fast-test',
     credential: { source: 'app-vault' as const, id: 'TEST-key' },
@@ -39,11 +44,11 @@ async function fixture() {
     executable: member.executable, claudeConnection: connection.reference });
   const spec = (environment: Record<string, string>) => ({ executable: member.executable.path,
     commandLine: 'TEST-inert', cwd: root, environment: Object.entries(environment).map(([key, value]) => `${key}=${value}`) });
-  return { root, material, connection, member, native, connected, spec };
+  return { root, identity, material, connection, member, native, connected, spec };
 }
 
-it('admits only the exact prepared compatible environment for management and member recipes', async () => {
-  const f = await fixture(), environment = f.connection.environment(f.member.environment);
+it.each(['compatible', 'api_key'] as const)('admits only the exact prepared %s environment for management and member recipes', async mode => {
+  const f = await fixture(mode), environment = f.connection.environment(f.member.environment);
   expect(matchesWindowsLaunchEnvironment(f.connected, f.spec(environment), undefined, f.connection)).toBe(true);
   const profile = { ...teamModelProbeMechanism(f.member), profileId: 'TEST-management', configRevision: 'TEST-config' };
   if (profile.provider !== 'claude') throw new Error('TEST expected Claude');
@@ -100,6 +105,17 @@ it('Main source association refuses reuse of a project credential by another run
   origin.origin = { ...origin.origin, projectPath: join(f.root, 'TEST-other-project') };
   expect(matchesWindowsSourceOrigin(context, selected, original, origin)).toBe(false);
   writeFileSync(f.material.keyFile.path, 'TEST-rotated');
+  if (f.material.mode !== 'compatible') throw new Error('TEST expected compatible original');
   expect(matchesWindowsLaunchEnvironment(f.connected, f.spec({ ...f.member.environment,
     ANTHROPIC_BASE_URL: f.material.baseUrl, ANTHROPIC_AUTH_TOKEN: f.material.authToken, ANTHROPIC_API_KEY: '' }), undefined, f.connection)).toBe(false);
+});
+
+
+it('direct private material rejects compatible route fields and an unowned credential', async () => {
+  const f = await fixture('api_key');
+  const identity = f.identity;
+  for (const extra of [{ baseUrl: 'http://127.0.0.1:18441' }, { authToken: 'TEST-borrowed-token' },
+    { model: 'TEST-compatible-model' }, { smallFastModel: 'TEST-compatible-small' },
+    { credential: { source: 'none' } }])
+    await expect(PreparedClaudeConnection.prepare({ ...f.material, ...extra }, identity, () => {})).rejects.toThrow();
 });

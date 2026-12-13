@@ -8,6 +8,7 @@ import { ManagementCommandError } from '../../management/commandRecords.js';
 import { claudeManagementProfileSchema } from '../../management/profile.js';
 
 import type { CapturedProcessPort } from './CapturedProcess.js';
+import type { PreparedClaudeConnection } from '../../management/claudeConnection.js';
 import type { OAuthNativeConversation } from '../../management/OAuthOperationOwner.js';
 import type { ClaudeManagementProfile } from '../../management/profile.js';
 import type { ObservableNativeProcess } from '../../owned-process/processFacade.js';
@@ -44,9 +45,14 @@ export class ClaudeAuthConversation implements OAuthNativeConversation {
     createProcess = (
       selected: ClaudeManagementProfile,
       current: () => boolean
-    ): CapturedProcessPort => new CapturedProcess(selected, current)
+    ): CapturedProcessPort => new CapturedProcess(selected, current),
+    private readonly connection?: PreparedClaudeConnection
   ) {
     this.profile = structuredClone(claudeManagementProfileSchema.parse(profile));
+    if (this.profile.claudeConnection) {
+      if (!connection?.matches(this.profile.claudeConnection)) throw new ManagementCommandError('held');
+      connection.assertNativeApiKey();
+    } else if (connection) throw new ManagementCommandError('held');
     this.diagnostic = createClaudeManagementDiagnostic(this.profile);
     this.configDirectory =
       this.profile.configNamespace === 'native-default'
@@ -68,7 +74,8 @@ export class ClaudeAuthConversation implements OAuthNativeConversation {
       this.roots.set(root, { dev: stat.dev, ino: stat.ino });
     }
     this.checkAnthropicDirectory(true);
-    this.custody = createProcess(this.profile, () => this.current());
+    this.custody = createProcess({ ...this.profile,
+      environment: connection?.environment(this.profile.environment) ?? this.profile.environment }, () => this.current());
   }
 
   private checkAnthropicDirectory(capture = false): void {
@@ -91,6 +98,7 @@ export class ClaudeAuthConversation implements OAuthNativeConversation {
   private current(): boolean {
     try {
       if (this.sealed || !this.isCurrent()) return false;
+      this.connection?.assertCurrent();
       for (const [root, expected] of this.roots) {
         const stat = statSync(root);
         if (
@@ -169,7 +177,7 @@ export class ClaudeAuthConversation implements OAuthNativeConversation {
 
   private assertNativeSubscription(): void {
     if (
-      Object.keys(this.profile.environment).some((key) =>
+      this.connection || Object.keys(this.profile.environment).some((key) =>
         /^(?:ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL|PROFILE)|CLAUDE_CODE_(?:OAUTH|USE_))/u.test(
           key
         )
@@ -212,6 +220,7 @@ export class ClaudeAuthConversation implements OAuthNativeConversation {
       throw new ManagementCommandError('held');
     }
     if (!result.ok) throw result.error;
+    this.connection?.assertCurrent();
     return result.value;
   }
 
@@ -260,7 +269,10 @@ export class ClaudeAuthConversation implements OAuthNativeConversation {
     });
     const exitCode = await this.exit(child);
     this.assertCurrent();
-    return parseClaudeAuthStatus(stdout, exitCode, this.configDirectory);
+    const status = parseClaudeAuthStatus(stdout, exitCode, this.configDirectory);
+    if (this.connection && status.loggedIn && status.authMethod !== 'api_key')
+      throw new ManagementCommandError('held');
+    return status;
   }
 
   close(): Promise<boolean> {

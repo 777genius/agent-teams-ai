@@ -20,11 +20,12 @@ export async function readCapturedClaudeCompatibleStatus(
     if (!target.isCurrent() || !Number.isFinite(now)) unavailable();
   };
   current();
+  const material = connection.material;
+  if (material.mode !== 'compatible') unavailable();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const material = connection.material;
     const response = await fetch(buildAnthropicModelsUrl(material.baseUrl), {
       method: 'GET',
       redirect: 'error',

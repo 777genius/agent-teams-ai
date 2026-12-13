@@ -73,6 +73,7 @@ it('retains a private copied Main connection while native metadata carries only 
   );
   expect(f.target.readClaudeConnection?.().material).toEqual(original);
   const privateRead = f.target.readClaudeConnection!();
+  if (privateRead.material.mode !== 'compatible') throw new Error('TEST expected compatible original');
   privateRead.material.authToken = 'TEST-mutated-copy';
   expect(f.target.readClaudeConnection?.().material).toEqual(original);
   expect(JSON.stringify(f.target)).not.toContain(original.authToken);

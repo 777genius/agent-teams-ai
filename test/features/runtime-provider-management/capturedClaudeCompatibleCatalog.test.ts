@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { readCapturedClaudeCompatibleStatus } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedClaudeCompatibleCatalog';
 import { readCapturedClaudeStatus } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedClaudeMetadata';
 import { getAnthropicRuntimeDefaultLaunchModel } from '../../../src/shared/utils/providerDefaultModel';
 import { hasAuthoritativeProviderLaunchEvidence } from '../../../src/shared/utils/providerStatusAuthority';
@@ -86,4 +87,17 @@ it('bounds bytes and rejects duplicate model rows without exposing response erro
     const f = fixture(); f.fetcher.mockResolvedValueOnce(new Response(body));
     await expect(f.read()).rejects.toThrow('catalog is unavailable');
   }
+});
+
+
+it('refuses a direct API-key attachment before allocating a compatible catalog request', async () => {
+  const f = fixture();
+  await expect(readCapturedClaudeCompatibleStatus(f.target, {
+    material: { version: 1, mode: 'api_key', projectPath: null,
+      credential: { source: 'app-vault', id: 'TEST-direct-original' }, apiKey: 'TEST-direct-private-key',
+      configFile: f.material.configFile, keyFile: f.material.keyFile },
+    assertCurrent() { if (!f.target.isCurrent()) throw new Error('TEST stale original'); },
+  }, 1800000000000)).rejects.toThrow('Captured compatible catalog is unavailable');
+  expect(f.fetcher).not.toHaveBeenCalled();
+  expect(f.request).not.toHaveBeenCalled();
 });

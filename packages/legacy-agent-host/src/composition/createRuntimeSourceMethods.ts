@@ -390,7 +390,7 @@ export async function publishRuntimeSourceCandidate(
     : undefined;
   const freshClaudeConnection = !entry.receipt ? input.candidate.claudeConnection : undefined;
   const assertMaterial = () => {
-    assertPreparedMaterial();
+    if (freshClaudeConnection || originalConfiguration) assertPreparedMaterial();
     if (freshClaudeConnection)
       (state.options.assertClaudeConnection ?? (() => fail('held')))(freshClaudeConnection);
     if (originalConfiguration && !originalConfiguration.isCurrent()) fail('held');

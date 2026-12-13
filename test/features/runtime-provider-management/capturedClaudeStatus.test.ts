@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
+import { resolve } from 'node:path';
+
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { createCapturedRuntimeProviderStatusClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderStatusClient';
 import { reconcileCliProviderSnapshot } from '../../../src/renderer/store/slices/cliInstallerStatusReconciliation';
@@ -8,7 +10,11 @@ import { hasAuthoritativeProviderLaunchEvidence, isProviderModelCatalogExactRead
 
 import type { CapturedProviderManagement } from '../../../src/features/agent-backend/main';
 
-function fixture() {
+afterEach(() => vi.unstubAllGlobals());
+
+function fixture(direct = false) {
+  const fetcher = vi.fn(async (): Promise<never> => { throw new Error('TEST native metadata must not issue HTTP'); });
+  vi.stubGlobal('fetch', fetcher);
   let current = true;
   const value = {
     profileId: 'TEST-claude',
@@ -41,6 +47,13 @@ function fixture() {
     profileId: value.profileId,
     configRevision: value.configRevision,
     isCurrent: () => current,
+    ...(direct ? { readClaudeConnection: () => ({ material: {
+      version: 1 as const, mode: 'api_key' as const, projectPath: null,
+      credential: { source: 'app-vault' as const, id: 'TEST-selected-user-key' },
+      apiKey: 'TEST-private-direct-key',
+      configFile: { state: 'absent' as const, path: resolve('TEST-direct-settings') },
+      keyFile: { state: 'absent' as const, path: resolve('TEST-direct-vault') },
+    }, assertCurrent() { if (!current) throw new Error('TEST stale direct connection'); } }) } : {}),
     request,
   };
   const captureClaude = vi.fn(async () => target);
@@ -57,6 +70,7 @@ function fixture() {
   });
   return {
     port,
+    fetcher,
     request,
     capture,
     captureClaude,
@@ -69,11 +83,12 @@ function fixture() {
   };
 }
 
-it('the existing model/effort consumers receive native SDK metadata with no inferred auth, default or launch readiness', async () => {
-  const f = fixture();
+it.each([false, true])('existing model/effort consumers receive SDK metadata without inferred auth or launch (direct=%s)', async direct => {
+  const f = fixture(direct);
   const status = await f.port.getProviderStatus('anthropic', { projectPath: '/TEST-workspace' });
   expect(f.captureClaude).toHaveBeenCalledWith('/TEST-workspace');
   expect(f.capture).not.toHaveBeenCalled();
+  expect(f.fetcher).not.toHaveBeenCalled();
   expect(f.request.mock.calls).toEqual([
     ['claude.metadata', {}],
     ['claude.auth', {}],
@@ -160,8 +175,9 @@ it('native default and named aliases of the same canonical model yield one exist
   ).toEqual(['', 'low', 'medium', 'high']);
 });
 
-it.each([true, false])('independent native auth loggedIn=%s survives existing renderer reconciliation without granting launch', async (loggedIn) => {
-  const f = fixture();
+it.each([{ loggedIn: true, direct: false }, { loggedIn: false, direct: false },
+  { loggedIn: true, direct: true }, { loggedIn: false, direct: true }])('independent native auth %j survives reconciliation without granting launch', async ({ loggedIn, direct }) => {
+  const f = fixture(direct);
   f.request.mockImplementation(async (operation): ReturnType<CapturedProviderManagement['request']> => {
     if (operation === 'claude.metadata') return { ok: true, value: f.value };
     if (operation === 'claude.auth') return { ok: true, value: {
@@ -173,6 +189,7 @@ it.each([true, false])('independent native auth loggedIn=%s survives existing re
   });
   const status = await f.port.getProviderStatus('anthropic');
   expect(status.authenticated).toBe(loggedIn);
+  expect(f.fetcher).not.toHaveBeenCalled();
   const rendered = reconcileCliProviderSnapshot(undefined, status);
   expect(rendered.authenticated).toBe(loggedIn);
   expect(rendered.authMethod).toBe(loggedIn ? 'api_key' : null);
@@ -186,9 +203,9 @@ it.each([true, false])('independent native auth loggedIn=%s survives existing re
   expect(refreshed.capabilities.teamLaunch).toBe(false);
 });
 
-it('wrong auth revision and a context change during auth cannot create authoritative authentication', async () => {
+it.each([false, true])('wrong auth revision and late context cannot create authoritative authentication (direct=%s)', async direct => {
   for (const mode of ['wrong-revision', 'changed-context']) {
-    const f = fixture();
+    const f = fixture(direct);
     f.request.mockImplementation(async (operation): ReturnType<CapturedProviderManagement['request']> => {
       if (operation === 'claude.metadata') return { ok: true, value: f.value };
       if (operation === 'claude.auth') {
