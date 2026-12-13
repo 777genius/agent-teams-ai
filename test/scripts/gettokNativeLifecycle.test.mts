@@ -783,7 +783,7 @@ await test('original Host probe reads refuse unowned roots and unsafe fixed log 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 await test(
-  'model probe receipt diagnostics distinguish held and completed without retaining private payloads',
+  'model probe receipt diagnostics distinguish lifecycle states without retaining private payloads',
   { skip: process.platform !== 'linux' },
   async () => {
     const root = await createNativeFixtureRoot(os.tmpdir());
@@ -800,6 +800,15 @@ await test(
       await mkdir(data, { mode: 0o700 });
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const expected = [
+        {
+          commandId: 'team-preflight-running',
+          providerId: 'gateway-fixture',
+          modelId: 'gpt-5.1',
+          phase: 'running',
+          ok: false,
+          expiresAt: 1234,
+          resourceHeld: true,
+        },
         {
           commandId: 'team-preflight-held',
           providerId: 'gateway-fixture',
@@ -818,6 +827,15 @@ await test(
           expiresAt: 5678,
           resourceHeld: false,
           readinessDecision: 'allow',
+        },
+        {
+          commandId: 'team-preflight-cancelled',
+          providerId: 'gateway-fixture',
+          modelId: 'gpt-5.1',
+          phase: 'cancelled',
+          ok: false,
+          expiresAt: 5678,
+          resourceHeld: false,
         },
       ];
       const originals = new Map<string, string>();
@@ -913,6 +931,7 @@ await test(
         { modelId: 'PRIVATE\nMODEL' },
         { modelId: 'm'.repeat(257) },
         { ok: true },
+        { phase: 'running', resourceHeld: false },
         { readiness: { evidence: { decision: 'PRIVATE_DECISION' } } },
         { payload: 'x'.repeat(65_537) },
       ]) {

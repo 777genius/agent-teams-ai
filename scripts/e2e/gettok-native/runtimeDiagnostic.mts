@@ -694,6 +694,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
         typeof body.ok !== 'boolean' ||
         (body.ok && body.phase !== 'completed') ||
         typeof body.resourceHeld !== 'boolean' ||
+        (body.phase === 'running' && !body.resourceHeld) ||
         !Number.isSafeInteger(body.expiresAt) ||
         Number(body.expiresAt) <= 0 ||
         (decision !== undefined && decision !== 'allow' && decision !== 'block')
