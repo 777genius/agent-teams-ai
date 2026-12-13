@@ -13,8 +13,9 @@ import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import type { CapturedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
+import { observeOpenCodeV1Account } from '../dist/composition/observeOpenCodeV1Account.js';
 import { captureOpenCodeProbeAccount, prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
-import { prepareOpenCodeModelProbeAdmission } from '../dist/composition/ProviderModelProbePreparation.js';
+import { createProviderModelProbePorts, prepareOpenCodeModelProbeAdmission } from '../dist/composition/ProviderModelProbePreparation.js';
 import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
@@ -322,6 +323,110 @@ test('preclaim admission prepares once and its exact synchronous factory is sing
   assert.equal(await native.run(new AbortController().signal), false);
   assert.equal(dispatches, 1);
   assert.equal(await native.close(), true);
+});
+
+test('V1 Main admission groups only synchronous target reads and rechecks later configuration', testOptions, async t => {
+  const f = await fixture(t), target = await f.target(), before = f.bytes();
+  let reading = 0, observations = 0, preparing = true;
+  const observe = PreparedManagementTarget.prototype.observeCurrent;
+  t.mock.method(PreparedManagementTarget.prototype, 'observeCurrent', function(
+    this: PreparedManagementTarget, ...[profile, read]: Parameters<typeof observe>
+  ) {
+    return observe.call(this, profile, () => {
+      if (this !== target) return read();
+      observations++; reading++;
+      try { return read(); } finally { reading--; }
+    });
+  });
+  const ports = createProviderModelProbePorts(f.profile, f.input, () => target, {
+    processCustody: undefined,
+    withHost: async () => assert.fail('TEST account preparation cannot dispatch native work'),
+    createHost: () => assert.fail('TEST account preparation cannot construct a native host'),
+    retireHost: async () => true, beginReplacement() {}, publishHost() {}, endReplacement() {},
+  });
+  const admission = await prepareOpenCodeModelProbeAdmission(f.profile, f.input, target, ports, () => {
+    assert.equal(reading, 0, 'operation checks and asynchronous preparation stay outside the account read');
+    if (!preparing) refuse();
+    f.assertLifetime();
+  });
+  assert.ok(observations > 0, 'the actual Main consumer uses its existing nominal target observation');
+  assert.equal(reading, 0);
+  assert.deepEqual(f.bytes(), before);
+  assert.ok(admission.account?.hasAccount());
+  preparing = false;
+  await Promise.resolve();
+  assert.doesNotThrow(() => admission.account!.assertCurrent(), 'a retained account uses lifetime, not old preparation authority');
+  f.writeConfig('TEST-next-key');
+  assert.equal(admission.account.isCurrent(), false, 'the next operation physically sees the changed configuration');
+});
+
+for (const loss of ['authority', 'observation'] as const) {
+  test('V1 Main admission refuses closing ' + loss + ' loss after a real account read', testOptions, async t => {
+    const f = await fixture(t);
+    let current = true, observed = false;
+    const target = await PreparedManagementTarget.create(f.profile,
+      { resourceId: 'c'.repeat(64), directories: { root: f.root } }, descriptor, () => {
+        f.assertLifetime();
+        if (!current) refuse();
+      });
+    const observe = PreparedManagementTarget.prototype.observeCurrent;
+    t.mock.method(PreparedManagementTarget.prototype, 'observeCurrent', function(
+      this: PreparedManagementTarget, ...[profile, read]: Parameters<typeof observe>
+    ) {
+      return observe.call(this, profile, () => {
+        const value = read();
+        if (this === target && !observed) {
+          observed = true;
+          if (loss === 'observation') return false;
+          current = false;
+        }
+        return value;
+      });
+    });
+    const ports = createProviderModelProbePorts(f.profile, f.input, () => target, {
+      processCustody: undefined,
+      withHost: async () => assert.fail('TEST refused admission cannot dispatch native work'),
+      createHost: () => assert.fail('TEST refused admission cannot construct a native host'),
+      retireHost: async () => true, beginReplacement() {}, publishHost() {}, endReplacement() {},
+    });
+    await assert.rejects(prepareOpenCodeModelProbeAdmission(
+      f.profile, f.input, target, ports, f.assertLifetime
+    ), held);
+    assert.equal(observed, true, 'the real synchronous account read completed before refusal');
+    current = true;
+    if (loss === 'authority')
+      assert.throws(() => target.assertCurrent(), held, 'the observed original loss stays sticky');
+    else assert.doesNotThrow(() => target.assertCurrent(), 'a caller refusal does not poison the current target');
+  });
+}
+
+test('V1 Main account observation distinguishes undefined and refuses a thenable before publication', testOptions, async t => {
+  const f = await fixture(t), target = await f.target();
+  const current = () => { try { target.assertMatches(f.profile); return true; } catch { return false; } };
+  let reads = 0;
+  assert.equal(observeOpenCodeV1Account(target, f.profile, current, () => { reads++; return undefined; }), undefined);
+  assert.equal(reads, 1);
+  assert.throws(() => observeOpenCodeV1Account(target, f.profile, current, () => ({
+    then() { assert.fail('TEST account observation cannot await or assimilate a thenable'); },
+  })), held);
+  assert.doesNotThrow(() => target.assertCurrent(), 'the failed read restores observation depth');
+  f.revoke();
+  assert.throws(() => target.assertCurrent(), held, 'a later check still observes physical owner loss');
+});
+
+test('V1 Main account read preserves the original throw unless closing authority is lost', testOptions, async t => {
+  const f = await fixture(t), target = await f.target();
+  const current = () => { try { target.assertMatches(f.profile); return true; } catch { return false; } };
+  const failure = new Error('TEST original account read failure');
+  assert.throws(() => observeOpenCodeV1Account(target, f.profile, current, () => {
+    throw failure;
+  }), error => error === failure, 'a current closing owner preserves the exact original throw');
+  assert.doesNotThrow(() => target.assertCurrent(), 'a thrown read restores the observation depth');
+  assert.throws(() => observeOpenCodeV1Account(target, f.profile, current, () => {
+    f.revoke();
+    throw failure;
+  }), error => error !== failure && held(error), 'closing authority loss takes priority over the original throw');
+  assert.throws(() => target.assertCurrent(), held);
 });
 
 for (const loss of ['cancel', 'deadline'] as const) {

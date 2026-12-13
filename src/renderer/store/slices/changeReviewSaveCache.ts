@@ -1,4 +1,4 @@
-import { api } from '@renderer/api';
+import { reviewApiForTeam } from '@renderer/api';
 import {
   getReviewChangeSetIdentityToken,
   type ReviewChangeSetLike,
@@ -187,7 +187,7 @@ export function requestSavedReviewOriginalsAfterSave(
     const request = { changeSetEpoch, changeSetIdentity, fileEntry, contentKey };
     void (async () => {
       try {
-        const resolved = await api.review.getFileContent(
+        const resolved = await reviewApiForTeam(scope.teamName, scope).getFileContent(
           scope.teamName,
           scope.memberName,
           fileEntry.filePath,
