@@ -317,12 +317,15 @@ jobs:
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-packaged-evidence
         run: node scripts/e2e/pr-monitor-desktop.ts --packaged
+      - name: Prepare real private keyring for packaged PR Monitor
+        if: steps.pr-monitor-scope.outputs.run == 'true' && matrix.os == 'linux'
+        run: sudo apt-get install -y dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin
       - name: Exercise packaged PR Monitor under Xvfb
         if: steps.pr-monitor-scope.outputs.run == 'true' && matrix.os == 'linux'
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-packaged-evidence
           PR_MONITOR_E2E_NO_SANDBOX: '1'
-        run: xvfb-run -a node scripts/e2e/pr-monitor-desktop.ts --packaged
+        run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --packaged
       - name: Upload sanitized packaged PR Monitor evidence
         if: always() && steps.pr-monitor-scope.outputs.run == 'true'
         uses: actions/upload-artifact@v4
