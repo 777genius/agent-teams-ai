@@ -22,6 +22,7 @@ import {
   observeNativeControlPlane,
   observeNativeLifecycle,
   observeOriginalHostProbeDiagnostics,
+  observeOriginalModelProbeReceipts,
 } from './gettok-native/runtimeDiagnostic.mts';
 import {
   exerciseLiveMembership,
@@ -859,6 +860,14 @@ async function run(): Promise<void> {
       phase: 'before-desktop-stop',
       observation: await observeNativeLifecycle(desktop.dirs.data),
     });
+    try {
+      await desktop.evidence('runtime-model-probes-after-failure.json', {
+        phase: 'before-desktop-stop',
+        observation: await observeOriginalModelProbeReceipts(desktop.dirs.data),
+      });
+    } catch {
+      /* Diagnostic retention cannot replace the original failure or cleanup. */
+    }
     try {
       await desktop.evidence('runtime-host-probe-after-failure.json', {
         phase: 'before-desktop-stop',

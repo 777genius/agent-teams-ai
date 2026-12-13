@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -181,7 +181,7 @@ await test('server witness requires the original response UUID, actual 402 and t
 });
 
 await test('native refusal joins one fresh USER part to its own same-session APIError', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'native-denial-store-'));
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'native-denial-store-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dataRoot = path.join(directory, 'data');
   await mkdir(path.join(dataRoot, 'opencode'), { recursive: true });

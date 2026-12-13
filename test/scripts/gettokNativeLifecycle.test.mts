@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { managementDigest } from '../../packages/legacy-agent-host/src/management/identity.ts';
 import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import {
   nativeDiagnosticEngineBinary,
   observeNativeLifecycle,
   observeOriginalHostProbeDiagnostics,
+  observeOriginalModelProbeReceipts,
   projectOriginalHostProbeEvent,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 
@@ -541,3 +553,204 @@ await test('original Host probe reads refuse unowned roots and unsafe fixed log 
     assert.deepEqual(observed.events, []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+await test(
+  'model probe receipt diagnostics distinguish held and completed without retaining private payloads',
+  { skip: process.platform !== 'linux' },
+  async () => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data');
+    const directory = path.join(
+      root,
+      'user-data',
+      'agent-backend',
+      'host',
+      'store',
+      'management-commands'
+    );
+    try {
+      await mkdir(data, { mode: 0o700 });
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const expected = [
+        {
+          commandId: 'team-preflight-held',
+          providerId: 'gateway-fixture',
+          modelId: 'gpt-5.1',
+          phase: 'held',
+          ok: false,
+          expiresAt: 1234,
+          resourceHeld: true,
+        },
+        {
+          commandId: 'team-preflight-completed',
+          providerId: 'gateway-fixture',
+          modelId: 'gpt-5.1',
+          phase: 'completed',
+          ok: true,
+          expiresAt: 5678,
+          resourceHeld: false,
+          readinessDecision: 'allow',
+        },
+      ];
+      const originals = new Map<string, string>();
+      for (const { readinessDecision, ...row } of expected) {
+        const body = {
+          kind: 'model.probe',
+          ...row,
+          privatePayload: 'PRIVATE_PAYLOAD',
+          env: { TOKEN: 'PRIVATE_SECRET' },
+          ...(readinessDecision
+            ? {
+                readiness: {
+                  evidence: { decision: readinessDecision, privateDetail: 'PRIVATE_REASON' },
+                },
+              }
+            : {}),
+        };
+        const filename = path.join(directory, managementDigest(body.commandId) + '.json');
+        const source = JSON.stringify({ ...body, digest: managementDigest(body) });
+        await writeFile(filename, source, { mode: 0o600 });
+        originals.set(filename, source);
+      }
+      const unrelated = {
+        kind: 'oauth',
+        commandId: 'other-command',
+        privatePayload: 'PRIVATE_OTHER',
+      };
+      await writeFile(
+        path.join(directory, managementDigest(unrelated.commandId) + '.json'),
+        JSON.stringify(unrelated),
+        { mode: 0o600 }
+      );
+      const observed = await observeOriginalModelProbeReceipts(data);
+      assert.equal(observed.diagnosticOnly, true);
+      assert.equal(observed.code, 'observed');
+      assert.deepEqual(
+        observed.records.sort((a, b) => String(a.commandId).localeCompare(String(b.commandId))),
+        expected.sort((a, b) => a.commandId.localeCompare(b.commandId))
+      );
+      assert(!JSON.stringify(observed).includes('PRIVATE'));
+      assert(!JSON.stringify(observed).includes(root));
+      for (const [filename, source] of originals)
+        assert.equal(await readFile(filename, 'utf8'), source);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+await test(
+  'model probe receipt diagnostics fail closed on ownership, identity, bounds and unsafe files',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data');
+    const directory = path.join(
+      root,
+      'user-data',
+      'agent-backend',
+      'host',
+      'store',
+      'management-commands'
+    );
+    const marker = path.join(root, '.gettok-native-e2e-owner');
+    const base = {
+      kind: 'model.probe',
+      commandId: 'team-preflight-current',
+      providerId: 'gateway-fixture',
+      modelId: 'gpt-5.1',
+      phase: 'held',
+      ok: false,
+      expiresAt: 1234,
+      resourceHeld: true,
+    };
+    const filename = path.join(directory, managementDigest(base.commandId) + '.json');
+    const publish = async (body: Record<string, unknown>, target = filename) =>
+      writeFile(target, JSON.stringify({ ...body, digest: managementDigest(body) }), {
+        mode: 0o600,
+      });
+    const refused = async (code: string) => {
+      const result = await observeOriginalModelProbeReceipts(data);
+      assert.equal(result.code, code);
+      assert.deepEqual(result.records, []);
+      assert(!JSON.stringify(result).includes('PRIVATE'));
+    };
+    try {
+      await mkdir(data, { mode: 0o700 });
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await publish(base);
+      for (const patch of [
+        { commandId: 'other-command' },
+        { phase: 'PRIVATE_UNKNOWN' },
+        { ok: true },
+        { readiness: { evidence: { decision: 'PRIVATE_DECISION' } } },
+        { payload: 'x'.repeat(65_537) },
+      ]) {
+        await t.test('refuses invalid retained model probe fields', async () => {
+          await publish({ ...base, ...patch });
+          await refused('receipt_invalid');
+        });
+      }
+      await writeFile(filename, JSON.stringify({ ...base, digest: '0'.repeat(64) }), {
+        mode: 0o600,
+      });
+      await refused('receipt_invalid');
+      await writeFile(filename, 'PRIVATE_INVALID_JSON', { mode: 0o600 });
+      await refused('operation_failed');
+      await publish(base);
+      await chmod(filename, 0o644);
+      await refused('receipt_invalid');
+      await rm(filename);
+      const outside = path.join(root, 'outside.json');
+      await publish(base, outside);
+      for (const create of [() => symlink(outside, filename), () => link(outside, filename)]) {
+        await create();
+        await refused('receipt_invalid');
+        await rm(filename);
+      }
+      await publish(base);
+      await rm(marker);
+      await refused('owner_unverified');
+      await writeFile(marker, root, { mode: 0o600 });
+      await writeFile(filename, 'x'.repeat(4 * 1024 * 1024 + 65_537), { mode: 0o600 });
+      await refused('receipt_limit');
+      await rm(filename);
+      for (let i = 0; i < 65; i++) {
+        const body = { ...base, commandId: `team-preflight-${i}` };
+        await publish(body, path.join(directory, managementDigest(body.commandId) + '.json'));
+      }
+      await refused('receipt_limit');
+      await rm(directory, { recursive: true });
+      await mkdir(directory, { mode: 0o700 });
+      for (let i = 0; i < 3; i++) {
+        const body = {
+          kind: 'runtime.source',
+          commandId: `other-${i}`,
+          payload: 'x'.repeat(3 * 1024 * 1024),
+        };
+        await publish(body, path.join(directory, managementDigest(body.commandId) + '.json'));
+      }
+      await refused('receipt_limit');
+      await rm(directory, { recursive: true });
+      await mkdir(directory, { mode: 0o700 });
+      for (let i = 0; i < 16; i++) {
+        const body = {
+          ...base,
+          commandId: `long-${i}-` + 'c'.repeat(1000),
+          providerId: 'p'.repeat(1000),
+          modelId: 'm'.repeat(1000),
+        };
+        await publish(body, path.join(directory, managementDigest(body.commandId) + '.json'));
+      }
+      await refused('receipt_limit');
+      await rm(directory, { recursive: true });
+      await mkdir(directory, { mode: 0o700 });
+      for (let i = 0; i < 129; i++)
+        await writeFile(path.join(directory, `.tmp-${i}`), '', { mode: 0o600 });
+      await refused('receipt_limit');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
