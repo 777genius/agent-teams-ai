@@ -1,0 +1,195 @@
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/terminal-proof.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/terminal-proof.ts
+index a4344e8..bf39e7c 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/terminal-proof.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/terminal-proof.ts
+@@ -118,12 +118,14 @@ export function qualifyOpenCodeV1BoundRequestRejection(
+   evidence: OpenCodeV1TerminalEvidence,
+   binding: { nativeSessionId: string; workspacePath: string; hostKey: string; runId: string; profileRootKey: string },
+   runtimePromptMessageId: string,
+-  failure: { assistantMessageId: string; status: 400 | 422 } | undefined,
++  failure: { assistantMessageId: string; status: 400 | 422 }
++    | { assistantMessageId: string; status: 402; isRetryable: false } | undefined,
+ ): OpenCodeV1TerminalProof | null {
+   const authority = evidence.authority
+   if (!failure || !authority || authority.hostKey !== binding.hostKey || authority.runId !== binding.runId
+     || authority.profileRootKey !== binding.profileRootKey || authority.projectPath !== binding.workspacePath) return null
+   return qualifyTerminal(evidence, binding.nativeSessionId, runtimePromptMessageId, latest =>
+     latest.id === failure.assistantMessageId && latest.hasError && latest.errorName === 'APIError'
+-      && latest.finishReason === null && (failure.status === 400 || failure.status === 422) ? 'error' : null).proof
++      && latest.finishReason === null && (failure.status === 400 || failure.status === 422
++        || failure.status === 402 && failure.isRetryable === false) ? 'error' : null).proof
+ }
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-cut.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-cut.ts
+index 3c915ce..4d41881 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-cut.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-cut.ts
+@@ -92,15 +92,18 @@ export async function readV1DriverCut(client: OpenCodeClient, questions: () => P
+     hostKey: config.trustedBinding, runId: config.runBinding, profileRootKey: config.profileBinding }
+   const proof = qualifyOpenCodeV1BoundTerminalProof(evidence, binding, nativeInputID).proof
+   // Status comes from the same twice-read original assistant, never a transport exception.
+-  const latest = raw.at(-1), error = record(latest?.info.error), statusCode = record(error?.data)?.statusCode
++  const latest = raw.at(-1), error = record(latest?.info.error), errorData = record(error?.data), statusCode = errorData?.statusCode
+   const failure = latest?.info.role === 'assistant' && typeof latest.info.id === 'string' && error?.name === 'APIError'
+-    && (statusCode === 400 || statusCode === 422)
+-    ? { assistantMessageId: latest.info.id, status: statusCode } as const : undefined
++    ? statusCode === 400 || statusCode === 422
++      ? { assistantMessageId: latest.info.id, status: statusCode } as const
++      : statusCode === 402 && errorData?.isRetryable === false
++        ? { assistantMessageId: latest.info.id, status: statusCode, isRetryable: false } as const : undefined
++    : undefined
+   const rejected = qualifyOpenCodeV1BoundRequestRejection(evidence, binding, nativeInputID, failure)
+   const state = selectedNativeStatus(status, config.nativeSessionId)
+   const terminal = state === 'idle' ? proof ? proof.outcome === 'success' ? 'succeeded' as const : 'cancelled' as const
+     : rejected ? 'failed' as const : undefined : undefined
+-  const terminalCode = terminal === 'failed' && rejected ? 'unsupported' as const : undefined
++  const terminalCode = terminal === 'failed' && rejected && (failure?.status === 400 || failure?.status === 422) ? 'unsupported' as const : undefined
+   const mayAsk = !terminal && ['busy', 'retry'].includes(String(state)) && relevant.length > 0 && relevant.every(message => !message.hasError)
+   return { raw: raw.slice(anchor + 1), messages: relevant, terminal, ...(terminalCode ? { terminalCode } : {}), permissions: mayAsk ? qualifiedPermissions(permissions, relevant, config.nativeSessionId) : [] }
+ }
+diff --git a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/terminal-proof.test.ts b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/terminal-proof.test.ts
+index 525e122..5c0450a 100644
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/terminal-proof.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/terminal-proof.test.ts
+@@ -66,3 +66,39 @@ test('unsettled tool and unknown finish stay unknown; native aborted error remai
+     assert.equal(qualifyOpenCodeV1BoundRequestRejection(value, binding, 'input_A', undefined), null)
+   }
+ })
++
++test('private payment rejection requires nonretryable 402 and the original bound terminal proof', () => {
++  const value = evidence()
++  Object.assign(value.messages[1]!, { errorName: 'APIError', errorMessage: 'TEST payment refusal', finishReason: null, hasError: true })
++  const failure = { assistantMessageId: 'answer_A', status: 402, isRetryable: false } as const
++  // The private classification does not broaden public recovery outcomes.
++  assert.equal(qualifyOpenCodeV1BoundTerminalProof(value, binding, 'input_A').proof, null)
++  assert.equal(qualifyOpenCodeV1BoundRequestRejection(value, binding, 'input_A', failure)?.outcome, 'error')
++  const negatives: Array<(row: OpenCodeV1TerminalEvidence) => void> = [
++    row => { delete row.authority }, row => { row.authority!.hostKey = 'TEST-other-host' },
++    row => { row.authority!.profileRootKey = 'TEST-other-profile' }, row => { row.authority!.runId = 'TEST-other-run' },
++    row => { row.authority!.projectPath = '/TEST/other-project' }, row => { row.sessionId = 'session_B' },
++    row => { row.messageSessionIds[1] = 'session_B' }, row => { row.messages[0]!.id = 'input_B' },
++    row => { row.messages[1]!.parentId = 'input_B' }, row => { row.messages[1]!.id = 'answer_B' },
++    row => { row.messages[1]!.completedAt = null }, row => { row.messages[1]!.completedAt = 1 },
++    row => { row.messages[1]!.hasError = false }, row => { row.messages[1]!.errorName = 'MessageAbortedError' },
++    row => { row.messages[1]!.finishReason = 'stop' }, row => { row.complete = false },
++    row => { row.interactionsSettled = false }, row => { row.messages[1]!.toolCalls.push({
++      callId: 'TEST-tool', toolName: 'TEST', title: null, status: 'running', input: {}, output: null,
++      outputText: null, outputPreview: null, startedAt: 2, completedAt: null, isError: false,
++    }) },
++  ]
++  for (const alter of negatives) {
++    const changed = structuredClone(value); alter(changed)
++    assert.equal(qualifyOpenCodeV1BoundRequestRejection(changed, binding, 'input_A', failure), null)
++  }
++  type Failure = Parameters<typeof qualifyOpenCodeV1BoundRequestRejection>[3]
++  for (const isRetryable of [true, undefined, null, 'false', 0]) {
++    const invalid = { ...failure, isRetryable } as unknown as Failure
++    assert.equal(qualifyOpenCodeV1BoundRequestRejection(value, binding, 'input_A', invalid), null)
++  }
++  for (const status of ['402', 429, 500, 502, 503]) {
++    const invalid = { ...failure, status } as unknown as Failure
++    assert.equal(qualifyOpenCodeV1BoundRequestRejection(value, binding, 'input_A', invalid), null)
++  }
++})
+diff --git a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-driver.test.ts b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-driver.test.ts
+index 1433ac5..4ac5cf5 100644
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-driver.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-driver.test.ts
+@@ -6,6 +6,9 @@ import { createOpenCodeV1DriverFactory, readOpenCodeV1CheckpointSessionId } from
+ import type { OpenCodeV1DriverConfig } from '../../../../src/opencode.ts'
+ import { v1Peer } from './v1-driver-peer.ts'
+ import { artifact, attachedInput, attachmentPort } from '../provider-session-io/attachment-support.ts'
++import { OpenCodeClientFactory } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/OpenCodeClientFactory.ts'
++import { readV1DriverCut } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-cut.ts'
++import type { OpenCodeMessage } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/types.ts'
+ const request: OpenConfig = { tenantId: 'TEST-tenant', projectId: 'TEST-project', sessionId: 'TEST-session', generation: 1, configRevision: 'TEST-r1', requiredCapabilities: ['text'] }
+ function configuration(host: Awaited<ReturnType<typeof v1Peer>>): OpenCodeV1DriverConfig {
+   return { endpoint: host.endpoint, workspacePath: host.directory, nativeSessionId: host.nativeSessionId, version: '1.18.34',
+@@ -132,6 +135,88 @@ test('V1 native ToolStateError preserves its error text without an output field'
+   }
+ })
+ 
++test('V1 completed nonretryable payment refusal settles its original HTTP input once without unsupported', async t => {
++  const host = await v1Peer(); host.hold(); t.after(host.close)
++  const c = configuration(host); c.version = '1.19.4'; c.limits = { ...c.limits, timeoutMs: 800 }
++  const { driver } = await factory(c).open(request), { events, done } = observe(driver)
++  try {
++    assert.equal((await driver.submit({ inputId: 'TEST-payment', operationRef: 'TEST-payment-op', content: 'TEST payment refusal' })).ok, true)
++    host.complete()
++    const latest = host.messages.at(-1)!
++    latest.info.error = { name: 'APIError', data: { statusCode: 402, isRetryable: false, message: 'TEST private payment detail' } }
++    delete latest.info.finish
++    await until(() => events.some(event => event.kind === 'result'))
++    assert.deepEqual(events.filter(event => event.kind === 'result'), [{
++      kind: 'result', outcome: 'failed', sessionRef: request.sessionId,
++      inputId: 'TEST-payment', operationRef: 'TEST-payment-op',
++    }])
++    assert.equal(JSON.stringify(events).includes('TEST private payment detail'), false)
++    assert.equal(host.submittedIds.length, 1); assert.equal(host.aborted.length, 0)
++    assert.equal((await driver.submit({ inputId: 'TEST-next', operationRef: 'TEST-next-op', content: 'TEST next input' })).ok, true)
++    host.complete(); await until(() => events.filter(event => event.kind === 'result').length === 2)
++    assert.deepEqual(events.filter(event => event.kind === 'result').map(event => [event.inputId, event.outcome]),
++      [['TEST-payment', 'failed'], ['TEST-next', 'succeeded']])
++    assert.equal(host.submittedIds.length, 2)
++  } finally { await driver.close(); await done }
++})
++
++test('V1 payment refusal needs exact retry, current input, stable reads and settled idle evidence', async t => {
++  const host = await v1Peer(); t.after(host.close)
++  const c = configuration(host), client = new OpenCodeClientFactory().create(host.endpoint)
++  const inputId = 'msg_TESTpayment', text = 'TEST original payment input'
++  const original: OpenCodeMessage[] = [
++    { info: { id: inputId, sessionID: host.nativeSessionId, role: 'user', time: { created: 1 } },
++      parts: [{ id: 'prt_TESTpayment', sessionID: host.nativeSessionId, messageID: inputId, type: 'text', text }] },
++    { info: { id: 'msg_TESTanswer', parentID: inputId, sessionID: host.nativeSessionId, role: 'assistant',
++      providerID: c.model.providerID, modelID: c.model.modelID, time: { created: 2, completed: 3 } }, parts: [] },
++  ]
++  const reset = (data: Record<string, unknown> = { statusCode: 402, isRetryable: false }) => {
++    host.messages.splice(0, host.messages.length, ...structuredClone(original)); host.status({})
++    host.messages[1]!.info.error = { name: 'APIError', data }
++  }
++  const read = () => readV1DriverCut(client, async () => [], c, inputId, text)
++  reset(); const before = host.reads(), qualified = await read()
++  assert.equal(qualified?.terminal, 'failed'); assert.equal(qualified?.terminalCode, undefined)
++  assert.equal(host.reads(), before + 2, 'qualification confirms the same original transcript twice')
++  for (const isRetryable of [true, undefined, null, 'false', 0]) {
++    reset({ statusCode: 402, isRetryable }); assert.equal((await read())?.terminal, undefined)
++  }
++  for (const statusCode of ['402', 429, 500, 502, 503]) {
++    reset({ statusCode, isRetryable: false }); assert.equal((await read())?.terminal, undefined)
++  }
++  for (const statusCode of [400, 422]) {
++    reset({ statusCode, isRetryable: true })
++    const cut = await read(); assert.equal(cut?.terminal, 'failed'); assert.equal(cut?.terminalCode, 'unsupported')
++  }
++  const negatives: Array<(rows: OpenCodeMessage[]) => void> = [
++    rows => { rows[0]!.parts[0]!.text = 'TEST different input' },
++    rows => { rows[1]!.info.parentID = 'msg_TESTprevious' },
++    rows => { rows[1]!.info.modelID = 'TEST-other-model' },
++    rows => { rows[1]!.info.providerID = 'TEST-other-provider' },
++    rows => { rows[1]!.info.time = { created: 2 } },
++    rows => { rows[1]!.info.time = { created: 2, completed: 1 } },
++    rows => { rows[1]!.info.finish = 'stop' },
++    rows => { rows[1]!.parts.push({ id: 'prt_TESTpending', sessionID: host.nativeSessionId, messageID: 'msg_TESTanswer', type: 'question' }) },
++  ]
++  for (const alter of negatives) { reset(); alter(host.messages); assert.equal((await read())?.terminal, undefined) }
++  for (const state of ['busy', 'retry', 'unknown']) {
++    reset(); host.status({ [host.nativeSessionId]: { type: state } }); assert.equal((await read())?.terminal, undefined)
++  }
++  reset()
++  assert.equal((await readV1DriverCut(client, async () => [{ sessionID: host.nativeSessionId }], c, inputId, text))?.terminal, undefined)
++  let reads = 0
++  const changing = { ...client, async getSessionMessages(id: string, limit?: number, before?: string) {
++    const rows = await client.getSessionMessages(id, limit, before)
++    if (++reads === 2) rows[1]!.info.time = { created: 2, completed: 4 }
++    return rows
++  } }
++  assert.equal(await readV1DriverCut(changing, async () => [], c, inputId, text), null)
++  reset(); host.messages.push({ ...structuredClone(original[0]!), info: { ...original[0]!.info, id: 'msg_TESTnew', time: { created: 4 } },
++    parts: [{ id: 'prt_TESTnew', sessionID: host.nativeSessionId, messageID: 'msg_TESTnew', type: 'text', text: 'TEST new input' }] })
++  assert.equal((await readV1DriverCut(client, async () => [], c, 'msg_TESTnew', 'TEST new input'))?.terminal, undefined)
++  assert.equal(host.submittedIds.length, 0, 'read-only classification does not dispatch or replay inputs')
++})
++
+ test('V1 unknown prompt response is not replayed and queued neighbor remains known not sent', async t => {
+   const host = await v1Peer(); host.loseReceipt(); t.after(host.close)
+   const { driver } = await factory(configuration(host)).open(request), { events, done } = observe(driver)

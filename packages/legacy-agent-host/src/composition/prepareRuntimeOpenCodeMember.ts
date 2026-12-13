@@ -35,6 +35,7 @@ import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { createHostPreparationTiming } from '../diagnostics/preparationTiming.js';
 
 export interface PreparedRuntimeMemberLaunch {
   readonly entry: MemberEntry;
@@ -109,6 +110,8 @@ export function prepareRuntimeOpenCodeMember(
     options.retainedWindowsLaunch &&
     (entry.profile.provider !== 'opencode' || entry.profile.nativeGeneration !== 'v2');
   if (needsLauncher && !sourceOriginal) throw new RuntimeOwnerError('hold');
+  const timing = createHostPreparationTiming();
+  timing?.mark('entry', 'enter');
   const originalRequest = structuredClone(request),
     originalBaseProfile = structuredClone(entry.baseProfile),
     originalProfile = structuredClone(entry.profile),
@@ -143,6 +146,7 @@ export function prepareRuntimeOpenCodeMember(
     observing = 0;
   const assertCurrent = () => {
     if (lost) throw new RuntimeOwnerError('hold');
+    const finishTiming = timing?.beginAuthority();
     try {
       if (
         options.isSealed() ||
@@ -171,6 +175,8 @@ export function prepareRuntimeOpenCodeMember(
     } catch (error) {
       lost = true;
       throw error;
+    } finally {
+      finishTiming?.();
     }
   };
   const current = () => {
@@ -204,17 +210,23 @@ export function prepareRuntimeOpenCodeMember(
     return result;
   };
   let assertReadinessOriginal = () => {};
-  const assertPreparationCurrent = () =>
-    withVerificationPass(() => {
-      assertCurrent();
-      if (
-        preparation.launch !== launchAdmission ||
-        launchAdmission?.deadlineMs !== originalDeadlineMs
-      )
-        throw new RuntimeOwnerError('hold');
-      assertReadinessOriginal();
-      preparation.assertCurrent();
-    });
+  const assertPreparationCurrent = () => {
+    const finishTiming = timing?.beginAuthority();
+    try {
+      return withVerificationPass(() => {
+        assertCurrent();
+        if (
+          preparation.launch !== launchAdmission ||
+          launchAdmission?.deadlineMs !== originalDeadlineMs
+        )
+          throw new RuntimeOwnerError('hold');
+        assertReadinessOriginal();
+        preparation.assertCurrent();
+      });
+    } finally {
+      finishTiming?.();
+    }
+  };
   const prepareLauncher = async (
     deadlineMs?: number
   ): Promise<PreparedRuntimeMemberLaunch | undefined> => {
@@ -373,6 +385,7 @@ export function prepareRuntimeOpenCodeMember(
       }
     };
     assertPreparationCurrent();
+    timing?.mark('initial-readiness', 'enter');
     await prepareInitialMemberModelReadinessSource({
       launch,
       entry,
@@ -385,6 +398,7 @@ export function prepareRuntimeOpenCodeMember(
         }
       },
     });
+    timing?.mark('initial-readiness', 'return');
     assertPreparationCurrent();
     // V1's file-valued key remains opaque only under its exact admitted origin.
     // Retain the qualified probe source, never recapture an origin from current files.
@@ -401,21 +415,26 @@ export function prepareRuntimeOpenCodeMember(
         );
       assertPreparationCurrent();
     }
+    timing?.mark('profile', 'enter');
     const profile = await teamModelProbeProfile(
       originalProfile,
       management.captureFingerprintIdentity(),
       assertCurrent,
       assertPreparationCurrent
     );
+    timing?.mark('profile', 'return');
     assertPreparationCurrent();
     if (profile.provider !== 'opencode') throw new RuntimeOwnerError('hold');
+    timing?.mark('target', 'enter');
     const target = await management.prepareProfileTarget(profile, assertPreparationCurrent);
+    timing?.mark('target', 'return');
     assertPreparationCurrent();
     if (
       originalCheckpoint?.credential &&
       !isDeepStrictEqual(originalCheckpoint.credential.fingerprintKdf, target.fingerprintKdf)
     )
       throw new RuntimeOwnerError('hold');
+    timing?.mark('account', 'enter');
     let account = await prepareOpenCodeProbeAccount({
       profile,
       input: {
@@ -432,6 +451,7 @@ export function prepareRuntimeOpenCodeMember(
         ? { capturedOrigin: originalProbe.localModelReadinessOrigin }
         : {}),
     });
+    timing?.mark('account', 'return');
     assertPreparationCurrent();
     const checkpoint =
       originalCheckpoint && preparation.checkpoint
@@ -459,21 +479,28 @@ export function prepareRuntimeOpenCodeMember(
       throw new RuntimeOwnerError('hold');
     const knownFileKey = checkpointFileKey ?? readinessFileKey?.proof;
     if (knownFileKey) {
+      timing?.mark('file-key', 'enter');
       account = await account.withFileKey(
         profile,
         knownFileKey,
         assertPreparationCurrent,
         knownFileKey === checkpointFileKey ? checkpoint : undefined
       );
+      timing?.mark('file-key', 'return');
       assertPreparationCurrent();
     }
-    const memberBinding = originalProfile.nativeGeneration === 'v2' && originalProfile.protocolRevision === '2.1.4'
-      ? await PreparedOpenCodeV2MemberBinding.prepare({
-          profile: entry.profile, binding: entry.binding, request,
-          fingerprintKdf: target.fingerprintKdf,
-          ...(checkpoint ? { checkpoint } : {}),
-          assertCurrent, assertPreparationCurrent,
-        }) : undefined;
+    const memberBinding =
+      originalProfile.nativeGeneration === 'v2' && originalProfile.protocolRevision === '2.1.4'
+        ? await PreparedOpenCodeV2MemberBinding.prepare({
+            profile: entry.profile,
+            binding: entry.binding,
+            request,
+            fingerprintKdf: target.fingerprintKdf,
+            ...(checkpoint ? { checkpoint } : {}),
+            assertCurrent,
+            assertPreparationCurrent,
+          })
+        : undefined;
     assertPreparationCurrent();
     const launchPreparation = await prepareLauncher(readiness.attempt.deadlineMs);
     assertPreparationCurrent();
@@ -497,6 +524,7 @@ export function prepareRuntimeOpenCodeMember(
       observe,
     });
     assertPrepared();
+    timing?.mark('prepared', 'return');
     return Object.freeze({
       assertCurrent: () => {
         assertReadinessOriginal();
