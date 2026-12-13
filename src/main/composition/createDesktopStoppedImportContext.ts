@@ -162,7 +162,7 @@ export function createDesktopAutomaticWorkSyncAdmission(
         )
       )
         return false;
-      const stop = facts[3]!;
+      const stop = facts[3];
       const busy = owner.hasTeamOperationInProgress(teamName);
       if (typeof busy !== 'boolean' || !Number.isSafeInteger(stop.rosterMutation) || !current())
         return false;

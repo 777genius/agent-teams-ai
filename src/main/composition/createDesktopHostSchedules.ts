@@ -254,7 +254,7 @@ export function createDesktopHostSchedules(current: () => DesktopScheduleScope |
         const team =
           resolved.kind === 'project' ? resolved.executionTeamName : options.schedule.teamName;
         // Every row was mapped to this one board; one coherent read verifies its availability.
-        await runtime.resolvePreviousTask(team, history[0]!);
+        await runtime.resolvePreviousTask(team, history[0]);
       }
       return runtime;
     }) satisfies HostScheduleRuntimeFactory['create'],
