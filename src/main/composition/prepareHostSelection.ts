@@ -359,6 +359,9 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     principalId: 'desktop-human',
     node: { ...node, version },
     hostEntry: pin(input.hostEntryPath),
+    ...(process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1'
+      ? { startupDiagnostics: true as const }
+      : {}),
     ...(input.windowsBroker
       ? {
           windowsBroker: { ...input.windowsBroker },
@@ -368,9 +371,6 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               tmp: join(root, 'tmp'),
               path: hostProcessPath(node.path),
             }),
-            ...(process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1'
-              ? { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' }
-              : {}),
           },
         }
       : {}),

@@ -6,6 +6,7 @@ import {
   isMetadataReadReason,
   isOpenCodeCatalogPhase,
 } from './claudeManagementDiagnosticValues';
+import { createHostPreparationTimingDecoder } from './decodeHostPreparationTiming';
 
 const prefix = 'legacy-agent-host: claude-close ';
 const stages = new Set([
@@ -346,13 +347,16 @@ export function decodeClaudeCloseDiagnostics(
   retainProbe?: (value: OpenCodeProbeDiagnostic) => void | Promise<void>,
   retainRuntimeOpen?: (value: RuntimeOpenDiagnostic) => void | Promise<void>,
   retainProbeClose?: (value: OpenCodeProbeCloseDiagnostic) => void | Promise<void>,
-  retainCatalog?: (value: OpenCodeCatalogDiagnostic) => void | Promise<void>
+  retainCatalog?: (value: OpenCodeCatalogDiagnostic) => void | Promise<void>,
+  retainPreparation?: Parameters<typeof createHostPreparationTimingDecoder>[0]
 ): (chunk: Buffer) => void {
+  const preparation = createHostPreparationTimingDecoder(retainPreparation);
   let pending = Buffer.alloc(0);
   let discard = false;
   const emit = (line: Buffer): void => {
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(line);
+      if (preparation(text)) return;
       if (text.startsWith(catalogPrefix)) {
         if (!retainCatalog || line.length + 1 > 256) return;
         const value: unknown = JSON.parse(text.slice(catalogPrefix.length));

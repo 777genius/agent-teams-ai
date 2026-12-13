@@ -32,6 +32,8 @@ export interface HostProfileFacts {
   windowsBroker?: NonNullable<NativeProcessProfile['windowsBroker']>;
   /** OS-only environment for the Host itself; never a provider credential overlay. */
   hostEnvironment?: Readonly<Record<string, string>>;
+  /** Explicit diagnostic opt-in for the Host, never a provider environment value. */
+  startupDiagnostics?: true;
   /** Workspace used as the Host process cwd; teams carry their own project paths. */
   cwd: string;
   /** Context ids allowed to create teams through the Host (the app's active contexts). */
@@ -349,6 +351,7 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
               TMPDIR: provider.environment.TMPDIR ?? facts.cwd,
               PATH: `${facts.node.path.replace(/\/[^/]+$/, '')}:/usr/bin:/bin`,
             }),
+            ...(facts.startupDiagnostics ? { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' } : {}),
             LEGACY_AGENT_HOST_PROFILE_PATH: profileFile.path,
             LEGACY_AGENT_HOST_PROFILE_SHA256: profileFile.sha256,
           },

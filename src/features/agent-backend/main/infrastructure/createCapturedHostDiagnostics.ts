@@ -107,6 +107,14 @@ export function createCapturedHostDiagnostics(hostPid: () => number | undefined)
           ...observation,
           hostPid: pid,
         });
+    },
+    (observation) => {
+      const pid = hostPid();
+      if (pid !== undefined)
+        createLogger('Host:Preparation').diagnostic('Host preparation timing', {
+          ...observation,
+          hostPid: pid,
+        });
     }
   );
 }

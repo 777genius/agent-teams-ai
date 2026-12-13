@@ -1,0 +1,45 @@
+{
+  "sourceBase": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "sourceBranch": "review/opencode-catalog-activation-20261123",
+  "patches": [
+    {
+      "file": "producer-reason.patch",
+      "sha256": "b587a7d0deacac3faffce6dd5a2e6cb0ac7d9fa9dfa976347f81a45a831cca80"
+    },
+    {
+      "file": "assistant-predicate-producer.patch",
+      "sha256": "5ae0bf9f2f0da9b4fa60d4d9c757c03ecdd81176c33da63db1320c858d0a868a"
+    },
+    {
+      "file": "provider-v1-payment-refusal.patch",
+      "sha256": "f54d412969bcd3817989f70a75af58e9aff015f4616a2f24c61b0cad9c7401fd"
+    }
+  ],
+  "artifactSha256": "a25dfb26d09f375df59585542b94e92bf42baa075395a7e28f33e3a14af7e42e",
+  "qualification": "pnpm check passed on Node 24.21.0/pnpm 11.18.0: both builds and typechecks, 615 source tests, contracts packed-consumer 1/1 and provider packed-consumer 1/1. Archive is the exact normal-packed artifact installed by the consumer test. No real provider calls or Desktop native qualification.",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.18.0"
+  },
+  "sourceManifestSha256": "3e862003669f13600c77046a60fbfdfe2b4e178f275b0eca7d9560e5776bb7f6",
+  "packages": {
+    "provider-implementations": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "sha256": "a25dfb26d09f375df59585542b94e92bf42baa075395a7e28f33e3a14af7e42e",
+      "bytes": 192783
+    }
+  },
+  "payloadDelta": [
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/terminal-proof.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/terminal-proof.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-cut.js"
+  ],
+  "sourceReplay": {
+    "matchedTrackedFiles": 276,
+    "mismatches": []
+  },
+  "observedAt": "2026-12-13T13:07:57.913324+00:00"
+}
