@@ -205,7 +205,10 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage'); await ui.click(manage, 'original OpenCode Manage');
     await ui.waitRead(`(() => { const tab = document.querySelector('${dialog} [data-testid="runtime-provider-tab-providers"]');
-      return Boolean(tab) && !tab.matches(':disabled'); })()`, 'original OpenCode settings ready', 150_000);
+      const accountsPending = [...document.querySelectorAll('${dialog} [role="status"]')]
+        .some(status => status.textContent?.trim() === 'Checking OpenCode accounts...');
+      return Boolean(tab) && !tab.matches(':disabled') && !accountsPending;
+    })()`, 'original OpenCode settings ready', 150_000);
   };
   await ui.observeInput(); await openSettings();
   await ui.click(`${dialog} [data-testid="runtime-provider-tab-providers"]`, 'original provider directory');

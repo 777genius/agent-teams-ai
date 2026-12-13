@@ -715,7 +715,7 @@ export class CapturedWindowsRuntimeSources {
     runtimeTransport?: PreparedRuntimeTransport
   ): WindowsSourceLaunchSelection | undefined {
     this.assertOriginal();
-    const matchesEnvironment = (profile: NativeProcessProfile) =>
+    const matchesEnvironment = (profile: SelectedWindowsProcessProfile) =>
       matchesWindowsLaunchEnvironment(profile, spec, this.plugin, connection, runtimeTransport);
     const reference = windowsBrokerReference(broker);
     const origin =

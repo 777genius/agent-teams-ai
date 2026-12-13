@@ -27,11 +27,7 @@ export interface CapturedReviewWatchOptions {
   /** Captured at bridge construction; never resolves a replacement window. */
   window: BrowserWindow | null;
   createWatcher?: () => Watcher;
-  send?: (
-    window: BrowserWindow | null,
-    channel: string,
-    event: BackendReviewWatchEvent
-  ) => boolean;
+  send?: (window: BrowserWindow | null, channel: string, event: BackendReviewWatchEvent) => boolean;
 }
 
 /** Main-only file notification mechanism. Host alone authorizes the captured owner's paths. */
