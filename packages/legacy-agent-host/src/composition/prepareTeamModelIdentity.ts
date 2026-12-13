@@ -271,7 +271,6 @@ export async function prepareTeamModelProbeProfile(
     assertCurrent: check,
     assertPreparationCurrent,
   });
-  proof.assertCurrent();
   const prefix =
     original.provider === 'opencode' &&
     original.nativeGeneration !== 'v2' &&
