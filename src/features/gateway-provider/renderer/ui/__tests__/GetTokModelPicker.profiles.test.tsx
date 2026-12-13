@@ -1,8 +1,8 @@
 import React, { act } from 'react';
-import { I18nextProvider } from 'react-i18next';
+import { getI18n } from 'react-i18next';
 import { createRoot } from 'react-dom/client';
 
-import { createI18nextInstance } from '@features/localization/renderer/composition/createI18nextInstance';
+import { LocalizationProvider } from '@features/localization/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GetTokModelPane } from '../GetTokModelPicker';
@@ -72,17 +72,18 @@ function picker(
 }
 
 const mountedRoots: Root[] = [];
+let restoreLanguage: (() => void) | undefined;
 
 function render(componentPicker: GetTokModelPicker) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   mountedRoots.push(root);
-  const i18n = createI18nextInstance('en');
+  const i18n = getI18n();
   const view = (value: GetTokModelPicker) => (
-    <I18nextProvider i18n={i18n}>
+    <LocalizationProvider appConfig={null}>
       <GetTokModelPane picker={value} />
-    </I18nextProvider>
+    </LocalizationProvider>
   );
   act(() => root.render(view(componentPicker)));
   return {
@@ -97,13 +98,19 @@ function buttons(container: HTMLElement, selector: string): HTMLButtonElement[] 
   return Array.from(container.querySelectorAll<HTMLButtonElement>(selector));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const languageSpy = vi.spyOn(navigator, 'language', 'get').mockReturnValue('en');
+  restoreLanguage = () => languageSpy.mockRestore();
+  await getI18n().changeLanguage('en');
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const root of mountedRoots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = '';
+  await getI18n().changeLanguage('en');
+  restoreLanguage?.();
+  restoreLanguage = undefined;
   vi.unstubAllGlobals();
 });
 

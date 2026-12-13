@@ -911,17 +911,55 @@ export async function launchOwnedTeam(
         const observed = await page.evaluate<{
           currentProvisioningRunId: string | null;
           currentRuntimeRunId: string | null;
-          progress: TeamProvisioningProgress | null;
+          progress:
+            | (TeamProvisioningProgress & {
+                launchDiagnosticObservation: {
+                  diagnosticOnly: true;
+                  state: 'absent' | 'invalid' | 'observed';
+                  count: number | null;
+                  truncated: boolean;
+                  rows: Array<
+                    Record<'memberName' | 'code' | 'severity' | 'observedAt' | 'reason', string | null>
+                  >;
+                };
+              })
+            | null;
         }>(`(() => {
           const state = window.__agentTeamsDevStore.getState();
           const progress = state.provisioningRuns[${JSON.stringify(launched.runId)}];
+          const allowed = (value, values) => typeof value === 'string' && values.includes(value) ? value : null;
+          const input = progress?.launchDiagnostics;
+          const diagnostic = {
+            diagnosticOnly: true,
+            state: input === undefined ? 'absent' : Array.isArray(input) ? 'observed' : 'invalid',
+            count: Array.isArray(input) ? input.length : null,
+            truncated: Array.isArray(input) && input.length > 16,
+            rows: Array.isArray(input) ? input.slice(0, 16).map(value => {
+              const row = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+              const stamp = typeof row.observedAt === 'string' && row.observedAt.length <= 32 && Number.isFinite(Date.parse(row.observedAt))
+                ? new Date(row.observedAt).toISOString() : null;
+              return {
+                memberName: allowed(row.memberName, ['team-lead', 'metered', 'ordinary', 'exhaustion', 'saved-added', 'live-peer', 'live-managed']),
+                code: allowed(row.code, ['runtime_not_found', 'bootstrap_confirmed', 'permission_pending', 'bootstrap_stalled', 'spawn_accepted']),
+                severity: allowed(row.severity, ['info', 'warning', 'error']),
+                observedAt: stamp === row.observedAt ? stamp : null,
+                reason: allowed(row.label, [
+                  'runtime-unconfigured', 'preparing', 'preparation-unsettled', 'no-allocation', 'observation-unavailable',
+                  'opening', 'custody-unresolved', 'explicit-stop', 'stopped', 'binding-mismatch', 'retained-interaction-unavailable',
+                  'interaction-expired', 'human-decision', 'context-applied', 'bootstrap-timeout', 'dependency-unavailable',
+                  'context-unconfirmed', 'preparation-unavailable', 'launch-policy', 'not-started'
+                ])
+              };
+            }) : []
+          };
           return {
             currentProvisioningRunId: state.currentProvisioningRunIdByTeam[${JSON.stringify(team)}] ?? null,
             currentRuntimeRunId: state.currentRuntimeRunIdByTeam[${JSON.stringify(team)}] ?? null,
             progress: progress ? {
               runId: progress.runId, teamName: progress.teamName, state: progress.state,
               configReady: progress.configReady, startedAt: progress.startedAt,
-              updatedAt: progress.updatedAt, error: progress.error, message: progress.message
+              updatedAt: progress.updatedAt, error: progress.error, message: progress.message,
+              launchDiagnosticObservation: diagnostic
             } : null
           };
         })()`);

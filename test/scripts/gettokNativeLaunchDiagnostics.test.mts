@@ -41,6 +41,7 @@ type PublishedLaunchState = {
         configReady?: boolean;
         startedAt?: string;
         updatedAt?: string;
+        launchDiagnostics?: unknown;
       }
     | undefined
   >;
@@ -392,6 +393,11 @@ await test('public API errors and invalid ownership inputs expose only unavailab
 for (const fault of [
   'none',
   'competing-status-read',
+  'diagnostics-known',
+  'diagnostics-empty',
+  'diagnostics-invalid',
+  'diagnostics-overflow',
+  'diagnostics-pending',
   'readiness-pending',
   'prior-run-row',
   'pending-owners',
@@ -429,6 +435,70 @@ for (const fault of [
     let savedReads = 0,
       bindingReads = 0,
       runtimeReads = 0;
+    const safeDiagnostic = {
+      id: secret,
+      memberName: 'metered',
+      code: 'spawn_accepted',
+      severity: 'warning',
+      label: 'opening',
+      observedAt: '2026-12-13T03:57:02.454Z',
+      detail: secret,
+    };
+    const privateDiagnostic = {
+      memberName: secret,
+      code: 'unpublished-code',
+      severity: 'debug',
+      label: secret,
+      observedAt: secret,
+      detail: secret,
+      arbitrary: secret,
+    };
+    const rows =
+      fault === 'diagnostics-empty'
+        ? []
+        : fault === 'diagnostics-invalid'
+          ? { arbitrary: secret }
+          : fault === 'diagnostics-overflow'
+            ? Array.from({ length: 17 }, () => safeDiagnostic)
+            : [safeDiagnostic, privateDiagnostic, null];
+    if (fault === 'diagnostics-overflow')
+      Object.defineProperty(rows, 16, {
+        get: () => {
+          throw new Error('The bounded observer must not inspect row17');
+        },
+      });
+    const expectedRow = {
+      memberName: 'metered',
+      code: 'spawn_accepted',
+      severity: 'warning',
+      observedAt: '2026-12-13T03:57:02.454Z',
+      reason: 'opening',
+    };
+    const emptyRow = { memberName: null, code: null, severity: null, observedAt: null, reason: null };
+    const expectedDiagnostics = {
+      diagnosticOnly: true,
+      state:
+        fault === 'diagnostics-invalid'
+          ? 'invalid'
+          : fault.startsWith('diagnostics-')
+            ? 'observed'
+            : 'absent',
+      count:
+        fault === 'diagnostics-empty'
+          ? 0
+          : fault === 'diagnostics-overflow'
+            ? 17
+            : ['diagnostics-known', 'diagnostics-pending'].includes(fault)
+              ? 3
+              : null,
+      truncated: fault === 'diagnostics-overflow',
+      rows:
+        fault === 'diagnostics-overflow'
+          ? Array.from({ length: 16 }, () => expectedRow)
+          : ['diagnostics-known', 'diagnostics-pending'].includes(fault)
+            ? [expectedRow, emptyRow, emptyRow]
+            : [],
+    };
     // The owner completes independently of any observation, after the single read deadline but
     // within the actual-readiness budget. Readers never cause the completion or its publication.
     const ownerCompletionMs = 150_000;
@@ -454,10 +524,16 @@ for (const fault of [
           published.provisioningRuns[fault === 'prior-run-row' ? otherRun : hostRun] = {
             runId: fault === 'wrong-progress-run' || fault === 'prior-run-row' ? otherRun : hostRun,
             teamName: fault === 'wrong-progress-team' ? hostExecution : hostTeam,
-            state: ['failed', 'cancelled', 'disconnected'].includes(fault) ? fault : 'ready',
+            state:
+              fault === 'diagnostics-pending'
+                ? 'assembling'
+                : ['failed', 'cancelled', 'disconnected'].includes(fault)
+                  ? fault
+                  : 'ready',
             configReady: fault === 'missing-ready-configuration' ? undefined : true,
             startedAt: '2026-12-13T03:54:32.454Z',
             updatedAt: '2026-12-13T03:57:02.454Z',
+            ...(fault.startsWith('diagnostics-') ? { launchDiagnostics: rows } : {}),
           };
         }
         resolve();
@@ -571,9 +647,12 @@ for (const fault of [
     // A store observation keeps the existing polling cadence after the independent publication.
     t.mock.timers.tick(2_000);
     await flush();
-    const noReadyPublication = ['readiness-pending', 'prior-run-row', 'pending-owners'].includes(
-      fault
-    );
+    const noReadyPublication = [
+      'readiness-pending',
+      'prior-run-row',
+      'pending-owners',
+      'diagnostics-pending',
+    ].includes(fault);
     if (noReadyPublication || fault === 'saved-pending' || fault === 'bindings-pending') {
       const remaining = noReadyPublication
         ? 1000 + 240_000 - Date.now()
@@ -593,7 +672,16 @@ for (const fault of [
     assert.equal(settled, true, 'The launch helper must settle within its existing read deadlines');
     const result = await pending;
     assert.equal(observations.submissions, 1, 'Only the original UI Launch is submitted');
-    if (fault === 'none' || fault === 'competing-status-read') {
+    if (
+      [
+        'none',
+        'competing-status-read',
+        'diagnostics-known',
+        'diagnostics-empty',
+        'diagnostics-invalid',
+        'diagnostics-overflow',
+      ].includes(fault)
+    ) {
       assert.equal(result.error, undefined);
       assert.equal(result.execution, hostExecution);
       assert(
@@ -651,6 +739,7 @@ for (const fault of [
         configReady: true,
         startedAt: '2026-12-13T03:54:32.454Z',
         updatedAt: '2026-12-13T03:57:02.454Z',
+        launchDiagnosticObservation: expectedDiagnostics,
       });
     } else {
       assert.equal(
@@ -686,6 +775,13 @@ for (const fault of [
       )
         assert.equal(savedReads, 1);
     }
+    if (fault.startsWith('diagnostics-')) {
+      const progress = evidence.find((row) => row.name === 'runtime-progress.json')?.value;
+      assert(progress && typeof progress === 'object' && 'launchDiagnosticObservation' in progress);
+      assert.deepEqual(progress.launchDiagnosticObservation, expectedDiagnostics);
+      assert(JSON.stringify(progress.launchDiagnosticObservation).length <= 8192);
+    }
+    assert(!JSON.stringify(observations.publications).includes(secret));
     assert.equal(calls.filter((call) => call === 'direct-status').length, 0);
     assert(observations.publications.length > 0, 'The actual UI projection is exercised');
   });
