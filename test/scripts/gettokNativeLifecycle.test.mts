@@ -35,6 +35,29 @@ import {
   verifyFixtureDataRoot,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 
+function diagnosticReadinessEvidence(decision: 'allow' | 'block') {
+  return {
+    schemaVersion: 1,
+    ordinary: decision === 'allow' ? 'confirmed' : 'unconfirmed',
+    coordination: 'not-applicable',
+    decision,
+    reasons: decision === 'allow' ? [] : ['ordinary-unconfirmed'],
+    routeDigest: managementDigest('PRIVATE_ROUTE'),
+    configurationDigest: managementDigest('PRIVATE_CONFIGURATION'),
+    accountDigest: managementDigest('PRIVATE_ACCOUNT'),
+    metadata: {
+      provider: 'custom',
+      tools: null,
+      modelListed: null,
+      contextTokens: null,
+      parameterCount: null,
+      configuredContextTokens: null,
+      trainedContextTokens: null,
+      contextSource: 'unknown',
+    },
+  };
+}
+
 for (const delayed of ['read', 'write']) {
   await test(`failure model probe retention bounds a delayed ${delayed} before cleanup`, async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
@@ -1095,7 +1118,7 @@ await test(
                 readiness: {
                   context,
                   selectionDigest,
-                  evidence: { decision: readinessDecision, privateDetail: 'PRIVATE_REASON' },
+                  evidence: diagnosticReadinessEvidence(readinessDecision as 'allow' | 'block'),
                 },
               }
             : {}),
@@ -1215,7 +1238,7 @@ await test(
       }
       const context = managementDigest('PRIVATE_ORIGINAL_CONTEXT');
       const selectionDigest = managementDigest('PRIVATE_ORIGINAL_SELECTION');
-      const readiness = { context, selectionDigest, evidence: { decision: 'block' } };
+      const readiness = { context, selectionDigest, evidence: diagnosticReadinessEvidence('block') };
       for (const purpose of ['native-local-coordination-v1', 'native-local-readiness-v1']) {
         for (const phase of ['running', 'held', 'cancelled', 'completed']) {
           await t.test(`requires a context for ${purpose} in phase ${phase}`, async () => {
@@ -1267,6 +1290,9 @@ await test(
       };
       for (const [scenario, patch] of [
         ['missing readiness after failure', { readiness: undefined }],
+        ['inconsistent allow', { ok: true, readiness: { ...readiness, evidence: { ...diagnosticReadinessEvidence('allow'), ordinary: 'unconfirmed' } } }],
+        ['private evidence field', { readiness: { ...readiness, evidence: { ...readiness.evidence, privateDetail: 'PRIVATE_REASON' } } }],
+        ['partial readiness evidence', { readiness: { ...readiness, evidence: { decision: 'block' } } }],
         ['missing readiness after success', { ok: true, readiness: undefined }],
         ['different context', { readiness: { ...readiness, context: managementDigest('PRIVATE_OTHER_CONTEXT') } }],
         ['different selection', { readiness: { ...readiness, selectionDigest: managementDigest('PRIVATE_OTHER_SELECTION') } }],
@@ -1497,6 +1523,8 @@ await test(
   async (t) => {
     for (const scenario of [
       'valid',
+      'no preparation',
+      'partial preparation',
       'private reason',
       'unbound failed',
       'unbound skipped',
@@ -1655,6 +1683,8 @@ await test(
           if (scenario === 'foreign bound member')
             body.definition.members[0]!.binding!.backendId = 'foreign-owner';
           if (scenario === 'wrong scope') body.definition.rosterScope.teamId = 'other-team';
+          if (scenario === 'no preparation') Reflect.deleteProperty(body, 'preparation');
+          if (scenario === 'partial preparation') Reflect.deleteProperty(body.preparation, 'members');
           if (scenario === 'wrong roster') body.preparation.sourceRosterRevision = 'old-roster';
           if (scenario === 'wrong run') body.definition.launchId = 'old-launch';
           if (scenario === 'foreign owner root')
@@ -1736,7 +1766,7 @@ await test(
           assert(!JSON.stringify(observed).includes('PRIVATE'));
           assert(!JSON.stringify(observed).includes(root));
           assert.equal(await readFile(bindingFile, 'utf8'), originalBinding);
-          if (['valid', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
+          if (['valid', 'no preparation', 'partial preparation', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
             assert.equal(observed.code, 'observed');
             assert(observed.record);
             const members = observed.record.members as Record<string, unknown>[];
@@ -1771,7 +1801,8 @@ await test(
               assert.equal(members[0]!.startedAtMs, 0);
               assert.equal(members[0]!.deadlineMs, 0);
             }
-            assert.equal(observed.record.configurationPreparationPublished, true);
+            assert.equal(observed.record.configurationPreparationPublished, scenario === 'no preparation' ? false : null);
+            assert.equal(observed.record.configurationPreparationFieldPresent, scenario !== 'no preparation');
             assert.equal(observed.record.storedCapturePhase, null);
             assert(!Object.hasOwn(observed.record, 'ready'));
           } else {

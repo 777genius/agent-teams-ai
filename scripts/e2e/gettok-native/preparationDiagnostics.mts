@@ -58,6 +58,7 @@ export function createHostPreparationTail() {
     },
     snapshot: () => ({ events: [...events], truncated }),
     clear: () => {
+      if (events.length > 0) truncated = true;
       events.length = 0;
     },
   };

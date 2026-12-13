@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { StatOptions } from 'node:fs';
 import {
+  appendFile,
   lstat,
   mkdir,
   mkdtemp,
@@ -122,6 +123,19 @@ test('preparation projection reuses the strict Main decoder and never retains pr
     assert(!encoded.includes(forbidden));
 });
 
+test('clearing accepted preparation rows preserves evidence loss', () => {
+  const tail = createHostPreparationTail();
+  tail.clear();
+  assert.deepEqual(tail.snapshot(), { events: [], truncated: false });
+  tail.accept(preparationRow());
+  const previous = tail.snapshot();
+  tail.clear();
+  assert.deepEqual(tail.snapshot(), { events: [], truncated: true });
+  assert.equal(previous.events.length, 1);
+  tail.clear();
+  assert.deepEqual(tail.snapshot(), { events: [], truncated: true });
+});
+
 test('preparation process ordinals admit only eight validated Host processes', () => {
   const tail = createHostPreparationTail();
   for (let i = 0; i < 20; i++)
@@ -212,9 +226,9 @@ test(
   }
 );
 
-for (const rotation of ['none', 'between files', 'after a missing rotated file'] as const) {
+for (const rotation of ['none', 'between files', 'after a missing rotated file', 'growth after read'] as const) {
   test(
-    `fixed-log observation reports cross-scan rotation: ${rotation}`,
+    `fixed-log observation reports cross-scan changes: ${rotation}`,
     {
       skip: process.platform !== 'linux',
     },
@@ -225,6 +239,7 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file']
       const rotated = path.join(logs, 'app-errors.1.ndjson'),
         current = path.join(logs, 'app-errors.ndjson');
       const missingRotated = rotation === 'after a missing rotated file';
+      const growthAfterRead = rotation === 'growth after read';
       const retainedHandles = new Set<FileHandle>();
       let reads = 0,
         rotatedOnce = false;
@@ -234,7 +249,7 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file']
         if (!missingRotated)
           await writeFile(rotated, line(preparationRow({ ...timing, atMs: 100 })));
         await writeFile(current, line(preparationRow({ ...timing, atMs: 200 })));
-        const rotateAfter = (await lstat(missingRotated ? current : rotated)).ino;
+        const rotateAfter = (await lstat(missingRotated || growthAfterRead ? current : rotated)).ino;
         const sample = await open(current, 'r');
         const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
         await sample.close();
@@ -246,9 +261,13 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file']
             const close = this.close;
             t.mock.method(this, 'close', async () => {
               await close.call(this);
-              // Rotate only after this file's last verification and parsing have completed.
-              await rename(current, rotated);
-              await writeFile(current, line(preparationRow({ ...timing, atMs: 300 })));
+              // Change only after this file's last verification and parsing have completed.
+              if (growthAfterRead) {
+                await appendFile(current, line(preparationRow({ ...timing, atMs: 300 })));
+              } else {
+                await rename(current, rotated);
+                await writeFile(current, line(preparationRow({ ...timing, atMs: 300 })));
+              }
               rotatedOnce = true;
             });
           }
@@ -264,7 +283,7 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file']
         assert.equal(rotatedOnce, rotation !== 'none');
         assert.deepEqual(
           result.preparation.events.map((event) => ('atMs' in event ? event.atMs : null)),
-          missingRotated ? [200] : rotation === 'none' ? [100, 200] : [100, 300]
+          missingRotated ? [200] : rotation === 'none' || growthAfterRead ? [100, 200] : [100, 300]
         );
         assert.equal(reads, missingRotated ? 1 : 2, 'Rotation does not retry or add a scanner');
         assert([...retainedHandles].every((handle) => handle.fd === -1));

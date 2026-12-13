@@ -48,6 +48,7 @@ import { PreparedManagementTarget } from '../management/PreparedManagementTarget
 import { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
 import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
+import { observeOpenCodeV1Account } from './observeOpenCodeV1Account.js';
 import { providerManagementProfileSchema } from '../management/profile.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import { runtimeSourceProcessOriginSchema } from './runtimeSourceProcessOrigin.js';
@@ -197,9 +198,7 @@ export async function prepareOpenCodeModelProbeAdmission(
   assertOperationOriginal: () => void,
   purpose?: NativeModelProbePurpose,
   origin?: LocalModelReadinessOrigin
-): Promise<
-  Readonly<{ account: PreparedOpenCodeAccount | undefined; prepare: ModelProbePreparation }>
-> {
+): Promise<PreparedProbeAdmission> {
   const original = structuredClone({ input, purpose, origin });
   const current = () => {
     try {
@@ -223,6 +222,9 @@ export async function prepareOpenCodeModelProbeAdmission(
     target,
     isCurrent: current,
     assertOperationOriginal: check,
+    ...(profile.nativeGeneration !== 'v2' ? {
+      withAccountRead: <T>(read: () => T) => observeOpenCodeV1Account(target, profile, current, read),
+    } : {}),
     ...(origin ? { capturedOrigin: origin } : {}),
   });
   check();

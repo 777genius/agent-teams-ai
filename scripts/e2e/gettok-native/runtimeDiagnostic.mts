@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { nativeLocalReadinessEvidenceSchema } from '../../../packages/legacy-agent-host/src/management/commandIdentity.ts';
 import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity.ts';
 import { modelSelectionSchema } from '../../../packages/legacy-agent-host/src/modelSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
@@ -477,7 +478,7 @@ export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
 /** Passive evidence from fixed files under the original private Desktop root. */
 export async function observeOriginalHostProbeDiagnostics(dataRoot: string, deadline = Date.now() + 5_000) {
   const events: Json[] = [], files: { kind: string; state: string; bytesRead: number }[] = [];
-  const identities = new Map<string, Pick<Stats, 'dev' | 'ino'> | null>();
+  const identities = new Map<string, (Pick<Stats, 'dev' | 'ino'> & { bytesRead?: number }) | null>();
   const preparation = createHostPreparationTail();
   let sourceTruncated = false, eventsTruncated = false;
   const snapshot = (code: 'observed' | 'unknown' | DiagnosticCode) => ({
@@ -526,6 +527,7 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
         await verifyFixtureDataRoot(dataRoot, deadline);
         checkDiagnosticDeadline(deadline);
         source.state = 'read';
+        identities.set(filename, { dev: stat.dev, ino: stat.ino, bytesRead });
         const lines = buffer.subarray(0, bytesRead).toString('utf8').split('\n');
         if (lines.pop()) sourceTruncated = true; // Never parse an unfinished last record.
         sourceTruncated ||= bytesRead < stat.size || after.size > bytesRead;
@@ -558,8 +560,10 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
       try {
         const after = await lstat(filename);
         checkDiagnosticDeadline(deadline);
-        if (before === null || after.dev !== before.dev || after.ino !== before.ino)
-          sourceTruncated = true;
+        if (
+          before === null || after.dev !== before.dev || after.ino !== before.ino ||
+          (before.bytesRead !== undefined && after.size !== before.bytesRead)
+        ) sourceTruncated = true;
       } catch (error) {
         checkDiagnosticDeadline(deadline);
         if (before !== null || (error as NodeJS.ErrnoException).code !== 'ENOENT')
@@ -825,6 +829,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
             ![readiness.context, readiness.selectionDigest].every(hash) ||
             readiness.context !== body.context ||
             readiness.selectionDigest !== body.selectionDigest ||
+            !nativeLocalReadinessEvidenceSchema.safeParse(readiness.evidence).success ||
             (decision !== 'allow' && decision !== 'block') ||
             body.ok !== (decision === 'allow')))
       )
@@ -1245,7 +1250,9 @@ export async function observeOriginalLaunchReceipt(
       retained = {
         startRecorded: value.startCommandId !== undefined,
         startedAtMs: value.startedAtMs ?? null,
-        configurationPreparationPublished: preparation !== undefined,
+        // This bounded journal projection does not validate the owner's complete preparation graph.
+        configurationPreparationPublished: preparation === undefined ? false : null,
+        configurationPreparationFieldPresent: preparation !== undefined,
         storedCapturePhase:
           typeof capturePhase === 'string' &&
           ['capturing', 'captured', 'retired'].includes(capturePhase)

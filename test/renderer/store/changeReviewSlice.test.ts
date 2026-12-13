@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
+import { hostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection';
 import { refreshHostReviewRecovery } from '../../../src/features/agent-backend/renderer/refreshHostReviewRecovery';
 import { isReviewRejectable } from '../../../src/renderer/components/team/review/reviewContentPreview';
 import { createChangeReviewSlice } from '../../../src/renderer/store/slices/changeReviewSlice';
@@ -10,9 +11,10 @@ import type {
   ReviewCommandLookup,
   ReviewRecoveryRead,
 } from '@agent-teams/task-change-ledger/review-transport';
-import type { ReviewRedoAction } from '@shared/types';
+import type { ReviewFileScope, ReviewRedoAction } from '@shared/types';
 
 const hoisted = vi.hoisted(() => ({
+  reviewApiForTeam: vi.fn(),
   getTaskChanges: vi.fn(),
   getAgentChanges: vi.fn(),
   getChangeStats: vi.fn(),
@@ -30,7 +32,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock('@renderer/api', () => ({
-  reviewApiForTeam: () => ({ getFileContent: hoisted.getFileContent }),
+  reviewApiForTeam: hoisted.reviewApiForTeam,
   api: {
     review: {
       getTaskChanges: hoisted.getTaskChanges,
@@ -80,6 +82,18 @@ async function flushAsyncWork(): Promise<void> {
 
 const AGENT_REVIEW_SCOPE = { teamName: 'team-a', memberName: 'alice' };
 const TASK_A_REVIEW_SCOPE = { teamName: 'team-a', taskId: 'task-a' };
+
+const SAVED_ORIGINAL_SCOPES: { label: string; scope: ReviewFileScope }[] = [
+  { label: 'legacy member', scope: AGENT_REVIEW_SCOPE },
+  {
+    label: 'Host member',
+    scope: { teamName: hostTeamSelectionKey('TEST-original'), memberName: 'alice' },
+  },
+  {
+    label: 'Host Task',
+    scope: { teamName: hostTeamSelectionKey('TEST-original'), taskId: 'TEST-task' },
+  },
+];
 
 function makeSnippet(
   overrides: Partial<{
@@ -185,6 +199,7 @@ const REVIEW_OPTIONS = {
 describe('changeReviewSlice task changes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    hoisted.reviewApiForTeam.mockImplementation(() => ({ getFileContent: hoisted.getFileContent }));
     hoisted.capturePostHogEvent.mockClear();
     hoisted.saveDecisions.mockImplementation((...args: unknown[]) =>
       Promise.resolve({ revision: (typeof args[7] === 'number' ? args[7] : 0) + 1 })
@@ -1824,64 +1839,80 @@ describe('changeReviewSlice task changes', () => {
     expect(hoisted.getFileContent).toHaveBeenCalledTimes(2);
   });
 
-  it('hydrates the original of a never-fetched sibling after Save', async () => {
-    const store = createSliceStore();
-    const filePath = '/repo/new.ts';
-    const rename = {
-      ...makeFile(filePath, { oldString: 'old', newString: 'renamed' }),
-      changeKey: 'rename:/repo/old.ts->/repo/new.ts',
-    };
-    const edit = {
-      ...makeFile(filePath, { oldString: 'renamed', newString: 'edited' }),
-      changeKey: 'path:/repo/new.ts',
-    };
-    const hydration = deferred<unknown>();
-    hoisted.getFileContent.mockReturnValueOnce(hydration.promise);
-    hoisted.saveEditedFile.mockResolvedValueOnce(undefined);
-    store.setState({
-      activeChangeSet: { ...makeAgentChangeSet(filePath), files: [rename, edit] },
-      fileContents: {
-        [edit.changeKey]: {
-          ...edit,
-          originalFullContent: 'renamed',
-          modifiedFullContent: 'edited',
-          contentSource: 'ledger-exact',
+  it.each(SAVED_ORIGINAL_SCOPES)(
+    'hydrates the never-fetched $label sibling after Save',
+    async ({ scope }) => {
+      const store = createSliceStore();
+      const filePath = '/repo/new.ts';
+      const rename = {
+        ...makeFile(filePath, { oldString: 'old', newString: 'renamed' }),
+        changeKey: 'rename:/repo/old.ts->/repo/new.ts',
+      };
+      const edit = {
+        ...makeFile(filePath, { oldString: 'renamed', newString: 'edited' }),
+        changeKey: 'path:/repo/new.ts',
+      };
+      const hydration = deferred<unknown>();
+      const scopedRead = scope.teamName === 'team-a' ? hoisted.getFileContent : vi.fn();
+      scopedRead.mockReturnValueOnce(hydration.promise);
+      hoisted.reviewApiForTeam.mockReturnValue({ getFileContent: scopedRead });
+      hoisted.saveEditedFile.mockResolvedValueOnce(undefined);
+      store.setState({
+        activeChangeSet: {
+          ...(scope.taskId
+            ? makeTaskChangeSet(scope.taskId, filePath)
+            : makeAgentChangeSet(filePath)),
+          ...scope,
+          files: [rename, edit],
         },
-      },
-      editedContents: { [edit.changeKey]: 'saved-content' },
-      fileContentVersionByPath: {},
-    });
+        fileContents: {
+          [edit.changeKey]: {
+            ...edit,
+            originalFullContent: 'renamed',
+            modifiedFullContent: 'edited',
+            contentSource: 'ledger-exact',
+          },
+        },
+        editedContents: { [edit.changeKey]: 'saved-content' },
+        fileContentVersionByPath: {},
+      });
 
-    await store.getState().saveEditedFile(edit.changeKey, AGENT_REVIEW_SCOPE, 'edited');
+      await store.getState().saveEditedFile(edit.changeKey, scope, 'edited');
 
-    expect(hoisted.getFileContent).toHaveBeenCalledOnce();
-    expect(hoisted.getFileContent).toHaveBeenCalledWith(
-      'team-a',
-      'alice',
-      filePath,
-      rename.snippets
-    );
-    expect(store.getState().fileContents[rename.changeKey]).toMatchObject({
-      originalFullContent: null,
-      modifiedFullContent: 'saved-content',
-      contentSource: 'disk-current',
-    });
-    hydration.resolve({
-      ...rename,
-      originalFullContent: 'old',
-      modifiedFullContent: 'renamed',
-      contentSource: 'ledger-exact',
-    });
-    await flushAsyncWork();
+      expect(hoisted.reviewApiForTeam).toHaveBeenCalledOnce();
+      expect(hoisted.reviewApiForTeam).toHaveBeenCalledWith(scope.teamName, scope);
+      expect(scopedRead).toHaveBeenCalledOnce();
+      if (scope.teamName !== 'team-a') expect(hoisted.getFileContent).not.toHaveBeenCalled();
+      expect(scopedRead).toHaveBeenCalledWith(
+        scope.teamName,
+        scope.memberName,
+        filePath,
+        rename.snippets
+      );
+      expect(store.getState().fileContents[rename.changeKey]).toMatchObject({
+        originalFullContent: null,
+        modifiedFullContent: 'saved-content',
+        contentSource: 'disk-current',
+      });
+      hydration.resolve({
+        ...rename,
+        originalFullContent: 'old',
+        modifiedFullContent: 'renamed',
+        contentSource: 'ledger-exact',
+      });
+      await flushAsyncWork();
 
-    expect(store.getState().fileContents[rename.changeKey]).toMatchObject({
-      originalFullContent: 'old',
-      modifiedFullContent: 'saved-content',
-      contentSource: 'disk-current',
-    });
-    expect(isReviewRejectable(rename, store.getState().fileContents[rename.changeKey])).toBe(false);
-    expect(hoisted.getFileContent).toHaveBeenCalledOnce();
-  });
+      expect(store.getState().fileContents[rename.changeKey]).toMatchObject({
+        originalFullContent: 'old',
+        modifiedFullContent: 'saved-content',
+        contentSource: 'disk-current',
+      });
+      expect(isReviewRejectable(rename, store.getState().fileContents[rename.changeKey])).toBe(
+        false
+      );
+      expect(scopedRead).toHaveBeenCalledOnce();
+    }
+  );
 
   it('hydrates after Save when the earlier sibling response arrived during Save', async () => {
     const store = createSliceStore();
@@ -2024,16 +2055,28 @@ describe('changeReviewSlice task changes', () => {
     });
   });
 
-  it('does not hydrate a saved sibling after the review scope changes', async () => {
+  it.each(
+    SAVED_ORIGINAL_SCOPES.flatMap(({ label, scope }) =>
+      ['epoch', 'owner'].map((change) => ({ label, scope, change }))
+    )
+  )('does not hydrate a saved $label sibling after $change changes', async ({ scope, change }) => {
     const store = createSliceStore();
     const filePath = '/repo/new.ts';
     const rename = { ...makeFile(filePath), changeKey: 'rename:/repo/old.ts->/repo/new.ts' };
     const edit = { ...makeFile(filePath), changeKey: 'path:/repo/new.ts' };
     const pending = deferred<unknown>();
-    hoisted.getFileContent.mockReturnValueOnce(pending.promise);
+    const scopedRead = scope.teamName === 'team-a' ? hoisted.getFileContent : vi.fn();
+    scopedRead.mockReturnValueOnce(pending.promise);
+    hoisted.reviewApiForTeam.mockReturnValue({ getFileContent: scopedRead });
     hoisted.saveEditedFile.mockResolvedValueOnce(undefined);
     store.setState({
-      activeChangeSet: { ...makeAgentChangeSet(filePath), files: [rename, edit] },
+      activeChangeSet: {
+        ...(scope.taskId
+          ? makeTaskChangeSet(scope.taskId, filePath)
+          : makeAgentChangeSet(filePath)),
+        ...scope,
+        files: [rename, edit],
+      },
       fileContents: {
         [edit.changeKey]: {
           ...edit,
@@ -2046,8 +2089,20 @@ describe('changeReviewSlice task changes', () => {
       fileContentVersionByPath: {},
     });
 
-    await store.getState().saveEditedFile(edit.changeKey, AGENT_REVIEW_SCOPE, 'edited');
-    store.setState({ changeSetEpoch: store.getState().changeSetEpoch + 1 });
+    await store.getState().saveEditedFile(edit.changeKey, scope, 'edited');
+    if (change === 'epoch') {
+      store.setState({ changeSetEpoch: store.getState().changeSetEpoch + 1 });
+    } else {
+      store.setState({
+        changeSetEpoch: store.getState().changeSetEpoch + 1,
+        activeChangeSet: {
+          ...store.getState().activeChangeSet,
+          ...(scope.taskId
+            ? { taskId: 'TEST-replacement-task' }
+            : { teamName: 'replacement-team' }),
+        },
+      });
+    }
     pending.resolve({
       ...rename,
       originalFullContent: 'old',
@@ -2061,7 +2116,10 @@ describe('changeReviewSlice task changes', () => {
       modifiedFullContent: 'saved-content',
       contentSource: 'disk-current',
     });
-    expect(hoisted.getFileContent).toHaveBeenCalledOnce();
+    expect(hoisted.reviewApiForTeam).toHaveBeenCalledOnce();
+    expect(hoisted.reviewApiForTeam).toHaveBeenCalledWith(scope.teamName, scope);
+    expect(scopedRead).toHaveBeenCalledOnce();
+    if (scope.teamName !== 'team-a') expect(hoisted.getFileContent).not.toHaveBeenCalled();
   });
 
   it('preserves duplicate-path drafts and caches when saving fails', async () => {

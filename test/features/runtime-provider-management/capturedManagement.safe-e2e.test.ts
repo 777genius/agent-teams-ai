@@ -157,6 +157,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     [1, 'status'], [2, 'status'], [3, 'directory'], [4, 'models'], [5, 'setup-form'],
     [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
     [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
+    [26, 'directory'],
   ]);
   let timeoutTiming: ReturnType<typeof timingObservation> | undefined;
   type SourceMethod = 'recover' | 'current' | 'refreshConfiguration' | 'lookup';
@@ -909,6 +910,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const preferenceStages = new Map([
       [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
       [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
+      [26, 'directory'],
     ]);
     const requestOwner = CapturedHostClient.prototype, originalRequest = requestOwner.request;
     function requestObserver(this: CapturedHostClient, ...args: Parameters<typeof originalRequest>): ReturnType<typeof originalRequest> {
@@ -1129,7 +1131,6 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         outputTokens: 192,
       }
     );
-    restoreSourceRequests();
     restoreLimits();
     expect(configured.result).toMatchObject({
       saved: true,
@@ -1185,6 +1186,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY,
       { runtimeId: 'opencode' }
     );
+    restoreSourceRequests();
     expect(restored.error).toBeUndefined();
     const restoredProvider = restored.directory?.entries.find((row) => row.providerId === 'TEST-api');
     expect(restoredProvider?.state, JSON.stringify({
