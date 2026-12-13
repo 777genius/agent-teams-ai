@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   captureHostProjectScheduleContext,
@@ -118,9 +120,98 @@ export function createDesktopHostSchedules(current: () => DesktopScheduleScope |
         folderChange: options.folderChange,
         runId: options.runId,
       });
-      return new HostSmartScheduleRuntimeAdapter({
+      const history =
+        options.schedule.taskFirst && options.schedule.id
+          ? structuredClone(
+              await options.getPreviousRuns(options.schedule.id, options.runId ?? '')
+            ).filter((run) => !run.hostTarget)
+          : [];
+      let importedHistory: ConstructorParameters<
+        typeof HostSmartScheduleRuntimeAdapter
+      >[0]['importedHistory'];
+      if (history.length) {
+        const execution = project
+          ? await project.resolve()
+          : { target, selection: options.schedule.teamName };
+        if ('refused' in execution) throw new Error(execution.refused);
+        const isCurrent = () =>
+          target.isCurrent() && execution.target.isCurrent() && !options.isCancelled?.();
+        const assertCurrent = () => {
+          if (!isCurrent()) throw new Error('Original scheduled import owner is unavailable');
+        };
+        assertCurrent();
+        const captured = await original.feature.captureStoppedImport(target.target.contextId, {
+          isCurrent,
+        });
+        assertCurrent();
+        const receipts = await captured.client.list(randomUUID(), target.target.contextId, {
+          isCurrent,
+        });
+        assertCurrent();
+        const matching = receipts.filter(
+          (entry) =>
+            entry.record.contextId === target.target.contextId &&
+            entry.record.binding.handleId === target.target.handleId
+        );
+        const receipt = matching[0];
+        if (
+          matching.length !== 1 ||
+          receipt?.phase !== 'published' ||
+          receipt.record.projectContext ||
+          !receipt.source.sourceTeamName
+        )
+          throw new Error('Original scheduled import history is unavailable');
+        let sourceTeamName = receipt.source.sourceTeamName;
+        if (project) {
+          const children =
+            receipt.family?.filter(
+              (entry) =>
+                entry.record.contextId === execution.target.target.contextId &&
+                entry.record.binding.handleId === execution.target.target.handleId
+            ) ?? [];
+          const child = children[0],
+            relation = child?.record.projectContext;
+          const binding = original.feature
+            .listBindings(target.target.contextId)
+            .bindings.find((entry) => entry.handle.handleId === execution.target.target.handleId);
+          if (
+            receipt.record.projectContextMode !== 'per_project' ||
+            children.length !== 1 ||
+            !child?.source.sourceTeamName ||
+            relation?.logicalHandleId !== target.target.handleId ||
+            relation.logicalTeamId !== receipt.record.teamId ||
+            relation.projectPath !== project.projectPath ||
+            !binding?.projectContext ||
+            binding.ownerResourceRef !== target.target.ownerResourceRef ||
+            binding.teamResourceRef !== execution.target.target.teamResourceRef ||
+            relation.logicalHandleId !== binding.projectContext.logicalHandleId ||
+            relation.workContextId !== binding.projectContext.workContextId ||
+            relation.projectPath !== binding.projectContext.projectPath
+          )
+            throw new Error('Original scheduled project import history is unavailable');
+          sourceTeamName = child.source.sourceTeamName;
+        } else if (receipt.record.projectContextMode === 'per_project') {
+          throw new Error('Original scheduled project import history is unavailable');
+        }
+        if (
+          history.some(
+            (run) =>
+              run.scheduleId !== options.schedule.id ||
+              run.teamName !== receipt.source.sourceTeamName ||
+              run.pendingTaskCommandId !== undefined ||
+              (project
+                ? run.executionTeamName !== sourceTeamName
+                : run.executionTeamName !== undefined && run.executionTeamName !== sourceTeamName)
+          )
+        )
+          throw new Error('Previous occurrence has no verified imported task history');
+        assertCurrent();
+        importedHistory = { target: execution.target, runs: history };
+      }
+      const runtime = new HostSmartScheduleRuntimeAdapter({
         target,
         project,
+        importedHistory,
         selection: options.schedule.teamName,
         runId: options.runId,
         taskFirst: options.schedule.taskFirst,
@@ -157,6 +248,15 @@ export function createDesktopHostSchedules(current: () => DesktopScheduleScope |
           }
         },
       });
+      if (!options.runId && importedHistory) {
+        const resolved = await runtime.resolveTarget(options.schedule);
+        if (resolved.kind === 'refused') throw new Error(resolved.reason);
+        const team =
+          resolved.kind === 'project' ? resolved.executionTeamName : options.schedule.teamName;
+        // Every row was mapped to this one board; one coherent read verifies its availability.
+        await runtime.resolvePreviousTask(team, history[0]!);
+      }
+      return runtime;
     }) satisfies HostScheduleRuntimeFactory['create'],
     cancel,
     async cancelAll() {

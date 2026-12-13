@@ -27,7 +27,7 @@ import { TeamRegistry } from '../dist/team-registry/TeamRegistry.js';
 import { FileStoppedTeamImport } from '../dist/stopped-team-import/FileStoppedTeamImport.js';
 import { FileStoppedSnapshotResolver } from '../dist/stopped-team-import/FileStoppedSnapshotResolver.js';
 import { stoppedTeamImportRoutes } from '../dist/stopped-team-import/stoppedTeamImportRoutes.js';
-import { importCategories } from '../dist/stopped-team-import/contracts.js';
+import { importCategories, stoppedImportReceiptSchema } from '../dist/stopped-team-import/contracts.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import type {
   SnapshotHeader,
@@ -344,6 +344,15 @@ test('one stopped family preserves both original project copies and task identit
   const routes = stoppedTeamImportRoutes(f.logical.importer, snapshots);
   const receipt = routes.publish('TEST-family-command', f.request);
   assert.equal(receipt.phase, 'published');
+  assert.equal(receipt.source.sourceTeamName, f.snapshot.header.sourceTeamName);
+  assert.notEqual(receipt.source.sourceTeamName, receipt.record.teamName);
+  assert.deepEqual(receipt.family!.map(child => child.source.sourceTeamName),
+    f.snapshots.map(child => child.header.sourceTeamName));
+  assert.deepEqual(stoppedImportReceiptSchema.parse(receipt), receipt);
+  const olderReceipt = structuredClone(receipt);
+  delete olderReceipt.source.sourceTeamName;
+  for (const child of olderReceipt.family!) delete child.source.sourceTeamName;
+  assert.deepEqual(stoppedImportReceiptSchema.parse(olderReceipt), olderReceipt);
   const records = f.logical.importer.records('TEST-context');
   assert.equal(records.length, 3, 'A logical-only publication must not discard its two saved histories');
   for (const [index, context] of f.contexts.entries()) {
@@ -1142,6 +1151,7 @@ test('private immutable snapshot transfer and finite original lookup survive los
   assert.deepEqual(result.source, {
     sourceId: request.sourceId,
     snapshotDigest: request.snapshotDigest,
+    sourceTeamName: snapshot.header.sourceTeamName,
   });
   assert.deepEqual(routes.lookup('TEST-finite-import', { contextId: 'TEST-context' }), result);
   rmSync(join(f.destination, '.host-team-registry/snapshots'), { recursive: true });
@@ -1557,7 +1567,7 @@ function assertRetainedStoppedV1Compatibility(
   const held = initialRoutes.publish(commandId, request);
   assert.equal(held.phase, 'held');
   assert.equal(held.commandId, commandId);
-  assert.deepEqual(held.source, sourceIdentity);
+  assert.deepEqual(held.source, { ...sourceIdentity, sourceTeamName: snapshot.header.sourceTeamName });
   assert.deepEqual(f.importer.records(), []);
   assert.equal(f.attached.length, 0);
   const intentPath = join(
@@ -2018,7 +2028,8 @@ for (const projected of [false, true]) {
         commandId,
         phase: 'published',
         record,
-        source: { sourceId: request.sourceId, snapshotDigest: request.snapshotDigest },
+        source: { sourceId: request.sourceId, snapshotDigest: request.snapshotDigest,
+          sourceTeamName: f.intent.snapshot.header.sourceTeamName },
       };
       const cold = new FileStoppedTeamImport(f.options);
       assert.deepEqual(cold.lookup(commandId, request.contextId), receipt);
@@ -2048,7 +2059,8 @@ test('retained schema1 installed import requires explicit retry and retains its 
     commandId,
     phase: 'held',
     record,
-    source: { sourceId: request.sourceId, snapshotDigest: request.snapshotDigest },
+    source: { sourceId: request.sourceId, snapshotDigest: request.snapshotDigest,
+          sourceTeamName: f.intent.snapshot.header.sourceTeamName },
   };
   const cold = new FileStoppedTeamImport(f.options);
   assert.deepEqual(cold.lookup(commandId, request.contextId), held);

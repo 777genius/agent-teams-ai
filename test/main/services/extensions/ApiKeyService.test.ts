@@ -101,6 +101,33 @@ describe('ApiKeyService', () => {
     }
   });
 
+  it('retains directory durability for existing nonshared secure credential replacement', async () => {
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation((value) => Buffer.from(value));
+    vi.mocked(safeStorage.decryptString).mockImplementation((value) => value.toString());
+    const vault = new ApiKeyService(tempDir, { requireSecureBackend: true });
+    const request = { name: 'TEST OAuth credential', envVarName: 'TEST_OAUTH_GRANT',
+      value: 'TEST-original', scope: 'user' as const };
+    const saved = await vault.save(request);
+    const write = vi.spyOn(atomicWrite, 'atomicWriteAsync');
+    try {
+      const replaced = await vault.replaceByEnvVarName({ ...request, value: 'TEST-rotated' });
+      expect(replaced.id).toBe(saved.id);
+      expect(write).toHaveBeenCalledExactlyOnceWith(
+        path.join(tempDir, 'api-keys.json'), expect.any(String),
+        expect.objectContaining({ mode: 0o600, directoryMode: 0o700,
+          durability: 'strict', syncDirectory: true })
+      );
+      await expect(vault.readValueById(saved.id)).resolves.toBe('TEST-rotated');
+      write.mockRejectedValueOnce(new Error('TEST-directory-sync-failed'));
+      await expect(vault.replaceByEnvVarName({ ...request, value: 'TEST-unpublished' }))
+        .rejects.toThrow('TEST-directory-sync-failed');
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it('finds all exact marker records without decrypting unrelated credentials', async () => {
     vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
     vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');

@@ -41,8 +41,8 @@ export interface StoppedImportReceipt {
   commandId: string;
   phase: 'held' | 'published';
   record: TeamRegistryRecord;
-  source: { sourceId: string; snapshotDigest: string };
-  family?: { record: TeamRegistryRecord; source: { sourceId: string; snapshotDigest: string } }[];
+  source: { sourceId: string; snapshotDigest: string; sourceTeamName?: string };
+  family?: { record: TeamRegistryRecord; source: { sourceId: string; snapshotDigest: string; sourceTeamName?: string } }[];
 }
 export interface StoppedImportOptions {
   root: string;
@@ -174,9 +174,11 @@ export class FileStoppedTeamImport {
       commandId: intent.commandId,
       phase: held ? 'held' : 'published',
       record: intent.record,
-      source: { sourceId: intent.request.sourceId, snapshotDigest: intent.request.snapshotDigest },
+      source: { sourceId: intent.request.sourceId, snapshotDigest: intent.request.snapshotDigest,
+        sourceTeamName: intent.snapshot.header.sourceTeamName },
       ...(intent.children ? { family: intent.children.map(child => ({ record: child.record,
-        source: { sourceId: child.request.sourceId, snapshotDigest: child.request.snapshotDigest } })) } : {}),
+        source: { sourceId: child.request.sourceId, snapshotDigest: child.request.snapshotDigest,
+          sourceTeamName: child.snapshot.header.sourceTeamName } })) } : {}),
     });
   }
   private bindOrigin(intent: ImportIntent): void {
