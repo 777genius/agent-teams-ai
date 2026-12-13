@@ -183,10 +183,10 @@ export const stoppedImportReceiptSchema = z
     commandId: id,
     phase: z.enum(['held', 'published']),
     record: teamRegistryRecordSchema,
-    source: z.object({ sourceId: id, snapshotDigest: hash }).strict(),
+    source: z.object({ sourceId: id, snapshotDigest: hash, sourceTeamName: segment.optional() }).strict(),
     family: z.array(z.object({
       record: teamRegistryRecordSchema,
-      source: z.object({ sourceId: id, snapshotDigest: hash }).strict(),
+      source: z.object({ sourceId: id, snapshotDigest: hash, sourceTeamName: segment.optional() }).strict(),
     }).strict()).min(1).max(128).optional(),
   })
   .strict();

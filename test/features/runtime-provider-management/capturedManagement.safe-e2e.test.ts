@@ -164,7 +164,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   type PreferenceFailure = { ipc: number; method: PreferenceMethod; code: string; outcome: string };
   let lastPreferenceFailure: PreferenceFailure | null = null;
   let timeoutPreferenceFailure: PreferenceFailure | null | undefined;
-  type SourceRequest = [ipc: number, method: SourceMethod, enteredMs: number,
+  type SourceRequest = [ipc: number, method: PreferenceMethod, enteredMs: number,
     outcome: 'pending' | Exclude<LimitsOutcome, 'entered'>, durationMs: number | null];
   const sourceRequests: SourceRequest[] = [];
   let sourceRequestsOverflow = false;
@@ -915,7 +915,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       let record: SourceRequest | undefined;
       let correlation: Pick<PreferenceFailure, 'ipc' | 'method'> | undefined;
       try {
-        const method = sourceMethods.get(args[0]), row = pending.values().next().value;
+        const method = preferenceMethods.get(args[0]), row = pending.values().next().value;
         if (pending.size === 1 && dispatched - settled === 1 && row &&
           preferenceStages.get(row.ordinal) === row.stage) {
           const failureMethod = preferenceMethods.get(args[0]);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import { ScheduledTaskCreationPending } from '@main/services/schedule/SmartScheduleDispatcher';
 import { isTeamTaskActivelyWorked } from '@shared/utils/teamTaskState';
@@ -62,6 +63,11 @@ export class HostSmartScheduleRuntimeAdapter implements SmartScheduleRuntimePort
       project?: CapturedHostProjectScheduleContext;
       runId?: string;
       taskFirst?: true;
+      /** Original rows qualified by the existing published import, never rewritten Host runs. */
+      importedHistory?: {
+        target: CapturedHostScheduleTarget;
+        runs: readonly ScheduleRun[];
+      };
       getPreviousRuns(scheduleId: string, runId: string): Promise<ScheduleRun[]>;
       isCancelled?(): boolean;
       runOneShot?(
@@ -188,7 +194,7 @@ export class HostSmartScheduleRuntimeAdapter implements SmartScheduleRuntimePort
     };
   }
 
-  async resolveTarget(_schedule: Schedule) {
+  async resolveTarget(_schedule: Pick<Schedule, 'teamName' | 'launchConfig'>) {
     if (!this.options.project) return { kind: 'native' as const };
     const resolved = await this.options.project.resolve();
     if ('refused' in resolved) return { kind: 'refused' as const, reason: resolved.refused };
@@ -327,6 +333,23 @@ export class HostSmartScheduleRuntimeAdapter implements SmartScheduleRuntimePort
   }
   async resolvePreviousTask(team: string, run: ScheduleRun): Promise<TeamTask | null> {
     this.assertTeam(team);
+    if (!run.hostTarget) {
+      const imported = this.options.importedHistory;
+      const assertOriginal = () => {
+        this.assertTeam(team);
+        if (
+          !imported?.target.isCurrent() ||
+          !isDeepStrictEqual(imported.target.target, this.target.target) ||
+          run.pendingTaskCommandId !== undefined ||
+          !imported.runs.some((row) => isDeepStrictEqual(row, run))
+        )
+          throw new Error('Previous occurrence has no verified imported task history');
+      };
+      assertOriginal();
+      const task = await this.getTask(team, run.linkedTaskId ?? run.id);
+      assertOriginal();
+      return task;
+    }
     const original = this.options.target.target,
       previous = run.hostTarget;
     if (

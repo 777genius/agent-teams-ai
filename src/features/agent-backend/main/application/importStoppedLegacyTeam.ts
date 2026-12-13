@@ -54,7 +54,8 @@ function retainedFamilyRequest(
     sources.add(child.source.sourceId);
     contexts.add(relation.workContextId);
     return {
-      ...child.source,
+      sourceId: child.source.sourceId,
+      snapshotDigest: child.source.snapshotDigest,
       teamName: child.record.teamName,
       workContextId: relation.workContextId,
       projectPath: relation.projectPath,

@@ -32,7 +32,11 @@ export function readLeadObservation<Entry extends Pick<MemberEntry, 'binding' | 
       return value;
     });
   };
-  const lead = team.connection.readRoster().members.find((member) => member.role === 'lead');
+  // The public roster validates saved configuration but omits runtime delivery coordinates.
+  team.connection.readRoster();
+  const lead = team.owner
+    .crossTeamIdentity(options.principalId)
+    .members.find((member) => member.role === 'lead');
   const offline = (entry?: Entry): JsonValue =>
     finish(
       kind === 'activity'
@@ -46,7 +50,15 @@ export function readLeadObservation<Entry extends Pick<MemberEntry, 'binding' | 
       entry.binding.teamId === team.definition.binding.teamId &&
       entry.binding.memberId === lead.memberId
   );
-  const current = candidates.filter((entry) => options.isCurrent(entry));
+  // Retained original captures can remain valid after a later roster registration.
+  // The Lead view belongs to the roster's current delivery, not every historical capture.
+  const current = candidates.filter(
+    (entry) =>
+      options.isCurrent(entry) &&
+      (!lead.delivery ||
+        (entry.binding.runId === lead.delivery.runId &&
+          entry.binding.generation === lead.delivery.generation))
+  );
   if (current.length > 1 || (!current.length && candidates.length))
     throw new RuntimeOwnerError('hold');
   const entry = current[0];

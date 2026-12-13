@@ -639,10 +639,10 @@ export class ApiKeyService {
   ): Promise<void> {
     await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), {
       mode: 0o600,
+      directoryMode: 0o700,
+      syncDirectory: true,
       ...options,
-      ...(this.policy.sharedDurableStore
-        ? { directoryMode: 0o700, durability: 'strict', syncDirectory: true }
-        : {}),
+      ...(this.policy.sharedDurableStore ? { durability: 'strict' } : {}),
     });
 
     if (process.platform !== 'win32') {

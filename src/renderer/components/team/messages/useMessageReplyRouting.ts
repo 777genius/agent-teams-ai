@@ -34,13 +34,18 @@ export function useMessageReplyRouting(options: {
     contextId: string;
     teamName: string;
     reply: CapturedCrossTeamReply;
+    addressed?: true;
   } | null>(null);
   const crossTeamReply =
     selection?.contextId === contextId && selection.teamName === teamName ? selection.reply : null;
   const replyAddressRequest = useMemo(
     () =>
-      crossTeamReply
+      crossTeamReply && !selection?.addressed
         ? {
+            onApplied: () =>
+              setSelection((current) =>
+                current && current === selection ? { ...current, addressed: true } : current
+              ),
             address: {
               contextId,
               teamName,
@@ -52,7 +57,7 @@ export function useMessageReplyRouting(options: {
             },
           }
         : null,
-    [contextId, crossTeamReply, teamName]
+    [contextId, crossTeamReply, selection, teamName]
   );
   const handleReplyToTimelineMessage = useCallback(
     (message: InboxMessage) => {

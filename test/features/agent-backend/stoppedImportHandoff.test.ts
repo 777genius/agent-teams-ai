@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { importRequestSchema } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -31,7 +32,7 @@ const receipt = {
 };
 type HandoffReceipt = typeof receipt & {
   family?: {
-    source: typeof receipt.source;
+    source: typeof receipt.source & { sourceTeamName?: string };
     record: typeof receipt.record & {
       projectContext: {
         logicalTeamId: string;
@@ -149,7 +150,11 @@ describe('existing stopped action detached Host handoff', () => {
     const family: HandoffReceipt = {
       ...receipt,
       family: [0, 1].map((index) => ({
-        source: { sourceId: `TEST-copy-${index}`, snapshotDigest: String(index + 1).repeat(64) },
+        source: {
+          sourceId: `TEST-copy-${index}`,
+          snapshotDigest: String(index + 1).repeat(64),
+          sourceTeamName: `TEST-original-copy-${index}`,
+        },
         record: {
           ...receipt.record,
           teamId: `TEST-child-${index}`,
@@ -168,7 +173,10 @@ describe('existing stopped action detached Host handoff', () => {
       throw Object.assign(new Error('TEST-source-gone'), { code: 'ENOENT' });
     });
     f.client.list.mockResolvedValue([{ ...family, phase: 'held' }]);
-    f.client.retry.mockResolvedValue(family);
+    f.client.retry.mockImplementation(async (_commandId, request) => {
+      importRequestSchema.parse(request);
+      return family;
+    });
     const captureFamily = vi.fn();
     expect(
       await importStoppedLegacyTeam({
@@ -187,7 +195,8 @@ describe('existing stopped action detached Host handoff', () => {
         ...receipt.source,
         teamName: receipt.record.teamName,
         family: family.family!.map((child) => ({
-          ...child.source,
+          sourceId: child.source.sourceId,
+          snapshotDigest: child.source.snapshotDigest,
           teamName: child.record.teamName,
           workContextId: child.record.projectContext.workContextId,
           projectPath: child.record.projectContext.projectPath,
