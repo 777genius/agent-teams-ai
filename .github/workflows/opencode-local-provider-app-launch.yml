@@ -57,7 +57,7 @@ jobs:
       # A maintainer opt-in is read on source events; changing a label starts no run.
       PROVE_BIG_PICKLE: ${{ (github.event_name == 'workflow_dispatch' && inputs.prove_big_pickle) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'opencode-free-model-e2e')) }}
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # Keep the Node ABI, but provision Electron before imports in the live fixture.
       pnpm_config_package_import_method: copy
     steps:
       - name: Prepare owned test directories
@@ -137,6 +137,9 @@ jobs:
           pnpm --filter agent-teams-controller build
           pnpm --filter agent-teams-mcp build
           pnpm --filter @agent-teams/legacy-agent-host build
+      - name: Verify pinned Electron binary before loading the live fixture
+        timeout-minutes: 10
+        run: node scripts/ensure-electron-install.cjs --strict
       - name: Verify local provider fixture formatting and regressions
         run: |
           set -euo pipefail
