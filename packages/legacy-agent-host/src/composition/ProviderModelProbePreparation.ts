@@ -713,15 +713,15 @@ export function readProviderNativeMetadata(
     const captured = structuredClone(raw);
     const input = z.object({ profileId: z.string(), configRevision: z.string() }).parse(captured);
     const selection = await ports.prepareNativeSelection(input, assertOperation);
-    if (operation === 'claude.auth' && selection.profile.provider === 'claude' && selection.profile.claudeConnection)
-      throw new ManagementCommandError('held');
+    const connection = operation === 'claude.auth' && selection.profile.provider === 'claude'
+      ? ports.claude.captureConnection(selection.profile.claudeConnection) : undefined;
     selection.assertCurrent();
     assertOperation();
     const value =
       operation === 'claude.metadata'
         ? await ports.claude.read(captured, selection.createProcess)
         : operation === 'claude.auth'
-          ? await ports.claudeAuth.read(captured, selection.createProcess)
+          ? await ports.claudeAuth.read(captured, selection.createProcess, connection)
           : await ports.codex.read(captured, selection.createProcess);
     selection.assertCurrent();
     assertOperation();

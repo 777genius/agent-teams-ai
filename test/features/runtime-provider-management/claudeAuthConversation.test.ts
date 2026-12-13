@@ -1,21 +1,25 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/src/adapters/profile/FileHostFingerprintIdentity';
 import { ClaudeAuthConversation } from '../../../packages/legacy-agent-host/src/adapters/providers/ClaudeAuthConversation';
 import {
   parseClaudeAuthStatus,
   readClaudeAuthorizationUrl,
 } from '../../../packages/legacy-agent-host/src/adapters/providers/claudeAuthStatus';
+import { ClaudeAuthenticationCoordinator } from '../../../packages/legacy-agent-host/src/composition/ClaudeAuthenticationCoordinator';
+import { captureClaudeConnectionFile, PreparedClaudeConnection } from '../../../packages/legacy-agent-host/src/management/claudeConnection';
 import { storedManagementCommandSchema } from '../../../packages/legacy-agent-host/src/management/commandRecords';
 import { ManagementResourceFence } from '../../../packages/legacy-agent-host/src/management/ManagementResourceFence';
 import { OAuthOperationOwner } from '../../../packages/legacy-agent-host/src/management/OAuthOperationOwner';
 
+import type { CapturedNativeProcessFactory } from '../../../packages/legacy-agent-host/src/adapters/providers/capturedNativeProcessFactory';
 import type { CapturedProcessPort } from '../../../packages/legacy-agent-host/src/adapters/providers/CapturedProcess';
 import type { StoredManagementCommand } from '../../../packages/legacy-agent-host/src/management/commandRecords';
 import type { ClaudeManagementProfile } from '../../../packages/legacy-agent-host/src/management/profile';
@@ -31,12 +35,13 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true);
 }
 
-function fixture() {
+function fixture(globalManagement = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-auth-')));
   const home = join(root, 'home'),
     config = join(root, 'config'),
-    cwd = join(root, 'project');
-  for (const path of [home, config, cwd]) mkdirSync(path);
+    project = join(root, 'project');
+  const cwd = globalManagement ? home : project;
+  for (const path of [home, config, project]) mkdirSync(path);
   const profile: ClaudeManagementProfile = {
     provider: 'claude',
     sdkRevision: '0.3.305',
@@ -49,6 +54,10 @@ function fixture() {
     environment: { HOME: home, CLAUDE_CONFIG_DIR: config, PATH: '/TEST/no-native-path' },
     timeoutMs: 1000,
   };
+  let authMethod = 'claude.ai';
+  let statusFields: Record<string, unknown> = {}, statusExit: number | null | undefined;
+  let beforeStatus: (() => void) | undefined, afterStop: (() => void) | undefined;
+  const retainedClosures: (() => Promise<unknown>)[] = [];
   let current = true,
     loggedIn = false,
     closed = false,
@@ -73,15 +82,17 @@ function fixture() {
       launches.push({ args: request.args, child, input });
       if (request.args[1] === 'status')
         queueMicrotask(() => {
+          beforeStatus?.();
           child.stdout.write(
             JSON.stringify({
               loggedIn,
-              authMethod: loggedIn ? 'claude.ai' : 'none',
+              authMethod: loggedIn ? authMethod : 'none',
               apiProvider: 'firstParty',
               configDirectory: config,
+              ...statusFields,
             })
           );
-          child.emit('close', loggedIn ? 0 : 1);
+          child.emit('close', statusExit === undefined ? (loggedIn ? 0 : 1) : statusExit);
         });
       return child as unknown as ChildProcessWithoutNullStreams;
     },
@@ -92,6 +103,7 @@ function fixture() {
     async confirmStopped() {
       closeCalls++;
       for (const row of launches) row.child.emit('close', null);
+      afterStop?.();
       return true;
     },
   };
@@ -133,11 +145,12 @@ function fixture() {
   const login = () => launches.find((row) => row.args[1] === 'login')!;
   cleanups.push(async () => {
     current = true;
-    await Promise.allSettled([owner.close()]);
+    await Promise.allSettled([owner.close(), ...retainedClosures.map(close => close())]);
     rmSync(root, { recursive: true, force: true });
   });
   return {
     root,
+    project,
     config,
     profile,
     owner,
@@ -148,6 +161,12 @@ function fixture() {
     login,
     processPort,
     closeCalls: () => closeCalls,
+    isCurrent: () => current,
+    closeWith: (close: () => Promise<unknown>) => { retainedClosures.push(close); },
+    authMethod: (value: string) => { authMethod = value; },
+    nativeStatus: (fields: Record<string, unknown>, exit?: number | null) => { statusFields = fields; statusExit = exit; },
+    beforeStatus: (callback: () => void) => { beforeStatus = callback; },
+    afterStop: (callback: () => void) => { afterStop = callback; },
     revoke: () => {
       current = false;
     },
@@ -330,4 +349,109 @@ it('records only an allowlisted private cleanup refusal while retaining the orig
     expect(JSON.stringify(retained)).not.toContain(f.root);
     expect(JSON.stringify(retained)).not.toContain(f.profile.profileId);
   } finally { stderr.mockRestore(); }
+});
+
+
+async function directConnectionFixture(mode: 'api_key' | 'compatible' = 'api_key') {
+  const f = fixture(true), configFile = join(f.root, 'TEST-app-settings'), keyFile = join(f.root, 'TEST-app-vault');
+  writeFileSync(configFile, 'TEST exact selected API-key settings');
+  writeFileSync(keyFile, 'TEST encrypted original API-key bytes');
+  const current = () => { if (!f.isCurrent()) throw new Error('TEST original owner revoked'); };
+  const identity = new FileHostFingerprintIdentity(f.root,
+    { ownerId: 'TEST-auth-owner', profileId: 'TEST-auth-host' }, current).createInitial(current);
+  const common = { version: 1, projectPath: f.project,
+    credential: { source: 'app-vault', id: 'TEST-original-user-key' },
+    configFile: captureClaudeConnectionFile(configFile), keyFile: captureClaudeConnectionFile(keyFile) };
+  const connection = await PreparedClaudeConnection.prepare(mode === 'api_key'
+    ? { ...common, mode, apiKey: 'TEST-private-selected-key' }
+    : { ...common, mode, baseUrl: 'http://127.0.0.1:18439', authToken: 'TEST-compatible-token' },
+    identity, current);
+  const profile = { ...f.profile, claudeConnection: connection.reference };
+  const createProcess = vi.fn<CapturedNativeProcessFactory>((selected, canAllocate) => {
+    expect(canAllocate()).toBe(true);
+    expect(selected.environment).toEqual({ ...f.profile.environment, ANTHROPIC_API_KEY: 'TEST-private-selected-key' });
+    expect(selected).toMatchObject({ claudeConnection: connection.reference });
+    return f.processPort;
+  });
+  const readInput = { profileId: profile.profileId, configRevision: profile.configRevision };
+  const target = { ...readInput, selectionDigest: 'b'.repeat(64), resourceId: 'c'.repeat(64) };
+  const coordinator = new ClaudeAuthenticationCoordinator([profile], () => target, current, createProcess);
+  f.closeWith(() => coordinator.close());
+  f.authMethod('api_key');
+  return { ...f, profile, connection, coordinator, createProcess, target, readInput,
+    rotate: () => writeFileSync(keyFile, 'TEST encrypted rotated API-key bytes'),
+    read: () => coordinator.read(readInput, createProcess, connection) };
+}
+
+it.each([true, false])('reads actual direct-key native status loggedIn=%s without offering subscription mutations', async loggedIn => {
+  const f = await directConnectionFixture();
+  f.setAuthenticated(loggedIn);
+  expect(await f.read()).toEqual({ profileId: f.profile.profileId, configRevision: f.profile.configRevision,
+    loggedIn, authMethod: loggedIn ? 'api_key' : 'none', canLogin: false, canLogout: false });
+  expect(f.profile.cwd).not.toBe(f.connection.reference.projectPath);
+  expect(f.connection.reference.projectPath).toBe(f.project);
+  expect(f.createProcess).toHaveBeenCalledTimes(1);
+  expect(f.launches.map(row => row.args)).toEqual([['auth', 'status', '--json']]);
+  expect(f.closeCalls()).toBe(1);
+  expect(JSON.stringify(f.profile)).not.toContain('TEST-private-selected-key');
+});
+
+it.each(['claude.ai', 'oauth_token', 'api_key_helper', 'third_party']) (
+  'a selected direct key cannot publish native %s authentication from another account method', async method => {
+    const f = await directConnectionFixture();
+    f.setAuthenticated(true); f.authMethod(method);
+    await expect(f.read()).rejects.toMatchObject({ code: 'held' });
+    expect(f.launches.map(row => row.args)).toEqual([['auth', 'status', '--json']]);
+    expect(f.closeCalls()).toBe(1);
+  }
+);
+
+it.each(['namespace', 'exit', 'provider'])('direct-key status retains the original native %s guard', async invalid => {
+  const f = await directConnectionFixture(); f.setAuthenticated(true);
+  f.nativeStatus(invalid === 'namespace' ? { configDirectory: f.profile.cwd }
+    : invalid === 'provider' ? { apiProvider: 'gateway' } : {}, invalid === 'exit' ? 1 : undefined);
+  await expect(f.read()).rejects.toMatchObject({ code: 'held' });
+  expect(f.closeCalls()).toBe(1);
+});
+
+it.each(['status', 'cleanup'])('rotation during direct-key %s refuses the result and retains original custody', async phase => {
+  const f = await directConnectionFixture(); f.setAuthenticated(true);
+  if (phase === 'status') f.beforeStatus(f.rotate); else f.afterStop(f.rotate);
+  await expect(f.read()).rejects.toMatchObject({ code: 'held' });
+  expect(f.launches).toHaveLength(1);
+  expect(f.closeCalls()).toBe(1);
+});
+
+it.each(['missing', 'mismatch', 'scope', 'compatible'])('native auth refuses a %s direct attachment before process construction', async invalid => {
+  const f = await directConnectionFixture(invalid === 'compatible' ? 'compatible' : 'api_key');
+  if (invalid === 'missing') await expect(f.coordinator.read(f.readInput, f.createProcess)).rejects.toMatchObject({ code: 'held' });
+  else {
+    const profile = invalid === 'mismatch' ? { ...f.profile,
+      claudeConnection: { ...f.connection.reference, fingerprint: 'd'.repeat(64) } }
+      : invalid === 'scope' ? { ...f.profile, claudeConnection: { ...f.connection.reference,
+        projectPath: join(f.root, 'TEST-other-project') } } : f.profile;
+    expect(() => new ClaudeAuthConversation(profile, f.isCurrent, f.createProcess, f.connection)).toThrow();
+  }
+  expect(f.createProcess).not.toHaveBeenCalled();
+  expect(f.launches).toEqual([]);
+});
+
+it.each(['login', 'logout'])('connection-bearing profiles cannot enter original native %s by falling back to base environment', async action => {
+  const f = await directConnectionFixture();
+  if (action === 'login') expect(() => f.coordinator.prepare({ ...f.scope, providerId: 'anthropic', methodIndex: 0 }))
+    .toThrow();
+  else await expect(f.coordinator.forget({ ...f.scope, providerId: 'anthropic' }, f.target)).rejects.toMatchObject({ code: 'held' });
+  expect(f.createProcess).not.toHaveBeenCalled();
+  expect(f.launches).toEqual([]);
+});
+
+it.each(['login', 'logout'])('a prepared direct read conversation cannot perform native %s', async action => {
+  const f = await directConnectionFixture();
+  const conversation = new ClaudeAuthConversation(f.profile, f.isCurrent, f.createProcess, f.connection);
+  f.closeWith(() => conversation.close());
+  const signal = new AbortController().signal;
+  await expect(action === 'login' ? conversation.authorize(undefined, signal) : conversation.forget(signal))
+    .rejects.toMatchObject({ code: 'invalid' });
+  expect(f.launches).toEqual([]);
+  expect(await conversation.close()).toBe(true);
 });

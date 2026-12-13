@@ -42,29 +42,40 @@ export function assertClaudeConnectionFile(original: ClaudeConnectionFile): void
   if (!isDeepStrictEqual(captureClaudeConnectionFile(captured.path), captured)) held();
 }
 
+const connectionCredentialSchema = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('app-vault'), id: z.string().min(1).max(256) }).strict(),
+  z.object({ source: z.literal('environment') }).strict(),
+  z.object({ source: z.literal('none') }).strict(),
+]);
+
 /** Private Main-to-Host attachment. No field of this object is a durable source candidate. */
-export const claudeConnectionMaterialSchema = z.object({
+const compatibleConnectionMaterialSchema = z.object({
   version: z.literal(1), mode: z.literal('compatible'),
   projectPath: path.nullable(),
   baseUrl: z.string().min(1).max(8192).refine(value => {
     try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) &&
       !url.username && !url.password; } catch { return false; }
   }),
-  credential: z.discriminatedUnion('source', [
-    z.object({ source: z.literal('app-vault'), id: z.string().min(1).max(256) }).strict(),
-    z.object({ source: z.literal('environment') }).strict(),
-    z.object({ source: z.literal('none') }).strict(),
-  ]),
+  credential: connectionCredentialSchema,
   authToken: z.string().max(64 * 1024).refine(value => !/[\0\r\n]/u.test(value)),
   apiKey: z.string().min(1).max(64 * 1024).refine(value => !/[\0\r\n]/u.test(value)).optional(),
   model: model.optional(), smallFastModel: model.optional(),
   configFile: claudeConnectionFileSchema, keyFile: claudeConnectionFileSchema,
 }).strict();
+export const claudeConnectionMaterialSchema = z.discriminatedUnion('mode', [
+  compatibleConnectionMaterialSchema,
+  z.object({
+    version: z.literal(1), mode: z.literal('api_key'), projectPath: path.nullable(),
+    credential: connectionCredentialSchema.refine(value => value.source !== 'none'),
+    apiKey: z.string().min(1).max(64 * 1024).refine(value => !/[\0\r\n]/u.test(value)),
+    configFile: claudeConnectionFileSchema, keyFile: claudeConnectionFileSchema,
+  }).strict(),
+]);
 export type ClaudeConnectionMaterial = z.infer<typeof claudeConnectionMaterialSchema>;
 export const claudeConnectionReferenceSchema = z.object({
   version: z.literal(1), fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   fingerprintKdf: secretFingerprintKdfSchema,
-  projectPath: path.nullable(), credential: claudeConnectionMaterialSchema.shape.credential,
+  projectPath: path.nullable(), credential: connectionCredentialSchema,
 }).strict();
 export type ClaudeConnectionReference = z.infer<typeof claudeConnectionReferenceSchema>;
 export interface CapturedClaudeConnection {
@@ -111,6 +122,11 @@ export class PreparedClaudeConnection {
 
   assertCurrent(): void { this.#current(); }
 
+  assertNativeApiKey(): void {
+    this.assertCurrent();
+    if (this.#material.mode !== 'api_key') held();
+  }
+
   assertScope(projectPath: string): void {
     this.assertCurrent();
     if (this.#material.projectPath !== null && this.#material.projectPath !== projectPath) held();
@@ -123,6 +139,12 @@ export class PreparedClaudeConnection {
 
   environment(base: Readonly<Record<string, string>>): Record<string, string> {
     this.assertCurrent();
+    if (this.#material.mode === 'api_key') {
+      const environment: Record<string, string> = { ...base, ANTHROPIC_API_KEY: this.#material.apiKey };
+      for (const key of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL'])
+        delete environment[key];
+      return environment;
+    }
     return { ...base, ANTHROPIC_BASE_URL: this.#material.baseUrl,
       ANTHROPIC_AUTH_TOKEN: this.#material.authToken, ANTHROPIC_API_KEY: this.#material.apiKey ?? '',
       ...(this.#material.model ? { ANTHROPIC_MODEL: this.#material.model } : {}),

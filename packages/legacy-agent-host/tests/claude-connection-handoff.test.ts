@@ -20,7 +20,7 @@ import type { ClaudeManagementProfile } from '../dist/management/profile.js';
 import type { ClaudeConnectionReference } from '../dist/management/claudeConnection.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 
-function fixture(t: TestContext, authKind: 'bearer' | 'api-key' = 'bearer') {
+function fixture(t: TestContext, authKind: 'bearer' | 'api-key' | 'direct-api-key' = 'bearer') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-connection-')));
   const lease = acquireProfileWriterLease(root);
   const current = () => lease.assertCurrent();
@@ -43,12 +43,22 @@ function fixture(t: TestContext, authKind: 'bearer' | 'api-key' = 'bearer') {
       protocolVersion: 1, buildId: 'TEST-build', nodeSha256: 'a'.repeat(64), hostEntrySha256: 'b'.repeat(64) } };
   const identity = new FileHostFingerprintIdentity(root, { ownerId: 'TEST-owner', profileId: 'TEST-host' }, current)
     .createInitial(current);
-  const material = { version: 1 as const, mode: 'compatible' as const, projectPath: root,
+  const material = authKind === 'direct-api-key'
+    ? { version: 1 as const, mode: 'api_key' as const, projectPath: root,
+        credential: { source: 'app-vault' as const, id: 'TEST-original-key' },
+        apiKey: 'TEST-direct-private-api-key',
+        configFile: captureClaudeConnectionFile(configFile), keyFile: captureClaudeConnectionFile(keyFile) }
+    : { version: 1 as const, mode: 'compatible' as const, projectPath: root,
     baseUrl: 'http://127.0.0.1:18439', authToken: authKind === 'api-key' ? '' : 'TEST-compatible-private-token',
     ...(authKind === 'api-key' ? { apiKey: 'TEST-compatible-private-api-key' } : {}),
     model: 'gateway/qwen-default', smallFastModel: 'gateway/fast-test',
     credential: { source: 'app-vault' as const, id: 'TEST-original-key' },
     configFile: captureClaudeConnectionFile(configFile), keyFile: captureClaudeConnectionFile(keyFile) };
+  const expectedEnvironment = material.mode === 'api_key'
+    ? { ...base.environment, ANTHROPIC_API_KEY: material.apiKey }
+    : { ...base.environment, ANTHROPIC_BASE_URL: material.baseUrl,
+        ANTHROPIC_AUTH_TOKEN: material.authToken, ANTHROPIC_API_KEY: material.apiKey ?? '',
+        ANTHROPIC_MODEL: material.model, ANTHROPIC_SMALL_FAST_MODEL: material.smallFastModel };
   const launches: { environment: Record<string, string>; args: string[] }[] = [];
   let userInputs = 0, rotateOnInitialize = false;
   const rotate = () => writeFileSync(keyFile, 'TEST encrypted rotated key');
@@ -83,9 +93,7 @@ function fixture(t: TestContext, authKind: 'bearer' | 'api-key' = 'bearer') {
         assert.equal(canAllocate(), true);
         assert.equal(request.command, selected.executable.path);
         assert.equal(request.cwd, selected.cwd);
-        assert.deepEqual(selected.environment, { ...base.environment,
-          ANTHROPIC_BASE_URL: material.baseUrl, ANTHROPIC_AUTH_TOKEN: material.authToken, ANTHROPIC_API_KEY: material.apiKey ?? '',
-          ANTHROPIC_MODEL: material.model, ANTHROPIC_SMALL_FAST_MODEL: material.smallFastModel });
+        assert.deepEqual(selected.environment, expectedEnvironment);
         launches.push({ environment: { ...selected.environment }, args: [...request.args] });
         return child;
       },
@@ -113,11 +121,11 @@ function fixture(t: TestContext, authKind: 'bearer' | 'api-key' = 'bearer') {
       if (selected.provider === 'claude') management.admitProbeProfile(selected);
     });
   t.after(async () => { await management.close(); await index.close(); lease.release(); rmSync(root, { recursive: true, force: true }); });
-  return { root, base, material, management, index, grant, prepare, publish, launches,
+  return { root, base, material, expectedEnvironment, management, index, grant, prepare, publish, launches,
     rotate, rotateOnInitialize: () => { rotateOnInitialize = true; }, userInputs: () => userInputs };
 }
 
-for (const authKind of ['bearer', 'api-key'] as const)
+for (const authKind of ['bearer', 'api-key', 'direct-api-key'] as const)
 test(`private ${authKind} capture publishes one protected source and the real SDK metadata/probe consume its exact environment`, async t => {
   const f = fixture(t, authKind), reference = await f.prepare();
   const published = await f.publish(reference);
@@ -129,21 +137,24 @@ test(`private ${authKind} capture publishes one protected source and the real SD
   const probe = f.management.prepareProbe({ ...selected, commandId: 'TEST-probe', providerId: 'anthropic', modelId: 'TEST-compatible-model' });
   assert.equal(await probe.run(new AbortController().signal), false);
   assert.equal(f.userInputs(), 1); assert.equal(f.launches.length, 2);
-  for (const launch of f.launches) assert.deepEqual(launch.environment, { ...f.base.environment,
-    ANTHROPIC_BASE_URL: f.material.baseUrl, ANTHROPIC_AUTH_TOKEN: f.material.authToken, ANTHROPIC_API_KEY: f.material.apiKey ?? '',
-    ANTHROPIC_MODEL: f.material.model, ANTHROPIC_SMALL_FAST_MODEL: f.material.smallFastModel });
+  for (const launch of f.launches) assert.deepEqual(launch.environment, f.expectedEnvironment);
   assert.ok(f.launches[1]!.args.includes('--model=TEST-compatible-model'));
   const durable = readFileSync(join(f.root, 'runtime-sources/index.json'), 'utf8') +
     JSON.stringify([...new FileManagementCommandStore(f.root).list()]);
-  for (const secret of [f.material.authToken, f.material.apiKey, f.material.baseUrl, f.material.model, f.material.smallFastModel].filter(Boolean) as string[])
-    assert.equal(durable.includes(secret), false);
-  assert.equal(JSON.stringify(f.base).includes(f.material.apiKey || f.material.authToken), false);
+  const material = f.material;
+  const privateValues = material.mode === 'compatible'
+    ? [material.authToken, material.apiKey, material.baseUrl, material.model, material.smallFastModel]
+    : [material.apiKey];
+  for (const secret of privateValues) if (secret) assert.equal(durable.includes(secret), false);
+  const selectedSecret = material.apiKey || (material.mode === 'compatible' ? material.authToken : '') || 'TEST-unavailable';
+  assert.equal(JSON.stringify(f.base).includes(selectedSecret), false);
   const disabled = await f.publish(null, 'TEST-disable');
   assert.equal(disabled.phase, 'published'); assert.equal(disabled.selection?.claudeConnection, undefined);
 });
 
-test('rotation after preparation refuses new native work while preserving original connection identity', async t => {
-  const f = fixture(t), reference = await f.prepare(), published = await f.publish(reference);
+for (const authKind of ['bearer', 'api-key', 'direct-api-key'] as const)
+test(`rotation after preparation refuses new native work while preserving original connection identity (${authKind})`, async t => {
+  const f = fixture(t, authKind), reference = await f.prepare(), published = await f.publish(reference);
   assert.ok(published.selection);
   await f.management.prepareSelection(published.selection.profileId, published.selection.configRevision, () => {});
   f.rotate();
@@ -152,8 +163,9 @@ test('rotation after preparation refuses new native work while preserving origin
   assert.equal(f.launches.length, 0);
 });
 
-test('rotation during real SDK initialization denies input before the model query is released', async t => {
-  const f = fixture(t), published = await f.publish(await f.prepare());
+for (const authKind of ['bearer', 'api-key', 'direct-api-key'] as const)
+test(`rotation during real SDK initialization denies input before the model query is released (${authKind})`, async t => {
+  const f = fixture(t, authKind), published = await f.publish(await f.prepare());
   assert.ok(published.selection);
   await f.management.prepareSelection(published.selection.profileId, published.selection.configRevision, () => {});
   f.rotateOnInitialize();
@@ -164,8 +176,9 @@ test('rotation during real SDK initialization denies input before the model quer
   assert.equal(f.launches.length, 1); assert.equal(f.userInputs(), 0);
 });
 
-test('rotation after the prepared source receipt never advances current source publication', async t => {
-  const f = fixture(t), reference = await f.prepare(), before = await f.index.current({ grant: f.grant });
+for (const authKind of ['bearer', 'api-key', 'direct-api-key'] as const)
+test(`rotation after the prepared source receipt never advances current source publication (${authKind})`, async t => {
+  const f = fixture(t, authKind), reference = await f.prepare(), before = await f.index.current({ grant: f.grant });
   const original = FileManagementCommandStore.prototype.write;
   const mocked = t.mock.method(FileManagementCommandStore.prototype, 'write', function(this: FileManagementCommandStore, row: Parameters<typeof original>[0]) {
     original.call(this, row);

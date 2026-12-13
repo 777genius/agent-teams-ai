@@ -6,6 +6,7 @@ import { assertManagementTarget, ManagementCommandError } from '../management/co
 import { managementValuesEqual } from '../management/identity.js';
 
 import type { ManagementTarget } from '../management/commandRecords.js';
+import type { PreparedClaudeConnection } from '../management/claudeConnection.js';
 import type { OAuthNativeConversation } from '../management/OAuthOperationOwner.js';
 import type { ClaudeManagementProfile } from '../management/profile.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
@@ -71,7 +72,8 @@ export class ClaudeAuthenticationCoordinator {
 
   private create(
     profile: ClaudeManagementProfile,
-    createProcess = this.createProcess
+    createProcess = this.createProcess,
+    connection?: PreparedClaudeConnection
   ): ClaudeAuthConversation {
     const target = this.selectTarget(profile.profileId, profile.configRevision);
     const key = target.resourceId;
@@ -90,7 +92,8 @@ export class ClaudeAuthenticationCoordinator {
           return false;
         }
       },
-      createProcess
+      createProcess,
+      connection
     );
     this.active.set(conversation, key);
     return conversation;
@@ -130,20 +133,21 @@ export class ClaudeAuthenticationCoordinator {
     };
   }
 
-  async read(raw: unknown, createProcess = this.createProcess) {
+  async read(raw: unknown, createProcess = this.createProcess, connection?: PreparedClaudeConnection) {
     const input = identity.parse(raw);
     const profile = this.select(input.profileId, input.configRevision);
-    const conversation = this.create(profile, createProcess);
+    const conversation = this.create(profile, createProcess, connection);
     try {
       const account = await conversation.read(AbortSignal.timeout(profile.timeoutMs));
       this.select(profile.profileId, profile.configRevision);
+      connection?.assertCurrent();
       let namespaceAvailable = true;
       try {
         this.assertNamespace(profile);
       } catch {
         namespaceAvailable = false;
       }
-      const environmentManaged = Object.keys(profile.environment).some((key) =>
+      const environmentManaged = connection !== undefined || Object.keys(profile.environment).some((key) =>
         /^(?:ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL|PROFILE)|CLAUDE_CODE_(?:OAUTH|USE_))/u.test(
           key
         )
@@ -162,6 +166,7 @@ export class ClaudeAuthenticationCoordinator {
         canLogout: supported,
       };
       if (!(await this.closeConversation(conversation))) throw new ManagementCommandError('held');
+      connection?.assertCurrent();
       return result;
     } catch (error) {
       if (!(await this.closeConversation(conversation))) throw new ManagementCommandError('held');

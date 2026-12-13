@@ -19,7 +19,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { CapturedProcess } from '../dist/adapters/providers/CapturedProcess.js';
+import { captureClaudeConnectionFile, PreparedClaudeConnection } from '../dist/management/claudeConnection.js';
 import { createClaudeMemberProvider } from '../dist/adapters/providers/ClaudeMemberProvider.js';
 import { createScheduledRunProvider } from '../dist/adapters/providers/ScheduledRunProvider.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
@@ -463,3 +465,39 @@ test('captured launch revalidates selected cwd before any process allocation', a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('direct API-key material reaches the original finite child without compatible routing and cleanup survives key loss',
+  { skip: process.platform === 'win32' }, async () => {
+    const { root, profile, request } = await setup(`#!${process.execPath}
+process.stdout.write(JSON.stringify(Object.fromEntries(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL'].map(key => [key, process.env[key] ?? null]))));
+`);
+    let custody: CapturedProcess | undefined;
+    try {
+      const keyFile = join(root, 'TEST-vault.json'), configFile = join(root, 'TEST-config.json');
+      await writeFile(keyFile, 'TEST encrypted direct original');
+      await writeFile(configFile, 'TEST direct API-key settings');
+      const identity = new FileHostFingerprintIdentity(root,
+        { ownerId: 'TEST-direct-owner', profileId: 'TEST-direct-host' }, () => {}).createInitial(() => {});
+      const connection = await PreparedClaudeConnection.prepare({ version: 1, mode: 'api_key', projectPath: root,
+        credential: { source: 'app-vault', id: 'TEST-direct-key' }, apiKey: 'TEST-selected-direct-key',
+        keyFile: captureClaudeConnectionFile(keyFile), configFile: captureClaudeConnectionFile(configFile) }, identity, () => {});
+      const environment = connection.environment({ ...profile.environment,
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440', ANTHROPIC_AUTH_TOKEN: 'TEST-stale-token',
+        ANTHROPIC_MODEL: 'TEST-stale-model', ANTHROPIC_SMALL_FAST_MODEL: 'TEST-stale-small' });
+      custody = new CapturedProcess({ ...profile, environment }, () => { connection.assertCurrent(); return true; });
+      const child = custody.launch(request);
+      assert.ok(child instanceof ChildProcess);
+      let output = '';
+      child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+      assert.deepEqual(await once(child, 'close'), [0, null]);
+      assert.deepEqual(JSON.parse(output), { ANTHROPIC_API_KEY: 'TEST-selected-direct-key',
+        ANTHROPIC_AUTH_TOKEN: null, ANTHROPIC_BASE_URL: null, ANTHROPIC_MODEL: null, ANTHROPIC_SMALL_FAST_MODEL: null });
+      await writeFile(keyFile, 'TEST encrypted rotated direct key');
+      assert.throws(() => custody!.launch(request), /Captured Claude connection unavailable/);
+      assert.equal(await custody.confirmStopped(), true);
+    } finally {
+      if (custody) assert.equal(await custody.confirmStopped(), true);
+      await rm(root, { recursive: true, force: true });
+    }
+  });

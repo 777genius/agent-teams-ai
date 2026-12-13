@@ -46,11 +46,15 @@ export async function captureClaudeConnection(options: {
     return { mode, baseUrl };
   };
   const { mode, baseUrl } = readRoute();
-  if (!baseUrl || !isAnthropicCompatibleBaseUrl(baseUrl)) return undefined;
-  const model = options.externalEnv('ANTHROPIC_MODEL')?.trim() || undefined;
-  const smallFastModel = options.externalEnv('ANTHROPIC_SMALL_FAST_MODEL')?.trim() || undefined;
-  const external = options.externalEnv('ANTHROPIC_AUTH_TOKEN')?.trim() ?? '';
-  const apiKey = mode === 'auto' ? (options.externalEnv('ANTHROPIC_API_KEY')?.trim() ?? '') : '';
+  const direct = mode === 'api_key';
+  if (!direct && (!baseUrl || !isAnthropicCompatibleBaseUrl(baseUrl))) return undefined;
+  const model = direct ? undefined : options.externalEnv('ANTHROPIC_MODEL')?.trim() || undefined;
+  const smallFastModel = direct
+    ? undefined
+    : options.externalEnv('ANTHROPIC_SMALL_FAST_MODEL')?.trim() || undefined;
+  const external = direct ? '' : (options.externalEnv('ANTHROPIC_AUTH_TOKEN')?.trim() ?? '');
+  const apiKey =
+    direct || mode === 'auto' ? (options.externalEnv('ANTHROPIC_API_KEY')?.trim() ?? '') : '';
   const configFile = captureClaudeConnectionFile(options.config.getConfigPath());
   const currentEndpoint = () => {
     assertClaudeConnectionFile(configFile);
@@ -58,8 +62,10 @@ export async function captureClaudeConnection(options: {
     if (
       actual.mode !== mode ||
       actual.baseUrl !== baseUrl ||
-      (options.externalEnv('ANTHROPIC_MODEL')?.trim() || undefined) !== model ||
-      (options.externalEnv('ANTHROPIC_SMALL_FAST_MODEL')?.trim() || undefined) !== smallFastModel
+      (!direct &&
+        ((options.externalEnv('ANTHROPIC_MODEL')?.trim() || undefined) !== model ||
+          (options.externalEnv('ANTHROPIC_SMALL_FAST_MODEL')?.trim() || undefined) !==
+            smallFastModel))
     )
       throw new Error('Captured Claude connection changed');
   };
@@ -67,7 +73,7 @@ export async function captureClaudeConnection(options: {
   if (options.original && options.original.projectPath !== options.projectPath)
     throw new Error('Captured credential scope changed');
   const originalId =
-    mode !== 'compatible'
+    mode !== 'compatible' && !direct
       ? null
       : options.original
         ? options.original.credential.source === 'app-vault'
@@ -75,39 +81,60 @@ export async function captureClaudeConnection(options: {
           : null
         : undefined;
   const key = await options.keys.capturePreferredOriginal(
-    'ANTHROPIC_AUTH_TOKEN',
-    options.projectPath ?? undefined,
+    direct ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN',
+    direct ? undefined : (options.projectPath ?? undefined),
     originalId
   );
   currentEndpoint();
   const stored = key.value?.trim() ?? '';
-  const material = claudeConnectionMaterialSchema.parse({
-    version: 1,
-    mode: 'compatible',
-    projectPath: options.projectPath,
-    baseUrl,
-    credential:
-      stored && key.id
-        ? { source: 'app-vault', id: key.id }
-        : external || apiKey
-          ? { source: 'environment' }
-          : { source: 'none' },
-    authToken: stored || external,
-    configFile,
-    keyFile: key.file,
-    ...(apiKey ? { apiKey } : {}),
-    ...(model ? { model } : {}),
-    ...(smallFastModel ? { smallFastModel } : {}),
-  });
+  if (direct && !stored && !apiKey) throw new Error('Configured Anthropic API key unavailable');
+  const material = claudeConnectionMaterialSchema.parse(
+    direct
+      ? {
+          version: 1,
+          mode: 'api_key',
+          projectPath: options.projectPath,
+          credential:
+            stored && key.id ? { source: 'app-vault', id: key.id } : { source: 'environment' },
+          apiKey: stored || apiKey,
+          configFile,
+          keyFile: key.file,
+        }
+      : {
+          version: 1,
+          mode: 'compatible',
+          projectPath: options.projectPath,
+          baseUrl,
+          credential:
+            stored && key.id
+              ? { source: 'app-vault', id: key.id }
+              : external || apiKey
+                ? { source: 'environment' }
+                : { source: 'none' },
+          authToken: stored || external,
+          configFile,
+          keyFile: key.file,
+          ...(apiKey ? { apiKey } : {}),
+          ...(model ? { model } : {}),
+          ...(smallFastModel ? { smallFastModel } : {}),
+        }
+  );
   let lost = false;
   const assertCurrent = () => {
     if (lost) throw new Error('Captured Claude connection changed');
     try {
       currentEndpoint();
       assertClaudeConnectionFile(material.keyFile);
-      if (!stored && (options.externalEnv('ANTHROPIC_AUTH_TOKEN')?.trim() ?? '') !== external)
+      if (
+        !direct &&
+        !stored &&
+        (options.externalEnv('ANTHROPIC_AUTH_TOKEN')?.trim() ?? '') !== external
+      )
         throw new Error('Captured Claude connection changed');
-      if (mode === 'auto' && (options.externalEnv('ANTHROPIC_API_KEY')?.trim() ?? '') !== apiKey)
+      if (
+        (mode === 'auto' || (direct && !stored)) &&
+        (options.externalEnv('ANTHROPIC_API_KEY')?.trim() ?? '') !== apiKey
+      )
         throw new Error('Captured Claude connection changed');
     } catch (error) {
       lost = true;
