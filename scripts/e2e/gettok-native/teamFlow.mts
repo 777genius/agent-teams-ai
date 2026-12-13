@@ -903,6 +903,7 @@ export async function launchOwnedTeam(
   const launched = { runId };
   try {
     reportStage('wait-native-readiness');
+    // The default poll budget covers the normal Host's 300-second member startup limit.
     await poll(
       'actual native team readiness',
       async () => {
@@ -983,8 +984,7 @@ export async function launchOwnedTeam(
         if (progress.state !== 'ready') return false;
         assert.equal(progress.configReady, true, 'The published Host configuration must be ready');
         return true;
-      },
-      240_000
+      }
     );
     // UI progress can expose the runId while launch.start still holds the roster configuration fence.
     // Read the unchanged saved intent and funding source after the exact run is actually ready.

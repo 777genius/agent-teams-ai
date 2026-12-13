@@ -397,6 +397,7 @@ await test('public API errors and invalid ownership inputs expose only unavailab
 
 for (const fault of [
   'none',
+  'late-native-readiness',
   'competing-status-read',
   'diagnostics-known',
   'diagnostics-empty',
@@ -506,7 +507,8 @@ for (const fault of [
     };
     // The owner completes independently of any observation, after the single read deadline but
     // within the actual-readiness budget. Readers never cause the completion or its publication.
-    const ownerCompletionMs = 150_000;
+    // Normal Host profiles allow 300 seconds; late readiness must still reach the funded checks.
+    const ownerCompletionMs = fault === 'late-native-readiness' ? 270_000 : 150_000;
     let ownerCompleted = false;
     const otherRun = hostTeamRunId('project-owner', 'another-launch', 'roster');
     const published: PublishedLaunchState = {
@@ -660,7 +662,7 @@ for (const fault of [
     ].includes(fault);
     if (noReadyPublication || fault === 'saved-pending' || fault === 'bindings-pending') {
       const remaining = noReadyPublication
-        ? 1000 + 240_000 - Date.now()
+        ? 1000 + 300_000 - Date.now()
         : fault === 'bindings-pending'
           ? 30_000
           : 120_000;
@@ -670,8 +672,8 @@ for (const fault of [
       t.mock.timers.tick(1);
       await flush();
     } else if (fault === 'competing-status-read' && !settled) {
-      // Exact B12 must reach its original timeout even though the ordinary UI is already ready.
-      t.mock.timers.tick(1000 + 240_000 - Date.now());
+      // A competing direct reader must still settle within the readiness observation budget.
+      t.mock.timers.tick(1000 + 300_000 - Date.now());
       await flush();
     }
     assert.equal(settled, true, 'The launch helper must settle within its existing read deadlines');
@@ -680,6 +682,7 @@ for (const fault of [
     if (
       [
         'none',
+        'late-native-readiness',
         'competing-status-read',
         'diagnostics-known',
         'diagnostics-empty',
