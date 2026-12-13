@@ -297,6 +297,22 @@ for (const completion of ['on time', 'at deadline', 'without deadline']) {
   });
 }
 
+for (const late of [false, true]) {
+  await test(`fixture-root realpath rejection preserves the original deadline: ${late}`, async (t) => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    let reads = 0;
+    try {
+      const missing = path.join(root, 'data');
+      t.mock.method(Date, 'now', () => (++reads === 1 || !late ? 1000 : 6000));
+      await assert.rejects(verifyFixtureDataRoot(missing, 6000),
+        late ? { message: 'observation_deadline' } : { code: 'ENOENT' });
+    } finally {
+      t.mock.restoreAll();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 await test('native fixture ownership uses the canonical root for ordinary and aliased temp directories', async () => {
   const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-canonical-root-')));
   try {
@@ -1381,6 +1397,7 @@ await test(
         ['missing readiness after failure', { readiness: undefined }],
         ['inconsistent allow', { ok: true, readiness: { ...readiness, evidence: { ...diagnosticReadinessEvidence('allow'), ordinary: 'unconfirmed' } } }],
         ['private evidence field', { readiness: { ...readiness, evidence: { ...readiness.evidence, privateDetail: 'PRIVATE_REASON' } } }],
+        ['unexpected readiness envelope field', { readiness: { ...readiness, privateDetail: 'PRIVATE_REASON' } } }],
         ['partial readiness evidence', { readiness: { ...readiness, evidence: { decision: 'block' } } }],
         ['missing readiness after success', { ok: true, readiness: undefined }],
         ['different context', { readiness: { ...readiness, context: managementDigest('PRIVATE_OTHER_CONTEXT') } }],
@@ -1401,6 +1418,10 @@ await test(
         mode: 0o600,
       });
       await refused('receipt_invalid');
+      for (const malformed of [null, [], 42, 'PRIVATE_SCALAR', {}, { kind: null }]) {
+        await writeFile(filename, JSON.stringify(malformed), { mode: 0o600 });
+        await refused('receipt_invalid');
+      }
       await writeFile(filename, 'PRIVATE_INVALID_JSON', { mode: 0o600 });
       await refused('operation_failed');
       await publish(base);
@@ -1640,6 +1661,9 @@ await test(
       'unbound wrong reason',
       'unbound wrong skip policy',
       'foreign bound member',
+      'bound missing host incarnation',
+      'bound missing ever ready',
+      'bound missing control available',
       'missing',
       'wrong scope',
       'wrong roster',
@@ -1725,6 +1749,8 @@ await test(
               {
                 attemptId: 'original-attempt',
                 hostIncarnation: 'PRIVATE_HOST',
+                everReady: false,
+                controlAvailable: false,
                 status: 'pending-bootstrap',
                 reason: index === 0 ? 'preparing' : 'opening',
                 claimed: index !== 0,
@@ -1782,6 +1808,12 @@ await test(
           if (scenario === 'unbound wrong skip policy') body.definition.members[0]!.skipped = true;
           if (scenario === 'foreign bound member')
             body.definition.members[0]!.binding!.backendId = 'foreign-owner';
+          for (const [name, key] of [
+            ['bound missing host incarnation', 'hostIncarnation'],
+            ['bound missing ever ready', 'everReady'],
+            ['bound missing control available', 'controlAvailable'],
+          ])
+            if (scenario === name) Reflect.deleteProperty(body.members[0]!.attempts[0]!, key!);
           if (scenario === 'wrong scope') body.definition.rosterScope.teamId = 'other-team';
           if (scenario === 'no preparation') Reflect.deleteProperty(body, 'preparation');
           if (scenario === 'partial preparation') Reflect.deleteProperty(body.preparation, 'members');

@@ -89,8 +89,11 @@ async function readJson(filename: string, maximum = 262_144, privateOwner = fals
 }
 export async function verifyFixtureDataRoot(dataRoot: string, deadline?: number): Promise<void> {
   checkDiagnosticDeadline(deadline);
-  const canonical = await realpath(dataRoot),
-    root = path.dirname(canonical);
+  const canonical = await realpath(dataRoot).catch((error: unknown) => {
+    checkDiagnosticDeadline(deadline);
+    throw error;
+  });
+  const root = path.dirname(canonical);
   checkDiagnosticDeadline(deadline);
   if (canonical !== dataRoot || path.basename(canonical) !== 'data')
     throw new DiagnosticFault('owner_unverified');
@@ -793,7 +796,10 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
           } catch {
             throw new DiagnosticFault('receipt_invalid');
           }
-          value = record(JSON.parse(decoded));
+          const parsed: unknown = JSON.parse(decoded);
+          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+            throw new DiagnosticFault('receipt_invalid');
+          value = parsed as Json;
           receiptSize = before.size;
           break;
         } finally {
@@ -804,6 +810,8 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
         unstableCount++;
         continue;
       }
+      if (typeof value.kind !== 'string' || !value.kind)
+        throw new DiagnosticFault('receipt_invalid');
       if (value.kind !== 'model.probe') continue;
       const { digest, ...body } = value;
       const hash = (value: unknown): value is string =>
@@ -837,6 +845,8 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
         (body.readiness !== undefined &&
           (body.purpose !== 'native-local-readiness-v1' ||
             body.phase !== 'completed' ||
+            Object.keys(readiness).length !== 3 ||
+            !['context', 'selectionDigest', 'evidence'].every((key) => Object.hasOwn(readiness, key)) ||
             ![readiness.context, readiness.selectionDigest].every(hash) ||
             readiness.context !== body.context ||
             readiness.selectionDigest !== body.selectionDigest ||
@@ -1260,7 +1270,8 @@ export async function observeOriginalLaunchReceipt(
             'unknown',
             'skipped',
           ].includes(attempt.status) ||
-          !['claimed', 'noAllocation', 'nativeReady', 'contextApplied', 'usable'].every(
+          typeof attempt.hostIncarnation !== 'string' ||
+          !['claimed', 'noAllocation', 'nativeReady', 'contextApplied', 'everReady', 'usable', 'controlAvailable'].every(
             (key) => typeof attempt[key] === 'boolean'
           ) ||
           !time(attempt.startedAtMs) ||

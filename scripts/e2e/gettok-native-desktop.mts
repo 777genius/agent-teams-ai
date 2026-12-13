@@ -825,7 +825,12 @@ async function run(): Promise<void> {
       actualRuntimeEvents: [...upstream.events],
     };
   } catch (error) {
-    await desktop.evidence('failed.json', {
+    process.exitCode = 1;
+    const retain = async (capture: () => Promise<unknown>) => {
+      try { await capture(); }
+      catch { /* Retention failure cannot mask the original scenario failure. */ }
+    };
+    await retain(() => desktop.evidence('failed.json', {
       passed: false,
       team,
       stage,
@@ -850,23 +855,22 @@ async function run(): Promise<void> {
             actualRuntimeEvents: upstream.events,
           }
         : {}),
-    });
-    await desktop.evidence('runtime-control-plane-after-failure.json', {
+    }));
+    await retain(async () => desktop.evidence('runtime-control-plane-after-failure.json', {
       phase: 'before-desktop-stop',
       observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
         phase: 'observer_failed',
       })),
-    });
-    await desktop.evidence('runtime-lifecycle-after-failure.json', {
+    }));
+    await retain(async () => desktop.evidence('runtime-lifecycle-after-failure.json', {
       phase: 'before-desktop-stop',
       observation: await observeNativeLifecycle(desktop.dirs.data),
-    });
-    await captureOriginalModelProbeReceipts(desktop);
-    await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
+    }));
+    await retain(() => captureOriginalModelProbeReceipts(desktop));
+    await retain(() => captureOriginalHostProbeDiagnostics(desktop, 'after-failure'));
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
     );
-    process.exitCode = 1;
   } finally {
     const pass = pendingPass;
     let finalObservation: NativeUpstreamObservation | undefined;

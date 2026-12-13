@@ -401,6 +401,7 @@ await test('public API errors and invalid ownership inputs expose only unavailab
 
 for (const fault of [
   'none',
+  'in-budget-native-readiness',
   'late-native-readiness',
   'competing-status-read',
   'diagnostics-known',
@@ -511,8 +512,10 @@ for (const fault of [
     };
     // The owner completes independently of any observation, after the single read deadline but
     // within the actual-readiness budget. Readers never cause the completion or its publication.
-    // Normal Host profiles allow 300 seconds; late readiness must still reach the funded checks.
-    const ownerCompletionMs = fault === 'late-native-readiness' ? 270_000 : 150_000;
+    // The original joined qualification allows 240 seconds even if the Host allows longer.
+    const readinessDeadlineMs = 240_000;
+    const ownerCompletionMs = fault === 'late-native-readiness' ? 270_000 :
+      fault === 'in-budget-native-readiness' ? 230_000 : 150_000;
     let ownerCompleted = false;
     const otherRun = hostTeamRunId('project-owner', 'another-launch', 'roster');
     const published: PublishedLaunchState = {
@@ -646,7 +649,7 @@ for (const fault of [
       }
     );
     await flush();
-    t.mock.timers.tick(ownerCompletionMs - 1);
+    t.mock.timers.tick(Math.min(ownerCompletionMs, readinessDeadlineMs) - 1);
     await flush();
     assert.equal(
       settled ? await pending : undefined,
@@ -656,17 +659,23 @@ for (const fault of [
     t.mock.timers.tick(1);
     await flush();
     // A store observation keeps the existing polling cadence after the independent publication.
-    t.mock.timers.tick(2_000);
-    await flush();
+    if (fault !== 'late-native-readiness') {
+      t.mock.timers.tick(2_000);
+      await flush();
+    }
     const noReadyPublication = [
+      'late-native-readiness',
       'readiness-pending',
       'prior-run-row',
       'pending-owners',
       'diagnostics-pending',
     ].includes(fault);
-    if (noReadyPublication || fault === 'saved-pending' || fault === 'bindings-pending') {
+    if (fault === 'late-native-readiness') {
+      assert.equal(Date.now(), 1000 + readinessDeadlineMs);
+      assert.equal(ownerCompleted, false, 'The owner must not publish before the qualification expires');
+    } else if (noReadyPublication || fault === 'saved-pending' || fault === 'bindings-pending') {
       const remaining = noReadyPublication
-        ? 1000 + 300_000 - Date.now()
+        ? 1000 + readinessDeadlineMs - Date.now()
         : fault === 'bindings-pending'
           ? 30_000
           : 120_000;
@@ -677,7 +686,7 @@ for (const fault of [
       await flush();
     } else if (fault === 'competing-status-read' && !settled) {
       // A competing direct reader must still settle within the readiness observation budget.
-      t.mock.timers.tick(1000 + 300_000 - Date.now());
+      t.mock.timers.tick(1000 + readinessDeadlineMs - Date.now());
       await flush();
     }
     assert.equal(settled, true, 'The launch helper must settle within its existing read deadlines');
@@ -686,7 +695,7 @@ for (const fault of [
     if (
       [
         'none',
-        'late-native-readiness',
+        'in-budget-native-readiness',
         'competing-status-read',
         'diagnostics-known',
         'diagnostics-empty',
@@ -1010,6 +1019,9 @@ await test(
               attempts: [
                 {
                   attemptId: 'original-attempt',
+                  hostIncarnation: 'original-host',
+                  everReady: true,
+                  controlAvailable: true,
                   status: 'ready',
                   reason: 'context-applied',
                   claimed: true,
