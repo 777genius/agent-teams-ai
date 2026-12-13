@@ -11,8 +11,8 @@ import {
 import { z } from 'zod';
 import { nativeLocalReadinessEvidenceSchema } from './nativeLocalReadinessEvidence.js';
 import { managementValuesEqual } from './identity.js';
-import { secretFingerprintKdfSchema } from './secretFingerprint.js';
-import type { SecretFingerprintKdf } from './secretFingerprint.js';
+import { managementCommandIdentityShape, secretFingerprintKdfSchema } from './managementIdentitySchema.js';
+import type { SecretFingerprintKdf } from './managementIdentitySchema.js';
 import type {
   ProviderOAuthAuthorization,
   ProviderOAuthSnapshot,
@@ -24,18 +24,7 @@ export type { NativeLocalReadinessEvidence } from './nativeLocalReadinessEvidenc
 
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const managementCommandIdentityShape = {
-  schemaVersion: z.literal(1),
-  commandId: id,
-  profileId: id,
-  configRevision: id,
-  providerId: id,
-  fingerprint: hash,
-  selectionDigest: hash,
-  selectionFingerprintKdf: secretFingerprintKdfSchema.optional(),
-  resourceId: hash,
-  resourceHeld: z.boolean(),
-};
+export { managementCommandIdentityShape } from './managementIdentitySchema.js';
 
 /** Algorithm metadata only; an actual original and prepared material still authorize use. */
 export const profileDigestIdentitySchema = z
