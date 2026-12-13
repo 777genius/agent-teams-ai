@@ -1,3 +1,4 @@
+import { runtimeSourcePrivateReferences, runtimeSourcePrivateProfile } from './runtimeSourcePrivateReferences.js';
 import { runtimeAccountTemplateSlot, runtimeAccountTemplateProfileIdForRecipe } from './runtimeAccountTemplateView.js';
 import {
   selectCurrentRuntimeSourceRecord,
@@ -490,15 +491,14 @@ export function resolveRuntimeSourceRecipe(
       recipe.embedded?.manifestSha256 !== seed.embedded?.manifestSha256)
   )
     throw new RuntimeSourceUnavailable();
+  const selected = recipe.provider === 'opencode'
+    ? applyOpenCodeRuntimeSource(recipe, record.candidate) : structuredClone(recipe);
   return runtimeMemberProfileSchema.parse({
-    ...(recipe.provider === 'opencode'
-      ? applyOpenCodeRuntimeSource(recipe, record.candidate)
-      : structuredClone(recipe)),
+    ...selected,
     ...(recipe.provider === 'codex' && record.candidate.nativeCli
       ? { protocolRevision: record.candidate.nativeCli.version }
       : {}),
-    ...(recipe.provider === 'claude' && record.candidate.claudeConnection
-      ? { claudeConnection: record.candidate.claudeConnection } : {}),
+    ...runtimeSourcePrivateProfile(record.candidate, selected, seed),
     executable: record.candidate.executable,
     ...(seed.provider === 'codex'
       ? {
@@ -532,8 +532,7 @@ export function assembleRuntimeSourcePublication(
           : selection.nativeCli.executable,
       ...(embedded ? { embedded } : {}),
       nativeCli: selection.nativeCli,
-      ...(previous?.candidate.claudeConnection
-        ? { claudeConnection: previous.candidate.claudeConnection } : {}),
+      ...runtimeSourcePrivateReferences(previous?.candidate, undefined, seed.runtimeTransport),
       ...(previous?.candidate.openCodeConfiguration
         ? { openCodeConfiguration: previous.candidate.openCodeConfiguration }
         : {}),
@@ -572,7 +571,7 @@ export function summarizeRuntimeSource(
           preferencesDigest: openCodeManagedPreferencesDigest(record.candidate.openCodePreferences),
         }
       : {}),
-    ...(record?.candidate.claudeConnection ? { claudeConnection: record.candidate.claudeConnection } : {}),
+    ...runtimeSourcePrivateReferences(record?.candidate, undefined, seed.runtimeTransport),
     ...(record?.candidate.nativeCli ? { cliVersion: record.candidate.nativeCli.version } : {}),
     ...(seed.provider === 'opencode'
       ? {
@@ -589,15 +588,14 @@ export function runtimeSourceManagementProfile(
   seed: ProviderManagementProfile,
   selected: RuntimeSourceSummary
 ): ProviderManagementProfile {
+  const prepared = seed.provider === 'opencode'
+    ? applyOpenCodeRuntimeSource(seed, record.candidate) : structuredClone(seed);
   return providerManagementProfileSchema.parse({
-    ...(seed.provider === 'opencode'
-      ? applyOpenCodeRuntimeSource(seed, record.candidate)
-      : structuredClone(seed)),
+    ...prepared,
     ...(seed.provider === 'codex' && record.candidate.nativeCli
       ? { protocolRevision: record.candidate.nativeCli.version }
       : {}),
-    ...(seed.provider === 'claude' && record.candidate.claudeConnection
-      ? { claudeConnection: record.candidate.claudeConnection } : {}),
+    ...runtimeSourcePrivateProfile(record.candidate, prepared, seed),
     profileId: selected.profileId,
     configRevision: selected.configRevision,
     executable: record.candidate.executable,

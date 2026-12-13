@@ -14,6 +14,7 @@ import {
   captureScheduledRun,
   observeScheduledRunOriginal,
   readScheduledRunCapture,
+  readFreshScheduledRunTransportOriginal,
   scheduledRunIdentity,
 } from './scheduledRunCapture.js';
 import { projectScheduledRun } from './scheduledRunProjection.js';
@@ -21,6 +22,7 @@ import type {
   PreparedScheduledRun,
   ScheduledRunPreparationPorts,
   ScheduledRunSelection,
+  ScheduledRunTransportOriginal,
 } from './scheduledRunCapture.js';
 import type { ScheduledRunInput, ScheduledRunSnapshot } from './scheduledRunContracts.js';
 import type {
@@ -129,6 +131,8 @@ export class HostScheduledRuns {
               ? { retainedWindowsLaunch: options.retainedWindowsLaunch }
               : {}),
             ...(options.createProvider ? { createProvider: options.createProvider } : {}),
+            ...(options.captureRuntimeTransport ? { captureRuntimeTransport: options.captureRuntimeTransport } : {}),
+            ...(options.captureClaudeConnection ? { captureClaudeConnection: options.captureClaudeConnection } : {}),
             observeProcessOutput: (observation, assertSourceCurrent) =>
               this.runtime.observeProcessOutput(
                 selection.binding,
@@ -277,6 +281,44 @@ export class HostScheduledRuns {
       })
       .catch(() => {});
     return result.promise;
+  }
+
+  /** Private Main read: original run coordinates only; never prepares or restarts a scheduled child. */
+  readTransportOriginal(team: HostedTeam, raw: unknown): ScheduledRunTransportOriginal {
+    this.options.assertWriter();
+    if (this.sealed) throw new RuntimeOwnerError('hold');
+    const input = scheduledRunInputSchema.parse(structuredClone(raw));
+    return team.owner.withLaunchAuthority(this.options.profile.principalId, 'read', () => {
+      const retained = this.select(team, input.runId, false);
+      if (retained && !isDeepStrictEqual(retained.capture.input, input))
+        throw new RuntimeOwnerError('conflict');
+      const binding = this.binding(team, input.runId, input.scheduleId);
+      const key = runtimeDigest(binding), active = this.active.get(key);
+      if (active && (active.team !== team || !isDeepStrictEqual(active.input, input)))
+        throw new RuntimeOwnerError('conflict');
+      const record = structuredClone(this.runtime.readCapturedSession(binding).record);
+      // An already-owned preparation is not absence and cannot admit parallel recapture.
+      if (active && !record) throw new RuntimeOwnerError('hold');
+      const original: ScheduledRunTransportOriginal = retained
+        ? { kind: record ? 'terminal' : 'retained',
+            provider: retained.capture.input.config.providerId === 'codex' ? 'codex' : 'claude',
+            projectPath: retained.capture.input.config.cwd, memberId: retained.capture.memberId,
+            ...(retained.capture.source ? { source: structuredClone(retained.capture.source) } : {}) }
+        : record
+          ? { kind: 'terminal', provider: input.config.providerId === 'codex' ? 'codex' : 'claude',
+              projectPath: input.config.cwd }
+          : readFreshScheduledRunTransportOriginal(this.options.profile, team, input);
+      retained?.assertOriginal();
+      if (!retained && this.select(team, input.runId, false)) throw new RuntimeOwnerError('hold');
+      if (!retained && !record && !isDeepStrictEqual(original,
+          readFreshScheduledRunTransportOriginal(this.options.profile, team, input)))
+        throw new RuntimeOwnerError('hold');
+      if (this.active.get(key) !== active || !isDeepStrictEqual(
+          this.runtime.readCapturedSession(binding).record, record)) throw new RuntimeOwnerError('hold');
+      this.options.assertWriter();
+      if (this.sealed) throw new RuntimeOwnerError('hold');
+      return structuredClone(original);
+    });
   }
 
   read(team: HostedTeam, runId: string, scheduleId: string): ScheduledRunSnapshot | null {

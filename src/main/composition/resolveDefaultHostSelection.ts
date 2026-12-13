@@ -3,7 +3,12 @@ import { createReadStream, existsSync, readdirSync, realpathSync } from 'node:fs
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isQualifiedCodexVersion } from '@agent-teams/legacy-agent-host/runtime-sources';
+import {
+  isQualifiedCodexVersion,
+  projectRuntimeTransportEnvironment,
+  runtimeTransportMaterialSchema,
+  withoutRuntimeTransportEnvironment,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import {
   captureDefaultHostOpenCode,
@@ -22,6 +27,7 @@ import {
 import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
 import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
+import type { CapturedRuntimeTransport } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 
 export type HostSelectionUnavailableReason =
@@ -50,6 +56,8 @@ export interface DefaultHostSelectionInput {
     binaryPath: string;
     env: Record<string, string>;
   }): Promise<string | null>;
+  /** Original Main's closed network selection, used only for this ephemeral catalog process. */
+  captureRuntimeTransport?: () => CapturedRuntimeTransport;
   /** Optional: the app's verified OpenCode binary and its exact version. */
   resolveOpenCode?(): Promise<{ path: string; version: string } | null>;
   prepare?: (input: HostSelectionInputs) => PreparedHostSelection;
@@ -130,11 +138,25 @@ async function firstCaptureCodexDefaultModel(
     const codexHome = realpathSync(hostCodexHome(home));
     if (readUserCodexModel(codexHome)) return undefined;
     // The same account environment the Host's Codex runs with.
-    const env = {
+    let env = {
       ...claudeHostEnvironment({ home, tmp: tmpdir(), path: hostProcessPath(nodePath) }),
       CODEX_HOME: codexHome,
     };
+    const transport = input.captureRuntimeTransport?.();
+    if (transport) {
+      transport.assertCurrent();
+      const material = runtimeTransportMaterialSchema.parse(transport.material);
+      if (material.platform !== input.platform)
+        throw new Error('Captured runtime transport unavailable');
+      env = {
+        ...withoutRuntimeTransportEnvironment(env, material.platform),
+        ...projectRuntimeTransportEnvironment(material.environment, undefined, material.platform),
+        CODEX_HOME: codexHome,
+      };
+      transport.assertCurrent();
+    }
     const model = await input.readCodexDefaultModel({ binaryPath: codexPath, env });
+    transport?.assertCurrent();
     return model ? { model, codexHome } : undefined;
   } catch {
     return undefined;

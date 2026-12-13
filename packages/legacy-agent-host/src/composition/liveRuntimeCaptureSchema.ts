@@ -1,3 +1,4 @@
+import { attachRuntimeSourceOriginal } from './observeRuntimeMemberMetadata.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -486,6 +487,12 @@ function observeLiveRuntimeEntry(
         }
       },
     };
+    attachRuntimeSourceOriginal(observation, () => {
+      stable();
+      const reference = capture.sourceReference;
+      if (!reference && raw?.recipe.runtimeTransport) return held();
+      return { reference, projectPath: capture.sourceCwd };
+    });
     observation.assertOriginal();
     return {
       observation,

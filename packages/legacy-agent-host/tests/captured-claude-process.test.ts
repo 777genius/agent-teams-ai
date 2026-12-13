@@ -20,6 +20,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { capturedNativeProcessFactory } from '../dist/adapters/providers/capturedNativeProcessFactory.js';
+import { PreparedRuntimeTransport } from '../dist/management/runtimeTransport.js';
+import type { CapturedProcessPort } from '../dist/adapters/providers/CapturedProcess.js';
 import { CapturedProcess } from '../dist/adapters/providers/CapturedProcess.js';
 import { captureClaudeConnectionFile, PreparedClaudeConnection } from '../dist/management/claudeConnection.js';
 import { createClaudeMemberProvider } from '../dist/adapters/providers/ClaudeMemberProvider.js';
@@ -183,6 +186,13 @@ writeSync(2, 'TEST original Claude final tail');
 process.exit(7);
 `);
     try {
+      const identity = new FileHostFingerprintIdentity(root, { ownerId: 'TEST-network-owner',
+        profileId: 'TEST-network-host' }, () => {}).createInitial(() => {});
+      const runtimeTransport = await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+        environment: { HTTPS_PROXY: 'http://TEST-user:TEST-network-secret@127.0.0.1:9',
+          SSL_CERT_FILE: '/TEST/owned-ca.pem' } }, { provider: 'claude', profileId: 'TEST-original-seed',
+        configRevision: 'TEST-original-revision' }, identity, () => {});
+      profile.runtimeTransport = runtimeTransport.reference;
       const binding = { backendId: 'TEST-backend', teamId: profile.teamId, teamName: 'test-claude-stderr' };
       const delivery = { ...binding, runId: 'TEST-run', memberId: profile.memberId, generation: '1' };
       const owner = createFilesystemTeamOwner({
@@ -201,7 +211,7 @@ process.exit(7);
         const observations: RuntimeProcessOutput[] = [];
         let progress = 0;
         const provider = createClaudeMemberProvider({
-          profile, request, endpoint, connection, instructions: 'TEST finite selected Node child only',
+          profile, request, endpoint, connection, runtimeTransport, instructions: 'TEST finite selected Node child only',
           isCurrent: () => true, canAllocate: () => true,
           readCheckpoint: async () => { throw new Error('TEST checkpoint must not be read'); },
           observeProcessOutput: value => observations.push(value), onProgress: () => { progress++; },
@@ -211,6 +221,9 @@ process.exit(7);
         t.mock.method(childProcess, 'spawn', ((...args: Parameters<typeof spawn>) => {
           assert.equal(args[0], profile.executable.path, 'only the original finite selected child');
           assert.equal(originalClose, undefined, 'one original SDK child, never a replacement');
+          assert.equal(args[2]?.env?.HTTPS_PROXY, 'http://TEST-user:TEST-network-secret@127.0.0.1:9');
+          assert.equal(args[2]?.env?.SSL_CERT_FILE, '/TEST/owned-ca.pem');
+          assert.equal(JSON.stringify(profile).includes('TEST-network-secret'), false);
           const child = originalSpawn(...args);
           originalClose = new Promise<void>((resolve, reject) => {
             child.once('error', reject);
@@ -498,6 +511,143 @@ process.stdout.write(JSON.stringify(Object.fromEntries(['ANTHROPIC_API_KEY', 'AN
       assert.equal(await custody.confirmStopped(), true);
     } finally {
       if (custody) assert.equal(await custody.confirmStopped(), true);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+
+test('finite process transport uses only the exact admitted private value and keeps cleanup after loss',
+  { skip: process.platform === 'win32' }, async () => {
+    const { root, profile, request } = await setup(`#!${process.execPath}
+process.stdout.write(JSON.stringify(Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'NO_PROXY', 'TEST_OWNED'].map(key => [key, process.env[key] ?? null]))));
+`);
+    let live = true, custody: CapturedProcessPort | undefined;
+    try {
+      const identity = new FileHostFingerprintIdentity(root,
+        { ownerId: 'TEST-network-owner', profileId: 'TEST-network-host' }, () => {}).createInitial(() => {});
+      const transport = await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+        environment: { HTTP_PROXY: 'http://TEST-user:TEST-private-proxy@127.0.0.1:9', HTTPS_PROXY: '', NO_PROXY: 'localhost' } },
+        { provider: 'claude', profileId: 'TEST-original-management', configRevision: 'TEST-original-revision' },
+        identity, () => { if (!live) throw new Error('TEST original network lost'); });
+      profile.runtimeTransport = transport.reference;
+      profile.environment = { ...profile.environment, HTTP_PROXY: 'TEST-stale-proxy', http_proxy: 'TEST-stale-lower',
+        HTTPS_PROXY: 'TEST-stale-secure', NO_PROXY: 'TEST-stale-bypass', TEST_OWNED: 'TEST-preserved' };
+      const original = structuredClone(profile);
+      const factory = capturedNativeProcessFactory(undefined, undefined, undefined, transport);
+      assert.throws(() => capturedNativeProcessFactory()(profile, () => true), /runtime transport unavailable/);
+      assert.throws(() => factory({ ...profile, runtimeTransport: { ...transport.reference, fingerprint: 'f'.repeat(64) } }, () => true));
+      assert.throws(() => factory({ ...profile, provider: 'codex' }, () => true));
+      custody = factory(profile, () => true);
+      const child = custody.launch(request);
+      assert.ok(child instanceof ChildProcess);
+      let output = '';
+      child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+      assert.deepEqual(await once(child, 'close'), [0, null]);
+      assert.deepEqual(JSON.parse(output), { HTTP_PROXY: 'http://TEST-user:TEST-private-proxy@127.0.0.1:9',
+        HTTPS_PROXY: '', http_proxy: null, NO_PROXY: 'localhost', TEST_OWNED: 'TEST-preserved' });
+      assert.deepEqual(profile, original);
+      assert.equal(JSON.stringify(profile).includes('TEST-private-proxy'), false);
+      live = false;
+      assert.throws(() => custody!.launch(request));
+      live = true;
+      assert.throws(() => factory(profile, () => true), 'an original lost value cannot be renewed');
+      assert.equal(await custody.confirmStopped(), true);
+    } finally {
+      if (custody) assert.equal(await custody.confirmStopped(), true);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+for (const mode of ['api_key', 'compatible'] as const) test(
+  `standalone scheduled Claude ${mode} uses the exact private connection and keeps cleanup after original loss`,
+  { skip: process.platform === 'win32' }, async t => {
+    const { root, profile } = await setup(`#!${process.execPath}
+const { writeFileSync } = require('node:fs');
+writeFileSync(process.env.TEST_OUTPUT_FILE, JSON.stringify(Object.fromEntries(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'HTTPS_PROXY', 'http_proxy'].map(key => [key, process.env[key] ?? null]))));
+process.exit(7);
+`);
+    let provider: ReturnType<typeof createScheduledRunProvider> | undefined;
+    let stale: ReturnType<typeof createScheduledRunProvider> | undefined;
+    try {
+      const outputFile = join(root, 'TEST-observed-scheduled-env.json');
+      const keyFile = join(root, 'TEST-vault.json'), configFile = join(root, 'TEST-config.json');
+      await writeFile(keyFile, 'TEST encrypted scheduled original');
+      await writeFile(configFile, `TEST scheduled ${mode} settings`);
+      const identity = new FileHostFingerprintIdentity(root,
+        { ownerId: 'TEST-scheduled-owner', profileId: 'TEST-scheduled-host' }, () => {}).createInitial(() => {});
+      const common = { version: 1, projectPath: root, credential: { source: 'app-vault', id: 'TEST-scheduled-key' },
+        keyFile: captureClaudeConnectionFile(keyFile), configFile: captureClaudeConnectionFile(configFile) };
+      const connection = await PreparedClaudeConnection.prepare(mode === 'api_key'
+        ? { ...common, mode, apiKey: 'TEST-selected-scheduled-direct-key' }
+        : { ...common, mode, baseUrl: 'http://127.0.0.1:18441', authToken: 'TEST-selected-scheduled-token',
+            model: 'TEST-selected-model', smallFastModel: 'TEST-selected-small' }, identity, () => {});
+      const runtimeTransport = await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+        environment: { HTTPS_PROXY: 'http://TEST-user:TEST-private-proxy@127.0.0.1:9' } },
+        { provider: 'claude', profileId: 'TEST-original-management', configRevision: 'TEST-original-revision' },
+        identity, () => {});
+      profile.claudeConnection = connection.reference;
+      profile.runtimeTransport = runtimeTransport.reference;
+      profile.environment = { ...profile.environment, TEST_OUTPUT_FILE: outputFile,
+        ANTHROPIC_API_KEY: 'TEST-stale-key', ANTHROPIC_AUTH_TOKEN: 'TEST-stale-token',
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440', ANTHROPIC_MODEL: 'TEST-stale-model',
+        ANTHROPIC_SMALL_FAST_MODEL: 'TEST-stale-small', http_proxy: 'TEST-stale-proxy' };
+      const original = structuredClone(profile);
+      const request = { tenantId: 'TEST-tenant', projectId: 'TEST-project', sessionId: profile.sessionId,
+        generation: profile.generation, configRevision: profile.configRevision,
+        requiredCapabilities: ['session.conversation'] };
+      const context = { profile, request, runtimeTransport,
+        binding: { backendId: 'TEST-backend', teamId: profile.teamId, runId: 'scheduled-standalone',
+          memberId: 'TEST-scheduled-member', generation: 'TEST-occurrence' },
+        isCurrent: () => true, onProgress() {} };
+      let allocations = 0;
+      const originalSpawn = childProcess.spawn;
+      t.mock.method(childProcess, 'spawn', ((...args: Parameters<typeof spawn>) => {
+        allocations++;
+        return originalSpawn(...args);
+      }) as typeof spawn);
+      syncBuiltinESMExports();
+      assert.throws(() => createScheduledRunProvider(context), /Captured Claude connection unavailable/);
+      assert.throws(() => createScheduledRunProvider({ ...context, claudeConnection: connection,
+        profile: { ...profile, claudeConnection: { ...connection.reference, projectPath: join(root, 'foreign') } } }),
+        /Captured Claude connection unavailable/);
+      assert.throws(() => createScheduledRunProvider({ ...context, claudeConnection: connection,
+        profile: { ...profile, cwd: join(root, 'foreign-scheduled-project') } }),
+        /Captured Claude connection unavailable/);
+      const withoutReference = structuredClone(profile);
+      delete withoutReference.claudeConnection;
+      assert.throws(() => createScheduledRunProvider({ ...context, profile: withoutReference, claudeConnection: connection }),
+        /Captured Claude connection unavailable/);
+      assert.equal(allocations, 0, 'an absent or mismatched original refuses before native allocation');
+      assert.equal('endpoint' in context, false);
+      provider = createScheduledRunProvider({ ...context, claudeConnection: connection });
+      await assert.rejects(provider.factory.open(request), /Scheduled native session unavailable/);
+      assert.equal(await provider.cleanup(), true);
+      assert.equal(allocations, 1);
+      const connectionEnvironment = mode === 'api_key'
+        ? { ANTHROPIC_API_KEY: 'TEST-selected-scheduled-direct-key', ANTHROPIC_AUTH_TOKEN: null,
+            ANTHROPIC_BASE_URL: null, ANTHROPIC_MODEL: null, ANTHROPIC_SMALL_FAST_MODEL: null }
+        : { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: 'TEST-selected-scheduled-token',
+            ANTHROPIC_BASE_URL: 'http://127.0.0.1:18441', ANTHROPIC_MODEL: 'TEST-selected-model',
+            ANTHROPIC_SMALL_FAST_MODEL: 'TEST-selected-small' };
+      assert.deepEqual(JSON.parse(await readFile(outputFile, 'utf8')), { ...connectionEnvironment,
+        HTTPS_PROXY: 'http://TEST-user:TEST-private-proxy@127.0.0.1:9', http_proxy: null });
+      assert.deepEqual(profile, original);
+      assert.equal(JSON.stringify(profile).includes('TEST-selected-scheduled'), false);
+      assert.equal(JSON.stringify(profile).includes('TEST-private-proxy'), false);
+      stale = createScheduledRunProvider({ ...context, claudeConnection: connection });
+      await writeFile(keyFile, 'TEST encrypted rotated scheduled original');
+      await assert.rejects(stale.factory.open(request), /Scheduled native session unavailable/);
+      assert.equal(allocations, 1, 'loss after preparation refuses any new child');
+      assert.equal(await stale.cleanup(), true);
+      await writeFile(keyFile, 'TEST encrypted scheduled original');
+      assert.throws(() => createScheduledRunProvider({ ...context, claudeConnection: connection }),
+        /Captured Claude connection unavailable/);
+    } finally {
+      for (const retained of [provider, stale]) {
+        retained?.seal();
+        if (retained) assert.equal(await retained.cleanup(), true);
+      }
+      t.mock.restoreAll(); syncBuiltinESMExports();
       await rm(root, { recursive: true, force: true });
     }
   });

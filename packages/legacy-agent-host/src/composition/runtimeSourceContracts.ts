@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { claudeConnectionReferenceSchema } from '../management/claudeConnection.js';
+import { runtimeTransportMaterialSchema, runtimeTransportReferenceSchema } from '../management/runtimeTransport.js';
+export { projectRuntimeTransportEnvironment, withoutRuntimeTransportEnvironment, runtimeTransportKeys, runtimeTransportMaterialSchema,
+  runtimeTransportReferenceSchema, RuntimeTransportError, PreparedRuntimeTransport,
+} from '../management/runtimeTransport.js';
+export type { CapturedRuntimeTransport, RuntimeTransportMaterial, RuntimeTransportReference,
+  RuntimeTransportSeed, RuntimeTransportPlatform,
+} from '../management/runtimeTransport.js';
 export {
   captureClaudeConnectionFile, assertClaudeConnectionFile, claudeConnectionMaterialSchema,
   claudeConnectionReferenceSchema, PreparedClaudeConnection,
@@ -213,6 +220,7 @@ export const runtimeSourceCandidateSchema = z
     openCodeDefault: openCodeConfiguredModelSchema.optional(),
     openCodePreferences: openCodeManagedPreferencesSchema.optional(),
     claudeConnection: claudeConnectionReferenceSchema.optional(),
+    runtimeTransport: runtimeTransportReferenceSchema.optional(),
   })
   .strict();
 export type RuntimeSourceCandidate = z.infer<typeof runtimeSourceCandidateSchema>;
@@ -330,6 +338,7 @@ export const runtimeSourceSummarySchema = z
     /** Safe preference values remain private to the captured recipe. */
     preferencesDigest: hash.optional(),
     claudeConnection: claudeConnectionReferenceSchema.optional(),
+    runtimeTransport: runtimeTransportReferenceSchema.optional(),
   })
   .strict();
 export type RuntimeSourceSummary = z.infer<typeof runtimeSourceSummarySchema>;
@@ -453,6 +462,7 @@ export const refreshRuntimeConfigurationSchema = z
     expectedRevision: hash,
     openCodePreferences: openCodeManagedPreferencesSchema.optional(),
     claudeConnection: claudeConnectionReferenceSchema.nullable().optional(),
+    runtimeTransport: runtimeTransportReferenceSchema.optional(),
   })
   .strict();
 export const refreshRuntimeConfigurationInputSchema = refreshRuntimeConfigurationSchema.extend({
@@ -482,6 +492,12 @@ export const runtimeSourceReadSchema = z.object({ grant: runtimeSourceGrantSchem
 export const runtimeSourceInputReadSchema = runtimeSourceReadSchema.extend({
   grant: runtimeSourceInputGrantSchema,
 });
+export const runtimeSourceTransportCaptureSchema = z.object({
+  grant: runtimeSourceInputGrantSchema,
+  material: runtimeTransportMaterialSchema,
+  original: runtimeSourceReferenceSchema.optional(),
+}).strict();
+export type RuntimeSourceTransportCapture = z.infer<typeof runtimeSourceTransportCaptureSchema>;
 export const runtimeSourceLookupSchema = z
   .object({
     grant: runtimeSourceGrantSchema,
@@ -506,6 +522,7 @@ export const runtimeSourceManagementOriginalResponseSchema = z
     commandId: id,
     profileId: id,
     configRevision: id,
+    runtimeTransport: runtimeTransportReferenceSchema.optional(),
   })
   .strict()
   .refine(

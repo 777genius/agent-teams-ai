@@ -12,6 +12,7 @@ import {
 import { CodexBinaryResolver } from '../services/infrastructure/codexAppServer';
 import { resolveRendererIndexPath } from '../utils/rendererLocation';
 
+import { captureHostRuntimeTransport } from './captureHostRuntimeTransport';
 import { resolveDefaultHostSelection } from './resolveDefaultHostSelection';
 
 import type {
@@ -28,6 +29,7 @@ export function resolveDesktopHostSelection(
 ) {
   return resolveDefaultHostSelection({
     ...input,
+    captureRuntimeTransport: captureHostRuntimeTransport,
     resolveClaude: () => ClaudeBinaryResolver.resolveNative(),
     resolveCodex: () => CodexBinaryResolver.resolve(),
     codexVersion: (binary) => CodexBinaryResolver.resolveVersion(binary),

@@ -1,3 +1,4 @@
+import type { PreparedRuntimeTransport } from '../management/runtimeTransport.js';
 import {
   observeManagementNamespace,
   readLegacyManagementTarget,
@@ -104,7 +105,8 @@ export class ClaudeManagementCoordinator {
 
   async prepareTarget(
     profile: ClaudeManagementProfile,
-    assertOperation: () => void
+    assertOperation: () => void,
+    runtimeTransport?: PreparedRuntimeTransport
   ): Promise<PreparedManagementTarget> {
     this.admitProbeProfile(profile);
     const selected = this.select(profile.profileId, profile.configRevision);
@@ -117,7 +119,8 @@ export class ClaudeManagementCoordinator {
         )
           throw new ManagementCommandError('conflict');
       },
-      assertOperation
+      assertOperation,
+      runtimeTransport
     );
   }
 
@@ -125,8 +128,9 @@ export class ClaudeManagementCoordinator {
     return this.prepareTarget(this.select(profileId, configRevision), assertOperation);
   }
 
-  observeSelection(profileId: string, configRevision: string) {
+  observeSelection(profileId: string, configRevision: string, expected?: Readonly<ClaudeManagementProfile>) {
     const profile = this.select(profileId, configRevision);
+    if (expected && !managementValuesEqual(profile, expected)) throw new ManagementCommandError('conflict');
     return observeManagementNamespace(
       profile,
       () => this.captureCoordinates(profile),

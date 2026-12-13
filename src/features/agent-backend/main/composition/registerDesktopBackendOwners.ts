@@ -27,7 +27,8 @@ export function registerDesktopBackendOwners(
   router: BackendOwnerRouter,
   clients: Map<string, CapturedBackendOwner>,
   hostClientOptions: ReturnType<typeof captureHostPromptSuggestions>,
-  captureClaudeConnection?: DesktopBackendFeatureOptions['captureClaudeConnection']
+  captureClaudeConnection?: DesktopBackendFeatureOptions['captureClaudeConnection'],
+  captureRuntimeTransport?: DesktopBackendFeatureOptions['captureRuntimeTransport']
 ): void {
   for (const owner of descriptor.owners) {
     const nativeCustody = captureMainWindowsCustody(
@@ -58,7 +59,8 @@ export function registerDesktopBackendOwners(
       },
       readRetainedDesktopOwnerOriginal(retainedDescriptor, owner),
       captureClaudeConnection,
-      hostClientOptions(owner)
+      hostClientOptions(owner),
+      captureRuntimeTransport
     );
     const captured = {
       ownerId: owner.ownerId,

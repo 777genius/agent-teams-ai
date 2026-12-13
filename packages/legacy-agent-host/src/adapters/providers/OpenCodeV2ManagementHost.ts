@@ -178,7 +178,9 @@ export class OpenCodeV2ManagementHost {
     this.assertCurrent(signal);
     const configuration = await this.namespace(this.profile.environment.XDG_CONFIG_HOME!);
     this.assertCurrent(signal);
+    const runtimeTransport = this.options.target.captureRuntimeTransport();
     this.server = createOpenCodeV2EmbeddedServer({
+      ...(runtimeTransport ? { runtimeTransport } : {}),
       profile: this.profile,
       embedded: this.profile.embedded!,
       databasePath: join(data, 'catalog.sqlite'),

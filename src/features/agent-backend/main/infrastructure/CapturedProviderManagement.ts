@@ -2,7 +2,10 @@ import { BackendRoutingError, captureBackendPayload } from '../application/backe
 
 import type { CapturedHostClient } from './CapturedHostClient';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
-import type { CapturedClaudeConnection } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type {
+  CapturedClaudeConnection,
+  CapturedRuntimeTransport,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 const methods = [
   'skills.capture',
@@ -62,6 +65,8 @@ export interface CapturedProviderManagement {
 /** Private Main-only capture. Auth controls retain the original owner after a foreground switch. */
 export function captureProviderManagement(options: {
   claudeConnection?: CapturedClaudeConnection;
+  runtimeTransport?: CapturedRuntimeTransport;
+  prepareRuntimeTransport?(): Promise<CapturedRuntimeTransport | undefined>;
   targetId: string;
   targetIdentity?: Readonly<{ version: 1; kind: 'source-family' }>;
   profileId: string;
@@ -91,10 +96,12 @@ export function captureProviderManagement(options: {
   }
   const { profileId, configRevision, client, start, ownerAvailable, foregroundCurrent } = options;
   const connection = options.claudeConnection;
+  let runtimeTransport = options.runtimeTransport;
   const material = connection ? structuredClone(connection.material) : undefined;
   const current = () => {
     try {
       connection?.assertCurrent();
+      runtimeTransport?.assertCurrent();
       return ownerAvailable() && foregroundCurrent();
     } catch {
       return false;
@@ -111,7 +118,10 @@ export function captureProviderManagement(options: {
     }
     if (!owner) throw new BackendRoutingError('unavailable', outcome);
     if (!foreground) throw new BackendRoutingError('forbidden', outcome);
-    if (!retained) connection?.assertCurrent();
+    if (!retained) {
+      connection?.assertCurrent();
+      runtimeTransport?.assertCurrent();
+    }
   };
   return Object.freeze({
     ...(connection && material
@@ -149,6 +159,7 @@ export function captureProviderManagement(options: {
         Array.isArray(payload) ||
         Object.hasOwn(payload, 'profileId') ||
         Object.hasOwn(payload, 'claudeConnection') ||
+        Object.hasOwn(payload, 'runtimeTransport') ||
         Object.hasOwn(payload, 'configRevision')
       )
         throw new BackendRoutingError('invalid-binding');
@@ -159,6 +170,7 @@ export function captureProviderManagement(options: {
         Array.isArray(captured) ||
         Object.hasOwn(captured, 'profileId') ||
         Object.hasOwn(captured, 'claudeConnection') ||
+        Object.hasOwn(captured, 'runtimeTransport') ||
         Object.hasOwn(captured, 'configRevision')
       )
         throw new BackendRoutingError('invalid-binding');
@@ -178,6 +190,10 @@ export function captureProviderManagement(options: {
       check(retained, 'not-dispatched');
       await start();
       check(retained, 'not-dispatched');
+      if (!retained && options.prepareRuntimeTransport) {
+        runtimeTransport = await options.prepareRuntimeTransport();
+        check(false, 'not-dispatched');
+      }
       // The caller cannot substitute account/config selection in a payload.
       const result = await client.request(
         `management.${operation}`,

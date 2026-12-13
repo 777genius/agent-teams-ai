@@ -146,9 +146,10 @@ export function createHostProviderManagementComposition(
     hasCommands = true;
     break;
   }
-  const createProcess = retainedWindowsLaunch
-    ? capturedNativeProcessFactory(retainedWindowsLaunch)
-    : undefined;
+  const createProcess: CapturedNativeProcessFactory = (selected, current, custody) =>
+    capturedNativeProcessFactory(retainedWindowsLaunch, undefined, undefined,
+      selected.runtimeTransport ? management?.captureRuntimeTransport(selected.runtimeTransport) : undefined
+    )(selected, current, custody);
   const runtimeHistory = new RuntimeFingerprintHistory(profile.owner.storageRoot, assertWriter);
   const identity = commands
     ? new ManagementFingerprintIdentity(
@@ -175,6 +176,12 @@ export function createHostProviderManagementComposition(
         assertClaudeConnection: (reference) => {
           if (!management) throw new ManagementCommandError('held');
           management.claude.captureConnection(reference);
+        },
+        assertRuntimeTransport: (seed, reference) => {
+          const transport = management?.captureRuntimeTransport(reference);
+          if (!transport) throw new ManagementCommandError('held');
+          transport.assertSeed({ provider: seed.provider, profileId: seed.profileId,
+            configRevision: seed.configRevision });
         },
         ...(sourceAuthority ? { sourceAuthority } : {}),
         captureOriginalFingerprintIdentity: (saved) => {
@@ -375,6 +382,7 @@ export function createHostProviderManagementComposition(
         const target = await prepareTarget(selected, preparing, preparedSource);
         preparing();
         target.assertMatches(selected);
+        const runtimeTransport = target.captureRuntimeTransport();
         if (managementOriginal?.selection) management?.admitRuntimeSourceProfile(selected);
         captured.header = captureFingerprintIdentity(target.fingerprintKdf);
         preparing();
@@ -430,9 +438,9 @@ export function createHostProviderManagementComposition(
             launcher: launcher?.launcher ?? null,
           }),
           createProcess:
-            inProcess || !retainedWindowsLaunch
+            inProcess || (!retainedWindowsLaunch && !runtimeTransport)
               ? undefined
-              : capturedNativeProcessFactory(retainedWindowsLaunch, origin, launcher),
+              : capturedNativeProcessFactory(retainedWindowsLaunch, origin, launcher, runtimeTransport),
         });
       },
     });
@@ -486,7 +494,7 @@ export function createHostProviderManagementComposition(
             },
           },
           ...(processCustody ? { processCustody } : {}),
-          ...(createProcess ? { createProcess } : {}),
+          createProcess,
           captureProcessPreparation,
         }
       )

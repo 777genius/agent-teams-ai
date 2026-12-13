@@ -8,11 +8,15 @@ import {
   TeamCreationRefusal,
 } from '@features/agent-backend/contracts';
 import {
+  type CapturedReviewWatch,
+  type CapturedRuntimeSources,
+  type CapturedTeamModelRequest,
   capturedTeamModelRequestProviders,
   createCapturedReviewWatch,
   createConfiguredHostTeam,
   createLaunchedHostTeam,
   DesktopBackendFeature,
+  type DesktopBackendFeatureOptions,
   FileTeamModelProbeIntents,
   ForegroundModelChecks,
   prepareHostNotification,
@@ -45,6 +49,7 @@ import {
   captureRuntimeSource,
 } from '../composition/captureRuntimeInstallation';
 export { captureBackendSenderContext } from '../composition/captureBackendSenderContext';
+import { captureHostRuntimeTransport } from '../composition/captureHostRuntimeTransport';
 import { createAvailableHostBackupCallbacks } from '../composition/createAvailableHostBackupCallbacks';
 import { createDesktopHostBudgetRuntime } from '../composition/createDesktopHostBudgetRuntime';
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
@@ -73,12 +78,6 @@ import type {
   HostAccountSettingsChange,
   HostUnavailableReason,
 } from '@features/agent-backend/contracts';
-import type {
-  CapturedReviewWatch,
-  CapturedRuntimeSources,
-  CapturedTeamModelRequest,
-  DesktopBackendFeatureOptions,
-} from '@features/agent-backend/main';
 import type { ApplicationCommandRunner } from '@features/application-command-ledger';
 import type { CodexAccountAuthMode } from '@features/codex-account/contracts';
 import type {
@@ -401,7 +400,7 @@ export async function prepareDesktopCapturedTeam(
         const requestedProviders = capturedTeamModelRequestProviders(capturedRequest);
         if (
           capturedRequest.cwd &&
-          requestedProviders.some((id) => id === 'opencode' || id === 'anthropic')
+          requestedProviders.some((id) => ['opencode', 'anthropic', 'codex'].includes(id))
         )
           await original.feature.refreshLaunchConfiguration(
             contextId,
@@ -603,6 +602,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const selected = Boolean(path || sha256) || env.AGENT_TEAMS_BACKEND !== 'legacy';
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
+    captureRuntimeTransport: captureHostRuntimeTransport,
     captureClaudeConnection: (projectPath, original) =>
       providerConnectionService.captureClaudeConnection(projectPath, original),
     // Partial/invalid configuration must fail closed, not select another backend.

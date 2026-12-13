@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
+import { captureHostRuntimeTransport } from '../../../src/main/composition/captureHostRuntimeTransport';
 import {
   applyOriginalRuntimeExecutableEnv,
   originalRuntimeCacheKey,
@@ -104,5 +105,47 @@ describe('original runtime operation dispatch', () => {
     withOriginalRuntimeScope(first.value, () =>
       expect(() => withOriginalRuntimeScope(second.value, () => {})).toThrow()
     );
+  });
+});
+
+
+describe('captured Host network environment under original runtime scope', () => {
+  it('never replaces a missing admitted process environment with ambient state', () => {
+    const original = scope('TEST-malformed-network');
+    Object.defineProperty(original.value, 'processEnv', { value: undefined });
+    expect(() => withOriginalRuntimeScope(original.value, captureHostRuntimeTransport)).toThrow();
+  });
+
+  it('keeps exact shell overrides and the captured original outside its async context', async () => {
+    const original = scope('TEST-network');
+    original.value.processEnv = { HTTP_PROXY: 'http://TEST-user:TEST-secret@proxy.test:8080',
+      HTTPS_PROXY: 'http://TEST-process.test', SSL_CERT_FILE: './TEST-process-ca.pem',
+      ANTHROPIC_API_KEY: 'TEST-not-network' };
+    original.value.shellEnv = { HTTP_PROXY: '', SSL_CERT_FILE: './TEST-shell-ca.pem' };
+    const captured = await withOriginalRuntimeScope(original.value, async () => {
+      await Promise.resolve();
+      return captureHostRuntimeTransport();
+    });
+    expect(captured.material.environment).toEqual({ HTTP_PROXY: '',
+      HTTPS_PROXY: 'http://TEST-process.test', SSL_CERT_FILE: './TEST-shell-ca.pem' });
+    expect(Object.isFrozen(captured.material)).toBe(true);
+    expect(Object.isFrozen(captured.material.environment)).toBe(true);
+    captured.assertCurrent();
+    original.value.processEnv = { ...original.value.processEnv, ANTHROPIC_API_KEY: 'TEST-other' };
+    captured.assertCurrent();
+    original.value.shellEnv = { ...original.value.shellEnv, SSL_CERT_FILE: './TEST-replaced-ca.pem' };
+    expect(() => captured.assertCurrent()).toThrow('Captured runtime transport unavailable');
+    original.value.shellEnv = { HTTP_PROXY: '', SSL_CERT_FILE: './TEST-shell-ca.pem' };
+    expect(() => captured.assertCurrent()).toThrow('Captured runtime transport unavailable');
+  });
+
+  it('preserves an empty original projection without importing ambient network settings', () => {
+    const original = scope('TEST-empty-network');
+    const captured = withOriginalRuntimeScope(original.value, captureHostRuntimeTransport);
+    expect(captured.material.environment).toEqual({});
+    captured.assertCurrent();
+    original.revoke();
+    expect(() => captured.assertCurrent()).toThrow('TEST capture revoked');
+    expect(() => captured.assertCurrent()).toThrow('Captured runtime transport unavailable');
   });
 });

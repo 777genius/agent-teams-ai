@@ -10,8 +10,7 @@ import type {
   CaptureModelReadinessTransfer,
   LocalModelReadinessAction,
 } from './prepareTeamModelReadiness.js';
-import { createRuntimeNativeMemberCreation } from './createRuntimeNativeMemberCreation.js';
-import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.js';
+import { createRuntimeNativeMemberCreation, type RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.js';
 import { createRuntimeWorkSyncWake } from './createRuntimeWorkSyncWake.js';
 import { createRuntimeMemberProviderFactory } from './createRuntimeMemberProviderFactory.js';
 import {
@@ -236,6 +235,7 @@ export class RuntimeTeamCoordinator {
               captureFingerprintIdentity: options.captureFingerprintIdentity,
               ...(options.prepareTemplates ? { prepareTemplates: options.prepareTemplates } : {}),
               ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
+              captureRuntimeTransport: reference => options.modelReadiness?.captureRuntimeTransport?.(reference),
               retainedLaunches: this.retainedLaunches,
               entries: this.entries,
               runtime: this.runtime,

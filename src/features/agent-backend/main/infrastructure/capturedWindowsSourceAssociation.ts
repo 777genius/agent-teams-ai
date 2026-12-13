@@ -20,6 +20,31 @@ import type {
   RuntimeSourceProcessContext,
   RuntimeSourceProcessOrigin,
 } from '@agent-teams/legacy-agent-host/owned-process';
+import type {
+  RuntimeTransportReference,
+  RuntimeTransportSeed,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
+
+/** Called only after the completed source cell has checked this exact origin and original seed. */
+export function projectWindowsSourcePrivateReferences(
+  selected: RetainedRuntimeSourceSelection,
+  origin: RuntimeSourceProcessOrigin
+) {
+  const { seed } = selected;
+  const runtimeTransport:
+    | { reference: RuntimeTransportReference; seed: RuntimeTransportSeed }
+    | undefined = origin.runtimeTransport
+    ? {
+        reference: origin.runtimeTransport,
+        seed: {
+          provider: seed.provider,
+          profileId: seed.profileId,
+          configRevision: seed.configRevision,
+        },
+      }
+    : undefined;
+  return structuredClone({ claudeConnection: origin.claudeConnection, runtimeTransport });
+}
 
 export type WindowsOriginalSourceAssociation =
   | { kind: 'management'; index: number; raw: ProviderManagementProfile }
@@ -158,7 +183,14 @@ export function matchesWindowsSourceOrigin(
   const association = original.association;
   if (
     !association ||
-    !isDeepStrictEqual(captured.claudeConnection, selected.record.candidate.claudeConnection)
+    !isDeepStrictEqual(captured.claudeConnection, selected.record.candidate.claudeConnection) ||
+    !isDeepStrictEqual(
+      captured.runtimeTransport,
+      selected.record.candidate.runtimeTransport ?? association.raw.runtimeTransport
+    ) ||
+    (!selected.record.candidate.runtimeTransport &&
+      association.raw.runtimeTransport !== undefined &&
+      !isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport))
   )
     return false;
   const origin = captured.origin;

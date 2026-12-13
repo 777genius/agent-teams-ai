@@ -17,7 +17,6 @@ import {
 import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamModels';
 import { refreshRequestedRuntimeSources } from '../application/refreshRequestedRuntimeSources';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
-import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
 import { FileHandleBindingStore } from '../infrastructure/FileHandleBindingStore';
 import {
@@ -33,6 +32,7 @@ import { CapturedStoppedTeamImport } from '../infrastructure/stopped-import/Capt
 
 import { captureHostPromptSuggestions } from './captureHostPromptSuggestions';
 import { createDesktopBackendFacade } from './createDesktopBackendFacade';
+import { createDesktopScheduledRunCapture } from './createDesktopScheduledRunCapture';
 import { createOriginalHostTeamOperations } from './createOriginalHostTeamOperations';
 import { projectDesktopRegistryHandle } from './DesktopBackendCompositionContext';
 import { DesktopBackendManagementTargets } from './DesktopBackendManagementTargets';
@@ -64,6 +64,7 @@ export type { DesktopBackendFeatureOptions } from './DesktopBackendOptions';
 
 export class DesktopBackendFeature {
   readonly facade: BackendOperationsFacade;
+  readonly captureScheduledRuns: ReturnType<typeof createDesktopScheduledRunCapture>;
   readonly originalTeamOperations: ReturnType<typeof createOriginalHostTeamOperations>;
   readonly prepareCreatedTeam: ReturnType<typeof createAccountTeamPreparation>;
   private readonly store: HandleBindingStore;
@@ -144,6 +145,7 @@ export class DesktopBackendFeature {
         this.authorizeHandle(contextId, handle),
     };
     this.managementTargets = new DesktopBackendManagementTargets(context);
+    this.captureScheduledRuns = createDesktopScheduledRunCapture(context);
     this.prepareCreatedTeam = createAccountTeamPreparation({
       checks: this.creationChecks,
       accounts: this.managementTargets.creationAccounts,
@@ -222,7 +224,8 @@ export class DesktopBackendFeature {
         router,
         this.clients,
         this.hostClientOptions,
-        this.options.captureClaudeConnection
+        this.options.captureClaudeConnection,
+        this.options.captureRuntimeTransport
       );
       for (const handle of descriptor.handles) {
         if (this.sealed) return;
@@ -552,41 +555,6 @@ export class DesktopBackendFeature {
           this.facade.prepareProbeSources(handle, selections, guard),
       },
     });
-  }
-
-  /** Restored background schedules retain this exact owner/router independently of the visible tab. */
-  async captureScheduledRuns(
-    contextId: string,
-    handle: BackendHandle,
-    scheduleId: string,
-    guard: BackendRequestGuard
-  ) {
-    handle = Object.freeze({ ...handle });
-    assertBackendRequestGuard(guard);
-    await this.initialize();
-    assertBackendRequestGuard(guard);
-    const router = this.router,
-      definition = this.handleDefinitions().find((row) => row.handleId === handle.handleId);
-    if (!router || !definition || this.sealed || !this.authorizeHandle(contextId, handle))
-      throw new BackendRoutingError('forbidden');
-    await router.startOwner(definition.owner);
-    const owned = {
-      isCurrent: () =>
-        !this.sealed && this.router === router && this.authorizeHandle(contextId, handle),
-    };
-    const current = { isCurrent: () => owned.isCurrent() && guard.isCurrent() };
-    assertBackendRequestGuard(current);
-    return new CapturedScheduledRuns(
-      (operation, runId, payload) =>
-        router.request(handle, {
-          commandId: operation === 'start' ? runId : `${runId}:${operation}`,
-          method: `schedule.run.${operation}`,
-          payload,
-          control: operation !== 'start',
-          guard: operation === 'cancel' ? owned : current,
-        }),
-      scheduleId
-    );
   }
 
   /** Existing backup scheduler captures one exact foreground owner set per invocation. */

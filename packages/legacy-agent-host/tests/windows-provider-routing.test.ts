@@ -7,6 +7,7 @@ import { capturedWindowsProcessPort } from '../dist/adapters/providers/capturedN
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PreparedRuntimeTransport } from '../dist/management/runtimeTransport.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { qualifiedHostLauncher } from './fixtures/native-host.ts';
 
@@ -269,3 +270,49 @@ for (const providerName of ['codex', 'opencode'] as const) {
     }
   });
 }
+
+
+for (const providerName of ['codex', 'opencode'] as const)
+  test(`${providerName} member keeps its own protected network environment and existing provider transforms`, async () => {
+    const f = await context(providerName, false, false);
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-member-network-')));
+    let live = true, provider: ReturnType<typeof createCodexMemberProvider> | ReturnType<typeof createOpenCodeMemberProvider> | undefined;
+    const captured: { profile: RuntimeMemberProfile; current: () => boolean }[] = [];
+    const custody: CapturedProcessPort = { launch() { assert.fail('TEST no native launch'); },
+      isRunning: () => false, seal() {}, confirmStopped: async () => true };
+    const createProcess = (profile: RuntimeMemberProfile, current: () => boolean) => {
+      captured.push({ profile, current }); return custody;
+    };
+    const create = (value: MemberProviderContext) => providerName === 'codex'
+      ? createCodexMemberProvider(value, { createProcess })
+      : createOpenCodeMemberProvider(value, { createProcess, fetchImpl: async () => assert.fail('TEST no native HTTP') });
+    try {
+      const identity = new FileHostFingerprintIdentity(root,
+        { ownerId: 'TEST-network-owner', profileId: 'TEST-network-host' }, () => {}).createInitial(() => {});
+      const transport = await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+        environment: { HTTPS_PROXY: 'http://TEST-user:TEST-member-private@127.0.0.1:9', HTTP_PROXY: '' } },
+        { provider: providerName, profileId: 'TEST-original-management', configRevision: 'TEST-original-config' },
+        identity, () => { if (!live) throw new Error('TEST network source lost'); });
+      f.value.profile.runtimeTransport = transport.reference;
+      f.value.profile.environment.HTTPS_PROXY = 'TEST-stale-network';
+      const original = structuredClone(f.value.profile);
+      assert.throws(() => create(f.value));
+      assert.equal(captured.length, 0);
+      provider = create({ ...f.value, runtimeTransport: transport });
+      assert.equal(captured.length, 1);
+      assert.equal(captured[0]!.profile.environment.HTTPS_PROXY, 'http://TEST-user:TEST-member-private@127.0.0.1:9');
+      assert.equal(captured[0]!.profile.environment.HTTP_PROXY, '');
+      if (providerName === 'opencode') {
+        assert.equal(captured[0]!.profile.environment.OPENCODE_SERVER_USERNAME, 'opencode');
+        assert.ok(captured[0]!.profile.environment.OPENCODE_CONFIG_CONTENT);
+      } else assert.ok(Object.values(captured[0]!.profile.environment).includes(f.value.endpoint.bearerToken));
+      assert.deepEqual(f.value.profile, original);
+      assert.equal(JSON.stringify(f.value.profile).includes('TEST-member-private'), false);
+      assert.equal(captured[0]!.current(), true);
+      live = false; assert.equal(captured[0]!.current(), false);
+      live = true; assert.equal(captured[0]!.current(), false);
+    } finally {
+      provider?.seal(); if (provider) assert.equal(await provider.cleanup(), true);
+      await f.close(); rmSync(root, { recursive: true, force: true });
+    }
+  });

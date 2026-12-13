@@ -3,6 +3,8 @@ import { isAbsolute, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import { crossTeamOwnerResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
+import { scheduledRunInputSchema } from '@agent-teams/legacy-agent-host/scheduled-runs';
+import { runtimeSourceOriginalsInputSchema } from '@agent-teams/legacy-agent-host/team-host/readiness';
 
 import {
   readinessPreparationWire,
@@ -46,11 +48,13 @@ import type {
 } from './backendBinding';
 import type { HostHandshake, JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type { RetainedWindowsCustody } from '@agent-teams/legacy-agent-host/owned-process';
+import type { ScheduledRunInput } from '@agent-teams/legacy-agent-host/scheduled-runs';
 import type {
   LiveRosterPrivateInput,
   LocalModelReadinessCapture,
   LocalModelReadinessTransfer,
 } from '@agent-teams/legacy-agent-host/team-host';
+import type { RuntimeSourceOriginalsInput } from '@agent-teams/legacy-agent-host/team-host/readiness';
 
 interface RegisteredOwner {
   readonly binding: BackendOwnerBinding;
@@ -114,6 +118,8 @@ export interface BoundBackendCommand {
   readonly localModelReadinessTransfer?: Omit<LocalModelReadinessTransfer, 'remainingMs'>;
   readonly localModelReadinessCapture?: LocalModelReadinessCapture;
   readonly liveRoster?: LiveRosterPrivateInput;
+  readonly runtimeSourceOriginals?: RuntimeSourceOriginalsInput;
+  readonly runtimeTransportOriginal?: ScheduledRunInput;
 }
 
 /** Routing is independent of Team policy and never owns command outcomes or retries. */
@@ -459,6 +465,12 @@ export class BackendOwnerRouter {
       ? structuredClone(command.localModelReadinessCapture)
       : undefined;
     const liveRoster = command.liveRoster ? structuredClone(command.liveRoster) : undefined;
+    const sourceOriginals = command.runtimeSourceOriginals
+      ? runtimeSourceOriginalsInputSchema.parse(structuredClone(command.runtimeSourceOriginals))
+      : undefined;
+    const scheduleOriginal = command.runtimeTransportOriginal
+      ? scheduledRunInputSchema.parse(structuredClone(command.runtimeTransportOriginal))
+      : undefined;
     const budget = command.requestBudget ?? readiness?.budget;
     if (
       (readiness &&
@@ -475,7 +487,23 @@ export class BackendOwnerRouter {
         (liveRoster.phase === 'read'
           ? method !== 'team.roster.lookup'
           : method !== 'team.roster.replace' || !budget)) ||
-      (readiness && liveRoster && liveRoster.phase !== 'continue')
+      (readiness && liveRoster && liveRoster.phase !== 'continue') ||
+      (sourceOriginals &&
+        (readiness ||
+          transfer ||
+          capture ||
+          liveRoster ||
+          scheduleOriginal ||
+          (sourceOriginals.kind === 'launch'
+            ? method !== 'team.launch.configuration.read'
+            : method !== 'runtime.read'))) ||
+      (scheduleOriginal &&
+        (method !== 'schedule.run.read' ||
+          readiness ||
+          transfer ||
+          capture ||
+          liveRoster ||
+          sourceOriginals))
     )
       throw new BackendRoutingError('invalid-binding');
     const binding = await this.readBinding(handle.handleId);
@@ -513,6 +541,12 @@ export class BackendOwnerRouter {
               : {}),
             ...(capture ? { localModelReadinessCapture: capture as unknown as JsonValue } : {}),
             ...(privateRoster ? { liveRoster: privateRoster as unknown as JsonValue } : {}),
+            ...(sourceOriginals
+              ? { runtimeSourceOriginals: sourceOriginals as unknown as JsonValue }
+              : {}),
+            ...(scheduleOriginal
+              ? { runtimeTransportOriginal: scheduleOriginal as unknown as JsonValue }
+              : {}),
           },
           { control, ...(budget ? { remainingMs: budget.remainingMs.bind(budget) } : {}) }
         );

@@ -89,6 +89,7 @@ export function createRuntimeNativeMemberCreation(options: {
     descriptor?: Readonly<SecretFingerprintKdf>
   ): CapturedHostFingerprintIdentity;
   prepareTemplates?: PrepareRuntimeRecipeTemplates;
+  captureRuntimeTransport?: Parameters<typeof prepareCapturedRuntimeMcpRecipes>[0]['captureRuntimeTransport'];
   assertCurrent(): void;
   trackOpening<T>(
     pending: Promise<T> | (() => Promise<T>),
@@ -191,7 +192,7 @@ export function createRuntimeNativeMemberCreation(options: {
                 readMemberProfilePairs(sourceEntry);
                 owner.withPrepared(original, input, () => {});
               };
-              let qualifiedBase: PreparedRuntimeProfileIdentity | undefined;
+              let qualifiedBase: PreparedRuntimeProfileIdentity | undefined = undefined;
               const launcherSource = captureRecipeLauncherSourceSelection({
                 profile: options.profile,
                 sources: undefined,
@@ -255,6 +256,7 @@ export function createRuntimeNativeMemberCreation(options: {
                 baseRecipes: [base],
                 selectedRecipes: recipes,
                 profileIdentity: () => baseIdentity,
+                captureRuntimeTransport: reference => options.captureRuntimeTransport?.(reference),
                 templates,
                 ...(options.retainedWindowsLaunch
                   ? {

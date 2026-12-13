@@ -50,8 +50,10 @@ import * as windowsCustody from '../../../packages/legacy-agent-host/src/adapter
 import { runtimeMemberProfileSchema } from '../../../packages/legacy-agent-host/src/composition/runtimeProfile';
 import { teamModelProbeProfile } from '../../../packages/legacy-agent-host/src/composition/teamLaunchModelProbe';
 import { openCodeManagementProfileSchema } from '../../../packages/legacy-agent-host/src/management/profile';
+import { PreparedRuntimeTransport } from '../../../packages/legacy-agent-host/src/management/runtimeTransport';
 import { opencodeV2ModelProbeProfile } from '../../../packages/legacy-agent-host/tests/fixtures/opencode-v2-model-probe-profile';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
+
 import { captureMainProbeFingerprintIdentity, prepareMainOpenCodeProbeAccount } from './fixtures/preparedOpenCodeModelProbe';
 
 import type { OpenCodeV2EmbeddedServerOptions } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer';
@@ -1363,3 +1365,62 @@ test.each(['refused', 'accepted', 'threw', 'revoked-open'] as const)(
     }
   }
 );
+
+
+test('actual V2 process boundary overlays only protected network values after its OS filter', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-network-boundary-')));
+  let live = true, server: ReturnType<typeof import('../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer')['createOpenCodeV2EmbeddedServer']> | undefined;
+  const originalProcess = capturedProcess.CapturedProcess;
+  let selected: ConstructorParameters<typeof originalProcess>[0] | undefined;
+  let current: (() => boolean) | undefined;
+  const capture = vi.spyOn(capturedProcess, 'CapturedProcess').mockImplementation(function (...args) {
+    selected = structuredClone(args[0]); current = args[1];
+    return new originalProcess(...args);
+  });
+  try {
+    const executable = join(root, 'TEST-never-executed'), bytes = Buffer.from('TEST inert source only\n');
+    writeFileSync(executable, bytes, { mode: 0o600 });
+    const identity = captureMainProbeFingerprintIdentity(root);
+    const transport = await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+      environment: { HTTPS_PROXY: 'http://TEST-v2:TEST-private-network@127.0.0.1:9',
+        HTTP_PROXY: '', NODE_EXTRA_CA_CERTS: '/TEST/private-ca.pem' } },
+      { provider: 'opencode', profileId: 'TEST-original-management', configRevision: 'TEST-original-config' },
+      identity, () => { if (!live) throw new Error('TEST original network lost'); });
+    const options: OpenCodeV2EmbeddedServerOptions = {
+      profile: { provider: 'opencode', cwd: root, executable: { path: executable, sha256: createHash('sha256').update(bytes).digest('hex') },
+        environment: { HOME: root, HTTPS_PROXY: 'TEST-stale', TEST_UNRELATED: 'TEST-must-not-pass',
+          NODE_OPTIONS: '--TEST-untrusted-loader' }, runtimeTransport: transport.reference },
+      runtimeTransport: transport,
+      embedded: { directory: root, manifestSha256: 'b'.repeat(64), version: '2.1.4',
+        platform: process.platform, arch: process.arch },
+      databasePath: join(root, 'data', 'TEST-unused.sqlite'), configDirectory: join(root, 'config'),
+      config: {}, canAllocate: () => true,
+    };
+    const original = structuredClone(options.profile);
+    const actual = await vi.importActual<typeof import('../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer')>(
+      '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer');
+    const { runtimeTransport: _transport, ...withoutTransport } = options;
+    expect(() => actual.createOpenCodeV2EmbeddedServer(withoutTransport))
+      .toThrow('Captured runtime transport unavailable');
+    expect(capture).not.toHaveBeenCalled();
+    server = actual.createOpenCodeV2EmbeddedServer(options);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(selected?.environment).toEqual({ HOME: root,
+      HTTPS_PROXY: 'http://TEST-v2:TEST-private-network@127.0.0.1:9', HTTP_PROXY: '',
+      NODE_EXTRA_CA_CERTS: '/TEST/private-ca.pem', XDG_DATA_HOME: join(root, 'data'), XDG_CONFIG_HOME: join(root, 'config') });
+    expect(options.profile).toEqual(original);
+    expect(JSON.stringify(options.profile)).not.toContain('TEST-private-network');
+    assert.ok(current);
+    expect(current()).toBe(true);
+    live = false;
+    expect(current()).toBe(false);
+    live = true;
+    expect(current()).toBe(false);
+    await expect(server.stopOwned()).resolves.toBe(true);
+    expect(controlled.spawn).not.toHaveBeenCalled();
+  } finally {
+    await server?.stopOwned();
+    capture.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

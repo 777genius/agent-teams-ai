@@ -13,7 +13,7 @@ import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { nativeProfilePathSchema } from './nativeProcessProfile.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { readCodexMcpCatalog } from '../adapters/providers/readCodexMcpCatalog.js';
-import { capturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
+import { capturedNativeProcessFactory, capturedRuntimeTransportCurrent } from '../adapters/providers/capturedNativeProcessFactory.js';
 import { openCodeV2CapturedMcp } from '../adapters/providers/OpenCodeV2CapturedMcp.js';
 import {
   profileDigestIdentitySchema,
@@ -344,6 +344,8 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
   processOrigin?(profile: RuntimeMemberProfile): RuntimeSourceProcessOrigin | undefined;
   preparedLauncher?(profile: RuntimeMemberProfile): PreparedHostLauncher;
   prepareLauncher?(profile: RuntimeMemberProfile, assertPreparing: () => void): Promise<void>;
+  captureRuntimeTransport?(reference: import('../management/runtimeTransport.js').RuntimeTransportReference | undefined):
+    import('../management/runtimeTransport.js').PreparedRuntimeTransport | undefined;
   readCatalog?: typeof readCodexMcpCatalog;
   signal?: AbortSignal;
 }): Promise<CapturedRuntimeMcpReference[]> {
@@ -422,6 +424,13 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
         : {}),
     };
     if (selected.provider === 'codex') {
+      const runtimeTransport = selected.runtimeTransport
+        ? options.captureRuntimeTransport?.(selected.runtimeTransport) : undefined;
+      const assertCatalogCurrent = () => {
+        assertSelectedCurrent();
+        if (!capturedRuntimeTransportCurrent(selected, runtimeTransport)) return held();
+      };
+      assertCatalogCurrent();
       if (options.prepareLauncher) await options.prepareLauncher(selected, assertSelectedCurrent);
       assertSelectedCurrent();
       const launcher = options.preparedLauncher?.(selected);
@@ -431,12 +440,13 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
       overlay.capturedMcpCatalog = captureCodexConfiguredMcpCatalog(
         await (options.readCatalog ?? readCodexMcpCatalog)(
           selected,
-          assertSelectedCurrent,
+          assertCatalogCurrent,
           options.signal,
-          capturedNativeProcessFactory(options.retainedWindowsLaunch, processOrigin, launcher)
+          capturedNativeProcessFactory(options.retainedWindowsLaunch, processOrigin, launcher, runtimeTransport)
         )
       );
       launcher?.assertCurrent();
+      assertCatalogCurrent();
     }
     assertSelectedCurrent();
     reconstruct(base, overlay);

@@ -95,6 +95,7 @@ export async function captureLiveRosterMember(options: {
     descriptor?: Readonly<SecretFingerprintKdf>
   ): CapturedHostFingerprintIdentity;
   prepareTemplates?: PrepareRuntimeRecipeTemplates;
+  captureRuntimeTransport?: Parameters<typeof prepareCapturedRuntimeMcpRecipes>[0]['captureRuntimeTransport'];
   original: LiveRosterReceipt;
   intent: LiveLaunchIntent;
   launch: ReturnType<typeof createLiveRosterLaunch>;
@@ -150,8 +151,8 @@ export async function captureLiveRosterMember(options: {
     originalBinding = structuredClone(team.definition.binding);
   const leadProfile = structuredClone(options.lead.profile),
     leadIdentity = options.lead.profileIdentity;
-  let header: CapturedHostFingerprintIdentity | undefined, stableSource: (() => void) | undefined;
-  let accepted: LiveRuntimeCapture | undefined,
+  let header: CapturedHostFingerprintIdentity | undefined = undefined, stableSource: (() => void) | undefined;
+  let accepted: LiveRuntimeCapture | undefined = undefined,
     lost = false;
   const stable = () => {
     if (lost) return held();
@@ -203,7 +204,7 @@ export async function captureLiveRosterMember(options: {
     readMemberProfilePairs(options.lead);
     if (!accepted) selectedSource?.assertCurrent();
   };
-  let qualifiedBase: PreparedRuntimeProfileIdentity | undefined;
+  let qualifiedBase: PreparedRuntimeProfileIdentity | undefined = undefined;
   const launcherSource = captureRecipeLauncherSourceSelection({
     profile,
     sources: sourceOwner,
@@ -373,6 +374,7 @@ export async function captureLiveRosterMember(options: {
     templates,
     profileIdentity: () => baseProof,
     processOrigin: readProcessOrigin,
+    captureRuntimeTransport: reference => options.captureRuntimeTransport?.(reference),
     ...(options.retainedWindowsLaunch
       ? {
           retainedWindowsLaunch: options.retainedWindowsLaunch,

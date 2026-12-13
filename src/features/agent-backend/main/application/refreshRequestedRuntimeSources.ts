@@ -26,12 +26,12 @@ export async function refreshRequestedRuntimeSources(options: {
       ownerKey(row.owner) === ownerKey(options.owner) &&
       options.providerIds.includes(row.runtimeId === 'claude' ? 'anthropic' : row.runtimeId)
   );
-  for (const runtimeId of ['opencode', 'claude']) {
+  for (const runtimeId of ['opencode', 'claude', 'codex']) {
     const rows = available.filter((row) => row.runtimeId === runtimeId);
     const exact = rows.filter((row) => row.projectPath === projectPath);
     const matches = (exact.length ? exact : rows.filter((row) => row.projectPath === null)).filter(
       (row) =>
-        runtimeId === 'claude' ||
+        runtimeId !== 'opencode' ||
         !options.managementProfileId ||
         row.profileId === options.managementProfileId
     );

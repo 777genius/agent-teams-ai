@@ -97,3 +97,34 @@ it.each(['anthropic', 'opencode'] as const)(
     expect(registry).not.toHaveBeenCalled();
   }
 );
+
+
+it('Codex refresh selects only its exact owner/project and ignores the OpenCode-only management selector', async () => {
+  const f = sources();
+  const codex = { ...management[0]!, runtimeId: 'codex' as const, profileId: 'TEST-codex', projectPath };
+  const rows = [...management, codex, { ...codex, owner: { ...owner, revision: 'TEST-foreign' } },
+    { ...codex, projectPath: resolve('TEST-other-project') }];
+  const capture = vi.fn(async () => f.port);
+  await refreshRequestedRuntimeSources({ owner, management: rows, contextId: 'TEST-context', projectPath,
+    providerIds: ['codex'], managementProfileId: 'TEST-opencode-choice', capture });
+  expect(capture).toHaveBeenCalledExactlyOnceWith(codex, projectPath);
+});
+
+it('actual Codex Create reaches its source preparation before the original registry admission', async () => {
+  const binding = { ...owner, protocolVersion: 1 as const, profileId: 'TEST-owner-profile',
+    buildId: 'TEST-build', nodeSha256: 'a'.repeat(64), hostEntrySha256: 'b'.repeat(64), storageRoot: projectPath };
+  const router = new BackendOwnerRouter({ read: async () => null, create: async () => true });
+  vi.spyOn(router, 'ownerBinding').mockReturnValue(binding);
+  const client = new CapturedTeamRegistry({ owner: binding, available: () => true, start: async () => {},
+    client: { request: async () => { throw new Error('TEST premature registry dispatch'); } } });
+  const refreshSources = vi.fn(async () => { throw new Error('TEST Codex source preparation reached'); });
+  const registry = vi.spyOn(client, 'prepareCreation');
+  const conversation = captureCreatedTeamConversation({ client, router, owner, contextId: 'TEST-context',
+    guard: { isCurrent: () => true }, requestTimeoutMs: 1000, refreshSources, register: async () => {} });
+  await expect(conversation.prepare('prepare', { preparationId: 'TEST-codex-prepare',
+    draft: { contextId: 'TEST-context', teamName: 'TEST-codex-create',
+      savedSettings: { cwd: projectPath, providerId: 'codex' }, members: [] } }, { remainingMs: () => 1000 }))
+    .rejects.toThrow('TEST Codex source preparation reached');
+  expect(refreshSources).toHaveBeenCalledExactlyOnceWith(projectPath, undefined, ['codex']);
+  expect(registry).not.toHaveBeenCalled();
+});

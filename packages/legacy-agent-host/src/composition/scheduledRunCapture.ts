@@ -72,6 +72,10 @@ export interface ScheduledRunSelection {
   assertOriginal(): void;
 }
 export interface ScheduledRunPreparationPorts {
+  captureClaudeConnection?(reference: import('../management/claudeConnection.js').ClaudeConnectionReference):
+    import('../management/claudeConnection.js').PreparedClaudeConnection | undefined;
+  captureRuntimeTransport?(reference: import('../management/runtimeTransport.js').RuntimeTransportReference | undefined):
+    import('../management/runtimeTransport.js').PreparedRuntimeTransport | undefined;
   captureFingerprintIdentity(
     descriptor?: Readonly<SecretFingerprintKdf>
   ): CapturedHostFingerprintIdentity;
@@ -83,6 +87,30 @@ export interface ScheduledRunPreparationPorts {
   captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
   sources?: RuntimeRecipeSources;
 }
+export interface ScheduledRunTransportOriginal {
+  readonly kind: 'fresh' | 'retained' | 'terminal';
+  readonly provider: 'claude' | 'codex';
+  readonly projectPath: string;
+  readonly memberId?: string;
+  readonly source?: z.infer<typeof runtimeSourceReferenceSchema>;
+}
+
+/** Read the same fresh roster/raw-slot preconditions without creating a target, Header or proof. */
+export function readFreshScheduledRunTransportOriginal(
+  profile: TeamHostProfile, team: HostedTeam, input: ScheduledRunInput
+): ScheduledRunTransportOriginal {
+  const roster = team.connection.readRoster();
+  const leads = roster.members.filter(member => member.role === 'lead');
+  if (roster.revision !== input.expectedRosterRevision || leads.length !== 1 ||
+      !roster.savedSettings || roster.savedSettings.cwd !== input.config.cwd)
+    throw new RuntimeOwnerError('conflict');
+  const memberId = leads[0]!.memberId;
+  const raw = runtimeRecipeRawSelection(profile.runtime, team.definition.scope.teamId,
+    memberId, input.config.providerId ?? 'anthropic');
+  if (raw.recipe.provider === 'opencode') throw new RuntimeOwnerError('invalid');
+  return { kind: 'fresh', provider: raw.recipe.provider, memberId, projectPath: input.config.cwd };
+}
+
 export interface PreparedScheduledRun {
   readonly capture: ScheduledRunCapture;
   readonly profile: RuntimeMemberProfile;

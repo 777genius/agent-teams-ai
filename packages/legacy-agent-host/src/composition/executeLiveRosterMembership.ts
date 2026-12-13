@@ -534,6 +534,7 @@ async function captureFirst(
       ...(options.prepareTemplates ? { prepareTemplates: options.prepareTemplates } : {}),
       ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
       lead: flight.lead!,
+      captureRuntimeTransport: reference => options.modelReadiness?.captureRuntimeTransport?.(reference),
       ...(options.sources ? { sources: options.sources } : {}),
       original: flight.receipt,
       intent: flight.intent,

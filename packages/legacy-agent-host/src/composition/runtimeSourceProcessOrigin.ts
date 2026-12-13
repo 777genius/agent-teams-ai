@@ -14,6 +14,7 @@ import { isNativeProfilePath } from '../owned-process/nativePath.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { claudeConnectionReferenceSchema } from '../management/claudeConnection.js';
+import { runtimeTransportReferenceSchema } from '../management/runtimeTransport.js';
 
 const id = z
   .string()
@@ -63,6 +64,7 @@ export const runtimeSourceProcessOriginSchema = z
     sourceId: hash,
     revision: hash,
     claudeConnection: claudeConnectionReferenceSchema.optional(),
+    runtimeTransport: runtimeTransportReferenceSchema.optional(),
     origin: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('management'), profileId: id, configRevision: id }).strict(),
       z
@@ -168,6 +170,7 @@ export function legacyRuntimeSourceProcessOrigin(
     sourceId: reference.sourceId,
     revision: reference.revision,
     ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
+    ...(recipe.runtimeTransport ? { runtimeTransport: recipe.runtimeTransport } : {}),
     origin: {
       kind: 'runtime',
       scope: { teamId: scope.teamId, projectId: scope.projectId, workspaceId: scope.workspaceId },
@@ -184,10 +187,12 @@ export function runtimeSourceManagementOrigin(
   record: RuntimeSourceRecord,
   seed: ProviderManagementProfile
 ): RuntimeSourceProcessOrigin {
+  const transport = record.candidate.runtimeTransport ?? seed.runtimeTransport;
   return runtimeSourceProcessOriginSchema.parse({
     sourceId: record.grant.targetId,
     revision: record.revision,
     ...(record.candidate.claudeConnection ? { claudeConnection: record.candidate.claudeConnection } : {}),
+    ...(transport ? { runtimeTransport: transport } : {}),
     origin: {
       kind: 'management',
       profileId: seed.profileId,

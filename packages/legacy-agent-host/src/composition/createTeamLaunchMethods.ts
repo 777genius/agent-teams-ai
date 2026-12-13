@@ -55,6 +55,11 @@ export function createTeamLaunchMethods(options: {
           const input = parsePreparationEnvelope(raw, `team.launch.${operation}`),
             selected = selectBoundHostTeam(input, profile.owner, teams);
           if (!selected) throw new TeamLaunchError('forbidden', 'binding');
+          if (input.runtimeSourceOriginals) {
+            if (!runtime || operation !== 'configuration.read') throw new TeamLaunchError('hold', 'source-originals');
+            return { ok: true, value: null, runtimeSourceOriginals: await runtime.execute(
+              selected.definition.binding.teamId, 'source.originals.read', input.runtimeSourceOriginals, input.commandId) };
+          }
           const requireReleased = operation === 'read' && requestsReleasedAbsence(input.payload);
           let payload = input.payload;
           if (requireReleased) {

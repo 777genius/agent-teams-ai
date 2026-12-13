@@ -1,3 +1,4 @@
+import { captureRuntimeSourceTransport } from './captureRuntimeSourceTransport.js';
 import { retainedRuntimeAccountTemplateProfileId } from './runtimeAccountTemplateView.js';
 import { readRuntimeSourceCurrentConfiguration } from './runtimeSourceConfiguration.js';
 import {
@@ -168,6 +169,10 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
   initializeMetadata(): Readonly<{ assertCurrent(): void }> {
     return this.preparation.initializeMetadata();
+  }
+  captureTransport(raw: unknown, prepare: Parameters<typeof captureRuntimeSourceTransport>[2],
+    assertOperation: () => void) {
+    return captureRuntimeSourceTransport(this.publicationPorts(), raw, prepare, assertOperation);
   }
   managementOriginal(raw: unknown, assertCompleted: (saved: StoredOAuthCommand) => void) {
     return readRuntimeSourceManagementOriginal(this.publicationPorts(), raw, assertCompleted);
