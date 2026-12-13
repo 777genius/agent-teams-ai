@@ -1,5 +1,6 @@
 import type { CliProviderModelCatalogSource } from './cliInstaller';
 import type { KanbanState } from './kanbanReviewFlow';
+import type { MemberRuntimeAdvisory } from './memberRuntimeAdvisory';
 import type { NotificationTarget, TeamEventType } from './notifications';
 import type { OpenCodeStopHandshakeFailureFacts } from './openCodeStopHandshakeFailure';
 import type { TaskRef } from './teamBoardTask';
@@ -16,6 +17,7 @@ import type { GroupChatEnvelope } from '@features/team-group-chats/contracts';
 import type { TeamManagementCommittedChange } from '@features/team-prompt-management/contracts';
 
 export type * from './kanbanReviewFlow';
+export type { MemberRuntimeAdvisory } from './memberRuntimeAdvisory';
 export type * from './teamBoardTask';
 export type * from './teamLaunchDiagnostics';
 export type { RetryFailedOpenCodeSecondaryLanesResult } from './teamMemberRestart';
@@ -736,25 +738,6 @@ export interface ResolvedTeamMember extends Pick<TeamMember, 'joinedAt'>, Native
   gitBranch?: string;
   runtimeAdvisory?: MemberRuntimeAdvisory;
   removedAt?: number;
-}
-export interface MemberRuntimeAdvisory {
-  kind: 'sdk_retrying' | 'api_error';
-  observedAt: string;
-  retryUntil?: string;
-  retryDelayMs?: number;
-  reasonCode?:
-    | 'quota_exhausted'
-    | 'rate_limited'
-    | 'auth_error'
-    | 'codex_native_timeout'
-    | 'network_error'
-    | 'filesystem_error'
-    | 'provider_overloaded'
-    | 'protocol_proof_missing'
-    | 'backend_error'
-    | 'unknown';
-  message?: string;
-  statusCode?: number;
 }
 export type OpenCodeRuntimeDeliveryUserVisibleState = 'none' | 'checking' | 'warning' | 'error';
 export interface OpenCodeRuntimeDeliveryUserVisibleImpact {
