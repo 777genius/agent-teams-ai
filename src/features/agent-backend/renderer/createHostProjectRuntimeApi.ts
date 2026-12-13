@@ -232,7 +232,19 @@ export function createHostProjectRuntimeApi(options: {
         members[member.label] = {
           memberName: member.label,
           alive: runtime?.attached === true,
-          restartable: runtime?.attached === true && launch.controlAvailable,
+          restartable:
+            (runtime?.attached === true && launch.controlAvailable) ||
+            (member.role === 'member' &&
+              launch.status === 'failed' &&
+              launch.noAllocation &&
+              observed.status === 'failed' &&
+              observed.noAllocation &&
+              (!runtime ||
+                (runtime.phase === 'unopened' &&
+                  runtime.custody === 'released' &&
+                  !runtime.attached &&
+                  !runtime.sealed &&
+                  !runtime.nativeReady))),
           ...(launch.generation ? { runtimeGeneration: launch.generation } : {}),
           ...(member.selected
             ? {
