@@ -15,7 +15,7 @@ import type { DesktopBackendCompositionContext } from '../../../src/features/age
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 
 /** Routing controls only: no native allocation or readiness is simulated as an acceptance result. */
-function fixture() {
+function fixture(withManagement = false) {
   const project = resolve('TEST-transport-project-not-opened');
   const owner = { ownerId: 'TEST-transport-owner', revision: 'TEST-original' };
   const client = new CapturedHostClient({ nodeExecutable: resolve('TEST-node-not-started'), nodeVersion: 'v24.21.0',
@@ -29,10 +29,14 @@ function fixture() {
   vi.spyOn(router, 'startOwner').mockResolvedValue({ protocolVersion: 1, buildId: 'TEST-build',
     hostIncarnation: 'TEST-incarnation', capabilities: [], limits: DEFAULT_HOST_LIMITS });
   const capture = vi.fn(() => ({ material: { version: 1 as const, platform: 'linux' as const, environment: {} }, assertCurrent() {} }));
+  const management = withManagement ? (['claude', 'codex'] as const).map(runtimeId => ({
+    owner, contextId: 'TEST-context', projectPath: project, runtimeId,
+    profileId: 'TEST-' + runtimeId, configRevision: 'TEST-base',
+  })) : [];
   const context: DesktopBackendCompositionContext = {
     sealed: false, state: 'ready', router, retainedDescriptor: undefined,
     descriptor: { schemaVersion: 1, defaultOwner: owner,
-      owners: [{ ...owner, storageRoot: project, profile: client.profile }], handles: [definition], management: [] },
+      owners: [{ ...owner, storageRoot: project, profile: client.profile }], handles: [definition], management },
     clients: new Map([[ownerKey(owner), { ...owner, storageRoot: project, client }]]),
     options: { descriptor: null, bindingDirectory: resolve('TEST-bindings-not-opened'), captureRuntimeTransport: capture },
     hostClientOptions: () => ({}), initialize: async () => {}, definitions: () => [definition], authorizeHandle: () => true,
@@ -68,7 +72,7 @@ it.each(['open', 'restore'] as const)('cold %s preserves its exact original sele
 
 it.each(['missing-original', 'changed-original', 'extra-authority'] as const)('cold preparation refuses %s before a native request', async mode => {
   const f = fixture(); let reads = 0;
-  f.request.mockImplementation(async () => {
+  f.request.mockImplementation(async (): Promise<JsonValue> => {
     reads++;
     if (mode === 'missing-original') return { ok: true, value: null };
     if (mode === 'extra-authority') return { ok: true, value: null, runtimeSourceOriginals: f.view, localModelReadinessCapture: {} };
@@ -83,7 +87,7 @@ it.each(['missing-original', 'changed-original', 'extra-authority'] as const)('c
 it('terminal scheduled replay forwards its existing run without recapturing transport', async () => {
   const f = fixture();
   const snapshot = { runId: f.scheduled.runId, phase: 'completed', cleanup: 'confirmed' };
-  f.request.mockImplementation(async (_handle, command) => command.runtimeTransportOriginal
+  f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => command.runtimeTransportOriginal
     ? { ok: true, value: null, runtimeTransportOriginal: { kind: 'terminal', provider: 'codex', projectPath: f.project } }
     : { ok: true, value: snapshot });
   const runs = await createDesktopScheduledRunCapture(f.context)('TEST-context', f.handle, f.scheduled.scheduleId, { isCurrent: () => true });
@@ -96,7 +100,7 @@ it('terminal scheduled replay forwards its existing run without recapturing tran
 
 it.each(['changed-fresh', 'missing-retained'] as const)('scheduled %s original cannot reach native start', async mode => {
   const f = fixture(); let reads = 0;
-  f.request.mockImplementation(async (_handle, command) => {
+  f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => {
     if (!command.runtimeTransportOriginal) return { ok: true, value: null };
     reads++;
     return { ok: true, value: null, runtimeTransportOriginal: mode === 'missing-retained'
@@ -114,7 +118,7 @@ it('an auth-only scheduled replay still reads its original metadata while termin
   delete f.context.options.captureRuntimeTransport;
   const connection = vi.fn(async () => undefined);
   f.context.options.captureClaudeConnection = connection;
-  f.request.mockImplementation(async (_handle, command) => {
+  f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => {
     if (command.runtimeTransportOriginal) return { ok: true, value: null, runtimeTransportOriginal: {
       kind: 'terminal', provider: 'claude', projectPath: f.project } };
     return { ok: true, value: { runId: f.scheduled.runId, phase: 'completed', cleanup: 'confirmed' } };
@@ -129,11 +133,7 @@ it('an auth-only scheduled replay still reads its original metadata while termin
 
 
 it('a changed-provider draft refreshes only its new Codex source and retains the old metadata closing check', async () => {
-  const f = fixture(), owner = f.definition.owner;
-  const management = ['claude', 'codex'].map(runtimeId => ({ owner, contextId: 'TEST-context',
-    projectPath: f.project, runtimeId: runtimeId as 'claude' | 'codex', profileId: 'TEST-' + runtimeId,
-    configRevision: 'TEST-base' }));
-  f.context.descriptor!.management = management;
+  const f = fixture(true), owner = f.definition.owner;
   vi.mocked(f.router.startOwner).mockResolvedValue({ protocolVersion: 1, buildId: 'TEST-build',
     hostIncarnation: 'TEST-incarnation', capabilities: ['runtime.sources'], limits: DEFAULT_HOST_LIMITS });
   const client = f.context.clients.get(ownerKey(owner))!.client;
@@ -147,13 +147,13 @@ it('a changed-provider draft refreshes only its new Codex source and retains the
     if (method === 'runtime.source.captureTransport' || method === 'runtime.source.recover') return { ok: true, value: null };
     throw new Error('TEST unexpected source operation: ' + method);
   });
-  const roster = { revision: 'c'.repeat(64), members: [
+  const roster: { revision: string; members: JsonValue[]; removedMembers: JsonValue[]; savedSettings: JsonValue } = { revision: 'c'.repeat(64), members: [
     { memberId: 'TEST-lead', name: 'captain', role: 'lead', settings: {} },
     { memberId: 'TEST-member', name: 'worker', role: 'member', settings: { providerId: 'anthropic' } },
   ], removedMembers: [], savedSettings: { cwd: f.project, providerId: 'anthropic' } };
   const original = { ...f.view, rosterRevision: roster.revision, rows: [{ ...f.view.rows[0]!, provider: 'claude',
     source: { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) } }] };
-  f.request.mockImplementation(async (_handle, command) => {
+  f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => {
     if (command.method === 'team.roster.read') return { ok: true, value: roster };
     if (command.runtimeSourceOriginals) return { ok: true, value: null, runtimeSourceOriginals: original };
     throw new Error('TEST native dispatch must remain outside this preparation control');
