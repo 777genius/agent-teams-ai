@@ -198,6 +198,7 @@ test(
     assert.deepEqual(receipt.source, {
       sourceId: request.sourceId,
       snapshotDigest: snapshot.digest,
+      sourceTeamName: snapshot.header.sourceTeamName,
     });
     assert.equal(JSON.stringify(published).includes(destination), false);
     const catalog = await host.rpc('team.registry.list', {
