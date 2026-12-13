@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { isDeepStrictEqual } from 'node:util';
 
 
 import type { CrossTeamMessage } from './contracts.js';
@@ -7,7 +8,9 @@ import type { TaskRef } from '../team/contracts.js';
 export interface CrossTeamOutboxIo {
   filePath(teamName: string): string;
   withFileLock<T>(file: string, action: () => Promise<T>): Promise<T>;
-  atomicWrite(file: string, contents: string, options?: { assertCurrent?: () => void }): Promise<void>;
+  atomicWrite(file: string, contents: string, options?: {
+    assertCurrent?: () => void; durability?: 'best-effort' | 'strict'; syncDirectory?: boolean;
+  }): Promise<void>;
 }
 
 const CROSS_TEAM_DEDUPE_WINDOW_MS = 5 * 60 * 1000;
@@ -25,6 +28,8 @@ export interface CrossTeamDedupeOptions {
 }
 
 export interface CrossTeamOutboxMessage extends CrossTeamMessage {
+  /** Explicit false records an accepted inbox write with no sender-required runtime ACK; absence is unknown. */
+  runtimeDeliveryRequired?: boolean;
   /** Durable proof that exact runtime handoff was accepted for this outbox row. */
   runtimeDeliveryAcceptedAt?: string;
 }
@@ -148,7 +153,30 @@ function normalizePersistedMessage(value: unknown): CrossTeamOutboxMessage | nul
     ...(validRuntimeDeliveryAcceptedAt
       ? { runtimeDeliveryAcceptedAt: validRuntimeDeliveryAcceptedAt }
       : {}),
+    ...(typeof value.runtimeDeliveryRequired === 'boolean'
+      ? { runtimeDeliveryRequired: value.runtimeDeliveryRequired } : {}),
   };
+}
+
+/** Strict stopped-import fact; normal display reads may sanitize rows, this check cannot. */
+export function isCrossTeamHistoryWithoutRequiredRuntimeDelivery(value: unknown, fromTeam: string): boolean {
+  return Array.isArray(value) && value.every((raw) => {
+    if (!isRecord(raw) || raw.runtimeDeliveryRequired !== false ||
+        Object.hasOwn(raw, 'runtimeDeliveryAcceptedAt') || Object.hasOwn(raw, 'authorityFingerprint'))
+      return false;
+    const row = normalizePersistedMessage(raw);
+    if (!row || row.fromTeam !== fromTeam || row.toMember === undefined || row.conversationId === undefined)
+      return false;
+    const comparable = { ...raw };
+    if (Object.hasOwn(raw, 'taskRefs')) {
+      if (!Array.isArray(raw.taskRefs) || !raw.taskRefs.every(ref => isTaskRef(ref) && Object.keys(ref).length === 3))
+        return false;
+      // The existing reader omits an empty array and trims valid reference strings.
+      if (row.taskRefs === undefined) delete comparable.taskRefs;
+      else comparable.taskRefs = row.taskRefs;
+    }
+    return isDeepStrictEqual(comparable, row);
+  });
 }
 
 function normalizeForDedupe(value: string | undefined): string {
@@ -454,18 +482,20 @@ export class CrossTeamOutbox {
     }
   }
 
-  async append(teamName: string, message: CrossTeamMessage): Promise<void> {
+  async append(teamName: string, message: CrossTeamOutboxMessage): Promise<void> {
     const outboxPath = this.getOutboxPath(teamName);
     await this.io.withFileLock(outboxPath, async () => {
       const list = await this.readUnlocked(outboxPath);
       list.push(message);
-      await this.io.atomicWrite(outboxPath, JSON.stringify(list, null, 2));
+      await this.io.atomicWrite(outboxPath, JSON.stringify(list, null, 2),
+        typeof message.runtimeDeliveryRequired === 'boolean'
+          ? { durability: 'strict', syncDirectory: true } : undefined);
     });
   }
 
   async appendIfNotRecent(
     teamName: string,
-    message: CrossTeamMessage,
+    message: CrossTeamOutboxMessage,
     onBeforeAppend: () => Promise<void>,
     windowMs = CROSS_TEAM_DEDUPE_WINDOW_MS,
     options: CrossTeamDedupeOptions = {}
@@ -490,10 +520,44 @@ export class CrossTeamOutbox {
       options.assertCurrent?.();
       list.push(message);
       await this.io.atomicWrite(outboxPath, JSON.stringify(list, null, 2),
-        options.assertCurrent ? { assertCurrent: options.assertCurrent } : undefined);
+        typeof message.runtimeDeliveryRequired === 'boolean'
+          ? { durability: 'strict', syncDirectory: true,
+              ...(options.assertCurrent ? { assertCurrent: options.assertCurrent } : {}) }
+          : options.assertCurrent ? { assertCurrent: options.assertCurrent } : undefined);
     });
 
     return { duplicate };
+  }
+
+  /** Escalation is monotone and must finish before retrying an existing row's runtime handoff. */
+  async markRuntimeDeliveryRequired(
+    teamName: string,
+    input: Pick<CrossTeamRuntimeDeliveryProofInput, 'messageId' | 'toTeam' | 'toMember'>
+  ): Promise<void> {
+    const outboxPath = this.getOutboxPath(teamName);
+    const messageId = input.messageId.trim(), toTeam = input.toTeam.trim(), toMember = input.toMember.trim();
+    if (!messageId || !toTeam || !toMember) throw new Error('Invalid cross-team runtime delivery requirement');
+    const matches = (raw: unknown) => {
+      const row = normalizePersistedMessage(raw);
+      return row?.fromTeam === teamName && row.messageId.trim() === messageId &&
+        row.toTeam.trim() === toTeam && row.toMember?.trim() === toMember;
+    };
+    await this.io.withFileLock(outboxPath, async () => {
+      const list = await this.readUnlocked(outboxPath);
+      const indexes = list.flatMap((row, index) => matches(row) ? [index] : []);
+      if (indexes.length !== 1) throw new Error('Ambiguous cross-team runtime delivery requirement');
+      const index = indexes[0]!, row = list[index];
+      if (!isRecord(row)) throw new Error('Invalid cross-team runtime delivery requirement');
+      // A prior rename can be visible even when its following directory sync failed.
+      // Every runtime retry must re-establish strict durability before handoff.
+      list[index] = { ...row, runtimeDeliveryRequired: true };
+      await this.io.atomicWrite(outboxPath, JSON.stringify(list, null, 2),
+        { durability: 'strict', syncDirectory: true });
+      const written = (await this.readUnlocked(outboxPath)).filter(matches);
+      const record = written[0];
+      if (written.length !== 1 || !isRecord(record) || record.runtimeDeliveryRequired !== true)
+        throw new Error('Failed to persist cross-team runtime delivery requirement');
+    });
   }
 
   async markRuntimeDeliveryAccepted(

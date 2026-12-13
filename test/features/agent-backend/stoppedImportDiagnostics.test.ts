@@ -84,7 +84,7 @@ function fixture() {
 }
 
 describe('stopped import refusal diagnostics at the actual application boundary', () => {
-  it('copies finite original custody facts to a bounded TEST stream without changing the refusal or sink', async () => {
+  it('copies finite original custody or delivery boundaries to a bounded TEST stream without changing the refusal or sink', async () => {
     const saved = process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, chunks: string[] = [];
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { chunks.push(String(chunk)); return true; });
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
@@ -95,6 +95,12 @@ describe('stopped import refusal diagnostics at the actual application boundary'
       const error = new LegacyStoppedImportHold('native-custody-unverified');
       rememberLegacyStoppedSourceBoundary(error, 'native-release',
         Object.defineProperty({ ...facts, emptyWorkSyncStage }, 'PRIVATE', { get: getter }));
+      return error;
+    };
+    const deliveryOriginal = (boundary: 'notification-facts' | 'delivery-outbox') => {
+      const error = new LegacyStoppedImportHold('delivery-unknown');
+      rememberLegacyStoppedSourceBoundary(error, boundary);
+      Object.defineProperty(error, 'sourceBoundary', { get: getter });
       return error;
     };
     const refuseOriginal = async () => {
@@ -110,11 +116,21 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     try {
       delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
       await refuseOriginal();
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'not-dispatched');
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = 'true';
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
       await refuseOriginal(); expect(write).not.toHaveBeenCalled();
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
       createStoppedImportDiagnostic('application', vi.fn())('prepare', new LegacyStoppedImportHold('native-custody-unverified'), 'not-dispatched');
       createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'unknown');
+      const unrelated = new LegacyStoppedImportHold('delivery-unknown');
+      rememberLegacyStoppedSourceBoundary(unrelated, 'command-facts');
+      const reused = deliveryOriginal('notification-facts');
+      rememberLegacyStoppedSourceBoundary(reused, 'delivery-outbox');
+      for (const error of [new LegacyStoppedImportHold('delivery-unknown'), unrelated, reused])
+        createStoppedImportDiagnostic('application', vi.fn())('prepare', error, 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('host-capture', deliveryOriginal('delivery-outbox'), 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'unknown');
       expect(write).not.toHaveBeenCalled();
       await refuseOriginal();
       expect(chunks).toEqual([marker({ schemaVersion: 1, atMs: 1_700_000_000_000, observation })]);
@@ -135,6 +151,21 @@ describe('stopped import refusal diagnostics at the actual application boundary'
         expect(chunks).toHaveLength(count + 1);
         expect(chunks[count]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000,
           observation: { ...observation, nativeCustody: { ...facts, emptyWorkSyncStage } } }));
+      }
+      for (const sourceBoundary of ['notification-facts', 'delivery-outbox'] as const) {
+        const f = fixture(), count = chunks.length, error = deliveryOriginal(sourceBoundary);
+        prepared.mockImplementationOnce(async (options: { observation: StoppedImportPrepareObservation }) => {
+          options.observation.boundary = 'source-describe';
+          throw error;
+        });
+        expect(await importStoppedLegacyTeam(f.options))
+          .toEqual({ ok: false, reason: 'delivery-unknown', outcome: 'not-dispatched' });
+        const delivery = { source: 'application', phase: 'prepare', category: 'delivery-unknown',
+          outcome: 'not-dispatched', prepareBoundary: 'source-describe', sourceBoundary };
+        expect(f.observations).toEqual([delivery]);
+        expect(f.client.publish).not.toHaveBeenCalled(); expect(f.client.retry).not.toHaveBeenCalled();
+        expect(chunks).toHaveLength(count + 1);
+        expect(chunks[count]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000, observation: delivery }));
       }
       for (let index = 0; index < 40; index++)
         createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'not-dispatched');
