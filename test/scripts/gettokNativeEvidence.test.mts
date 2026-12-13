@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import fsPromises, {
+  chmod,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { registerHooks } from 'node:module';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
 import { constants, runInNewContext } from 'node:vm';
 
 import {
@@ -34,12 +48,14 @@ import {
   nativeProcessDiagnostic,
   nativeRuntimeDiagnosticSummary,
   observeNativeControlPlane,
+  captureOriginalModelProbeReceipts,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 import {
   delay,
   finishNativeJourney,
   invokeBounded,
   captureNativeHostInputs,
+  createDesktopFixture,
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
@@ -83,6 +99,202 @@ await test('structured evidence redaction preserves typed false values and exact
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(value)));
 });
 
+for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline']) {
+  await test(
+    `fixture evidence publishes only complete JSON: ${fault}`,
+    {
+      skip: process.platform !== 'linux',
+      timeout: 10_000,
+    },
+    async (t) => {
+      const parent = await mkdtemp(path.join(os.tmpdir(), 'gettok-evidence-publication-'));
+      const previousParent = process.env.GETTOK_NATIVE_E2E_TMP;
+      const gate = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<void>();
+      const original = Object.assign(new Error('TEST-original-failure'), { code: 'EFBIG' });
+      const expired = fault.endsWith('deadline');
+      let publication: Promise<void> | undefined;
+      let outcome: Promise<{ error?: unknown }> | undefined;
+      let closedDescriptor: (() => number) | undefined;
+      let staging = '';
+      let suppliedDeadline: number | undefined;
+      try {
+        process.env.GETTOK_NATIVE_E2E_TMP = parent;
+        const desktop = await createDesktopFixture({
+          password: 'TEST-private-password',
+          origin: 'http://127.0.0.1:18421',
+          email: 'TEST@example.test',
+          userId: '1',
+          modelId: 'TEST-model',
+          groupId: '2',
+          profiles: [{ groupId: '2', groupName: 'Standard' }],
+          subscriptionId: '3',
+          meteredCost: true,
+          denialWitness: '/TEST-unused-denial-witness',
+        });
+        const name = 'runtime-model-probes-after-failure.json';
+        const filename = path.join(desktop.dirs.evidence, name);
+        const previous = JSON.stringify({ complete: 'previous' }) + '\n';
+        await writeFile(filename, previous, { mode: 0o600 });
+        const sample = await open(filename, 'r');
+        const prototype: Pick<FileHandle, 'writeFile'> = Object.getPrototypeOf(sample);
+        await sample.close();
+        const fileWrite = prototype.writeFile;
+        const pathWrite = fsPromises.writeFile;
+        const pauseWrite = async (
+          candidate: string,
+          partial: () => Promise<void>,
+          full: () => Promise<void>
+        ) => {
+          staging = candidate;
+          await partial();
+          entered.resolve();
+          await gate.promise;
+          if (fault === 'EFBIG') throw original;
+          await full();
+        };
+        // Exercise the physical write in both the previous path writer and the explicit file owner.
+        t.mock.method(
+          fsPromises,
+          'writeFile',
+          async (...args: Parameters<typeof fsPromises.writeFile>) => {
+            const candidate = args[0];
+            if (typeof candidate !== 'string' || path.dirname(candidate) !== desktop.dirs.evidence)
+              return Reflect.apply(pathWrite, fsPromises, args);
+            return pauseWrite(
+              candidate,
+              () => pathWrite(candidate, '{"partial":', args[2]),
+              () => pathWrite(candidate, args[1], args[2])
+            );
+          }
+        );
+        t.mock.method(
+          prototype,
+          'writeFile',
+          async function (this: FileHandle, ...args: Parameters<FileHandle['writeFile']>) {
+            closedDescriptor = () => this.fd;
+            staging = await readlink(`/proc/self/fd/${this.fd}`);
+            if (fault === 'close deadline') {
+              await Reflect.apply(fileWrite, this, args);
+              const close = this.close.bind(this);
+              t.mock.method(this, 'close', async () => {
+                entered.resolve();
+                await gate.promise;
+                await close();
+              });
+              return;
+            }
+            assert.equal(typeof args[0], 'string');
+            const contents = args[0] as string;
+            return pauseWrite(
+              staging,
+              () => fileWrite.call(this, '{"partial":'),
+              async () => {
+                await this.truncate(0);
+                await this.write(contents, 0, 'utf8');
+              }
+            );
+          }
+        );
+        syncBuiltinESMExports();
+        const persist = desktop.evidence;
+        desktop.evidence = (file, value, deadline?: number) => {
+          suppliedDeadline = deadline;
+          publication = persist(file, value, deadline);
+          return publication;
+        };
+        if (expired) t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+        const operation = expired
+          ? (async () => {
+              try {
+                throw original;
+              } catch (error) {
+                await captureOriginalModelProbeReceipts(desktop, async () => ({
+                  diagnosticOnly: true,
+                  correlation: 'per-record-snapshot',
+                  code: 'unknown',
+                  records: [],
+                  unstableCount: 0,
+                }));
+                throw error;
+              }
+            })()
+          : desktop.evidence(name, { complete: 'new', password: 'TEST-private-password' });
+        outcome = operation.then(
+          () => ({}),
+          (error: unknown) => ({ error })
+        );
+        await Promise.race([
+          entered.promise,
+          outcome.then(() =>
+            assert.fail('Publication settled before its physical write was observed')
+          ),
+        ]);
+        assert.equal(
+          await readFile(filename, 'utf8'),
+          previous,
+          'An incomplete replacement must leave the previous complete evidence unchanged'
+        );
+        assert.notEqual(staging, filename);
+        assert(!staging.endsWith('.json'), 'The artifact JSON glob cannot include a staging file');
+        assert.equal((await fsPromises.stat(staging)).mode & 0o777, 0o600);
+        for (const entry of (await readdir(desktop.dirs.evidence)).filter((item) =>
+          item.endsWith('.json')
+        )) {
+          const contents = await readFile(path.join(desktop.dirs.evidence, entry), 'utf8');
+          assert.doesNotThrow(() => JSON.parse(contents));
+        }
+        if (expired) {
+          let settled = false;
+          void outcome.then(() => {
+            settled = true;
+          });
+          t.mock.timers.tick(5000);
+          await flush();
+          assert.equal(
+            settled,
+            true,
+            'The original failure cannot wait for write or close cleanup'
+          );
+          assert.equal(
+            suppliedDeadline,
+            6000,
+            'Publication shares the original observation deadline'
+          );
+          assert.equal((await outcome).error, original);
+        }
+        gate.resolve();
+        const result = await outcome;
+        await publication?.catch(() => undefined);
+        assert.equal(result.error, fault === 'none' ? undefined : original);
+        assert.equal(
+          closedDescriptor?.(),
+          -1,
+          'The owned staging descriptor is closed after every result'
+        );
+        assert.deepEqual(
+          (await readdir(desktop.dirs.evidence)).sort(),
+          [name, 'source-pins.json'].sort()
+        );
+        if (fault === 'none')
+          assert.deepEqual(JSON.parse(await readFile(filename, 'utf8')), {
+            complete: 'new',
+            password: '[REDACTED]',
+          });
+        else assert.equal(await readFile(filename, 'utf8'), previous);
+      } finally {
+        gate.resolve();
+        await outcome;
+        await publication?.catch(() => undefined);
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+        if (previousParent === undefined) delete process.env.GETTOK_NATIVE_E2E_TMP;
+        else process.env.GETTOK_NATIVE_E2E_TMP = previousParent;
+        await rm(parent, { recursive: true, force: true });
+      }
+    }
+  );
+}
 await test('paid bucket evidence requires an actual finite cost within tolerance', () => {
   for (const invalid of [undefined, null, '', '5', Number.NaN, Infinity, -Infinity, 4])
     assert.equal(matchesPaidBucketCost(invalid, 5), false);

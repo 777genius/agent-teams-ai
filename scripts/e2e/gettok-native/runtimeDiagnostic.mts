@@ -477,6 +477,7 @@ export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
 /** Passive evidence from fixed files under the original private Desktop root. */
 export async function observeOriginalHostProbeDiagnostics(dataRoot: string, deadline = Date.now() + 5_000) {
   const events: Json[] = [], files: { kind: string; state: string; bytesRead: number }[] = [];
+  const identities = new Map<string, Pick<Stats, 'dev' | 'ino'> | null>();
   const preparation = createHostPreparationTail();
   let sourceTruncated = false, eventsTruncated = false;
   const snapshot = (code: 'observed' | 'unknown' | DiagnosticCode) => ({
@@ -492,10 +493,11 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
       const source = { kind, state: 'unavailable', bytesRead: 0 };
       files.push(source);
       let file: Awaited<ReturnType<typeof open>> | undefined;
+      const filename = path.join(path.dirname(dataRoot), 'user-data', 'logs', name);
       try {
-        const filename = path.join(path.dirname(dataRoot), 'user-data', 'logs', name);
         const before = await lstat(filename);
         checkDiagnosticDeadline(deadline);
+        identities.set(filename, { dev: before.dev, ino: before.ino });
         if (!before.isFile() || before.nlink !== 1 || before.uid !== process.getuid?.() ||
             (await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
         checkDiagnosticDeadline(deadline);
@@ -543,9 +545,26 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
       } catch (error) {
         if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
         checkDiagnosticDeadline(deadline);
+        if (!identities.has(filename) && (error as NodeJS.ErrnoException).code === 'ENOENT')
+          identities.set(filename, null);
         source.state = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing'
           : error instanceof DiagnosticFault ? 'refused' : 'unavailable';
       } finally { await file?.close().catch(() => {}); }
+    }
+    // Per-file stability does not cover rotation between the two scans. Recheck each
+    // selected name once, retaining partial evidence without retrying either read.
+    for (const [filename, before] of identities) {
+      checkDiagnosticDeadline(deadline);
+      try {
+        const after = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        if (before === null || after.dev !== before.dev || after.ino !== before.ino)
+          sourceTruncated = true;
+      } catch (error) {
+        checkDiagnosticDeadline(deadline);
+        if (before !== null || (error as NodeJS.ErrnoException).code !== 'ENOENT')
+          sourceTruncated = true;
+      }
     }
     await verifyFixtureDataRoot(dataRoot, deadline);
     checkDiagnosticDeadline(deadline);
@@ -578,7 +597,7 @@ export async function captureOriginalHostProbeDiagnostics(
       await desktop.evidence(`runtime-host-probe-${phase}.json`, {
         phase: phase === 'after-failure' ? 'before-desktop-stop' : phase,
         observation,
-      });
+      }, deadline);
     }, 5_000);
   } catch {
     /* Diagnostic retention cannot replace the original failure or cleanup. */
@@ -604,7 +623,7 @@ export async function captureOriginalModelProbeReceipts(
         await desktop.evidence('runtime-model-probes-after-failure.json', {
           phase: 'before-desktop-stop',
           observation,
-        });
+        }, deadline);
       },
       5_000
     );
@@ -774,6 +793,8 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
       const { digest, ...body } = value;
       const publicId = (id: unknown): id is string =>
         typeof id === 'string' && id.length > 0 && id.length <= 256;
+      const hash = (value: unknown): value is string =>
+        typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
       const readiness = record(body.readiness);
       const decision = record(readiness.evidence).decision;
       if (
@@ -792,14 +813,16 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
         ((body.phase === 'completed' || body.phase === 'cancelled') && body.resourceHeld) ||
         !Number.isSafeInteger(body.expiresAt) ||
         Number(body.expiresAt) <= 0 ||
+        (body.purpose !== undefined &&
+          (typeof body.purpose !== 'string' ||
+            !['native-local-coordination-v1', 'native-local-readiness-v1'].includes(body.purpose))) ||
+        ((body.purpose !== undefined || body.context !== undefined) && !hash(body.context)) ||
         (body.purpose === 'native-local-readiness-v1' &&
           body.phase === 'completed' && body.readiness === undefined) ||
         (body.readiness !== undefined &&
           (body.purpose !== 'native-local-readiness-v1' ||
             body.phase !== 'completed' ||
-            ![readiness.context, readiness.selectionDigest].every(
-              (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
-            ) ||
+            ![readiness.context, readiness.selectionDigest].every(hash) ||
             readiness.context !== body.context ||
             readiness.selectionDigest !== body.selectionDigest ||
             (decision !== 'allow' && decision !== 'block') ||
@@ -839,11 +862,13 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
     records.length = 0;
     unstableCount = 0;
     return snapshot(
-      error instanceof DiagnosticFault
-        ? error.code
-        : (error as NodeJS.ErrnoException).code === 'ENOENT'
-          ? 'original_receipt_missing'
-          : 'operation_failed'
+      deadline !== undefined && Date.now() >= deadline
+        ? 'observation_deadline'
+        : error instanceof DiagnosticFault
+          ? error.code
+          : (error as NodeJS.ErrnoException).code === 'ENOENT'
+            ? 'original_receipt_missing'
+            : 'operation_failed'
     );
   }
 }
@@ -1149,16 +1174,11 @@ export async function observeOriginalLaunchReceipt(
           !memberDefinition ||
           typeof name !== 'string' ||
           !names.includes(name) ||
-          source.backendId !== owner.ownerId ||
-          source.teamId !== scope.teamId ||
-          source.runId !== selected.launchId ||
-          source.memberId !== member.memberId ||
-          !id(source.generation) ||
           attempts.some((row) => !id(row.attemptId)) ||
           new Set(attempts.map((row) => row.attemptId)).size !== attempts.length ||
           attempts.at(-1)?.attemptId !== member.currentAttemptId
         )
-          invalid();
+          return invalid();
         const attempt = attempts.at(-1)!;
         if (
           typeof attempt.status !== 'string' ||
@@ -1176,6 +1196,33 @@ export async function observeOriginalLaunchReceipt(
           ) ||
           !time(attempt.startedAtMs) ||
           !time(attempt.deadlineMs)
+        )
+          invalid();
+        if (memberDefinition.binding === null) {
+          // The Host's initial failed/skipped projection may legitimately have no runtime binding.
+          if (
+            attempt.noAllocation !== true ||
+            ![
+              'claimed',
+              'nativeReady',
+              'contextApplied',
+              'everReady',
+              'usable',
+              'controlAvailable',
+            ].every((key) => attempt[key] === false) ||
+            !(memberDefinition.skipped === true
+              ? attempt.status === 'skipped' && attempt.reason === 'launch-policy'
+              : memberDefinition.skipped === false &&
+                attempt.status === 'failed' &&
+                attempt.reason === 'runtime-unconfigured')
+          )
+            invalid();
+        } else if (
+          source.backendId !== owner.ownerId ||
+          source.teamId !== scope.teamId ||
+          source.runId !== selected.launchId ||
+          source.memberId !== member.memberId ||
+          !id(source.generation)
         )
           invalid();
         return {
@@ -1232,11 +1279,13 @@ export async function observeOriginalLaunchReceipt(
     return result;
   } catch (error) {
     return snapshot(
-      error instanceof DiagnosticFault
-        ? error.code
-        : (error as NodeJS.ErrnoException).code === 'ENOENT'
-          ? 'original_receipt_missing'
-          : 'operation_failed'
+      deadline !== undefined && Date.now() >= deadline
+        ? 'observation_deadline'
+        : error instanceof DiagnosticFault
+          ? error.code
+          : (error as NodeJS.ErrnoException).code === 'ENOENT'
+            ? 'original_receipt_missing'
+            : 'operation_failed'
     );
   }
 }

@@ -84,7 +84,10 @@ for (const delayed of ['read', 'write']) {
   });
 }
 
-for (const delayed of ['on time', 'receipt read', 'owner marker read', 'replacement stat']) {
+for (const delayed of [
+  'on time', 'receipt read', 'owner marker read', 'replacement stat',
+  'on time rejection', 'receipt read rejection',
+]) {
   await test(`model probe capture stops follow-up I/O after expiry: ${delayed}`, {
     skip: process.platform !== 'linux',
   }, async (t) => {
@@ -160,8 +163,14 @@ for (const delayed of ['on time', 'receipt read', 'owner marker read', 'replacem
         const label = handles.get(this);
         events.push(`read:${label}`);
         const result = await Reflect.apply(read, this, args);
-        if (label === 'first' && !blocked && (delayed === 'on time' || delayed === 'receipt read'))
+        if (
+          label === 'first' && !blocked &&
+          ['on time', 'receipt read', 'on time rejection', 'receipt read rejection'].includes(delayed)
+        ) {
           await block(this);
+          if (delayed.endsWith('rejection'))
+            throw Object.assign(new Error('TEST-private-receipt-read'), { code: 'EIO' });
+        }
         return result;
       });
       t.mock.method(prototype, 'readFile', async function (this: FileHandle, ...args: unknown[]) {
@@ -183,16 +192,17 @@ for (const delayed of ['on time', 'receipt read', 'owner marker read', 'replacem
         started.promise,
         capture.then(() => assert.fail('Capture settled before the delayed filesystem operation')),
       ]);
-      t.mock.timers.tick(delayed === 'on time' ? 4999 : 5000);
+      const onTime = delayed === 'on time' || delayed === 'on time rejection';
+      t.mock.timers.tick(onTime ? 4999 : 5000);
       await flush();
-      assert.equal(settled, delayed !== 'on time', 'Cleanup is released at the original capture deadline');
+      assert.equal(settled, !onTime, 'Cleanup is released at the original capture deadline');
       gate.resolve();
       const result = await observed!;
       await capture;
       assert.equal(blocked?.fd, -1, 'The handle retained by the delayed operation is always closed');
-      if (delayed === 'on time') {
-        assert.equal(result.code, 'observed');
-        assert.equal(result.records.length, 2);
+      if (onTime) {
+        assert.equal(result.code, delayed === 'on time' ? 'observed' : 'operation_failed');
+        assert.equal(result.records.length, delayed === 'on time' ? 2 : 0);
         assert.deepEqual(writes, ['runtime-model-probes-after-failure.json']);
       } else {
         assert.deepEqual(events.slice(blockedAt), [], 'No read, retry or next owner marker starts after expiry');
@@ -1206,6 +1216,46 @@ await test(
       const context = managementDigest('PRIVATE_ORIGINAL_CONTEXT');
       const selectionDigest = managementDigest('PRIVATE_ORIGINAL_SELECTION');
       const readiness = { context, selectionDigest, evidence: { decision: 'block' } };
+      for (const purpose of ['native-local-coordination-v1', 'native-local-readiness-v1']) {
+        for (const phase of ['running', 'held', 'cancelled', 'completed']) {
+          await t.test(`requires a context for ${purpose} in phase ${phase}`, async () => {
+            const body = {
+              ...base,
+              purpose,
+              phase,
+              context,
+              selectionDigest,
+              resourceHeld: phase === 'running' || phase === 'held',
+              ...(purpose === 'native-local-readiness-v1' && phase === 'completed'
+                ? { readiness }
+                : {}),
+            };
+            await publish(body);
+            const valid = await observeOriginalModelProbeReceipts(data);
+            assert.equal(valid.code, 'observed');
+            assert.equal(valid.records.length, 1);
+            for (const invalid of [undefined, null, 'PRIVATE_CONTEXT', 'F'.repeat(64), 1]) {
+              await publish({ ...body, context: invalid });
+              await refused('receipt_invalid');
+            }
+          });
+        }
+      }
+      for (const purpose of ['ordinary', 'PRIVATE_PURPOSE', null, 1]) {
+        await t.test('refuses an unknown present purpose even with a valid context', async () => {
+          await publish({ ...base, purpose, context });
+          await refused('receipt_invalid');
+        });
+      }
+      await t.test(
+        'ordinary probes may omit context but cannot retain a malformed one',
+        async () => {
+          await publish(base);
+          assert.equal((await observeOriginalModelProbeReceipts(data)).code, 'observed');
+          await publish({ ...base, context: 'PRIVATE_CONTEXT' });
+          await refused('receipt_invalid');
+        }
+      );
       const completed = {
         ...base,
         purpose: 'native-local-readiness-v1',
@@ -1448,6 +1498,20 @@ await test(
     for (const scenario of [
       'valid',
       'private reason',
+      'unbound failed',
+      'unbound skipped',
+      'unbound missing binding',
+      'unbound allocated',
+      'unbound claimed',
+      'unbound native ready',
+      'unbound context applied',
+      'unbound usable',
+      'unbound ever ready',
+      'unbound control available',
+      'unbound ready status',
+      'unbound wrong reason',
+      'unbound wrong skip policy',
+      'foreign bound member',
       'missing',
       'wrong scope',
       'wrong roster',
@@ -1489,10 +1553,12 @@ await test(
           memberId: 'user',
           generation: '1',
         };
+        const unbound = scenario.startsWith('unbound ');
         const definitions = ['team-lead', 'metered'].map((name, index) => ({
           memberId: `original-member-${index}`,
           name,
-          binding: {
+          skipped: scenario === 'unbound skipped' && index === 0,
+          binding: unbound && index === 0 ? null : {
             backendId: 'desktop-host',
             teamId: scope.teamId,
             runId: 'original-launch',
@@ -1541,6 +1607,16 @@ await test(
                 startedAtMs: 1000,
                 deadlineMs: 2000,
                 privateError: 'PRIVATE_ERROR',
+                ...(unbound && index === 0 ? {
+                  status: scenario === 'unbound skipped' ? 'skipped' : 'failed',
+                  reason: scenario === 'unbound skipped' ? 'launch-policy' : 'runtime-unconfigured',
+                  claimed: false,
+                  noAllocation: true,
+                  everReady: false,
+                  controlAvailable: false,
+                  startedAtMs: 0,
+                  deadlineMs: 0,
+                } : {}),
               },
             ],
           })),
@@ -1563,6 +1639,21 @@ await test(
           await chmod(path.dirname(directory), 0o755);
           if (scenario === 'private reason')
             body.members[0]!.attempts[0]!.reason = 'PRIVATE_UNKNOWN_REASON';
+          const unboundAttempt = body.members[0]!.attempts[0]!;
+          if (scenario === 'unbound missing binding')
+            Reflect.deleteProperty(body.definition.members[0]!, 'binding');
+          if (scenario === 'unbound allocated') unboundAttempt.noAllocation = false;
+          if (scenario === 'unbound claimed') unboundAttempt.claimed = true;
+          if (scenario === 'unbound native ready') unboundAttempt.nativeReady = true;
+          if (scenario === 'unbound context applied') unboundAttempt.contextApplied = true;
+          if (scenario === 'unbound usable') unboundAttempt.usable = true;
+          if (scenario === 'unbound ever ready') unboundAttempt.everReady = true;
+          if (scenario === 'unbound control available') unboundAttempt.controlAvailable = true;
+          if (scenario === 'unbound ready status') unboundAttempt.status = 'ready';
+          if (scenario === 'unbound wrong reason') unboundAttempt.reason = 'preparation-unavailable';
+          if (scenario === 'unbound wrong skip policy') body.definition.members[0]!.skipped = true;
+          if (scenario === 'foreign bound member')
+            body.definition.members[0]!.binding!.backendId = 'foreign-owner';
           if (scenario === 'wrong scope') body.definition.rosterScope.teamId = 'other-team';
           if (scenario === 'wrong roster') body.preparation.sourceRosterRevision = 'old-roster';
           if (scenario === 'wrong run') body.definition.launchId = 'old-launch';
@@ -1645,7 +1736,7 @@ await test(
           assert(!JSON.stringify(observed).includes('PRIVATE'));
           assert(!JSON.stringify(observed).includes(root));
           assert.equal(await readFile(bindingFile, 'utf8'), originalBinding);
-          if (['valid', 'private reason', 'one replacement', 'late replacement'].includes(scenario)) {
+          if (['valid', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
             assert.equal(observed.code, 'observed');
             assert(observed.record);
             const members = observed.record.members as Record<string, unknown>[];
@@ -1657,6 +1748,10 @@ await test(
               members[0]!.storedReason,
               scenario === 'private reason'
                 ? null
+                : scenario === 'unbound failed'
+                  ? 'runtime-unconfigured'
+                : scenario === 'unbound skipped'
+                  ? 'launch-policy'
                 : ['one replacement', 'late replacement'].includes(scenario)
                   ? 'opening'
                   : 'preparing'
@@ -1667,6 +1762,15 @@ await test(
             );
             assert.equal(members[1]!.storedReason, 'opening');
             assert.equal(members[1]!.claimed, true);
+            if (unbound) {
+              assert.equal(members[0]!.storedStatus, scenario === 'unbound failed' ? 'failed' : 'skipped');
+              assert.equal(members[0]!.noAllocation, true);
+              assert.equal(members[0]!.nativeReady, false);
+              assert.equal(members[0]!.contextApplied, false);
+              assert.equal(members[0]!.usable, false);
+              assert.equal(members[0]!.startedAtMs, 0);
+              assert.equal(members[0]!.deadlineMs, 0);
+            }
             assert.equal(observed.record.configurationPreparationPublished, true);
             assert.equal(observed.record.storedCapturePhase, null);
             assert(!Object.hasOwn(observed.record, 'ready'));

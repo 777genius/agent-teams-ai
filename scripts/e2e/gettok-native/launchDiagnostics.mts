@@ -205,6 +205,7 @@ export async function captureNativeLaunchDiagnostics(
     } catch (error) {
       // A changed/closed Host view can reject every read. Preserve a finite
       // observation without replacing the original launch failure with this one.
+      const classificationDeadline = Date.now() + 5_000;
       await withDeadline(
         'captured Host failure evidence',
         () =>
@@ -216,7 +217,7 @@ export async function captureNativeLaunchDiagnostics(
               error instanceof Error && /timed out|deadline/i.test(error.message)
                 ? 'timed_out'
                 : 'unavailable',
-          }),
+          }, classificationDeadline),
         5_000
       ).catch(() => undefined);
       const deadline = Date.now() + 5_000;
@@ -233,7 +234,7 @@ export async function captureNativeLaunchDiagnostics(
               teamName,
               runId,
               observation,
-            });
+            }, deadline);
           },
           5_000
         );

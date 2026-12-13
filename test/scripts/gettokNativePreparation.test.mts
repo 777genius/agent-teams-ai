@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import type { StatOptions } from 'node:fs';
-import { lstat, mkdir, open, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -202,6 +212,73 @@ test(
   }
 );
 
+for (const rotation of ['none', 'between files', 'after a missing rotated file'] as const) {
+  test(
+    `fixed-log observation reports cross-scan rotation: ${rotation}`,
+    {
+      skip: process.platform !== 'linux',
+    },
+    async (t) => {
+      const root = await createNativeFixtureRoot(os.tmpdir());
+      const data = path.join(root, 'data'),
+        logs = path.join(root, 'user-data', 'logs');
+      const rotated = path.join(logs, 'app-errors.1.ndjson'),
+        current = path.join(logs, 'app-errors.ndjson');
+      const missingRotated = rotation === 'after a missing rotated file';
+      const retainedHandles = new Set<FileHandle>();
+      let reads = 0,
+        rotatedOnce = false;
+      try {
+        await mkdir(data, { mode: 0o700 });
+        await mkdir(logs, { recursive: true, mode: 0o700 });
+        if (!missingRotated)
+          await writeFile(rotated, line(preparationRow({ ...timing, atMs: 100 })));
+        await writeFile(current, line(preparationRow({ ...timing, atMs: 200 })));
+        const rotateAfter = (await lstat(missingRotated ? current : rotated)).ino;
+        const sample = await open(current, 'r');
+        const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
+        await sample.close();
+        const { stat, read } = prototype;
+        t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
+          const value = await stat.call(this, options);
+          if (rotation !== 'none' && value.ino === rotateAfter && !retainedHandles.has(this)) {
+            retainedHandles.add(this);
+            const close = this.close;
+            t.mock.method(this, 'close', async () => {
+              await close.call(this);
+              // Rotate only after this file's last verification and parsing have completed.
+              await rename(current, rotated);
+              await writeFile(current, line(preparationRow({ ...timing, atMs: 300 })));
+              rotatedOnce = true;
+            });
+          }
+          return value;
+        });
+        t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
+          reads++;
+          return Reflect.apply(read, this, args);
+        });
+        const result = await observeOriginalHostProbeDiagnostics(data);
+        assert.equal(result.code, 'observed');
+        assert.equal(result.sourceTruncated, rotation !== 'none');
+        assert.equal(rotatedOnce, rotation !== 'none');
+        assert.deepEqual(
+          result.preparation.events.map((event) => ('atMs' in event ? event.atMs : null)),
+          missingRotated ? [200] : rotation === 'none' ? [100, 200] : [100, 300]
+        );
+        assert.equal(reads, missingRotated ? 1 : 2, 'Rotation does not retry or add a scanner');
+        assert([...retainedHandles].every((handle) => handle.fd === -1));
+        const encoded = JSON.stringify(result);
+        for (const forbidden of [root, 'dev', 'ino', 'hostPid', String(hostPid)])
+          assert(!encoded.includes(forbidden));
+      } finally {
+        t.mock.restoreAll();
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
+}
+
 test(
   'preparation evidence cannot cross an unowned root or aliased fixed-log path',
   {
@@ -240,7 +317,8 @@ for (const phase of ['after-first-readiness', 'after-failure'] as const) {
       let settled = false;
       const desktop = {
         dirs: { data: '/TEST-owned/data' },
-        evidence: async (name: string, value: unknown) => {
+        evidence: async (name: string, value: unknown, deadline?: number) => {
+          assert.equal(deadline, 6000, 'Publication shares the original observation deadline');
           writes.push({ name, value });
           if (delayed === 'write') await gate.promise;
         },
@@ -478,22 +556,40 @@ for (const delayed of [
   );
 }
 
-test('the disposable Desktop fixture explicitly enables Host preparation diagnostics', async () => {
-  const desktop = await createDesktopFixture({
-    password: 'TEST-synthetic-password',
-    origin: 'http://127.0.0.1:18421',
-    email: 'TEST@example.test',
-    userId: '1',
-    modelId: 'TEST-model',
-    groupId: '2',
-    profiles: [{ groupId: '2', groupName: 'Standard' }],
-    subscriptionId: '3',
-    meteredCost: true,
-    denialWitness: '/TEST-unused-denial-witness',
+for (const constructionFails of [false, true]) {
+  test(`disposable Desktop fixture owns cleanup and enables diagnostics: construction fails=${constructionFails}`, async () => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), 'gettok-preparation-fixture-parent-'));
+    const previousParent = process.env.GETTOK_NATIVE_E2E_TMP;
+    const original = new Error('TEST-fixture-construction-failure');
+    try {
+      process.env.GETTOK_NATIVE_E2E_TMP = parent;
+      const creation = createDesktopFixture({
+        get password() {
+          if (constructionFails) throw original;
+          return 'TEST-synthetic-password';
+        },
+        origin: 'http://127.0.0.1:18421',
+        email: 'TEST@example.test',
+        userId: '1',
+        modelId: 'TEST-model',
+        groupId: '2',
+        profiles: [{ groupId: '2', groupName: 'Standard' }],
+        subscriptionId: '3',
+        meteredCost: true,
+        denialWitness: '/TEST-unused-denial-witness',
+      });
+      if (constructionFails) {
+        await assert.rejects(creation, (error) => error === original);
+        assert.equal((await readdir(parent)).length, 1, 'Construction allocated a partial fixture');
+      } else {
+        const desktop = await creation;
+        assert.equal(desktop.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, '1');
+      }
+    } finally {
+      if (previousParent === undefined) delete process.env.GETTOK_NATIVE_E2E_TMP;
+      else process.env.GETTOK_NATIVE_E2E_TMP = previousParent;
+      await rm(parent, { recursive: true, force: true });
+    }
+    await assert.rejects(lstat(parent), { code: 'ENOENT' });
   });
-  try {
-    assert.equal(desktop.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, '1');
-  } finally {
-    await rm(path.dirname(desktop.dirs.data), { recursive: true, force: true });
-  }
-});
+}

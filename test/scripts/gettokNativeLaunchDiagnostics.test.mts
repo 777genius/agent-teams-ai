@@ -818,7 +818,11 @@ for (const delayed of ['durable read', 'durable write', 'classification write'])
     const desktop = {
       page,
       dirs: { data: '/owned-fixture/data' },
-      evidence: async (name: string, value: unknown) => {
+      evidence: async (name: string, value: unknown, deadline?: number) => {
+        assert.equal(deadline,
+          name === 'runtime-launch-owner-after-failure.json' && delayed === 'classification write'
+            ? 11_000 : 6_000,
+          'Each bounded publication receives its original absolute deadline');
         writes.push({ name, value });
         if (
           (delayed === 'durable write' && name === 'runtime-launch-owner-after-failure.json') ||
@@ -1090,6 +1094,36 @@ await test(
       assert.equal(retained.observation.record.members[0]?.storedStatus, 'ready');
       assert(!JSON.stringify(retained).includes(secret));
       assert(!JSON.stringify(retained).includes(root));
+      for (const elapsed of [4999, 5000]) {
+        await t.test(`binding read EIO settles after ${elapsed}ms`, async (t) => {
+          const bindingFile = path.join(backend, 'bindings', hash('project-owner') + '.json');
+          const inode = (await lstat(bindingFile)).ino;
+          const sample = await open(bindingFile, 'r');
+          const prototype: Pick<FileHandle, 'stat'> = Object.getPrototypeOf(sample);
+          await sample.close();
+          const stat = prototype.stat;
+          let failedDescriptor: (() => number) | undefined;
+          let lateStats = 0;
+          t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+          t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
+            if (Date.now() >= 6000) lateStats++;
+            const value = await stat.call(this, options);
+            if (value.ino === inode) {
+              failedDescriptor = () => this.fd;
+              t.mock.timers.tick(elapsed);
+              throw Object.assign(new Error(secret), { code: 'EIO' });
+            }
+            return value;
+          });
+          const result = await observeOriginalLaunchReceipt(data, hostRun, 6000);
+          assert.equal(result.code, elapsed < 5000 ? 'operation_failed' : 'observation_deadline');
+          assert.equal(result.record, null);
+          assert.equal(failedDescriptor?.(), -1, 'A rejecting operation still releases its handle');
+          assert.equal(lateStats, 0, 'A rejected operation cannot start another read after expiry');
+          assert(!JSON.stringify(result).includes(secret));
+          assert(!JSON.stringify(result).includes(root));
+        });
+      }
       await t.test(
         'late binding read closes its handle without starting another durable read',
         async (t) => {
