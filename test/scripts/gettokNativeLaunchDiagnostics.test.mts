@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm';
 
 import {
   captureNativeLaunchAcceptanceFailure,
+  captureNativeLaunchDiagnostics,
   launchDialogChecking,
   launchDialogError,
   readLaunchDialog,
@@ -792,6 +793,82 @@ for (const fault of [
     assert(!JSON.stringify(observations.publications).includes(secret));
     assert.equal(calls.filter((call) => call === 'direct-status').length, 0);
     assert(observations.publications.length > 0, 'The actual UI projection is exercised');
+  });
+}
+
+for (const delayed of ['durable read', 'durable write', 'classification write']) {
+  await test(`failed Host diagnostics bound a delayed ${delayed}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const gate = Promise.withResolvers<void>();
+    const calls: unknown[][] = [];
+    const writes: { name: string; value: unknown }[] = [];
+    let settled = false;
+    const page = hostRenderer({
+      teams: {
+        getLaunchFailureDiagnostics: (...args) => {
+          calls.push(args);
+          throw new Error(delayed === 'durable read' ? `Timed out: ${secret}` : secret);
+        },
+      },
+    });
+    const desktop = {
+      page,
+      dirs: { data: '/owned-fixture/data' },
+      evidence: async (name: string, value: unknown) => {
+        writes.push({ name, value });
+        if (
+          (delayed === 'durable write' && name === 'runtime-launch-owner-after-failure.json') ||
+          (delayed === 'classification write' && name === 'launch-failure-diagnostics.json')
+        )
+          await gate.promise;
+      },
+    } as Parameters<typeof captureNativeLaunchDiagnostics>[0];
+    const pending = captureNativeLaunchDiagnostics(desktop, hostTeam, hostRun, async (data, run) => {
+      assert.equal(data, desktop.dirs.data);
+      assert.equal(run, hostRun);
+      if (delayed === 'durable read') await gate.promise;
+      return {
+        diagnosticOnly: true,
+        correlation: 'original-run-durable-snapshot',
+        capturedAt: new Date().toISOString(),
+        code: 'original_receipt_missing' as const,
+        record: null,
+      };
+    }).then(() => {
+      settled = true;
+    });
+    try {
+      await flush();
+      assert.deepEqual(
+        writes[0],
+        {
+          name: 'launch-failure-diagnostics.json',
+          value: {
+            source: 'captured-host',
+            teamName: hostTeam,
+            runId: hostRun,
+            observation: delayed === 'durable read' ? 'timed_out' : 'unavailable',
+          },
+        },
+        'Retain the original classification before attempting the durable fallback'
+      );
+      t.mock.timers.tick(4999);
+      await flush();
+      assert.equal(settled, false);
+      t.mock.timers.tick(1);
+      await flush();
+      assert.equal(settled, true, 'A delayed diagnostic must not hold the original launch failure');
+      const expectedWrites = delayed === 'durable read' ? 1 : 2;
+      assert.equal(writes.length, expectedWrites);
+      gate.resolve();
+      await flush();
+      assert.equal(writes.length, expectedWrites, 'No durable write begins after a late read');
+      assert.deepEqual(calls, [[hostTeam, hostRun]], 'No additional Host request is introduced');
+      assert(!JSON.stringify(writes).includes(secret));
+    } finally {
+      gate.resolve();
+      await pending;
+    }
   });
 }
 

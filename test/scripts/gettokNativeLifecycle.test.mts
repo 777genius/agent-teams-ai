@@ -20,10 +20,12 @@ import type { FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
 import { managementDigest } from '../../packages/legacy-agent-host/src/management/identity.ts';
 import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import {
+  captureOriginalModelProbeReceipts,
   nativeDiagnosticEngineBinary,
   observeNativeLifecycle,
   observeOriginalHostProbeDiagnostics,
@@ -31,6 +33,55 @@ import {
   observeOriginalLaunchReceipt,
   projectOriginalHostProbeEvent,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+
+for (const delayed of ['read', 'write']) {
+  await test(`failure model probe retention bounds a delayed ${delayed} before cleanup`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const gate = Promise.withResolvers<void>();
+    const writes: { name: string; value: unknown }[] = [];
+    let settled = false;
+    const desktop = {
+      dirs: { data: '/owned-fixture/data' },
+      evidence: async (name: string, value: unknown) => {
+        writes.push({ name, value });
+        if (delayed === 'write') await gate.promise;
+      },
+    } as Parameters<typeof captureOriginalModelProbeReceipts>[0];
+    const pending = captureOriginalModelProbeReceipts(desktop, async (data) => {
+      assert.equal(data, desktop.dirs.data);
+      if (delayed === 'read') await gate.promise;
+      return {
+        diagnosticOnly: true,
+        correlation: 'per-record-snapshot',
+        code: 'unknown' as const,
+        records: [],
+        unstableCount: 0,
+      };
+    }).then(() => {
+      settled = true;
+    });
+    try {
+      await flush();
+      t.mock.timers.tick(4999);
+      await flush();
+      assert.equal(settled, false);
+      t.mock.timers.tick(1);
+      await flush();
+      assert.equal(settled, true, 'Cleanup must proceed after the five-second capture budget');
+      assert.equal(writes.length, delayed === 'read' ? 0 : 1);
+      if (delayed === 'write') {
+        assert.equal(writes[0]!.name, 'runtime-model-probes-after-failure.json');
+        assert.equal((writes[0]!.value as { phase: string }).phase, 'before-desktop-stop');
+      }
+      gate.resolve();
+      await flush();
+      assert.equal(writes.length, delayed === 'read' ? 0 : 1, 'No write begins after expiry');
+    } finally {
+      gate.resolve();
+      await pending;
+    }
+  });
+}
 
 await test('native fixture ownership uses the canonical root for ordinary and aliased temp directories', async () => {
   const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-canonical-root-')));
@@ -940,6 +991,7 @@ await test(
     for (const scenario of [
       'one replacement',
       'two replacements',
+      'replacement after final stat',
       'replacement before first stat',
       'unsafe replacement',
       'invalid replacement digest',
@@ -1024,6 +1076,7 @@ await test(
                   await rename(temporary, filename);
                   inode = (await lstat(filename)).ino;
                   replacements++;
+                  if (scenario === 'replacement after final stat') return result;
                   return stat.call(this, options);
                 }
               }
@@ -1100,6 +1153,8 @@ await test(
       'missing marker',
       'one replacement',
       'two replacements',
+      'late replacement',
+      'unsafe late replacement',
     ]) {
       await t.test(scenario, async (t) => {
         const root = await createNativeFixtureRoot(os.tmpdir()),
@@ -1248,15 +1303,17 @@ await test(
                 if (typeof result.ino === 'number' && result.ino === inode) {
                   const count = (counts.get(inode) ?? 0) + 1;
                   counts.set(inode, count);
-                  if (count === 2 && replacements < (scenario === 'one replacement' ? 1 : 2)) {
+                  if (count === 2 && replacements < (scenario === 'two replacements' ? 2 : 1)) {
                     const temporary = path.join(directory, '.tmp-original');
                     body.members[0]!.attempts[0]!.reason = 'opening';
                     body.members[0]!.attempts[0]!.claimed = true;
                     body.members[0]!.attempts[0]!.noAllocation = false;
                     await publish(temporary);
+                    if (scenario === 'unsafe late replacement') await chmod(temporary, 0o644);
                     await rename(temporary, filename);
                     inode = (await lstat(filename)).ino;
                     replacements++;
+                    if (scenario.includes('late replacement')) return result;
                     return stat.call(this, options);
                   }
                 }
@@ -1277,7 +1334,7 @@ await test(
           assert(!JSON.stringify(observed).includes('PRIVATE'));
           assert(!JSON.stringify(observed).includes(root));
           assert.equal(await readFile(bindingFile, 'utf8'), originalBinding);
-          if (['valid', 'private reason', 'one replacement'].includes(scenario)) {
+          if (['valid', 'private reason', 'one replacement', 'late replacement'].includes(scenario)) {
             assert.equal(observed.code, 'observed');
             assert(observed.record);
             const members = observed.record.members as Record<string, unknown>[];
@@ -1289,11 +1346,14 @@ await test(
               members[0]!.storedReason,
               scenario === 'private reason'
                 ? null
-                : scenario === 'one replacement'
+                : ['one replacement', 'late replacement'].includes(scenario)
                   ? 'opening'
                   : 'preparing'
             );
-            assert.equal(members[0]!.claimed, scenario === 'one replacement');
+            assert.equal(
+              members[0]!.claimed,
+              ['one replacement', 'late replacement'].includes(scenario)
+            );
             assert.equal(members[1]!.storedReason, 'opening');
             assert.equal(members[1]!.claimed, true);
             assert.equal(observed.record.configurationPreparationPublished, true);
@@ -1315,8 +1375,8 @@ await test(
             assert.equal(observed.code, expected);
             assert.equal(observed.record, null);
           }
-          if (scenario === 'one replacement' || scenario === 'two replacements')
-            assert.equal(replacements, scenario === 'one replacement' ? 1 : 2);
+          if (scenario.endsWith('replacement') || scenario.endsWith('replacements'))
+            assert.equal(replacements, scenario === 'two replacements' ? 2 : 1);
         } finally {
           await rm(root, { recursive: true, force: true });
         }

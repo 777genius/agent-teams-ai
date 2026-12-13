@@ -181,7 +181,8 @@ export async function nativeLaunchDiagnostics(
 export async function captureNativeLaunchDiagnostics(
   desktop: Pick<DesktopFixture, 'page' | 'evidence' | 'dirs'>,
   teamName: string,
-  runId: string
+  runId: string,
+  observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt
 ): Promise<void> {
   if (isHostTeamSelectionKey(teamName)) {
     parseHostTeamRunId(runId);
@@ -204,25 +205,43 @@ export async function captureNativeLaunchDiagnostics(
     } catch (error) {
       // A changed/closed Host view can reject every read. Preserve a finite
       // observation without replacing the original launch failure with this one.
+      await withDeadline(
+        'captured Host failure evidence',
+        () =>
+          desktop.evidence('launch-failure-diagnostics.json', {
+            source: 'captured-host',
+            teamName,
+            runId,
+            observation:
+              error instanceof Error && /timed out|deadline/i.test(error.message)
+                ? 'timed_out'
+                : 'unavailable',
+          }),
+        5_000
+      ).catch(() => undefined);
+      const deadline = Date.now() + 5_000;
+      let active = true;
       try {
-        await desktop.evidence('runtime-launch-owner-after-failure.json', {
-          phase: 'before-desktop-stop',
-          teamName,
-          runId,
-          observation: await observeOriginalLaunchReceipt(desktop.dirs.data, runId),
-        });
+        await withDeadline(
+          'original Host launch failure evidence',
+          async () => {
+            const observation = await observe(desktop.dirs.data, runId);
+            // A late durable read must not start a write after the failure handler resumes.
+            if (!active || Date.now() >= deadline) return;
+            await desktop.evidence('runtime-launch-owner-after-failure.json', {
+              phase: 'before-desktop-stop',
+              teamName,
+              runId,
+              observation,
+            });
+          },
+          5_000
+        );
       } catch {
         /* A durable snapshot never replaces the original launch failure. */
+      } finally {
+        active = false;
       }
-      await desktop.evidence('launch-failure-diagnostics.json', {
-        source: 'captured-host',
-        teamName,
-        runId,
-        observation:
-          error instanceof Error && /timed out|deadline/i.test(error.message)
-            ? 'timed_out'
-            : 'unavailable',
-      });
       return;
     }
     assert.equal(bundle.source, 'captured-host');

@@ -24,7 +24,13 @@ import { parseHostTeamRunId } from '../../../src/features/agent-backend/contract
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
-import { nativeDesktopInheritedEnvironment, nativeStagedOpenCodePath, repo } from './support.mts';
+import {
+  nativeDesktopInheritedEnvironment,
+  nativeStagedOpenCodePath,
+  repo,
+  withDeadline,
+} from './support.mts';
+import type { DesktopFixture } from './support.mts';
 
 const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
 const endpoints = ['/global/health', '/config', '/session/status'] as const;
@@ -513,6 +519,34 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string) {
   }
 }
 
+/** Best-effort retention before the owned Desktop cleanup. */
+export async function captureOriginalModelProbeReceipts(
+  desktop: Pick<DesktopFixture, 'dirs' | 'evidence'>,
+  observe: typeof observeOriginalModelProbeReceipts = observeOriginalModelProbeReceipts
+): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  let active = true;
+  try {
+    await withDeadline(
+      'original model probe failure evidence',
+      async () => {
+        const observation = await observe(desktop.dirs.data);
+        // A timed-out read may still settle; it must not start a write after cleanup resumes.
+        if (!active || Date.now() >= deadline) return;
+        await desktop.evidence('runtime-model-probes-after-failure.json', {
+          phase: 'before-desktop-stop',
+          observation,
+        });
+      },
+      5_000
+    );
+  } catch {
+    /* Diagnostic retention cannot replace the original failure or cleanup. */
+  } finally {
+    active = false;
+  }
+}
+
 /** Failure-only projection of the existing private journal; never grants launch authority. */
 export async function observeOriginalModelProbeReceipts(dataRoot: string) {
   const records: Json[] = [];
@@ -590,9 +624,17 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
             length += read.bytesRead;
             if (!read.bytesRead || length === bytes.length) break;
           }
-          const after = await file.stat(),
-            named = await lstat(filename);
+          let after = await file.stat();
+          const named = await lstat(filename);
           const canonical = (await realpath(filename)) === filename;
+          const replacement =
+            privateFile(named) &&
+            named.nlink === 1 &&
+            named.dev === before.dev &&
+            named.ino !== before.ino &&
+            canonical;
+          // A rename can occur after the handle stat but before the path stat.
+          if (replacement && after.nlink === 1) after = await file.stat();
           // The owner atomically replaces a private running receipt at completion.
           // Retry only that replacement, once, charging both reads to the same budget.
           if (
@@ -604,11 +646,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string) {
             after.mtimeMs === before.mtimeMs &&
             after.uid === before.uid &&
             after.mode === before.mode &&
-            privateFile(named) &&
-            named.nlink === 1 &&
-            named.dev === before.dev &&
-            named.ino !== before.ino &&
-            canonical
+            replacement
           )
             continue;
           if (
@@ -771,9 +809,17 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
             length += result.bytesRead;
             if (!result.bytesRead || length === bytes.length) break;
           }
-          const after = await file.stat(),
-            named = await lstat(filename);
+          let after = await file.stat();
+          const named = await lstat(filename);
           const canonical = (await realpath(filename)) === filename;
+          const replacement =
+            privateFile(named) &&
+            named.nlink === 1 &&
+            named.dev === before.dev &&
+            named.ino !== before.ino &&
+            canonical;
+          // A rename can occur after the handle stat but before the path stat.
+          if (replacement && after.nlink === 1) after = await file.stat();
           // The existing writer renames a private file; charge both bounded reads if replaced.
           if (
             length === before.size &&
@@ -784,11 +830,7 @@ export async function observeOriginalLaunchReceipt(dataRoot: string, runId: stri
             after.mtimeMs === before.mtimeMs &&
             after.uid === before.uid &&
             after.mode === before.mode &&
-            privateFile(named) &&
-            named.nlink === 1 &&
-            named.dev === before.dev &&
-            named.ino !== before.ino &&
-            canonical
+            replacement
           )
             continue;
           if (
