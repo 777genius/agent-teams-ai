@@ -14,6 +14,7 @@ export function withCapturedOpenCodeAccounts(
     connectionContextToken?: string;
   }) => {
     const accountChoices = await list(input.projectPath ?? null);
+    if (accountChoices.length === 0) throw new Error('Original OpenCode account is unavailable');
     const selectable = accountChoices.filter((choice) => !choice.unavailable);
     const connected = selectable.filter((choice) => choice.connected);
     const available = connected.length ? connected : selectable;
