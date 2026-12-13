@@ -6266,6 +6266,35 @@ export default interface Resources {
       "autonomousModeDescription": "Autonomous mode: team tools execute without confirmation. Be cautious with untrusted code.",
       "manualModeDescription": "Manual mode: you'll approve or deny each tool call in real time."
     },
+    "planLimit": {
+      "agents": "Agents paused: {{total}}",
+      "details": "Details",
+      "dismiss": "Dismiss plan limit notice",
+      "hideDetails": "Hide details",
+      "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
+      "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your GetTok account.",
+      "labels": {
+        "agents": "Agents",
+        "message": "GetTok says",
+        "periodEnds": "Period ends",
+        "plan": "Plan",
+        "resets": "Resets",
+        "window": "Limit"
+      },
+      "openFailed": "Could not open GetTok. Try again or use Manage subscription in Settings.",
+      "periodEnds": "Paid period ends: {{date}}",
+      "plan": "{{plan}} plan",
+      "resetUnknown": "Reset time unknown",
+      "resets": "Resets: {{date}}",
+      "title": "GetTok plan limit reached",
+      "titleWithWindow": "GetTok plan limit reached ({{window}})",
+      "upgrade": "Upgrade plan",
+      "window": {
+        "daily": "daily",
+        "paid_period": "paid period",
+        "weekly": "weekly"
+      }
+    },
     "processes": {
       "ago": "{{time}} ago",
       "kill": "Kill",
