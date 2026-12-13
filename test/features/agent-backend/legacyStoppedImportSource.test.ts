@@ -25,6 +25,7 @@ import { createFilesystemTeamOwner } from '@agent-teams/legacy-agent-host/team/f
 import Database from 'better-sqlite3-node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { retainedLegacySourceOperationKey } from '../../../src/features/agent-backend/main/infrastructure/RetainedLegacyRuntimeScope';
 import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
 import {
   createLegacyStoppedTeamSource,
@@ -50,7 +51,10 @@ import { MemberWorkSyncSqliteImporter } from '../../../src/features/member-work-
 import { MemberWorkSyncStorePaths } from '../../../src/features/member-work-sync/main/infrastructure/MemberWorkSyncStorePaths';
 import { SqliteMemberWorkSyncStore } from '../../../src/features/member-work-sync/main/infrastructure/SqliteMemberWorkSyncStore';
 import { TaskBoardCommandFacade } from '../../../src/features/task-board-commands';
+import { createDesktopAutomaticWorkSyncAdmission } from '../../../src/main/composition/createDesktopStoppedImportContext';
 import { createLegacySourceWriteAdmissionPolicy } from '../../../src/main/composition/legacySourceWriteAdmission';
+import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
+import { withOriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import { isLegacySavedTeamProductRecords } from '../../../src/main/services/team/LegacySavedTeamNativeIdentity';
 import {
   captureLegacyNativeStop,
@@ -82,6 +86,8 @@ import type {
   ApplicationCommandLedgerRecord,
   ApplicationCommandLedgerStore,
 } from '../../../src/features/application-command-ledger';
+import type { ServiceContext } from '../../../src/main/services/infrastructure/ServiceContext';
+import type { OriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import type { ChildProcess } from 'node:child_process';
 
 const paths = vi.hoisted(() => ({ root: '/TEST-unconfigured-stopped-import' }));
@@ -108,6 +114,10 @@ vi.mock(
 class FixtureProvisioning extends TeamProvisioningService {
   markPending(team: string) {
     this.provisioningRunByTeam.set(team, 'TEST-pending');
+  }
+  releasePending(team: string) { this.provisioningRunByTeam.delete(team); }
+  duringTeamOperation<T>(team: string, operation: () => Promise<T>): Promise<T> {
+    return this.withTeamLock(team, operation);
   }
 }
 const roots: string[] = [];
@@ -198,6 +208,94 @@ function fixture() {
     owners: { backup, data, provisioning, launch: new TeamLaunchStateStore() },
     revoke: () => {
       current = false;
+    },
+  };
+}
+
+function workSyncInputSnapshot(directory: string, prefix = ''): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory()
+      ? workSyncInputSnapshot(join(directory, entry.name), `${prefix}${entry.name}/`)
+      : [`${prefix}${entry.name}:${createHash('sha256').update(readFileSync(join(directory, entry.name))).digest('hex')}`]
+  ).sort();
+}
+async function automaticWorkSyncFixture(selectedHost = true) {
+  const f = fixture();
+  const member = { name: 'alice', agentType: 'teammate', providerId: 'codex', model: 'TEST-model' };
+  for (const file of ['config.json', 'members.meta.json']) {
+    const value = JSON.parse(readFileSync(join(f.team, file), 'utf8'));
+    value.members.push(member);
+    writeFileSync(join(f.team, file), JSON.stringify(value));
+  }
+  await f.owners.backup.initialize();
+  const context = (id: string) => ({
+    id, type: id === 'local' ? 'local' : 'ssh', startFileWatcher() {}, stopFileWatcher() {},
+    retireDetailReads() {}, dispose() {},
+  }) as unknown as ServiceContext;
+  const registry = new ServiceContextRegistry(), local = context('local');
+  registry.registerContext(local);
+  registry.registerContext(context('ssh:TEST'));
+  let backup: object | null = f.owners.backup, provisioning = f.provisioning, host = selectedHost;
+  const allow = createDesktopAutomaticWorkSyncAdmission(local, () => [backup, provisioning, registry, host]);
+  const feature = createMemberWorkSyncFeature({
+    allowAutomaticEvent: allow,
+    teamsBasePath: join(f.root, 'claude/teams'),
+    lifecycleIdentity: f.owners.backup.workSyncIdentity,
+    sourceWriteAdmission: createLegacySourceWriteAdmissionPolicy({
+      teamsRoot: join(f.root, 'claude/teams'), selectedHost,
+      isCurrentOwner: () => backup === f.owners.backup,
+      withIdentityFence: (team, operation) => f.owners.backup.withTeamIdentityFence(team, operation),
+    }),
+    startBackground: false, queueQuietWindowMs: 0,
+    configReader: new TeamConfigReader(), taskReader: new TeamTaskReader(),
+    kanbanManager: new TeamKanbanManager(), membersMetaStore: new TeamMembersMetaStore(),
+    isManagedByThisProfile: team => f.provisioning.isTeamManagedByThisProfile(team),
+    isTeamActive: team => f.provisioning.isTeamAlive(team),
+    isMemberActive: ({ teamName }) => f.provisioning.isTeamAlive(teamName),
+  });
+  f.data.setConfigurationIdentityFence((team, operation) => f.owners.backup.withTeamIdentityFence(team, operation));
+  f.data.setConfigurationGate((team, operation) => f.provisioning.runLiveRosterMutation(team, operation));
+  const notify = () => feature.noteTeamChange({ type: 'config', teamName: f.teamName, detail: 'config.json' });
+  return {
+    ...f, registry, local, allow, feature, notify,
+    async drain() {
+      const fence = feature.captureNativeStopFence(f.teamName);
+      try { await fence.drain(); } finally { fence.release(); }
+    },
+    expectConfigEventDrained() {
+      // A team-wide config event includes both team-lead and alice once each.
+      expect(feature.getQueueDiagnostics()).toMatchObject({
+        enqueued: 2, reconciled: 2, coalesced: 0, dropped: 0, failed: 0, queued: 0, running: 0,
+      });
+      const storePaths = new MemberWorkSyncStorePaths(join(f.root, 'claude/teams'));
+      for (const memberName of ['alice', 'team-lead']) {
+        const queueEvents = readFileSync(storePaths.getMemberJournalPath(f.teamName, memberName), 'utf8')
+          .trim().split('\n')
+          .map(line => JSON.parse(line) as Record<string, unknown>)
+          .filter(event => event.source === 'event_queue');
+        expect(queueEvents).toEqual([
+          expect.objectContaining({
+            teamName: f.teamName, memberName, event: 'queue_enqueued', reason: 'config_changed',
+          }),
+          expect.objectContaining({
+            teamName: f.teamName, memberName, event: 'queue_reconciled', triggerReasons: ['config_changed'],
+          }),
+        ]);
+      }
+    },
+    replace(kind: 'backup' | 'provisioning' | 'context' | 'root-path' | 'host-mode') {
+      if (kind === 'backup') { backup = {}; return () => { backup = f.owners.backup; }; }
+      if (kind === 'provisioning') { provisioning = new FixtureProvisioning(); return () => { provisioning = f.provisioning; }; }
+      if (kind === 'context') { registry.replaceContext('local', context('local')); return () => registry.replaceContext('local', local); }
+      if (kind === 'host-mode') { host = false; return () => { host = selectedHost; }; }
+      paths.root = join(f.root, 'TEST-replaced-root');
+      return () => { paths.root = f.root; };
+    },
+    async dispose() {
+      paths.root = f.root;
+      await feature.dispose();
+      f.owners.backup.dispose();
+      registry.dispose();
     },
   };
 }
@@ -656,6 +754,157 @@ describe('actual legacy source owners and existing fences', () => {
     }
   });
 
+  it.each([false, true])('keeps real config-under-roster-lock automatic WorkSync scoped to Main ownership (Host=%s)', async (host) => {
+    const f = await automaticWorkSyncFixture(host);
+    let afterEdit: string[] = [];
+    try {
+      await f.data.runConfigurationOperation(f.teamName, async () => {
+        expect(f.provisioning.readStoppedTeamImportStopFacts(f.teamName)).toEqual({ rosterMutation: 1 });
+        expect(Object.values(f.provisioning.readStoppedTeamImportRuntimeFacts(f.teamName)).every(value => value === 0)).toBe(true);
+        expect(Object.values(f.provisioning.readStoppedTeamImportLifecycleFacts(f.teamName)).every(value => value === 0)).toBe(true);
+        expect(Object.values(f.provisioning.readStoppedTeamImportDeliveryFacts(f.teamName)).every(value => value === 0)).toBe(true);
+        await f.data.updateConfig(f.teamName, { description: 'TEST ordinary saved history edit' });
+        afterEdit = workSyncInputSnapshot(f.team);
+        f.notify();
+      });
+      await f.drain();
+      if (host) {
+        expect(f.feature.getQueueDiagnostics()).toMatchObject({ enqueued: 0, reconciled: 0 });
+        expect(workSyncInputSnapshot(f.team)).toEqual(afterEdit);
+        await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
+      } else {
+        f.expectConfigEventDrained();
+        expect(existsSync(join(f.team, '.member-work-sync/report-token-secret.json'))).toBe(true);
+      }
+    } finally { await f.dispose(); }
+  });
+
+  it('retains the actual pending Main owner and drains its already captured router and queue after owner maps settle', async () => {
+    const f = await automaticWorkSyncFixture();
+    try {
+      f.provisioning.markPending(f.teamName);
+      expect(f.allow(f.teamName)).toBe(true);
+      f.notify();
+      f.provisioning.releasePending(f.teamName);
+      expect(f.allow(f.teamName)).toBe(false);
+      await f.drain();
+      f.expectConfigEventDrained();
+      expect(existsSync(join(f.team, '.member-work-sync/report-token-secret.json'))).toBe(true);
+      const original = workSyncInputSnapshot(f.team);
+      f.notify();
+      await f.drain();
+      expect(workSyncInputSnapshot(f.team)).toEqual(original);
+    } finally { await f.dispose(); }
+  });
+
+  it('preserves the unclassified team-operation lock when ordinary runtime facts have settled', async () => {
+    const f = await automaticWorkSyncFixture();
+    try {
+      await f.provisioning.duringTeamOperation(f.teamName, async () => {
+        expect(f.provisioning.readStoppedTeamImportStopFacts(f.teamName)).toEqual({ rosterMutation: 0 });
+        expect(f.provisioning.hasTeamOperationInProgress(f.teamName)).toBe(true);
+        expect(f.allow(f.teamName)).toBe(true);
+        f.notify();
+      });
+      await f.drain();
+      f.expectConfigEventDrained();
+    } finally { await f.dispose(); }
+  });
+
+  it('keeps the same registered local background owner across ordinary SSH navigation', async () => {
+    const f = await automaticWorkSyncFixture();
+    try {
+      f.provisioning.markPending(f.teamName);
+      expect(f.allow(f.teamName)).toBe(true);
+      f.registry.switch('ssh:TEST');
+      expect(f.allow(f.teamName)).toBe(true);
+      f.notify();
+      f.registry.switch('local');
+      expect(f.allow(f.teamName)).toBe(true);
+      f.provisioning.releasePending(f.teamName);
+      await f.drain();
+      f.expectConfigEventDrained();
+    } finally { await f.dispose(); }
+  });
+
+  it.each(['backup', 'provisioning', 'context', 'root-path', 'host-mode'] as const)(
+    'does not revive new automatic admission after observed %s replacement', async (kind) => {
+      const f = await automaticWorkSyncFixture();
+      let restore: (() => void) | undefined;
+      try {
+        f.provisioning.markPending(f.teamName);
+        expect(f.allow(f.teamName)).toBe(true);
+        restore = f.replace(kind);
+        expect(f.allow(f.teamName)).toBe(false);
+        restore(); restore = undefined;
+        expect(f.allow(f.teamName)).toBe(false);
+        const before = workSyncInputSnapshot(f.team);
+        f.notify();
+        await f.drain();
+        expect(f.feature.getQueueDiagnostics()).toMatchObject({ enqueued: 0, reconciled: 0 });
+        expect(workSyncInputSnapshot(f.team)).toEqual(before);
+      } finally { restore?.(); await f.dispose(); }
+    }
+  );
+
+  it('does not create automatic work when an actual owner fact read is unavailable or malformed', async () => {
+    const f = await automaticWorkSyncFixture();
+    const read = vi.spyOn(f.provisioning, 'readStoppedTeamImportRuntimeFacts');
+    try {
+      f.provisioning.markPending(f.teamName);
+      read.mockReturnValueOnce({ provisioning: Number.NaN });
+      f.notify();
+      read.mockImplementationOnce(() => { throw new Error('TEST facts unavailable'); });
+      f.notify();
+      await f.drain();
+      expect(f.feature.getQueueDiagnostics()).toMatchObject({ enqueued: 0, reconciled: 0 });
+      expect(existsSync(join(f.team, '.member-work-sync'))).toBe(false);
+    } finally { read.mockRestore(); await f.dispose(); }
+  });
+
+  it('retains only the current exact physical original scope for a captured roster descendant', async () => {
+    const f = await automaticWorkSyncFixture();
+    let live = true;
+    const source = captureLegacyStoppedSource(f.teamName, 'local', () => live);
+    const scope = {
+      teamName: f.teamName, sourceKey: retainedLegacySourceOperationKey(source), operation: 'roster',
+      assertCurrent: () => { if (!source.isCurrent()) throw new Error('TEST original scope lost'); },
+    } as OriginalRuntimeScope;
+    try {
+      withOriginalRuntimeScope(scope, () => {
+        expect(f.allow(f.teamName)).toBe(true);
+        expect(f.allow('TEST-other-team')).toBe(false);
+        f.notify();
+      });
+      await f.drain();
+      f.expectConfigEventDrained();
+      withOriginalRuntimeScope({ ...scope, sourceKey: 'TEST-foreign-source' }, () => {
+        expect(f.allow(f.teamName)).toBe(false);
+      });
+      withOriginalRuntimeScope(scope, () => {
+        live = false;
+        expect(f.allow(f.teamName)).toBe(false);
+      });
+    } finally { await f.dispose(); }
+  });
+
+  it('keeps explicit refresh persistence and its existing import HOLD while ignoring later automatic events', async () => {
+    const f = await automaticWorkSyncFixture();
+    try {
+      const stored = await f.feature.refreshStatus({ teamName: f.teamName, memberName: 'alice' });
+      expect(stored.state).toBe('inactive');
+      expect(stored.reportToken).toBeTruthy();
+      const before = workSyncInputSnapshot(f.team);
+      f.notify();
+      await f.drain();
+      expect(workSyncInputSnapshot(f.team)).toEqual(before);
+      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+      expect(workSyncInputSnapshot(f.team)).toEqual(before);
+    } finally { await f.dispose(); }
+  });
+
   it('keeps a fresh inactive diagnostic read importable and preserves stored WorkSync custody', async () => {
     const f = fixture();
     let feature: ReturnType<typeof createMemberWorkSyncFeature> | undefined;
@@ -724,6 +973,104 @@ describe('actual legacy source owners and existing fences', () => {
       issue.mockRestore(); reconcile.mockRestore();
       await feature?.dispose();
       f.owners.backup.dispose();
+    }
+  });
+
+  it('retains stopped-import HOLD after a real inactive Main SQLite refresh', async () => {
+    const f = fixture();
+    const storePaths = new MemberWorkSyncStorePaths(join(f.root, 'claude/teams'));
+    const core = new InternalStorageWorkerCore({
+      databasePath: join(f.root, 'app/storage/app.db'),
+      createDatabase: (file) => new Database(file),
+    });
+    let feature: ReturnType<typeof createMemberWorkSyncFeature> | undefined;
+    const snapshot = (directory: string, prefix = ''): string[] =>
+      readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
+        entry.isDirectory()
+          ? snapshot(join(directory, entry.name), `${prefix}${entry.name}/`)
+          : [`${prefix}${entry.name}:${createHash('sha256').update(readFileSync(join(directory, entry.name))).digest('hex')}`]
+      ).sort();
+    try {
+      await f.owners.backup.initialize();
+      const gateway = new InProcessGateway(core);
+      const selector = new InternalStorageBackendSelector(() => gateway.ping());
+      feature = createMemberWorkSyncFeature({
+        teamsBasePath: join(f.root, 'claude/teams'),
+        lifecycleIdentity: f.owners.backup.workSyncIdentity,
+        internalStorageBackend: { gateway, selector },
+        sourceWriteAdmission: createLegacySourceWriteAdmissionPolicy({
+          teamsRoot: join(f.root, 'claude/teams'), selectedHost: true, isCurrentOwner: () => true,
+          withIdentityFence: (team, operation) => f.owners.backup.withTeamIdentityFence(team, operation),
+        }),
+        startBackground: false,
+        configReader: new TeamConfigReader(),
+        taskReader: new TeamTaskReader(),
+        kanbanManager: new TeamKanbanManager(),
+        membersMetaStore: new TeamMembersMetaStore(),
+        isManagedByThisProfile: team => f.provisioning.isTeamManagedByThisProfile(team),
+        isTeamActive: team => f.provisioning.isTeamAlive(team),
+        isMemberActive: ({ teamName }) => f.provisioning.isTeamAlive(teamName),
+      });
+      const request = { teamName: f.teamName, memberName: 'team-lead' };
+      const runtime = f.provisioning.readStoppedTeamImportRuntimeFacts(f.teamName);
+      expect(existsSync(storePaths.getTeamDir(f.teamName))).toBe(false);
+      const stored = await feature.refreshStatus(request);
+      expect(stored).toMatchObject({ state: 'inactive', agenda: { items: [] }, shadow: { wouldNudge: false } });
+      expect(stored.reportToken).toMatch(/^wrs:v1\./);
+      expect(stored.report).toBeUndefined();
+      expect(stored.runtimeAdmission).toBeUndefined();
+      expect(selector.getBackendKind()).toBe('sqlite');
+      await feature.withStoppedImportFence(f.teamName, async () => {
+        const primary = await gateway.listTeamSnapshot(f.teamName);
+        const incarnation = await gateway.readPrimaryIncarnation(f.teamName);
+        expect(incarnation).toEqual(expect.any(String));
+        expect(await f.owners.backup.workSyncIdentity.readCurrent(f.teamName)).toMatchObject({
+          status: 'identified', identityId: incarnation,
+        });
+        expect(stored.statusRevision?.incarnation).toBe(incarnation);
+        expect(primary.statuses).toHaveLength(1);
+        const primaryStatus: unknown = JSON.parse(primary.statuses[0]!.statusJson);
+        expect(primaryStatus).toEqual(stored);
+        expect(primary.reportIntents).toEqual([]);
+        expect(primary.outboxItems).toEqual([]);
+        expect(readdirSync(storePaths.getTeamDir(f.teamName)).sort()).toEqual([
+          'report-token-secret.json', 'sqlite-fallback-replica.json',
+        ]);
+        const token: unknown = JSON.parse(readFileSync(storePaths.getReportTokenSecretPath(f.teamName), 'utf8'));
+        expect(token).toEqual({
+          schemaVersion: 2, teamName: f.teamName, incarnation,
+          secret: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+        });
+        const replica: unknown = JSON.parse(readFileSync(storePaths.getSqliteFallbackReplicaPath(f.teamName), 'utf8'));
+        expect(replica).toMatchObject({
+          schemaVersion: 1, state: 'clean', incarnation,
+          snapshot: { statuses: [primaryStatus], reportIntents: [], outboxItems: [], filesToArchive: [] },
+        });
+        expect(storePaths.hasReplayablePendingReports(f.teamName)).toBe(false);
+        expect(existsSync(storePaths.getMemberOutboxPath(f.teamName, request.memberName))).toBe(false);
+        const audit: unknown[] = readFileSync(storePaths.getMemberJournalPath(f.teamName, request.memberName), 'utf8')
+          .trim().split('\n').map(line => JSON.parse(line) as unknown);
+        expect(audit).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'team_inactive' })]));
+        // The real Main fence has drained its gate, queue and audit before these immutable read observations.
+        const before = snapshot(f.team);
+        const held = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
+        expect(held).toBeInstanceOf(LegacyStoppedImportHold);
+        expect(readLegacyStoppedNativeCustody(held)).toEqual({
+          launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
+          firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-excess',
+        });
+        expect(snapshot(f.team)).toEqual(before);
+        expect(await gateway.listTeamSnapshot(f.teamName)).toEqual(primary);
+        expect(await gateway.readPrimaryIncarnation(f.teamName)).toBe(incarnation);
+        expect(f.provisioning.readStoppedTeamImportRuntimeFacts(f.teamName)).toEqual(runtime);
+        expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
+      });
+    } finally {
+      try { await feature?.dispose(); }
+      finally {
+        try { core.close(); }
+        finally { f.owners.backup.dispose(); }
+      }
     }
   });
 

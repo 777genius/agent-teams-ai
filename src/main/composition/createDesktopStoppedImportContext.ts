@@ -1,5 +1,10 @@
+import {
+  captureLegacyStoppedSource,
+  retainedLegacySourceOperationKey,
+} from '@features/agent-backend/main';
 import { InternalStorageOperationInterruptedError } from '@features/internal-storage/main';
-import { getTeamsBasePath } from '@main/utils/pathDecoder';
+import { readOriginalRuntimeScope } from '@main/services/runtime/OriginalRuntimeScope';
+import { getAppDataPath, getTasksBasePath, getTeamsBasePath } from '@main/utils/pathDecoder';
 
 import { configureDesktopStoppedImportOwners } from '../ipc/agentBackend';
 
@@ -94,6 +99,96 @@ export function createDesktopWorkSyncSourceAdmission(
         await Promise.allSettled([error.settled]);
     },
   });
+}
+
+type AutomaticWorkSyncOwners = readonly [
+  backup: object | null,
+  provisioning: Pick<
+    TeamProvisioningService,
+    | 'readStoppedTeamImportRuntimeFacts'
+    | 'readStoppedTeamImportLifecycleFacts'
+    | 'readStoppedTeamImportStopFacts'
+    | 'readStoppedTeamImportDeliveryFacts'
+    | 'hasTeamOperationInProgress'
+  >,
+  registry: Pick<ServiceContextRegistry, 'get'>,
+  selectedHost: boolean,
+];
+
+/** Restrict new Main event producers; these facts never authorize import or release. */
+export function createDesktopAutomaticWorkSyncAdmission(
+  context: ServiceContext,
+  read: () => AutomaticWorkSyncOwners
+): (teamName: string) => boolean {
+  const original = read();
+  if (!original[3]) return () => true;
+  const roots = [getTeamsBasePath(), getTasksBasePath(), getAppDataPath()];
+  let lost = false;
+  const current = () => {
+    if (lost) return false;
+    try {
+      const now = read();
+      lost =
+        now.some((value, index) => value !== original[index]) ||
+        !original[0] ||
+        context.id !== 'local' ||
+        original[2].get('local') !== context ||
+        [getTeamsBasePath(), getTasksBasePath(), getAppDataPath()].some(
+          (path, index) => path !== roots[index]
+        );
+    } catch {
+      lost = true;
+    }
+    return !lost;
+  };
+  return (teamName) => {
+    if (!current()) return false;
+    try {
+      const owner = original[1];
+      const facts = [
+        owner.readStoppedTeamImportRuntimeFacts(teamName),
+        owner.readStoppedTeamImportLifecycleFacts(teamName),
+        owner.readStoppedTeamImportDeliveryFacts(teamName),
+        owner.readStoppedTeamImportStopFacts(teamName),
+      ];
+      if (
+        facts.some(
+          (row) =>
+            !row ||
+            typeof row !== 'object' ||
+            Array.isArray(row) ||
+            Object.keys(row).length === 0 ||
+            Object.values(row).some((value) => !Number.isSafeInteger(value) || value < 0)
+        )
+      )
+        return false;
+      const stop = facts[3]!;
+      const busy = owner.hasTeamOperationInProgress(teamName);
+      if (typeof busy !== 'boolean' || !Number.isSafeInteger(stop.rosterMutation) || !current())
+        return false;
+      // A configuration edit holds the roster lock too. Native lifecycle/Stop owners retain
+      // their separate facts or non-roster operation lock through their synchronous event.
+      if (
+        facts.slice(0, 3).some((row) => Object.values(row).some((value) => value > 0)) ||
+        Object.entries(stop).some(([name, value]) => name !== 'rosterMutation' && value > 0) ||
+        (busy && stop.rosterMutation === 0)
+      )
+        return true;
+      const scope = readOriginalRuntimeScope();
+      if (
+        !scope ||
+        scope.teamName !== teamName ||
+        (scope.operation !== 'launch' && scope.operation !== 'roster')
+      )
+        return false;
+      const source = captureLegacyStoppedSource(teamName, context.id, current);
+      const sameSource = retainedLegacySourceOperationKey(source) === scope.sourceKey;
+      scope.assertCurrent();
+      return sameSource && current();
+    } catch {
+      return false;
+    }
+  };
 }
 
 /** The original live feature, rather than a same-name replacement, owns this Stop closure. */
