@@ -32,6 +32,46 @@ function setup(choices: RuntimeProviderAccountChoiceDto[]) {
 }
 
 describe('captured OpenCode account availability notices', () => {
+  it.each(['loadView', 'loadProviderDirectory'] as const)(
+    'refuses %s when the current context has no admitted account',
+    async (method) => {
+      const fixture = setup([]);
+      await expect(fixture.port[method]({ runtimeId: 'opencode' })).rejects.toThrow(
+        'Original OpenCode account is unavailable'
+      );
+      expect(fixture.loadView).not.toHaveBeenCalled();
+      expect(fixture.loadProviderDirectory).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps multiple admitted accounts visible without borrowing either catalog', async () => {
+    const choices = [native, { ...native, connectionContextToken: 'TEST-other-native-token' }];
+    const fixture = setup(choices);
+    const view = await fixture.port.loadView({ runtimeId: 'opencode' });
+    expect(view.view).toMatchObject({ accountChoices: choices, providers: [], defaultModel: null });
+    expect(view.view?.selectedConnectionContextToken).toBeUndefined();
+    const directory = await fixture.port.loadProviderDirectory({ runtimeId: 'opencode' });
+    expect(directory.directory).toMatchObject({
+      accountChoices: choices,
+      entries: [],
+      totalCount: 0,
+    });
+    expect(directory.directory?.selectedConnectionContextToken).toBeUndefined();
+    expect(fixture.loadView).not.toHaveBeenCalled();
+    expect(fixture.loadProviderDirectory).not.toHaveBeenCalled();
+  });
+
+  it('still selects one admitted account without a saved connection', async () => {
+    const choice = { ...native, connected: false };
+    const fixture = setup([choice]);
+    const view = await fixture.port.loadView({ runtimeId: 'opencode' });
+    expect(fixture.loadView).toHaveBeenCalledExactlyOnceWith({
+      runtimeId: 'opencode',
+      connectionContextToken: choice.connectionContextToken,
+    });
+    expect(view.view?.selectedConnectionContextToken).toBe(choice.connectionContextToken);
+  });
+
   it('returns blocked choices without borrowing any catalog when all sources are unavailable', async () => {
     const choices = [managed, { ...native, unavailable: true }];
     const fixture = setup(choices);
