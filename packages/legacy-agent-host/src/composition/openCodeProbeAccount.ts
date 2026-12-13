@@ -233,8 +233,20 @@ export async function prepareOpenCodeProbeAccount(options: {
     originalAccount,
   } = options;
   if (options.inputMode && options.configurationPurpose) held();
-  if (options.withAccountRead && profile.nativeGeneration === 'v2') held();
-  const readAccount = options.withAccountRead ?? (<T>(read: () => T): T => read());
+  const withAccountRead = options.withAccountRead;
+  if (withAccountRead && profile.nativeGeneration === 'v2') held();
+  let readingAccount = false;
+  const readAccount = <T>(read: () => T): T => {
+    if (!withAccountRead || readingAccount) return read();
+    return withAccountRead(() => {
+      readingAccount = true;
+      try {
+        return read();
+      } finally {
+        readingAccount = false;
+      }
+    });
+  };
   const capturedInput = structuredClone(input);
   // Public probe aliases are decoded by the same existing selector; private account reads stay native.
   const captureProfile =
@@ -251,19 +263,25 @@ export async function prepareOpenCodeProbeAccount(options: {
   let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined = undefined;
   const check = () => {
     assertOperationOriginal();
-    target.assertMatches(profile);
     const currentOrigin = preparationOrigin;
-    if (
-      !isCurrent() ||
-      !managementValuesEqual(input, capturedInput) ||
-      !managementValuesEqual(suppliedOrigin ?? null, origin ?? null) ||
-      (currentOrigin && !readAccount(() => currentOrigin.isCurrent())) ||
-      (original &&
-        (original.selectionFingerprintKdf === undefined ||
-          !managementValuesEqual(original.selectionFingerprintKdf, target.fingerprintKdf) ||
-          !managementValuesEqual(original, capturedOriginal)))
-    )
-      held();
+    const inspect = () => {
+      target.assertMatches(profile);
+      if (
+        !isCurrent() ||
+        !managementValuesEqual(input, capturedInput) ||
+        !managementValuesEqual(suppliedOrigin ?? null, origin ?? null) ||
+        (currentOrigin && !currentOrigin.isCurrent()) ||
+        (original &&
+          (original.selectionFingerprintKdf === undefined ||
+            !managementValuesEqual(original.selectionFingerprintKdf, target.fingerprintKdf) ||
+            !managementValuesEqual(original, capturedOriginal)))
+      )
+        held();
+    };
+    // The original policy read already requires a full observation. Keep the other
+    // synchronous source checks inside that same bracket, without grouping admission.
+    if (currentOrigin) readAccount(inspect);
+    else inspect();
   };
   const lifetime = () => {
     target.assertMatches(profile);
@@ -326,9 +344,10 @@ export async function prepareOpenCodeProbeAccount(options: {
     )
   );
   if (!captured) held();
-  // Each later read gets its own bracket. No result is reused across a call or an await.
+  // A later standalone read gets a fresh bracket. Inside a composite read, every
+  // raw source check still executes; only its enclosing authority bracket is shared.
   const originalSource = captured.source;
-  const source: CapturedOpenCodeAccount = options.withAccountRead
+  const source: CapturedOpenCodeAccount = withAccountRead
     ? {
         ...originalSource,
         isCurrent: () => {
@@ -371,7 +390,9 @@ export async function prepareOpenCodeProbeAccount(options: {
   } finally {
     check();
   }
-  prepared.assertMatches(profile, source);
+  // assertMatches reads both the retained and supplied original source. Neither
+  // read is an effect or KDF; share only their enclosing synchronous observation.
+  readAccount(() => prepared.assertMatches(profile, source));
   check();
   return prepared;
 }

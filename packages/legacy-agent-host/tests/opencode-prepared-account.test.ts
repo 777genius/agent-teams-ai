@@ -148,7 +148,14 @@ test('V1 account identity derives the complete configured raw key under the orig
 
 test('V1 preparation groups nested synchronous account reads without sharing proof across operations', testOptions, async t => {
   const f = await fixture(t), target = await f.target(), before = f.bytes();
-  let depth = 0, authorityReads = 0, nestedReads = 0, brackets = 0;
+  let depth = 0, authorityReads = 0, nestedReads = 0, brackets = 0, compositeReads = 0;
+  const assertMatches = PreparedOpenCodeAccount.prototype.assertMatches;
+  t.mock.method(PreparedOpenCodeAccount.prototype, 'assertMatches', function (
+    this: PreparedOpenCodeAccount, ...args: Parameters<typeof assertMatches>
+  ) {
+    if (depth) compositeReads++;
+    return assertMatches.apply(this, args);
+  });
   const isCurrent = () => {
     if (depth) nestedReads++;
     else authorityReads++;
@@ -178,6 +185,7 @@ test('V1 preparation groups nested synchronous account reads without sharing pro
   assert.equal(account.digest, first.digest);
   assert.deepEqual(account.fingerprintKdf, first.fingerprintKdf);
   assert.ok(brackets > 0 && nestedReads > 0, 'the original nested checks still run');
+  assert.equal(compositeReads, 1, 'the final identity comparison shares one enclosing observation');
   assert.ok(authorityReads < baseline, 'synchronous account reads share the owning bracket');
   assert.equal(depth, 0);
   assert.deepEqual(f.bytes(), before);
@@ -201,6 +209,37 @@ test('V1 synchronous account read cannot publish after closing authority is revo
     },
   }), held);
   assert.equal(entered, true);
+});
+
+test('V1 final composite account read cannot publish after its closing owner is revoked', testOptions, async t => {
+  const f = await fixture(t), target = await f.target();
+  let reading = false, completed = false;
+  const assertMatches = PreparedOpenCodeAccount.prototype.assertMatches;
+  t.mock.method(PreparedOpenCodeAccount.prototype, 'assertMatches', function (
+    this: PreparedOpenCodeAccount, ...args: Parameters<typeof assertMatches>
+  ) {
+    assertMatches.apply(this, args);
+    if (reading) completed = true;
+  });
+  await assert.rejects(prepareOpenCodeProbeAccount({
+    profile: f.profile, input: f.input, target, isCurrent: f.isCurrent,
+    assertOperationOriginal() {
+      assert.equal(reading, false, 'preparation authority stays outside the read');
+      f.assertLifetime();
+    },
+    withAccountRead<T>(read: () => T): T {
+      assert.equal(reading, false, 'nested source checks do not reopen the enclosing bracket');
+      f.assertLifetime();
+      reading = true;
+      let result: T;
+      try { result = read(); } finally { reading = false; }
+      if (completed) f.revoke();
+      f.assertLifetime();
+      return result;
+    },
+  }), held);
+  assert.equal(completed, true, 'the actual final source comparison ran before refusal');
+  assert.equal(reading, false);
 });
 
 test('V2 prepared configuration is the exact bound session capture while strict account freshness sees a later Save', testOptions, async t => {
