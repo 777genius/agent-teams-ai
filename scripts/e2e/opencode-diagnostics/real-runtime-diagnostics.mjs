@@ -39,6 +39,9 @@ function projectHostStage(row) {
           'capture-failed', 'initialize-failed', 'prepare-failed', 'admission-failed',
           'prepare-source-failed', 'prepare-target-profile-failed',
           'prepare-win-launcher-failed', 'prepare-final-current-failed',
+          'prepare-win-local-failed', 'prepare-win-bridge-failed', 'prepare-win-request-failed',
+          'prepare-win-reply-refused', 'prepare-win-reply-unknown', 'prepare-win-reply-invalid',
+          'prepare-win-reply-unavailable', 'prepare-win-settlement-failed', 'prepare-win-post-failed',
           'v1-read-failed', 'v1-result-failed', 'failure-truncated'].includes(value.phase)))) return;
     return { kind: 'catalog', phase: value.phase, inputKind: value.inputKind };
   }

@@ -31,7 +31,9 @@ import {
 import type { RpcRequest } from '../dist/contracts.js';
 import type {
   HostCustodyPort,
+  HostCustodyReply,
   HostCustodyRequestContext,
+  HostCustodySettlement,
 } from '../dist/owned-process/hostCustody.js';
 import type {
   OwnedLaunchPort,
@@ -125,6 +127,147 @@ function client(bound = true) {
     });
   return { transport, sent, receive, hint };
 }
+
+function privateLauncherRefusal() {
+  return Object.freeze(Object.defineProperties({}, Object.fromEntries(
+    ['message', 'code', 'stack'].map(name => [name, {
+      get() { assert.fail('Diagnostics must not inspect the original private refusal'); },
+    }])
+  )));
+}
+
+test('launcher observation preserves an exact local refusal and distinguishes a missing original bridge', (t) => {
+  const original = launcherFixture();
+  t.after(() => original.close());
+  const f = client(), refusal = privateLauncherRefusal(), observed: string[] = [];
+  const input = {
+    identity: original.identity,
+    assertOriginal: original.options.assertOriginal,
+    assertPreparing() { throw refusal; },
+    observePreparation(phase: string) { observed.push(phase); throw refusal; },
+  };
+  try {
+    assert.throws(() => new HostWindowsLaunch(() => f.transport).prepareLauncher(input),
+      error => error === refusal);
+    assert.deepEqual(observed, ['prepare-win-local-failed']);
+    assert.equal(f.sent.length, 0);
+    observed.length = 0;
+    assert.throws(() => new HostWindowsLaunch(() => undefined).prepareLauncher({
+      ...input, assertPreparing: original.options.assertOriginal,
+    }), /Original Main custody unavailable/);
+    assert.deepEqual(observed, ['prepare-win-local-failed', 'prepare-win-bridge-failed']);
+    assert.equal(f.sent.length, 0);
+  } finally { f.transport.seal(); }
+});
+
+const launcherReplyCases: ReadonlyArray<{ phase: string; reply: HostCustodyReply }> = [
+  { phase: 'prepare-win-reply-refused', reply: { status: 'refused' } },
+  { phase: 'prepare-win-reply-unknown', reply: { status: 'unknown' } },
+  { phase: 'prepare-win-reply-unavailable', reply: {
+    status: 'completed', value: { operation: 'qualify-launcher', outcome: { state: 'unavailable' } },
+  } },
+];
+for (const { phase, reply } of launcherReplyCases) test(`launcher observation retains ${phase} without replacing original settlement`, async (t) => {
+  const original = launcherFixture();
+  t.after(() => original.close());
+  const f = client(), observed: string[] = [];
+  try {
+    const flight = new HostWindowsLaunch(() => f.transport).prepareLauncher({
+      identity: original.identity,
+      assertOriginal: original.options.assertOriginal,
+      assertPreparing: original.options.assertOriginal,
+      observePreparation(value) { observed.push(value); },
+    });
+    let settled = false;
+    void flight.settlement.then(() => { settled = true; });
+    assert.equal(f.sent.length, 1);
+    const request = hostCustodyRequestSchema.parse(f.sent[0]);
+    assert.equal(request.params.call.operation, 'qualify-launcher');
+    assert.equal(f.receive({ jsonrpc: '2.0', id: request.id, result: { binding, reply } }), true);
+    await assert.rejects(flight.result, /Original Main custody unavailable/);
+    assert.deepEqual(observed, ['prepare-win-local-failed', 'prepare-win-bridge-failed',
+      'prepare-win-request-failed', phase]);
+    if (reply.status === 'unknown') {
+      assert.equal(settled, false, 'Observation cannot confirm the original ambiguous reply');
+      f.receive({ jsonrpc: '2.0', id: request.id, result: { binding, reply: {
+        status: 'completed', value: { operation: 'qualify-launcher', outcome: { state: 'unavailable' } },
+      } } });
+    }
+    assert.deepEqual(await flight.settlement, { confirmed: true });
+    assert.equal(f.sent.length, 1, 'Observation neither retries nor issues a second request');
+  } finally { f.transport.seal(); }
+});
+
+test('throwing launcher observers preserve request, reply, settlement, currentness and actual prepared success', async (t) => {
+  const original = launcherFixture();
+  t.after(() => original.close());
+  const owner = new RetainedWindowsCustody({
+    ...original.options,
+    selectBroker() { assert.fail('Qualification cannot select a native broker'); },
+    async verifyLaunch() { assert.fail('Qualification cannot prepare a native process'); },
+    createPort() { assert.fail('Qualification cannot allocate a native port'); },
+  });
+  const signal = new AbortController(), ownedBinding = { ...binding, mainEpoch: owner.mainEpoch };
+  const port = owner.attach({
+    profileId: 'TEST-profile', originalLauncherSource: original.originalLauncherSource,
+    binding: ownedBinding, signal: signal.signal, hostExited: new Promise<void>(() => {}),
+  });
+  const refusal = privateLauncherRefusal();
+  try {
+    const launcher = await original.qualify(port);
+    for (const mode of ['request', 'reply-invalid', 'settlement', 'post', 'success'] as const) {
+      const f = client(false), observed: string[] = [];
+      assert.equal(f.transport.bind(ownedBinding), true);
+      let checks = 0;
+      const input = {
+        identity: original.identity,
+        assertOriginal: original.options.assertOriginal,
+        assertPreparing() { if (++checks === 3 && mode === 'post') throw refusal; },
+        observePreparation(phase: string) { observed.push(phase); throw refusal; },
+      };
+      // Defensive terminal guards are exercised at the existing private qualifier seam.
+      // The success case below uses the actual transport and actual Main qualification.
+      const qualify: HostCustodyClient['qualifyLauncher'] = (build, deadline) => {
+        assert.equal(deadline, undefined);
+        if (mode === 'request') throw refusal;
+        build(performance.now() + 1000);
+        const reply: HostCustodyReply = mode === 'reply-invalid'
+          ? { status: 'completed', value: { operation: 'allocate', state: 'allocated' } }
+          : { status: 'completed', value: { operation: 'qualify-launcher', outcome: { state: 'prepared', launcher } } };
+        return { result: Promise.resolve(reply), settlement: Promise.resolve<HostCustodySettlement>(
+          mode === 'settlement' ? { confirmed: false } : { confirmed: true }
+        ) };
+      };
+      const mocked = mode === 'success' ? undefined : t.mock.method(f.transport, 'qualifyLauncher', qualify);
+      try {
+        const bridge = new HostWindowsLaunch(() => f.transport);
+        const first = ['prepare-win-local-failed', 'prepare-win-bridge-failed', 'prepare-win-request-failed'];
+        if (mode === 'request') {
+          assert.throws(() => bridge.prepareLauncher(input), error => error === refusal);
+          assert.deepEqual(observed, first); assert.equal(checks, 1); assert.equal(f.sent.length, 0);
+          continue;
+        }
+        const flight = bridge.prepareLauncher(input);
+        if (mode === 'success') {
+          assert.equal(f.sent.length, 1);
+          const request = hostCustodyRequestSchema.parse(f.sent[0]);
+          const value = await port.handle(request.params.call, original.context());
+          assert.equal(f.receive({ jsonrpc: '2.0', id: request.id,
+            result: { binding: ownedBinding, reply: { status: 'completed', value } } }), true);
+          const prepared = await flight.result;
+          prepared.assertCurrent(); assert.deepEqual(prepared.launcher, launcher);
+        } else if (mode === 'post') await assert.rejects(flight.result, error => error === refusal);
+        else await assert.rejects(flight.result, /Original Main custody unavailable/);
+        assert.deepEqual(await flight.settlement, { confirmed: mode !== 'settlement' });
+        assert.equal(checks, mode === 'success' || mode === 'post' ? 3 : 2);
+        assert.equal(f.sent.length, mode === 'success' ? 1 : 0);
+        assert.deepEqual(observed, [...first, ...(mode === 'reply-invalid'
+          ? ['prepare-win-reply-invalid'] : mode === 'settlement' ? ['prepare-win-settlement-failed']
+            : ['prepare-win-settlement-failed', 'prepare-win-post-failed'])]);
+      } finally { mocked?.mock.restore(); f.transport.seal(); }
+    }
+  } finally { assert.equal(await owner.close(), true); signal.abort(); }
+});
 
 test('only launcher qualification waits for the original binding and generic unknown retains settlement', async (t) => {
   const original = launcherFixture();
