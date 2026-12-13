@@ -1525,6 +1525,15 @@ await test(
       'valid',
       'no preparation',
       'partial preparation',
+      'native addition',
+      'native addition wrong fingerprint',
+      'native addition foreign capture',
+      'native addition wrong attempt',
+      'native addition duplicate member',
+      'live addition',
+      'live addition pending',
+      'live addition wrong digest',
+      'live addition wrong attempt',
       'private reason',
       'unbound failed',
       'unbound skipped',
@@ -1686,6 +1695,51 @@ await test(
           if (scenario === 'no preparation') Reflect.deleteProperty(body, 'preparation');
           if (scenario === 'partial preparation') Reflect.deleteProperty(body.preparation, 'members');
           if (scenario === 'wrong roster') body.preparation.sourceRosterRevision = 'old-roster';
+          if (scenario.startsWith('native addition') || scenario.startsWith('live addition')) {
+            const native = scenario.startsWith('native addition');
+            const memberId = scenario === 'native addition duplicate member'
+              ? body.members[0]!.memberId : 'added-member';
+            const member = {
+              memberId, skipped: false,
+              binding: { backendId: 'desktop-host', teamId: scope.teamId,
+                runId: 'original-launch', memberId, generation: 'addition-generation' },
+              configurationDigest: 'a'.repeat(64), configRevision: 'addition-config',
+              contextDigest: 'b'.repeat(64), timeoutMs: 5000,
+            };
+            const commandId = 'addition-command';
+            const rosterRevision = 'c'.repeat(64), requestDigest = 'd'.repeat(64);
+            const sourceCaptureDigest = digest(JSON.stringify(body.definition.capture));
+            const capture = {
+              schemaVersion: 1, commandId, launchId: 'original-launch',
+              member: { memberId, name: 'live-managed', role: 'member', settings: 'PRIVATE_ADDITION' },
+              configurationRevision: rosterRevision,
+              requestDigest, expectedRevision: rosterRevision, sourceCaptureDigest, previous: null,
+            };
+            if (scenario === 'native addition foreign capture') capture.launchId = 'other-launch';
+            const intent = { kind: 'add', commandId, launchId: 'original-launch', memberId,
+              source: null, previous: null, expectedRevision: rosterRevision, requestDigest, sourceCaptureDigest };
+            if (native) {
+              const input = { commandId, inputAuthority: 'e'.repeat(64), rosterRevision, member, capture };
+              Object.assign(body, { nativeAdditions: [{ ...input, fingerprint:
+                scenario === 'native addition wrong fingerprint' ? '0'.repeat(64) : digest(JSON.stringify(input)) }] });
+            } else {
+              Object.assign(body, { liveMembership: [{ intent, fingerprint: digest(JSON.stringify(intent)),
+                phase: scenario === 'live addition pending' ? 'captured' : 'selected',
+                rosterRevision, selected: member, capture, captureDigest:
+                  scenario === 'live addition wrong digest' ? '0'.repeat(64) : digest(JSON.stringify(capture)) }] });
+            }
+            if (scenario !== 'native addition duplicate member') {
+              const attemptId = scenario.endsWith('wrong attempt') ? 'foreign-attempt' :
+                native ? 'native-add-' + digest(JSON.stringify({ commandId, memberId })) :
+                  'live-' + digest(JSON.stringify(commandId));
+              body.definition.members.push(member);
+              body.members.push({ memberId, currentAttemptId: attemptId,
+                attempts: [{ ...body.members[1]!.attempts[0]!, attemptId }] });
+            }
+            body.definition.rosterRevision = digest(JSON.stringify({
+              scope: body.definition.rosterScope, members: body.definition.members,
+            }));
+          }
           if (scenario === 'wrong run') body.definition.launchId = 'old-launch';
           if (scenario === 'foreign owner root')
             binding.owner.storageRoot = path.join(root, 'foreign');
@@ -1766,14 +1820,19 @@ await test(
           assert(!JSON.stringify(observed).includes('PRIVATE'));
           assert(!JSON.stringify(observed).includes(root));
           assert.equal(await readFile(bindingFile, 'utf8'), originalBinding);
-          if (['valid', 'no preparation', 'partial preparation', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
+          if (['valid', 'no preparation', 'partial preparation', 'native addition', 'live addition', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
             assert.equal(observed.code, 'observed');
             assert(observed.record);
             const members = observed.record.members as Record<string, unknown>[];
             assert.deepEqual(
               members.map((row) => row.memberName),
-              ['team-lead', 'metered']
+              ['team-lead', 'metered', ...(['native addition', 'live addition'].includes(scenario) ? ['live-managed'] : [])]
             );
+            if (scenario === 'native addition' || scenario === 'live addition') {
+              assert.equal(members[2]!.storedStatus, 'pending-bootstrap');
+              assert.equal(members[2]!.claimed, true);
+              assert.equal(members[2]!.storedReason, 'opening');
+            }
             assert.equal(
               members[0]!.storedReason,
               scenario === 'private reason'

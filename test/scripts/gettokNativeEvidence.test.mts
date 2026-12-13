@@ -99,7 +99,7 @@ await test('structured evidence redaction preserves typed false values and exact
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(value)));
 });
 
-for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline']) {
+for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline', 'rename deadline']) {
   await test(
     `fixture evidence publishes only complete JSON: ${fault}`,
     {
@@ -174,6 +174,10 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline']) {
           async function (this: FileHandle, ...args: Parameters<FileHandle['writeFile']>) {
             closedDescriptor = () => this.fd;
             staging = await readlink(`/proc/self/fd/${this.fd}`);
+            if (fault === 'rename deadline') {
+              await Reflect.apply(fileWrite, this, args);
+              return;
+            }
             if (fault === 'close deadline') {
               await Reflect.apply(fileWrite, this, args);
               const close = this.close.bind(this);
@@ -196,6 +200,14 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline']) {
             );
           }
         );
+        const pathRename = fsPromises.rename;
+        t.mock.method(fsPromises, 'rename', async (...args: Parameters<typeof pathRename>) => {
+          if (fault === 'rename deadline' && args[0] === staging) {
+            entered.resolve();
+            await gate.promise;
+          }
+          return Reflect.apply(pathRename, fsPromises, args);
+        });
         syncBuiltinESMExports();
         const persist = desktop.evidence;
         desktop.evidence = (file, value, deadline?: number) => {
@@ -280,6 +292,12 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline']) {
           assert.deepEqual(JSON.parse(await readFile(filename, 'utf8')), {
             complete: 'new',
             password: '[REDACTED]',
+          });
+        else if (fault === 'rename deadline')
+          assert.deepEqual(JSON.parse(await readFile(filename, 'utf8')), {
+            phase: 'before-desktop-stop',
+            observation: { diagnosticOnly: true, correlation: 'per-record-snapshot',
+              code: 'unknown', records: [], unstableCount: 0 },
           });
         else assert.equal(await readFile(filename, 'utf8'), previous);
       } finally {

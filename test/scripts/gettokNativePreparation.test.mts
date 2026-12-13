@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { StatOptions } from 'node:fs';
-import {
+import fsPromises, {
   appendFile,
   lstat,
   mkdir,
@@ -13,6 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -326,6 +327,43 @@ test(
     }
   }
 );
+
+for (const late of [false, true]) {
+  test(`final fixture-root rejection retains the original deadline classification: late=${late}`, {
+    skip: process.platform !== 'linux',
+  }, async (t) => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data'), logs = path.join(root, 'user-data', 'logs');
+    let reads = 0, now = 1000;
+    try {
+      await mkdir(data, { mode: 0o700 });
+      await mkdir(logs, { recursive: true, mode: 0o700 });
+      for (const name of ['app-errors.1.ndjson', 'app-errors.ndjson'])
+        await writeFile(path.join(logs, name), line(preparationRow()) + line(probeRow(1)));
+      const realpath = fsPromises.realpath;
+      t.mock.method(Date, 'now', () => now);
+      t.mock.method(fsPromises, 'realpath', async (...args: Parameters<typeof realpath>) => {
+        if (args[0] === data && ++reads === 4) {
+          if (late) now = 6000;
+          throw Object.assign(new Error('TEST-private-root-error'), { code: 'EIO' });
+        }
+        return Reflect.apply(realpath, fsPromises, args);
+      });
+      syncBuiltinESMExports();
+      const result = await observeOriginalHostProbeDiagnostics(data, 6000);
+      assert.equal(reads, 4, 'The refusal is at the final fixture-root check');
+      assert.equal(result.code, late ? 'observation_deadline' : 'operation_failed');
+      assert.deepEqual(result.events, []);
+      assert.equal(result.eventsTruncated, true);
+      assert.deepEqual(result.preparation, { events: [], truncated: true });
+      assert(!JSON.stringify(result).includes('TEST-private-root-error'));
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 for (const phase of ['after-first-readiness', 'after-failure'] as const) {
   for (const delayed of ['read', 'write']) {

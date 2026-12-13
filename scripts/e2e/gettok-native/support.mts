@@ -763,6 +763,9 @@ export async function createDesktopFixture(fixture: NativeFixture) {
       current();
       await file.close();
       file = undefined;
+      // The deadline bounds the caller's wait and the start of publication. Once
+      // submitted, a filesystem rename cannot be cancelled; it may finish after
+      // capture returns, but can only replace the artifact with complete JSON.
       current();
       await rename(temporary, path.join(dirs.evidence, name));
       owned = false;

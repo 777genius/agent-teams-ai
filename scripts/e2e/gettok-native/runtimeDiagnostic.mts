@@ -581,9 +581,12 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
     preparation.clear();
     return snapshot('receipt_limit');
   } catch (error) {
+    eventsTruncated ||= events.length > 0;
     events.length = 0;
     preparation.clear();
-    return snapshot(error instanceof DiagnosticFault ? error.code : 'operation_failed');
+    return snapshot(Date.now() >= deadline
+      ? 'observation_deadline'
+      : error instanceof DiagnosticFault ? error.code : 'operation_failed');
   }
 }
 
@@ -1157,6 +1160,57 @@ export async function observeOriginalLaunchReceipt(
       const expected = list(definition.members),
         members = list(value.members);
       const captured = list(record(definition.capture).members);
+      // Bounded projection of published addition identities, not a second launch validator.
+      const hash = (value: unknown): value is string =>
+        typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+      const additionCommands = new Set<string>();
+      const addCaptured = (member: Json, capture: Json, commandId: unknown, attemptId: string) => {
+        const identity = record(capture.member), binding = record(member.binding);
+        if (
+          !id(commandId) || additionCommands.has(commandId) ||
+          capture.schemaVersion !== 1 || capture.commandId !== commandId ||
+          capture.launchId !== selected.launchId || !id(member.memberId) ||
+          identity.memberId !== member.memberId || identity.role !== 'member' ||
+          typeof identity.name !== 'string' || !names.includes(identity.name) ||
+          member.skipped !== false || binding.backendId !== owner.ownerId ||
+          binding.teamId !== scope.teamId || binding.runId !== selected.launchId ||
+          binding.memberId !== member.memberId || !id(binding.generation) ||
+          !expected.some(row => row.memberId === member.memberId) ||
+          list(members.find(row => row.memberId === member.memberId)?.attempts, 65)[0]?.attemptId !== attemptId
+        ) return invalid();
+        additionCommands.add(commandId);
+        captured.push(identity);
+        if (captured.length > 16) throw new DiagnosticFault('receipt_limit');
+      };
+      for (const addition of value.nativeAdditions === undefined ? [] : list(value.nativeAdditions)) {
+        checkDiagnosticDeadline(deadline);
+        const { fingerprint, ...input } = addition;
+        const member = record(input.member), capture = record(input.capture);
+        if (!hash(input.inputAuthority) || !hash(input.rosterRevision) ||
+            capture.configurationRevision !== input.rosterRevision ||
+            fingerprint !== launchDigest(input)) invalid();
+        addCaptured(member, capture, input.commandId,
+          'native-add-' + launchDigest({ commandId: input.commandId, memberId: member.memberId }));
+      }
+      for (const row of value.liveMembership === undefined ? [] : list(value.liveMembership, 64)) {
+        checkDiagnosticDeadline(deadline);
+        const intent = record(row.intent);
+        // Restore/remove and uncommitted additions do not create a new captured member.
+        if (intent.kind !== 'add' || intent.source !== null ||
+            (row.phase !== 'selected' && row.phase !== 'compensated')) continue;
+        const capture = record(row.capture), member = record(row.selected);
+        if (intent.launchId !== selected.launchId || intent.previous !== null ||
+            intent.memberId !== member.memberId || !id(intent.commandId) ||
+            !hash(intent.requestDigest) || !hash(intent.expectedRevision) ||
+            !hash(intent.sourceCaptureDigest) || !hash(row.rosterRevision) ||
+            capture.requestDigest !== intent.requestDigest ||
+            capture.expectedRevision !== intent.expectedRevision ||
+            capture.sourceCaptureDigest !== intent.sourceCaptureDigest ||
+            capture.previous !== null ||
+            row.fingerprint !== launchDigest(intent) ||
+            row.captureDigest !== launchDigest(capture)) invalid();
+        addCaptured(member, capture, intent.commandId, 'live-' + launchDigest(String(intent.commandId)));
+      }
       for (const rows of [expected, members, captured])
         if (
           !rows.length ||

@@ -1164,13 +1164,18 @@ await test(
           }).then(() => {
             throw original;
           });
-          const failure = assert.rejects(pending, (error) => error === original);
+          let failureSettled = false;
+          const failure = assert.rejects(pending, (error) => error === original).then(() => {
+            failureSettled = true;
+          });
           try {
             await Promise.race([
               entered.promise,
               failure.then(() => assert.fail('Capture settled before the delayed binding read')),
             ]);
             t.mock.timers.tick(5000);
+            await flush();
+            assert.equal(failureSettled, true, 'Expiry releases capture before the binding stat settles');
             await failure;
             assert.equal(evidence.length, 1, 'The original failure classification is retained');
             assert.equal(evidence[0]?.name, 'launch-failure-diagnostics.json');
