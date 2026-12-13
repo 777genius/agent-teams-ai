@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
@@ -11,6 +15,7 @@ import {
   nativeLaunchDiagnostics,
 } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
 import { launchOwnedTeam } from '../../scripts/e2e/gettok-native/teamFlow.mts';
+import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -845,6 +850,158 @@ for (const writeFails of [false, true]) {
     assert(!JSON.stringify(diagnostic ?? null).includes(secret));
   });
 }
+
+await test(
+  'accepted launch preserves its failure when the durable original stores ready',
+  { skip: process.platform !== 'linux' },
+  async () => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data');
+    const backend = path.join(root, 'user-data', 'agent-backend');
+    const store = path.join(backend, 'host', 'store');
+    const journal = path.join(store, 'teams', 'original-project', '.host-owner', 'launches');
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    const scope = {
+      projectId: 'local',
+      workspaceId: 'local',
+      teamId: 'physical-team',
+      runId: 'source-run',
+      memberId: 'user',
+      generation: '1',
+    };
+    const binding = {
+      backendId: 'desktop-host',
+      teamId: scope.teamId,
+      runId: 'launch',
+      memberId: 'original-lead',
+      generation: '1',
+    };
+    const definition = {
+      launchId: 'launch',
+      rosterRevision: 'roster',
+      rosterScope: scope,
+      capture: { members: [{ memberId: binding.memberId, name: 'team-lead', settings: secret }] },
+      members: [{ memberId: binding.memberId, binding }],
+    };
+    try {
+      await mkdir(data, { mode: 0o700 });
+      await mkdir(path.join(backend, 'bindings'), { recursive: true, mode: 0o700 });
+      await mkdir(journal, { recursive: true, mode: 0o700 });
+      await writeFile(
+        path.join(backend, 'bindings', hash('project-owner') + '.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          handleId: 'project-owner',
+          owner: { ownerId: 'desktop-host', storageRoot: store },
+          scope,
+        }),
+        { mode: 0o600 }
+      );
+      await writeFile(
+        path.join(journal, hash(JSON.stringify('launch')) + '.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          definition,
+          fingerprint: hash(JSON.stringify(definition)),
+          startCommandId: 'original-start',
+          sourceRosterRevision: 'roster',
+          startedAtMs: 1,
+          members: [
+            {
+              memberId: binding.memberId,
+              currentAttemptId: 'original-attempt',
+              attempts: [
+                {
+                  attemptId: 'original-attempt',
+                  status: 'ready',
+                  reason: 'context-applied',
+                  claimed: true,
+                  noAllocation: false,
+                  nativeReady: true,
+                  contextApplied: true,
+                  usable: true,
+                  startedAtMs: 1,
+                  deadlineMs: 1000,
+                  privateError: secret,
+                },
+              ],
+            },
+          ],
+        }),
+        { mode: 0o600 }
+      );
+      const original = new Error(secret);
+      const evidence: { name: string; value: unknown }[] = [];
+      const calls: unknown[][] = [];
+      const lead = {
+        memberName: 'team-lead',
+        gatewayUsageRef: 'owned-lead',
+        managed: { modelId: 'gateway/model' },
+        managedModelRoute: 'gateway/model',
+      };
+      let runtimeReads = 0;
+      const page = hostRenderer({
+        gatewayProvider: { listGatewayBindings: () => [lead] },
+        teams: {
+          getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
+          getProjectContextView: () => ({
+            mode: 'per_project',
+            state: 'ready',
+            executionTeamName: hostExecution,
+          }),
+          getTeamAgentRuntime: () => {
+            if (runtimeReads++ === 0) return { members: {} };
+            throw original;
+          },
+          getLaunchFailureDiagnostics: (...args) => {
+            calls.push(args);
+            throw new Error(secret);
+          },
+        },
+      });
+      const desktop = {
+        page,
+        dirs: { sandbox: '/TEST-owned-project', data },
+        evidence: async (name: string, value: unknown) => {
+          evidence.push({ name, value });
+        },
+      } as unknown as DesktopFixture;
+      await assert.rejects(
+        () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
+        (error) => error === original
+      );
+      assert.deepEqual(
+        calls,
+        [[hostTeam, hostRun]],
+        'No additional Host status or control request'
+      );
+      const retained = evidence.find(
+        (row) => row.name === 'runtime-launch-owner-after-failure.json'
+      )?.value as
+        | {
+            runId: string;
+            observation: {
+              diagnosticOnly: boolean;
+              code: string;
+              record: { members: { storedStatus: string }[] };
+            };
+          }
+        | undefined;
+      assert(
+        retained,
+        'Retain durable owner facts when the original composite diagnostic is unavailable'
+      );
+      assert.equal(retained.runId, hostRun);
+      assert.equal(retained.observation.diagnosticOnly, true);
+      assert.equal(retained.observation.code, 'observed');
+      assert.equal(retained.observation.record.members[0]?.storedStatus, 'ready');
+      assert(!JSON.stringify(retained).includes(secret));
+      assert(!JSON.stringify(retained).includes(root));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 await test('a rejected launch before acceptance does not query another latest pack', async () => {
   const original = new Error(secret);

@@ -28,6 +28,7 @@ import {
   observeNativeLifecycle,
   observeOriginalHostProbeDiagnostics,
   observeOriginalModelProbeReceipts,
+  observeOriginalLaunchReceipt,
   projectOriginalHostProbeEvent,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 
@@ -1068,6 +1069,254 @@ await test(
           } finally {
             observation.mock.restore();
           }
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      });
+    }
+  }
+);
+
+await test(
+  'durable launch snapshots select only the original bounded fixture journal',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    for (const scenario of [
+      'valid',
+      'private reason',
+      'missing',
+      'wrong scope',
+      'wrong roster',
+      'wrong run',
+      'foreign owner root',
+      'wrong handle',
+      'symlink',
+      'hardlink',
+      'oversize',
+      'binding limit',
+      'ambiguous',
+      'directory limit',
+      'member limit',
+      'missing marker',
+      'one replacement',
+      'two replacements',
+    ]) {
+      await t.test(scenario, async (t) => {
+        const root = await createNativeFixtureRoot(os.tmpdir()),
+          data = path.join(root, 'data');
+        const backend = path.join(root, 'user-data', 'agent-backend'),
+          store = path.join(backend, 'host', 'store');
+        const directory = path.join(store, 'teams', 'physical-project', '.host-owner', 'launches');
+        const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+        const selectedRun =
+          'host-run:' +
+          encodeURIComponent(
+            JSON.stringify(['original-handle', 'original-launch', 'original-roster'])
+          );
+        const filename = path.join(directory, digest(JSON.stringify('original-launch')) + '.json');
+        const bindingFile = path.join(backend, 'bindings', digest('original-handle') + '.json');
+        const scope = {
+          projectId: 'local',
+          workspaceId: 'local',
+          teamId: 'physical-team',
+          runId: 'registry-run',
+          memberId: 'user',
+          generation: '1',
+        };
+        const definitions = ['team-lead', 'metered'].map((name, index) => ({
+          memberId: `original-member-${index}`,
+          name,
+          binding: {
+            backendId: 'desktop-host',
+            teamId: scope.teamId,
+            runId: 'original-launch',
+            memberId: `original-member-${index}`,
+            generation: 'original-generation',
+          },
+        }));
+        const body = {
+          schemaVersion: 1,
+          definition: {
+            launchId: 'original-launch',
+            rosterRevision: 'original-roster',
+            rosterScope: { ...scope },
+            capture: {
+              members: definitions.map(({ memberId, name }) => ({
+                memberId,
+                name,
+                settings: 'PRIVATE_SETTINGS',
+              })),
+            },
+            members: definitions.map(({ name: _name, ...value }) => value),
+          },
+          fingerprint: '',
+          startCommandId: 'original-start',
+          startedAtMs: 1000,
+          sourceRosterRevision: 'original-roster',
+          initialPrompt: 'PRIVATE_PROMPT',
+          preparation: {
+            sourceRosterRevision: 'original-roster',
+            members: [{ configuration: 'PRIVATE_CONFIGURATION' }],
+          },
+          members: definitions.map(({ memberId }, index) => ({
+            memberId,
+            currentAttemptId: 'original-attempt',
+            attempts: [
+              {
+                attemptId: 'original-attempt',
+                hostIncarnation: 'PRIVATE_HOST',
+                status: 'pending-bootstrap',
+                reason: index === 0 ? 'preparing' : 'opening',
+                claimed: index !== 0,
+                noAllocation: index === 0,
+                nativeReady: false,
+                contextApplied: false,
+                usable: false,
+                startedAtMs: 1000,
+                deadlineMs: 2000,
+                privateError: 'PRIVATE_ERROR',
+              },
+            ],
+          })),
+        };
+        const binding = {
+          schemaVersion: 1,
+          handleId: 'original-handle',
+          owner: { ownerId: 'desktop-host', storageRoot: store },
+          scope,
+        };
+        const publish = async (target: string, value = body) => {
+          value.fingerprint = digest(JSON.stringify(value.definition));
+          await writeFile(target, JSON.stringify(value), { mode: 0o600 });
+        };
+        try {
+          await mkdir(data, { mode: 0o700 });
+          await mkdir(path.dirname(bindingFile), { recursive: true, mode: 0o700 });
+          await mkdir(directory, { recursive: true, mode: 0o700 });
+          // TeamOwnerStore does not impose 0700 on every child, within its private Host root.
+          await chmod(path.dirname(directory), 0o755);
+          if (scenario === 'private reason')
+            body.members[0]!.attempts[0]!.reason = 'PRIVATE_UNKNOWN_REASON';
+          if (scenario === 'wrong scope') body.definition.rosterScope.teamId = 'other-team';
+          if (scenario === 'wrong roster') body.preparation.sourceRosterRevision = 'old-roster';
+          if (scenario === 'wrong run') body.definition.launchId = 'old-launch';
+          if (scenario === 'foreign owner root')
+            binding.owner.storageRoot = path.join(root, 'foreign');
+          if (scenario === 'wrong handle') binding.handleId = 'other-handle';
+          if (scenario === 'member limit')
+            body.members = Array.from({ length: 17 }, () => body.members[0]!);
+          await writeFile(
+            bindingFile,
+            JSON.stringify(binding) + (scenario === 'binding limit' ? ' '.repeat(16_384) : ''),
+            { mode: 0o600 }
+          );
+          await publish(filename);
+          if (scenario === 'missing')
+            await rename(
+              filename,
+              path.join(directory, digest(JSON.stringify('previous-launch')) + '.json')
+            );
+          if (scenario === 'missing marker') await rm(path.join(root, '.gettok-native-e2e-owner'));
+          if (scenario === 'oversize') await writeFile(filename, ' '.repeat(1024 * 1024 + 1));
+          if (scenario === 'symlink' || scenario === 'hardlink') {
+            const original = path.join(directory, 'private-original');
+            await rename(filename, original);
+            if (scenario === 'symlink') await symlink(original, filename);
+            else await link(original, filename);
+          }
+          if (scenario === 'ambiguous') {
+            const other = path.join(store, 'teams', 'copied-project', '.host-owner', 'launches');
+            await mkdir(other, { recursive: true, mode: 0o700 });
+            await publish(path.join(other, path.basename(filename)));
+          }
+          if (scenario === 'directory limit')
+            for (let index = 0; index < 64; index++)
+              await mkdir(path.join(store, 'teams', `other-${index}`));
+          let replacements = 0;
+          if (scenario.endsWith('replacement') || scenario.endsWith('replacements')) {
+            let inode = (await lstat(filename)).ino;
+            const sample = await open(filename, 'r');
+            const prototype: Pick<FileHandle, 'stat'> = Object.getPrototypeOf(sample);
+            await sample.close();
+            const stat = prototype.stat,
+              counts = new Map<number, number>();
+            t.mock.method(
+              prototype,
+              'stat',
+              async function (this: FileHandle, options?: StatOptions) {
+                const result = await stat.call(this, options);
+                if (typeof result.ino === 'number' && result.ino === inode) {
+                  const count = (counts.get(inode) ?? 0) + 1;
+                  counts.set(inode, count);
+                  if (count === 2 && replacements < (scenario === 'one replacement' ? 1 : 2)) {
+                    const temporary = path.join(directory, '.tmp-original');
+                    body.members[0]!.attempts[0]!.reason = 'opening';
+                    body.members[0]!.attempts[0]!.claimed = true;
+                    body.members[0]!.attempts[0]!.noAllocation = false;
+                    await publish(temporary);
+                    await rename(temporary, filename);
+                    inode = (await lstat(filename)).ino;
+                    replacements++;
+                    return stat.call(this, options);
+                  }
+                }
+                return result;
+              }
+            );
+          }
+          const originalBinding = await readFile(bindingFile, 'utf8');
+          const beforeObservation = Date.now();
+          const observed = await observeOriginalLaunchReceipt(data, selectedRun);
+          assert.equal(observed.diagnosticOnly, true);
+          assert.equal(observed.correlation, 'original-run-durable-snapshot');
+          assert.equal(new Date(observed.capturedAt).toISOString(), observed.capturedAt);
+          assert(
+            Date.parse(observed.capturedAt) >= beforeObservation &&
+              Date.parse(observed.capturedAt) <= Date.now()
+          );
+          assert(!JSON.stringify(observed).includes('PRIVATE'));
+          assert(!JSON.stringify(observed).includes(root));
+          assert.equal(await readFile(bindingFile, 'utf8'), originalBinding);
+          if (['valid', 'private reason', 'one replacement'].includes(scenario)) {
+            assert.equal(observed.code, 'observed');
+            assert(observed.record);
+            const members = observed.record.members as Record<string, unknown>[];
+            assert.deepEqual(
+              members.map((row) => row.memberName),
+              ['team-lead', 'metered']
+            );
+            assert.equal(
+              members[0]!.storedReason,
+              scenario === 'private reason'
+                ? null
+                : scenario === 'one replacement'
+                  ? 'opening'
+                  : 'preparing'
+            );
+            assert.equal(members[0]!.claimed, scenario === 'one replacement');
+            assert.equal(members[1]!.storedReason, 'opening');
+            assert.equal(members[1]!.claimed, true);
+            assert.equal(observed.record.configurationPreparationPublished, true);
+            assert.equal(observed.record.storedCapturePhase, null);
+            assert(!Object.hasOwn(observed.record, 'ready'));
+          } else {
+            const expected =
+              scenario === 'missing'
+                ? 'original_receipt_missing'
+                : scenario === 'ambiguous'
+                  ? 'original_receipt_ambiguous'
+                  : scenario === 'missing marker'
+                    ? 'owner_unverified'
+                    : scenario.includes('limit') || scenario === 'oversize'
+                      ? 'receipt_limit'
+                      : ['wrong scope', 'wrong roster', 'wrong run'].includes(scenario)
+                        ? 'source_mismatch'
+                        : 'receipt_invalid';
+            assert.equal(observed.code, expected);
+            assert.equal(observed.record, null);
+          }
+          if (scenario === 'one replacement' || scenario === 'two replacements')
+            assert.equal(replacements, scenario === 'one replacement' ? 1 : 2);
         } finally {
           await rm(root, { recursive: true, force: true });
         }

@@ -3,6 +3,7 @@ import { serializedFunction } from '../release-updater/serialized-function.mts';
 import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { invoke, poll, withDeadline } from './support.mts';
+import { observeOriginalLaunchReceipt } from './runtimeDiagnostic.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type {
@@ -178,7 +179,7 @@ export async function nativeLaunchDiagnostics(
 }
 
 export async function captureNativeLaunchDiagnostics(
-  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  desktop: Pick<DesktopFixture, 'page' | 'evidence' | 'dirs'>,
   teamName: string,
   runId: string
 ): Promise<void> {
@@ -203,6 +204,16 @@ export async function captureNativeLaunchDiagnostics(
     } catch (error) {
       // A changed/closed Host view can reject every read. Preserve a finite
       // observation without replacing the original launch failure with this one.
+      try {
+        await desktop.evidence('runtime-launch-owner-after-failure.json', {
+          phase: 'before-desktop-stop',
+          teamName,
+          runId,
+          observation: await observeOriginalLaunchReceipt(desktop.dirs.data, runId),
+        });
+      } catch {
+        /* A durable snapshot never replaces the original launch failure. */
+      }
       await desktop.evidence('launch-failure-diagnostics.json', {
         source: 'captured-host',
         teamName,
