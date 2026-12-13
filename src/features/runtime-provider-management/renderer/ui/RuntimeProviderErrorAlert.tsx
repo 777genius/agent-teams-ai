@@ -231,6 +231,13 @@ export const RuntimeProviderErrorAlert = ({
   return (
     <div
       data-testid={testId}
+      data-diagnostic-report-id={
+        diagnostics?.stage === 'version_probe' &&
+        typeof diagnostics.reportId === 'string' &&
+        /^oc-[a-f0-9]{32}$/.test(diagnostics.reportId)
+          ? diagnostics.reportId
+          : undefined
+      }
       role="alert"
       className="flex w-full min-w-0 items-start gap-2 rounded-md border px-3 py-2 text-xs"
       style={{

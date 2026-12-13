@@ -98,6 +98,7 @@ export async function verifyFixtureDataRoot(dataRoot: string, deadline?: number)
         path.join(root, marker),
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
       );
+      let ownerMatches = false;
       try {
         checkDiagnosticDeadline(deadline);
         const metadata = await file.stat();
@@ -111,11 +112,13 @@ export async function verifyFixtureDataRoot(dataRoot: string, deadline?: number)
         ) {
           const owner = await file.readFile('utf8');
           checkDiagnosticDeadline(deadline);
-          if (owner === root) return;
+          ownerMatches = owner === root;
         }
       } finally {
         await file.close();
       }
+      checkDiagnosticDeadline(deadline);
+      if (ownerMatches) return;
     } catch (error) {
       if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
       checkDiagnosticDeadline(deadline);
@@ -771,7 +774,8 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
       const { digest, ...body } = value;
       const publicId = (id: unknown): id is string =>
         typeof id === 'string' && id.length > 0 && id.length <= 256;
-      const decision = record(record(body.readiness).evidence).decision;
+      const readiness = record(body.readiness);
+      const decision = record(readiness.evidence).decision;
       if (
         receiptSize > 65_536 ||
         digest !== managementDigest(body) ||
@@ -788,8 +792,16 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
         ((body.phase === 'completed' || body.phase === 'cancelled') && body.resourceHeld) ||
         !Number.isSafeInteger(body.expiresAt) ||
         Number(body.expiresAt) <= 0 ||
+        (body.purpose === 'native-local-readiness-v1' &&
+          body.phase === 'completed' && body.readiness === undefined) ||
         (body.readiness !== undefined &&
-          (body.phase !== 'completed' ||
+          (body.purpose !== 'native-local-readiness-v1' ||
+            body.phase !== 'completed' ||
+            ![readiness.context, readiness.selectionDigest].every(
+              (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+            ) ||
+            readiness.context !== body.context ||
+            readiness.selectionDigest !== body.selectionDigest ||
             (decision !== 'allow' && decision !== 'block') ||
             body.ok !== (decision === 'allow')))
       )

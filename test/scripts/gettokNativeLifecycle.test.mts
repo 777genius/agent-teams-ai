@@ -32,6 +32,7 @@ import {
   observeOriginalModelProbeReceipts,
   observeOriginalLaunchReceipt,
   projectOriginalHostProbeEvent,
+  verifyFixtureDataRoot,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 
 for (const delayed of ['read', 'write']) {
@@ -178,7 +179,10 @@ for (const delayed of ['on time', 'receipt read', 'owner marker read', 'replacem
         observed = observeOriginalModelProbeReceipts(ownedData, deadline);
         return observed;
       }).then(() => { settled = true; });
-      await started.promise;
+      await Promise.race([
+        started.promise,
+        capture.then(() => assert.fail('Capture settled before the delayed filesystem operation')),
+      ]);
       t.mock.timers.tick(delayed === 'on time' ? 4999 : 5000);
       await flush();
       assert.equal(settled, delayed !== 'on time', 'Cleanup is released at the original capture deadline');
@@ -200,6 +204,48 @@ for (const delayed of ['on time', 'receipt read', 'owner marker read', 'replacem
       gate.resolve();
       await observed;
       await capture;
+      t.mock.restoreAll();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const completion of ['on time', 'at deadline', 'without deadline']) {
+  await test(`fixture owner verification checks the completed marker close: ${completion}`, {
+    skip: process.platform !== 'linux',
+  }, async (t) => {
+    const root = await createNativeFixtureRoot(os.tmpdir());
+    const data = path.join(root, 'data');
+    let closedDescriptor: number | undefined;
+    let closes = 0;
+    try {
+      await mkdir(data, { mode: 0o700 });
+      const sample = await open(path.join(root, '.gettok-native-e2e-owner'), 'r');
+      const prototype: Pick<FileHandle, 'readFile'> = Object.getPrototypeOf(sample);
+      const read = prototype.readFile;
+      await sample.close();
+      t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+      t.mock.method(prototype, 'readFile', async function (this: FileHandle, ...args: unknown[]) {
+        const result = await Reflect.apply(read, this, args);
+        const close = this.close;
+        t.mock.method(this, 'close', async () => {
+          await close.call(this);
+          closedDescriptor = this.fd;
+          closes++;
+          t.mock.timers.tick(completion === 'on time' ? 4999 : 5000);
+        });
+        return result;
+      });
+      const verification = verifyFixtureDataRoot(
+        data,
+        completion === 'without deadline' ? undefined : 6000
+      );
+      if (completion === 'at deadline')
+        await assert.rejects(verification, { message: 'observation_deadline' });
+      else await verification;
+      assert.equal(closes, 1, 'The original marker handle closes exactly once');
+      assert.equal(closedDescriptor, -1, 'Deadline rejection does not skip marker cleanup');
+    } finally {
       t.mock.restoreAll();
       await rm(root, { recursive: true, force: true });
     }
@@ -1024,6 +1070,8 @@ await test(
       ];
       const originals = new Map<string, string>();
       for (const { readinessDecision, ...row } of expected) {
+        const context = managementDigest({ commandId: row.commandId, context: 'PRIVATE_CONTEXT' });
+        const selectionDigest = managementDigest({ providerId: row.providerId, modelId: row.modelId });
         const body = {
           kind: 'model.probe',
           ...row,
@@ -1031,7 +1079,12 @@ await test(
           env: { TOKEN: 'PRIVATE_SECRET' },
           ...(readinessDecision
             ? {
+                purpose: 'native-local-readiness-v1',
+                context,
+                selectionDigest,
                 readiness: {
+                  context,
+                  selectionDigest,
                   evidence: { decision: readinessDecision, privateDetail: 'PRIVATE_REASON' },
                 },
               }
@@ -1147,6 +1200,35 @@ await test(
       ]) {
         await t.test('refuses invalid retained model probe fields', async () => {
           await publish({ ...base, ...patch });
+          await refused('receipt_invalid');
+        });
+      }
+      const context = managementDigest('PRIVATE_ORIGINAL_CONTEXT');
+      const selectionDigest = managementDigest('PRIVATE_ORIGINAL_SELECTION');
+      const readiness = { context, selectionDigest, evidence: { decision: 'block' } };
+      const completed = {
+        ...base,
+        purpose: 'native-local-readiness-v1',
+        phase: 'completed',
+        resourceHeld: false,
+        context,
+        selectionDigest,
+        readiness,
+      };
+      for (const [scenario, patch] of [
+        ['missing readiness after failure', { readiness: undefined }],
+        ['missing readiness after success', { ok: true, readiness: undefined }],
+        ['different context', { readiness: { ...readiness, context: managementDigest('PRIVATE_OTHER_CONTEXT') } }],
+        ['different selection', { readiness: { ...readiness, selectionDigest: managementDigest('PRIVATE_OTHER_SELECTION') } }],
+        ['missing context', { context: undefined, readiness: { ...readiness, context: undefined } }],
+        ['missing selection', { selectionDigest: undefined, readiness: { ...readiness, selectionDigest: undefined } }],
+        ['malformed context', { context: 'PRIVATE_CONTEXT', readiness: { ...readiness, context: 'PRIVATE_CONTEXT' } }],
+        ['malformed selection', { selectionDigest: 'PRIVATE_SELECTION', readiness: { ...readiness, selectionDigest: 'PRIVATE_SELECTION' } }],
+        ['ordinary purpose', { purpose: undefined }],
+        ['coordination purpose', { purpose: 'native-local-coordination-v1' }],
+      ] as const) {
+        await t.test(`refuses a native readiness receipt with ${scenario}`, async () => {
+          await publish({ ...completed, ...patch });
           await refused('receipt_invalid');
         });
       }

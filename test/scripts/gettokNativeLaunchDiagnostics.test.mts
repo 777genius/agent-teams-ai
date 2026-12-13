@@ -1101,8 +1101,7 @@ await test(
           const stat = prototype.stat;
           const gate = Promise.withResolvers<void>();
           const entered = Promise.withResolvers<void>();
-          const observed =
-            Promise.withResolvers<Awaited<ReturnType<typeof observeOriginalLaunchReceipt>>>();
+          let observed: ReturnType<typeof observeOriginalLaunchReceipt> | undefined;
           let bindingDescriptor: (() => number) | undefined;
           let bindingStats = 0;
           let lateStats = 0;
@@ -1126,21 +1125,23 @@ await test(
           evidence.length = 0;
           calls.length = 0;
           const pending = captureNativeLaunchDiagnostics(desktop, hostTeam, hostRun, (...args) => {
-            const observation = observeOriginalLaunchReceipt(...args);
-            observation.then(observed.resolve, observed.reject);
-            return observation;
+            observed = observeOriginalLaunchReceipt(...args);
+            return observed;
           }).then(() => {
             throw original;
           });
           const failure = assert.rejects(pending, (error) => error === original);
           try {
-            await entered.promise;
+            await Promise.race([
+              entered.promise,
+              failure.then(() => assert.fail('Capture settled before the delayed binding read')),
+            ]);
             t.mock.timers.tick(5000);
             await failure;
             assert.equal(evidence.length, 1, 'The original failure classification is retained');
             assert.equal(evidence[0]?.name, 'launch-failure-diagnostics.json');
             gate.resolve();
-            const result = await observed.promise;
+            const result = await observed!;
             assert.equal(
               bindingDescriptor?.(),
               -1,
@@ -1161,7 +1162,7 @@ await test(
           } finally {
             gate.resolve();
             await failure;
-            await observed.promise;
+            if (observed) await observed;
           }
         }
       );

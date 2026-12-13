@@ -18,7 +18,7 @@ import {
   retainPackagedLineage,
 } from './opencode-diagnostics/packaged.mjs';
 import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
-import { installObservedCatalogBridge, readVersionCopyFailure } from './opencode-diagnostics/catalog-observation.mjs';
+import { installObservedCatalogBridge, completedVersionDiagnosticReportId, readVersionCopyFailure } from './opencode-diagnostics/catalog-observation.mjs';
 import {
   diagnosticRestartPins, retainDiagnosticRestart, readDiagnosticRestartMessage,
   clickDiagnosticWindowClose, projectDiagnosticRetryFailure, isDiagnosticRestartReady,
@@ -706,7 +706,7 @@ if (mode === 'seed-packaged') {
       if (afterRestart)
         assert(data.fixture && !data.realRuntime && scenario === 'ready', 'Restarted verification requires the ordinary ready fixture');
       let observe, restartedObservationStarted;
-      if (scenario === 'ready' || catalogScenarios.includes(scenario)) {
+      if (['version-exit', 'version-timeout', 'ready'].includes(scenario) || catalogScenarios.includes(scenario)) {
         const expected = await readFile(path.join(repo, 'dist-electron/preload/index.js'), 'utf8');
         observe = await installObservedCatalogBridge(send, preloadScripts, expected, { reuse: true });
         if (afterRestart) restartedObservationStarted = Date.now();
@@ -790,6 +790,7 @@ if (mode === 'seed-packaged') {
           : await evaluate('navigator.clipboard.readText()');
         let refreshClicked = false;
         let refreshStarted;
+        let versionReportId = null;
         let recovered = false;
         let restart;
         let freshVersionProbe = null, connectedCountReady = null, exactRestartNotice = null;
@@ -816,6 +817,10 @@ if (mode === 'seed-packaged') {
               });
             }
           }
+          if (scenario !== 'ready' && refreshClicked) {
+            versionReportId = completedVersionDiagnosticReportId(
+              await observe('globalThis.__packagedCatalogObservation'), refreshStarted);
+          }
           if (scenario === 'ready') {
             found = await evaluate(
               `document.querySelector('[data-testid="opencode-version-diagnostics"]')?.innerText`
@@ -824,7 +829,9 @@ if (mode === 'seed-packaged') {
             const diagnostic = await evaluate(`(() => {
               const alert = document.querySelector('[data-testid="opencode-version-diagnostics"]');
               const text = alert?.innerText ?? '', button = alert?.querySelector('button');
+              const expectedReportId = ${JSON.stringify(versionReportId)};
               if (!button?.isConnected || button.disabled || !text.includes('version_probe') ||
+                !expectedReportId || alert.getAttribute('data-diagnostic-report-id') !== expectedReportId ||
                 (${JSON.stringify(scenario)} === 'version-timeout' && !text.includes('timed out'))) return { text, point: null };
               button.scrollIntoView({block:'center'});
               const r = button.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -865,7 +872,7 @@ if (mode === 'seed-packaged') {
           if (
             scenario === 'ready'
               ? recovered || restart
-              : found && point && (scenario !== 'version-timeout' || found.includes('timed out'))
+              : versionReportId && found && point && (scenario !== 'version-timeout' || found.includes('timed out'))
           )
             break;
           await delay(1000);
@@ -908,6 +915,7 @@ if (mode === 'seed-packaged') {
         }
         assert(found, 'Version diagnostic alert not visible');
         assert.match(found, /version_probe/);
+        assert(versionReportId, 'Original version Refresh did not complete before Copy');
         assert(point, 'Current version diagnostic Copy control unavailable');
         await send('Input.dispatchMouseEvent', {
           type: 'mousePressed',
@@ -960,6 +968,7 @@ if (mode === 'seed-packaged') {
         const logs = await readFile(path.join(root, 'user-data/logs/app-errors.ndjson'), 'utf8');
         assert(!logs.includes('DO_NOT_COPY_THIS_SECRET'));
         const reportId = copied.match(/reportId: (oc-[a-f0-9]{32})/)[1];
+        assert.equal(reportId, versionReportId, 'Clipboard report does not belong to the completed Refresh');
         assert(logs.includes(reportId), 'Log lost the report correlation ID');
         await writeFile(path.join(root, `copied-report-${scenario}.txt`), copied);
         await writeFile(path.join(root, 'copied-report.txt'), copied);

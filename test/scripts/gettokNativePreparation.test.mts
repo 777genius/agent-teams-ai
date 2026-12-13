@@ -437,7 +437,10 @@ for (const delayed of [
         ).then(() => {
           settled = true;
         });
-        await entered.promise;
+        await Promise.race([
+          entered.promise,
+          capture.then(() => assert.fail('Capture settled before the delayed fixed-log operation')),
+        ]);
         t.mock.timers.tick(delayed === 'on time' ? 4999 : 5000);
         await flush();
         assert.equal(settled, delayed !== 'on time');
