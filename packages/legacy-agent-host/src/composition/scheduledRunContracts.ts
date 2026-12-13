@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { nativeProfilePathSchema } from './nativeProcessProfile.js';
+import { runtimeSourceReferenceSchema } from './runtimeSourceContracts.js';
 
 const id = z.string().min(1).max(128).refine(value => !value.includes('\0'));
 const tools = z.array(z.string().min(1).max(256).refine(value => !/[\u0000-\u001f\u007f]/u.test(value))).max(256);
@@ -41,3 +42,14 @@ export const scheduledRunSnapshotSchema = z.object({
   }).strict().optional(),
 }).strict();
 export type ScheduledRunSnapshot = z.infer<typeof scheduledRunSnapshotSchema>;
+
+/** Trusted Main-only metadata for the same scheduled Runtime owner, never a model authority. */
+export const scheduledRunTransportOriginalSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('fresh'), provider: z.enum(['claude', 'codex']),
+    projectPath: nativeProfilePathSchema, memberId: id }).strict(),
+  z.object({ kind: z.literal('retained'), provider: z.enum(['claude', 'codex']),
+    projectPath: nativeProfilePathSchema, memberId: id, source: runtimeSourceReferenceSchema.optional() }).strict(),
+  z.object({ kind: z.literal('terminal'), provider: z.enum(['claude', 'codex']),
+    projectPath: nativeProfilePathSchema, memberId: id.optional(), source: runtimeSourceReferenceSchema.optional() }).strict(),
+]);
+export type ScheduledRunTransportOriginal = z.infer<typeof scheduledRunTransportOriginalSchema>;

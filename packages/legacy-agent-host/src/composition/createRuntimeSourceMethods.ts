@@ -69,6 +69,7 @@ function fail(code: 'invalid' | 'conflict' | 'held'): never {
   throw new ManagementCommandError(code);
 }
 export interface RuntimeSourceIndexOptions {
+  assertRuntimeTransport?(seed: ProviderManagementProfile, reference: import('../management/runtimeTransport.js').RuntimeTransportReference): void;
   assertClaudeConnection?(reference: import('../management/claudeConnection.js').ClaudeConnectionReference): void;
   sourceAuthority?: InstalledRuntimeSourceAuthority;
   processCustody?: RegisteredProcessRootSource;
@@ -159,7 +160,7 @@ import { z } from 'zod';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { RuntimeSourceAdmissionError } from './runtimeSourceQualification.js';
 import { OpenCodeConfigurationError } from '../adapters/providers/OpenCodeConfigurationSource.js';
-import type { HostMethod } from '../index.js';
+import type { HostMethod, HostHandlerContext } from '../index.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
@@ -171,7 +172,13 @@ export function createRuntimeSourceMethods(
   assertCurrent: () => void
 ): Record<string, HostMethod> {
   if (!sources || !management) return {};
-  const actions: Record<string, (raw: unknown) => unknown> = {
+  const actions: Record<string, (raw: unknown, context?: HostHandlerContext) => unknown> = {
+    captureTransport: (raw, context) => {
+      if (!context) fail('held');
+      const operation = () => { assertCurrent(); if (context.signal.aborted) fail('held'); };
+      return management.trackPreparation(() => sources.captureTransport(raw,
+        (input) => management.prepareRuntimeTransport(input), operation));
+    },
     current: (raw) => sources.current(raw),
     retained: (raw) => sources.retained(raw),
     lookup: (raw) => sources.lookup(raw),
@@ -194,11 +201,11 @@ export function createRuntimeSourceMethods(
     Object.entries(actions).map(([name, action]) => [
       `runtime.source.${name}`,
       {
-        lane: ['publish', 'recover', 'refreshConfiguration'].includes(name) ? 'work' : 'control',
-        async handle(raw: unknown): Promise<JsonValue> {
+        lane: ['publish', 'recover', 'refreshConfiguration', 'captureTransport'].includes(name) ? 'work' : 'control',
+        async handle(raw: unknown, context?: HostHandlerContext): Promise<JsonValue> {
           try {
             assertCurrent();
-            return { ok: true, value: JSON.parse(JSON.stringify(await action(raw))) as JsonValue };
+            return { ok: true, value: JSON.parse(JSON.stringify(await action(raw, context))) as JsonValue };
           } catch (error) {
             return {
               ok: false,
@@ -303,6 +310,8 @@ export function readRuntimeSourceManagementOriginal(
     )
       fail('held');
   }
+  const transport = request.purpose === 'cancel' ? undefined
+    : (record.candidate.runtimeTransport ?? state.seed(record.grant, true).runtimeTransport);
   const result = runtimeSourceManagementOriginalResponseSchema.parse({
     operationId: oauth.commandId,
     sourceId: record.grant.targetId,
@@ -310,6 +319,7 @@ export function readRuntimeSourceManagementOriginal(
     commandId: record.commandId,
     profileId: oauth.profileId,
     configRevision: oauth.configRevision,
+    ...(transport ? { runtimeTransport: transport } : {}),
   });
   state.assertWriter();
   assertCompleted(oauth);
@@ -389,10 +399,13 @@ export async function publishRuntimeSourceCandidate(
         undefined, undefined, undefined, entry.configuration.prepared)
     : undefined;
   const freshClaudeConnection = !entry.receipt ? input.candidate.claudeConnection : undefined;
+  const freshRuntimeTransport = !entry.receipt ? (input.candidate.runtimeTransport ?? seed.runtimeTransport) : undefined;
   const assertMaterial = () => {
-    if (freshClaudeConnection || originalConfiguration) assertPreparedMaterial();
+    if (freshClaudeConnection || freshRuntimeTransport || originalConfiguration) assertPreparedMaterial();
     if (freshClaudeConnection)
       (state.options.assertClaudeConnection ?? (() => fail('held')))(freshClaudeConnection);
+    if (freshRuntimeTransport)
+      (state.options.assertRuntimeTransport ?? (() => fail('held')))(seed, freshRuntimeTransport);
     if (originalConfiguration && !originalConfiguration.isCurrent()) fail('held');
     assertPreparedMaterial();
   };
@@ -412,7 +425,7 @@ export async function publishRuntimeSourceCandidate(
   }
   assertRuntimeSourceQualification(seed, input.candidate);
   if (
-    (input.intent === 'configuration' && seed.provider !== 'claude' &&
+    (input.intent === 'configuration' && seed.provider !== 'claude' && !input.candidate.runtimeTransport &&
       !input.candidate.openCodeConfiguration &&
       !input.candidate.openCodePreferences) ||
     (input.candidate.openCodeConfiguration &&

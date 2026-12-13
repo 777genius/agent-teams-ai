@@ -9,6 +9,7 @@ import { applyLaunchConfiguration, buildOpenCodeCoordinationConfig, buildOpenCod
   buildOpenCodeManagementEnvironment, captureExistingHostFingerprintIdentityReader, HOST_CUSTODY_LAUNCH_MS,
   PreparedRuntimeSourceBase, runtimeMemberProfileSchema, runtimeSourceRecipeIdentity,
   selectOpenCodeCoordinationProvider, teamModelProbeMechanism, withOpenCodeModelLimits } from '@agent-teams/legacy-agent-host/owned-process';
+import { PreparedRuntimeTransport } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { afterEach, expect, it } from 'vitest';
 
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
@@ -39,7 +40,7 @@ function assertV1Fixture<T extends { provider: string }>(profile: T): asserts pr
 /** Original journals and Main policy; inert bytes are never executed and no native broker is opened. */
 async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boolean;
   openCode?: boolean; retainOriginal?: boolean; environment?: Record<string, string>;
-  managementEnvironment?: Record<string, string> } = {}) {
+  managementEnvironment?: Record<string, string>; transport?: true } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-main-source-history-'))); roots.push(root);
   const homeA = join(root, 'home-A'), homeB = options.sameHome ? homeA : join(root, 'home-B');
   for (const home of new Set([homeA, homeB])) mkdirSync(home);
@@ -107,6 +108,9 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
   const expected = { ownerId: context.owner.ownerId, profileId: context.owner.profileId };
   const originalHeader = new FileHostFingerprintIdentity(root, expected, () => {}).createInitial(() => {});
   const assertHeader = () => originalHeader.assertCurrent();
+  const transport = options.transport ? await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+    environment: { HTTPS_PROXY: 'http://TEST-user:TEST-selected-network@127.0.0.1:9', SSL_CERT_FILE: 'C:\\TEST\\private-ca.pem' } },
+    { provider: seed.provider, profileId: seed.profileId, configRevision: seed.configRevision }, originalHeader, assertHeader) : undefined;
   const originalSeed = await PreparedRuntimeSourceSeed.create(
     seed, originalHeader.value.fingerprintKdf, assertHeader, assertHeader
   );
@@ -114,6 +118,7 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
     ownerRevision: context.owner.revision, contextId: 'TEST-context-A', projectPath: options.creation ? seed.cwd : null, runtimeId: provider,
     profileId: seed.profileId, configRevision: seed.configRevision, teamScopes: [scope('A'), ...(options.allowB ? [scope('B')] : [])] },
     commandId: 'TEST-publish-A', expectedRevision: 'd'.repeat(64), candidate: { sourceKind: 'app-managed', executable: next,
+      ...(transport ? { runtimeTransport: transport.reference } : {}),
       nativeCli: { executable: next, version, ...(options.openCode ? { generation: 'v1' as const } : {}) }, ...(options.openCode ? { openCodePreferences: preferences } : {}) } });
   input.expectedRevision = originalSeed.selectionDigest(input.grant);
   const store = new FileManagementCommandStore(root);
@@ -145,6 +150,7 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
       environment: Object.entries(selected.environment).map(([key, value]) => `${key}=${value}`) };
   };
   const origin = (name: 'A' | 'B'): RuntimeSourceProcessOrigin => ({ sourceId: input.grant.targetId, revision: record.revision,
+    ...(transport ? { runtimeTransport: transport.reference } : {}),
     origin: { kind: 'runtime', scope: scope(name), projectPath: seed.cwd, teamId: scope(name).teamId,
       memberId: 'TEST-member', recipeIdentity: runtimeSourceRecipeIdentity(member(name)) } });
   // Each cold Main has its own read-only reader of the actual existing TEST Header.
@@ -198,7 +204,7 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
   };
   const main = createMain([profile('A'), profile('B')]);
   const admit = (name: 'A' | 'B') => ({ capability: `TEST-${name}`, phase: 'prepare' as const, runtimeSourceOrigin: origin(name) });
-  return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed, createMain, prepare };
+  return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed, createMain, prepare, transport };
 }
 
 it('same original image cannot transfer A source authority to B account and Team', async () => {
@@ -428,4 +434,33 @@ it('published V1 general coordination uses its actual pure builders and keeps im
       { ...environment, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...JSON.parse(environment.OPENCODE_CONFIG_CONTENT), TEST_unknown: true }) },
     ]) expect(cold.select(spec(changed), f.next.sha256, f.broker, admission)).toBeUndefined();
   }
+});
+
+
+it('a cold completed source exposes its exact original network seed and refuses missing or foreign private material', async () => {
+  const f = await fixture({ transport: true });
+  const transport = f.transport;
+  if (!transport) throw new Error('TEST prepared transport required');
+  expect(() => f.main.readPreparedReferences(f.origin('A'))).toThrow();
+  await f.prepare(f.main, f.origin('A'));
+  const original = f.main.readPreparedReferences(f.origin('A'));
+  expect(original.runtimeTransport).toEqual({ reference: transport.reference,
+    seed: { provider: f.seed.provider, profileId: f.seed.profileId, configRevision: f.seed.configRevision } });
+  if (!original.runtimeTransport) throw new Error('TEST original transport metadata required');
+  transport.assertSeed(original.runtimeTransport.seed);
+  original.runtimeTransport.seed.profileId = 'TEST-derived-runtime-profile';
+  expect(f.main.readPreparedReferences(f.origin('A')).runtimeTransport?.seed.profileId).toBe(f.seed.profileId);
+  expect(() => transport.assertSeed(original.runtimeTransport!.seed)).toThrow();
+  const environment = transport.environment(f.profile('A').environment);
+  const spec = { ...f.spec('A'), environment: Object.entries(environment).map(([key, value]) => `${key}=${value}`) };
+  expect(f.main.select(spec, f.next.sha256, f.broker, f.admit('A'))).toBeUndefined();
+  const accepted = f.main.select(spec, f.next.sha256, f.broker, f.admit('A'), undefined, transport);
+  expect(accepted).toBeDefined();
+  accepted!.assertCurrent();
+  for (const altered of [{ ...environment, HTTPS_PROXY: 'TEST-foreign' }, { ...environment, TEST_OTHER: 'TEST-extra' }])
+    expect(f.main.select({ ...spec, environment: Object.entries(altered).map(([key, value]) => `${key}=${value}`) },
+      f.next.sha256, f.broker, f.admit('A'), undefined, transport)).toBeUndefined();
+  expect(() => f.main.readPreparedReferences({ ...f.origin('A'),
+    runtimeTransport: { ...transport.reference, fingerprint: 'f'.repeat(64) } })).toThrow();
+  expect(() => f.main.readPreparedReferences(f.origin('B'))).toThrow();
 });

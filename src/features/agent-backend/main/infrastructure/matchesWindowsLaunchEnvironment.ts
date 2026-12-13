@@ -23,6 +23,10 @@ import {
   withOpenCodeModelLimits,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
+import {
+  PreparedRuntimeTransport,
+  withoutRuntimeTransportEnvironment,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import type {
   NativeProcessProfile,
@@ -86,6 +90,10 @@ export function applyWindowsEnvironmentSource<T extends Selection>(
 ): T {
   const selected = structuredClone(original);
   selected.executable = { ...candidate.executable };
+  if (candidate.runtimeTransport)
+    selected.runtimeTransport = structuredClone(candidate.runtimeTransport);
+  if (selected.runtimeTransport)
+    selected.environment = withoutRuntimeTransportEnvironment(selected.environment, 'win32');
   const recipe = selected.environmentRecipe;
   if (recipe) {
     recipe.profile.executable = { ...candidate.executable };
@@ -100,6 +108,13 @@ export function applyWindowsEnvironmentSource<T extends Selection>(
       if (candidate.claudeConnection)
         recipe.profile.claudeConnection = structuredClone(candidate.claudeConnection);
     }
+    if (candidate.runtimeTransport)
+      recipe.profile.runtimeTransport = structuredClone(candidate.runtimeTransport);
+    if (recipe.profile.runtimeTransport)
+      recipe.profile.environment = withoutRuntimeTransportEnvironment(
+        recipe.profile.environment,
+        'win32'
+      );
     selected.environment = { ...recipe.profile.environment };
   }
   return selected;
@@ -474,10 +489,31 @@ export function matchesWindowsLaunchEnvironment(
   selected: Selection,
   spec: ResolvedLaunchSpec,
   pluginPin?: WindowsPolicyPlugin,
-  connection?: PreparedClaudeConnection
+  connection?: PreparedClaudeConnection,
+  runtimeTransport?: PreparedRuntimeTransport
 ): boolean {
   try {
     const actual = decodeEnvironment(spec);
+    if (selected.runtimeTransport) {
+      if (
+        !(runtimeTransport instanceof PreparedRuntimeTransport) ||
+        !runtimeTransport.matches(selected.runtimeTransport)
+      )
+        return false;
+      runtimeTransport.assertProvider(selected.provider);
+      selected = structuredClone(selected);
+      selected.environment = runtimeTransport.environment(selected.environment);
+      if (selected.environmentRecipe) {
+        if (
+          !selected.environmentRecipe.profile.runtimeTransport ||
+          !runtimeTransport.matches(selected.environmentRecipe.profile.runtimeTransport)
+        )
+          return false;
+        selected.environmentRecipe.profile.environment = runtimeTransport.environment(
+          selected.environmentRecipe.profile.environment
+        );
+      }
+    } else if (runtimeTransport !== undefined) return false;
     const recipe = selected.environmentRecipe;
     if (recipe?.profile.provider === 'claude' && recipe.profile.claudeConnection) {
       if (selected.provider !== 'claude' || !connection?.matches(recipe.profile.claudeConnection))

@@ -46,10 +46,12 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
   }
   let current = await sources.current();
   const connection = await sources.captureClaudeConnection?.();
+  const runtimeTransport = await sources.prepareRuntimeTransport?.();
   if (
     current.configurationCurrent === undefined &&
     !sources.capturePreferences &&
-    !sources.captureClaudeConnection
+    !sources.captureClaudeConnection &&
+    !sources.prepareRuntimeTransport
   )
     return current;
   if (!protectedFamily) {
@@ -58,12 +60,16 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
       throw new CapturedRuntimeSourceError(recovered.reason ?? 'native-outcome-unknown');
     if (recovered) current = await sources.current();
   }
+  if (sources.prepareRuntimeTransport && current.runtimeTransport && !runtimeTransport)
+    throw new BackendRoutingError('hold', 'not-dispatched');
   const preferences = await sources.capturePreferences?.();
   const preferencesDigest = preferences && openCodeManagedPreferencesDigest(preferences);
   if (
     current.configurationCurrent !== false &&
     (!preferences || current.preferencesDigest === preferencesDigest) &&
-    (!sources.captureClaudeConnection || isDeepStrictEqual(current.claudeConnection, connection))
+    (!sources.captureClaudeConnection || isDeepStrictEqual(current.claudeConnection, connection)) &&
+    (!sources.prepareRuntimeTransport ||
+      isDeepStrictEqual(current.runtimeTransport, runtimeTransport))
   )
     return current;
   const commandId = randomUUID();
@@ -74,6 +80,7 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
       expectedRevision: current.revision,
       ...(preferences ? { openCodePreferences: preferences } : {}),
       ...(sources.captureClaudeConnection ? { claudeConnection: connection ?? null } : {}),
+      ...(runtimeTransport ? { runtimeTransport } : {}),
     });
   } catch (error) {
     // Lookup only this original intent after lost ACK; never adopt a later available selection.

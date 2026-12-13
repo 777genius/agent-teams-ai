@@ -124,6 +124,7 @@ export function createDesktopExternalAgentConnection(
     };
     if (
       stopping ||
+      !deps.httpEnabled ||
       !deps.isLocalContext() ||
       !controlUrl ||
       typeof selected !== 'boolean' ||
@@ -131,8 +132,11 @@ export function createDesktopExternalAgentConnection(
     )
       throw new Error('App connection unavailable.');
     context.assertExpected(original);
+    const rotateRegistration = selected && registrationRotationRequired;
     const registration = selected
-      ? await deps.mcpCredentials.read(original.dataRootFingerprint)
+      ? await (rotateRegistration
+          ? deps.mcpCredentials.rotate(original.dataRootFingerprint)
+          : deps.mcpCredentials.read(original.dataRootFingerprint))
       : undefined;
     context.assertExpected(original);
     if (
@@ -143,6 +147,7 @@ export function createDesktopExternalAgentConnection(
       controlUrl !== deps.getControlUrl()
     )
       throw new Error('App connection changed during preparation.');
+    if (rotateRegistration) registrationRotationRequired = false;
     const bridge =
       registration === undefined ? undefined : context.captureMcpBridge(registration, ownerCurrent);
     const captured = { selected, context: original, isCurrent: ownerCurrent };
@@ -218,7 +223,7 @@ export function createDesktopExternalAgentConnection(
     await deps.reconfigureRoot();
     if (stopping) throw new Error('App connection is shutting down');
     bindAuthority();
-    if (registrationRotationRequired) {
+    if (registrationRotationRequired && deps.httpEnabled) {
       await deps.mcpCredentials.rotate(context.snapshot().dataRootFingerprint);
       registrationRotationRequired = false;
     }
@@ -255,8 +260,10 @@ export function createDesktopExternalAgentConnection(
       revokeAuthority?.();
       revokeAuthority = null;
       try {
-        await deps.mcpCredentials.rotate(context.snapshot().dataRootFingerprint);
-        registrationRotationRequired = false;
+        if (deps.httpEnabled) {
+          await deps.mcpCredentials.rotate(context.snapshot().dataRootFingerprint);
+          registrationRotationRequired = false;
+        }
         await operation();
         if (rootChanged) await deps.reconfigureRoot();
         if (stopping) throw new Error('App connection is shutting down');

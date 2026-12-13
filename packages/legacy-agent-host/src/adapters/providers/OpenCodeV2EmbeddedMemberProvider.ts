@@ -7,6 +7,7 @@ import {
 } from '@agent-teams/provider-implementations/opencode';
 import { createOpenCodeV2MemberProvider } from './OpenCodeV2MemberProvider.js';
 import { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
+import { capturedRuntimeTransportCurrent } from './capturedNativeProcessFactory.js';
 import { readOpenCodeV2Snapshot } from './OpenCodeV2ReadOnlySnapshot.js';
 import type { OpenCodeV2ReadOnlyClient } from './OpenCodeV2ReadOnlySnapshot.js';
 import type { OpenCodeV2EmbeddedReady } from './OpenCodeV2EmbeddedServer.js';
@@ -94,7 +95,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
     runtimeDigest(context.endpoint.binding) === capturedEndpoint &&
     context.instructions === instructions &&
     !hasUntrustedOpenCodeBinaryOverride(process.env) &&
-    capturedMcpSourceCurrent(profile);
+    capturedMcpSourceCurrent(profile) && capturedRuntimeTransportCurrent(profile, context.runtimeTransport);
   const preparedAccount = context.preparedOpenCodeAccount;
   if (!(preparedAccount instanceof PreparedOpenCodeAccount)) return unavailable();
   const preparedBinding = context.preparedOpenCodeBinding;
@@ -351,6 +352,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
         return unavailable();
       check();
       server = createOpenCodeV2EmbeddedServer({
+        ...(context.runtimeTransport ? { runtimeTransport: context.runtimeTransport } : {}),
         profile,
         embedded,
         databasePath,

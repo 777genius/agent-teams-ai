@@ -1,3 +1,5 @@
+import { PreparedRuntimeTransport } from './runtimeTransport.js';
+import type { RuntimeTransportReference } from './runtimeTransport.js';
 import {
   modelProbeIdentitySchema,
   modelProbeCoordinationIdentitySchema,
@@ -42,6 +44,7 @@ type Coordinates = { resourceId: string; directories: unknown };
 type Waiter = { check(): void };
 type Pending = {
   profile: ProviderManagementProfile;
+  runtimeTransport?: PreparedRuntimeTransport;
   result: Promise<PreparedManagementTarget>;
   settled: Promise<void>;
   waiters: Set<Waiter>;
@@ -83,11 +86,30 @@ export class PreparedManagementTargets {
     return original;
   }
 
+  captureRuntimeTransport(reference: RuntimeTransportReference | undefined): PreparedRuntimeTransport | undefined {
+    if (reference === undefined) return undefined;
+    const original = this.findRuntimeTransport(reference);
+    if (!original) throw new ManagementCommandError('held');
+    return original;
+  }
+
+  /** Only absence is optional; a present stale/foreign original never becomes a cache miss. */
+  findRuntimeTransport(reference: RuntimeTransportReference): PreparedRuntimeTransport | undefined {
+    this.assertCurrent();
+    const target = this.prepared.get(`runtime-transport:${reference.fingerprint}`);
+    if (!target) return undefined;
+    const original = target.captureRuntimeTransport();
+    if (!original?.matches(reference)) throw new ManagementCommandError('held');
+    this.assertCurrent();
+    return original;
+  }
+
   async prepare(
     profile: ProviderManagementProfile,
     captureCoordinates: () => Coordinates,
     assertProfileCurrent: () => void,
-    assertOperationCurrent: () => void
+    assertOperationCurrent: () => void,
+    suppliedTransport?: PreparedRuntimeTransport
   ): Promise<PreparedManagementTarget> {
     let lost = false;
     const waiter: Waiter = {
@@ -103,14 +125,23 @@ export class PreparedManagementTargets {
       },
     };
     waiter.check();
+    const runtimeTransport = suppliedTransport ?? this.captureRuntimeTransport(profile.runtimeTransport);
+    if (profile.runtimeTransport) {
+      if (!(runtimeTransport instanceof PreparedRuntimeTransport) ||
+          !runtimeTransport.matches(profile.runtimeTransport)) throw new ManagementCommandError('held');
+      runtimeTransport.assertProvider(profile.provider);
+    } else if (runtimeTransport !== undefined) throw new ManagementCommandError('conflict');
     const ready = this.prepared.get(profile.profileId);
     if (ready) {
       ready.assertMatches(profile);
+      if (runtimeTransport && !ready.captureRuntimeTransport()?.matchesPrepared(runtimeTransport))
+        throw new ManagementCommandError('conflict');
       waiter.check();
       return ready;
     }
     let pending = this.pending.get(profile.profileId);
-    if (pending && !managementValuesEqual(pending.profile, profile))
+    if (pending && (!managementValuesEqual(pending.profile, profile) ||
+        (runtimeTransport && !pending.runtimeTransport?.matchesPrepared(runtimeTransport))))
       throw new ManagementCommandError('conflict');
     if (!pending) {
       assertProfileCurrent();
@@ -149,6 +180,7 @@ export class PreparedManagementTargets {
       const settlement = Promise.withResolvers<void>();
       pending = {
         profile: capturedProfile,
+        ...(runtimeTransport ? { runtimeTransport } : {}),
         result: completion.promise,
         settled: settlement.promise,
         waiters,
@@ -163,7 +195,8 @@ export class PreparedManagementTargets {
           originalCoordinates,
           identity.value.fingerprintKdf,
           lifetimeCurrent,
-          preparationCurrent
+          preparationCurrent,
+          runtimeTransport
         );
       } catch (error) {
         creation = Promise.reject(error);

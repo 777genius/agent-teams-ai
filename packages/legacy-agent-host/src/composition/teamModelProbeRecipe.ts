@@ -85,6 +85,7 @@ export function resolveTeamModelProbeRecipe(options: {
         accountBinding: profile.accountBinding,
         executable: profile.executable,
         environment: profile.environment,
+        ...(profile.runtimeTransport ? { runtimeTransport: profile.runtimeTransport } : {}),
         ...(profile.provider === 'claude' ? { configNamespace: profile.configNamespace,
           ...(profile.claudeConnection ? { claudeConnection: profile.claudeConnection } : {}) } : {}),
         ...(profile.provider === 'codex'

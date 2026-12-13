@@ -7,7 +7,7 @@ import {
 } from '@agent-teams/provider-implementations/codex';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { capturedMcpServersSchema } from '../../mcp-catalog/capturedServer.js';
-import { capturedNativeProcessFactory } from './capturedNativeProcessFactory.js';
+import { capturedNativeProcessFactory, capturedRuntimeTransportCurrent, capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
 import { ClaudeSubagentLogProjection } from './ClaudeSubagentLogProjection.js';
 import { codexByteTransport } from './codexByteTransport.js';
 import { codexExternalMcpPolicy } from './codexMcpPolicy.js';
@@ -20,6 +20,7 @@ import {
   prepareCapturedRuntimeMcpRecipes,
 } from '../../composition/capturedRuntimeMcpRecipes.js';
 import { PreparedRuntimeProfileIdentity } from '../../composition/PreparedRuntimeRecipeTemplates.js';
+import { PreparedClaudeConnection } from '../../management/claudeConnection.js';
 import { RuntimeOwnerError } from '../../runtime/contracts.js';
 import type {
   ClaudeConfig,
@@ -54,6 +55,8 @@ export interface ScheduledRunProviderContext {
   retainedWindowsLaunch?: HostWindowsLaunch;
   preparedLauncher?: PreparedHostLauncher;
   processOrigin?: RuntimeSourceProcessOrigin;
+  runtimeTransport?: import('../../management/runtimeTransport.js').PreparedRuntimeTransport;
+  claudeConnection?: PreparedClaudeConnection;
   observeProcessOutput?: (observation: RuntimeProcessOutput) => void;
   isCurrent(): boolean;
   onProgress(): void;
@@ -62,6 +65,17 @@ export interface ScheduledRunProvider {
   factory: DriverFactory;
   seal(): void;
   cleanup(): Promise<boolean>;
+}
+
+function scheduledClaudeConnectionCurrent(
+  profile: RuntimeMemberProfile, connection?: PreparedClaudeConnection
+): boolean {
+  try {
+    if (profile.provider !== 'claude' || !profile.claudeConnection) return connection === undefined;
+    if (!(connection instanceof PreparedClaudeConnection) || !connection.matches(profile.claudeConnection)) return false;
+    connection.assertScope(profile.cwd);
+    return true;
+  } catch { return false; }
 }
 
 /** The same ActiveRun owns this whole callback before Runtime publishes its opening claim. */
@@ -79,12 +93,14 @@ export async function prepareScheduledRunProvider(options: {
   onProgress(): void;
   processCustody?: ProcessCustody;
   retainedWindowsLaunch?: HostWindowsLaunch;
+  captureRuntimeTransport?: import('../../composition/scheduledRunCapture.js').ScheduledRunPreparationPorts['captureRuntimeTransport'];
+  captureClaudeConnection?: import('../../composition/scheduledRunCapture.js').ScheduledRunPreparationPorts['captureClaudeConnection'];
   createProvider?(context: ScheduledRunProviderContext): ScheduledRunProvider;
 }): Promise<RuntimePreparedOpen> {
   const { selection, prepared, context } = options;
   const request = structuredClone(options.request),
     binding = structuredClone(selection.binding);
-  const check = () => {
+  const checkOriginal = () => {
     options.assertCurrent();
     context.assertCurrent();
     if (
@@ -96,8 +112,18 @@ export async function prepareScheduledRunProvider(options: {
     selection.assertOriginal();
     prepared.assertCurrent();
   };
-  check();
+  checkOriginal();
   const base = prepared.profile;
+  const claudeConnection = base.provider === 'claude' && base.claudeConnection
+    ? options.captureClaudeConnection?.(base.claudeConnection) : undefined;
+  const check = () => {
+    checkOriginal();
+    if (!scheduledClaudeConnectionCurrent(base, claudeConnection)) throw new RuntimeOwnerError('hold');
+  };
+  check();
+  const runtimeTransport = base.runtimeTransport
+    ? options.captureRuntimeTransport?.(base.runtimeTransport) : undefined;
+  if (!capturedRuntimeTransportCurrent(base, runtimeTransport)) throw new RuntimeOwnerError('hold');
   const baseIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
     profile: base,
     previous: prepared.recipeIdentity,
@@ -114,7 +140,9 @@ export async function prepareScheduledRunProvider(options: {
   const assertMaterialOriginal = () => {
     selection.assertOriginal();
     prepared.assertCurrent();
-    if (!capturedMcpSourceCurrent(selected)) throw new RuntimeOwnerError('hold');
+    if (!capturedMcpSourceCurrent(selected) || !capturedRuntimeTransportCurrent(selected, runtimeTransport) ||
+      !scheduledClaudeConnectionCurrent(selected, claudeConnection))
+      throw new RuntimeOwnerError('hold');
   };
   const selectedIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
     profile: selected,
@@ -165,6 +193,7 @@ export async function prepareScheduledRunProvider(options: {
         }
       : {}),
     processOrigin: () => qualifiedLauncher?.processOrigin,
+    ...(options.captureRuntimeTransport ? { captureRuntimeTransport: options.captureRuntimeTransport } : {}),
     assertCurrent: () => {
       check();
       selectedIdentity.assertCurrent();
@@ -188,6 +217,7 @@ export async function prepareScheduledRunProvider(options: {
       !isDeepStrictEqual(request, selection.config) ||
       !isDeepStrictEqual(binding, selection.binding) ||
       !capturedMcpSourceCurrent(profile) ||
+      !scheduledClaudeConnectionCurrent(profile, claudeConnection) ||
       !isDeepStrictEqual(profile, originalProfile) ||
       !isDeepStrictEqual(
         loadCapturedRuntimeMcpRecipe(
@@ -251,6 +281,8 @@ export async function prepareScheduledRunProvider(options: {
         profile,
         request,
         binding,
+        ...(runtimeTransport ? { runtimeTransport } : {}),
+        ...(claudeConnection ? { claudeConnection } : {}),
         ...(qualifiedLauncher?.processOrigin
           ? { processOrigin: qualifiedLauncher.processOrigin }
           : {}),
@@ -291,14 +323,21 @@ export function createScheduledRunProvider(
 ): ScheduledRunProvider {
   const { profile, request } = context;
   if (profile.provider === 'opencode') throw new Error('Scheduled standalone provider unsupported');
+  if (!scheduledClaudeConnectionCurrent(profile, context.claudeConnection))
+    throw new Error('Captured Claude connection unavailable');
+  const launchProfile = context.claudeConnection
+    ? { ...profile, environment: context.claudeConnection.environment(profile.environment) } : profile;
   let allocated = false;
   let sealed = false;
-  const current = () => !sealed && context.isCurrent() && capturedMcpSourceCurrent(profile);
+  const current = () => !sealed && context.isCurrent() && capturedMcpSourceCurrent(profile) &&
+    capturedRuntimeTransportCurrent(profile, context.runtimeTransport) &&
+    scheduledClaudeConnectionCurrent(profile, context.claudeConnection);
   const custody = capturedNativeProcessFactory(
     context.retainedWindowsLaunch,
     context.processOrigin,
-    context.preparedLauncher
-  )(profile, current, context.processCustody);
+    context.preparedLauncher,
+    context.runtimeTransport
+  )(launchProfile, current, context.processCustody);
   const childLogs = new ClaudeSubagentLogProjection(context.binding);
   const selected = (value: OpenConfig) =>
     current() &&
@@ -332,7 +371,7 @@ export function createScheduledRunProvider(
       accountBinding: profile.accountBinding,
       executablePath: profile.executable.path,
       configRevision: profile.configRevision,
-      environment: { ...profile.environment },
+      environment: capturedRuntimeTransportEnvironment(launchProfile, context.runtimeTransport),
       sessionPersistence: 'ephemeral',
       ...(profile.configNamespace ? { configNamespace: profile.configNamespace } : {}),
       ...(profile.extraArgs ? { extraArgs: [...profile.extraArgs] } : {}),
@@ -406,7 +445,8 @@ export function createScheduledRunProvider(
           capturedNativeProcessFactory(
             context.retainedWindowsLaunch,
             context.processOrigin,
-            context.preparedLauncher
+            context.preparedLauncher,
+            context.runtimeTransport
           )
         );
         return current() && observed.digest === policy.catalog.digest;

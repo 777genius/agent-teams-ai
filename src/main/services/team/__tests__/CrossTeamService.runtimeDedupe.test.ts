@@ -132,7 +132,7 @@ describe('CrossTeamService runtime delivery dedupe', () => {
     );
     expect(inbox).toEqual([expect.objectContaining({ messageId: request.messageId })]);
     expect(f.messaging.relayInboxFileToLiveRecipient).not.toHaveBeenCalled();
-    delete rows[0]!.runtimeDeliveryRequired;
+    delete rows[0].runtimeDeliveryRequired;
     fs.writeFileSync(file, JSON.stringify(rows));
     const legacy = fs.readFileSync(file);
     await expect(f.service.send(request)).resolves.toMatchObject({ deduplicated: true });

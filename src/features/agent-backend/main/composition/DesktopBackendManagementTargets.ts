@@ -5,7 +5,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { captureProviderOAuthIntent } from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
-import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 
 import {
   assertBackendRequestGuard,
@@ -20,24 +19,26 @@ import {
 } from '../infrastructure/capturedRuntimeSourceGrant';
 import { captureRuntimeSources } from '../infrastructure/CapturedRuntimeSources';
 import {
-  prepareMainWindowsRuntimeConfiguration,
-  prepareMainWindowsRuntimeSource,
-  prepareMainWindowsRuntimeSourceRecovery,
-} from '../infrastructure/CapturedWindowsRuntimeSources';
-import {
   assertRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import { CapturedCreationAccounts } from './CapturedCreationAccounts';
+import {
+  captureDesktopRuntimeSources,
+  capturedManagementTransport,
+  prepareOriginalManagementTransport,
+} from './captureDesktopRuntimeSources';
 import { CapturedManagementAccounts } from './CapturedManagementAccounts';
 
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { CapturedProviderManagement } from '../infrastructure/CapturedProviderManagement';
+import type { CapturedRuntimeSources } from '../infrastructure/CapturedRuntimeSources';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
 import type {
   CapturedClaudeConnection,
+  CapturedRuntimeTransport,
   RuntimeSourceSummary,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type {
@@ -310,6 +311,14 @@ export class DesktopBackendManagementTargets {
       : this.legacyManagementTargetId.bind(this);
     let profileId = selected.profileId,
       configRevision = selected.configRevision;
+    let prepareRuntimeTransport: (() => Promise<CapturedRuntimeTransport | undefined>) | undefined;
+    if (purpose !== 'cancel')
+      prepareRuntimeTransport = capturedManagementTransport(
+        this.context,
+        selected,
+        guard,
+        undefined
+      ).prepareRuntimeTransport;
     if (targetId(selected) !== saved.targetId) {
       if (selected.runtimeId !== 'opencode') throw new BackendRoutingError('hold');
       const sources = saved.targetIdentity
@@ -326,6 +335,8 @@ export class DesktopBackendManagementTargets {
         throw new BackendRoutingError('hold');
       profileId = original.profileId;
       configRevision = original.configRevision;
+      if (purpose !== 'cancel' && this.context.options.captureRuntimeTransport)
+        prepareRuntimeTransport = () => prepareOriginalManagementTransport(sources, original);
     }
     const ownerAvailable = () => {
       assertCurrent();
@@ -336,6 +347,7 @@ export class DesktopBackendManagementTargets {
       targetId: saved.targetId,
       profileId,
       configRevision,
+      ...(prepareRuntimeTransport ? { prepareRuntimeTransport } : {}),
       ...(saved.targetIdentity ? { targetIdentity: saved.targetIdentity } : {}),
       ...(selected.preferences ? { preferences: selected.preferences } : {}),
       client: owner.client,
@@ -422,7 +434,8 @@ export class DesktopBackendManagementTargets {
     selected: NonNullable<DesktopBackendDescriptor['management']>[number] | undefined,
     guard?: BackendRequestGuard,
     revision?: RuntimeSourceSummary,
-    claudeConnection?: CapturedClaudeConnection
+    claudeConnection?: CapturedClaudeConnection,
+    sources?: CapturedRuntimeSources
   ): CapturedProviderManagement {
     const router = this.context.router;
     if (this.context.state !== 'ready' || !selected || !router)
@@ -437,6 +450,7 @@ export class DesktopBackendManagementTargets {
     return captureProviderManagement({
       targetId,
       ...(claudeConnection ? { claudeConnection } : {}),
+      ...capturedManagementTransport(this.context, selected, guard, revision, sources),
       ...(selected.runtimeId === 'opencode'
         ? { targetIdentity: { version: 1, kind: 'source-family' } as const }
         : {}),
@@ -473,7 +487,8 @@ export class DesktopBackendManagementTargets {
       selected,
       guard,
       sources ? await refreshCapturedRuntimeConfiguration(sources, selected) : undefined,
-      sources?.readClaudeConnection?.()
+      sources?.readClaudeConnection?.(),
+      sources
     );
   }
 
@@ -522,6 +537,7 @@ export class DesktopBackendManagementTargets {
     if (!handshake.capabilities.includes('runtime.sources')) throw new BackendRoutingError('hold');
     const source = captureRuntimeSources({
       grant,
+      captureRuntimeTransport: this.context.options.captureRuntimeTransport,
       client: owner.client,
       start: () => router.startOwner(selected.owner),
       ownerAvailable: () => {
@@ -530,7 +546,11 @@ export class DesktopBackendManagementTargets {
       },
       foregroundCurrent: () => guard.isCurrent(),
     });
-    return Object.freeze({ managementOriginal: source.managementOriginal.bind(source) });
+    return Object.freeze({
+      managementOriginal: source.managementOriginal.bind(source),
+      prepareRuntimeTransport: source.prepareRuntimeTransport,
+      readRuntimeTransport: source.readRuntimeTransport,
+    });
   }
 
   async captureSourceTarget(
@@ -538,82 +558,7 @@ export class DesktopBackendManagementTargets {
     guard?: BackendRequestGuard,
     projectPath?: string | null
   ) {
-    assertBackendRequestGuard(guard);
-    const router = this.context.router;
-    if (this.context.sealed || this.context.state !== 'ready' || !selected || !router)
-      throw new BackendRoutingError('unavailable');
-    const owner = this.context.clients.get(ownerKey(selected.owner));
-    if (!owner) throw new BackendRoutingError('hold');
-    const descriptor = this.context.descriptor,
-      issuer = this.context.retainedDescriptor;
-    if (!descriptor) throw new BackendRoutingError('hold');
-    const grant = capturedRuntimeSourceGrant(descriptor, selected, issuer);
-    const assertSourceOriginal = () => {
-      if (
-        this.context.descriptor !== descriptor ||
-        this.context.retainedDescriptor !== issuer ||
-        !isDeepStrictEqual(capturedRuntimeSourceGrant(descriptor, selected, issuer), grant)
-      )
-        throw new BackendRoutingError('hold');
-    };
-    const handshake = await router.startOwner(selected.owner);
-    assertBackendRequestGuard(guard);
-    assertSourceOriginal();
-    if (this.context.sealed || this.context.clients.get(ownerKey(selected.owner)) !== owner)
-      throw new BackendRoutingError('unavailable');
-    if (!handshake.capabilities.includes('runtime.sources')) return undefined;
-    const ownerAvailable = () => {
-      assertSourceOriginal();
-      return (
-        !this.context.sealed &&
-        this.context.state === 'ready' &&
-        this.context.clients.get(ownerKey(selected.owner)) === owner
-      );
-    };
-    const nativeCurrent = () => ownerAvailable() && (guard?.isCurrent() ?? true);
-    return captureRuntimeSources({
-      grant,
-      ...(selected.runtimeId === 'claude' && this.context.options.captureClaudeConnection
-        ? {
-            captureClaudeConnection: () =>
-              this.context.options.captureClaudeConnection!(
-                projectPath === undefined ? selected.projectPath : projectPath
-              ),
-          }
-        : {}),
-      client: owner.client,
-      start: () => router.startOwner(selected.owner),
-      ownerAvailable,
-      foregroundCurrent: () => guard?.isCurrent() ?? true,
-      ...(owner.nativeCustody
-        ? {
-            prepareNativePublication: (input) =>
-              prepareMainWindowsRuntimeSource(owner.nativeCustody!, grant, input, nativeCurrent),
-            prepareNativeRecovery: () =>
-              prepareMainWindowsRuntimeSourceRecovery(owner.nativeCustody!, grant, nativeCurrent),
-            prepareNativeConfiguration: (input) =>
-              prepareMainWindowsRuntimeConfiguration(
-                owner.nativeCustody!,
-                grant,
-                input,
-                nativeCurrent
-              ),
-          }
-        : {}),
-      ...(selected.runtimeId === 'opencode' && selected.preferences
-        ? {
-            capturePreferences: () =>
-              captureManagedProviderRuntimePreferences(
-                selected.preferences!,
-                () =>
-                  !this.context.sealed &&
-                  this.context.state === 'ready' &&
-                  this.context.clients.get(ownerKey(selected.owner)) === owner &&
-                  (guard?.isCurrent() ?? true)
-              ),
-          }
-        : {}),
-    });
+    return captureDesktopRuntimeSources(this.context, selected, guard, projectPath);
   }
 
   /** Main-only installer/config publication; renderer input cannot supply a grant or owner. */
@@ -783,7 +728,13 @@ export class DesktopBackendManagementTargets {
         const sources = await this.captureSourceTarget(original);
         if (!sources) continue;
         for (const retained of await sources.retained()) {
-          const capture = this.captureManagementTarget(original, guard, retained);
+          const capture = this.captureManagementTarget(
+            original,
+            guard,
+            retained,
+            undefined,
+            sources
+          );
           if (capture.targetId === targetId) return capture;
         }
       }

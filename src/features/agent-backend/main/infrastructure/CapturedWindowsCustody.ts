@@ -21,7 +21,10 @@ import {
   hostOwnerSchema,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
-import { PreparedClaudeConnection } from '@agent-teams/legacy-agent-host/runtime-sources';
+import {
+  PreparedClaudeConnection,
+  PreparedRuntimeTransport,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import {
@@ -45,6 +48,7 @@ import type { WindowsPolicyPlugin } from './matchesWindowsLaunchEnvironment';
 import type { SelectedHostProfile } from './selectedHostProfile';
 import type {
   CapturedClaudeConnection,
+  CapturedRuntimeTransport,
   ClaudeConnectionReference,
   RuntimeSourceGrant,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
@@ -181,7 +185,8 @@ export function captureMainWindowsCustody(
     projectPath: string | null,
     original: ClaudeConnectionReference
   ) => Promise<CapturedClaudeConnection | undefined>,
-  nativePromptSettings: NativePromptSettingsSelection = {}
+  nativePromptSettings: NativePromptSettingsSelection = {},
+  captureRuntimeTransport?: () => CapturedRuntimeTransport
 ): RetainedWindowsCustody | undefined {
   const captured = readMainWindowsCustodySource(profile, retained);
   if (!captured) return;
@@ -256,9 +261,10 @@ export function captureMainWindowsCustody(
     async verifyLaunch(spec, executableSha256, broker, admission) {
       // A changed source refuses new work without discarding original cleanup capabilities.
       assertOriginal();
-      const reference = admission.runtimeSourceOrigin
-        ? sources?.readPreparedConnection(admission.runtimeSourceOrigin)
+      const references = admission.runtimeSourceOrigin
+        ? sources?.readPreparedReferences(admission.runtimeSourceOrigin)
         : undefined;
+      const reference = references?.claudeConnection;
       let connection: PreparedClaudeConnection | undefined;
       if (reference) {
         const capturedConnection = await captureConnection?.(reference.projectPath, reference);
@@ -272,6 +278,30 @@ export function captureMainWindowsCustody(
           capturedConnection.assertCurrent
         );
         if (!connection.matches(reference)) unavailable();
+      }
+      let runtimeTransport: PreparedRuntimeTransport | undefined;
+      if (references?.runtimeTransport) {
+        if (!sources || !admission.runtimeSourceOrigin) unavailable();
+        const selected = references.runtimeTransport;
+        const origin = structuredClone(admission.runtimeSourceOrigin);
+        const identity = readFingerprintIdentity();
+        const capturedTransport = captureRuntimeTransport?.() ?? unavailable();
+        const current = () => {
+          assertOriginal();
+          capturedTransport.assertCurrent();
+          if (!isDeepStrictEqual(admission.runtimeSourceOrigin, origin)) unavailable();
+          sources.assertPreparedSelection(origin, identity);
+        };
+        current();
+        runtimeTransport = await PreparedRuntimeTransport.prepare(
+          capturedTransport.material,
+          selected.seed,
+          identity,
+          current,
+          current
+        );
+        if (!runtimeTransport.matches(selected.reference)) unavailable();
+        current();
       }
       const originalRecipe =
         admission.runtimeSourceOrigin === undefined
@@ -294,7 +324,7 @@ export function captureMainWindowsCustody(
                 unavailable();
             },
           }
-        : sources?.select(spec, executableSha256, broker, admission, connection);
+        : sources?.select(spec, executableSha256, broker, admission, connection, runtimeTransport);
       if (!selectedRecipe) unavailable();
       selectedRecipe.assertCurrent();
       if ((await realpath(spec.cwd)) !== spec.cwd || !(await stat(spec.cwd)).isDirectory())

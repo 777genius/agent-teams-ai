@@ -1,3 +1,5 @@
+import { attachRuntimeSourceOriginal } from '../dist/composition/observeRuntimeMemberMetadata.js';
+import { readRuntimeSourceOriginals } from '../dist/composition/runtimeSourceOriginals.js';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -2402,3 +2404,59 @@ test(
     assert.equal(f.opens(), 0);
   }
 );
+
+
+function readColdSourceOriginal(f: ReturnType<typeof memberFixture>, entries: ReturnType<typeof f.observe>[]) {
+  return readRuntimeSourceOriginals({ teamId: f.base.teamId, principalId: f.principalId,
+    storageRoot: f.root, input: { kind: 'member', operation: 'open', memberId: f.base.memberId,
+      expectedGeneration: f.delivery.generation }, readObservations: () => entries,
+    readActiveTeam: () => f.team, assertCurrent: f.assertStableOriginal });
+}
+
+test('cold source metadata uses its original custody without qualifying profile or Header', options, t => {
+  const f = memberFixture(t); historicalMember(f);
+  const reference = { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) };
+  const row = attachRuntimeSourceOriginal(f.observe(), () => ({ reference, projectPath: f.root }));
+  row.assertProfileIdentity = () => { throw new Error('TEST private material preparation is forbidden'); };
+  const result = readColdSourceOriginal(f, [row]);
+  assert.deepEqual(result.rows, [{ memberId: f.base.memberId, generation: f.delivery.generation,
+    provider: 'claude', source: reference, sourceProjectPath: f.root }]);
+  result.rows[0]!.source!.revision = 'c'.repeat(64);
+  assert.equal(readColdSourceOriginal(f, [row]).rows[0]!.source!.revision, reference.revision);
+  assert.equal(f.opens(), 0);
+});
+
+test('cold same-binding aliases require the same exact reference and original project', options, t => {
+  const f = memberFixture(t); historicalMember(f);
+  const reference = { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) };
+  const first = attachRuntimeSourceOriginal(f.observe(), () => ({ reference, projectPath: f.root }));
+  for (const changed of [{ reference: { ...reference, revision: 'c'.repeat(64) }, projectPath: f.root },
+    { reference, projectPath: join(f.root, 'TEST-other-source-project') }]) {
+    const second = attachRuntimeSourceOriginal(f.observe(), () => changed);
+    assert.throws(() => readColdSourceOriginal(f, [first, second]),
+      error => error instanceof RuntimeOwnerError && error.code === 'hold');
+  }
+  assert.equal(f.opens(), 0);
+});
+
+test('cold metadata distinguishes owned absence from a missing original reader', options, t => {
+  const f = memberFixture(t); historicalMember(f);
+  assert.throws(() => readColdSourceOriginal(f, [f.observe()]),
+    error => error instanceof RuntimeOwnerError && error.code === 'hold');
+  const row = attachRuntimeSourceOriginal(f.observe(), () => ({ reference: undefined, projectPath: null }));
+  assert.equal(readColdSourceOriginal(f, [row]).rows[0]!.source, null);
+  assert.equal(readColdSourceOriginal(f, [row]).rows[0]!.sourceProjectPath, null);
+});
+
+test('physical source replacement during the private read remains refused after restoration', options, t => {
+  const f = memberFixture(t); historicalMember(f);
+  const original = readFileSync(f.sourcePath);
+  const row = attachRuntimeSourceOriginal(f.observe(), () => {
+    writeFileSync(f.sourcePath, 'TEST replaced while source metadata was read');
+    return { reference: undefined, projectPath: f.root };
+  });
+  assert.throws(() => readColdSourceOriginal(f, [row]));
+  writeFileSync(f.sourcePath, original);
+  assert.throws(() => row.readSourceOriginal!(), error => error instanceof RuntimeOwnerError && error.code === 'hold');
+  assert.equal(f.opens(), 0);
+});

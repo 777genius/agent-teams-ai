@@ -197,6 +197,7 @@ export function teamModelProbeMechanism(base: RuntimeMemberProfile): TeamModelPr
         : { ...base.environment },
     ...(base.windowsBroker ? { windowsBroker: { ...base.windowsBroker } } : {}),
     accountBinding: base.accountBinding,
+    ...(base.runtimeTransport ? { runtimeTransport: structuredClone(base.runtimeTransport) } : {}),
     ...(base.provider === 'opencode' && base.credentialSource
       ? { credentialSource: base.credentialSource }
       : {}),

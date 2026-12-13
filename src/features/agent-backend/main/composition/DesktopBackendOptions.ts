@@ -6,6 +6,7 @@ import type { NativePromptSettingsSelection } from '../infrastructure/CapturedNa
 import type { DesktopBackendDescriptorSelection } from '../infrastructure/loadDesktopBackendDescriptor';
 import type {
   CapturedClaudeConnection,
+  CapturedRuntimeTransport,
   ClaudeConnectionReference,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { ApplicationCommandRunner } from '@features/application-command-ledger';
@@ -19,6 +20,7 @@ export type InitializationPhase =
   | 'default-owner';
 
 export interface DesktopBackendFeatureOptions extends NativePromptSettingsSelection {
+  captureRuntimeTransport?: () => CapturedRuntimeTransport;
   captureClaudeConnection?: (
     projectPath: string | null,
     original?: ClaudeConnectionReference

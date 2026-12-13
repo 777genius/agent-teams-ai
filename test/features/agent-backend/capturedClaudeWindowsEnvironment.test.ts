@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { runtimeMemberProfileSchema, runtimeSourceRecipeIdentity, teamModelProbeMechanism } from '@agent-teams/legacy-agent-host/owned-process';
-import { captureClaudeConnectionFile,PreparedClaudeConnection } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { captureClaudeConnectionFile,PreparedClaudeConnection, PreparedRuntimeTransport } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { afterEach, expect, it } from 'vitest';
 
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
@@ -118,4 +118,40 @@ it('direct private material rejects compatible route fields and an unowned crede
     { model: 'TEST-compatible-model' }, { smallFastModel: 'TEST-compatible-small' },
     { credential: { source: 'none' } }])
     await expect(PreparedClaudeConnection.prepare({ ...f.material, ...extra }, identity, () => {})).rejects.toThrow();
+});
+
+
+it('Windows network overlay requires the exact private ref and preserves complete direct-key environment comparison', async () => {
+  const f = await fixture('api_key');
+  let current = true;
+  const transport = await PreparedRuntimeTransport.prepare({ version: 1, platform: process.platform,
+    environment: { HTTP_PROXY: 'http://TEST-user:TEST-network-only@127.0.0.1:9', HTTPS_PROXY: '',
+      NO_PROXY: 'localhost', SSL_CERT_FILE: String.raw`C:\TEST\private-ca.pem` } },
+    { provider: 'claude', profileId: 'TEST-original-management', configRevision: 'TEST-original-config' },
+    f.identity, () => { if (!current) throw new Error('TEST network source changed'); });
+  const original = { ...f.native, environment: { ...f.native.environment, http_proxy: 'TEST-stale' },
+    environmentRecipe: { kind: 'template' as const,
+      profile: { ...f.member, environment: { ...f.member.environment, http_proxy: 'TEST-stale' } } } };
+  const snapshot = structuredClone(original);
+  const selected = applyWindowsEnvironmentSource(original, { sourceKind: 'captured', executable: f.member.executable,
+    claudeConnection: f.connection.reference, runtimeTransport: transport.reference });
+  const environment = transport.environment(f.connection.environment(selected.environment));
+  expect(selected.environment.http_proxy).toBeUndefined();
+  expect(JSON.stringify(selected)).not.toContain('TEST-network-only');
+  expect(original).toEqual(snapshot);
+  expect(matchesWindowsLaunchEnvironment(selected, f.spec(environment), undefined, f.connection, transport)).toBe(true);
+  expect(matchesWindowsLaunchEnvironment(selected, f.spec(environment), undefined, f.connection)).toBe(false);
+  expect(matchesWindowsLaunchEnvironment(f.connected, f.spec(environment), undefined, f.connection, transport)).toBe(false);
+  for (const changed of [{ ...environment, HTTP_PROXY: 'http://127.0.0.1:10' },
+    { ...environment, HTTPS_PROXY: 'TEST-not-empty' }, { ...environment, http_proxy: 'TEST-smuggled' },
+    { ...environment, SSL_CERT_FILE: String.raw`C:\TEST\foreign-ca.pem` }, { ...environment, TEST_OTHER: 'TEST-extra' },
+    { ...environment, ANTHROPIC_API_KEY: 'TEST-foreign-key' }])
+    expect(matchesWindowsLaunchEnvironment(selected, f.spec(changed), undefined, f.connection, transport)).toBe(false);
+  const mismatch = structuredClone(selected);
+  mismatch.runtimeTransport = { ...transport.reference, fingerprint: 'f'.repeat(64) };
+  expect(matchesWindowsLaunchEnvironment(mismatch, f.spec(environment), undefined, f.connection, transport)).toBe(false);
+  current = false;
+  expect(matchesWindowsLaunchEnvironment(selected, f.spec(environment), undefined, f.connection, transport)).toBe(false);
+  current = true;
+  expect(matchesWindowsLaunchEnvironment(selected, f.spec(environment), undefined, f.connection, transport)).toBe(false);
 });

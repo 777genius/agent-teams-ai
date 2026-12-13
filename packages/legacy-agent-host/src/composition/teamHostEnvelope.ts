@@ -1,3 +1,4 @@
+import { runtimeSourceOriginalsInputSchema } from './runtimeSourceOriginalsSchema.js';
 import { READINESS_EPOCH_MAX_MS } from '../management/readinessEpoch.js';
 import { boundProductCommandReceipt } from '../team/boundProductCommandReceipt.js';
 import { parseMessagesPageQuery } from './parseMessagesPageQuery.js';
@@ -46,6 +47,7 @@ export const preparationEnvelopeSchema = envelopeSchema
     localModelReadinessTransfer: localModelReadinessTransferSchema.optional(),
     localModelReadinessCapture: localModelReadinessCaptureSchema.optional(),
     liveRoster: liveRosterPrivateInputSchema.optional(),
+    runtimeSourceOriginals: runtimeSourceOriginalsInputSchema.optional(),
   })
   .strict();
 export const creationEnvelopeSchema = z
@@ -74,6 +76,7 @@ export function parsePreparationEnvelope(
     localModelReadinessTransfer: transfer,
     localModelReadinessCapture: capture,
     liveRoster,
+    runtimeSourceOriginals: sourceOriginals,
   } = input;
   if (
     (origin &&
@@ -95,9 +98,18 @@ export function parsePreparationEnvelope(
         input.payload.action === 'restart'
       )) ||
     (origin && (transfer || capture)) ||
-    (liveRoster && (transfer || capture))
+    (liveRoster && (transfer || capture)) ||
+    (sourceOriginals && (origin || transfer || capture || liveRoster ||
+      (sourceOriginals.kind === 'launch' ? method !== 'team.launch.configuration.read' : method !== 'runtime.read')))
   )
     throw new z.ZodError([{ code: 'custom', path: [], message: 'Unexpected private preparation' }]);
+  if (sourceOriginals) {
+    const selected = sourceOriginals.kind === 'launch'
+      ? z.object({ launchId: id }).strict().parse(input.payload).launchId
+      : z.object({ memberId: id }).strict().parse(input.payload).memberId;
+    if (selected !== (sourceOriginals.kind === 'launch' ? sourceOriginals.launchId : sourceOriginals.memberId))
+      throw new z.ZodError([{ code: 'custom', path: [], message: 'Mismatched original source selection' }]);
+  }
   if (liveRoster) {
     if (method !== 'team.roster.replace' && method !== 'team.roster.lookup')
       throw new z.ZodError([{ code: 'custom', path: [], message: 'Unexpected roster phase' }]);
@@ -231,6 +243,7 @@ export function parseRuntimeHostEnvelope(
     teamId: selected.definition.binding.teamId,
     commandId: input.commandId,
     payload: input.payload,
+    ...(input.runtimeSourceOriginals ? { runtimeSourceOriginals: input.runtimeSourceOriginals } : {}),
     ...(input.localModelReadinessOrigin
       ? {
           readiness: {

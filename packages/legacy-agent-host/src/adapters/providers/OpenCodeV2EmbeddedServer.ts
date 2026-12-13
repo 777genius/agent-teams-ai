@@ -4,6 +4,8 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CapturedProcess } from './CapturedProcess.js';
+import { capturedRuntimeTransportCurrent, capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
+import type { PreparedRuntimeTransport } from '../../management/runtimeTransport.js';
 import { createWindowsJobCustody } from './WindowsJobCustody.js';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey,
   openCodeV2SelectedSourceReference, originalOpenCodeV2FilePolicy } from './OpenCodeV2SelectedFileKey.js';
@@ -48,6 +50,7 @@ const environmentKeys = new Set([
 
 export interface OpenCodeV2EmbeddedServerOptions {
   profile: CapturedProcessProfile;
+  runtimeTransport?: PreparedRuntimeTransport;
   embedded: OpenCodeV2EmbeddedSelection;
   databasePath: string;
   configDirectory: string;
@@ -115,6 +118,10 @@ export function createOpenCodeV2EmbeddedServer(options: OpenCodeV2EmbeddedServer
   )
     return fail();
   const profile = structuredClone(options.profile);
+  const runtimeTransport = options.runtimeTransport;
+  const canAllocate = () => options.canAllocate() && capturedRuntimeTransportCurrent(profile, runtimeTransport);
+  const canCapture = () => (options.canCaptureRegisteredProcess?.() ?? options.canAllocate()) &&
+    capturedRuntimeTransportCurrent(profile, runtimeTransport);
   const embedded = structuredClone(options.embedded);
   const config = structuredClone(options.config);
   const configDirectory = options.configDirectory;
@@ -148,6 +155,7 @@ export function createOpenCodeV2EmbeddedServer(options: OpenCodeV2EmbeddedServer
   profile.environment = Object.fromEntries(
     Object.entries(profile.environment).filter(([key]) => environmentKeys.has(key))
   );
+  profile.environment = capturedRuntimeTransportEnvironment(profile, runtimeTransport);
   // Native 2.1.4 migrates every Global.data/auth.json entry when creating a DB.
   // Keep that source inside this owned DB namespace. Host imports only its
   // captured selected key through the finite native credential mechanism.
@@ -157,9 +165,9 @@ export function createOpenCodeV2EmbeddedServer(options: OpenCodeV2EmbeddedServer
   let windowsCustody: CapturedProcessTreeSource | undefined;
   const custody = new CapturedProcess(
     profile,
-    options.canAllocate,
+    canAllocate,
     options.processCustody,
-    options.canCaptureRegisteredProcess ?? options.canAllocate,
+    canCapture,
     process.platform === 'win32'
       ? {
           capture(child, executable) {

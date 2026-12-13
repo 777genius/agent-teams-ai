@@ -1,3 +1,4 @@
+import { attachRuntimeSourceOriginal } from './observeRuntimeMemberMetadata.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { lstatSync } from 'node:fs';
@@ -256,6 +257,12 @@ function observeNativeRuntimeEntry(
         }
       },
     };
+    attachRuntimeSourceOriginal(observation, () => {
+      assertStable();
+      const reference = undefined;
+      if (!reference && raw?.recipe.runtimeTransport) return held();
+      return { reference, projectPath: capture.savedSettings.cwd };
+    });
     observation.assertOriginal();
     return {
       observation,

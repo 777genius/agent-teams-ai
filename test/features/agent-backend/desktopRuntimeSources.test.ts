@@ -21,6 +21,7 @@ import type { ProviderManagementOperation } from '../../../src/features/agent-ba
 import type { DesktopBackendDescriptor } from '../../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import type { CapturedCodexInstallRequest } from '../../../src/features/codex-runtime-installer/main/application/CapturedCodexRuntimeInstaller';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
+import type { CapturedRuntimeTransport } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { TeamHostProfile } from '@agent-teams/legacy-agent-host/team-host';
 import type { CodexRuntimeStatus } from '@features/codex-runtime-installer/contracts';
 import type { OpenCodeRuntimeStatus } from '@shared/types';
@@ -37,7 +38,8 @@ async function fixture(
   runtimeId: 'claude' | 'opencode' | 'codex' = 'claude',
   withPreferences = false,
   aliases = 0,
-  interruptPrepared = false
+  interruptPrepared = false,
+  captureRuntimeTransport?: () => CapturedRuntimeTransport
 ) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-desktop-sources-')));
   roots.push(root);
@@ -232,6 +234,7 @@ void server.closed.then(() => process.exit(0));`;
   const options = {
     descriptor: { path: descriptorPath, sha256: digest(descriptorBytes) },
     bindingDirectory: join(root, 'bindings'),
+    ...(captureRuntimeTransport ? { captureRuntimeTransport } : {}),
   };
   const open = () => {
     const feature = new DesktopBackendFeature(options);
@@ -913,3 +916,44 @@ it.skipIf(process.platform === 'win32')(
   },
   20000
 );
+
+
+it('ordinary Main Codex refresh retains a protected transport reference and cold admission selects only that original', async () => {
+  const material = { version: 1 as const, platform: process.platform === 'win32' ? 'win32' as const :
+    process.platform === 'darwin' ? 'darwin' as const : 'linux' as const,
+    environment: { HTTPS_PROXY: 'http://TEST-user:TEST-network-secret@127.0.0.1:18439' } };
+  const f = await fixture('codex', true, 0, false, () => ({ material, assertCurrent() {} }));
+  const first = f.open();
+  await first.refreshLaunchConfiguration('TEST-context', f.root, { isCurrent: () => true }, undefined, undefined, ['codex']);
+  const sources = await first.captureRuntimeSources('TEST-context', f.root, 'codex');
+  const original = await sources.current();
+  expect(original.runtimeTransport?.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+  expect(JSON.stringify(original)).not.toContain('TEST-network-secret');
+  await first.shutdown();
+  const retained = await f.open().captureRuntimeSources('TEST-context', f.root, 'codex');
+  expect(await retained.prepareRuntimeTransport!({ sourceId: original.sourceId, revision: original.revision }))
+    .toEqual(original.runtimeTransport);
+  expect((await retained.current()).revision).toBe(original.revision);
+  expect(retained.readRuntimeTransport!()?.material).toEqual(material);
+});
+
+
+it('cold base management with absent transport keeps its original control without inventing a source record', async () => {
+  const f = await fixture('claude', false, 0, false, () => ({
+    material: { version: 1, platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux', environment: {} },
+    assertCurrent() {},
+  }));
+  const first = f.open();
+  const base = await first.captureProviderManagement('TEST-context', f.root, undefined, 'claude');
+  const sources = await first.captureRuntimeSources('TEST-context', f.root, 'claude');
+  const original = await sources.current();
+  expect(original.sourceKind).toBe('captured');
+  expect(original.runtimeTransport).toBeUndefined();
+  await first.shutdown();
+  const cold = f.open(), restored = await cold.restoreProviderManagement('TEST-context', base.targetId);
+  expect(restored.profileId).toBe(base.profileId);
+  expect(await restored.request('skills.capture', { scope: 'project', rootKind: 'claude' })).toMatchObject({ ok: true });
+  const retained = await cold.captureRuntimeSources('TEST-context', f.root, 'claude');
+  expect(await retained.current()).toEqual(original);
+  expect(await retained.retained()).toEqual([original]);
+});

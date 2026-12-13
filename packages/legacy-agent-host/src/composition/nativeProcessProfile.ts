@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { runtimeTransportReferenceSchema } from '../management/runtimeTransport.js';
 import { isCanonicalNativePath, isNativeProfilePath } from '../owned-process/nativePath.js';
 export { isNativeProfilePath } from '../owned-process/nativePath.js';
 
@@ -8,6 +9,7 @@ export const nativeProfilePathSchema = z.string().min(1).max(8192).refine(isNati
 /** Private native process selection shared by sessions and management, never an RPC payload. */
 export const nativeProcessProfileSchema = z.object({
   cwd: nativeProfilePathSchema,
+  runtimeTransport: runtimeTransportReferenceSchema.optional(),
   environment: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(64 * 1024)),
   executable: z
     .object({

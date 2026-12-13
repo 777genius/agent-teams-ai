@@ -565,6 +565,7 @@ export class RuntimeTeamCaptures {
         selectedRecipes,
         templates,
         profileIdentity: prepared.profileIdentity,
+        captureRuntimeTransport: reference => this.options.modelReadiness?.captureRuntimeTransport?.(reference),
         assertCurrent,
         processOrigin: (member) => prepared.readProcessOrigin(member.memberId),
         ...(this.options.retainedWindowsLaunch

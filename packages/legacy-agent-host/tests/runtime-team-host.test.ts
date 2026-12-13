@@ -1,3 +1,5 @@
+import { RuntimeTeamInitialization } from '../dist/composition/RuntimeTeamInitialization.js';
+import { runtimeSourceOriginalsViewSchema } from '../dist/composition/runtimeSourceOriginalsSchema.js';
 import { initialContextDigest } from '../dist/team-launch/context.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9012,3 +9014,33 @@ test(
     assert.equal(f.sessions.length, 0);
   }
 );
+
+
+test('private original-source RPC reads cold member metadata before native initialization or preparation',
+  { timeout: 30000 }, async t => {
+    const f = await fixture(t);
+    const before = t.mock.method(RuntimeTeamInitialization.prototype, 'beforeOperation', async () => {
+      throw new Error('TEST original metadata must precede native initialization');
+    });
+    const prepare = t.mock.method(RuntimeTeamInitialization.prototype, 'prepareSelected', async () => {
+      throw new Error('TEST source metadata must not prepare its own missing source');
+    });
+    const query = { kind: 'member', operation: 'open', memberId: 'alice-id', expectedGeneration: '1' };
+    const result = await f.rpc('runtime.read', { memberId: 'alice-id' }, { runtimeSourceOriginals: query }) as {
+      ok: boolean; value: unknown; runtimeSourceOriginals: unknown };
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.value, null);
+    const view = runtimeSourceOriginalsViewSchema.parse(result.runtimeSourceOriginals);
+    assert.equal(view.launchId, f.runtimeBinding.runId);
+    assert.deepEqual(view.rows, [{ memberId: 'alice-id', generation: '1', provider: 'claude',
+      source: null, sourceProjectPath: null }]);
+    assert.equal(before.mock.callCount(), 0);
+    assert.equal(prepare.mock.callCount(), 0);
+    assert.equal(f.opens(), 0);
+    assert.equal(f.contexts.length, 0);
+    assert.equal(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.get()), undefined);
+    assert.equal((await f.rpc('runtime.open', { memberId: 'alice-id' }, { runtimeSourceOriginals: query }) as { ok: boolean }).ok, false);
+    assert.equal(before.mock.callCount(), 0, 'the private field cannot authorize a native route');
+    assert.equal((await f.rpc('runtime.read', { memberId: 'bob-id' }, { runtimeSourceOriginals: query }) as { ok: boolean }).ok, false);
+    assert.equal(f.opens(), 0);
+  });

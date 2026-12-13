@@ -1,3 +1,4 @@
+import { PreparedRuntimeTransport } from './runtimeTransport.js';
 import { ManagementCommandError } from './commandRecords.js';
 import { managementValuesEqual } from './identity.js';
 import { secretFingerprintKdfSchema } from './secretFingerprint.js';
@@ -16,6 +17,7 @@ export class PreparedManagementTarget {
   readonly mechanismDigest: string;
   readonly #profile: ProviderManagementProfile;
   readonly #assertOriginal: () => void;
+  readonly #runtimeTransport: PreparedRuntimeTransport | undefined;
   #sourceOriginal: PreparedRuntimeSourceManagement | undefined;
   #lost = false;
   #observing = 0;
@@ -25,9 +27,11 @@ export class PreparedManagementTarget {
     coordinates: Coordinates,
     proof: SecretFingerprint,
     mechanismDigest: string,
-    assertOriginal: () => void
+    assertOriginal: () => void,
+    runtimeTransport?: PreparedRuntimeTransport
   ) {
     this.#profile = profile;
+    this.#runtimeTransport = runtimeTransport;
     this.mechanismDigest = mechanismDigest;
     this.#assertOriginal = assertOriginal;
     this.fingerprintKdf = Object.freeze({ ...proof.fingerprintKdf });
@@ -48,7 +52,8 @@ export class PreparedManagementTarget {
     coordinates: Coordinates,
     original: SecretFingerprintKdf,
     assertOriginal: () => void,
-    assertPreparationCurrent: () => void = () => {}
+    assertPreparationCurrent: () => void = () => {},
+    runtimeTransport?: PreparedRuntimeTransport
   ): Promise<PreparedManagementTarget> {
     assertOriginal();
     const capturedProfile = structuredClone(profile);
@@ -59,6 +64,12 @@ export class PreparedManagementTarget {
       if (lost) throw new ManagementCommandError('held');
       try {
         assertOriginal();
+        if (capturedProfile.runtimeTransport) {
+          if (!(runtimeTransport instanceof PreparedRuntimeTransport) ||
+              !runtimeTransport.matches(capturedProfile.runtimeTransport))
+            throw new ManagementCommandError('held');
+          runtimeTransport.assertProvider(capturedProfile.provider);
+        } else if (runtimeTransport !== undefined) throw new ManagementCommandError('conflict');
         if (
           !managementValuesEqual(profile, capturedProfile) ||
           !managementValuesEqual(coordinates, capturedCoordinates) ||
@@ -108,8 +119,16 @@ export class PreparedManagementTarget {
       capturedCoordinates,
       proof,
       mechanismProof.fingerprint,
-      check
+      check,
+      runtimeTransport
     );
+  }
+
+  captureRuntimeTransport(): PreparedRuntimeTransport | undefined {
+    this.assertCurrent();
+    const original = this.#runtimeTransport;
+    this.assertCurrent();
+    return original;
   }
 
   assertCurrent(): void {

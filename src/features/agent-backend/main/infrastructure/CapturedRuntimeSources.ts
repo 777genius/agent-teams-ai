@@ -9,8 +9,11 @@ import {
   runtimeSourceManagementOriginalResponseSchema,
   runtimeSourceNativeSelectionSchema,
   runtimeSourcePublicationSchema,
+  runtimeSourceReferenceSchema,
   runtimeSourceRefusalSchema,
   runtimeSourceSummarySchema,
+  runtimeTransportMaterialSchema,
+  runtimeTransportReferenceSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { BackendRoutingError } from '../application/backendBinding';
@@ -19,6 +22,7 @@ import type { CapturedHostClient } from './CapturedHostClient';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type {
   CapturedClaudeConnection,
+  CapturedRuntimeTransport,
   ClaudeConnectionReference,
   OpenCodeManagedPreferences,
   RuntimeConfigurationRefreshIntent,
@@ -26,8 +30,10 @@ import type {
   RuntimeSourceManagementOriginalResponse,
   RuntimeSourcePublication,
   RuntimeSourcePublishIntent,
+  RuntimeSourceReference,
   RuntimeSourceRefusal,
   RuntimeSourceSummary,
+  RuntimeTransportReference,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 export class CapturedRuntimeSourceError extends BackendRoutingError {
@@ -46,8 +52,14 @@ export class CapturedRuntimeSourceCurrentHeldError extends BackendRoutingError {
 
 /** Private Main port for an existing descriptor grant; it is never exposed through generic management invoke. */
 export interface CapturedRuntimeSources {
-  captureClaudeConnection?(): Promise<ClaudeConnectionReference | undefined>;
+  captureClaudeConnection?(
+    original?: ClaudeConnectionReference
+  ): Promise<ClaudeConnectionReference | undefined>;
   readClaudeConnection?(): CapturedClaudeConnection | undefined;
+  readRuntimeTransport?(): CapturedRuntimeTransport | undefined;
+  prepareRuntimeTransport?(
+    original?: RuntimeSourceReference
+  ): Promise<RuntimeTransportReference | undefined>;
   readonly sourceAuthority?: Readonly<{ version: 1; kind: 'desktop' | 'host-profile' }>;
   readonly capturedSourceId?: string;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
@@ -70,7 +82,11 @@ export function captureRuntimeSources(options: {
   ownerAvailable(): boolean;
   foregroundCurrent(): boolean;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
-  captureClaudeConnection?(): Promise<CapturedClaudeConnection | undefined>;
+  captureClaudeConnection?(
+    original?: ClaudeConnectionReference
+  ): Promise<CapturedClaudeConnection | undefined>;
+  captureRuntimeTransport?(): CapturedRuntimeTransport;
+  remainingMs?(): number;
   prepareNativePublication?(input: RuntimeSourcePublishIntent): () => void;
   prepareNativeRecovery?(): Promise<() => void> | (() => void);
   prepareNativeConfiguration?(
@@ -79,6 +95,7 @@ export function captureRuntimeSources(options: {
 }): CapturedRuntimeSources {
   const grant = runtimeSourceInputGrantSchema.parse(structuredClone(options.grant));
   let claudeConnection: CapturedClaudeConnection | undefined;
+  let runtimeTransport: CapturedRuntimeTransport | undefined;
   const summary = (raw: unknown) => {
     const selected = runtimeSourceSummarySchema.parse(raw);
     if (
@@ -105,7 +122,8 @@ export function captureRuntimeSources(options: {
       | 'lookup'
       | 'recover'
       | 'refreshConfiguration'
-      | 'management-original',
+      | 'management-original'
+      | 'captureTransport',
     payload: object = {},
     beforeDispatch?: () => Promise<() => void> | (() => void) | undefined
   ) => {
@@ -121,6 +139,7 @@ export function captureRuntimeSources(options: {
       }
       if (!owner) throw new BackendRoutingError('unavailable', outcome);
       if (!foreground) throw new BackendRoutingError('forbidden', outcome);
+      if (!retained) runtimeTransport?.assertCurrent();
     };
     check('not-dispatched');
     await options.start();
@@ -131,7 +150,12 @@ export function captureRuntimeSources(options: {
       const reply = await options.client.request(
         `runtime.source.${operation}`,
         JSON.parse(JSON.stringify({ ...payload, grant })) as JsonValue,
-        { control: !['publish', 'recover', 'refreshConfiguration'].includes(operation) }
+        {
+          control: !['publish', 'recover', 'refreshConfiguration', 'captureTransport'].includes(
+            operation
+          ),
+          ...(options.remainingMs ? { remainingMs: options.remainingMs } : {}),
+        }
       );
       check('unknown');
       if (
@@ -166,13 +190,48 @@ export function captureRuntimeSources(options: {
     }
   };
   return Object.freeze({
+    ...(options.captureRuntimeTransport
+      ? {
+          readRuntimeTransport: () => runtimeTransport,
+          prepareRuntimeTransport: async (original?: RuntimeSourceReference) => {
+            if (!runtimeTransport) {
+              const captured = options.captureRuntimeTransport!();
+              captured.assertCurrent();
+              const material = runtimeTransportMaterialSchema.parse(
+                structuredClone(captured.material)
+              );
+              Object.freeze(material.environment);
+              Object.freeze(material);
+              captured.assertCurrent();
+              runtimeTransport = Object.freeze({
+                material,
+                assertCurrent: () => captured.assertCurrent(),
+              });
+            }
+            runtimeTransport.assertCurrent();
+            const value = await request('captureTransport', {
+              material: runtimeTransport.material,
+              ...(original
+                ? { original: runtimeSourceReferenceSchema.parse(structuredClone(original)) }
+                : {}),
+            });
+            runtimeTransport.assertCurrent();
+            return value === null ? undefined : runtimeTransportReferenceSchema.parse(value);
+          },
+        }
+      : {}),
     ...(options.captureClaudeConnection
       ? {
           readClaudeConnection: () => claudeConnection,
-          captureClaudeConnection: async () => {
+          captureClaudeConnection: async (expected?: ClaudeConnectionReference) => {
+            const expectedOriginal = expected
+              ? claudeConnectionReferenceSchema.parse(structuredClone(expected))
+              : undefined;
             if (!options.ownerAvailable() || !options.foregroundCurrent())
               throw new BackendRoutingError('forbidden');
-            const original = await options.captureClaudeConnection!();
+            const original = await (expectedOriginal
+              ? options.captureClaudeConnection!(structuredClone(expectedOriginal))
+              : options.captureClaudeConnection!());
             original?.assertCurrent();
             const material = original
               ? claudeConnectionMaterialSchema.parse(structuredClone(original.material))
@@ -194,6 +253,7 @@ export function captureRuntimeSources(options: {
             if (!options.ownerAvailable() || !options.foregroundCurrent())
               throw new BackendRoutingError('forbidden');
             if (!captured) {
+              if (expectedOriginal) throw new BackendRoutingError('hold', 'not-dispatched');
               claudeConnection = undefined;
               return undefined;
             }
@@ -204,7 +264,10 @@ export function captureRuntimeSources(options: {
                 configRevision: grant.configRevision,
                 material: material as unknown as JsonValue,
               },
-              { control: false }
+              {
+                control: false,
+                ...(options.remainingMs ? { remainingMs: options.remainingMs } : {}),
+              }
             );
             captured.assertCurrent();
             if (!options.ownerAvailable() || !options.foregroundCurrent())
@@ -214,7 +277,8 @@ export function captureRuntimeSources(options: {
             const reference = claudeConnectionReferenceSchema.parse(reply.value);
             if (
               reference.projectPath !== material?.projectPath ||
-              !isDeepStrictEqual(reference.credential, material?.credential)
+              !isDeepStrictEqual(reference.credential, material?.credential) ||
+              (expectedOriginal && !isDeepStrictEqual(reference, expectedOriginal))
             )
               throw new BackendRoutingError('hold', 'unknown');
             claudeConnection = captured;

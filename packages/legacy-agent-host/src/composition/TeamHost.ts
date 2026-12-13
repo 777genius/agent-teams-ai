@@ -5,7 +5,7 @@ import { preflightNativeMemberModel } from './preflightNativeMemberModel.js';
 import { createProviderManagementMethods } from './createProviderManagementMethods.js';
 import { createHostProviderManagementComposition } from './createHostProviderManagementComposition.js';
 import { createRuntimeSourceMethods } from './createRuntimeSourceMethods.js';
-import { createHostScheduledRunComposition } from './createHostScheduledRunComposition.js';
+import { createHostScheduledRunComposition, scheduledRunPreparationPorts } from './createHostScheduledRunComposition.js';
 import {
   envelopeSchema,
   parsePreparationEnvelope,
@@ -157,9 +157,7 @@ export function createTeamHost(
         teams,
         assertWriter: () => lease.assertCurrent(),
         ...(sources ? { sources } : {}),
-        captureTemplates,
-        captureFingerprintIdentity: providerManagement.captureFingerprintIdentity,
-        prepareTemplates: providerManagement.prepareTemplates,
+        ...scheduledRunPreparationPorts(providerManagement),
         ...(initializeRuntimeSources ? { initializeSources: initializeRuntimeSources } : {}),
         ...(processCustody ? { processCustody } : {}),
         ...(retainedWindowsLaunch ? { retainedWindowsLaunch } : {}),

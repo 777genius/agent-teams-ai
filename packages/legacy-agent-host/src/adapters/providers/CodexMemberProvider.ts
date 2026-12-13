@@ -7,6 +7,8 @@ import { qualifiedCodexProtocolRevision } from '../../composition/runtimeSourceQ
 import { codexMcpPolicy } from './codexMcpPolicy.js';
 import {
   capturedNativeProcessFactory,
+  capturedRuntimeTransportCurrent,
+  capturedRuntimeTransportEnvironment,
   capturedWindowsProcessPort,
 } from './capturedNativeProcessFactory.js';
 import { readCodexMcpCatalog } from './readCodexMcpCatalog.js';
@@ -234,7 +236,8 @@ export function createCodexMemberProvider(
   const isCurrent = () => readinessObservation.measure(0, () => context.isCurrent());
   const allocationCurrent = () => readinessObservation.measure(1, () => context.canAllocate());
   const mcpSourceCurrent = () =>
-    readinessObservation.measure(2, () => capturedMcpSourceCurrent(profile));
+    readinessObservation.measure(2, () => capturedMcpSourceCurrent(profile) &&
+      capturedRuntimeTransportCurrent(profile, context.runtimeTransport));
   if (profile.provider !== 'codex') throw new Error('Invalid Codex profile');
   qualifiedCodexProtocolRevision(profile.protocolRevision);
   if (!mcpSourceCurrent()) throw new Error('Captured MCP source changed');
@@ -249,7 +252,8 @@ export function createCodexMemberProvider(
   const captured = {
     ...profile,
     ...(extraArgs.length ? { extraArgs: [...extraArgs] } : {}),
-    environment: buildCodexMemberEnvironment(profile.environment, context.endpoint.bearerToken),
+    environment: buildCodexMemberEnvironment(
+      capturedRuntimeTransportEnvironment(profile, context.runtimeTransport), context.endpoint.bearerToken),
   };
   const canAllocate = () => allocationCurrent() && mcpSourceCurrent();
   const canCapture = () =>
@@ -294,7 +298,8 @@ export function createCodexMemberProvider(
         capturedNativeProcessFactory(
           context.retainedWindowsLaunch,
           context.processOrigin,
-          context.preparedLauncher
+          context.preparedLauncher,
+          context.runtimeTransport
         )
       );
       readinessObservation.publish(invocation, 'catalog', 'after-await');

@@ -214,7 +214,7 @@ describe('captured MCP bridge admission', () => {
 });
 
 describe('dedicated MCP captured backend mode', () => {
-  function fixture(selected: boolean | undefined) {
+  function fixture(selected: boolean | undefined, httpEnabled = true) {
     let ownerCurrent = true;
     let prepare!: () => Promise<{ environment: Record<string, string>; revoke(): void }>;
     let revoke: (() => void) | undefined;
@@ -224,7 +224,7 @@ describe('dedicated MCP captured backend mode', () => {
       read: vi.fn(async () => 'r'.repeat(43)),
       rotate: vi.fn(async () => 's'.repeat(43)),
     };
-    const connection = createDesktopExternalAgentConnection({
+    const options: Parameters<typeof createDesktopExternalAgentConnection>[0] = {
       appInstanceId: 'owner-mode',
       userDataPath: '/sandbox/owner-mode',
       getRoot: () => '/sandbox/owner-root',
@@ -242,7 +242,7 @@ describe('dedicated MCP captured backend mode', () => {
       cdp: {
         read: async () => ({ cdp: { status: 'disabled' }, reason: null }),
       } as unknown as NativeRendererCdp,
-      httpEnabled: true,
+      httpEnabled,
       mcp: {
         configurePrivateChild: (factory) => {
           prepare = factory;
@@ -271,11 +271,15 @@ describe('dedicated MCP captured backend mode', () => {
         },
         appContext: { bind: () => () => undefined },
       },
-    });
+    };
+    const connection = createDesktopExternalAgentConnection(options);
     return {
       connection,
       credentials,
       environments,
+      enableHttp: () => {
+        options.httpEnabled = true;
+      },
       replaceOwner: () => {
         ownerCurrent = false;
       },
@@ -314,6 +318,78 @@ describe('dedicated MCP captured backend mode', () => {
       expect(f.environments).toHaveLength(0);
     } finally {
       resume.resolve();
+      await f.connection.shutdown();
+    }
+  });
+
+  it('switches context with disabled HTTP and unavailable credentials without admitting a private child', async () => {
+    for (const selected of [false, true]) {
+      const f = fixture(selected, false),
+        applyContext = vi.fn();
+      f.credentials.read.mockRejectedValue(new Error('Secure store locked'));
+      f.credentials.rotate.mockRejectedValue(new Error('Secure store locked'));
+      try {
+        const before = await f.connection.getConnectionInfo();
+        await f.connection.changeContext(applyContext);
+        expect(applyContext).toHaveBeenCalledOnce();
+        expect(f.credentials.read).not.toHaveBeenCalled();
+        expect(f.credentials.rotate).not.toHaveBeenCalled();
+        expect(f.environments).toHaveLength(0);
+        const after = await f.connection.getConnectionInfo();
+        expect(after.errorCode).toBe('MCP_HTTP_DISABLED');
+        expect(after.mcp.url).toBeNull();
+        expect(after.context.connectionGeneration).toBeGreaterThan(before.context.connectionGeneration);
+        await expect(
+          f.connection.withExpectedContext(before.context, async () => undefined)
+        ).rejects.toThrow('APP_CONTEXT_MISMATCH');
+      } finally {
+        await f.connection.shutdown();
+      }
+    }
+  });
+
+  it('keeps enabled HTTP context changes held before the operation when rotation fails', async () => {
+    for (const selected of [false, true]) {
+      const f = fixture(selected),
+        applyContext = vi.fn(),
+        original = new Error('Secure store locked');
+      f.credentials.rotate.mockRejectedValue(original);
+      try {
+        const before = await f.connection.getConnectionInfo();
+        await expect(f.connection.changeContext(applyContext)).rejects.toBe(original);
+        expect(applyContext).not.toHaveBeenCalled();
+        expect(f.credentials.read).not.toHaveBeenCalled();
+        expect(f.environments).toHaveLength(0);
+        await expect(
+          f.connection.withExpectedContext(before.context, async () => undefined)
+        ).rejects.toThrow('APP_CONTEXT_MISMATCH');
+      } finally {
+        await f.connection.shutdown();
+      }
+    }
+  });
+
+  it('retains disabled-context rotation debt until a later Host admission completes secure rotation', async () => {
+    const f = fixture(true, false);
+    f.credentials.rotate.mockRejectedValue(new Error('Secure store locked'));
+    f.credentials.read.mockRejectedValue(new Error('Must rotate before reading a registration'));
+    try {
+      await f.connection.changeContext(() => undefined);
+      expect(f.credentials.rotate).not.toHaveBeenCalled();
+      f.enableHttp();
+      expect((await f.connection.retryConnection()).mcp.status).toBe('error');
+      expect(f.credentials.rotate).toHaveBeenCalledTimes(1);
+      expect(f.credentials.read).not.toHaveBeenCalled();
+      expect(f.environments).toHaveLength(0);
+      f.credentials.rotate.mockResolvedValue('s'.repeat(43));
+      expect((await f.connection.retryConnection()).mcp.status).toBe('ready');
+      expect(f.credentials.rotate).toHaveBeenCalledTimes(2);
+      expect(f.credentials.read).not.toHaveBeenCalled();
+      expect(f.environments).toEqual([expect.objectContaining({
+        AGENT_TEAMS_MCP_BACKEND_OWNER: 'host',
+        AGENT_TEAMS_MCP_REGISTRATION_TOKEN: 's'.repeat(43),
+      })]);
+    } finally {
       await f.connection.shutdown();
     }
   });

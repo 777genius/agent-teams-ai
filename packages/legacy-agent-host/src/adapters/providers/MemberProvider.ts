@@ -43,6 +43,7 @@ export interface MemberPromptSuggestionBinding {
 
 export interface MemberProviderContext {
   claudeConnection?: import('../../management/claudeConnection.js').PreparedClaudeConnection;
+  runtimeTransport?: import('../../management/runtimeTransport.js').PreparedRuntimeTransport;
   profile: RuntimeMemberProfile;
   processCustody?: RegisteredProcessRootSource;
   /** Private original Main launch capability for process-backed providers. */

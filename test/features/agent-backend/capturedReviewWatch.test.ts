@@ -6,7 +6,7 @@ import { createCapturedReviewWatch } from '../../../src/features/agent-backend/m
 import { readCapturedReviewWatchRequest } from '../../../src/features/agent-backend/main/adapters/input/registerCapturedReviewWatchIpc';
 
 import type { BackendOperationResult } from '../../../src/features/agent-backend/contracts/operations';
-import type { BackendReviewFileChangeEvent } from '../../../src/features/agent-backend/contracts/reviewWatch';
+import type { BackendReviewWatchEvent } from '../../../src/features/agent-backend/contracts/reviewWatch';
 import type { EditorFileChangeEvent } from '../../../src/shared/types/editor';
 
 function deferred<T>() {
@@ -28,7 +28,7 @@ function fixture() {
     setWatchedFiles: ReturnType<typeof vi.fn>;
     emit(event: EditorFileChangeEvent): void;
   }[] = [];
-  const events: BackendReviewFileChangeEvent[] = [];
+  const events: BackendReviewWatchEvent[] = [];
   const bridge = createCapturedReviewWatch({
     window: null,
     facade: {
@@ -209,6 +209,24 @@ describe('captured review watch', () => {
 });
 
 describe('captured review worktree scope', () => {
+  it('does not invalidate the replacement when original reauthorization fails late', async () => {
+    const f = fixture();
+    const request = { ...f.request(), scope: { taskId: 'TEST-task' } };
+    const first = f.bridge.watch(request, f.guard);
+    f.authorize();
+    await first;
+    f.watchers[0].emit({ type: 'change', path: request.filePaths[0] });
+    const next = f.bridge.watch(request, f.guard);
+    f.authorize(2);
+    await next;
+    f.respond(1, { ok: false, code: 'forbidden', outcome: 'rejected' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(f.events).toEqual([]);
+    expect(f.watchers[0].stop).toHaveBeenCalledTimes(1);
+    expect(f.watchers[1].stop).not.toHaveBeenCalled();
+    f.bridge.dispose();
+  });
+
   it('uses Host root partitions and immutable origin, then reauthorizes notifications before delivery', async () => {
     const f = fixture();
     const request = { ...f.request(), projectPath: '/TEST-main-hint', scope: { taskId: 'TEST-task', memberName: 'worker' },
@@ -232,9 +250,20 @@ describe('captured review worktree scope', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(f.events).toEqual([expect.objectContaining({ path: '/TEST-worktree/a.ts', watchId: 'TEST-watch' })]);
     f.watchers[1].emit({ type: 'change', path: '/TEST-other/b.ts' });
-    f.respond(2, { ok: false, code: 'forbidden', outcome: 'rejected' });
+    f.respond(2, { ok: false, code: 'busy', outcome: 'rejected' });
     await new Promise<void>(resolve => setImmediate(resolve));
-    expect(f.events).toHaveLength(1);
+    expect(f.events).toEqual([
+      expect.objectContaining({ path: '/TEST-worktree/a.ts', watchId: 'TEST-watch' }),
+      {
+        handleId: 'TEST-owner-a',
+        watchId: 'TEST-watch',
+        type: 'resync-required',
+        reason: 'watch-retired',
+      },
+    ]);
+    f.watchers[1].emit({ type: 'change', path: '/TEST-other/b.ts' });
+    expect(f.requests).toHaveLength(3);
+    expect(f.events).toHaveLength(2);
     expect(f.watchers.every(watcher => watcher.stop.mock.calls.length === 1)).toBe(true);
     f.bridge.dispose();
   });

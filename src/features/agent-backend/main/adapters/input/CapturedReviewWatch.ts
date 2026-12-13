@@ -8,6 +8,7 @@ import { AGENT_BACKEND_REVIEW_FILE_CHANGE_CHANNEL } from '../../../contracts/rev
 import type {
   BackendReviewFileChangeEvent,
   BackendReviewUnwatchRequest,
+  BackendReviewWatchEvent,
   BackendReviewWatchRequest,
 } from '../../../contracts/reviewWatch';
 import type { BackendRequestGuard } from '../../application/backendBinding';
@@ -29,7 +30,7 @@ export interface CapturedReviewWatchOptions {
   send?: (
     window: BrowserWindow | null,
     channel: string,
-    event: BackendReviewFileChangeEvent
+    event: BackendReviewWatchEvent
   ) => boolean;
 }
 
@@ -170,7 +171,22 @@ export function createCapturedReviewWatch(options: CapturedReviewWatchOptions) {
             type: event.type,
           });
         } catch {
+          const notify = !disposed && get(captured) === subscription;
           retire(subscription);
+          // Refusal must not leak a path or notify a replacement owner/view.
+          if (notify && !disposed && !get(captured)) {
+            try {
+              if (!subscription.guard.isCurrent()) return;
+              send(window, AGENT_BACKEND_REVIEW_FILE_CHANGE_CHANNEL, {
+                handleId: captured.handle.handleId,
+                watchId: captured.watchId,
+                type: 'resync-required',
+                reason: 'watch-retired',
+              });
+            } catch {
+              // Delivery is best-effort; the unauthorized watch is already retired.
+            }
+          }
         } finally {
           revalidatingPaths.delete(event.path);
         }

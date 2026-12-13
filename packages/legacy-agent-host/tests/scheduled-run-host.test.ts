@@ -14,6 +14,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { effectId } from '../dist/team/identity.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import type { ScheduledRunTransportOriginal } from '../dist/composition/scheduledRunCapture.js';
 import { readScheduledRunCapture } from '../dist/composition/scheduledRunCapture.js';
 import { PreparedRuntimeProfileIdentity, PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
@@ -155,12 +156,13 @@ async function fixture(t: TestContext, options: {
     const id = ++sequence; input.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     await until(() => frames.has(id));
     const frame = frames.get(id)!; assert.equal(frame.error, undefined);
-    return frame.result as { ok: boolean; value: ScheduledRunSnapshot | null; code?: string };
+    return frame.result as { ok: boolean; value: ScheduledRunSnapshot | null; code?: string; runtimeTransportOriginal?: ScheduledRunTransportOriginal };
   };
   await raw('host.handshake', { protocolVersion: 1 });
   t.after(async () => { release?.(); await host.dispose(); rmSync(root, { recursive: true, force: true }); });
-  const rpc = (method: string, payload: unknown, commandId = 'TEST-read', target = binding) =>
-    raw(method, { commandId, binding: target, payload });
+  const rpc = (method: string, payload: unknown, commandId = 'TEST-read', target = binding,
+    runtimeTransportOriginal?: ScheduledRunInput) =>
+    raw(method, { commandId, binding: target, payload, ...(runtimeTransportOriginal ? { runtimeTransportOriginal } : {}) });
   const roster = await rpc('team.roster.read', {}) as unknown as { value: { revision: string } };
   const request = (runId: string, scheduleId = 'TEST-schedule'): ScheduledRunInput => ({ runId, scheduleId, expectedRosterRevision: roster.value.revision,
     config: { cwd, prompt: 'TEST standalone prompt', providerId: 'anthropic', model: 'TEST-selected-model',
@@ -787,6 +789,10 @@ test('the same pending scheduled occurrence joins its original profile preparati
       config: { ...request.config, prompt: 'TEST different original intent' } }, request.runId);
     assert.equal(conflict.code, 'conflict');
     assert.equal(await f.read(request.runId), null, 'unqualified intent has no durable capture');
+    const originalRead = await f.rpc('schedule.run.read', { runId: request.runId, scheduleId: request.scheduleId },
+      'TEST-private-pending-read', f.binding, request);
+    assert.equal(originalRead.ok, false, 'an active preclaim cannot authorize competing private preparation');
+    assert.equal(originalRead.code, 'hold');
     assert.equal(f.opens(), 0);
     assert.equal(original.mock.callCount(), 1);
     release.resolve();
@@ -881,4 +887,47 @@ test('loss of a running schedule Header still retires its actual native owner', 
     assert.deepEqual(readFileSync(join(store.directory, 'scheduled-runs', runtimeDigest(request.runId) + '.json')), original);
     assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
   } finally { derive.mock.restore(); syncBuiltinESMExports(); }
+});
+
+
+test('private schedule transport read proves fresh owner/roster/input without preparing material or changing ordinary reads', async t => {
+  const f = await fixture(t), input = f.request('TEST-network-fresh');
+  const header = join(f.root, '.host-fingerprint-identity.json');
+  const before = existsSync(header) ? readFileSync(header) : undefined;
+  const prepare = t.mock.method(PreparedRuntimeProfileIdentity, 'prepare', () => assert.fail('private read cannot derive a profile'));
+  const templates = t.mock.method(PreparedRuntimeRecipeTemplates, 'prepareSelected', () => assert.fail('private read cannot prepare templates'));
+  const readOriginal = (value: ScheduledRunInput, payload = { runId: value.runId, scheduleId: value.scheduleId }) =>
+    f.rpc('schedule.run.read', payload, 'TEST-private-original', f.binding, value);
+  const fresh = await readOriginal(input);
+  assert.equal(fresh.ok, true); assert.equal(fresh.value, null);
+  assert.deepEqual(fresh.runtimeTransportOriginal, { kind: 'fresh', provider: 'claude', memberId: 'lead', projectPath: input.config.cwd });
+  assert.equal(JSON.stringify(fresh).includes(input.config.prompt), false);
+  assert.equal(Object.hasOwn(await f.rpc('schedule.run.read', { runId: input.runId, scheduleId: input.scheduleId }), 'runtimeTransportOriginal'), false);
+  assert.equal((await readOriginal({ ...input, expectedRosterRevision: 'f'.repeat(64) })).ok, false);
+  assert.equal((await readOriginal({ ...input, config: { ...input.config, cwd: join(f.root, 'TEST-other-project') } })).ok, false);
+  assert.equal((await readOriginal(input, { runId: 'TEST-foreign-run', scheduleId: input.scheduleId })).ok, false);
+  assert.equal((await f.rpc('schedule.run.start', input, input.runId, f.binding, input)).ok, false);
+  assert.equal(f.opens(), 0); assert.equal(prepare.mock.callCount(), 0); assert.equal(templates.mock.callCount(), 0);
+  assert.deepEqual(existsSync(header) ? readFileSync(header) : undefined, before);
+  assert.equal(readScheduledRunCapture(new TeamOwnerStore(f.root, f.profile.teams[0]!.binding.teamName), input.runId), undefined);
+});
+
+
+test('private schedule transport read uses the saved exact input and never requests preparation once Runtime owns it', async t => {
+  const f = await fixture(t), input = f.request('TEST-network-recorded');
+  assert.equal((await f.rpc('schedule.run.start', input, input.runId)).ok, true);
+  await until(() => f.sessions[0]?.inputs.length === 1);
+  const before = readFileSync(join(f.root, '.host-fingerprint-identity.json'));
+  const readOriginal = (value: ScheduledRunInput) => f.rpc('schedule.run.read',
+    { runId: value.runId, scheduleId: value.scheduleId }, 'TEST-private-existing', f.binding, value);
+  const running = await readOriginal(input);
+  assert.equal(running.ok, true);
+  assert.deepEqual(running.runtimeTransportOriginal, { kind: 'terminal', provider: 'claude', memberId: 'lead', projectPath: input.config.cwd });
+  assert.equal((await readOriginal({ ...input, config: { ...input.config, prompt: 'TEST-changed-prompt' } })).code, 'conflict');
+  f.sessions[0]!.finish();
+  await until(async () => (await f.read(input.runId))?.phase === 'completed');
+  await f.restart();
+  assert.deepEqual((await readOriginal(input)).runtimeTransportOriginal, running.runtimeTransportOriginal);
+  assert.equal(f.opens(), 1);
+  assert.deepEqual(readFileSync(join(f.root, '.host-fingerprint-identity.json')), before);
 });

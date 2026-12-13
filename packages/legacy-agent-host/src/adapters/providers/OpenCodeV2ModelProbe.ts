@@ -328,7 +328,9 @@ export function createOpenCodeV2ModelProbe(
     assertCurrent(signal);
     const configDirectory = await namespace(profile.environment.XDG_CONFIG_HOME!);
     assertCurrent(signal);
+    const runtimeTransport = options.target.captureRuntimeTransport();
     server = createOpenCodeV2EmbeddedServer({
+      ...(runtimeTransport ? { runtimeTransport } : {}),
       profile,
       embedded,
       databasePath: join(data, 'probe.sqlite'),

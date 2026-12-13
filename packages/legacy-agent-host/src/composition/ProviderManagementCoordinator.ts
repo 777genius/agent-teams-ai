@@ -1,3 +1,5 @@
+import { prepareRuntimeTransport } from './prepareRuntimeTransport.js';
+import type { RuntimeTransportReference } from '../management/runtimeTransport.js';
 import { createManagementCommandReads } from './prepareManagementCommandRead.js';
 import {
   validateProviderCredential,
@@ -531,6 +533,14 @@ export class ProviderManagementCoordinator {
   captureFingerprintIdentity(): CapturedHostFingerprintIdentity {
     this.assertCurrent();
     return this.fingerprintIdentity();
+  }
+
+  prepareRuntimeTransport(input: Parameters<typeof prepareRuntimeTransport>[1]) {
+    return prepareRuntimeTransport(this.operationPorts(), input);
+  }
+  captureRuntimeTransport(reference: RuntimeTransportReference | undefined) {
+    this.assertCurrent();
+    return this.targets.captureRuntimeTransport(reference);
   }
 
   captureClaudeConnection(reference: import('../management/claudeConnection.js').ClaudeConnectionReference) {

@@ -6,7 +6,8 @@ import { createClaudeDriverFactory } from '@agent-teams/provider-implementations
 
 import { ClaudeSubagentLogProjection } from './ClaudeSubagentLogProjection.js';
 import { CapturedProcess } from './CapturedProcess.js';
-import { capturedWindowsProcessPort } from './capturedNativeProcessFactory.js';
+import { capturedWindowsProcessPort, capturedRuntimeTransportCurrent,
+  capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
 import { observeMemberProcessStderr } from './observeMemberProcessStderr.js';
 import { createClaudeCloseDiagnostic } from './createClaudeCloseDiagnostic.js';
 import { claudeSessionExists } from './claudeSessionExists.js';
@@ -25,7 +26,8 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
   if (profile.claudeConnection ? !context.claudeConnection?.matches(profile.claudeConnection) : context.claudeConnection)
     throw new Error('Captured Claude connection unavailable');
   const profileCurrent = () => {
-    try { context.claudeConnection?.assertCurrent(); return capturedMcpSourceCurrent(profile); }
+    try { context.claudeConnection?.assertCurrent();
+      return capturedMcpSourceCurrent(profile) && capturedRuntimeTransportCurrent(profile, context.runtimeTransport); }
     catch { return false; }
   };
   if (!capturedMcpSourceCurrent(profile)) throw new Error('Captured MCP source changed');
@@ -39,7 +41,9 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
   });
   // Claude only emits next-prompt suggestions while its own account/time dependent rollout flag is on.
   // When the user's setting selected Claude for this Host, request them explicitly in the launch environment.
-  const baseEnvironment = context.claudeConnection?.environment(profile.environment) ?? profile.environment;
+  const connectionEnvironment = context.claudeConnection?.environment(profile.environment) ?? profile.environment;
+  const baseEnvironment = capturedRuntimeTransportEnvironment(
+    { ...profile, environment: connectionEnvironment }, context.runtimeTransport);
   const environment = context.promptSuggestions
     ? { ...baseEnvironment, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }
     : { ...baseEnvironment };

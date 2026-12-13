@@ -12,7 +12,8 @@ import {
 } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
-import { capturedWindowsProcessPort } from './capturedNativeProcessFactory.js';
+import { capturedWindowsProcessPort, capturedRuntimeTransportCurrent,
+  capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
 import {
   fetchOpenCodeNative,
   isOpenCodeRequestTimeout,
@@ -75,6 +76,8 @@ export function createOpenCodeMemberProvider(
   const v1ProtocolRevision = context.profile.protocolRevision;
   const evidence = context.opencodeEvidence;
   const profile = structuredClone(context.profile);
+  const profileCurrent = () => capturedMcpSourceCurrent(profile) &&
+    capturedRuntimeTransportCurrent(profile, context.runtimeTransport);
   const extraArgs = captureOpenCodeExtraArgs(profile.extraArgs);
   const config = readOpenCodeLaunchConfig(profile.environment);
   const agentName = profile.nativeOptions.agent;
@@ -113,7 +116,7 @@ export function createOpenCodeMemberProvider(
   const captured: OpenCodeMemberProfile = {
     ...profile,
     environment: buildOpenCodeMemberEnvironment(
-      profile.environment,
+      capturedRuntimeTransportEnvironment(profile, context.runtimeTransport),
       nativeConfig,
       password,
       policyNonce ? { nonce: policyNonce, serverName } : undefined
@@ -121,7 +124,7 @@ export function createOpenCodeMemberProvider(
   };
   // Validate every selected namespace before any process or native mutation.
   const verifyNamespaces = () => {
-    if (!capturedMcpSourceCurrent(profile)) throw new Error('Captured MCP source changed');
+    if (!profileCurrent()) throw new Error('Captured MCP source changed');
     if (capturedPolicy) verifyOpenCodeMcpPolicyPlugin(profile);
     if (!options.createProcess)
       for (const key of ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) {
@@ -131,10 +134,10 @@ export function createOpenCodeMemberProvider(
       }
   };
   verifyNamespaces();
-  const canAllocate = () => context.canAllocate() && capturedMcpSourceCurrent(profile);
+  const canAllocate = () => context.canAllocate() && profileCurrent();
   const canCapture = () =>
     (context.canCaptureRegisteredProcess?.() ?? context.canAllocate()) &&
-    capturedMcpSourceCurrent(profile);
+    profileCurrent();
   const custody = (
     options.createProcess ??
     ((selected, canAllocate) =>
@@ -369,7 +372,7 @@ export function createOpenCodeMemberProvider(
     }
   };
   const attest = async (signal: AbortSignal): Promise<boolean> => {
-    if (sealed || !context.isCurrent() || !nativeSessionId || !capturedMcpSourceCurrent(profile))
+    if (sealed || !context.isCurrent() || !nativeSessionId || !profileCurrent())
       return false;
     const sessionId = nativeSessionId;
     await startServer();
@@ -379,7 +382,7 @@ export function createOpenCodeMemberProvider(
     const api = client(scoped, deadline);
     // Every attempt repeats the whole read-only proof; only a request timeout is retried.
     for (;;) {
-      if (!current() || !capturedMcpSourceCurrent(profile)) return false;
+      if (!current() || !profileCurrent()) return false;
       try {
         return await qualifyNative(api, sessionId);
       } catch (error) {

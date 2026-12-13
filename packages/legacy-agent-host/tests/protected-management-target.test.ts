@@ -6,6 +6,9 @@ import { deriveProtectedMaterialFingerprint } from '../dist/management/derivePro
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
+import { PreparedRuntimeTransport, projectRuntimeTransportEnvironment,
+  runtimeTransportMaterialSchema, runtimeTransportKeys, withoutRuntimeTransportEnvironment,
+} from '../dist/management/runtimeTransport.js';
 import type { CapturedHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
@@ -202,4 +205,212 @@ test('two preparations using the same live callback retain independent waiter li
   ]);
   assert.equal(first, second);
   first.assertMatches(raw);
+});
+
+
+const transportSeed = { provider: 'codex' as const, profileId: 'TEST-network-seed', configRevision: 'TEST-seed-revision' };
+const transportMaterial = (environment: Record<string, string> = {}) =>
+  runtimeTransportMaterialSchema.parse({ version: 1, platform: process.platform, environment });
+
+test('network projection preserves Main shell precedence, empties and the exact ten keys', () => {
+  const processEnvironment = Object.fromEntries(runtimeTransportKeys.map(key => [key, 'TEST-' + key]));
+  const selected = projectRuntimeTransportEnvironment({ ...processEnvironment,
+    ALL_PROXY: 'TEST-not-supported', ANTHROPIC_API_KEY: 'TEST-not-network' },
+  { HTTP_PROXY: '', SSL_CERT_FILE: './TEST-shell-ca.pem' }, 'linux');
+  assert.deepEqual(selected, { ...processEnvironment, HTTP_PROXY: '', SSL_CERT_FILE: './TEST-shell-ca.pem' });
+  assert.equal(Object.keys(selected).length, 10);
+  assert.deepEqual(projectRuntimeTransportEnvironment({}, {}, 'linux'), {});
+});
+
+test('Windows projection keeps native sorted case winner before undefined omission', () => {
+  assert.deepEqual(projectRuntimeTransportEnvironment({
+    HTTP_PROXY: undefined, http_proxy: 'TEST-must-not-fill-undefined',
+    HttpS_PrOxY: 'http://TEST-proxy.test', ssl_cert_file: './TEST-ca.pem', No_Proxy: 'localhost',
+  }, undefined, 'win32'), { HTTPS_PROXY: 'http://TEST-proxy.test', SSL_CERT_FILE: './TEST-ca.pem', NO_PROXY: 'localhost' });
+  assert.deepEqual(projectRuntimeTransportEnvironment({ HTTP_PROXY: 'TEST-process', http_proxy: 'TEST-lower' },
+    { HTTP_PROXY: '' }, 'win32'), { HTTP_PROXY: '' });
+  assert.deepEqual(projectRuntimeTransportEnvironment({ HTTPS_PROXY: 'TEST-uppercase' },
+    { hTtPs_PrOxY: 'TEST-shell-other-spelling' }, 'win32'), { HTTPS_PROXY: 'TEST-uppercase' });
+});
+
+test('network projection neither reads unrelated values nor admits native-invalid strings', () => {
+  const source = Object.defineProperty({ HTTP_PROXY: '' }, 'ANTHROPIC_API_KEY', {
+    enumerable: true, get() { throw new Error('TEST unrelated secret must not be read'); },
+  });
+  assert.deepEqual(projectRuntimeTransportEnvironment(source, undefined, 'linux'), { HTTP_PROXY: '' });
+  assert.throws(() => projectRuntimeTransportEnvironment({ HTTP_PROXY: 'TEST\0invalid' }, undefined, 'linux'), { code: 'held' });
+  assert.throws(() => runtimeTransportMaterialSchema.parse({ version: 1, platform: 'linux',
+    environment: { ALL_PROXY: 'TEST-extra' } }));
+});
+
+test('protected transport binds Host owner and original seed while reproducing the same cold material', async () => {
+  const material = transportMaterial({ HTTPS_PROXY: 'http://TEST-user:TEST-proxy-secret@proxy.test:8080' });
+  const first = await PreparedRuntimeTransport.prepare(material, transportSeed, header(), current);
+  const reopened = await PreparedRuntimeTransport.prepare(structuredClone(material), { ...transportSeed }, header(), current);
+  assert.deepEqual(first.reference, reopened.reference);
+  const otherSeed = await PreparedRuntimeTransport.prepare(material,
+    { ...transportSeed, profileId: 'TEST-other-seed' }, header(), current);
+  assert.notEqual(first.reference.fingerprint, otherSeed.reference.fingerprint);
+  const originalHeader = header();
+  const otherOwner = await PreparedRuntimeTransport.prepare(material, transportSeed,
+    { ...originalHeader, value: { ...originalHeader.value, ownerId: 'TEST-other-owner' } }, current);
+  assert.notEqual(first.reference.fingerprint, otherOwner.reference.fingerprint);
+  assert.equal(JSON.stringify(first).includes('TEST-proxy-secret'), false);
+  assert.equal(JSON.stringify(first.reference).includes('TEST-user'), false);
+  assert.deepEqual(first.reference.fingerprintKdf, descriptor);
+  assert.equal(first.matches(reopened.reference), true);
+  assert.equal(first.matches(otherSeed.reference), false);
+  assert.throws(() => first.assertSeed({ ...transportSeed, configRevision: 'TEST-replaced' }), { code: 'held' });
+  first.assertSeed(transportSeed);
+});
+
+test('private transport overlays only its ten names and an explicit empty capture clears prior values', async () => {
+  const material = transportMaterial({ HTTP_PROXY: '', SSL_CERT_FILE: './TEST-relative-ca.pem' });
+  const selected = await PreparedRuntimeTransport.prepare(material, transportSeed, header(), current);
+  const base = { HOME: '/TEST/home', HTTP_PROXY: 'TEST-old', HTTPS_PROXY: 'TEST-old-https',
+    ANTHROPIC_API_KEY: 'TEST-auth-kept', OPENCODE_SERVER_PASSWORD: 'TEST-server-kept' };
+  const original = structuredClone(base);
+  const environment = selected.environment(base);
+  assert.deepEqual(environment, { HOME: '/TEST/home', HTTP_PROXY: '', SSL_CERT_FILE: './TEST-relative-ca.pem',
+    ANTHROPIC_API_KEY: 'TEST-auth-kept', OPENCODE_SERVER_PASSWORD: 'TEST-server-kept' });
+  assert.deepEqual(base, original);
+  material.environment.SSL_CERT_FILE = './TEST-caller-mutated.pem';
+  environment.SSL_CERT_FILE = './TEST-consumer-mutated.pem';
+  assert.equal(selected.environment(base).SSL_CERT_FILE, './TEST-relative-ca.pem');
+  const empty = await PreparedRuntimeTransport.prepare(transportMaterial(), transportSeed, header(), current);
+  assert.notEqual(empty.reference.fingerprint, selected.reference.fingerprint);
+  assert.deepEqual(empty.environment(base), { HOME: '/TEST/home', ANTHROPIC_API_KEY: 'TEST-auth-kept',
+    OPENCODE_SERVER_PASSWORD: 'TEST-server-kept' });
+});
+
+test('transport rejects original loss during real protected derivation', async () => {
+  let live = true;
+  const check = () => { if (!live) throw new Error('TEST-source-revoked'); };
+  const pending = PreparedRuntimeTransport.prepare(transportMaterial({ HTTPS_PROXY: 'TEST-original' }),
+    transportSeed, header(), check);
+  live = false;
+  await assert.rejects(pending, /TEST-source-revoked/u);
+});
+
+test('transport keeps source loss sticky without retaining the completed operation deadline', async () => {
+  let live = true, preparing = true;
+  const selected = await PreparedRuntimeTransport.prepare(transportMaterial(), transportSeed, header(),
+    () => { if (!live) throw new Error('TEST-source-lost'); },
+    () => { if (!preparing) throw new Error('TEST-operation-ended'); });
+  preparing = false;
+  selected.assertCurrent();
+  assert.equal(selected.matchesMaterial(transportMaterial(), transportSeed), true);
+  assert.equal(selected.matchesMaterial(transportMaterial({ HTTP_PROXY: 'TEST-new' }), transportSeed), false);
+  live = false;
+  assert.throws(() => selected.environment({}), /TEST-source-lost/u);
+  live = true;
+  assert.throws(() => selected.assertCurrent(), { code: 'held' });
+});
+
+
+test('transport refuses a non-synchronous owner or preparation guard before admission', async () => {
+  await assert.rejects(PreparedRuntimeTransport.prepare(transportMaterial(), transportSeed, header(),
+    async () => {}), { code: 'held' });
+  await assert.rejects(PreparedRuntimeTransport.prepare(transportMaterial(), transportSeed, header(),
+    current, () => false), { code: 'held' });
+});
+
+const targetTransport = (raw = profile(), check = current, environment = { HTTPS_PROXY: 'http://TEST-owner:TEST-proxy-secret@proxy.test' }) =>
+  PreparedRuntimeTransport.prepare(transportMaterial(environment),
+    { provider: raw.provider, profileId: raw.profileId, configRevision: raw.configRevision }, header(), check);
+const transportHolder = (raw: OpenCodeManagementProfile, transport: PreparedRuntimeTransport) => ({
+  ...raw, profileId: `runtime-transport:${transport.reference.fingerprint}`,
+  configRevision: `runtime-transport:${transport.reference.fingerprint}`,
+  runtimeTransport: transport.reference,
+  environment: withoutRuntimeTransportEnvironment(raw.environment, transportMaterial().platform),
+});
+
+test('new durable transport copies strip all effective network spellings without rewriting the seed', () => {
+  const seed = { HOME: '/TEST/home', HTTP_PROXY: 'TEST-proxy-secret', http_proxy: '',
+    HtTpS_pRoXy: 'TEST-Windows-secret', NODE_EXTRA_CA_CERTS: './TEST-ca.pem',
+    ANTHROPIC_API_KEY: 'TEST-auth-preserved', OPENCODE_CONFIG_CONTENT: '{"model":"TEST/model"}' };
+  const original = structuredClone(seed);
+  assert.deepEqual(withoutRuntimeTransportEnvironment(seed, 'win32'), {
+    HOME: seed.HOME, ANTHROPIC_API_KEY: seed.ANTHROPIC_API_KEY,
+    OPENCODE_CONFIG_CONTENT: seed.OPENCODE_CONFIG_CONTENT,
+  });
+  assert.equal(withoutRuntimeTransportEnvironment(seed, 'linux').HtTpS_pRoXy, 'TEST-Windows-secret');
+  assert.deepEqual(seed, original);
+});
+
+test('an unresolved protected transport reference never becomes a ready management target', async () => {
+  const raw = profile(), transport = await targetTransport(raw);
+  const selected = { ...raw, runtimeTransport: transport.reference };
+  const targets = new PreparedManagementTargets(() => header());
+  await assert.rejects(targets.prepare(selected, coordinates, current, current), { code: 'held' });
+  await assert.rejects(PreparedManagementTarget.create(selected, coordinates(), descriptor, current), { code: 'held' });
+  assert.throws(() => targets.forSelection(raw.profileId, raw.configRevision), { code: 'held' });
+});
+
+test('admitted immutable holder supplies the exact nominal to concurrent published targets', async () => {
+  const raw = profile(), transport = await targetTransport(raw);
+  const targets = new PreparedManagementTargets(() => header());
+  const holder = transportHolder(raw, transport);
+  const admitted = await targets.prepare(holder, coordinates, current, current, transport);
+  assert.equal(admitted.captureRuntimeTransport(), transport);
+  const published = { ...raw, profileId: 'runtime-source:' + 'c'.repeat(64),
+    configRevision: 'runtime-source:' + 'c'.repeat(64), runtimeTransport: transport.reference };
+  const [first, second] = await Promise.all([
+    targets.prepare(published, coordinates, current, current),
+    targets.prepare(structuredClone(published), coordinates, current, current),
+  ]);
+  assert.equal(first, second);
+  assert.equal(first.captureRuntimeTransport(), transport);
+  assert.equal(targets.captureRuntimeTransport(transport.reference), transport);
+  assert.equal(JSON.stringify(first.target).includes('TEST-proxy-secret'), false);
+  await targets.settlePreparations();
+});
+
+test('pending and ready target IDs reject a different transport without replacing their original', async () => {
+  const raw = profile(), first = await targetTransport(raw),
+    second = await targetTransport(raw, current, { HTTPS_PROXY: 'TEST-other-proxy' });
+  const targets = new PreparedManagementTargets(() => header());
+  const selected = transportHolder(raw, first);
+  const pending = targets.prepare(selected, coordinates, current, current, first);
+  await assert.rejects(targets.prepare({ ...selected, runtimeTransport: second.reference },
+    coordinates, current, current, second), { code: 'conflict' });
+  const ready = await pending;
+  await assert.rejects(targets.prepare({ ...selected, runtimeTransport: second.reference },
+    coordinates, current, current, second), { code: 'conflict' });
+  assert.equal(ready.captureRuntimeTransport(), first);
+  ready.assertMatches(selected);
+});
+
+test('transport namespace loss during target preparation settles and remains sticky after restoration', async () => {
+  let live = true;
+  const check = () => { if (!live) throw new Error('TEST-network-namespace-lost'); };
+  const raw = profile(), transport = await targetTransport(raw, check);
+  const targets = new PreparedManagementTargets(() => header());
+  const pending = targets.prepare(transportHolder(raw, transport), coordinates, current, current, transport);
+  live = false;
+  await assert.rejects(pending, { code: 'held' });
+  live = true;
+  assert.throws(() => transport.assertCurrent(), { code: 'held' });
+  await targets.settlePreparations();
+  assert.throws(() => targets.captureRuntimeTransport(transport.reference), { code: 'held' });
+});
+
+test('a nominal from another provider cannot satisfy a matching reference on a target', async () => {
+  const raw = profile();
+  const foreign = await PreparedRuntimeTransport.prepare(transportMaterial({ HTTP_PROXY: 'TEST-proxy' }),
+    transportSeed, header(), current);
+  await assert.rejects(PreparedManagementTarget.create({ ...raw, runtimeTransport: foreign.reference },
+    coordinates(), descriptor, current, current, foreign), { code: 'held' });
+  foreign.assertSeed(transportSeed);
+});
+
+test('a present stale holder is never treated as an absent reusable transport', async () => {
+  let live = true;
+  const raw = profile(), check = () => { if (!live) throw new Error('TEST-holder-source-lost'); };
+  const value = await targetTransport(raw, check), targets = new PreparedManagementTargets(() => header());
+  await targets.prepare(transportHolder(raw, value), coordinates, current, current, value);
+  live = false;
+  assert.throws(() => targets.findRuntimeTransport(value.reference), /TEST-holder-source-lost/u);
+  live = true;
+  assert.throws(() => targets.findRuntimeTransport(value.reference), { code: 'held' });
 });

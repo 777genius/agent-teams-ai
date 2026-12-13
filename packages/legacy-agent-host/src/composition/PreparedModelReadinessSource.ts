@@ -40,7 +40,7 @@ import { PreparedManagementTarget } from '../management/PreparedManagementTarget
 export type ReadinessManagement = Pick<
   ProviderManagementCoordinator,
   'probes' | 'readinessTarget' | 'prepareProfileTarget' | 'captureFingerprintIdentity'
->;
+> & Partial<Pick<ProviderManagementCoordinator, 'captureRuntimeTransport'>>;
 
 const prepared = new WeakMap<ReadinessManagement, Map<string, PreparedModelReadinessSource>>();
 const held = (): never => {

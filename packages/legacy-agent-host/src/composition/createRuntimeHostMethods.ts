@@ -1,3 +1,5 @@
+import { readRuntimeSourceOriginals } from './runtimeSourceOriginals.js';
+import type { RuntimeSourceOriginalsInput } from './runtimeSourceOriginalsSchema.js';
 import { executeLiveRosterMembership } from './executeLiveRosterMembership.js';
 import type { LiveRosterOperation } from './executeLiveRosterMembership.js';
 import { executeRuntimeMemberAction } from './executeRuntimeMemberAction.js';
@@ -65,7 +67,8 @@ export function createRuntimeHostMethods(options: {
   parse(
     raw: unknown,
     method: string
-  ): { teamId: string; commandId: string; payload: unknown; readiness?: LocalModelReadinessAction };
+  ): { teamId: string; commandId: string; payload: unknown; readiness?: LocalModelReadinessAction;
+    runtimeSourceOriginals?: RuntimeSourceOriginalsInput };
 }): Record<string, HostMethod> {
   const methods: Record<string, HostMethod> = {};
   for (const operation of RUNTIME_CONTROL_OPERATIONS) {
@@ -74,6 +77,11 @@ export function createRuntimeHostMethods(options: {
       async handle(raw): Promise<JsonValue> {
         try {
           const input = options.parse(raw, `runtime.${operation}`);
+          if (input.runtimeSourceOriginals) {
+            if (operation !== 'read') throw new RuntimeOwnerError('invalid');
+            return { ok: true, value: null, runtimeSourceOriginals: await options.runtime.execute(
+              input.teamId, 'source.originals.read', input.runtimeSourceOriginals, input.commandId) };
+          }
           return {
             ok: true,
             value: await options.runtime.execute(
@@ -166,7 +174,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
   function executeLiveRoster(supplied: LiveRosterOperation) {
     const input = structuredClone(supplied),
       admittedAt = Date.now();
-    let pending: ReturnType<typeof executeLiveRosterMembership> | undefined;
+    let pending: ReturnType<typeof executeLiveRosterMembership> | undefined = undefined;
     const run = async () => {
       await context.initialization.beforeOperation(input.conversation.phase);
       return executeLiveRosterMembership(
@@ -378,7 +386,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
     const selected = structuredClone(input);
     const capturedTeam = context.capturedTeams.get(teamId),
       launch = context.launches.get(teamId);
-    let pending: Promise<Awaited<ReturnType<typeof captureRuntimeTeamModelProbeSelection>>>;
+    let pending: Promise<Awaited<ReturnType<typeof captureRuntimeTeamModelProbeSelection>>> | undefined = undefined;
     const run = async () => {
       if (action !== 'cancel') {
         await context.initialize();
@@ -433,6 +441,17 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
   ): Promise<JsonValue> {
     const input = structuredClone(raw);
     const run = async () => {
+      if (operation === 'source.originals.read') return readRuntimeSourceOriginals({
+        teamId, principalId: context.options.profile.principalId,
+        storageRoot: context.options.profile.owner.storageRoot, input: input as RuntimeSourceOriginalsInput,
+        readObservations: (id, launchId) => context.captures.readObservations(id, launchId),
+        readActiveTeam: id => context.capturedTeams.get(id) ?? context.captures.readActiveTeam(id),
+        assertCurrent: () => {
+          context.options.assertWriter();
+          context.captures.assertAvailable(teamId);
+          if (context.isSealed()) throw new RuntimeOwnerError('hold');
+        },
+      });
       await context.initialization.beforeOperation(operation);
       context.assertAvailable(teamId);
       return executeCapturedRuntimeControl(

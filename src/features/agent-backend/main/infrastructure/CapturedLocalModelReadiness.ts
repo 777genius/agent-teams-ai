@@ -662,7 +662,7 @@ export function captureCreatedTeamConversation(options: {
             ),
           ]),
         ];
-        if (providers.some((provider) => provider === 'opencode' || provider === 'anthropic')) {
+        if (providers.some((provider) => ['opencode', 'anthropic', 'codex'].includes(provider))) {
           preparedSources ??= options.refreshSources(
             captured.draft.savedSettings.cwd,
             captured.managementProfileId,

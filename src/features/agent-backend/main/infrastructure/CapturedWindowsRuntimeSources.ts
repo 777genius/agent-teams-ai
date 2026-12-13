@@ -31,6 +31,7 @@ import {
   matchesWindowsSourceAssociation,
   matchesWindowsSourceOrigin,
   matchesWindowsSourceSelection,
+  projectWindowsSourcePrivateReferences,
   sameWindowsSourceCoordinates as sameSourceCoordinates,
 } from './capturedWindowsSourceAssociation';
 import {
@@ -57,8 +58,8 @@ import type {
   RuntimeSourceProcessOrigin,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import type {
-  ClaudeConnectionReference,
   PreparedClaudeConnection,
+  PreparedRuntimeTransport,
   RuntimeConfigurationRefreshIntent,
   RuntimeSourceCandidate,
   RuntimeSourceGrant,
@@ -656,10 +657,10 @@ export class CapturedWindowsRuntimeSources {
     });
   }
 
-  private preparedConnection(
+  private preparedReferences(
     raw: RuntimeSourceProcessOrigin,
     identity?: CapturedHostFingerprintIdentity
-  ): ClaudeConnectionReference | undefined {
+  ): ReturnType<typeof projectWindowsSourcePrivateReferences> {
     const origin = runtimeSourceProcessOriginSchema.parse(raw);
     const selected = [...this.recipes.values()].filter(
       (cell): cell is SourceRecipe =>
@@ -680,18 +681,18 @@ export class CapturedWindowsRuntimeSources {
     identity?.assertCurrent();
     selected[0].assertCurrent();
     identity?.assertCurrent();
-    return origin.claudeConnection && structuredClone(origin.claudeConnection);
+    return projectWindowsSourcePrivateReferences(selected[0].value!.selected, origin);
   }
 
   assertPreparedSelection(
     raw: RuntimeSourceProcessOrigin,
     identity: CapturedHostFingerprintIdentity
   ): void {
-    this.preparedConnection(raw, identity);
+    this.preparedReferences(raw, identity);
   }
 
-  readPreparedConnection(raw: RuntimeSourceProcessOrigin): ClaudeConnectionReference | undefined {
-    return this.preparedConnection(raw);
+  readPreparedReferences(raw: RuntimeSourceProcessOrigin) {
+    return this.preparedReferences(raw);
   }
 
   sealPreparations(): void {
@@ -710,9 +711,12 @@ export class CapturedWindowsRuntimeSources {
     sha256: string,
     broker: NonNullable<NativeProcessProfile['windowsBroker']>,
     admission: WindowsLaunchAdmission,
-    connection?: PreparedClaudeConnection
+    connection?: PreparedClaudeConnection,
+    runtimeTransport?: PreparedRuntimeTransport
   ): WindowsSourceLaunchSelection | undefined {
     this.assertOriginal();
+    const matchesEnvironment = (profile: NativeProcessProfile) =>
+      matchesWindowsLaunchEnvironment(profile, spec, this.plugin, connection, runtimeTransport);
     const reference = windowsBrokerReference(broker);
     const origin =
       admission.runtimeSourceOrigin === undefined
@@ -742,7 +746,7 @@ export class CapturedWindowsRuntimeSources {
         if (
           value.launcher.executable.sha256 !== sha256 ||
           !matchesCapturedWindowsLauncher(value.launcher, spec) ||
-          !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin, connection)
+          !matchesEnvironment(value.profile)
         )
           continue;
         return {
@@ -759,7 +763,7 @@ export class CapturedWindowsRuntimeSources {
                 origin,
                 value.base ? { base: value.base, identity: cell.identity } : undefined
               ) ||
-              !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin, connection)
+              !matchesEnvironment(value.profile)
             )
               unavailable();
           },

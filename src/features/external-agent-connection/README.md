@@ -36,8 +36,11 @@ The existing Main backend selection is captured before starting that child and
 after any credential await. Host mode cannot use legacy file handlers. The
 explicit old-backend baseline receives neither private grant and retains its
 existing HTTP client behavior; missing owner metadata never selects that mode.
-Every explicit root/context change still requires strict credential rotation,
-including in the old mode, and is held when secure storage is unavailable.
+While MCP HTTP is enabled, every explicit root/context change requires strict
+credential rotation, including in the old mode, and is held when secure storage
+is unavailable. An explicitly disabled bridge does not acquire credentials for
+ordinary context changes. Its existing owner retains the rotation requirement
+and satisfies it before any later Host registration is admitted.
 
 Desktop MCP HTTP is enabled by default. `AGENT_TEAMS_MCP_HTTP=0` disables it;
 the older `CLAUDE_TEAM_OPENCODE_MCP_HTTP` name remains a fallback for existing

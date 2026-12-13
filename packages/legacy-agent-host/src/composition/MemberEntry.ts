@@ -82,6 +82,11 @@ export interface RuntimeMemberObservation {
   assertOriginal(): void;
   /** Marked pair comparisons observe the existing Header, without creating or deriving. */
   assertProfileIdentity(): void;
+  /** An actual original owner read; a missing getter never proves source absence. */
+  readSourceOriginal?(): {
+    reference: import('./runtimeSourceContracts.js').RuntimeSourceReference | undefined;
+    projectPath: string | null;
+  };
 }
 
 /** A fresh private inventory witness; it contains no material or execution authority. */

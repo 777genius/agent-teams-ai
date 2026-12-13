@@ -1,3 +1,4 @@
+import { selectRuntimeSourceSeed } from './runtimeSourceGrantAuthority.js';
 import {
   prepareRuntimeSourceSelection,
   prepareOriginalRuntimeSource,
@@ -309,6 +310,7 @@ export class RuntimeSourceRecipeOriginal {
       const origin = runtimeSourceProcessOriginSchema.parse({
         ...reference,
         ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
+        ...(recipe.runtimeTransport ? { runtimeTransport: recipe.runtimeTransport } : {}),
         origin: {
           kind: 'runtime',
           scope: value.#selection.scope,
@@ -349,6 +351,7 @@ export class RuntimeSourceRecipeOriginal {
     return runtimeSourceProcessOriginSchema.parse({
       ...value.#reference,
       ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
+      ...(recipe.runtimeTransport ? { runtimeTransport: recipe.runtimeTransport } : {}),
       origin: {
         kind: 'runtime',
         scope: value.#selection.scope,
@@ -539,6 +542,13 @@ export class RuntimeSourcePreparation {
   /** Checking-only configuration work participates in the existing owner's actual settlement. */
   observeConfiguration<T>(read: (assertCurrent: () => void) => Promise<T>): Promise<T> {
     return this.trackSelectedPreparation(read, () => {}).result;
+  }
+
+  /** Exact record verification uses this same owner's selected-preparation settlement. */
+  prepareOriginalRecord(record: RuntimeSourceRecord, assertOperation: () => void): Promise<void> {
+    return this.trackSelectedPreparation(current => this.prepareOriginal(record.grant,
+      selectRuntimeSourceSeed(this.options.profile, record.grant, true),
+      this.receipt(record.commandId), record, current), assertOperation).result;
   }
 
   captureRecipeSelection(raw: RuntimeSourceRecipeSelection): RuntimeSourceRecipeOriginal {

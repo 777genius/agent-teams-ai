@@ -848,6 +848,39 @@ describe('resolveDefaultHostSelection', () => {
     }
   );
 
+  it.each([false, true])('first Codex lookup uses private network values only while the original remains current (lost=%s)', async lost => {
+    const { selection } = stageLocalOpenCode();
+    const codexHome = join(root, 'TEST-network-codex-home'); mkdirSync(codexHome);
+    vi.stubEnv('CODEX_HOME', codexHome);
+    const binary = join(root, 'native', 'codex'); writeFileSync(binary, 'TEST-codex');
+    let current = true, checks = 0;
+    const captureRuntimeTransport: NonNullable<DefaultHostSelectionInput['captureRuntimeTransport']> = () => ({
+      material: { version: 1,
+        platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
+        environment: { HTTPS_PROXY: 'http://TEST-user:TEST-default-private@127.0.0.1:9',
+          HTTP_PROXY: '', SSL_CERT_FILE: join(root, 'TEST-private-ca.pem') } },
+      assertCurrent() { checks++; if (!current) throw new Error('TEST original transport changed'); },
+    });
+    const readCodexDefaultModel = vi.fn(async ({ env }: { env: Record<string, string> }) => {
+      expect(env).toMatchObject({ CODEX_HOME: realpathSync(codexHome), HTTP_PROXY: '',
+        HTTPS_PROXY: 'http://TEST-user:TEST-default-private@127.0.0.1:9', SSL_CERT_FILE: join(root, 'TEST-private-ca.pem') });
+      expect(env).not.toHaveProperty('TEST_UNRELATED');
+      if (lost) current = false;
+      return 'TEST-private-live-default';
+    });
+    const result = await resolveDefaultHostSelection({ ...selection, resolveOpenCode: async () => null,
+      resolveCodex: async () => binary, codexVersion: async () => '0.162.0', readCodexDefaultModel,
+      captureRuntimeTransport });
+    expect(result.selected).not.toBeNull();
+    expect(readCodexDefaultModel).toHaveBeenCalledTimes(1);
+    expect(checks).toBeGreaterThanOrEqual(2);
+    const saved = loadPreviousHostSelection(join(selection.userDataPath, 'agent-backend', 'host'))!;
+    expect(saved.profile.runtime?.providerTemplates?.find(row => row.provider === 'codex')?.model)
+      .toBe(lost ? staticCodexDefaultLaunchModel() : 'TEST-private-live-default');
+    expect(JSON.stringify(saved.profile)).not.toContain('TEST-default-private');
+    expect(JSON.stringify(saved.profile)).not.toContain('TEST-private-ca.pem');
+  });
+
   it('captures the Codex account live default only once and never over the configured model', async () => {
     const { selection } = stageLocalOpenCode();
     const codexHome = join(root, 'TEST-codex-home');

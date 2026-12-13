@@ -1,3 +1,5 @@
+import { observeRuntimeMemberMetadata, attachRuntimeSourceOriginal } from './observeRuntimeMemberMetadata.js';
+export { observeRuntimeMemberMetadata } from './observeRuntimeMemberMetadata.js';
 import { runtimeAccountTemplateViewForCapture } from './runtimeAccountTemplateView.js';
 import { isDeepStrictEqual } from 'node:util';
 import { managementValuesEqual } from '../management/identity.js';
@@ -7,7 +9,6 @@ import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBinding
 import { normalizeBinding } from '../runtime/identity.js';
 import {
   captureMetadataOriginal,
-  sameMetadataOriginal,
   createMemberObservation,
   captureMemberOriginal,
   qualifyMemberObservation,
@@ -54,9 +55,7 @@ import type {
   RuntimeMemberObservation,
   RuntimeMemberPreparation,
   RuntimeOriginalInventory,
-  RuntimeMemberProfileMetadata,
 } from './MemberEntry.js';
-import type { DeliveryBinding } from '../team/contracts.js';
 import type { TeamStore } from '../team/ports.js';
 import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
 import type { TeamHostProfile } from './TeamHost.js';
@@ -152,94 +151,6 @@ export class RuntimeTeamInitialization {
   }
 }
 
-/** Cold original metadata is a custody view; it neither hashes private material nor grants execution. */
-export function observeRuntimeMemberMetadata(options: {
-  ownerId: string;
-  team: HostedTeam;
-  profile: RuntimeMemberProfileMetadata;
-  configuration?: RuntimeMemberObservation['configuration'];
-  delivery: DeliveryBinding;
-  observedOriginal?: MemberProfileOriginal;
-  readOriginal(): MemberProfileOriginal;
-  assertOriginal(): void;
-  captureFingerprintIdentity(
-    descriptor?: Readonly<SecretFingerprintKdf>
-  ): CapturedHostFingerprintIdentity;
-}): RuntimeMemberObservation {
-  options.assertOriginal();
-  const original = options.observedOriginal ?? options.readOriginal(),
-    team = options.team;
-  const profile = structuredClone(options.profile),
-    delivery = structuredClone(options.delivery);
-  const configuration = structuredClone(options.configuration);
-  const binding = normalizeBinding(delivery),
-    scope = structuredClone(team.definition.scope);
-  const config: RuntimeMemberObservation['config'] = {
-    tenantId: options.ownerId,
-    projectId: scope.projectId,
-    sessionId: profile.sessionId,
-    generation: profile.generation,
-    configRevision: profile.configRevision,
-    requiredCapabilities:
-      profile.provider === 'claude' ? ['session.conversation'] : ['text', 'tools'],
-  };
-  let lost = false;
-  const observation: RuntimeMemberObservation = {
-    profile: structuredClone(profile),
-    ...(configuration ? { configuration: structuredClone(configuration) } : {}),
-    profilePairs: structuredClone(original.pairs),
-    team,
-    delivery: structuredClone(delivery),
-    binding: structuredClone(binding),
-    config: structuredClone(config),
-    ...(original.selection ? { selection: structuredClone(original.selection) } : {}),
-    assertOriginal() {
-      if (lost) throw new RuntimeOwnerError('hold');
-      try {
-        options.assertOriginal();
-        if (
-          observation.team !== team ||
-          !sameMetadataOriginal(team.definition.scope, scope, original, () => options.readOriginal()) ||
-          !managementValuesEqual(observation.profile, profile) ||
-          !managementValuesEqual({ configuration: observation.configuration }, { configuration }) ||
-          !managementValuesEqual(observation.delivery, delivery) ||
-          !managementValuesEqual(observation.binding, binding) ||
-          !managementValuesEqual(observation.config, config) ||
-          !managementValuesEqual({ pairs: observation.profilePairs }, { pairs: original.pairs }) ||
-          !managementValuesEqual(
-            { selection: observation.selection },
-            { selection: original.selection }
-          )
-        )
-          throw new RuntimeOwnerError('hold');
-      } catch (error) {
-        lost = true;
-        throw error;
-      }
-    },
-    assertProfileIdentity() {
-      observation.assertOriginal();
-      for (const descriptor of [
-        original.pairs?.configurationIdentity,
-        original.pairs?.baseConfigurationIdentity,
-      ]) {
-        if (!descriptor) continue;
-        const identity = options.captureFingerprintIdentity(descriptor.fingerprintKdf);
-        identity.assertCurrent();
-        if (
-          identity.value.ownerId !== options.ownerId ||
-          !managementValuesEqual(identity.value.fingerprintKdf, descriptor.fingerprintKdf)
-        )
-          throw new RuntimeOwnerError('hold');
-        observation.assertOriginal();
-        identity.assertCurrent();
-      }
-    },
-  };
-  observation.assertOriginal();
-  return observation;
-}
-
 /** Initial private raw slots are captured before awaiting and are qualified only when selected. */
 export function createInitialRuntimePreparation(options: {
   profile: TeamHostProfile;
@@ -258,6 +169,7 @@ export function createInitialRuntimePreparation(options: {
   const team = options.team,
     owner = team.owner,
     scope = structuredClone(team.definition.scope);
+  const sourceSettings = structuredClone(team.definition.savedSettings);
   const member = team.definition.members.find((row) => row.memberId === base.memberId);
   const delivery = structuredClone(member?.delivery ?? held());
   const structural = () => {
@@ -291,13 +203,17 @@ export function createInitialRuntimePreparation(options: {
   };
   return {
     get observation() {
-      return createMemberObservation(observe());
+      return attachRuntimeSourceOriginal(createMemberObservation(observe()), () => {
+        structural();
+        if (base.runtimeTransport || !isDeepStrictEqual(team.definition.savedSettings, sourceSettings)) held();
+        return { reference: undefined, projectPath: sourceSettings?.cwd || null };
+      });
     },
     captureOriginal: () => captureMemberOriginal(observe()),
     initialObservation() {
       const captured = original.captureInitial();
       if (!captured.value) return undefined;
-      return observeRuntimeMemberMetadata({
+      return attachRuntimeSourceOriginal(observeRuntimeMemberMetadata({
         ownerId: options.profile.owner.ownerId,
         team,
         profile: {
@@ -321,6 +237,10 @@ export function createInitialRuntimePreparation(options: {
           return captured.value ?? held();
         },
         captureFingerprintIdentity: options.captureFingerprintIdentity,
+      }), () => {
+        captured.assertCurrent();
+        if (base.runtimeTransport || !isDeepStrictEqual(team.definition.savedSettings, sourceSettings)) held();
+        return { reference: undefined, projectPath: sourceSettings?.cwd || null };
       });
     },
     async prepare(assertPreparationCurrent) {
@@ -617,7 +537,16 @@ export function createCapturedRuntimePreparation(options: {
     return {
       captureOriginal: () => captureMetadataOriginal(metadata, binding),
       get observation() {
-        const observation = observeRuntimeMemberMetadata(metadata);
+        const observation = attachRuntimeSourceOriginal(observeRuntimeMemberMetadata(metadata), () => {
+          structural();
+          const current = options.readSource();
+          if (!sameRuntimeCaptureSource(current, source)) throw new RuntimeOwnerError('hold');
+          const reference = current.recipeSources?.find(row => row.memberId === memberId);
+          if (!reference && raw?.recipe.runtimeTransport) throw new RuntimeOwnerError('hold');
+          structural();
+          return { reference: reference ? { sourceId: reference.sourceId, revision: reference.revision } : undefined,
+            projectPath: member.role === 'lead' ? current.savedSettings.cwd : (member.settings.cwd ?? current.savedSettings.cwd) };
+        });
         const assertPairs = observation.assertProfileIdentity;
         observation.assertProfileIdentity = () => {
           assertPairs();

@@ -30,6 +30,10 @@ import {
   assertOriginalRuntimeSourcePredecessor,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { PreparedRuntimeTransport, runtimeTransportMaterialSchema } from '../dist/management/runtimeTransport.js';
+import type { RuntimeTransportMaterial } from '../dist/management/runtimeTransport.js';
+import type { RuntimeSourceIndexOptions } from '../dist/composition/createRuntimeSourceMethods.js';
 import { resolveRuntimeSourceRecipe } from '../dist/composition/runtimeRecipe.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
@@ -70,6 +74,7 @@ import type {
   RuntimeSourceGrant,
   RuntimeSourcePublication,
   RuntimeSourceSummary,
+  RuntimeSourceReference,
   ProtectedRuntimeSourceInput,
 } from '../dist/composition/runtimeSourceContracts.js';
 import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
@@ -244,7 +249,8 @@ function fixture(provider: 'claude' | 'codex' = 'claude') {
   };
 }
 
-function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
+function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude',
+  admission: Pick<RuntimeSourceIndexOptions, 'assertRuntimeTransport'> = {}) {
   const f = fixture(provider);
   let lease = acquireProfileWriterLease(f.root);
   let nativeChecks = 0;
@@ -269,6 +275,7 @@ function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
       {
         captureFingerprintIdentity: () => selectedIdentity.capture(),
         captureOriginalFingerprintIdentity: (saved) => selectedIdentity.captureOriginal(saved),
+        ...admission,
         ...(provider === 'codex'
           ? {
               createNativeCheck: (_seed, candidate, current) => {
@@ -2406,7 +2413,8 @@ test('protected source additive codecs do not open legacy grant request record o
 });
 
 /** Actual installed Host profile, writer, Header and publisher; inert fixture bytes never launch. */
-function installedSourceFixture(t: TestContext, closeHeld = false) {
+function installedSourceFixture(t: TestContext, closeHeld = false,
+  admission: Pick<RuntimeSourceIndexOptions, 'assertRuntimeTransport'> = {}) {
   const base = fixture('codex'),
     previous = base.profile.management![0]!;
   base.profile.management = [
@@ -2464,6 +2472,7 @@ function installedSourceFixture(t: TestContext, closeHeld = false) {
       sourceAuthority: issuer,
       captureFingerprintIdentity: () => identity.capture(),
       captureOriginalFingerprintIdentity: (saved) => identity.captureOriginal(saved),
+      ...admission,
       createNativeCheck: (_seed, candidate, isCurrent) => ({
         run: async () => {
           assert.equal(isCurrent(), true);
@@ -3410,3 +3419,315 @@ test('cold predecessor proof checks only its original and cannot become fresh so
   assert.deepEqual([seeds, candidates, predecessors, f.nativeRuns()], [1, 2, 1, 0]);
   assert.equal(f.records().records.length, 3);
 });
+
+function transportSourceFixture(t: TestContext, provider: 'claude' | 'codex',
+  seedEnvironment: Readonly<Record<string, string>> = {}) {
+  let management: ProviderManagementCoordinator | undefined;
+  const f = leased(t, provider, { assertRuntimeTransport(seed, reference) {
+    const value = management?.captureRuntimeTransport(reference);
+    assert.ok(value);
+    value.assertSeed({ provider: seed.provider, profileId: seed.profileId,
+      configRevision: seed.configRevision });
+  } });
+  Object.assign(f.profile.management![0]!.environment, seedEnvironment);
+  Object.assign(f.profile.runtime!.members[0]!.environment, seedEnvironment);
+  const owner = () => (management ??= new ProviderManagementCoordinator(
+    f.profile.management!, f.captureCurrent(), f.root,
+    { captureFingerprintIdentity: () => f.captureFingerprintIdentity() },
+  ));
+  return {
+    f, owner,
+    capture(material: RuntimeTransportMaterial, original?: RuntimeSourceReference) {
+      const current = f.captureCurrent(), selected = owner();
+      return selected.trackPreparation(() => f.index.captureTransport({
+        grant: f.grant, material, ...(original ? { original } : {}),
+      }, input => selected.prepareRuntimeTransport(input), current));
+    },
+    async cold() {
+      await management?.close();
+      management = undefined;
+      await f.restart();
+    },
+    async close() { await management?.close(); },
+  };
+}
+const sourceTransportMaterial = (environment: Record<string, string> = {}) =>
+  runtimeTransportMaterialSchema.parse({ version: 1, platform: process.platform, environment });
+
+test('empty transport without an original ref or seed values creates neither Header nor source publication', async (t) => {
+  const f = leased(t), original = structuredClone(f.profile);
+  const before = new FileRuntimeSourceIndex(f.root, f.captureCurrent()).read();
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+  const result = await f.index.captureTransport({ grant: f.grant, material: sourceTransportMaterial() },
+    async () => { throw new Error('TEST-empty must not prepare private material'); }, f.captureCurrent());
+  assert.equal(result, null);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+  assert.deepEqual(new FileRuntimeSourceIndex(f.root, f.captureCurrent()).read(), before);
+  assert.deepEqual(f.profile, original);
+});
+
+for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider} transport publishes a protected immutable profile and explicit clear without rewriting its seed`, async (t) => {
+    const n = transportSourceFixture(t, provider, { HTTPS_PROXY: 'http://TEST-old:TEST-secret@proxy.test' });
+    const { f } = n;
+    try {
+      const seedBytes = JSON.stringify(f.profile);
+      const material = sourceTransportMaterial({ HTTPS_PROXY: 'http://TEST-new:TEST-secret@proxy.test', SSL_CERT_FILE: '/TEST/ca.pem' });
+      const reference = await n.capture(material);
+      assert.ok(reference);
+      const before = await f.index.current({ grant: f.grant });
+      if (provider === 'codex') {
+        let invalidAdmitted = false;
+        await assert.rejects(f.index.publish({ grant: f.grant,
+          commandId: 'TEST-network-no-ref', expectedRevision: before.revision, intent: 'configuration',
+          candidate: { sourceKind: 'captured', executable: f.profile.management![0]!.executable },
+        }, () => { invalidAdmitted = true; }), { code: 'invalid' });
+        assert.equal(invalidAdmitted, false);
+        assert.deepEqual(await f.index.current({ grant: f.grant }), before);
+      }
+      const admitted: unknown[] = [];
+      const published = await f.index.refreshConfiguration({ grant: f.grant,
+        commandId: 'TEST-network-source', expectedRevision: before.revision, runtimeTransport: reference,
+      }, profile => { admitted.push(structuredClone(profile)); n.owner().admitRuntimeSourceProfile(profile); });
+      assert.equal(published.phase, 'published');
+      assert.ok(published.selection);
+      assert.deepEqual(published.selection.runtimeTransport, reference);
+      assert.ok(admitted.length > 0);
+      assert.ok(!JSON.stringify(admitted).includes('TEST-secret'));
+      assert.equal(JSON.stringify(f.profile), seedBytes);
+      const record = new FileRuntimeSourceIndex(f.root, f.captureCurrent()).read().records.find(row =>
+        row.commandId === 'TEST-network-source');
+      assert.ok(record);
+      const recipe = resolveRuntimeSourceRecipe(record, f.profile.management![0]!, f.profile.runtime!.members[0]!);
+      assert.deepEqual(recipe.runtimeTransport, reference);
+      assert.equal(recipe.environment.HTTPS_PROXY, undefined);
+      assert.equal(recipe.environment.TEST_AUTH_VALUE, 'TEST-do-not-persist-secret');
+      const selected = providerManagementProfileSchema.parse(admitted[0]);
+      assert.equal(selected.environment.HTTPS_PROXY, undefined);
+      assert.equal(selected.environment.TEST_AUTH_VALUE, 'TEST-do-not-persist-secret');
+      const value = n.owner().captureRuntimeTransport(reference);
+      assert.ok(value);
+      assert.deepEqual(value.environment(selected.environment), { ...selected.environment, ...material.environment });
+      const indexBeforeReuse = new FileRuntimeSourceIndex(f.root, f.captureCurrent()).read();
+      assert.deepEqual(await n.capture(material), reference);
+      assert.deepEqual(new FileRuntimeSourceIndex(f.root, f.captureCurrent()).read(), indexBeforeReuse);
+      const cleared = await n.capture(sourceTransportMaterial());
+      assert.ok(cleared);
+      assert.notDeepEqual(cleared, reference);
+      const clearPublication = await f.index.refreshConfiguration({ grant: f.grant,
+        commandId: 'TEST-network-clear', expectedRevision: published.selection.revision, runtimeTransport: cleared,
+      }, profile => n.owner().admitRuntimeSourceProfile(profile));
+      assert.equal(clearPublication.phase, 'published');
+      assert.deepEqual(clearPublication.selection?.runtimeTransport, cleared);
+      const clearValue = n.owner().captureRuntimeTransport(cleared);
+      assert.ok(clearValue);
+      assert.equal(clearValue.environment(f.profile.management![0]!.environment).HTTPS_PROXY, undefined);
+      assert.equal(JSON.stringify(f.profile), seedBytes);
+      assert.ok(!JSON.stringify(new FileRuntimeSourceIndex(f.root, f.captureCurrent()).read()).includes('TEST-secret'));
+      assert.ok(!JSON.stringify(new FileManagementCommandStore(f.root).read('TEST-network-source')).includes('TEST-secret'));
+    } finally { await n.close(); }
+  });
+}
+
+for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider} cold transport restores only the saved source ref while a newer publication remains current`, async (t) => {
+    const n = transportSourceFixture(t, provider), { f } = n;
+    try {
+      const material = sourceTransportMaterial({ HTTPS_PROXY: 'http://TEST-old:TEST-private@proxy.test' });
+      const newerMaterial = sourceTransportMaterial({ HTTPS_PROXY: 'http://TEST-new:TEST-private@proxy.test' });
+      const reference = await n.capture(material);
+      assert.ok(reference);
+      const first = await f.index.refreshConfiguration({ grant: f.grant,
+        commandId: 'TEST-transport-original', expectedRevision: (await f.index.current({ grant: f.grant })).revision,
+        runtimeTransport: reference,
+      }, profile => n.owner().admitRuntimeSourceProfile(profile));
+      assert.equal(first.phase, 'published');
+      assert.ok(first.selection);
+      const original = { sourceId: first.selection.sourceId, revision: first.selection.revision };
+      const newerRef = await n.capture(newerMaterial);
+      assert.ok(newerRef);
+      const second = await f.index.refreshConfiguration({ grant: f.grant,
+        commandId: 'TEST-transport-newer', expectedRevision: original.revision, runtimeTransport: newerRef,
+      }, profile => n.owner().admitRuntimeSourceProfile(profile));
+      assert.equal(second.phase, 'published');
+      assert.ok(second.selection);
+      const indexBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
+      const receipts = ['TEST-transport-original', 'TEST-transport-newer'].map(id =>
+        new FileManagementCommandStore(f.root).read(id));
+      await n.cold();
+      assert.deepEqual((await f.index.current({ grant: f.grant })).runtimeTransport, newerRef);
+      assert.throws(() => n.owner().captureRuntimeTransport(reference), { code: 'held' });
+      assert.deepEqual(await n.capture(material, original), reference);
+      await assert.rejects(n.capture(newerMaterial, original), { code: 'held' });
+      await assert.rejects(n.capture(material, { ...original, sourceId: 'e'.repeat(64) }), { code: 'held' });
+      await assert.rejects(n.capture(material, { ...original, revision: 'f'.repeat(64) }), { code: 'held' });
+      const retained = n.owner().captureRuntimeTransport(reference);
+      assert.ok(retained);
+      assert.equal(retained.environment({}).HTTPS_PROXY, material.environment.HTTPS_PROXY);
+      assert.equal((await f.index.current({ grant: f.grant })).revision, second.selection.revision);
+      assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), indexBytes);
+      assert.deepEqual(['TEST-transport-original', 'TEST-transport-newer'].map(id =>
+        new FileManagementCommandStore(f.root).read(id)), receipts);
+    } finally { await n.close(); }
+  });
+}
+
+test('an old source without transport keeps authoritative absence and never borrows current private material', async (t) => {
+  const f = leased(t);
+  const publication = await f.index.publish({ grant: f.grant,
+    commandId: 'TEST-old-source-no-network', expectedRevision: (await f.index.current({ grant: f.grant })).revision,
+    candidate: f.candidate,
+  }, () => {});
+  assert.equal(publication.phase, 'published');
+  assert.ok(publication.selection);
+  const original = { sourceId: publication.selection.sourceId, revision: publication.selection.revision };
+  const indexBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
+  const result = await f.index.captureTransport({ grant: f.grant, original,
+    material: sourceTransportMaterial({ HTTPS_PROXY: 'TEST-new-ambient-value' }),
+  }, async () => { throw new Error('TEST-old absence must not allocate a replacement'); }, f.captureCurrent());
+  assert.equal(result, null);
+  assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), indexBytes);
+});
+
+test('protected source-family transport absence keeps its exact descriptor admission without allocating a Header', async (t) => {
+  const f = installedSourceFixture(t), before = f.records();
+  assert.equal(existsSync(f.headerPath), false);
+  const result = await f.owner.captureTransport({ grant: f.grant, material: sourceTransportMaterial() },
+    async () => { throw new Error('TEST-empty protected family must not prepare transport'); }, () => {});
+  assert.equal(result, null);
+  assert.equal(existsSync(f.headerPath), false);
+  assert.deepEqual(f.records(), before);
+  let prepareCalled = false;
+  await assert.rejects(f.owner.captureTransport({ grant: { ...f.grant, contextId: 'TEST-foreign-context' },
+    material: sourceTransportMaterial(),
+  }, async () => { prepareCalled = true; throw new Error('TEST-foreign grant must not reach material'); }, () => {}));
+  assert.equal(prepareCalled, false);
+  assert.equal(existsSync(f.headerPath), false);
+  assert.deepEqual(f.records(), before);
+});
+
+
+// Source-owner controls use the real private value without allocating a provider process.
+function prepareSourceTransportValue(input: Parameters<ProviderManagementCoordinator['prepareRuntimeTransport']>[0]) {
+  return PreparedRuntimeTransport.prepare(input.material, {
+    provider: input.seed.provider, profileId: input.seed.profileId,
+    configRevision: input.seed.configRevision,
+  }, input.identity, () => input.identity.assertCurrent(), input.assertPreparing);
+}
+
+test('protected transport capture reuses its actual warm source candidate and still qualifies a cold original', async (t) => {
+  let prepared: PreparedRuntimeTransport | undefined;
+  const f = installedSourceFixture(t, false, { assertRuntimeTransport(seed, reference) {
+    assert.ok(prepared);
+    prepared.assertSeed({ provider: seed.provider, profileId: seed.profileId,
+      configRevision: seed.configRevision });
+    assert.equal(prepared.matches(reference), true);
+  } });
+  const prepareCandidate = PreparedRuntimeSourceSeed.prototype.prepareCandidate;
+  const candidateJobs = t.mock.method(PreparedRuntimeSourceSeed.prototype, 'prepareCandidate',
+    function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof prepareCandidate>) {
+      return prepareCandidate.apply(this, args);
+    });
+  const capture = (original?: RuntimeSourceReference) => f.owner.captureTransport({ grant: f.grant,
+    material: sourceTransportMaterial({ HTTPS_PROXY: 'http://TEST-private@proxy.test' }),
+    ...(original ? { original } : {}),
+  }, async input => {
+    prepared = await prepareSourceTransportValue(input);
+    return prepared;
+  }, () => {});
+  const first = await capture();
+  assert.ok(first);
+  const published = await f.owner.refreshConfiguration({ grant: f.grant,
+    commandId: 'TEST-transport-warm-candidate',
+    expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+    runtimeTransport: first,
+    openCodePreferences: { defaultModelId: null, modelLimitOverrides: {} },
+  }, () => {});
+  assert.equal(published.phase, 'published');
+  assert.ok(published.selection);
+  assert.deepEqual(published.selection.runtimeTransport, first);
+  const original = { sourceId: published.selection.sourceId, revision: published.selection.revision };
+  assert.equal(candidateJobs.mock.callCount(), 1);
+  const indexPath = join(f.root, 'runtime-sources', 'index.json');
+  const indexBytes = readFileSync(indexPath), headerBytes = readFileSync(f.headerPath);
+  const commandBytes = f.commandBytes(published.commandId);
+  assert.deepEqual(await capture(original), first);
+  assert.equal(candidateJobs.mock.callCount(), 1,
+    'the original publication already completed this exact protected candidate');
+  assert.deepEqual(await capture(), first);
+  assert.equal(candidateJobs.mock.callCount(), 1);
+  assert.deepEqual(readFileSync(indexPath), indexBytes);
+  assert.equal(f.commandBytes(published.commandId), commandBytes);
+  assert.deepEqual(readFileSync(f.headerPath), headerBytes);
+  await f.restart();
+  assert.deepEqual(await capture(original), first);
+  assert.equal(candidateJobs.mock.callCount(), 2,
+    'without original custody material the existing cold qualification must still run');
+  assert.deepEqual(readFileSync(indexPath), indexBytes);
+  assert.equal(f.commandBytes(published.commandId), commandBytes);
+  assert.deepEqual(readFileSync(f.headerPath), headerBytes);
+  assert.equal(f.nativeRuns(), 0);
+});
+
+
+for (const refusal of ['observed-candidate-loss', 'identity-mismatch'] as const) {
+  test(`protected transport keeps ${refusal} on present original material without cold fallback`, async (t) => {
+    const f = installedSourceFixture(t);
+    const prepareCandidate = PreparedRuntimeSourceSeed.prototype.prepareCandidate;
+    let original: { seed: PreparedRuntimeSourceSeed; candidate: PreparedRuntimeSourceCandidate;
+      grant: Parameters<typeof prepareCandidate>[0]; input: Parameters<typeof prepareCandidate>[1] } | undefined;
+    const candidateJobs = t.mock.method(PreparedRuntimeSourceSeed.prototype, 'prepareCandidate',
+      async function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof prepareCandidate>) {
+        const candidate = await prepareCandidate.apply(this, args);
+        original = { seed: this, candidate, grant: args[0], input: args[1] };
+        return candidate;
+      });
+    const published = await f.owner.publish({ grant: f.grant,
+      commandId: `TEST-transport-${refusal}`,
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate: f.candidate,
+    }, () => {});
+    assert.equal(published.phase, 'published');
+    assert.equal(candidateJobs.mock.callCount(), 1);
+    assert.ok(original);
+    const captured = original;
+    const indexPath = join(f.root, 'runtime-sources', 'index.json');
+    const indexBytes = readFileSync(indexPath), headerBytes = readFileSync(f.headerPath);
+    const commandBytes = f.commandBytes(published.commandId);
+    let identityReads = 0;
+    if (refusal === 'observed-candidate-loss') {
+      const input = structuredClone(captured.input), kind = captured.input.sourceKind;
+      captured.input.sourceKind = kind === 'path' ? 'override' : 'path';
+      try {
+        assert.throws(() => captured.seed.candidateIdentity(captured.candidate, captured.grant, input),
+          { code: 'held' });
+      } finally { captured.input.sourceKind = kind; }
+      assert.throws(() => captured.seed.candidateIdentity(captured.candidate, captured.grant, input),
+        { code: 'held' }, 'restoring bytes cannot rearm the lost original');
+    } else {
+      const readIdentity = PreparedRuntimeSourceSeed.prototype.candidateIdentity;
+      t.mock.method(PreparedRuntimeSourceSeed.prototype, 'candidateIdentity',
+        function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof readIdentity>) {
+          const actual = readIdentity.apply(this, args);
+          identityReads++;
+          return { ...actual, candidateFingerprint:
+            (actual.candidateFingerprint[0] === '0' ? '1' : '0') + actual.candidateFingerprint.slice(1) };
+        });
+    }
+    let prepares = 0;
+    const capture = () => f.owner.captureTransport({ grant: f.grant,
+      material: sourceTransportMaterial({ HTTPS_PROXY: 'http://TEST-private@proxy.test' }),
+    }, input => { prepares++; return prepareSourceTransportValue(input); }, () => {});
+    await assert.rejects(capture(), { code: 'held' });
+    await assert.rejects(capture(), { code: 'held' });
+    if (refusal === 'identity-mismatch') assert.ok(identityReads >= 2,
+      'the actual retained identity read must precede the comparison refusal');
+    assert.equal(prepares, 0, 'no transport admission follows a present invalid original');
+    assert.equal(candidateJobs.mock.callCount(), 1,
+      'present invalid material cannot be converted into missing material and rederived');
+    assert.deepEqual(readFileSync(indexPath), indexBytes);
+    assert.equal(f.commandBytes(published.commandId), commandBytes);
+    assert.deepEqual(readFileSync(f.headerPath), headerBytes);
+    assert.equal(f.nativeRuns(), 0);
+  });
+}
