@@ -22,6 +22,7 @@ import type { ElectronAPI } from '@shared/types/api';
 
 const mountedRoots = new Set<Root>();
 let nativeSnapshot: GetTokSnapshot | undefined;
+const nativeOpenPortal = vi.fn(async () => undefined);
 
 // Keep the Host notice's background read on its own fixture port; model and
 // provider operations below still exercise the actual Electron API adapter.
@@ -57,7 +58,7 @@ vi.mock('@features/gateway-provider/renderer/hooks/useGetTokConnection', () => (
     cancel: async () => undefined,
     disconnect: async () => undefined,
     refresh: async () => undefined,
-    openPortal: async () => undefined,
+    openPortal: nativeOpenPortal,
   }),
 }));
 
@@ -208,6 +209,14 @@ vi.mock('@renderer/components/ui/tabs', () => {
     TabsList: React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
       ({ children, ...props }, ref) => React.createElement('div', { ...props, ref }, children)
     ),
+    TabsContent: ({
+      children,
+      value,
+      ...props
+    }: React.HTMLAttributes<HTMLDivElement> & { value: string }) =>
+      currentValue === value
+        ? React.createElement('div', { ...props, role: 'tabpanel' }, children)
+        : null,
     TabsTrigger: ({
       children,
       value,
@@ -347,6 +356,150 @@ const inMaterializingRoster = (element: React.ReactElement): React.ReactElement 
   );
 
 describe('TeamModelSelector disabled Codex models', () => {
+  it('restores the saved native profile when the mounted lead picker reopens', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    storeState.cliStatus = { flavor: 'agent_teams_orchestrator', providers: [] };
+    storeState.openCodeRuntimeStatus = {
+      installed: true,
+      state: 'ready',
+      source: 'path',
+      version: '1.17.18',
+      binaryPath: '/TEST/opencode',
+    };
+    const receipt: GatewayMemberBindingDto = {
+      teamName: 'TEST-profile-reopen',
+      memberName: 'team-lead',
+      profileId: 'gettok',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: 'saved-gettok-ref',
+      boundAt: '2026-12-13T00:00:00Z',
+      credentialStatus: 'ready',
+      managedModelRoute: 'gateway-team-lead/fixture-model',
+      managed: {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'binding-1',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'fixture-model',
+        groupId: '20',
+        subscriptionId: '100',
+      },
+    };
+    nativeSnapshot = {
+      sequence: 1,
+      phase: 'connected',
+      accountId: '1',
+      status: null,
+      refreshing: false,
+      stale: false,
+      message: null,
+      models: [
+        { groupId: '10', groupName: 'Economy' },
+        { groupId: '20', groupName: 'Standard' },
+      ].map((profile) => ({
+        ...profile,
+        id: 'fixture-model',
+        displayName: 'Fixture',
+        subscriptionId: '100',
+        runtimeId: 'opencode',
+        available: true,
+        reason: null,
+      })),
+    };
+    const ensureRecipient = vi.fn();
+    const unbind = vi.fn();
+    const onRuntimeSelectionChange = vi.fn();
+    const onModelChange = vi.fn();
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        gatewayProvider: {
+          nativeGetTok: { ensureRecipient },
+          unbindGatewayMember: unbind,
+        },
+      },
+    });
+    let rejectPortal!: () => void;
+    nativeOpenPortal.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((_resolve, reject) => {
+          rejectPortal = () => reject(new Error('TEST delayed portal failure'));
+        })
+    );
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = () =>
+      root.render(
+        React.createElement(LeadModelRow, {
+          providerId: 'opencode',
+          model: receipt.managedModelRoute!,
+          limitContext: false,
+          syncModelsWithTeammates: false,
+          providerReadyById: { opencode: true },
+          onProviderChange: vi.fn(),
+          onRuntimeSelectionChange,
+          onModelChange,
+          onEffortChange: vi.fn(),
+          onLimitContextChange: vi.fn(),
+          onSyncModelsWithTeammatesChange: vi.fn(),
+          gatewayBindings: {
+            teamName: receipt.teamName,
+            bindings: [receipt],
+            boundMemberNames: new Set(['team-lead']),
+            pending: false,
+            error: null,
+            refresh: vi.fn(async () => [receipt]),
+          },
+        })
+      );
+    await act(async () => render());
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label*="provider,"]')!;
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger.click());
+    const pane = host.querySelector('[aria-label="GetTok models"]');
+    const subscription = host.querySelector('[data-testid="gettok-subscription-card"]');
+    const activeGroup = () =>
+      host.querySelector('[data-testid="gettok-model-option"]')?.getAttribute('data-group-id');
+    expect(activeGroup()).toBe('20');
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="gettok-profile-option"][data-group-id="10"]'
+        )!
+        .click();
+    });
+    expect(activeGroup()).toBe('10');
+    nativeSnapshot = {
+      ...nativeSnapshot,
+      models: nativeSnapshot.models.map((model) => ({ ...model })),
+    };
+    await act(async () => render());
+    expect(activeGroup()).toBe('10');
+    await act(async () => {
+      Array.from(subscription!.querySelectorAll('button'))
+        .find((button) => button.textContent === 'Manage subscription')!
+        .click();
+    });
+    expect(nativeOpenPortal).toHaveBeenCalledOnce();
+    await act(async () => trigger.click());
+    expect(pane?.closest('[hidden]')).not.toBeNull();
+    await act(async () => rejectPortal());
+    await act(async () => trigger.click());
+    expect(host.querySelector('[aria-label="GetTok models"]')).toBe(pane);
+    expect(host.querySelector('[data-testid="gettok-subscription-card"]')).toBe(subscription);
+    expect(pane?.closest('[hidden]')).toBeNull();
+    expect(subscription?.textContent).toContain('Could not complete the GetTok action.');
+    expect(ensureRecipient).not.toHaveBeenCalled();
+    expect(unbind).not.toHaveBeenCalled();
+    expect(onRuntimeSelectionChange).not.toHaveBeenCalled();
+    expect(onModelChange).not.toHaveBeenCalled();
+    expect(activeGroup()).toBe('20');
+  });
+
   it('defers display-only OpenCode discovery until the original lead model picker opens', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.useFakeTimers();
@@ -1294,6 +1447,7 @@ describe('TeamModelSelector disabled Codex models', () => {
     vi.stubGlobal('EventSource', undefined);
 
     nativeSnapshot = undefined;
+    nativeOpenPortal.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(async () => {

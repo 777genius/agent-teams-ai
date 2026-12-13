@@ -1,6 +1,6 @@
 // GetTokModelPicker.tsx renders native model selection inside the existing GetTok provider tab.
 // Profile choices come from the authorized catalog and preserve exact paid group identity through selection.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
@@ -76,9 +76,11 @@ export function GetTokPickerFeedback({ picker }: { readonly picker: GetTokModelP
 export function GetTokModelPane({
   picker,
   disabledReason,
+  visible = true,
 }: {
   readonly picker: GetTokModelPicker;
   readonly disabledReason?: string | null;
+  readonly visible?: boolean;
 }) {
   const { snapshot } = picker;
   const { t } = useAppTranslation('team');
@@ -150,6 +152,10 @@ export function GetTokModelPane({
   const [profileChoice, setProfileChoice] = useState<{ identity: string; key: string } | null>(
     null
   );
+  useEffect(() => {
+    // End browsing on collapse while keeping subscription actions and feedback mounted.
+    if (!visible) setProfileChoice(null);
+  }, [visible]);
   const explicitKey =
     profileChoice?.identity === managedIdentity &&
     profiles.some((profile) => profile.key === profileChoice.key)

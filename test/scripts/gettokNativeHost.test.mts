@@ -274,6 +274,80 @@ await test('native refusal joins one fresh USER part to its own same-session API
   );
   assert.equal((await readNativeDenialWitness(witness, observed!, since))?.requestId, requestId);
   assert.equal(await readNativeDenialWitness(witness, messageId, since), null);
+  for (const variant of [
+    'same-session',
+    'other-session',
+    'unknown-role',
+    'mismatched-session',
+    'empty-session',
+  ] as const) {
+    await t.test(`oversized assistant tool part: ${variant}`, async () => {
+      const state = fresh();
+      const otherSession =
+        variant === 'same-session'
+          ? state.user.session_id
+          : variant === 'empty-session'
+            ? ''
+            : 'ses_other';
+      const otherUser = {
+        ...state.user,
+        id: 'msg_other_user',
+        session_id: otherSession,
+        data: { ...state.user.data, system: 'Unrelated fixture request' },
+      };
+      const otherAssistant = {
+        ...state.assistant,
+        id: 'msg_other_assistant',
+        session_id: otherSession,
+        data: {
+          ...state.assistant.data,
+          parentID: otherUser.id,
+          role: variant === 'unknown-role' ? 'unknown' : 'assistant',
+          error: {
+            name: 'APIError',
+            data: {
+              ...state.api,
+              statusCode: 500,
+              responseHeaders: {
+                'X-TokenRouter-Request-ID': '32345678-1234-1234-1234-123456789abc',
+              },
+              responseBody: JSON.stringify({ error: { message: 'Unrelated failure' } }),
+            },
+          },
+        },
+      };
+      state.messages.push(otherUser, otherAssistant);
+      state.parts.push({
+        ...state.part,
+        id: 'prt_other_user',
+        message_id: otherUser.id,
+        session_id: otherSession,
+        data: { ...state.part.data, text: 'Unrelated fixture request' },
+      });
+      seed(state);
+      database.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(
+        'prt_other_tool',
+        otherAssistant.id,
+        variant === 'mismatched-session' ? 'ses_mismatch' : otherSession,
+        JSON.stringify({
+          type: 'tool',
+          tool: 'read',
+          callID: 'call_other',
+          state: {
+            status: 'completed',
+            input: {},
+            output: 'x'.repeat(65537),
+            title: 'Other fixture output',
+            metadata: {},
+            time: { start: since, end: since + 1 },
+          },
+        })
+      );
+      if (variant === 'same-session' || variant === 'other-session')
+        assert.equal(await read(), requestId);
+      else await assert.rejects(read, /field limit/);
+    });
+  }
   const negatives: [string, (state: ReturnType<typeof fresh>) => void][] = [
     [
       'system field alone',
@@ -358,6 +432,17 @@ await test('native refusal joins one fresh USER part to its own same-session API
       'repeated tag',
       (s) => {
         s.part.data.text += ` ${tag}`;
+      },
+    ],
+    [
+      'bounded assistant repeated tag stays ambiguous',
+      (s) => {
+        s.parts.push({
+          ...s.part,
+          id: 'prt_assistant',
+          message_id: s.assistant.id,
+          data: { ...s.part.data, text: `${tag} ${tag}` },
+        });
       },
     ],
     [

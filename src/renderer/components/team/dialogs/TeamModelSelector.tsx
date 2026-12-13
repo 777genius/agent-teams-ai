@@ -638,6 +638,7 @@ const ModelInfoTooltip = ({
 export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   getTokRecipient,
   initiallyInspectGetTok,
+  getTokPickerVisible = true,
   selectionDisabledReason,
   providerId,
   onProviderChange,
@@ -2997,6 +2998,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
             {getTok.active ? (
               <GetTokModelPane
                 picker={getTok}
+                visible={getTokPickerVisible}
                 disabledReason={
                   selectionDisabledReason ??
                   (!multimodelEnabled

@@ -81,6 +81,16 @@ export async function readCurrentNativeDenialRequestId(
     }));
     let ambiguousTag = false;
     const tagged = parts.flatMap((row) => {
+      const parent = parsed.find((message) => message.id === row.message_id);
+      // This oversized part is already ineligible for the required USER marker.
+      if (
+        row.data === null &&
+        parent?.value.role === 'assistant' &&
+        typeof parent.session_id === 'string' &&
+        parent.session_id.length > 0 &&
+        parent.session_id === row.session_id
+      )
+        return [];
       const part = parse(row.data);
       if (part.type !== 'text' || part.synthetic === true || part.ignored === true) return [];
       if (typeof part.text !== 'string') return [];
@@ -88,7 +98,6 @@ export async function readCurrentNativeDenialRequestId(
         part.text.match(/\bHOST_GETTOK_DENIAL_[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g) ?? [];
       if (!tags.includes(`HOST_GETTOK_DENIAL_${messageId}`)) return [];
       if (tags.length !== 1) ambiguousTag = true;
-      const parent = parsed.find((message) => message.id === row.message_id);
       const created = record(parent?.value.time).created;
       if (
         !parent ||
