@@ -145,6 +145,63 @@ test('V1 account identity derives the complete configured raw key under the orig
   assert.throws(() => captureOpenCodeProbeAccount(f.profile, f.input, f.isCurrent), held);
 });
 
+test('V1 preparation groups nested synchronous account reads without sharing proof across operations', testOptions, async t => {
+  const f = await fixture(t), target = await f.target(), before = f.bytes();
+  let depth = 0, authorityReads = 0, nestedReads = 0, brackets = 0;
+  const isCurrent = () => {
+    if (depth) nestedReads++;
+    else authorityReads++;
+    return f.isCurrent();
+  };
+  const assertOriginal = () => {
+    assert.equal(depth, 0, 'admission and asynchronous preparation remain outside the read bracket');
+    f.assertLifetime();
+  };
+  const first = await prepareOpenCodeProbeAccount({
+    profile: f.profile, input: f.input, target, isCurrent, assertOperationOriginal: assertOriginal,
+  });
+  const baseline = authorityReads;
+  authorityReads = 0;
+  const withAccountRead = <T>(read: () => T): T => {
+    assert.equal(depth, 0);
+    f.assertLifetime(); authorityReads++; brackets++; depth++;
+    let result: T;
+    try { result = read(); } finally { depth--; }
+    f.assertLifetime(); authorityReads++;
+    return result;
+  };
+  const account = await prepareOpenCodeProbeAccount({
+    profile: f.profile, input: f.input, target, isCurrent, assertOperationOriginal: assertOriginal,
+    withAccountRead,
+  });
+  assert.equal(account.digest, first.digest);
+  assert.deepEqual(account.fingerprintKdf, first.fingerprintKdf);
+  assert.ok(brackets > 0 && nestedReads > 0, 'the original nested checks still run');
+  assert.ok(authorityReads < baseline, 'synchronous account reads share the owning bracket');
+  assert.equal(depth, 0);
+  assert.deepEqual(f.bytes(), before);
+  f.writeConfig('TEST-next-key');
+  assert.equal(account.isCurrent(), false, 'a new observation must read the changed source');
+});
+
+test('V1 synchronous account read cannot publish after closing authority is revoked', testOptions, async t => {
+  const f = await fixture(t), target = await f.target();
+  let entered = false;
+  await assert.rejects(prepareOpenCodeProbeAccount({
+    profile: f.profile, input: f.input, target, isCurrent: f.isCurrent,
+    assertOperationOriginal: f.assertLifetime,
+    withAccountRead<T>(read: () => T): T {
+      f.assertLifetime();
+      const result = read();
+      entered = true;
+      f.revoke();
+      f.assertLifetime();
+      return result;
+    },
+  }), held);
+  assert.equal(entered, true);
+});
+
 test('V2 prepared configuration is the exact bound session capture while strict account freshness sees a later Save', testOptions, async t => {
   const f = await fixture(t, true), target = await f.target(), before = f.bytes();
   const account = await prepareOpenCodeProbeAccount({

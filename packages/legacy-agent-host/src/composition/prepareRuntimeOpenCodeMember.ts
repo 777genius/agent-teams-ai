@@ -447,6 +447,7 @@ export function prepareRuntimeOpenCodeMember(
       target,
       isCurrent: current,
       assertOperationOriginal: assertPreparationCurrent,
+      ...(originalProfile.nativeGeneration !== 'v2' ? { withAccountRead: observe } : {}),
       ...(originalProbe?.localModelReadinessOrigin
         ? { capturedOrigin: originalProbe.localModelReadinessOrigin }
         : {}),

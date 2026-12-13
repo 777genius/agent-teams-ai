@@ -213,6 +213,8 @@ export async function prepareOpenCodeProbeAccount(options: {
   target: PreparedManagementTarget;
   isCurrent(): boolean;
   assertOperationOriginal(): void;
+  /** V1 only: the owning Runtime brackets a synchronous, read-only account observation. */
+  withAccountRead?: <T>(read: () => T) => T;
   original?: Readonly<StoredModelProbe>;
   capturedOrigin?: StoredModelProbe['localModelReadinessOrigin'];
   preparedFileKey?: PreparedModelFileKey;
@@ -231,6 +233,8 @@ export async function prepareOpenCodeProbeAccount(options: {
     originalAccount,
   } = options;
   if (options.inputMode && options.configurationPurpose) held();
+  if (options.withAccountRead && profile.nativeGeneration === 'v2') held();
+  const readAccount = options.withAccountRead ?? (<T>(read: () => T): T => read());
   const capturedInput = structuredClone(input);
   // Public probe aliases are decoded by the same existing selector; private account reads stay native.
   const captureProfile =
@@ -248,11 +252,12 @@ export async function prepareOpenCodeProbeAccount(options: {
   const check = () => {
     assertOperationOriginal();
     target.assertMatches(profile);
+    const currentOrigin = preparationOrigin;
     if (
       !isCurrent() ||
       !managementValuesEqual(input, capturedInput) ||
       !managementValuesEqual(suppliedOrigin ?? null, origin ?? null) ||
-      (preparationOrigin && !preparationOrigin.isCurrent()) ||
+      (currentOrigin && !readAccount(() => currentOrigin.isCurrent())) ||
       (original &&
         (original.selectionFingerprintKdf === undefined ||
           !managementValuesEqual(original.selectionFingerprintKdf, target.fingerprintKdf) ||
@@ -273,7 +278,9 @@ export async function prepareOpenCodeProbeAccount(options: {
     : undefined;
   check();
   preparationOrigin = origin
-    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent, preparedOrigin)
+    ? readAccount(() =>
+        captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent, preparedOrigin)
+      )
     : undefined;
   check();
   let auth = options.preparedAuth;
@@ -300,22 +307,39 @@ export async function prepareOpenCodeProbeAccount(options: {
     ? await prepareOpenCodeConfigurationSource(captureProfile, captureProfile.embedded.configurationSource, isCurrent, check)
     : undefined;
   check();
-  const captured = captureOpenCodeProbeAccountMaterial(
-    captureProfile,
-    nativeInput,
-    isCurrent,
-    original,
-    origin,
-    undefined,
-    preparedFileKey,
-    undefined,
-    auth,
-    options.configurationPurpose ?? 'model',
-    undefined,
-    configurationSource?.prepared,
-    preparedOrigin
+  // The material capture only reads its original sources; crypto and admission stay outside.
+  const captured = readAccount(() =>
+    captureOpenCodeProbeAccountMaterial(
+      captureProfile,
+      nativeInput,
+      isCurrent,
+      original,
+      origin,
+      undefined,
+      preparedFileKey,
+      undefined,
+      auth,
+      options.configurationPurpose ?? 'model',
+      undefined,
+      configurationSource?.prepared,
+      preparedOrigin
+    )
   );
   if (!captured) held();
+  // Each later read gets its own bracket. No result is reused across a call or an await.
+  const originalSource = captured.source;
+  const source: CapturedOpenCodeAccount = options.withAccountRead
+    ? {
+        ...originalSource,
+        isCurrent: () => {
+          try {
+            return readAccount(originalSource.isCurrent);
+          } catch {
+            return false;
+          }
+        },
+      }
+    : originalSource;
   let selected: PreparedOpenCodeV2Credential | undefined;
   if (captured.source.key) {
     if (auth && capturedOpenCodeV2KeysEqual(captured.source.key, captured.source.authKey))
@@ -335,10 +359,10 @@ export async function prepareOpenCodeProbeAccount(options: {
   try {
     prepared =
       originalAccount === undefined
-        ? await PreparedOpenCodeAccount.fresh(profile, captured.source, target, credentials, check)
+        ? await PreparedOpenCodeAccount.fresh(profile, source, target, credentials, check)
         : await PreparedOpenCodeAccount.retained(
             profile,
-            captured.source,
+            source,
             target,
             credentials,
             originalAccount,
@@ -347,7 +371,7 @@ export async function prepareOpenCodeProbeAccount(options: {
   } finally {
     check();
   }
-  prepared.assertMatches(profile, captured.source);
+  prepared.assertMatches(profile, source);
   check();
   return prepared;
 }
