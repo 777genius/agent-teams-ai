@@ -53,6 +53,11 @@ function assertManagementContext(toolProfile: McpToolProfile | undefined): void 
   }
 }
 
+function getHttpAuthority(httpOptions: { host: string; port: number } | null): string | null {
+  const authorityHost = httpOptions?.host === '::1' ? '[::1]' : httpOptions?.host;
+  return httpOptions ? `${authorityHost}:${httpOptions.port}` : null;
+}
+
 export function createServer(
   input: {
     healthIdentity?: AgentTeamsMcpHttpHealthIdentity | null;
@@ -69,8 +74,7 @@ export function createServer(
   if (bound && httpOptions && !['127.0.0.1', '::1', 'localhost'].includes(httpOptions.host)) {
     throw new Error('Desktop-bound MCP must listen on loopback');
   }
-  const authorityHost = httpOptions?.host === '::1' ? '[::1]' : httpOptions?.host;
-  const authority = httpOptions ? `${authorityHost}:${httpOptions.port}` : null;
+  const authority = getHttpAuthority(httpOptions);
   const backendOwner = getDesktopMcpBackendOwner();
   if (bound && httpOptions && backendOwner === undefined)
     throw new Error('Desktop MCP backend owner is unavailable');

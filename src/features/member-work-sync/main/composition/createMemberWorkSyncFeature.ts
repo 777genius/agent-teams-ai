@@ -95,6 +95,8 @@ const PROOF_MISSING_RECOVERY_RECENT_WINDOW_MS = 10 * 60_000;
 
 export function createMemberWorkSyncFeature(deps: {
   sourceWriteAdmission?: LegacySourceWriteAdmissionPolicy;
+  /** Restricts new automatic events only; explicit operations and captured ingress are unchanged. */
+  allowAutomaticEvent?: (teamName: string) => boolean;
   teamsBasePath: string;
   lifecycleIdentity: ConstructorParameters<typeof HmacMemberWorkSyncReportTokenAdapter>[1];
   operationGate?: MemberWorkSyncTeamOperationGate;
@@ -130,10 +132,7 @@ export function createMemberWorkSyncFeature(deps: {
   const clock = new SystemClockAdapter();
   const hash = new NodeHashAdapter();
   const operationGate = deps.operationGate ?? new MemberWorkSyncTeamOperationGate();
-  const sourceAdmission = createLegacySourceWorkSyncAdmission(
-    operationGate,
-    deps.sourceWriteAdmission
-  );
+  const sourceAdmission = createLegacySourceWorkSyncAdmission(operationGate, deps);
   const configReaderForReadOnlySync = createLegacyWorkSyncConfigReader(deps.configReader);
   const agendaSource = new TeamTaskAgendaSource({
     configReader: configReaderForReadOnlySync,

@@ -2689,7 +2689,8 @@ export const TeamDetailView = memo(function TeamDetailView({
         <div className="size-full overflow-auto p-6">
           <div ref={provisioningBannerRef}>
             <TeamProvisioningBanner
-              teamName={logicalTeamName ?? teamName}
+              teamName={teamName}
+              logicalTeamName={logicalTeamName}
               runtimeTeamName={provisioningRuntimeTeamName}
             />
           </div>
@@ -2741,7 +2742,8 @@ export const TeamDetailView = memo(function TeamDetailView({
         <div className="size-full overflow-auto p-4">
           <div ref={provisioningBannerRef}>
             <TeamProvisioningBanner
-              teamName={logicalTeamName ?? teamName}
+              teamName={teamName}
+              logicalTeamName={logicalTeamName}
               runtimeTeamName={provisioningRuntimeTeamName}
             />
           </div>
@@ -3005,7 +3007,8 @@ export const TeamDetailView = memo(function TeamDetailView({
 
               <div ref={provisioningBannerRef}>
                 <TeamProvisioningBanner
-                  teamName={logicalTeamName ?? teamName}
+                  teamName={teamName}
+                  logicalTeamName={logicalTeamName}
                   runtimeTeamName={provisioningRuntimeTeamName}
                 />
               </div>

@@ -21,16 +21,33 @@ import type { TeamChangeEvent } from '@shared/types';
 /** Existing producer admissions retain their original source through async descendants. */
 export function createLegacySourceWorkSyncAdmission(
   gate: MemberWorkSyncTeamOperationGate,
-  policy?: LegacySourceWriteAdmissionPolicy
+  options: {
+    sourceWriteAdmission?: LegacySourceWriteAdmissionPolicy;
+    allowAutomaticEvent?: (teamName: string) => boolean;
+  } = {}
 ) {
+  const policy = options.sourceWriteAdmission;
   const ingress = new AsyncLocalStorage<{ teamKey: string }>();
   const closures = new Map<string, Set<symbol>>();
-  const enter = <T>(teamName: string, operation: () => T, skipped: () => T): T => {
+  const enter = <T>(
+    teamName: string,
+    operation: () => T,
+    skipped: () => T,
+    automatic = false
+  ): T => {
     const teamKey = normalizeMemberWorkSyncTeamOperationKey(teamName);
     const original = ingress.getStore();
     if (original && original.teamKey !== teamKey)
       throw new Error('Legacy source WorkSync admission differs');
     if (!original && closures.has(teamKey)) return skipped();
+    // The restriction cannot revoke a previously captured ingress or its async descendants.
+    if (!original && automatic && options.allowAutomaticEvent) {
+      try {
+        if (options.allowAutomaticEvent(teamName) !== true) return skipped();
+      } catch {
+        return skipped();
+      }
+    }
     const admission = policy?.capture(teamName);
     if (admission?.kind === 'read-only') return skipped();
     return ingress.run(original ?? { teamKey }, () =>
@@ -135,7 +152,8 @@ export function createLegacySourceWorkSyncAdmission(
           if (event.type === 'process' || event.type === 'member-spawn')
             void replay([event.teamName]);
         },
-        () => undefined
+        () => undefined,
+        true
       );
     },
   };

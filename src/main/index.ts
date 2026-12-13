@@ -249,6 +249,7 @@ import { createDesktopCodexFeatures } from './composition/createDesktopCodexFeat
 import {
   captureDesktopNativeStopWorkSyncFence,
   createDesktopStoppedImportContext,
+  createDesktopAutomaticWorkSyncAdmission,
   createDesktopWorkSyncSourceAdmission,
 } from './composition/createDesktopStoppedImportContext';
 import { createDesktopOpenCodeLifecycle } from './composition/createDesktopOpenCodeLifecycle';
@@ -2481,6 +2482,12 @@ async function initializeServices(): Promise<void> {
       logger: memberWorkSyncLogger,
     });
   const preparedMemberWorkSyncFeature = createMemberWorkSyncFeature({
+    allowAutomaticEvent: createDesktopAutomaticWorkSyncAdmission(localContext, () => [
+      teamBackupService,
+      teamProvisioningService,
+      contextRegistry,
+      isDesktopAgentBackendSelected(),
+    ]),
     sourceWriteAdmission: createDesktopWorkSyncSourceAdmission(
       initializedBackupOwner,
       () => teamBackupService === initializedBackupOwner

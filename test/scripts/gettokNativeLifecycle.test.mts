@@ -344,6 +344,30 @@ await test('native and ordinary subscription refusal codes remain finite diagnos
   }
 });
 
+await test('native allowance exhaustion keeps its fixed GetTok code', () => {
+  const error = {
+    error: {
+      name: 'AI_APICallError',
+      statusCode: 402,
+      responseBody: JSON.stringify({
+        error: {
+          code: 'native_subscription_allowance_exhausted',
+          message: 'PRIVATE_NATIVE_SENTINEL',
+        },
+      }),
+    },
+  };
+  const event = nativeLifecycleSummary(
+    line('stream error', `error=${JSON.stringify(JSON.stringify(error))}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(event.httpStatus, 402);
+  assert.equal(event.admissionCode, 'native_subscription_allowance_exhausted');
+  assert(!JSON.stringify(event).includes('PRIVATE_NATIVE_SENTINEL'));
+});
+
 // Structured fields expose bounded facts; flattened wrappers expose only a fixed leading class.
 // These cases ensure free-form messages, request payloads and later labels never enter diagnostic evidence.
 await test('structured and flattened native errors retain only fixed diagnostic facts', () => {

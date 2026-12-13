@@ -12,7 +12,7 @@ export function createGetTokBridge(): GetTokNativeApi {
     disconnect: (expectedAccountId) =>
       ipcRenderer.invoke(GETTOK_CHANNELS.disconnect, expectedAccountId),
     refresh: () => ipcRenderer.invoke(GETTOK_CHANNELS.refresh),
-    openPortal: () => ipcRenderer.invoke(GETTOK_CHANNELS.portal),
+    openPortal: (request) => ipcRenderer.invoke(GETTOK_CHANNELS.portal, request),
     ensureRecipient: (request) => ipcRenderer.invoke(GETTOK_CHANNELS.recipient, request),
     onChanged(listener) {
       const handler = (_event: Electron.IpcRendererEvent, snapshot: GetTokSnapshot) =>

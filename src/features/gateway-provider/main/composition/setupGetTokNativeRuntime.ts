@@ -52,6 +52,13 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
   };
 }
 
+/** Renderer input is only a hint; the controller re-checks it against the configured origin. */
+function portalUpgradeUrl(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const upgradeUrl = (value as Record<string, unknown>).upgradeUrl;
+  return typeof upgradeUrl === 'string' && upgradeUrl.length <= 2048 ? upgradeUrl : undefined;
+}
+
 /** Host-owned deployment configuration is never supplied through renderer IPC. */
 export function setupGetTokNativeRuntime(options: {
   ipcMain: IpcMain;
@@ -241,8 +248,8 @@ export function setupGetTokNativeRuntime(options: {
   options.ipcMain.handle(GETTOK_CHANNELS.refresh, async (event) =>
     (await requireRendererController(event)).refresh()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.portal, async (event) =>
-    (await requireRendererController(event)).openPortal()
+  options.ipcMain.handle(GETTOK_CHANNELS.portal, async (event, value: unknown) =>
+    (await requireRendererController(event)).openPortal(portalUpgradeUrl(value))
   );
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
     assertRenderer(event);

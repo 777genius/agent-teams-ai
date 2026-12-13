@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -219,7 +219,11 @@ function fixture() {
     },
     () => ownerCurrent
   );
-  const source = createLegacySourceWorkSyncAdmission(gate, policy);
+  let allowAutomaticEvent = true;
+  const source = createLegacySourceWorkSyncAdmission(gate, {
+    sourceWriteAdmission: policy,
+    allowAutomaticEvent: () => allowAutomaticEvent,
+  });
   let work: (admission: MemberWorkSyncTeamOperationAdmission) => Promise<void> = async () =>
     undefined;
   let auditWork: () => Promise<void> = async () => undefined;
@@ -365,6 +369,10 @@ function fixture() {
     revokeOwner: () => {
       ownerCurrent = false;
     },
+    restrictAutomaticEvents: () => { allowAutomaticEvent = false; },
+    notifyAutomatic: (route: () => void) => source.notify(
+      { type: 'config', teamName }, () => undefined, () => false, route, async () => undefined
+    ),
     async enqueue(delay = 0) {
       await source.scan([teamName], async () => {
         expect(
@@ -608,6 +616,57 @@ describe.skipIf(process.platform === 'win32')(
         quiesced: 0,
         dropped: 0,
       });
+      expect(f.readProof()).not.toBeNull();
+    });
+
+    it('keeps the original physical source refusal for inherited notify after directory replacement', () => {
+      const f = fixture(), route = vi.fn();
+      const captured = f.source.captureExecution(f.teamName)!;
+      const original = `${f.teamDir}-TEST-original`;
+      f.restrictAutomaticEvents();
+      let displaced = false;
+      try {
+        expect(() => captured.run(() => {
+          renameSync(f.teamDir, original);
+          displaced = true;
+          mkdirSync(f.teamDir);
+          f.notifyAutomatic(route);
+        })).toThrow('directory changed');
+        expect(displaced).toBe(true);
+        expect(route).not.toHaveBeenCalled();
+      } finally {
+        if (displaced) {
+          rmSync(f.teamDir, { recursive: true, force: true });
+          renameSync(original, f.teamDir);
+        }
+      }
+    });
+
+    it('drains an admitted automatic queue through native Stop after new event admission is restricted', async () => {
+      const f = fixture(), inherited = vi.fn(), fresh = vi.fn();
+      f.setWork(async () => {
+        f.notifyAutomatic(inherited);
+        expect(() => f.source.notify(
+          { type: 'config', teamName: 'TEST-other-team' }, () => undefined,
+          () => false, fresh, async () => undefined
+        )).toThrow('admission differs');
+      });
+      f.notifyAutomatic(() => {
+        expect(f.queue.enqueue({ teamName: f.teamName, memberName: 'team-lead',
+          triggerReason: 'config_changed', runAfterMs: 40 })).toBe(true);
+      });
+      const due = f.queue.getDiagnostics().nextRunAt;
+      f.restrictAutomaticEvents();
+      f.notifyAutomatic(fresh);
+      expect(fresh).not.toHaveBeenCalled();
+      const stopping = f.stop();
+      await f.drainEntered.promise;
+      expect(f.queue.getDiagnostics().nextRunAt).toBe(due);
+      await stopping;
+      expect(inherited).toHaveBeenCalledOnce();
+      expect(fresh).not.toHaveBeenCalled();
+      expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
+      expect(f.queue.getDiagnostics()).toMatchObject({ queued: 0, running: 0, reconciled: 1, dropped: 0 });
       expect(f.readProof()).not.toBeNull();
     });
 
