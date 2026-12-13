@@ -29,12 +29,40 @@ const hostRun = hostTeamRunId('project-owner', 'launch', 'roster');
 /** The real launch helper must accept through the existing dialog before observing a run. */
 type DialogDom = { dialogOpen: boolean; text: string; errorNotice: string | null };
 const preparedDialog: DialogDom = { dialogOpen: true, text: 'Launch team', errorNotice: null };
+type PublishedLaunchState = {
+  currentProvisioningRunIdByTeam: Record<string, string | undefined>;
+  currentRuntimeRunIdByTeam: Record<string, string | undefined>;
+  provisioningRuns: Record<
+    string,
+    | {
+        runId: string;
+        teamName: string;
+        state: string;
+        configReady?: boolean;
+        startedAt?: string;
+        updatedAt?: string;
+      }
+    | undefined
+  >;
+};
 
 function hostRenderer(
   api: Api,
   submitError?: Error,
   dialog: DialogDom | (() => DialogDom) = preparedDialog,
-  observations?: { dialogs: unknown[]; submissions: number }
+  observations?: { dialogs: unknown[]; submissions: number; publications?: unknown[] },
+  publication: () => PublishedLaunchState = () => ({
+    currentProvisioningRunIdByTeam: { [hostTeam]: hostRun },
+    currentRuntimeRunIdByTeam: { [hostTeam]: hostRun },
+    provisioningRuns: {
+      [hostRun]: {
+        runId: hostRun,
+        teamName: hostTeam,
+        state: 'ready',
+        configReady: true,
+      },
+    },
+  })
 ): Page {
   let accepted = false;
   const locator = (name: string): Locator =>
@@ -60,16 +88,45 @@ function hostRenderer(
       locator(String(options?.name)),
     evaluate: async (fn: unknown, input?: { section: string; method: string; args: unknown[] }) => {
       if (input) return api[input.section]![input.method]!(...input.args);
+      if (typeof fn === 'string' && fn.includes('provisioningRuns')) {
+        assert(accepted, 'Readiness must belong to the rendered launch intent');
+        let reads = 0;
+        const realm = {
+          window: {
+            __agentTeamsDevStore: {
+              getState: () => {
+                reads++;
+                return publication();
+              },
+            },
+          },
+        };
+        // Execute the actual projection, including exact-map/entry selection, in a foreign realm.
+        // eslint-disable-next-line sonarjs/code-eval
+        const value: unknown = runInNewContext(fn, realm, { timeout: 1000 });
+        assert.equal(reads, 1, 'Current ownership and progress must come from one atomic snapshot');
+        const projected: unknown = JSON.parse(JSON.stringify(value));
+        observations?.publications?.push(projected);
+        return projected;
+      }
       if (typeof fn === 'string' && fn.includes('currentProvisioningRunIdByTeam')) {
         assert(accepted, 'A Host run can only be observed after the rendered launch intent');
         return hostRun;
       }
       if (typeof fn === 'string' && fn.includes('errorNoticePresent')) {
         const current = typeof dialog === 'function' ? dialog() : dialog;
-        const realm = { document: { querySelector: () => current.dialogOpen ? {
-          innerText: current.text,
-          querySelectorAll: () => current.errorNotice ? [{ innerText: current.errorNotice }] : [],
-        } : null } };
+        const realm = {
+          document: {
+            querySelector: () =>
+              current.dialogOpen
+                ? {
+                    innerText: current.text,
+                    querySelectorAll: () =>
+                      current.errorNotice ? [{ innerText: current.errorNotice }] : [],
+                  }
+                : null,
+          },
+        };
         // Exercise the actual renderer projection with private text in the real input channel.
         // eslint-disable-next-line sonarjs/code-eval
         const value: unknown = runInNewContext(fn, realm, { timeout: 1000 });
@@ -334,12 +391,23 @@ await test('public API errors and invalid ownership inputs expose only unavailab
 
 for (const fault of [
   'none',
+  'competing-status-read',
   'readiness-pending',
+  'prior-run-row',
+  'pending-owners',
+  'changed-provisioning-run',
+  'changed-runtime-run',
+  'wrong-progress-run',
+  'wrong-progress-team',
+  'missing-ready-configuration',
+  'failed',
+  'cancelled',
+  'disconnected',
   'saved-pending',
   'bindings-pending',
   'changed-source',
 ] as const) {
-  await test(`accepted launch reads configuration after actual readiness: ${fault}`, async (t) => {
+  await test(`accepted launch observes exact UI readiness before configuration: ${fault}`, async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
     const lead = {
       memberName: 'team-lead',
@@ -351,15 +419,47 @@ for (const fault of [
     const calls: string[] = [];
     const stages: string[] = [];
     const evidence: { name: string; value: unknown }[] = [];
-    const observations = { dialogs: [] as unknown[], submissions: 0 };
+    const observations = {
+      dialogs: [] as unknown[],
+      submissions: 0,
+      publications: [] as unknown[],
+    };
     let savedReads = 0,
       bindingReads = 0,
       runtimeReads = 0;
     // The owner completes independently of any observation, after the single read deadline but
-    // within the actual-readiness budget. Both APIs only observe the resulting available state.
+    // within the actual-readiness budget. Readers never cause the completion or its publication.
     const ownerCompletionMs = 150_000;
+    let ownerCompleted = false;
+    const otherRun = hostTeamRunId('project-owner', 'another-launch', 'roster');
+    const published: PublishedLaunchState = {
+      currentProvisioningRunIdByTeam: { [hostTeam]: hostRun },
+      currentRuntimeRunIdByTeam: { [hostTeam]: hostRun },
+      provisioningRuns: {},
+    };
     const ownerReady = new Promise<void>((resolve) => {
-      setTimeout(resolve, ownerCompletionMs);
+      setTimeout(() => {
+        ownerCompleted = true;
+        if (fault !== 'readiness-pending') {
+          if (fault === 'changed-provisioning-run')
+            published.currentProvisioningRunIdByTeam[hostTeam] = otherRun;
+          if (fault === 'changed-runtime-run')
+            published.currentRuntimeRunIdByTeam[hostTeam] = otherRun;
+          if (fault === 'pending-owners') {
+            published.currentProvisioningRunIdByTeam[hostTeam] = 'pending:replacement';
+            published.currentRuntimeRunIdByTeam[hostTeam] = undefined;
+          }
+          published.provisioningRuns[fault === 'prior-run-row' ? otherRun : hostRun] = {
+            runId: fault === 'wrong-progress-run' || fault === 'prior-run-row' ? otherRun : hostRun,
+            teamName: fault === 'wrong-progress-team' ? hostExecution : hostTeam,
+            state: ['failed', 'cancelled', 'disconnected'].includes(fault) ? fault : 'ready',
+            configReady: fault === 'missing-ready-configuration' ? undefined : true,
+            startedAt: '2026-12-13T03:54:32.454Z',
+            updatedAt: '2026-12-13T03:57:02.454Z',
+          };
+        }
+        resolve();
+      }, ownerCompletionMs);
     });
     const page = hostRenderer(
       {
@@ -383,10 +483,12 @@ for (const fault of [
           },
           getProvisioningStatus: async (selectedRun) => {
             assert.equal(selectedRun, hostRun);
-            calls.push('readiness');
-            // A stuck shared getConnections read must still consume the unchanged readiness deadline.
+            calls.push('direct-status');
             if (fault === 'readiness-pending') return new Promise<never>(() => undefined);
             await ownerReady;
+            // The real owner regression proves a newer ordinary UI publication invalidates this
+            // competing direct reader. Its rejection does not invalidate the published UI state.
+            if (fault === 'competing-status-read') throw new Error('Stale Host launch read');
             return { state: 'ready' };
           },
           getProjectContextView: () => {
@@ -425,7 +527,11 @@ for (const fault of [
       },
       undefined,
       preparedDialog,
-      observations
+      observations,
+      () => {
+        calls.push(ownerCompleted ? 'ui-ready-publication' : 'ui-pending-publication');
+        return published;
+      }
     );
     const desktop = {
       page,
@@ -457,27 +563,38 @@ for (const fault of [
     );
     t.mock.timers.tick(1);
     await flush();
-    if (fault.endsWith('-pending')) {
-      const remaining =
-        fault === 'readiness-pending'
-          ? 240_000 - ownerCompletionMs
-          : fault === 'bindings-pending'
-            ? 30_000
-            : 120_000;
+    // A store observation keeps the existing polling cadence after the independent publication.
+    t.mock.timers.tick(2_000);
+    await flush();
+    const noReadyPublication = ['readiness-pending', 'prior-run-row', 'pending-owners'].includes(
+      fault
+    );
+    if (noReadyPublication || fault === 'saved-pending' || fault === 'bindings-pending') {
+      const remaining = noReadyPublication
+        ? 1000 + 240_000 - Date.now()
+        : fault === 'bindings-pending'
+          ? 30_000
+          : 120_000;
       t.mock.timers.tick(remaining - 1);
       await flush();
       assert.equal(settled, false, 'An unresolved read retains its original full phase deadline');
       t.mock.timers.tick(1);
       await flush();
+    } else if (fault === 'competing-status-read' && !settled) {
+      // Exact B12 must reach its original timeout even though the ordinary UI is already ready.
+      t.mock.timers.tick(1000 + 240_000 - Date.now());
+      await flush();
     }
     assert.equal(settled, true, 'The launch helper must settle within its existing read deadlines');
     const result = await pending;
     assert.equal(observations.submissions, 1, 'Only the original UI Launch is submitted');
-    if (fault === 'none') {
+    if (fault === 'none' || fault === 'competing-status-read') {
       assert.equal(result.error, undefined);
       assert.equal(result.execution, hostExecution);
-      assert.equal(Date.now(), 1000 + ownerCompletionMs);
-      assert(calls.indexOf('readiness') < calls.indexOf('saved-after'));
+      assert(
+        Date.now() >= 1000 + ownerCompletionMs && Date.now() <= 1000 + ownerCompletionMs + 2_000
+      );
+      assert(calls.indexOf('ui-ready-publication') < calls.indexOf('saved-after'));
       assert(calls.indexOf('saved-after') < calls.indexOf('context'));
       assert(calls.indexOf('bindings-after') < calls.indexOf('context'));
       assert.equal(
@@ -512,6 +629,16 @@ for (const fault of [
           },
         ]
       );
+      const progress = evidence.find((row) => row.name === 'runtime-progress.json')?.value;
+      assert.deepEqual(progress, {
+        source: 'published-ui',
+        runId: hostRun,
+        teamName: hostTeam,
+        state: 'ready',
+        configReady: true,
+        startedAt: '2026-12-13T03:54:32.454Z',
+        updatedAt: '2026-12-13T03:57:02.454Z',
+      });
     } else {
       assert.equal(
         result.execution,
@@ -519,12 +646,13 @@ for (const fault of [
         'The caller cannot start paid turns before all launch checks'
       );
       assert(result.error instanceof Error);
-      if (fault === 'changed-source') assert.equal(result.error.name, 'AssertionError');
+      if (!noReadyPublication && fault !== 'saved-pending' && fault !== 'bindings-pending')
+        assert.equal(result.error.name, 'AssertionError');
       else
         assert.equal(
           result.error.message,
           `Timed out: ${
-            fault === 'readiness-pending'
+            noReadyPublication
               ? 'actual native team readiness'
               : fault === 'saved-pending'
                 ? 'ready launch saved request'
@@ -534,9 +662,11 @@ for (const fault of [
       assert(!calls.includes('context'));
       assert(!calls.includes('runtime'));
       assert.equal(calls.filter((call) => call === 'diagnostic').length, 1);
-      if (fault === 'readiness-pending') assert.equal(savedReads, 1);
+      if (fault !== 'saved-pending' && fault !== 'bindings-pending' && fault !== 'changed-source')
+        assert.equal(savedReads, 1);
     }
-    assert.equal(calls.filter((call) => call === 'readiness').length, 1);
+    assert.equal(calls.filter((call) => call === 'direct-status').length, 0);
+    assert(observations.publications.length > 0, 'The actual UI projection is exercised');
   });
 }
 

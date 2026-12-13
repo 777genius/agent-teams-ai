@@ -50,6 +50,7 @@ import type { TeamProjectContextView } from '../../../src/features/team-project-
 import type {
   TeamAgentRuntimeSnapshot,
   TeamCreateRequest,
+  TeamProvisioningProgress,
 } from '../../../src/shared/types/team.ts';
 export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
@@ -900,25 +901,45 @@ export async function launchOwnedTeam(
     await poll(
       'actual native team readiness',
       async () => {
-        let progress: { state: string; error?: string; message?: string };
-        try {
-          progress = await invoke<{ state: string; error?: string; message?: string }>(
-            page,
-            'teams',
-            'getProvisioningStatus',
-            launched.runId
-          );
-        } catch (error) {
-          if (error instanceof Error && error.message.includes('Stale Host launch read'))
-            return false;
-          throw error;
-        }
-        await desktop.evidence('runtime-progress.json', progress);
+        // Observe the UI owner's publication without adding a competing Host status reader.
+        // This retained snapshot does not replace the live source/context/runtime checks below.
+        const observed = await page.evaluate<{
+          currentProvisioningRunId: string | null;
+          currentRuntimeRunId: string | null;
+          progress: TeamProvisioningProgress | null;
+        }>(`(() => {
+          const state = window.__agentTeamsDevStore.getState();
+          const progress = state.provisioningRuns[${JSON.stringify(launched.runId)}];
+          return {
+            currentProvisioningRunId: state.currentProvisioningRunIdByTeam[${JSON.stringify(team)}] ?? null,
+            currentRuntimeRunId: state.currentRuntimeRunIdByTeam[${JSON.stringify(team)}] ?? null,
+            progress: progress ? {
+              runId: progress.runId, teamName: progress.teamName, state: progress.state,
+              configReady: progress.configReady, startedAt: progress.startedAt,
+              updatedAt: progress.updatedAt, error: progress.error, message: progress.message
+            } : null
+          };
+        })()`);
+        for (const current of [observed.currentProvisioningRunId, observed.currentRuntimeRunId])
+          if (current !== null && !current.startsWith('pending:'))
+            assert.equal(current, launched.runId, 'The accepted Host launch ownership changed');
+        if (
+          observed.currentProvisioningRunId !== launched.runId ||
+          observed.currentRuntimeRunId !== launched.runId ||
+          !observed.progress
+        )
+          return false;
+        const progress = observed.progress;
+        assert.equal(progress.runId, launched.runId, 'The published Host run must match');
+        assert.equal(progress.teamName, team, 'The published logical team must match');
+        await desktop.evidence('runtime-progress.json', { source: 'published-ui', ...progress });
         assert(
           !['failed', 'cancelled', 'disconnected'].includes(progress.state),
           `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
         );
-        return progress.state === 'ready';
+        if (progress.state !== 'ready') return false;
+        assert.equal(progress.configReady, true, 'The published Host configuration must be ready');
+        return true;
       },
       240_000
     );
