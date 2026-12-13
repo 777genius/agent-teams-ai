@@ -209,25 +209,32 @@ async function withholdOffscreenForecast(
   };
 }
 
-// Zoom only when the known opened marker occludes the forecast-end hit target.
-// Do not retry unrelated pointer errors or replace native input with DOM events.
+// Pan once when the sticky row label covers the target; zoom only for the
+// known opened marker. Keep the native hit test and fail on other occluders.
 async function hoverForecastEnd(board: VisualBoard, target: string): Promise<void> {
-  for (let step = 0; step <= 14; step++) {
+  let zoomSteps = 0;
+  let panned = false;
+  for (;;) {
     try {
       await board.point(target, 'hover');
       return;
     } catch (error) {
       if (
-        step === 14 ||
         !(error instanceof assert.AssertionError) ||
         !error.message.startsWith('Visual interaction is occluded/outside the pane:') ||
-        typeof error.actual !== 'string' ||
-        !/\bmarker-opened\b/.test(error.actual)
+        typeof error.actual !== 'string'
       )
         throw error;
+      if (!panned && error.actual === 'DIV.row-label') {
+        panned = true;
+        if (!(await board.revealTimelineTarget(target))) throw error;
+        continue;
+      }
+      if (zoomSteps === 14 || !/\bmarker-opened\b/.test(error.actual)) throw error;
     }
-    if (step === 0) await board.click(board.element('.corner'));
+    if (zoomSteps === 0) await board.click(board.element('.corner'));
     await board.zoomInAndCenterNow();
+    zoomSteps++;
   }
 }
 
