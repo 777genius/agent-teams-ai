@@ -2694,9 +2694,23 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   const sentLiveTarget = await live.rpc('team.execute', { operation: 'message.send', payload: { to: member.name, text: 'TEST live target input' } }) as { ok: boolean };
   assert.equal(sentLiveTarget.ok, true, JSON.stringify(sentLiveTarget));
   await eventually(() => firstDriver.submits.length === 1, 'only the new target consumes its original input');
+  const liveInput = firstDriver.submits[0]!;
+  firstDriver.emit({ kind: 'text', sessionRef: firstDriver.sessionRef,
+    inputId: liveInput.inputId, operationRef: liveInput.operationRef, messageRef: 'TEST-live-member-reply',
+    block: 0, phase: 'complete', text: 'TEST live member reply' });
   firstDriver.finish(0);
   const store = new FileRuntimeStore(live.root);
   await eventually(() => store.fenced(oldBinding, tx => tx.get()?.inputs[0]?.phase === 'terminal'), 'target input is terminal before Remove');
+  await eventually(() => originalStore.fenced(() =>
+    originalStore.read<DeliveryIntent>('outbox/' + liveInput.inputId + '.json')?.phase === 'admitted'),
+    'the original human direct input is acknowledged before reading its retained reply');
+  const livePage = await live.rpc('team.messages.page', {}) as {
+    ok: boolean; value: { messages: { from: string; text: string; source?: string }[] } };
+  assert.equal(livePage.ok, true, JSON.stringify(livePage));
+  assert.equal(livePage.value.messages.filter(row => row.from === member.name &&
+    row.text === 'TEST live member reply' && row.source === 'runtime_delivery').length, 1,
+  'actual Add target observation publishes its retained reply through the original conversation page');
+  assert.equal(live.opens(), initialOpens + 1, 'reading the live conversation allocates no replacement');
   const removed = await command('TEST-live-remove', replacement(added, false), { phase: 'capture', remainingMs: 100_000 });
   assert.ok(removed.ok && 'value' in removed);
   const afterRemove = await roster();

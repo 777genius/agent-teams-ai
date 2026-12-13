@@ -62,6 +62,105 @@ function projectHostStage(row) {
     code: value.code, status: value.status, source: value.source, line: value.line, column: value.column };
 }
 
+// Exact existing Main decoder values; collection remains dependency-free before build.
+const claudeStages = new Set([
+  'auth-cleanup', 'host-metadata-guard', 'host-metadata', 'host-probe-guard', 'host-probe',
+  'host-probe-entry', 'host-probe-current', 'host-probe-result', 'host-cleanup', 'host-result-current',
+  'probe-target', 'probe-current', 'probe-aborted', 'probe-namespace-held', 'probe-live',
+  'probe-metadata-missing', 'probe-metadata-wait', 'probe-host', 'probe-native',
+]);
+const claudeCodes = new Set([
+  'management.invalid', 'management.conflict', 'management.busy', 'management.held',
+  'claude.probe.invalid-config', 'claude.probe.started', 'claude.probe.confirmed', 'claude.probe.refused',
+  'claude.probe.refused.eof', 'claude.probe.refused.initialization-invalid',
+  'claude.probe.refused.assistant-invalid', 'claude.probe.refused.assistant-before-init',
+  'claude.probe.refused.assistant-session', 'claude.probe.refused.assistant-parent',
+  'claude.probe.refused.assistant-model', 'claude.probe.refused.assistant-content',
+  'claude.probe.refused.assistant-content-block', 'claude.probe.refused.assistant-api-authentication_failed',
+  'claude.probe.refused.assistant-api-billing_error', 'claude.probe.refused.assistant-api-rate_limit',
+  'claude.probe.refused.assistant-api-invalid_request', 'claude.probe.refused.assistant-api-server_error',
+  'claude.probe.refused.assistant-api-unknown', 'claude.probe.refused.result-invalid',
+  'claude.probe.refused.forbidden-event', 'claude.probe.refused.authority-lost', 'claude.probe.cancelled',
+  'claude.probe.timeout', 'claude.probe.invalid-response', 'claude.probe.output-limit',
+  'claude.probe.unavailable', 'claude.probe.cleanup-unconfirmed', 'claude.metadata.invalid-config',
+  'claude.metadata.cancelled', 'claude.metadata.timeout', 'claude.metadata.invalid-response',
+  'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed', 'unavailable',
+]);
+
+/** Validate existing Claude records, then omit every private join hash. */
+function projectClaudeStage(row) {
+  if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
+      row.namespace !== 'Host:ClaudeManagement' || typeof row.message !== 'string' ||
+      !row.message.startsWith('Claude management stage ')) return;
+  const value = JSON.parse(row.message.slice('Claude management stage '.length));
+  const hash = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).sort().join(',') !== 'code,commandHash,namespaceHash,profileHash,stage' ||
+      !hash(value.profileHash) || !hash(value.namespaceHash) ||
+      !(value.commandHash === null || hash(value.commandHash)) ||
+      !claudeStages.has(value.stage) || !claudeCodes.has(value.code)) return;
+  return { stage: value.stage, code: value.code };
+}
+
+async function readDiagnosticLog(filePath) {
+  let file;
+  try {
+    file = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > maxBytes) return { state: 'refused', lines: [] };
+    const bytes = Buffer.alloc(maxBytes + 1);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+    if (bytesRead > maxBytes) return { state: 'refused', lines: [] };
+    return { state: 'read', lines: bytes.subarray(0, bytesRead).toString('utf8').split('\n') };
+  } catch (error) {
+    return { state: error?.code === 'ENOENT' ? 'missing' : 'unavailable', lines: [] };
+  } finally {
+    await file?.close().catch(() => {});
+  }
+}
+
+/** Failure-only evidence from this original TEST profile; absence is not an admission result. */
+export async function readCreateCheckDiagnostics(userData) {
+  const receipt = { schemaVersion: 1, observationOnly: true, files: [], checks: [], truncated: false };
+  try {
+    const profile = typeof userData === 'string' && path.isAbsolute(userData) &&
+      path.basename(userData) === 'user-data' ? path.basename(path.dirname(userData)) : '';
+    const compatible = /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile);
+    const original = compatible || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile);
+    // Profile-wide observations cannot identify the last selected preflight request.
+    if (compatible) { receipt.claudeStages = []; receipt.claudeStagesTruncated = false; }
+    for (const [kind, name] of [['rotated', 'app-errors.1.ndjson'], ['current', 'app-errors.ndjson']]) {
+      const read = original ? await readDiagnosticLog(path.join(userData, 'logs', name)) : { state: 'refused', lines: [] };
+      receipt.files.push({ kind, state: read.state });
+      for (const line of read.lines) {
+        if (line.length > 16_384) continue;
+        try {
+          const row = JSON.parse(line);
+          const claude = compatible ? projectClaudeStage(row) : undefined;
+          if (claude) {
+            receipt.claudeStages.push(claude);
+            if (receipt.claudeStages.length > 64) {
+              receipt.claudeStages.shift(); receipt.claudeStagesTruncated = true;
+            }
+            continue;
+          }
+          if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
+              row.namespace !== 'IPC:AgentBackend' || typeof row.message !== 'string' ||
+              !row.message.startsWith('Create check ')) continue;
+          const value = JSON.parse(row.message.slice('Create check '.length));
+          if (!value || typeof value !== 'object' || Array.isArray(value) ||
+              Object.keys(value).sort().join(',') !== 'reason,stage' ||
+              !['capture', 'draft', 'prepare'].includes(value.stage) ||
+              !['invalid', 'conflict', 'busy', 'held', 'hold', 'unavailable'].includes(value.reason)) continue;
+          receipt.checks.push({ stage: value.stage, reason: value.reason });
+          if (receipt.checks.length > 64) { receipt.checks.shift(); receipt.truncated = true; }
+        } catch { /* Malformed or unrelated content supplies no evidence. */ }
+      }
+    }
+  } catch { /* Observation must not replace the original failure or cleanup. */ }
+  return receipt;
+}
+
 /** Observe existing redacted Host outcomes only; never issue another provider request. */
 export async function retainRealRuntimeManagementDiagnostics(root) {
   if (!path.isAbsolute(root) || !path.basename(root).startsWith('opencode-diagnostics-e2e-')) return;
@@ -73,41 +172,29 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
     ]) {
       const source = { kind, state: 'unavailable' };
       receipt.files.push(source);
-      let file;
-      try {
-        file = await open(path.join(root, 'user-data/logs', name), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-        const stat = await file.stat();
-        if (!stat.isFile() || stat.size > maxBytes) { source.state = 'refused'; continue; }
-        const bytes = Buffer.alloc(maxBytes + 1);
-        const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
-        if (bytesRead > maxBytes) { source.state = 'refused'; continue; }
-        source.state = 'read';
-        for (const line of bytes.subarray(0, bytesRead).toString('utf8').split('\n')) {
-          if (line.length > 16_384) continue;
-          try {
-            const row = JSON.parse(line);
-            const stage = projectHostStage(row);
-            if (stage) {
-              receipt.hostStages.push(stage);
-              if (receipt.hostStages.length > 64) {
-                receipt.hostStages.shift(); receipt.hostStagesTruncated = true;
-              }
+      const { state, lines } = await readDiagnosticLog(path.join(root, 'user-data/logs', name));
+      source.state = state;
+      for (const line of lines) {
+        if (line.length > 16_384) continue;
+        try {
+          const row = JSON.parse(line);
+          const stage = projectHostStage(row);
+          if (stage) {
+            receipt.hostStages.push(stage);
+            if (receipt.hostStages.length > 64) {
+              receipt.hostStages.shift(); receipt.hostStagesTruncated = true;
             }
-            if (row?.namespace !== 'RuntimeProvider:Management' || row.level !== 'diagnostic' ||
-                typeof row.message !== 'string' || !row.message.startsWith('Management outcome ')) continue;
-            const value = JSON.parse(row.message.slice('Management outcome '.length));
-            if (!value || Array.isArray(value) ||
-                Object.keys(value).sort().join(',') !== 'code,operation,reason,stage' ||
-                !['catalog', 'management'].includes(value.operation) || value.stage !== 'outcome' ||
-                !codes.has(value.code) || !reasons.has(value.reason)) continue;
-            receipt.outcomes.push({ operation: value.operation, stage: 'outcome', code: value.code, reason: value.reason });
-            if (receipt.outcomes.length > 64) { receipt.outcomes.shift(); receipt.truncated = true; }
-          } catch { /* Malformed or unrelated records provide no evidence. */ }
-        }
-      } catch (error) {
-        source.state = error?.code === 'ENOENT' ? 'missing' : 'unavailable';
-      } finally {
-        await file?.close().catch(() => {});
+          }
+          if (row?.namespace !== 'RuntimeProvider:Management' || row.level !== 'diagnostic' ||
+              typeof row.message !== 'string' || !row.message.startsWith('Management outcome ')) continue;
+          const value = JSON.parse(row.message.slice('Management outcome '.length));
+          if (!value || Array.isArray(value) ||
+              Object.keys(value).sort().join(',') !== 'code,operation,reason,stage' ||
+              !['catalog', 'management'].includes(value.operation) || value.stage !== 'outcome' ||
+              !codes.has(value.code) || !reasons.has(value.reason)) continue;
+          receipt.outcomes.push({ operation: value.operation, stage: 'outcome', code: value.code, reason: value.reason });
+          if (receipt.outcomes.length > 64) { receipt.outcomes.shift(); receipt.truncated = true; }
+        } catch { /* Malformed or unrelated records provide no evidence. */ }
       }
     }
   } catch { /* Missing diagnostics cannot affect the original result. */ }

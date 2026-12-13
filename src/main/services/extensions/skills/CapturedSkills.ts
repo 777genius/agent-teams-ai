@@ -320,7 +320,7 @@ export class CapturedSkills {
       if (
         !parent.isDirectory() ||
         parent.isSymbolicLink() ||
-        (parent.mode & 0o077) !== 0 ||
+        (process.platform !== 'win32' && (parent.mode & 0o077) !== 0) ||
         parent.dev !== native.parentDev ||
         parent.ino !== native.parentIno ||
         !stat.isDirectory() ||

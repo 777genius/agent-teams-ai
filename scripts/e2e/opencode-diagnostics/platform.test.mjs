@@ -7,6 +7,7 @@ import { mkdtemp, copyFile, writeFile, rm, mkdir, utimes, link } from 'node:fs/p
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { createServer, request as requestHttp } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import net from 'node:net';
@@ -647,6 +648,99 @@ test('packaged Anthropic failure preserves unknown and bounded inputs without co
   assert.equal(projectPackagedStatusFailure({ steps: [], error: 'я'.repeat(16385) }).errorKind, 'other');
   assert.equal(projectPackagedStatusFailure({ steps: [], error: 'Error: CDP timeout: Runtime.evaluate' }).errorKind, 'cdp');
   for (const value of [null, [], secret]) assert.equal(projectPackagedStatusFailure(value), null);
+});
+
+async function packagedAnthropicModelEndpoint(t) {
+  const source = readFileSync(new URL('../anthropic-compatible-status/run-packaged.mjs', import.meta.url), 'utf8');
+  const begin = '  mock = createServer((req, res) => {';
+  const finish = '  await new Promise((resolve) => mock.listen';
+  const start = source.indexOf(begin), end = source.indexOf(finish, start);
+  assert(start >= 0 && start === source.lastIndexOf(begin) && end > start);
+  const selected = source.match(/^const model = '([^']+)';$/m);
+  assert(selected, 'original selected model is retained');
+  const token = 'TEST-owned-compatible-status-token', model = selected[1];
+  const evidence = { requests: [] };
+  const server = runInThisContext(`(createServer, token, model, evidence) => {
+    let mock;
+    ${source.slice(start, end)}
+    return mock;
+  }`)(createServer, token, model, evidence);
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject); server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address(); assert(address && typeof address === 'object');
+  const send = (body, options = {}) => new Promise((resolve, reject) => {
+    const client = requestHttp({ hostname: '127.0.0.1', port: address.port,
+      path: options.path ?? '/v1/messages', method: options.method ?? 'POST', agent: false,
+      headers: { authorization: options.authorization ?? `Bearer ${token}`,
+        'content-type': 'application/json' } }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.once('error', reject);
+      response.once('end', () => resolve({ status: response.statusCode,
+        contentType: response.headers['content-type'], body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    client.once('error', reject);
+    client.end(typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const probe = { model, stream: true, tools: [], messages: [{ role: 'user',
+    content: 'Reply only OK. Do not use tools, access files or run commands.' }] };
+  return { send, probe, evidence, model, token };
+}
+
+test('packaged Anthropic selected-model handler returns real finite HTTP text and terminal usage', { timeout: 10000 }, async (t) => {
+  const f = await packagedAnthropicModelEndpoint(t);
+  const catalog = await f.send('', { method: 'GET', path: '/v1/models' });
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(JSON.parse(catalog.body).data, [{ id: f.model, object: 'model', display_name: f.model }]);
+  const reply = await f.send(f.probe);
+  assert.equal(reply.status, 200);
+  assert.equal(reply.contentType, 'text/event-stream');
+  const frames = reply.body.trim().split('\n\n').map((frame) => {
+    const lines = frame.split('\n'); assert.equal(lines.length, 2);
+    const data = JSON.parse(lines[1].slice('data: '.length));
+    assert.equal(lines[0], `event: ${data.type}`); return data;
+  });
+  assert.deepEqual(frames, [
+    { type: 'message_start', message: { id: 'msg_TEST_status_1', type: 'message', role: 'assistant',
+      model: f.model, content: [], stop_reason: null, stop_sequence: null,
+      usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OK' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } },
+    { type: 'message_stop' },
+  ]);
+  assert.equal(f.evidence.requests.at(-1).authorized, true);
+  assert.equal(f.evidence.requests.at(-1).probeAccepted, true);
+});
+
+test('packaged Anthropic finite model response preserves auth and unrelated-request refusal', { timeout: 10000 }, async (t) => {
+  const f = await packagedAnthropicModelEndpoint(t);
+  assert.equal((await f.send(f.probe, { authorization: 'Bearer TEST-foreign' })).status, 401);
+  for (const patch of [{ model: 'TEST-other-model' }, { stream: false }, { tools: [{ name: 'Bash' }] },
+    { messages: [{ role: 'user', content: 'Create a Team and perform business work.' }] },
+    { messages: [{ role: 'user', content: [{ type: 'tool_result', content: f.probe.messages[0].content }] }] }])
+    assert.equal((await f.send({ ...f.probe, ...patch })).status, 404);
+  assert.equal((await f.send('{')).status, 400);
+  assert.equal((await f.send(JSON.stringify(f.probe) + ' '.repeat(65536))).status, 413);
+  assert.equal(f.evidence.requests.some((row) => row.probeAccepted), false);
+  assert.equal((await f.send(f.probe)).status, 200, 'refused requests do not consume the finite probe budget');
+});
+
+test('packaged Anthropic original handler bounds accepted probe turns and keeps the SDK text envelope', { timeout: 10000 }, async (t) => {
+  const f = await packagedAnthropicModelEndpoint(t);
+  const wrapped = { ...f.probe, messages: [{ role: 'user', content: [
+    { type: 'text', text: '<system-reminder>TEST SDK context</system-reminder>' },
+    { type: 'text', text: f.probe.messages[0].content },
+  ] }] };
+  for (let index = 0; index < 8; index++) assert.equal((await f.send(wrapped)).status, 200);
+  assert.equal((await f.send(wrapped)).status, 429);
+  assert.equal(f.evidence.requests.filter((row) => row.probeAccepted).length, 8);
 });
 
 test('Windows build diagnostics retain presence and actual closed CMake outcomes without environment values', () => {

@@ -68,10 +68,16 @@ export async function runDesktopEmulatedSelectionUi(cdp: UiCdpPort & { evaluate(
   };
   type Team = ReturnType<typeof team>;
   const a = team('test-desktop-backend', fixture.handleId, 'TEST-model', 'low');
-  const openTeam = async (selected: Team) => {
+  const openTeam = async (selected: Team, isolate = false) => {
     await ui.click('button[aria-label="More actions"]', 'open original application menu');
     await ui.click('button', 'open original Teams list', 'Teams');
     const key = hostTeamSelectionKey(selected.handleId), selector = `[role="button"][data-team-name=${literal(key)}]`;
+    if (isolate) {
+      const search = 'h2 + div input[type="text"][aria-label]';
+      await ui.waitRead(`(()=>{const rows=[...document.querySelectorAll(${literal(search)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility==='visible'});return rows.length===1})()`, 'one original Team search');
+      await fill(search, key);
+      await ui.waitRead(`(()=>{const rows=[...document.querySelectorAll('[role="button"][data-team-name]')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility==='visible'});return rows.length===1&&rows[0].getAttribute('data-team-name')===${literal(key)}})()`, 'original search isolates captured Team');
+    }
     await ui.scrollTo(selector, 'original captured Team card'); await ui.click(selector, 'open original captured Team');
     // An unlaunched logical definition has no global execution selection yet.
     // Require its focused ordinary tab and the explicit project selected by the original card click.
@@ -381,10 +387,10 @@ export async function runDesktopEmulatedSelectionUi(cdp: UiCdpPort & { evaluate(
   const pending = array((await liveA.session()).inputs).find(row => record(row.intent).inputId === inputId);
   assert.ok(pending); assert.notEqual(pending.phase, 'terminal');
   assert.equal((await effects()).filter(row => row.pid === liveA.thread.pid && row.event === 'input' && row.marker === 'TEST_UI_STREAM').length, 1);
-  await openTeam(b); proof.bStop = await stop(liveB);
+  await openTeam(b, true); proof.bStop = await stop(liveB);
   const afterBStop = await assertSameLive(liveA, 'after-b-stop-during-a-input', false);
   assert.deepEqual(array(afterBStop.inputs).find(row => record(row.intent).inputId === inputId), pending);
-  await openTeam(a);
+  await openTeam(a, true);
   await ui.scrollTo('button[aria-label="Back to chats"]', 'original A conversation list after B Stop');
   await ui.click('button[aria-label="Back to chats"]', 'return to original A chats after B Stop');
   await openChat(liveA, ui, 'TEST stream partial');

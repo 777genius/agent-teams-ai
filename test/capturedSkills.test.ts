@@ -1,6 +1,7 @@
 // @vitest-environment node
 import assert from 'node:assert/strict';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   SKILLS_LIST,
@@ -591,6 +592,63 @@ test('Trash stages only the original directory; replacement at old name survives
       ?.phase,
     'completed'
   );
+});
+
+test.skipIf(process.platform === 'win32')(
+  'Main refuses a staged Trash parent with non-private POSIX permissions',
+  async () => {
+    let stagedPath = '';
+    let calls = 0;
+    const f = await fixture({
+      afterRoute(method, result) {
+        if (method !== 'mutate') return;
+        const { nativeTrash } = result as Awaited<ReturnType<SkillCoordinator['mutate']>>;
+        if (!nativeTrash) return;
+        stagedPath = nativeTrash.path;
+        chmodSync(dirname(stagedPath), 0o755);
+      },
+    });
+    const skill = join(f.config, 'skills/demo');
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, 'SKILL.md'), md());
+    const main = await f.main(async () => {
+      calls++;
+    });
+    await main.getDetail(skill);
+    await assert.rejects(main.deleteSkill({ skillId: skill }), /Original staged skill changed/);
+    assert.equal(calls, 0);
+    assert.ok(stagedPath);
+    assert.equal(readFileSync(join(stagedPath, 'SKILL.md'), 'utf8'), md());
+    assert.equal(f.calls.filter((call) => call === 'management.skills.trash.finish').length, 0);
+  }
+);
+
+test('Main refuses replacement of the staged original before native Trash on every platform', async () => {
+  let original = '';
+  let calls = 0;
+  const f = await fixture({
+    afterRoute(method, result) {
+      if (method !== 'mutate') return;
+      const { nativeTrash } = result as Awaited<ReturnType<SkillCoordinator['mutate']>>;
+      if (!nativeTrash) return;
+      original = join(f.root, 'TEST-original-preserved');
+      renameSync(nativeTrash.path, original);
+      mkdirSync(nativeTrash.path);
+      writeFileSync(join(nativeTrash.path, 'SKILL.md'), md());
+    },
+  });
+  const skill = join(f.config, 'skills/demo');
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, 'SKILL.md'), md());
+  const main = await f.main(async () => {
+    calls++;
+  });
+  await main.getDetail(skill);
+  await assert.rejects(main.deleteSkill({ skillId: skill }), /Original staged skill changed/);
+  assert.equal(calls, 0);
+  assert.ok(original);
+  assert.equal(readFileSync(join(original, 'SKILL.md'), 'utf8'), md());
+  assert.equal(f.calls.filter((call) => call === 'management.skills.trash.finish').length, 0);
 });
 
 test('failed/uncertain OS Trash remains recoverable and held; absence alone cannot settle or dispatch again', async () => {

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { CdpClient } from './comment-notification/cdp.mjs';
+import { readCreateCheckDiagnostics } from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import { capturePeerInstalledHost, prepareNativeDesktopEnvironment, removeDisposablePeerRoot } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
@@ -365,10 +366,12 @@ catch (error) {
   const progress = team && client ? await readHost('team.launch.read').catch(value => ({ unavailable: String(value) })) : null;
   const visible = client ? await client.evaluate('document.body.innerText.slice(-8000)').catch(() => null) : null;
   const persisted = launched ? await commands().then(values => values.filter(value => value.command?.operation === 'message.send')).catch(value => ({ unavailable: String(value) })) : null;
+  const createChecks = phase === 'product-team-create'
+    ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(() => undefined) : undefined;
   await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 2, success: false, phase, error: String(error),
     peerSnapshot, setupRestart, seedReads, seedReports: [...seedReports.values()], actions: [...actions.values()],
     observations: [...observations.values()], uiSteps, latestRuntime, progress, persisted, visible,
-    modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
+    createChecks, modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
   process.exitCode = 1;
 } finally {
   if (launched && !stopSubmitted && client) {
