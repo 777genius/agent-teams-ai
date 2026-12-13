@@ -37,6 +37,8 @@ test('actual published import archives only original immutable census and restor
   unlinkSync(join(f.destination, file.path));
   assert.deepEqual(f.publication.restoreMissing(archive), { restored: 1 });
   assert.equal(readFileSync(join(f.destination, file.path), 'base64'), file.base64);
+  assert.deepEqual(f.publication.capture(), archive);
+  assert.deepEqual(f.publication.restoreMissing(archive), { restored: 0 });
   assert.deepEqual(f.store.read('state.json'), state);
   const forged = structuredClone(archive); forged.commandId = 'TEST-other-import';
   assert.throws(() => f.publication.restoreMissing(forged));

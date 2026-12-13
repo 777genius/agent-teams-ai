@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { digest } from '../team/identity.js';
+import { syncDirectorySync } from '../adapters/lifecycle/durablePathOperations.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { plainImportAncestors, readImportBytes, relativeImportPath, safeImportPath } from './snapshot.js';
 import type { TeamBinding } from '../team/contracts.js';
@@ -78,8 +79,7 @@ export function createImportPublication(options: {
           try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
           try { current(); linkSync(candidate, path); restored++; }
           finally { unlinkSync(candidate); }
-          const directory = openSync(dirname(path), 'r');
-          try { fsyncSync(directory); } finally { closeSync(directory); }
+          syncDirectorySync(dirname(path));
         }
         census(); current(); return { restored };
       });
