@@ -11,7 +11,9 @@ import {
   getOpenCodeRuntimeDeliveryPollTimeoutMs,
   isCompletedOpenCodeRuntimeDeliveryStatus,
   isOpenCodeRuntimeDeliveryBlockerStillChecking,
+  matchedAllowanceRefusal,
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
+import { GETTOK_PAID_PERIOD_EXHAUSTED } from '../fixtures/gettok/nativeAllowanceExhausted.ts';
 import { nativeOutputWitness } from '../../scripts/e2e/gettok-native/runtimeOutputWitness.mts';
 
 import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
@@ -925,6 +927,25 @@ await test('output witness counts strict predicates and allowlists diagnostics o
   segment.source.sessionId = secret;
   response.content = 'Quoted ' + secret;
   assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
+});
+
+// GetTok's old and new exhaustion messages share the window phrase, so only a
+// code that actually reached the runtime may be recorded as the refusal code.
+await test('native exhaustion records only the refusal code the runtime showed', () => {
+  const { message, code } = GETTOK_PAID_PERIOD_EXHAUSTED.error;
+  const phrase = 'monthly usage limit exceeded';
+  assert.deepEqual(matchedAllowanceRefusal({ reason: message }), { code: null, message: phrase });
+  const body = JSON.stringify(GETTOK_PAID_PERIOD_EXHAUSTED);
+  assert.deepEqual(matchedAllowanceRefusal({ reason: message, diagnostics: [body] }), {
+    code,
+    message: phrase,
+  });
+  const oldBody = `{"error":{"message":"${phrase}","code":"USAGE_LIMIT_EXCEEDED"}}`;
+  assert.deepEqual(matchedAllowanceRefusal({ diagnostics: [oldBody] }), {
+    code: 'USAGE_LIMIT_EXCEEDED',
+    message: phrase,
+  });
+  assert.equal(matchedAllowanceRefusal({ reason: 'You exceeded your current quota' }), undefined);
 });
 
 await test(

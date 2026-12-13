@@ -1,6 +1,7 @@
 import type { KanbanState } from './kanbanReviewFlow';
 import type { NotificationTarget, TeamEventType } from './notifications';
 import type { OpenCodeStopHandshakeFailureFacts } from './openCodeStopHandshakeFailure';
+import type { RuntimePlanLimit } from './runtimePlanLimit';
 import type { TaskRef } from './teamBoardTask';
 import type * as TeamProvisioningTypes from './teamProvisioning';
 import type {
@@ -771,6 +772,7 @@ export interface MemberRuntimeAdvisory {
     | 'unknown';
   message?: string;
   statusCode?: number;
+  planLimit?: RuntimePlanLimit;
 }
 export type OpenCodeRuntimeDeliveryUserVisibleState = 'none' | 'checking' | 'warning' | 'error';
 export interface OpenCodeRuntimeDeliveryUserVisibleImpact {
