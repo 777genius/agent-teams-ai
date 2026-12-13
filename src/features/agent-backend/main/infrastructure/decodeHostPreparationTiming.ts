@@ -19,6 +19,8 @@ export type HostPreparationTiming =
       authorityCount: number;
       authorityTotalMs: number;
       authorityMaxMs: number;
+      /** Inclusive milliseconds: profile pairs, provider authority, launch readiness/preparation. */
+      partsMs?: readonly [number, number, number];
     }>
   | Readonly<{ stage: 'truncated'; reason: 'capacity' | 'clock' }>;
 const integer = (value: unknown, minimum: number, maximum: number): value is number =>
@@ -43,6 +45,7 @@ export function createHostPreparationTimingDecoder(
         record = Object.freeze({ stage: 'truncated', reason: row.reason });
       } else {
         const keys = ['ordinal', 'stage', 'edge', 'authorityCount', ...numbers];
+        if (Object.hasOwn(row, 'partsMs')) keys.push('partsMs');
         const stage = stages.find((stage) => stage === row.stage);
         if (
           Object.keys(row).length !== keys.length ||
@@ -65,6 +68,14 @@ export function createHostPreparationTimingDecoder(
           (row.authorityCount === 0 && authorityTotalMs !== 0)
         )
           return true;
+        const parts = row.partsMs;
+        if (Object.hasOwn(row, 'partsMs') &&
+          (!Array.isArray(parts) || parts.length !== 3 ||
+            !parts.every((part) => integer(part, 0, authorityTotalMs))))
+          return true;
+        const partsMs = parts === undefined ? undefined : Object.freeze([
+          (parts as number[])[0]!, (parts as number[])[1]!, (parts as number[])[2]!,
+        ] as const);
         record = Object.freeze({
           ordinal: row.ordinal,
           stage,
@@ -74,6 +85,7 @@ export function createHostPreparationTimingDecoder(
           authorityCount: row.authorityCount,
           authorityTotalMs,
           authorityMaxMs,
+          ...(partsMs === undefined ? {} : { partsMs }),
         });
       }
       records++;

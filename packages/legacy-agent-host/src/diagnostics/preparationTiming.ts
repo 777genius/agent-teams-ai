@@ -10,6 +10,8 @@ type Stage =
   | 'file-key'
   | 'prepared';
 type Edge = 'enter' | 'return';
+// Stable tuple order: profile pairs, provider authority, launch readiness/preparation.
+type AuthorityPart = 0 | 1 | 2;
 const prefix = 'legacy-agent-host: preparation-timing ';
 const maximumTime = 86_400_000;
 
@@ -67,6 +69,9 @@ export function createPreparationTimingRecorder(options: {
         authorityCount = 0,
         authorityTotalMs = 0,
         authorityMaxMs = 0;
+      const partDepth = [0, 0, 0];
+      const partsMs = [0, 0, 0];
+      let measuredParts = false;
       let last = started;
       const read = () => {
         const value = clock();
@@ -96,7 +101,31 @@ export function createPreparationTimingRecorder(options: {
             authorityCount,
             authorityTotalMs: Math.round(authorityTotalMs),
             authorityMaxMs: Math.round(authorityMaxMs),
+            ...(measuredParts ? { partsMs: partsMs.map(Math.round) } : {}),
           });
+        },
+        /** Inclusive numeric sub-spans within the existing authority measurement; no source data. */
+        beginAuthorityPart(part: AuthorityPart) {
+          if (stopped || depth === 0 || (part !== 0 && part !== 1 && part !== 2)) return undefined;
+          measuredParts = true;
+          const outer = partDepth[part] === 0;
+          partDepth[part] = partDepth[part]! + 1;
+          const entered = outer ? read() : undefined;
+          let finished = false;
+          return () => {
+            if (finished) return;
+            finished = true;
+            partDepth[part] = partDepth[part]! - 1;
+            if (!outer || entered === undefined || stopped) return;
+            const ended = read();
+            if (ended === undefined) return;
+            const total = partsMs[part]! + ended - entered;
+            if (total > maximumTime) {
+              truncate('capacity');
+              return;
+            }
+            partsMs[part] = total;
+          };
         },
         /** Call the returned closure in finally; nested synchronous checks count once. */
         beginAuthority() {

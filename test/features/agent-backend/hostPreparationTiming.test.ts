@@ -111,6 +111,41 @@ test('records original stage edges and counts nested synchronous authority only 
   ]);
 });
 
+test('authority sub-spans are bounded, inclusive and preserve nested accounting', () => {
+  const lines: string[] = [], records: HostPreparationTiming[] = [];
+  let now = 10;
+  const timing = createPreparationTimingRecorder({
+    enabled: true, now: () => now, write: (line) => lines.push(line),
+  }).begin()!;
+  assert.equal(timing.beginAuthorityPart(0), undefined);
+  const finish = timing.beginAuthority();
+  const pairs = timing.beginAuthorityPart(0);
+  now = 12;
+  const nestedPairs = timing.beginAuthorityPart(0);
+  now = 14;
+  nestedPairs?.();
+  now = 15;
+  pairs?.();
+  pairs?.();
+  const owner = timing.beginAuthorityPart(1);
+  now = 22;
+  owner?.();
+  const launch = timing.beginAuthorityPart(2);
+  now = 28;
+  launch?.();
+  finish?.();
+  timing.mark('account', 'enter');
+  const decode = createHostPreparationTimingDecoder((row) => { records.push(row); });
+  for (const line of lines) {
+    assert.ok(Buffer.byteLength(line) <= 256);
+    decode(line.trimEnd());
+  }
+  assert.deepEqual(records, [{
+    ordinal: 1, stage: 'account', edge: 'enter', atMs: 28, elapsedMs: 18,
+    authorityCount: 1, authorityTotalMs: 18, authorityMaxMs: 18, partsMs: [5, 7, 6],
+  }]);
+});
+
 test('a clock failure during cleanup preserves the exact owner exception and stops only observation', () => {
   const lines: string[] = [],
     original = new Error('TEST-private-error');
@@ -198,6 +233,12 @@ test('malformed, private, unknown, over-limit and inconsistent timing fields are
     { ...valid, authorityMaxMs: 21 },
     { ...valid, authorityTotalMs: 81 },
     { ...valid, authorityTotalMs: 2.5 },
+    { ...valid, partsMs: null },
+    { ...valid, partsMs: [1, 2] },
+    { ...valid, partsMs: [1, 2, 21] },
+    { ...valid, partsMs: [1, -1, 2] },
+    { ...valid, partsMs: [1, 2, 'TEST-private'] },
+    { ...valid, partsMs: [1, 2, 3, 4] },
     { stage: 'truncated', reason: 'TEST-private' },
     { stage: 'truncated', reason: 'clock', secret: 'TEST-private-secret' },
   ];
