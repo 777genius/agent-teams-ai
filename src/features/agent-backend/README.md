@@ -63,6 +63,14 @@ stable command ID and validated operation payload. They cannot supply RPC method
 names, backend owners, roots, generations, provider config or native session IDs.
 Read calls use the supplied ID for the existing wire envelope and create no receipt.
 
+The existing `task.update` payload supports group association changes. For example,
+`{ taskId, groupChatId: '10000000-0000-4000-8000-000000000001' }` sets an active
+same-team group, while `{ taskId, groupChatId: null }` clears it. Omitting the field
+preserves the existing association. An unchanged association or explicit clear
+does not require a live group catalog read; a new non-null association must be
+admitted by the captured Team owner. Completed command replay retains its original
+receipt and must not reapply the association.
+
 `registerAgentBackendIpc` and `registerAgentBackendHttp` expose the same validated
 facade over `agentBackend:invoke` and `POST /api/agent-backend/operations`. Both require
 a shell-supplied authorization callback using captured IPC sender or trusted server-owned

@@ -34,10 +34,11 @@ export function prepareTaskEditNotification(
   if (leads.length !== 1 || typeof leads[0]!.name !== 'string') return;
   const lead = receipt.taskRecipients?.find((member) => member.name === leads[0]!.name);
   if (!lead?.delivery) return;
-  const { subject, description } = receipt.command.payload;
+  const { subject, description, groupChatId } = receipt.command.payload;
   const changed = [
     subject === undefined ? undefined : 'title',
     description === undefined ? undefined : 'description',
+    groupChatId === undefined ? undefined : groupChatId === null ? 'group chat cleared' : 'group chat set',
   ].filter((part) => part !== undefined);
   const displayId = typeof task.displayId === 'string' ? task.displayId : task.id;
   createTeamPolicy(root, teamName, reviewFlowDefaultsDirectory).sendMessage('user', {
