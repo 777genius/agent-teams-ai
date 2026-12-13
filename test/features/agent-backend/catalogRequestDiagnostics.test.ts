@@ -84,8 +84,15 @@ const preparationPhases = ['prepare-source-failed', 'prepare-target-profile-fail
   'prepare-win-launcher-failed', 'prepare-final-current-failed'] as const;
 const failurePhases = ['capture-failed', 'initialize-failed', 'prepare-failed',
   'admission-failed', 'v1-read-failed', 'v1-result-failed', ...preparationPhases] as const;
+const launcherPreparationPhases = ['prepare-win-local-failed', 'prepare-win-bridge-failed',
+  'prepare-win-request-failed', 'prepare-win-reply-refused', 'prepare-win-reply-unknown',
+  'prepare-win-reply-invalid', 'prepare-win-reply-unavailable',
+  'prepare-win-settlement-failed', 'prepare-win-post-failed'] as const;
 
-it('passes finite preparation failures through the original catalog collector without private values', async () => {
+for (const [name, selectedPhases] of [
+  ['passes finite preparation failures through the original catalog collector without private values', failurePhases],
+  ['passes finite launcher failures through the original catalog collector without private values', launcherPreparationPhases],
+] as const) it(name, async () => {
   vi.resetModules();
   const { createCatalogFailureDiagnostic } = await import('../../../packages/legacy-agent-host/src/diagnostics/catalogFailure');
   const records: OpenCodeCatalogDiagnostic[] = [], lines: string[] = [];
@@ -99,10 +106,10 @@ it('passes finite preparation failures through the original catalog collector wi
       const observe = createCatalogFailureDiagnostic(requestId, input, line => {
         lines.push(line); collect(Buffer.from(line));
       });
-      for (const phase of failurePhases) observe(phase);
-      expect(records.slice(-failurePhases.length)).toEqual(failurePhases.map(phase => ({ requestIdHash, inputKind, phase, hostPid: 42 })));
+      for (const phase of selectedPhases) observe(phase);
+      expect(records.slice(-selectedPhases.length)).toEqual(selectedPhases.map(phase => ({ requestIdHash, inputKind, phase, hostPid: 42 })));
     }
-    expect(records).toHaveLength(inputs.length * failurePhases.length);
+    expect(records).toHaveLength(inputs.length * selectedPhases.length);
     expect(lines.every(line => Buffer.byteLength(line, 'utf8') <= 193)).toBe(true);
     expect(JSON.stringify(records)).not.toMatch(/12345678|TEST-private/);
   } finally { remove(); vi.unstubAllEnvs(); }
@@ -217,7 +224,7 @@ for (const [failure, phase] of [
   ['capture', 'capture-failed'], ['initialize', 'initialize-failed'], ['prepare', 'prepare-failed'],
   ['prepared-current', 'admission-failed'], ['v1-read', 'v1-read-failed'], ['writer', 'v1-result-failed'],
 ] as const) it(`observes only the original ${failure} refusal and rethrows that exact object`, async () => {
-  const observations: (typeof failurePhases[number] | undefined)[] = [];
+  const observations: (catalogFailureDiagnostics.CatalogFailurePhase | undefined)[] = [];
   const observer = vi.spyOn(catalogFailureDiagnostics, 'createCatalogFailureDiagnostic')
     .mockReturnValue(value => { observations.push(value); });
   const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
@@ -231,7 +238,7 @@ for (const [failure, phase] of [
   } finally { observer.mockRestore(); clock.mockRestore(); }
 });
 
-for (const phase of preparationPhases) it(`retains ${phase} only on the original preparation failure`, async () => {
+for (const phase of [...preparationPhases, ...launcherPreparationPhases]) it(`retains ${phase} only on the original preparation failure`, async () => {
   const observe = vi.fn();
   const observer = vi.spyOn(catalogFailureDiagnostics, 'createCatalogFailureDiagnostic').mockReturnValue(observe);
   const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);

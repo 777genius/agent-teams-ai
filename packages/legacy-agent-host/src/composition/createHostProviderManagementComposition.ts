@@ -392,6 +392,7 @@ export function createHostProviderManagementComposition(
               identity: captured.header,
               assertOriginal: stable,
               assertPreparing: preparing,
+              observePreparation: observe,
               ...(selection === undefined ? {} : { selection }),
               ...(captured.cutoff === undefined ? {} : { parentDeadlineMs: captured.cutoff }),
             })

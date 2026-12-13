@@ -37,6 +37,7 @@ import type {
   RuntimeSourceProcessOrigin,
 } from '../composition/runtimeSourceProcessOrigin.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { WindowsLauncherPreparationPhase } from '../diagnostics/catalogFailure.js';
 import type { CapturedWindowsLauncher } from './capturedWindowsLauncher.js';
 import type {
   WindowsRegisteredProcessPort,
@@ -226,22 +227,21 @@ export class HostWindowsLaunch {
     selection?: HostLauncherSourceSelection;
     assertOriginal(): void;
     assertPreparing(): void;
+    observePreparation?(phase: WindowsLauncherPreparationPhase): void;
     /** Actual parent epoch cutoff, converted once before the private queue. */
     parentDeadlineMs?: number;
   }): HostLauncherPreparation {
-    const now = performance.now(),
-      epoch = Date.now();
-    const deadline =
-      input.parentDeadlineMs === undefined ? undefined : now + input.parentDeadlineMs - epoch;
+    const observe = (phase: WindowsLauncherPreparationPhase) => {
+      try { input.observePreparation?.(phase); } catch { /* Observation cannot replace original preparation. */ }
+    };
+    observe('prepare-win-local-failed');
+    const now = performance.now(), epoch = Date.now();
+    const deadline = input.parentDeadlineMs === undefined ? undefined : now + input.parentDeadlineMs - epoch;
     if (deadline !== undefined && !Number.isFinite(deadline)) unavailable();
     if (Object.hasOwn(input, 'selection') && input.selection === undefined) unavailable();
-    const header = input.identity,
-      assertOriginal = input.assertOriginal,
-      assertPreparing = input.assertPreparing;
-    const selection =
-      input.selection === undefined
-        ? undefined
-        : hostLauncherSourceSelectionSchema.parse(structuredClone(input.selection));
+    const header = input.identity, assertOriginal = input.assertOriginal, assertPreparing = input.assertPreparing;
+    const selection = input.selection === undefined ? undefined
+      : hostLauncherSourceSelectionSchema.parse(structuredClone(input.selection));
     const stable = () => {
       header.assertCurrent();
       assertVoid(assertOriginal);
@@ -254,8 +254,9 @@ export class HostWindowsLaunch {
       stable();
     };
     preparing();
-    const client = this.connected(),
-      capability = randomUUID();
+    observe('prepare-win-bridge-failed');
+    const client = this.connected(), capability = randomUUID();
+    observe('prepare-win-request-failed');
     const flight = client.qualifyLauncher(() => {
       preparing();
       return {
@@ -266,23 +267,23 @@ export class HostWindowsLaunch {
       };
     }, deadline);
     const result = flight.result.then(async (reply) => {
-      if (
-        reply.status !== 'completed' ||
-        reply.value.operation !== 'qualify-launcher' ||
-        reply.value.outcome.state !== 'prepared'
-      )
+      if (reply.status !== 'completed') {
+        observe(reply.status === 'refused' ? 'prepare-win-reply-refused' : 'prepare-win-reply-unknown');
         return unavailable();
+      }
+      if (reply.value.operation !== 'qualify-launcher') {
+        observe('prepare-win-reply-invalid'); return unavailable();
+      }
+      if (reply.value.outcome.state !== 'prepared') {
+        observe('prepare-win-reply-unavailable'); return unavailable();
+      }
+      observe('prepare-win-settlement-failed');
       const settlement = await flight.settlement;
       if (!settlement.confirmed) unavailable();
+      observe('prepare-win-post-failed');
       preparing();
       return new PreparedHostLauncher(
-        preparedLauncherIssuer,
-        this,
-        client,
-        header,
-        reply.value.outcome.launcher,
-        selection,
-        stable
+        preparedLauncherIssuer, this, client, header, reply.value.outcome.launcher, selection, stable
       );
     });
     return Object.freeze({ result, settlement: flight.settlement, assertOriginal: stable });

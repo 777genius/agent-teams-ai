@@ -2,13 +2,20 @@ import { createHash } from 'node:crypto';
 import { types } from 'node:util';
 import { writeHostDiagnosticLine } from './writeHostDiagnosticLine.js';
 
+export type WindowsLauncherPreparationPhase = 'prepare-win-local-failed' | 'prepare-win-bridge-failed'
+  | 'prepare-win-request-failed' | 'prepare-win-reply-refused' | 'prepare-win-reply-unknown'
+  | 'prepare-win-reply-invalid' | 'prepare-win-reply-unavailable'
+  | 'prepare-win-settlement-failed' | 'prepare-win-post-failed';
 export type CatalogPreparationPhase = 'prepare-source-failed' | 'prepare-target-profile-failed'
-  | 'prepare-win-launcher-failed' | 'prepare-final-current-failed';
+  | 'prepare-win-launcher-failed' | 'prepare-final-current-failed' | WindowsLauncherPreparationPhase;
 export type CatalogFailurePhase = 'capture-failed' | 'initialize-failed' | 'prepare-failed'
   | 'admission-failed' | 'v1-read-failed' | 'v1-result-failed' | CatalogPreparationPhase;
 const phases = new Set<CatalogFailurePhase>(['capture-failed', 'initialize-failed', 'prepare-failed',
   'admission-failed', 'v1-read-failed', 'v1-result-failed', 'prepare-source-failed',
-  'prepare-target-profile-failed', 'prepare-win-launcher-failed', 'prepare-final-current-failed']);
+  'prepare-target-profile-failed', 'prepare-win-launcher-failed', 'prepare-final-current-failed',
+  'prepare-win-local-failed', 'prepare-win-bridge-failed', 'prepare-win-request-failed',
+  'prepare-win-reply-refused', 'prepare-win-reply-unknown', 'prepare-win-reply-invalid',
+  'prepare-win-reply-unavailable', 'prepare-win-settlement-failed', 'prepare-win-post-failed']);
 let failures = 0, truncated = false;
 
 /** TEST-only finite boundary evidence. No owner, native call or error is inspected. */
