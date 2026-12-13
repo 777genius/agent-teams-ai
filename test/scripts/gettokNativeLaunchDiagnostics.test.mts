@@ -332,6 +332,214 @@ await test('public API errors and invalid ownership inputs expose only unavailab
   assert(!JSON.stringify(outputs).includes(secret));
 });
 
+for (const fault of [
+  'none',
+  'readiness-pending',
+  'saved-pending',
+  'bindings-pending',
+  'changed-source',
+] as const) {
+  await test(`accepted launch reads configuration after actual readiness: ${fault}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const lead = {
+      memberName: 'team-lead',
+      gatewayUsageRef: 'original-source',
+      managed: { modelId: 'gateway/model' },
+      managedModelRoute: 'gateway/model',
+    };
+    const saved = { model: 'gateway/model', prompt: '', members: [] };
+    const calls: string[] = [];
+    const stages: string[] = [];
+    const evidence: { name: string; value: unknown }[] = [];
+    const observations = { dialogs: [] as unknown[], submissions: 0 };
+    let savedReads = 0,
+      bindingReads = 0,
+      runtimeReads = 0;
+    // The owner completes independently of any observation, after the single read deadline but
+    // within the actual-readiness budget. Both APIs only observe the resulting available state.
+    const ownerCompletionMs = 150_000;
+    const ownerReady = new Promise<void>((resolve) => {
+      setTimeout(resolve, ownerCompletionMs);
+    });
+    const page = hostRenderer(
+      {
+        gatewayProvider: {
+          listGatewayBindings: () => {
+            calls.push(++bindingReads === 1 ? 'bindings-before' : 'bindings-after');
+            if (bindingReads > 1 && fault === 'bindings-pending')
+              return new Promise<never>(() => undefined);
+            return bindingReads > 1 && fault === 'changed-source'
+              ? [{ ...lead, gatewayUsageRef: 'different-source' }]
+              : [lead];
+          },
+        },
+        teams: {
+          getSavedRequest: async () => {
+            calls.push(++savedReads === 1 ? 'saved-before' : 'saved-after');
+            if (savedReads === 1) return saved;
+            if (fault === 'saved-pending') return new Promise<never>(() => undefined);
+            await ownerReady;
+            return saved;
+          },
+          getProvisioningStatus: async (selectedRun) => {
+            assert.equal(selectedRun, hostRun);
+            calls.push('readiness');
+            // A stuck shared getConnections read must still consume the unchanged readiness deadline.
+            if (fault === 'readiness-pending') return new Promise<never>(() => undefined);
+            await ownerReady;
+            return { state: 'ready' };
+          },
+          getProjectContextView: () => {
+            calls.push('context');
+            return { mode: 'per_project', state: 'ready', executionTeamName: hostExecution };
+          },
+          getTeamAgentRuntime: () => {
+            calls.push(++runtimeReads === 1 ? 'previous-runtime' : 'runtime');
+            return runtimeReads === 1
+              ? { members: {} }
+              : {
+                  teamName: hostExecution,
+                  runId: hostRun,
+                  members: {
+                    'team-lead': {
+                      providerId: 'opencode',
+                      runtimeModel: 'gateway/model',
+                      alive: true,
+                      runtimeGeneration: 'current-generation',
+                    },
+                  },
+                };
+          },
+          getLaunchFailureDiagnostics: (...args) => {
+            assert.deepEqual(args, [hostTeam, hostRun]);
+            calls.push('diagnostic');
+            return {
+              teamName: hostTeam,
+              runId: hostRun,
+              source: 'captured-host',
+              observations: [],
+              files: [],
+            };
+          },
+        },
+      },
+      undefined,
+      preparedDialog,
+      observations
+    );
+    const desktop = {
+      page,
+      dirs: { sandbox: '/TEST-owned-project' },
+      evidence: async (name: string, value: unknown) => {
+        evidence.push({ name, value });
+      },
+    } as unknown as DesktopFixture;
+    let settled = false;
+    const pending = launchOwnedTeam(desktop, hostTeam, 'saved-draft', 'gettok', (stage) =>
+      stages.push(stage)
+    ).then(
+      (execution) => {
+        settled = true;
+        return { execution, error: undefined };
+      },
+      (error: unknown) => {
+        settled = true;
+        return { execution: undefined, error };
+      }
+    );
+    await flush();
+    t.mock.timers.tick(ownerCompletionMs - 1);
+    await flush();
+    assert.equal(
+      settled ? await pending : undefined,
+      undefined,
+      'An accepted run must wait for independent owner readiness, not fail on an early roster read'
+    );
+    t.mock.timers.tick(1);
+    await flush();
+    if (fault.endsWith('-pending')) {
+      const remaining =
+        fault === 'readiness-pending'
+          ? 240_000 - ownerCompletionMs
+          : fault === 'bindings-pending'
+            ? 30_000
+            : 120_000;
+      t.mock.timers.tick(remaining - 1);
+      await flush();
+      assert.equal(settled, false, 'An unresolved read retains its original full phase deadline');
+      t.mock.timers.tick(1);
+      await flush();
+    }
+    assert.equal(settled, true, 'The launch helper must settle within its existing read deadlines');
+    const result = await pending;
+    assert.equal(observations.submissions, 1, 'Only the original UI Launch is submitted');
+    if (fault === 'none') {
+      assert.equal(result.error, undefined);
+      assert.equal(result.execution, hostExecution);
+      assert.equal(Date.now(), 1000 + ownerCompletionMs);
+      assert(calls.indexOf('readiness') < calls.indexOf('saved-after'));
+      assert(calls.indexOf('saved-after') < calls.indexOf('context'));
+      assert(calls.indexOf('bindings-after') < calls.indexOf('context'));
+      assert.equal(
+        runtimeReads,
+        2,
+        'Original previous-runtime and qualified live-runtime reads remain'
+      );
+      assert(
+        stages.indexOf('wait-native-readiness') <
+          stages.indexOf('verify-ready-launch-configuration')
+      );
+      assert(
+        stages.indexOf('verify-ready-launch-configuration') < stages.indexOf('wait-project-context')
+      );
+      assert.deepEqual(
+        evidence.filter((row) => row.name === 'runtime-first-launch.json').map((row) => row.value),
+        [
+          {
+            mode: 'saved-draft',
+            stage: 'request',
+            leadBindingPresent: true,
+            leadModelMatchesSelection: true,
+            leadModelMatchesRoute: true,
+          },
+          {
+            mode: 'saved-draft',
+            stage: 'ready-configuration',
+            leadBindingPresent: true,
+            sameLeadSource: true,
+            leadModelMatchesSelection: true,
+            leadModelMatchesRoute: true,
+          },
+        ]
+      );
+    } else {
+      assert.equal(
+        result.execution,
+        undefined,
+        'The caller cannot start paid turns before all launch checks'
+      );
+      assert(result.error instanceof Error);
+      if (fault === 'changed-source') assert.equal(result.error.name, 'AssertionError');
+      else
+        assert.equal(
+          result.error.message,
+          `Timed out: ${
+            fault === 'readiness-pending'
+              ? 'actual native team readiness'
+              : fault === 'saved-pending'
+                ? 'ready launch saved request'
+                : 'gatewayProvider.listGatewayBindings'
+          }`
+        );
+      assert(!calls.includes('context'));
+      assert(!calls.includes('runtime'));
+      assert.equal(calls.filter((call) => call === 'diagnostic').length, 1);
+      if (fault === 'readiness-pending') assert.equal(savedReads, 1);
+    }
+    assert.equal(calls.filter((call) => call === 'readiness').length, 1);
+  });
+}
+
 for (const writeFails of [false, true]) {
   await test(`accepted launch keeps its original failure after ready progress; diagnostic write fails=${writeFails}`, async () => {
     const original = new Error(secret);

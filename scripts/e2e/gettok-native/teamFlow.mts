@@ -896,22 +896,6 @@ export async function launchOwnedTeam(
   });
   const launched = { runId };
   try {
-    reportStage('verify-accepted-launch');
-    const prepared = await withDeadline('accepted launch saved request', () =>
-      invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team)
-    );
-    const preparedLead = (
-      await withDeadline('accepted launch gateway bindings', () => bindings(page, team))
-    ).find((binding) => binding.memberName === 'team-lead');
-    await desktop.evidence(receipt, {
-      mode,
-      stage: 'accepted',
-      leadBindingPresent: Boolean(preparedLead?.managed),
-      sameLeadSource: preparedLead?.gatewayUsageRef === lead?.gatewayUsageRef,
-      leadModelMatchesSelection: prepared?.model === lead?.managed?.modelId,
-      leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
-    });
-    assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
     reportStage('wait-native-readiness');
     await poll(
       'actual native team readiness',
@@ -938,6 +922,24 @@ export async function launchOwnedTeam(
       },
       240_000
     );
+    // UI progress can expose the runId while launch.start still holds the roster configuration fence.
+    // Read the unchanged saved intent and funding source after the exact run is actually ready.
+    reportStage('verify-ready-launch-configuration');
+    const prepared = await withDeadline('ready launch saved request', () =>
+      invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team)
+    );
+    const preparedLead = (
+      await withDeadline('ready launch gateway bindings', () => bindings(page, team))
+    ).find((binding) => binding.memberName === 'team-lead');
+    await desktop.evidence(receipt, {
+      mode,
+      stage: 'ready-configuration',
+      leadBindingPresent: Boolean(preparedLead?.managed),
+      sameLeadSource: preparedLead?.gatewayUsageRef === lead?.gatewayUsageRef,
+      leadModelMatchesSelection: prepared?.model === lead?.managed?.modelId,
+      leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
+    });
+    assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
     reportStage('wait-project-context');
     const context = await poll('owned project execution context', async () => {
       const view = await invoke<TeamProjectContextView>(
