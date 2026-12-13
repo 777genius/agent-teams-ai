@@ -168,9 +168,19 @@ export function prepareRuntimeOpenCodeMember(
       // boundaries. Nested source checks still validate every live in-memory input above and their
       // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
       if (!observing) {
-        if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
-          throw new RuntimeOwnerError('hold');
-        authority.assertCurrent();
+        const finishPairs = timing?.beginAuthorityPart(0);
+        try {
+          if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
+            throw new RuntimeOwnerError('hold');
+        } finally {
+          finishPairs?.();
+        }
+        const finishOwner = timing?.beginAuthorityPart(1);
+        try {
+          authority.assertCurrent();
+        } finally {
+          finishOwner?.();
+        }
       }
     } catch (error) {
       lost = true;
@@ -215,13 +225,18 @@ export function prepareRuntimeOpenCodeMember(
     try {
       return withVerificationPass(() => {
         assertCurrent();
-        if (
-          preparation.launch !== launchAdmission ||
-          launchAdmission?.deadlineMs !== originalDeadlineMs
-        )
-          throw new RuntimeOwnerError('hold');
-        assertReadinessOriginal();
-        preparation.assertCurrent();
+        const finishLaunch = timing?.beginAuthorityPart(2);
+        try {
+          if (
+            preparation.launch !== launchAdmission ||
+            launchAdmission?.deadlineMs !== originalDeadlineMs
+          )
+            throw new RuntimeOwnerError('hold');
+          assertReadinessOriginal();
+          preparation.assertCurrent();
+        } finally {
+          finishLaunch?.();
+        }
       });
     } finally {
       finishTiming?.();
