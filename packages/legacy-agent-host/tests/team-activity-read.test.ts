@@ -553,3 +553,45 @@ test('retained thinking keeps original task and child identities without duplica
   f.connection.revoke('human');
   assert.throws(() => readTeamActivity(f.options, { memberName: 'alice' }), { code: 'forbidden' });
 });
+
+test('removed-member Logs and Stats retain original identity and Team read authorization', t => {
+  const f = fixture(t);
+  f.push({ kind: 'text', messageRef: 'TEST-removed-answer', block: 0, text: 'retained answer', phase: 'complete' });
+  f.push({ kind: 'usage', inputTokens: 11, outputTokens: 7, cumulativeCostUsd: 0.02 });
+  const before = f.connection.readRoster();
+  const original = before.members.find(member => member.name === 'alice')!;
+  const retired = { memberId: original.memberId, name: original.name, settings: original.settings,
+    removedAt: '2026-01-01T00:00:00.000Z' };
+  const roster = { ...before, members: before.members.filter(member => member.memberId !== original.memberId),
+    removedMembers: [retired] };
+  // Controlled retained roster projection: use the existing real Team read authority and event ports.
+  const team = { ...f.options.team, connection: { ...f.connection, readRoster: () => roster },
+    definition: { ...f.options.team.definition, members: f.options.team.definition.members.filter(member => member.memberId !== original.memberId) } };
+  const source = f.options.entries[0]!;
+  const options: TeamActivityReadOptions = { ...f.options, team, entries: [
+    { ...source, team },
+    { ...source, team, binding: { ...source.binding, memberId: 'lead' } },
+  ] };
+  const read = options.runtime.readCapturedSession;
+  options.runtime = { ...options.runtime, readCapturedSession(binding) {
+    assert.equal(binding.memberId, original.memberId, 'never read another member');
+    return read(binding);
+  } };
+  const logs = readTeamActivity(options, { memberName: 'alice' });
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]!.memberId, original.memberId);
+  assert.equal(logs[0]!.memberName, 'alice');
+  assert.equal(logs[0]!.lastOutputPreview, 'retained answer');
+  assert.equal(summarizeTeamActivity('alice', logs, options.entries).inputTokens, 11);
+  assert.equal(summarizeTeamActivity('alice', logs, options.entries).outputTokens, 7);
+  assert.throws(() => readTeamActivity(options, { memberName: 'missing' }), { code: 'invalid' });
+  const empty = readTeamActivity({ ...options, entries: [] }, { memberName: 'alice' })[0]!;
+  assert.equal(empty.memberId, original.memberId);
+  assert.equal(empty.generation, null);
+  roster.removedMembers.push({ ...retired, memberId: 'foreign-retired' });
+  assert.throws(() => readTeamActivity(options, { memberName: 'alice' }), { code: 'invalid' });
+  roster.members.push(original);
+  assert.equal(readTeamActivity(options, { memberName: 'alice' })[0]!.memberId, original.memberId);
+  f.connection.revoke('human');
+  assert.throws(() => readTeamActivity(options, { memberName: 'alice' }), { code: 'forbidden' });
+});

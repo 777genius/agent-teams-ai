@@ -35,6 +35,17 @@ import {
   verifyFixtureDataRoot,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 
+function diagnosticProbeIdentity(commandId: string) {
+  return {
+    schemaVersion: 1,
+    profileId: 'PRIVATE_PROFILE',
+    configRevision: 'PRIVATE_REVISION',
+    fingerprint: managementDigest({ commandId, fixture: 'PRIVATE_FINGERPRINT' }),
+    selectionDigest: managementDigest({ commandId, fixture: 'PRIVATE_SELECTION' }),
+    resourceId: managementDigest({ commandId, fixture: 'PRIVATE_RESOURCE' }),
+  };
+}
+
 function diagnosticReadinessEvidence(decision: 'allow' | 'block') {
   return {
     schemaVersion: 1,
@@ -133,6 +144,7 @@ for (const delayed of [
     let capture: Promise<void> | undefined;
     let settled = false;
     const body = (commandId: string) => ({
+      ...diagnosticProbeIdentity(commandId),
       kind: 'model.probe', commandId, providerId: 'gateway-fixture', modelId: 'gpt-5.1',
       phase: 'completed', ok: true, expiresAt: 1234, resourceHeld: false,
     });
@@ -1106,6 +1118,7 @@ await test(
         const context = managementDigest({ commandId: row.commandId, context: 'PRIVATE_CONTEXT' });
         const selectionDigest = managementDigest({ providerId: row.providerId, modelId: row.modelId });
         const body = {
+          ...diagnosticProbeIdentity(row.commandId),
           kind: 'model.probe',
           ...row,
           privatePayload: 'PRIVATE_PAYLOAD',
@@ -1171,6 +1184,7 @@ await test(
     );
     const marker = path.join(root, '.gettok-native-e2e-owner');
     const base = {
+      ...diagnosticProbeIdentity('team-preflight-current'),
       kind: 'model.probe',
       commandId: 'team-preflight-current',
       providerId: 'gateway-fixture',
@@ -1196,6 +1210,24 @@ await test(
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await publish(base);
       for (const patch of [
+        { schemaVersion: undefined },
+        { schemaVersion: 2 },
+        { commandId: undefined },
+        { profileId: undefined },
+        { profileId: '' },
+        { configRevision: undefined },
+        { configRevision: 'x'.repeat(257) },
+        { providerId: undefined },
+        { fingerprint: undefined },
+        { fingerprint: 'invalid' },
+        { selectionDigest: undefined },
+        { selectionDigest: 'invalid' },
+        { resourceId: undefined },
+        { resourceId: 'invalid' },
+        { resourceHeld: undefined },
+        { selectionFingerprintKdf: null },
+        { selectionFingerprintKdf: { version: 2, salt: 'a'.repeat(32) } },
+        { selectionFingerprintKdf: { version: 1, salt: 'a'.repeat(31) } },
         { commandId: 'other-command' },
         { phase: 'PRIVATE_UNKNOWN' },
         { modelId: 'PRIVATE\nMODEL' },
@@ -1236,6 +1268,30 @@ await test(
           await refused('receipt_invalid');
         });
       }
+      await t.test('accepts an optional valid identity fingerprint descriptor', async () => {
+        await publish({ ...base, selectionFingerprintKdf: { version: 1, salt: 'a'.repeat(32) } });
+        const valid = await observeOriginalModelProbeReceipts(data);
+        assert.equal(valid.code, 'observed');
+        assert.equal(valid.records.length, 1);
+        assert(!JSON.stringify(valid).includes('PRIVATE'));
+        assert.equal(Object.hasOwn(valid.records[0]!, 'selectionFingerprintKdf'), false);
+      });
+      await t.test('requires valid UTF-8 while accepting a literal replacement character', async () => {
+        await publish({ ...base, modelId: 'model\uFFFD' });
+        const valid = await observeOriginalModelProbeReceipts(data);
+        assert.equal(valid.code, 'observed');
+        assert.equal(valid.records[0]?.modelId, 'model\uFFFD');
+        const original = await readFile(filename);
+        const marker = Buffer.from('\uFFFD');
+        const offset = original.indexOf(marker);
+        assert(offset >= 0);
+        await writeFile(filename, Buffer.concat([
+          original.subarray(0, offset),
+          Buffer.from([0xff]),
+          original.subarray(offset + marker.length),
+        ]), { mode: 0o600 });
+        await refused('receipt_invalid');
+      });
       const context = managementDigest('PRIVATE_ORIGINAL_CONTEXT');
       const selectionDigest = managementDigest('PRIVATE_ORIGINAL_SELECTION');
       const readiness = { context, selectionDigest, evidence: diagnosticReadinessEvidence('block') };
@@ -1399,6 +1455,7 @@ await test(
           managementDigest(a).localeCompare(managementDigest(b))
         );
         const stable = {
+          ...diagnosticProbeIdentity(stableId!),
           kind: 'model.probe',
           commandId: stableId,
           providerId: 'gateway-fixture',
@@ -1410,6 +1467,7 @@ await test(
         };
         const changing = {
           ...stable,
+          ...diagnosticProbeIdentity(changingId!),
           kind: scenario === 'retry byte budget' ? 'runtime.source' : 'model.probe',
           commandId: changingId,
           phase: 'running',

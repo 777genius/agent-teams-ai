@@ -21,6 +21,7 @@ import { pathToFileURL } from 'node:url';
 // The same closed Host schema also works before the compiled Host exists.
 import { nativeLocalReadinessEvidenceSchema } from '../../../packages/legacy-agent-host/src/management/nativeLocalReadinessEvidence.ts';
 import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity.ts';
+import { managementCommandIdentitySchema } from '../../../packages/legacy-agent-host/src/management/managementIdentitySchema.ts';
 import { modelSelectionSchema } from '../../../packages/legacy-agent-host/src/modelSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
@@ -786,7 +787,13 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
             !canonical
           )
             throw new DiagnosticFault('receipt_invalid');
-          value = record(JSON.parse(bytes.subarray(0, length).toString('utf8')));
+          let decoded: string;
+          try {
+            decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
+          } catch {
+            throw new DiagnosticFault('receipt_invalid');
+          }
+          value = record(JSON.parse(decoded));
           receiptSize = before.size;
           break;
         } finally {
@@ -799,8 +806,6 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
       }
       if (value.kind !== 'model.probe') continue;
       const { digest, ...body } = value;
-      const publicId = (id: unknown): id is string =>
-        typeof id === 'string' && id.length > 0 && id.length <= 256;
       const hash = (value: unknown): value is string =>
         typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
       const readiness = record(body.readiness);
@@ -808,9 +813,8 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
       if (
         receiptSize > 65_536 ||
         digest !== managementDigest(body) ||
-        !publicId(body.commandId) ||
+        !managementCommandIdentitySchema.safeParse(body).success ||
         entry.name !== managementDigest(body.commandId) + '.json' ||
-        !publicId(body.providerId) ||
         !modelSelectionSchema.safeParse(body.modelId).success ||
         typeof body.phase !== 'string' ||
         !['running', 'completed', 'cancelled', 'held'].includes(body.phase) ||

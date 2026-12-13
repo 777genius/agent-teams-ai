@@ -1,15 +1,13 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { z } from 'zod';
+import { secretFingerprintKdfSchema } from './managementIdentitySchema.js';
+import type { SecretFingerprintKdf } from './managementIdentitySchema.js';
 
 import { canonicalManagementValue } from './identity.js';
 
 export { canonicalManagementValue } from './identity.js';
 
-export const secretFingerprintKdfSchema = z.object({
-  version: z.literal(1),
-  salt: z.string().regex(/^[a-f0-9]{32}$/),
-}).strict();
-export type SecretFingerprintKdf = z.infer<typeof secretFingerprintKdfSchema>;
+export { secretFingerprintKdfSchema } from './managementIdentitySchema.js';
+export type { SecretFingerprintKdf } from './managementIdentitySchema.js';
 export interface SecretFingerprint {
   fingerprint: string;
   fingerprintKdf: SecretFingerprintKdf;

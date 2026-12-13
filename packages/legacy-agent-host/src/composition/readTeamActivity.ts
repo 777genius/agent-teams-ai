@@ -54,7 +54,11 @@ export function readTeamActivity(options: TeamActivityReadOptions, raw: unknown)
   const roster = team.connection.readRoster();
   const member =
     'memberName' in selected
-      ? roster.members.find((value) => value.name === selected.memberName)
+      ? roster.members.find((value) => value.name === selected.memberName) ??
+        (() => {
+          const removed = roster.removedMembers.filter((value) => value.name === selected.memberName);
+          return removed.length === 1 ? removed[0] : undefined;
+        })()
       : undefined;
   if ('memberName' in selected && !member) throw new RuntimeOwnerError('invalid');
   if ('taskId' in selected && !team.connection.getTask(selected.taskId))
@@ -167,6 +171,7 @@ export function readTeamActivity(options: TeamActivityReadOptions, raw: unknown)
       memberId: entry.binding.memberId,
       memberName:
         roster.members.find((value) => value.memberId === entry.binding.memberId)?.name ??
+        roster.removedMembers.find((value) => value.memberId === entry.binding.memberId)?.name ??
         entry.team.definition.members.find((value) => value.memberId === entry.binding.memberId)
           ?.name ??
         entry.binding.memberId,
