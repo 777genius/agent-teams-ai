@@ -829,6 +829,9 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
           (typeof body.purpose !== 'string' ||
             !['native-local-coordination-v1', 'native-local-readiness-v1'].includes(body.purpose))) ||
         ((body.purpose !== undefined || body.context !== undefined) && !hash(body.context)) ||
+        (body.preparationContext !== undefined &&
+          (!hash(body.preparationContext) || !hash(body.context))) ||
+        (body.readinessRetired !== undefined && body.readinessRetired !== true) ||
         (body.purpose === 'native-local-readiness-v1' &&
           body.phase === 'completed' && body.readiness === undefined) ||
         (body.readiness !== undefined &&
@@ -847,10 +850,12 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
         providerId: body.providerId,
         modelId: body.modelId,
         phase: body.phase,
+        // Historical stored outcome, not current authorization to reuse this receipt.
         ok: body.ok,
         expiresAt: body.expiresAt,
         resourceHeld: body.resourceHeld,
         ...(decision === undefined ? {} : { readinessDecision: decision }),
+        ...(body.readinessRetired === true ? { readinessRetired: true } : {}),
       });
       if (records.length > 64 || Buffer.byteLength(JSON.stringify(records)) > 32_000)
         throw new DiagnosticFault('receipt_limit');

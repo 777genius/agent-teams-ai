@@ -1076,6 +1076,17 @@ await test(
           readinessDecision: 'allow',
         },
         {
+          commandId: 'team-preflight-retired',
+          providerId: 'gateway-fixture',
+          modelId: 'gpt-5.1',
+          phase: 'completed',
+          ok: true,
+          expiresAt: 5678,
+          resourceHeld: false,
+          readinessDecision: 'allow',
+          readinessRetired: true,
+        },
+        {
           commandId: 'team-preflight-blocked',
           providerId: 'gateway-fixture',
           modelId: 'gpt-5.1',
@@ -1293,6 +1304,28 @@ await test(
         await refused('receipt_invalid');
       });
       const context = managementDigest('PRIVATE_ORIGINAL_CONTEXT');
+      await t.test('a preparation context requires its probe context', async () => {
+        const preparationContext = managementDigest('PRIVATE_PREPARATION_CONTEXT');
+        await publish({ ...base, context, preparationContext });
+        const result = await observeOriginalModelProbeReceipts(data);
+        assert.equal(result.code, 'observed');
+        assert.equal(result.records.length, 1);
+        assert(!JSON.stringify(result).includes(preparationContext));
+        for (const patch of [
+          { context: undefined, preparationContext },
+          { context, preparationContext: null },
+          { context, preparationContext: 'PRIVATE_INVALID' },
+        ]) {
+          await publish({ ...base, ...patch });
+          await refused('receipt_invalid');
+        }
+      });
+      for (const readinessRetired of [false, null, 1, 'true']) {
+        await t.test('rejects malformed retirement markers', async () => {
+          await publish({ ...base, readinessRetired });
+          await refused('receipt_invalid');
+        });
+      }
       const selectionDigest = managementDigest('PRIVATE_ORIGINAL_SELECTION');
       const readiness = { context, selectionDigest, evidence: diagnosticReadinessEvidence('block') };
       for (const purpose of ['native-local-coordination-v1', 'native-local-readiness-v1']) {
