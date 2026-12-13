@@ -30,12 +30,12 @@ export interface BackendReviewFileChangeEvent {
   type: 'create' | 'change' | 'delete';
 }
 
-/** Transport loss invalidates the originating view's snapshots; it is not a filesystem change. */
+/** Watch or transport loss invalidates the originating view's snapshots; it is not a filesystem change. */
 export interface BackendReviewWatchResyncRequiredEvent {
   handleId: string;
   watchId: string;
   type: 'resync-required';
-  reason: 'stream-lost' | 'stream-reconnected';
+  reason: 'stream-lost' | 'stream-reconnected' | 'watch-retired';
 }
 export type BackendReviewWatchEvent =
   | BackendReviewFileChangeEvent

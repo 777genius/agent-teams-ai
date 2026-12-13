@@ -321,6 +321,40 @@ describe('captured original Review API', () => {
     expect(f.backend.getConnections).toHaveBeenCalledOnce();
     expect(f.legacy.getFileContent).not.toHaveBeenCalled();
   });
+  it('retired watch invalidates only its originating view without a file event', async () => {
+    const f = fixture();
+    const api = createBoundHostReviewApi(
+      f.legacy,
+      f.backend,
+      aKey,
+      { taskId: 'TEST-task' },
+      () => () => true
+    );
+    const fsEvents = vi.fn();
+    const stop = api.onExternalFileChange(fsEvents);
+    await api.watchFiles('/TEST', ['/TEST/file.ts']);
+    const original = vi.mocked(f.backend.watchReviewFiles).mock.calls[0][0];
+    const invalidation = {
+      handleId: original.handle.handleId,
+      watchId: original.watchId,
+      type: 'resync-required' as const,
+      reason: 'watch-retired' as const,
+    };
+    f.emit({ ...invalidation, watchId: 'foreign-watch' });
+    await expect(api.previewReject('/TEST/file.ts', 'before', 'after', [], [])).resolves.toEqual({
+      preview: 'TEST-preview',
+      hasConflicts: false,
+    });
+    const calls = vi.mocked(f.backend.invoke).mock.calls.length;
+    f.emit(invalidation);
+    expect(fsEvents).not.toHaveBeenCalled();
+    await expect(api.previewReject('/TEST/file.ts', 'before', 'after', [], [])).rejects.toThrow(
+      'Reopen Changes'
+    );
+    expect(f.backend.invoke).toHaveBeenCalledTimes(calls);
+    stop();
+  });
+
   it('HTTP stream loss invalidates exact snapshots without FS events and preserves an in-flight original lookup', async () => {
     const f = fixture();
     let status!: (value: 'ready' | 'stream-lost' | 'stream-reconnected') => void;

@@ -14,7 +14,7 @@ import {
 import { writeReviewSse } from './writeReviewSse';
 
 import type {
-  BackendReviewFileChangeEvent,
+  BackendReviewWatchEvent,
   RetainedLegacyLaunchResult,
   StoppedTeamImportResult,
 } from '@features/agent-backend/contracts';
@@ -78,7 +78,7 @@ export function registerHttpAgentBackend(
   );
 
   const streams = new Set<FastifyReply>();
-  function publish(event: BackendReviewFileChangeEvent): boolean {
+  function publish(event: BackendReviewWatchEvent): boolean {
     if (!isCurrent()) {
       closeStreams();
       return false;
