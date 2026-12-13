@@ -2775,3 +2775,60 @@ test('finite reader tuple restores foreign process descriptors and preserves the
   });
   assert.deepEqual(descriptors(), original);
 });
+
+
+test('original V2 Settings readiness does not mistake account navigation for a settled account read', async () => {
+  const source = await readFile(
+    new URL('./desktop-opencode-v2-management-ui.ts', import.meta.url), 'utf8'
+  );
+  const start = '  const openSettings = async () => {', end = '  await ui.observeInput(); await openSettings();\n';
+  assert.equal(source.split(start).length, 2);
+  assert.equal(source.split(end).length, 2);
+  const block = source.slice(source.indexOf(start), source.indexOf(end));
+  const actions: string[] = [], observations: boolean[] = [];
+  const failure = new Error('TEST original account readiness cutoff');
+  let refuse = false;
+  const ui = {
+    async click(_selector: string, label: string) { actions.push(label); },
+    async scrollTo(_selector: string, label: string) { actions.push(label); },
+    async waitRead(expression: string, label: string, budget?: number) {
+      if (label === 'original application menu') return true;
+      assert.equal(label, 'original OpenCode settings ready');
+      assert.equal(budget, 150_000, 'the original readiness budget is unchanged');
+      if (refuse) throw failure;
+      for (const state of [
+        { present: false, disabled: false, statuses: [] },
+        { present: true, disabled: true, statuses: [] },
+        { present: true, disabled: false, statuses: ['Checking OpenCode accounts...'] },
+        { present: true, disabled: false, statuses: ['Native model catalog loaded.'] },
+        { present: true, disabled: false, statuses: [] },
+      ]) {
+        const document = {
+          querySelector(selector: string) {
+            assert.equal(selector, '[role="dialog"] [data-testid="runtime-provider-tab-providers"]');
+            return state.present ? {
+              matches(query: string) { assert.equal(query, ':disabled'); return state.disabled; },
+            } : null;
+          },
+          querySelectorAll(selector: string) {
+            assert.equal(selector, '[role="dialog"] [role="status"]');
+            return state.statuses.map(textContent => ({ textContent }));
+          },
+        };
+        observations.push(runInNewContext(expression, { document }) as boolean);
+      }
+      return true;
+    },
+  };
+  const openSettings = runInNewContext(block + '\nopenSettings', {
+    ui, dialog: '[role="dialog"]',
+  }) as () => Promise<void>;
+  await openSettings();
+  assert.deepEqual(observations, [false, false, false, true, true]);
+  const originalActions = ['original Settings menu', 'original Settings',
+    'original Providers settings', 'original OpenCode Manage', 'original OpenCode Manage'];
+  assert.deepEqual(actions, originalActions);
+  refuse = true; actions.length = 0;
+  await assert.rejects(openSettings(), error => error === failure);
+  assert.deepEqual(actions, originalActions, 'a failed read never repeats an original input');
+});

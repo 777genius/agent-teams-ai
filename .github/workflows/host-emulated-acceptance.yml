@@ -157,6 +157,11 @@ jobs:
           set -euo pipefail
           node --test --test-concurrency=1 packages/legacy-agent-host/tests/runtime-activity.test.ts packages/legacy-agent-host/tests/runtime-team-host.test.ts packages/legacy-agent-host/tests/team-snapshot.test.ts packages/legacy-agent-host/tests/team-product-changes.test.ts packages/legacy-agent-host/tests/team-activity-read.test.ts packages/legacy-agent-host/tests/captured-claude-process.test.ts packages/legacy-agent-host/tests/codex-member-provider.test.ts packages/legacy-agent-host/tests/member-process-stderr.test.ts packages/legacy-agent-host/tests/member-provider-authority.test.ts packages/legacy-agent-host/tests/owned-process-facade.test.ts packages/legacy-agent-host/tests/runtime-open-diagnostic.test.ts
           node --test scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/e2e/opencode-diagnostics/packaged.test.mjs scripts/e2e/opencode-diagnostics/catalog.test.mjs scripts/e2e/opencode-diagnostics/stage-candidate.test.mjs scripts/e2e/opencode-diagnostics/v2-support-repair.test.mjs
+      - name: Use the pinned workspace runtime for type and lint qualification
+        if: matrix.lane == 'team'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
       - name: Verify complete workspace types and original typed lint scopes
         if: matrix.lane == 'team'
         run: |
@@ -329,6 +334,11 @@ jobs:
           pnpm lint:ci:files src/renderer --cache-location .eslintcache-renderer
           pnpm lint:ci:files src/features --cache-location .eslintcache-features
           pnpm lint:mcp
+      - name: Restore the exact Host runtime after workspace qualification
+        if: always() && matrix.lane == 'team'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Capture package-manager and Host inputs without vendor executables
         id: inputs
         uses: ./.github/actions/prepare-host-emulated-inputs
