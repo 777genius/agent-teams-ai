@@ -137,7 +137,7 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
     custody: {
       launch: (request) => {
         const child = custody.launch(request);
-        observeMemberProcessStderr(child, context, request.args);
+        observeMemberProcessStderr(child, context, request.args, launchProfile.environment);
         return child;
       },
       confirmStopped: () => custody.confirmStopped(),

@@ -335,7 +335,7 @@ export function createCodexMemberProvider(
         args,
         cwd: profile.cwd,
       });
-      observeMemberProcessStderr(child, context, args);
+      observeMemberProcessStderr(child, context, args, captured.environment);
       return {
         binding: {
           tenantId: request.tenantId,

@@ -307,3 +307,75 @@ test('post-mask expansion preserves the oversized gap before contextual ambiguit
     { kind: 'process-output', stream: 'stderr', text: 'TEST safe diagnostic' },
   ]);
 });
+
+for (const kind of ['member', 'scheduled'] as const) {
+  for (const field of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'] as const) {
+    test(kind + ' redacts the effective ' + field + ' and original profile values', async () => {
+      const f = fixture();
+      const context = {
+        ...(kind === 'member' ? { endpoint: f.context.endpoint } : {}),
+        profile: { environment: { OLD_API_KEY: 'TEST_OLD_PROFILE_CANARY' } },
+        observeProcessOutput: f.context.observeProcessOutput,
+      };
+      const secret = 'TEST_EFFECTIVE_VALUE_2026';
+      const launchEnvironment = { [field]: secret };
+      observeMemberProcessStderr(f.child, context, [], launchEnvironment);
+      const lines = ['ordinary diagnostic', 'prefix ' + secret + ' suffix', 'TEST_OLD_PROFILE_CANARY', 'tail'];
+      for (const byte of Buffer.from(lines.join('\n'))) f.child.stderr.write(Buffer.from([byte]));
+      const ended = once(f.child.stderr, 'end'); f.child.stderr.end(); await ended;
+      const retained = JSON.stringify(f.observations);
+      assert.equal(retained.includes(secret), false);
+      assert.equal(retained.includes('TEST_OLD_PROFILE_CANARY'), false);
+      assert.deepEqual(f.observations.map(value => value.kind === 'process-output' ? value.text : value.kind),
+        ['ordinary diagnostic', 'prefix [redacted] suffix', '[redacted]', 'tail']);
+    });
+  }
+}
+
+for (const field of ['HTTP_PROXY', 'https_proxy'] as const) {
+  test('protected ' + field + ' redacts separately printed encoded and decoded credentials', async () => {
+    const f = fixture();
+    const user = 'TEST_PROXY_USER_CANARY', password = 'TEST_PROXY_PASSWORD%40CANARY',
+      decoded = 'TEST_PROXY_PASSWORD@CANARY';
+    const url = 'http://' + user + ':' + password + '@test.invalid:1234';
+    observeMemberProcessStderr(f.child, {
+      profile: { environment: {} }, observeProcessOutput: f.context.observeProcessOutput,
+    }, [], { [field]: url });
+    f.child.stderr.write(['ordinary diagnostic', user, password, decoded, url, 'tail'].join('\n'));
+    const ended = once(f.child.stderr, 'end'); f.child.stderr.end(); await ended;
+    const retained = JSON.stringify(f.observations);
+    for (const secret of [user, password, decoded]) assert.equal(retained.includes(secret), false);
+    assert.deepEqual(f.observations[0], { kind: 'process-output', stream: 'stderr', text: 'ordinary diagnostic' });
+    assert.deepEqual(f.observations.at(-1), { kind: 'process-output', stream: 'stderr', text: 'tail' });
+  });
+}
+
+for (const field of ['HTTP_PROXY', 'https_proxy'] as const) {
+  for (const user of ['TEST_PROXY_USER_CANARY', 'test-proxy-user-canary'] as const) {
+    test('scheme-less ' + field + ' masks original and decoded credentials: ' + user, async () => {
+      const f = fixture();
+      const password = 'TEST_PROXY_PASSWORD%40CANARY', decoded = 'TEST_PROXY_PASSWORD@CANARY';
+      const proxy = user + ':' + password + '@test.invalid:1234';
+      observeMemberProcessStderr(f.child, {
+        profile: { environment: {} }, observeProcessOutput: f.context.observeProcessOutput,
+      }, [], { [field]: proxy });
+      const lines = ['ordinary diagnostic', user, password, decoded, proxy, 'tail'];
+      for (const byte of Buffer.from(lines.join('\n'))) f.child.stderr.write(Buffer.from([byte]));
+      const ended = once(f.child.stderr, 'end'); f.child.stderr.end(); await ended;
+      assert.deepEqual(f.observations.map(value => value.kind === 'process-output' ? value.text : value.kind),
+        ['ordinary diagnostic', '[redacted]', '[redacted]', '[redacted]', '[redacted]', 'tail']);
+    });
+  }
+  for (const proxy of ['test.invalid:1234', 'http://test.invalid:1234'] as const) {
+    test(field + ' retains unauthenticated proxy diagnostics: ' + proxy, async () => {
+      const f = fixture();
+      observeMemberProcessStderr(f.child, {
+        profile: { environment: {} }, observeProcessOutput: f.context.observeProcessOutput,
+      }, [], { [field]: proxy });
+      f.child.stderr.write(['ordinary diagnostic', proxy, 'tail'].join('\n'));
+      const ended = once(f.child.stderr, 'end'); f.child.stderr.end(); await ended;
+      assert.deepEqual(f.observations.map(value => value.kind === 'process-output' ? value.text : value.kind),
+        ['ordinary diagnostic', proxy, 'tail']);
+    });
+  }
+}
