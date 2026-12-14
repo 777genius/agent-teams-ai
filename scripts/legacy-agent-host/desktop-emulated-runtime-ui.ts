@@ -6,6 +6,7 @@ import { readNativeHostCostProof } from '../../packages/legacy-agent-host/tests/
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { processTable } from './desktop-backend-observations.ts';
 import { openDesktopEmulatedBootChat } from './desktop-emulated-boot-chat.ts';
+import { proveOpenCodeHeldStop } from './desktop-opencode-stop-proof.ts';
 import { readDesktopEmulatedRuntimeEffects, verifyDesktopEmulatedRuntimeFixture, type prepareDesktopEmulatedRuntimeFixture } from './desktop-emulated-runtime-fixture.ts';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { captureDesktopCodexCostReply, sendDesktopNativeCommandFromComposer } from './desktop-native-commands-ui-proof.ts';
@@ -780,14 +781,19 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
   await ui.scrollTo('button[aria-label^="alice,"]', 'original lead chat before stop');
   await ui.click('button[aria-label^="alice,"]', 'open original lead chat before stop');
   const held = await send('TEST_UI_HOLD'); await visible('TEST held partial');
-  const originalPids = (await effects()).filter(row => ['connected', 'mcp-connected'].includes(String(row.event))).map(row => Number(row.pid));
+  const beforeStop = await session(), beforeStopEffects = await effects();
+  const originalPids = beforeStopEffects.filter(row => ['connected', 'mcp-connected'].includes(String(row.event))).map(row => Number(row.pid));
   assert.ok(originalPids.length > 0);
   proof.heldScreenshot = await screenshot('held');
   await ui.scrollTo('button[aria-label="Stop"]', 'original Team Stop'); await ui.click('button[aria-label="Stop"]', 'stop original Team once', 'Stop');
   await poll(session, value => value.phase === 'closed' && value.custody === 'released', 'original Host released custody');
-  const stoppedInput = array((await session()).inputs).find(row => record(row.intent).inputId === held.inputId);
-  assert.ok(stoppedInput); assert.equal(stoppedInput.phase, 'unknown'); assert.equal(stoppedInput.terminal, undefined);
-  proof.stoppedInput = { inputId: held.inputId, phase: stoppedInput.phase, terminalConfirmed: false };
+  const stoppedSession = await session();
+  if (provider === 'opencode') proof.stoppedInput = proveOpenCodeHeldStop(held.inputId, beforeStop, stoppedSession, beforeStopEffects, await effects());
+  else {
+    const stoppedInput = array(stoppedSession.inputs).find(row => record(row.intent).inputId === held.inputId);
+    assert.ok(stoppedInput); assert.equal(stoppedInput.phase, 'unknown'); assert.equal(stoppedInput.terminal, undefined);
+    proof.stoppedInput = { inputId: held.inputId, phase: stoppedInput.phase, terminalConfirmed: false };
+  }
   await poll(async () => processTable(), rows => originalPids.every(pid => !rows.some(row => row.pid === pid)), 'original peer PIDs absent after Team Stop');
   proof.stoppedScreenshot = await screenshot('stopped'); proof.originalRuntimePids = originalPids; proof.stopReleased = true;
   proof.effects = await effects(); proof.fixturePins = await verifyDesktopEmulatedRuntimeFixture(fixture);
