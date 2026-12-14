@@ -185,9 +185,10 @@ export const RuntimeProviderManagementPanel = ({
       !accounts.error &&
       !accountRuntime.loading &&
       !accountRuntime.error);
+  const managementScopeReady = providerContextReady && accountReady;
   const [state, actions] = useRuntimeProviderManagement({
     runtimeId,
-    enabled: open && providerContextReady && accountReady,
+    enabled: open && managementScopeReady,
     // Paint the curated summary immediately (no live OpenCode host), then fill
     // the complete catalog in the background. OpenRouter/Vercel deep-links skip
     // this because they search the live directory by provider id.
@@ -199,7 +200,9 @@ export const RuntimeProviderManagementPanel = ({
       : runtimeRevision,
     connectionContextToken: accounts.connectionContextToken,
     loadViewOnEnable: false,
-    preserveViewRequestOnDisable: open && !providerContextReady,
+    // Keep only the requested Models view through both project and account resolution.
+    // The management hook still clears every previous-scope value while disabled.
+    preserveViewRequestOnDisable: open && !managementScopeReady,
     searchDirectoryOnQueryChange: searchInitialProviderDirectly,
     projectPath: effectiveProjectPath,
     initialProviderId,
@@ -328,9 +331,9 @@ export const RuntimeProviderManagementPanel = ({
       />
       <RuntimeProviderAccountContext.Provider value={accounts.connectionContextToken}>
         <RuntimeProviderManagementPanelView
-          state={providerContextReady ? state : maskRuntimeProviderStateForScope(state)}
+          state={managementScopeReady ? state : maskRuntimeProviderStateForScope(state)}
           actions={guardedActions}
-          disabled={disabled || !providerContextReady}
+          disabled={disabled || !managementScopeReady}
           projectPath={effectiveProjectPath}
           projectContextProjects={projectContextProjects}
           projectContextLoading={projectContextLoading || !projectContextResolved}

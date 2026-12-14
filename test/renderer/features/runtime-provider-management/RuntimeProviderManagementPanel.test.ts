@@ -7,6 +7,7 @@ import type { OpenCodeRuntimeStatus } from '@shared/types';
 
 const mocks = vi.hoisted(() => ({
   loadProjectPathProjects: vi.fn(),
+  loadAccountView: vi.fn(),
   useRuntimeProviderManagement: vi.fn(),
   nativeRuntimeStatus: null as
     | (Omit<OpenCodeRuntimeStatus, 'source'> & { source?: OpenCodeRuntimeStatus['source'] })
@@ -28,7 +29,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@renderer/api', () => ({
   api: {
     runtimeProviderManagement: {
-      loadView: async () => ({ schemaVersion: 1, runtimeId: 'opencode' }),
+      loadView: mocks.loadAccountView,
     },
   },
 }));
@@ -101,6 +102,8 @@ describe('RuntimeProviderManagementPanel', () => {
     mocks.fetchOpenCodeRuntimeStatus.mockClear();
     mocks.invalidateOpenCodeRuntimeStatus.mockClear();
     mocks.loadProjectPathProjects.mockReset();
+    mocks.loadAccountView.mockReset();
+    mocks.loadAccountView.mockResolvedValue({ schemaVersion: 1, runtimeId: 'opencode' });
     mocks.useRuntimeProviderManagement.mockReset();
     mocks.useRuntimeProviderManagement.mockReturnValue([
       {
@@ -250,6 +253,65 @@ describe('RuntimeProviderManagementPanel', () => {
         ([options]) => !options.enabled && options.projectPath === null
       )
     ).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it('retains the requested Models view through account hydration without showing the previous account', async () => {
+    const accountReply = { schemaVersion: 1, runtimeId: 'opencode' };
+    let finishAccount: ((value: typeof accountReply) => void) | undefined;
+    const pendingAccount = new Promise<typeof accountReply>((resolve) => {
+      finishAccount = resolve;
+    });
+    const oldView = { defaultModel: 'TEST-old/model' };
+    mocks.loadProjectPathProjects.mockResolvedValue([]);
+    mocks.loadAccountView.mockImplementation((input: { projectPath: string | null }) =>
+      input.projectPath === '/tmp/project-b' ? pendingAccount : Promise.resolve(accountReply)
+    );
+    mocks.useRuntimeProviderManagement.mockReturnValue([
+      {
+        view: oldView,
+        providers: [{ providerId: 'TEST-old' }],
+        directoryEntries: [{ providerId: 'TEST-old' }],
+        directoryLoaded: true,
+        directorySummary: false,
+        directoryRefreshing: false,
+        apiKeyValue: 'TEST-old-credential',
+      },
+      { cancelConnect: vi.fn(), refreshDirectory: vi.fn(), hydrateDirectory: vi.fn() },
+    ]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = (projectPath: string, open = true) =>
+      root.render(React.createElement(RuntimeProviderManagementPanel, {
+        runtimeId: 'opencode', open, projectPath,
+      }));
+    await act(async () => render('/tmp/project-a'));
+    expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]).toMatchObject({
+      enabled: true, projectPath: '/tmp/project-a', preserveViewRequestOnDisable: false,
+    });
+
+    await act(async () => render('/tmp/project-b'));
+    expect(mocks.loadAccountView).toHaveBeenCalledWith({
+      runtimeId: 'opencode', projectPath: '/tmp/project-b',
+    });
+    expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]).toMatchObject({
+      enabled: false, projectPath: '/tmp/project-b', preserveViewRequestOnDisable: true,
+    });
+    expect(mocks.viewProps.at(-1)).toMatchObject({
+      disabled: true, projectContextLoading: false, projectPath: '/tmp/project-b',
+      state: { view: null, providers: [], directoryEntries: [], apiKeyValue: '' },
+    });
+
+    await act(async () => { finishAccount?.(accountReply); });
+    expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]).toMatchObject({
+      enabled: true, projectPath: '/tmp/project-b', preserveViewRequestOnDisable: false,
+    });
+    expect(mocks.viewProps.at(-1)?.disabled).toBe(false);
+    await act(async () => render('/tmp/project-b', false));
+    expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]).toMatchObject({
+      enabled: false, preserveViewRequestOnDisable: false,
+    });
     await act(async () => root.unmount());
   });
 
