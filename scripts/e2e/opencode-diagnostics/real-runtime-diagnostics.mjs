@@ -279,6 +279,8 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.claudeStagesTruncated = false;
     }
     if (compatible) {
+      receipt.windowsMainAllocationTimings = [];
+      receipt.windowsMainAllocationTimingsTruncated = false;
       receipt.windowsPreallocationTimings = [];
       receipt.windowsPreallocationTimingsTruncated = false;
       receipt.windowsLaunchRefusals = [];
@@ -381,6 +383,44 @@ export async function readCreateCheckDiagnostics(userData) {
               if (receipt.windowsPreallocationTimings.length > 64) {
                 receipt.windowsPreallocationTimings.shift();
                 receipt.windowsPreallocationTimingsTruncated = true;
+              }
+            }
+            continue;
+          }
+          if (
+            compatible &&
+            row?.v === 1 &&
+            row.process === 'main' &&
+            row.level === 'diagnostic' &&
+            row.namespace === 'Host:WindowsAllocation' &&
+            typeof row.message === 'string' &&
+            row.message.startsWith('Windows Main allocation timing ')
+          ) {
+            const v = JSON.parse(row.message.slice('Windows Main allocation timing '.length));
+            if (
+              v &&
+              typeof v === 'object' &&
+              !Array.isArray(v) &&
+              Object.keys(v).sort().join(',') === 'elapsedMs,phase' &&
+              [
+                'entered',
+                'attachment-returned',
+                'admission-returned',
+                'launcher-started',
+                'launcher-returned',
+                'broker-returned',
+                'port-returned',
+                'pending-returned',
+                'retained',
+              ].includes(v.phase) &&
+              Number.isSafeInteger(v.elapsedMs) &&
+              v.elapsedMs >= 0 &&
+              v.elapsedMs <= 86_400_000
+            ) {
+              receipt.windowsMainAllocationTimings.push(v);
+              if (receipt.windowsMainAllocationTimings.length > 64) {
+                receipt.windowsMainAllocationTimings.shift();
+                receipt.windowsMainAllocationTimingsTruncated = true;
               }
             }
             continue;

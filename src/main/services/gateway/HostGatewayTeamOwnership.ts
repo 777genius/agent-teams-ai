@@ -22,6 +22,7 @@ import {
   gatewayModel,
   hostLaunchModel,
 } from './HostGatewayModelSelection';
+import { createHostGatewayOwnershipTiming } from './HostGatewayOwnershipTiming';
 import {
   confirmedHostRosterRevision,
   createHostRosterBindingRetirement,
@@ -113,13 +114,21 @@ export function createHostGatewayTeamOwnership(
           assertCurrent: () => undefined,
         };
       }
+      const observe = createHostGatewayOwnershipTiming();
+      observe('capture-started');
       const captured = await capture();
+      observe('capture-returned');
       const reads = requireReads(captured);
       const binding = reads.logicalConnection(reads.connection(selection));
       const logical = hostTeamSelectionKey(binding.handle.handleId);
+      observe('binding-returned');
+      observe('product-started');
       const product = await reads.product(logical);
       product.assertCurrent();
+      observe('product-returned');
+      observe('uniqueness-started');
       const owner = await find(reads, product.data.teamName);
+      observe('uniqueness-returned');
       if (!owner || owner.selection !== logical)
         throw new Error('Host team ownership changed. Refresh and retry.');
       return {

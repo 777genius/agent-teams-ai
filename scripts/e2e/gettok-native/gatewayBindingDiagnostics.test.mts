@@ -46,6 +46,18 @@ test('projects and bounds the original gateway read timings', async () => {
     assert.deepEqual(legacy.stages, [
       { readId: null, stage: value.stage, elapsedMs: value.elapsedMs },
     ]);
+    const ownership = { readId: 'b'.repeat(64), stage: 'product-returned', elapsedMs: 23000 };
+    await writeFile(
+      path.join(userData, 'logs', 'app-errors.ndjson'),
+      JSON.stringify({
+        v: 1,
+        process: 'main',
+        level: 'diagnostic',
+        namespace: 'Service:HostGatewayOwnership',
+        message: 'Host gateway ownership stage ' + JSON.stringify(ownership),
+      })
+    );
+    assert.deepEqual((await readGatewayBindingDiagnostics(userData)).stages, [ownership]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

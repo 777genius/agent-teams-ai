@@ -25,6 +25,7 @@ import {
   PreparedClaudeConnection,
   PreparedRuntimeTransport,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { createLogger } from '@shared/utils/logger';
 
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import {
@@ -244,6 +245,11 @@ export function captureMainWindowsCustody(
     })
   );
   const owner = new RetainedWindowsCustody({
+    observeAllocation: (phase, elapsedMs) =>
+      createLogger('Host:WindowsAllocation').diagnostic('Windows Main allocation timing', {
+        phase,
+        elapsedMs,
+      }),
     profileId: profile.profileId,
     originalLauncherSource: captureHostLauncherSource(profile),
     fingerprintOwner: rawOwner,

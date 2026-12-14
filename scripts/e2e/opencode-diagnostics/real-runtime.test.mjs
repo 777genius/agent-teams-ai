@@ -1070,3 +1070,35 @@ test('compatible profile projects only closed Windows preallocation timings', as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// Main allocation observations precede any staged native root or process input.
+// The collector keeps closed phase timings and excludes unrelated private fields.
+test('compatible profile retains bounded Main allocation phase observations', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'anthropic-compatible-status-state-'));
+  const userData = path.join(root, 'user-data');
+  try {
+    await mkdir(path.join(userData, 'logs'), { recursive: true });
+    const value = { phase: 'launcher-started', elapsedMs: 12 };
+    const record = (v) =>
+      JSON.stringify({
+        v: 1,
+        process: 'main',
+        level: 'diagnostic',
+        namespace: 'Host:WindowsAllocation',
+        message: 'Windows Main allocation timing ' + JSON.stringify(v),
+      });
+    await writeFile(
+      path.join(userData, 'logs', 'app-errors.ndjson'),
+      [record({ ...value, source: 'private' }), ...Array(65).fill(record(value))].join('\n')
+    );
+    const receipt = await readCreateCheckDiagnostics(userData);
+    assert.equal(receipt.windowsMainAllocationTimings.length, 64);
+    assert.equal(receipt.windowsMainAllocationTimingsTruncated, true);
+    assert.ok(
+      receipt.windowsMainAllocationTimings.every((v) => JSON.stringify(v) === JSON.stringify(value))
+    );
+    assert.equal(JSON.stringify(receipt).includes('private'), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

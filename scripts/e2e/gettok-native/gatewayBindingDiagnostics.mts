@@ -44,12 +44,23 @@ export async function readGatewayBindingDiagnostics(userData: string) {
             row?.v !== 1 ||
             row.process !== 'main' ||
             row.level !== 'diagnostic' ||
-            row.namespace !== 'Feature:GatewayProvider:IPC' ||
+            !['Feature:GatewayProvider:IPC', 'Service:HostGatewayOwnership'].includes(
+              row.namespace
+            ) ||
             typeof row.message !== 'string' ||
-            !row.message.startsWith('Gateway binding read stage ')
+            !(row.namespace === 'Service:HostGatewayOwnership'
+              ? row.message.startsWith('Host gateway ownership stage ')
+              : row.message.startsWith('Gateway binding read stage '))
           )
             continue;
-          const v = JSON.parse(row.message.slice('Gateway binding read stage '.length));
+          const v = JSON.parse(
+            row.message.slice(
+              (row.namespace === 'Service:HostGatewayOwnership'
+                ? 'Host gateway ownership stage '
+                : 'Gateway binding read stage '
+              ).length
+            )
+          );
           if (
             !v ||
             typeof v !== 'object' ||
@@ -58,6 +69,13 @@ export async function readGatewayBindingDiagnostics(userData: string) {
             typeof v.readId !== 'string' ||
             (!/^[a-f0-9]{64}$/.test(v.readId) && v.readId !== '[redacted]') ||
             ![
+              'capture-started',
+              'capture-returned',
+              'binding-returned',
+              'product-started',
+              'product-returned',
+              'uniqueness-started',
+              'uniqueness-returned',
               'admitted',
               'ownership-started',
               'ownership-returned',
