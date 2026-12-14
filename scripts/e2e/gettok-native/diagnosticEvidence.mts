@@ -15,7 +15,11 @@ export type NativeEvidenceWriter = (
 export async function retainDiagnosticEvidence(
   desktop: { evidence: NativeEvidenceWriter },
   name: string,
-  observe: (deadline: number) => unknown | Promise<unknown>
+  observe: (
+    deadline: number,
+    signal: AbortSignal,
+    elapsedDeadline: number
+  ) => unknown | Promise<unknown>
 ): Promise<void> {
   const controller = new AbortController();
   const deadline = Date.now() + 5_000;
@@ -30,7 +34,7 @@ export async function retainDiagnosticEvidence(
         }, 5_000);
       }),
       (async () => {
-        const value = await observe(deadline);
+        const value = await observe(deadline, controller.signal, elapsedDeadline);
         if (
           controller.signal.aborted ||
           Date.now() >= deadline ||
