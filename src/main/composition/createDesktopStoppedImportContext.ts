@@ -169,7 +169,15 @@ export function createDesktopAutomaticWorkSyncAdmission(
       // A configuration edit holds the roster lock too. Native lifecycle/Stop owners retain
       // their separate facts or non-roster operation lock through their synchronous event.
       if (
-        facts.slice(0, 3).some((row) => Object.values(row).some((value) => value > 0)) ||
+        // Waiting for a cross-team reply observes history; it does not own a native
+        // producer. Actual runtime, lifecycle and delivery ownership still qualify.
+        facts
+          .slice(0, 3)
+          .some((row, index) =>
+            Object.entries(row).some(
+              ([name, value]) => value > 0 && !(index === 0 && name === 'crossTeamReplies')
+            )
+          ) ||
         Object.entries(stop).some(([name, value]) => name !== 'rosterMutation' && value > 0) ||
         (busy && stop.rosterMutation === 0)
       )

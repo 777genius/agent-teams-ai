@@ -97,12 +97,14 @@ export function createLegacySourceWorkSyncAdmission(
     },
     run<T>(
       teamName: string,
-      operation: (admission: MemberWorkSyncTeamOperationAdmission) => Promise<T>
+      operation: (admission: MemberWorkSyncTeamOperationAdmission) => Promise<T>,
+      automatic = false
     ): Promise<T> {
       return enter(
         teamName,
         () => gate.run(teamName, operation),
-        () => Promise.reject(new MemberWorkSyncTeamQuiescedError(teamName))
+        () => Promise.reject(new MemberWorkSyncTeamQuiescedError(teamName)),
+        automatic
       );
     },
     async scan(teamNames: string[], operation: (teamName: string) => Promise<void>): Promise<void> {
@@ -110,7 +112,8 @@ export function createLegacySourceWorkSyncAdmission(
         await enter(
           teamName,
           () => operation(teamName),
-          () => Promise.resolve()
+          () => Promise.resolve(),
+          true
         );
     },
     createRouter(

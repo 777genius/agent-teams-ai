@@ -656,9 +656,23 @@ function physicalUi() {
 }
 async function stopImportedTeam(f: Fixture): Promise<void> {
   assert(cdp && f.host);
-  const live = [];
-  for (const team of [f.host.a, f.host.b])
-    if (await hostProductRead<boolean>('processAlive', team.key)) live.push(team);
+  const pendingRuntimeRead = (error: unknown) =>
+    /^Error: (?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(String(error)) ||
+    /^Error: HostTeamOperationError: Host runtime state unavailable \(not-dispatched\)(?:\n|$)/.test(String(error));
+  // An accepted launch may still be starting. A refused read proves neither
+  // presence nor release, so wait for the original runtime view before Stop.
+  const live = await observeUntil('original Host runtime state settles before Stop', async () => {
+    const running = [];
+    for (const team of [f.host!.a, f.host!.b]) {
+      try {
+        if (await hostProductRead<boolean>('processAlive', team.key)) running.push(team);
+      } catch (error) {
+        if (pendingRuntimeRead(error)) return null;
+        throw error;
+      }
+    }
+    return running;
+  }, SCHEDULED_RUN_SETTLE_MS);
   if (live.length) {
     const selected = live[0]!;
     await selectProject(f, selected === f.host.a ? 'project-a' : 'project-b');
@@ -670,7 +684,14 @@ async function stopImportedTeam(f: Fixture): Promise<void> {
   }
   await observeUntil('original Host project copy stopped', async () => {
     for (const team of [f.host!.a, f.host!.b]) {
-      if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+      try {
+        if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+      } catch (error) {
+        // Ordinary Stop can invalidate an overlapping read. Observe again within
+        // this same deadline; a refused read never establishes process release.
+        if (pendingRuntimeRead(error)) return null;
+        throw error;
+      }
     }
     const current = nativeProcesses.sample();
     for (const original of nativeObservations.flatMap(row => [...row.processes, ...row.custodians]))
@@ -706,7 +727,26 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
     assert(lead && lead.name === 'team-lead');
     const selected = launch.members.find(member => member.memberId === lead.memberId)!;
     assert(selected?.generation && selected.nativeReady && selected.usable);
+    let approvedRequestId: string | undefined;
     const runtime = await observeUntil('same-generation scheduled native input completed', async () => {
+      // Manual project permissions remain enabled. Approve only the nonce-bound identity
+      // command through the ordinary Sheet; never persist an Allow all setting.
+      if (scheduledNativeProof && !approvedRequestId) {
+        const pending = await cdp!.evaluate(`window.__agentTeamsDevStore.getState().pendingApprovals.map(
+          ({requestId,teamName,source,toolName,toolInput}) => ({requestId,teamName,source,toolName,command:toolInput?.command}))`) as
+          { requestId: string; teamName: string; source: string; toolName: string; command?: string }[];
+        if (pending.length) {
+          assert.equal(pending.length, 1, 'Only the scheduled identity command may await approval');
+          const approval = pending[0]!;
+          assert.equal(approval.teamName, team.key);
+          assert.equal(approval.source, lead.name);
+          assert.equal(approval.toolName, 'Bash');
+          assert.equal(approval.command, scheduledIdentityCommand(scheduledNativeProof));
+          await nativeSelection!.assertCurrent();
+          await physicalUi().click('div.fixed button', 'Allow only the scheduled native identity command', 'Allow');
+          approvedRequestId = approval.requestId;
+        }
+      }
       const value = await hostRead<BackendRuntimeSnapshot>(team, 'runtime.read', {
         memberId: lead.memberId, expectedGeneration: selected.generation });
       assert.equal(value.generation, selected.generation);
@@ -747,8 +787,21 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
     // Restore the pending task left by the former denying fixture through the normal user API.
     // This is scenario cleanup, never a claim that the model completed the task.
     assert(cdp);
-    await cdp.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
-      await api.teams.updateTaskStatus(${desktopJsLiteral(team.key)},${desktopJsLiteral(run.linkedTaskId)},'pending');})()`);
+    await observeUntil('post-Stop task cleanup target settles before dispatch', async () => {
+      try {
+        await cdp!.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
+          await api.teams.updateTaskStatus(${desktopJsLiteral(team.key)},${desktopJsLiteral(run.linkedTaskId)},'pending');})()`);
+        return true;
+      } catch (error) {
+        const failure = String(error);
+        // This exact renderer resolve stack precedes upload and mutation in execute().
+        // Other errors, including uncertain mutation receipts, must never be retried.
+        if (/^Error: (?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(failure) &&
+          /at async Object.resolve .*createHostTeamsApi/.test(failure) &&
+          /at async execute .*createHostTeamMutations/.test(failure)) return null;
+        throw error;
+      }
+    });
     const task = (await hostRead<BackendTeamSnapshot>(team, 'team.snapshot')).tasks.find(row => row.id === run.linkedTaskId);
     assert.equal(task?.status, 'pending'); assert.equal(task?.owner, 'team-lead');
     assert.equal(task?.prompt, 'SCHEDULED_PROJECT_A_PROMPT');

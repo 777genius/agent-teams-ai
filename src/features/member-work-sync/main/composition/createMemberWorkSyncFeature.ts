@@ -1,5 +1,4 @@
 import {
-  MemberWorkSyncDiagnosticsReader,
   MemberWorkSyncMetricsReader,
   MemberWorkSyncNudgeDispatcher,
   type MemberWorkSyncNudgeDispatchSummary,
@@ -55,12 +54,14 @@ import {
   normalizeRecoveryTaskRefs,
 } from './memberWorkSyncFeatureContracts';
 import {
-  getStatusStalenessDiagnostics,
   statusNeedsBackgroundRefresh,
   uniqueMemberWorkSyncTeamNames,
 } from './memberWorkSyncFeatureStatusRefresh';
 import { MemberWorkSyncTeamDeletionCoordinator } from './MemberWorkSyncTeamDeletionCoordinator';
-import { refreshMemberWorkSyncStatus } from './refreshMemberWorkSyncStatus';
+import {
+  readMemberWorkSyncStatusWithRefresh,
+  refreshMemberWorkSyncStatus,
+} from './refreshMemberWorkSyncStatus';
 
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
 export {
@@ -69,7 +70,6 @@ export {
   type MemberWorkSyncProofMissingRecoveryScheduleRequest,
   type MemberWorkSyncProofMissingRecoveryScheduleResult,
 } from './memberWorkSyncFeatureContracts';
-import type { MemberWorkSyncStatus, MemberWorkSyncStatusRequest } from '../../contracts';
 import type {
   MemberWorkSyncBusySignalPort,
   MemberWorkSyncLoggerPort,
@@ -399,27 +399,30 @@ export function createMemberWorkSyncFeature(deps: {
         ? createScheduledTeamDispatchSignal(teamName, options.signal)
         : null;
       try {
-        const teamSummary = await sourceAdmission.run(teamName, (admission) =>
-          dispatchNudgesForAdmittedTeam(
-            teamName,
-            claimedBy,
-            {
-              trackSettling: (work) => {
-                options.trackSettling?.(work);
-                return admission.trackSettling(work);
+        const teamSummary = await sourceAdmission.run(
+          teamName,
+          (admission) =>
+            dispatchNudgesForAdmittedTeam(
+              teamName,
+              claimedBy,
+              {
+                trackSettling: (work) => {
+                  options.trackSettling?.(work);
+                  return admission.trackSettling(work);
+                },
               },
-            },
-            {
-              ...(options.refreshBackgroundStaleStatuses != null
-                ? { refreshBackgroundStaleStatuses: options.refreshBackgroundStaleStatuses }
-                : {}),
-              ...(scheduledSignal?.signal
-                ? { signal: scheduledSignal.signal }
-                : options.signal
-                  ? { signal: options.signal }
+              {
+                ...(options.refreshBackgroundStaleStatuses != null
+                  ? { refreshBackgroundStaleStatuses: options.refreshBackgroundStaleStatuses }
                   : {}),
-            }
-          )
+                ...(scheduledSignal?.signal
+                  ? { signal: scheduledSignal.signal }
+                  : options.signal
+                    ? { signal: options.signal }
+                    : {}),
+              }
+            ),
+          options.scheduled === true
         );
         summary = addNudgeDispatchSummaries(summary, teamSummary);
       } catch (error) {
@@ -552,8 +555,10 @@ export function createMemberWorkSyncFeature(deps: {
             })
           ),
         observeDue: async (teamName) => {
-          await sourceAdmission.run(teamName, (admission) =>
-            refreshBackgroundStaleStatuses(teamName, bindDeps(teamName, admission))
+          await sourceAdmission.run(
+            teamName,
+            (admission) => refreshBackgroundStaleStatuses(teamName, bindDeps(teamName, admission)),
+            true
           );
         },
         logger: deps.logger,
@@ -568,43 +573,6 @@ export function createMemberWorkSyncFeature(deps: {
     nudgeDispatchScheduler?.start();
   };
   if (deps.startBackground !== false) startBackground();
-
-  const readStatusWithStaleRefresh = async (
-    request: MemberWorkSyncStatusRequest,
-    bound: MemberWorkSyncUseCaseDeps
-  ): Promise<MemberWorkSyncStatus> => {
-    const { status, stored } = await new MemberWorkSyncDiagnosticsReader(bound).read(request);
-    const stalenessDiagnostics = getStatusStalenessDiagnostics(status, clock.now().getTime());
-    if ((!stored && status.state === 'inactive') || stalenessDiagnostics.length === 0) {
-      return status;
-    }
-    if (
-      stalenessDiagnostics.some((diagnostic) => diagnostic !== 'caught_up_stale_refresh_enqueued')
-    ) {
-      try {
-        return await new MemberWorkSyncReconciler(bound).execute(request, {
-          reconciledBy: 'request',
-          triggerReasons: ['manual_refresh'],
-        });
-      } catch (error) {
-        deps.logger?.warn('member work sync synchronous status refresh failed', {
-          teamName: status.teamName,
-          memberName: status.memberName,
-          diagnostics: stalenessDiagnostics,
-          error: String(error),
-        });
-      }
-    }
-    queue.enqueue({
-      teamName: status.teamName,
-      memberName: status.memberName,
-      triggerReason: 'manual_refresh',
-    });
-    return {
-      ...status,
-      diagnostics: [...new Set([...status.diagnostics, ...stalenessDiagnostics])],
-    };
-  };
 
   const scheduleProofMissingRecovery = async (
     request: MemberWorkSyncProofMissingRecoveryScheduleRequest
@@ -713,7 +681,12 @@ export function createMemberWorkSyncFeature(deps: {
     startBackground,
     getStatus: (request) =>
       sourceAdmission.run(request.teamName, (admission) =>
-        readStatusWithStaleRefresh(request, bindDeps(request.teamName, admission))
+        readMemberWorkSyncStatusWithRefresh({
+          request,
+          deps: bindDeps(request.teamName, admission),
+          automaticAllowed: deps.allowAutomaticEvent?.(request.teamName) ?? true,
+          enqueue: (status) => queue.enqueue({ ...status, triggerReason: 'manual_refresh' }),
+        })
       ),
     refreshStatus: (request) =>
       refreshMemberWorkSyncStatus({

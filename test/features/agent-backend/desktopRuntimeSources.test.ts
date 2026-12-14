@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, expect, it, vi } from 'vitest';
+import { withCurrentRuntimeConfiguration } from '../../../src/features/agent-backend/main/application/refreshCapturedRuntimeConfiguration';
 
 import { CapturedRuntimeSourceCurrentHeldError } from '../../../src/features/agent-backend/main';
 import { DesktopBackendFeature } from '../../../src/features/agent-backend/main/composition/DesktopBackendFeature';
@@ -956,4 +957,36 @@ it('cold base management with absent transport keeps its original control withou
   const retained = await cold.captureRuntimeSources('TEST-context', f.root, 'claude');
   expect(await retained.current()).toEqual(original);
   expect(await retained.retained()).toEqual([original]);
+});
+
+/** A catalog refresh cannot retire a current source while its finite capture derives material. */
+it('keeps overlapping source refresh behind capture without blocking an independent owner', async () => {
+  const original = {};
+  const sibling = {};
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let revision = 1;
+  const capture = withCurrentRuntimeConfiguration([original, sibling], async () => {
+    entered();
+    await hold;
+    expect(revision).toBe(1);
+  });
+  await started;
+  const refresh = withCurrentRuntimeConfiguration([sibling, original], async () => { revision = 2; });
+  await withCurrentRuntimeConfiguration([{}], async () => { expect(revision).toBe(1); });
+  expect(revision).toBe(1);
+  release();
+  await Promise.all([capture, refresh]);
+  expect(revision).toBe(2);
+});
+
+/** An original failed command releases its reservation; it cannot poison later source refresh. */
+it('releases a failed source capture before the next original operation', async () => {
+  const original = {};
+  const capture = withCurrentRuntimeConfiguration([original], async () => { throw new Error('TEST capture refused'); });
+  const refresh = withCurrentRuntimeConfiguration([original], async () => 'TEST refreshed');
+  await expect(capture).rejects.toThrow('TEST capture refused');
+  await expect(refresh).resolves.toBe('TEST refreshed');
 });

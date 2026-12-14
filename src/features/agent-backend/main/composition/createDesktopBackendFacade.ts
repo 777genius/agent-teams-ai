@@ -8,6 +8,7 @@ import {
 } from '../application/backendBinding';
 import { runHostTeamOperation } from '../application/HostTeamOperations';
 import { capturedTeamModelProbeRootId } from '../application/prepareCapturedTeamModels';
+import { withCurrentRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
 import { requestWithLocalModelReadiness } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedRosterCommands } from '../infrastructure/CapturedRosterCommands';
 
@@ -100,48 +101,65 @@ export function createDesktopBackendFacade(
             payload: captured.payload,
           },
           async (observeRoster) =>
-            requestWithLocalModelReadiness(
-              async () => router,
-              handle,
-              await prepareCapturedRuntimeTransport(context, router, handle, captured, definition),
-              definition,
-              {
-                requestTimeoutMs: context.clients.get(ownerKey(definition.owner))?.client.profile
-                  .requestTimeoutMs,
-                intents: context.options.modelIntents,
-                rosterCommands,
-                admitTeamBudget: context.options.assertTeamBudgetAdmission
-                  ? (owner, request) => admitCapturedTeamBudget(context, owner, handle, request)
-                  : undefined,
-                ...(observeRoster
-                  ? {
-                      observeLiveRosterCapture: async ({
-                        liveRosterCapture,
-                        projectDefinition,
-                      }) => {
-                        assertBackendRequestGuard(captured.guard);
-                        const matches = context
-                          .definitions()
-                          .filter(
-                            (row) =>
-                              row.contextId === definition.contextId &&
-                              ownerKey(row.owner) === ownerKey(definition.owner) &&
-                              row.scope.teamId === liveRosterCapture.teamId &&
-                              (projectDefinition
-                                ? row.projectContext?.logicalHandleId === handle.handleId
-                                : row.handleId === handle.handleId)
-                          );
-                        if (matches.length !== 1 || context.sealed || context.router !== router)
-                          throw new BackendRoutingError('hold', 'unknown');
-                        const execution = { handleId: matches[0].handleId };
-                        if (!context.authorizeHandle(definition.contextId, execution))
-                          throw new BackendRoutingError('forbidden', 'unknown');
-                        await observeRoster(liveRosterCapture, execution);
-                        assertBackendRequestGuard(captured.guard, 'unknown');
-                      },
-                    }
-                  : {}),
-              }
+            withCurrentRuntimeConfiguration(
+              captured.method === 'team.launch.capture'
+                ? (context.descriptor?.management ?? []).filter(
+                    (row) =>
+                      row.runtimeId === 'claude' &&
+                      row.contextId === definition.contextId &&
+                      ownerKey(row.owner) === ownerKey(definition.owner)
+                  )
+                : [],
+              async () =>
+                requestWithLocalModelReadiness(
+                  async () => router,
+                  handle,
+                  await prepareCapturedRuntimeTransport(
+                    context,
+                    router,
+                    handle,
+                    captured,
+                    definition
+                  ),
+                  definition,
+                  {
+                    requestTimeoutMs: context.clients.get(ownerKey(definition.owner))?.client
+                      .profile.requestTimeoutMs,
+                    intents: context.options.modelIntents,
+                    rosterCommands,
+                    admitTeamBudget: context.options.assertTeamBudgetAdmission
+                      ? (owner, request) => admitCapturedTeamBudget(context, owner, handle, request)
+                      : undefined,
+                    ...(observeRoster
+                      ? {
+                          observeLiveRosterCapture: async ({
+                            liveRosterCapture,
+                            projectDefinition,
+                          }) => {
+                            assertBackendRequestGuard(captured.guard);
+                            const matches = context
+                              .definitions()
+                              .filter(
+                                (row) =>
+                                  row.contextId === definition.contextId &&
+                                  ownerKey(row.owner) === ownerKey(definition.owner) &&
+                                  row.scope.teamId === liveRosterCapture.teamId &&
+                                  (projectDefinition
+                                    ? row.projectContext?.logicalHandleId === handle.handleId
+                                    : row.handleId === handle.handleId)
+                              );
+                            if (matches.length !== 1 || context.sealed || context.router !== router)
+                              throw new BackendRoutingError('hold', 'unknown');
+                            const execution = { handleId: matches[0].handleId };
+                            if (!context.authorizeHandle(definition.contextId, execution))
+                              throw new BackendRoutingError('forbidden', 'unknown');
+                            await observeRoster(liveRosterCapture, execution);
+                            assertBackendRequestGuard(captured.guard, 'unknown');
+                          },
+                        }
+                      : {}),
+                  }
+                )
             )
         );
       },

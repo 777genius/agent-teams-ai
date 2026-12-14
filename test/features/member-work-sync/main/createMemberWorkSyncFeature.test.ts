@@ -2206,6 +2206,67 @@ describe('createMemberWorkSyncFeature composition', () => {
     }
   });
 
+  it('keeps passive unowned history diagnostics free of report credentials and stale writes', async () => {
+    const teamsBasePath = path.join(makeTempRoot(), 'teams');
+    const teamName = 'unowned-history';
+    const memberName = 'bob';
+    const schedulers: MemberWorkSyncNudgeDispatchScheduler[] = [];
+    const schedulerStart = vi.spyOn(MemberWorkSyncNudgeDispatchScheduler.prototype, 'start')
+      .mockImplementation(function (this: MemberWorkSyncNudgeDispatchScheduler) { schedulers.push(this); });
+    const feature = createMemberWorkSyncFeature({
+      teamsBasePath,
+      listLifecycleActiveTeamNames: async () => [teamName],
+      isManagedByThisProfile: async () => true,
+      lifecycleIdentity: createTestWorkSyncIdentity(),
+      startBackground: false,
+      allowAutomaticEvent: () => false,
+      configReader: {
+        getConfig: vi.fn(async () => ({ name: teamName, members: [{ name: memberName }] })),
+      } as never,
+      taskReader: {
+        getTasks: vi.fn(async () => [{
+          id: 'task-1', displayId: '11111111', subject: 'Saved history',
+          status: 'pending', owner: memberName,
+        }]),
+      } as never,
+      kanbanManager: {
+        getState: vi.fn(async () => ({ teamName, reviewers: [], tasks: {} })),
+      } as never,
+      membersMetaStore: { getMembers: vi.fn(async () => []) } as never,
+    });
+    try {
+      const paths = new MemberWorkSyncStorePaths(teamsBasePath);
+      const request = { teamName, memberName };
+      const startupScan = vi.spyOn(MemberWorkSyncTeamChangeRouter.prototype, 'enqueueStartupScan');
+      try {
+        await feature.enqueueStartupScan([teamName]);
+        expect(startupScan).not.toHaveBeenCalled();
+      } finally {
+        startupScan.mockRestore();
+      }
+      const observed = await feature.getStatus(request);
+      expect(observed.reportToken).toBeUndefined();
+      expect(fs.existsSync(paths.getReportTokenSecretPath(teamName))).toBe(false);
+
+      // An explicit refresh remains available, but a later passive read must not
+      // replace its stale stored observation or reissue its original credential.
+      const authored = await feature.refreshStatus(request);
+      const store = new JsonMemberWorkSyncStore(paths);
+      const stale = { ...authored, evaluatedAt: new Date(Date.now() - 6 * 60_000).toISOString() };
+      await store.write(stale);
+      const before = await fs.promises.readFile(paths.getReportTokenSecretPath(teamName), 'utf8');
+      feature.startBackground();
+      expect(schedulers).toHaveLength(1);
+      await schedulers[0]!.runOnce();
+      expect(await feature.getStatus(request)).toEqual(stale);
+      expect(await store.read(request)).toEqual(stale);
+      expect(await fs.promises.readFile(paths.getReportTokenSecretPath(teamName), 'utf8')).toBe(before);
+    } finally {
+      await feature.dispose();
+      schedulerStart.mockRestore();
+    }
+  });
+
   it('observes stale member work before the team is ready for nudge dispatch', async () => {
     const claudeRoot = makeTempRoot();
     setClaudeBasePathOverride(claudeRoot);

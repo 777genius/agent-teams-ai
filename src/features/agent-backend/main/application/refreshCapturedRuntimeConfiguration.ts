@@ -21,18 +21,37 @@ export async function refreshCapturedRuntimeConfiguration(
   selection?: object
 ) {
   if (!selection) return refreshConfiguration(sources);
-  const queue = preparations.get(selection) ?? { tail: Promise.resolve(), pending: 0 };
-  if (queue.pending >= 32) throw new BackendRoutingError('hold', 'not-dispatched');
-  // Serialize preparation only. Every caller keeps its own original source and guard.
-  const pending = queue.tail.catch(() => {}).then(() => refreshConfiguration(sources));
-  queue.tail = pending;
-  queue.pending++;
-  preparations.set(selection, queue);
+  return withCurrentRuntimeConfiguration([selection], () => refreshConfiguration(sources));
+}
+
+/** A finite capture keeps these original source selections stable against management refresh.
+ * Reservations for overlapping selections are atomic, so independent owners remain concurrent
+ * and callers cannot invert an acquisition order. Every original operation retains its guard.
+ */
+export async function withCurrentRuntimeConfiguration<T>(
+  selections: readonly object[],
+  operation: () => Promise<T>
+): Promise<T> {
+  const originals = [...new Set(selections)];
+  if (originals.length === 0) return operation();
+  const queues = originals.map(
+    (selection) => preparations.get(selection) ?? { tail: Promise.resolve(), pending: 0 }
+  );
+  if (queues.some((queue) => queue.pending >= 32))
+    throw new BackendRoutingError('hold', 'not-dispatched');
+  const pending = Promise.all(queues.map((queue) => queue.tail.catch(() => {}))).then(operation);
+  for (const [index, queue] of queues.entries()) {
+    queue.tail = pending;
+    queue.pending++;
+    preparations.set(originals[index]!, queue);
+  }
   try {
     return await pending;
   } finally {
-    if (--queue.pending === 0 && preparations.get(selection) === queue)
-      preparations.delete(selection);
+    for (const [index, queue] of queues.entries()) {
+      if (--queue.pending === 0 && preparations.get(originals[index]!) === queue)
+        preparations.delete(originals[index]!);
+    }
   }
 }
 
