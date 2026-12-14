@@ -51,7 +51,7 @@ export interface HostSelectionInputs {
   claudePath?: string;
   /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
   codexPath?: string;
-  /** Optional pinned OpenCode CLI; account data stays with the user, config is app-owned. */
+  /** Pinned V1 CLI or qualified V2 executor; account data stays with the user. */
   opencodePath?: string;
   openCodePublicProviders?: Record<string, unknown>;
   /** Measured canonical V1 version or verified V2 engine revision. */
