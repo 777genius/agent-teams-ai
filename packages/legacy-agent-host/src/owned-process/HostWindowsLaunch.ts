@@ -1,5 +1,5 @@
+import { createWindowsLaunchRefusalDiagnostic } from './HostWindowsLaunchDiagnostic.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { channel } from 'node:diagnostics_channel';
 import { performance } from 'node:perf_hooks';
 import { Writable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
@@ -17,12 +17,9 @@ import {
   captureRemoteLaunchSpec,
   stageRemoteLaunch,
   prepareRemoteLaunch,
-} from './HostWindowsServices.js';
-import type {
-  LaunchPhase,
-  LaunchRefusal,
-  LaunchCheckSite,
-  RemoteLaunchPreparation,
+  type LaunchPhase,
+  type LaunchCheckSite,
+  type RemoteLaunchPreparation,
 } from './HostWindowsServices.js';
 export { windowsBrokerReference } from './HostWindowsServices.js';
 import { captureWindowsLauncher } from './capturedWindowsLauncher.js';
@@ -187,7 +184,6 @@ export interface HostLauncherPreparation {
 }
 
 const DRAIN_REPLY_RESERVE_MS = 100;
-const refusalChannel = channel('agent-teams.legacy-host.first-refusal');
 export interface RetainedWindowsLaunchPort extends OwnedLaunchPort {
   readonly registeredProcesses: WindowsRegisteredProcessPort;
   originalLauncher(profile: NativeProcessProfile): CapturedWindowsLauncher;
@@ -232,16 +228,26 @@ export class HostWindowsLaunch {
     parentDeadlineMs?: number;
   }): HostLauncherPreparation {
     const observe = (phase: WindowsLauncherPreparationPhase) => {
-      try { input.observePreparation?.(phase); } catch { /* Observation cannot replace original preparation. */ }
+      try {
+        input.observePreparation?.(phase);
+      } catch {
+        /* Observation cannot replace original preparation. */
+      }
     };
     observe('prepare-win-local-failed');
-    const now = performance.now(), epoch = Date.now();
-    const deadline = input.parentDeadlineMs === undefined ? undefined : now + input.parentDeadlineMs - epoch;
+    const now = performance.now(),
+      epoch = Date.now();
+    const deadline =
+      input.parentDeadlineMs === undefined ? undefined : now + input.parentDeadlineMs - epoch;
     if (deadline !== undefined && !Number.isFinite(deadline)) unavailable();
     if (Object.hasOwn(input, 'selection') && input.selection === undefined) unavailable();
-    const header = input.identity, assertOriginal = input.assertOriginal, assertPreparing = input.assertPreparing;
-    const selection = input.selection === undefined ? undefined
-      : hostLauncherSourceSelectionSchema.parse(structuredClone(input.selection));
+    const header = input.identity,
+      assertOriginal = input.assertOriginal,
+      assertPreparing = input.assertPreparing;
+    const selection =
+      input.selection === undefined
+        ? undefined
+        : hostLauncherSourceSelectionSchema.parse(structuredClone(input.selection));
     const stable = () => {
       header.assertCurrent();
       assertVoid(assertOriginal);
@@ -255,7 +261,8 @@ export class HostWindowsLaunch {
     };
     preparing();
     observe('prepare-win-bridge-failed');
-    const client = this.connected(), capability = randomUUID();
+    const client = this.connected(),
+      capability = randomUUID();
     observe('prepare-win-request-failed');
     const flight = client.qualifyLauncher(() => {
       preparing();
@@ -268,14 +275,18 @@ export class HostWindowsLaunch {
     }, deadline);
     const result = flight.result.then(async (reply) => {
       if (reply.status !== 'completed') {
-        observe(reply.status === 'refused' ? 'prepare-win-reply-refused' : 'prepare-win-reply-unknown');
+        observe(
+          reply.status === 'refused' ? 'prepare-win-reply-refused' : 'prepare-win-reply-unknown'
+        );
         return unavailable();
       }
       if (reply.value.operation !== 'qualify-launcher') {
-        observe('prepare-win-reply-invalid'); return unavailable();
+        observe('prepare-win-reply-invalid');
+        return unavailable();
       }
       if (reply.value.outcome.state !== 'prepared') {
-        observe('prepare-win-reply-unavailable'); return unavailable();
+        observe('prepare-win-reply-unavailable');
+        return unavailable();
       }
       observe('prepare-win-settlement-failed');
       const settlement = await flight.settlement;
@@ -283,7 +294,13 @@ export class HostWindowsLaunch {
       observe('prepare-win-post-failed');
       preparing();
       return new PreparedHostLauncher(
-        preparedLauncherIssuer, this, client, header, reply.value.outcome.launcher, selection, stable
+        preparedLauncherIssuer,
+        this,
+        client,
+        header,
+        reply.value.outcome.launcher,
+        selection,
+        stable
       );
     });
     return Object.freeze({ result, settlement: flight.settlement, assertOriginal: stable });
@@ -395,7 +412,6 @@ class RemotePending implements PreparedOwnedProcess {
   private stageQueued = false;
   private staged = false;
   private phase: LaunchPhase = 'capture';
-  private refusalObserved = false;
   private sealed = false;
   private resumed = false;
   private exit: RootExit | undefined;
@@ -513,30 +529,13 @@ class RemotePending implements PreparedOwnedProcess {
     throw new Error('Original Main retains physical cleanup');
   }
 
-  private readonly refuse = (
-    reason: LaunchRefusal,
-    deadlineExpired: true | null = null,
-    checkSite: LaunchCheckSite = null
-  ): void => {
-    if (this.refusalObserved) return;
-    this.refusalObserved = true;
-    if (refusalChannel.hasSubscribers)
-      try {
-        refusalChannel.publish({
-          kind: 'native',
-          capability: this.key,
-          phase: this.phase,
-          reason,
-          dispatched: this.dispatched,
-          staged: this.staged,
-          rootCaptured: this.rootIdentity !== undefined,
-          deadlineExpired,
-          checkSite,
-        });
-      } catch {
-        /* The original refusal remains authoritative. */
-      }
-  };
+  private readonly refuse = createWindowsLaunchRefusalDiagnostic(() => ({
+    capability: this.key,
+    phase: this.phase,
+    dispatched: this.dispatched,
+    staged: this.staged,
+    rootCaptured: this.rootIdentity !== undefined,
+  }));
   private assertInput(preparing = false, checkSite: LaunchCheckSite = null): void {
     if (this.sealed) {
       if (preparing) this.refuse('sealed', null, checkSite);

@@ -115,6 +115,9 @@ export function createCapturedHostDiagnostics(hostPid: () => number | undefined)
           ...observation,
           hostPid: pid,
         });
+    },
+    (observation) => {
+      createLogger('Host:WindowsLaunch').diagnostic('Windows launch refusal', observation);
     }
   );
 }
