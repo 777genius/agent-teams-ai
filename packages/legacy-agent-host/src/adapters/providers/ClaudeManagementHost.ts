@@ -48,8 +48,13 @@ export class ClaudeManagementHost {
       if (!stat.isDirectory()) throw new ManagementCommandError('invalid');
       this.roots.set(root, { dev: stat.dev, ino: stat.ino });
     }
-    this.custody = createProcess({ ...this.profile,
-      environment: connection?.environment(this.profile.environment) ?? this.profile.environment }, () => this.current());
+    this.custody = createProcess(
+      {
+        ...this.profile,
+        environment: connection?.environment(this.profile.environment) ?? this.profile.environment,
+      },
+      () => this.current()
+    );
   }
 
   private current(allowSealed = false): boolean {
@@ -74,7 +79,8 @@ export class ClaudeManagementHost {
         {
           cwd: this.profile.cwd,
           executablePath: this.profile.executable.path,
-          environment: this.connection?.environment(this.profile.environment) ?? { ...this.profile.environment },
+          environment:
+            this.connection?.environment(this.profile.environment) ?? { ...this.profile.environment },
           configNamespace: this.profile.configNamespace,
           ...(this.profile.settingSources
             ? { settingSources: [...this.profile.settingSources] }
@@ -119,7 +125,8 @@ export class ClaudeManagementHost {
         {
           cwd: this.profile.cwd,
           executablePath: this.profile.executable.path,
-          environment: this.connection?.environment(this.profile.environment) ?? { ...this.profile.environment },
+          environment:
+            this.connection?.environment(this.profile.environment) ?? { ...this.profile.environment },
           configNamespace: this.profile.configNamespace,
           ...(this.profile.settingSources
             ? { settingSources: [...this.profile.settingSources] }
@@ -130,8 +137,8 @@ export class ClaudeManagementHost {
           ...(options?.context === undefined ? {} : { context: options.context }),
           launch: this.custody.launch,
           confirmStopped: () => this.close(),
-          observeRefusal: reason => this.diagnostic('host-probe-result',
-            new Error(`claude.probe.refused.${reason}`)),
+          observeRefusal: (reason) =>
+            this.diagnostic('host-probe-result', new Error(`claude.probe.refused.${reason}`)),
           canSubmit: () => {
             const current = this.current();
             if (!current)
@@ -141,15 +148,20 @@ export class ClaudeManagementHost {
         },
         AbortSignal.any([this.abort.signal, signal])
       );
-      this.diagnostic('host-probe-result',
-        new Error(result ? 'claude.probe.confirmed' : 'claude.probe.refused'));
+      this.diagnostic(
+        'host-probe-result',
+        new Error(result ? 'claude.probe.confirmed' : 'claude.probe.refused')
+      );
       return result;
     });
   }
 
   private async run<T>(stage: 'metadata' | 'probe', action: () => Promise<T>): Promise<T> {
     if (this.used || !this.current()) {
-      this.diagnostic(stage === 'probe' ? 'host-probe-guard' : 'host-metadata-guard', new ManagementCommandError('held'));
+      this.diagnostic(
+        stage === 'probe' ? 'host-probe-guard' : 'host-metadata-guard',
+        new ManagementCommandError('held')
+      );
       throw new ManagementCommandError('held');
     }
     this.used = true;
@@ -178,11 +190,27 @@ export class ClaudeManagementHost {
   close(): Promise<boolean> {
     if (this.closing) return this.closing;
     this.sealed = true;
-    // Cache before entering custody ports; reentrant close joins the same stop budget.
-    this.closing = Promise.resolve().then(() => {
-      this.custody.seal();
-      return this.custody.confirmStopped();
-    }).finally(() => { this.abort.abort(); });
-    return this.closing;
+    // Cache before entering custody ports so reentrant callers share this attempt.
+    // An unconfirmed/failed attempt is not a terminal custody fact: Windows may
+    // finish the suspended preparation after the first stop request and its
+    // retained port deliberately supports a later bounded reconciliation.
+    const closing = Promise.resolve()
+      .then(() => {
+        this.custody.seal();
+        return this.custody.confirmStopped();
+      })
+      .finally(() => {
+        this.abort.abort();
+      });
+    this.closing = closing;
+    void closing.then(
+      (confirmed) => {
+        if (!confirmed && this.closing === closing) this.closing = undefined;
+      },
+      () => {
+        if (this.closing === closing) this.closing = undefined;
+      }
+    );
+    return closing;
   }
 }
