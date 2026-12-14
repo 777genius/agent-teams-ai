@@ -28,6 +28,7 @@ import { captureSavedTeamModelProbe, readSavedTeamModelConfiguration } from '../
 import { executeTeamModelProbe, teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
 import { captureRuntimeSourceMaterial, runtimeCaptureMaterialRecipes } from '../dist/composition/runtimeCaptureSource.js';
 import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
+import { PreparedClaudeConnection, captureClaudeConnectionFile } from '../dist/management/claudeConnection.js';
 import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
@@ -3017,4 +3018,42 @@ test('saved probe cost observation preserves original errors and refuses to rest
       })(t), error => error === originalError);
     } finally { brokenSink.mock.restore(); }
   } finally { Object.defineProperty(fs, 'readSync', descriptor); read.mock.restore(); clock.mock.restore(); sink.mock.restore(); syncBuiltinESMExports(); }
+});
+
+/** A prepared launcher must project the selected connection, without mutating its raw template. */
+test('saved native launcher origin retains the source-selected Claude connection', async t => {
+  const f = await fixture(t, true, undefined, undefined, true);
+  const connection = await PreparedClaudeConnection.prepare({
+    version: 1, mode: 'compatible', projectPath: f.root,
+    baseUrl: 'http://127.0.0.1:18439', authToken: 'TEST-never-sent-token',
+    credential: { source: 'app-vault', id: 'TEST-selected-key' }, apiKey: 'TEST-never-sent-key',
+    configFile: captureClaudeConnectionFile(join(f.root, 'TEST-config.json')),
+    keyFile: captureClaudeConnectionFile(join(f.root, 'TEST-key.json')),
+  }, f.captureFingerprintIdentity(), () => {});
+  const raw = structuredClone(f.profile.runtime!.providerTemplates![0]!);
+  const published = await f.sources!.publish('TEST-source-selected-connection', connection);
+  const captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', await f.selection(), 'start');
+  assert.ok(captured.profile && captured.launcherSource);
+  const flight = captured.launcherSource.prepare(f.captureFingerprintIdentity(), () => assert.equal(captured.isCurrent(), true));
+  const prepared = await flight.result;
+  assert.equal((await flight.settlement).confirmed, true);
+  const origin = prepared.readProcessOrigin();
+  assert.ok(origin);
+  assert.equal(origin.revision, published.selection.revision);
+  assert.deepEqual(origin.claudeConnection, connection.reference);
+  const { teamId, projectId, workspaceId } = f.team.definition.scope;
+  const original = f.sources!.index.captureRecipeSelection({
+    slot: { kind: 'template', index: 0 }, scope: { teamId, projectId, workspaceId },
+    projectPath: f.root, selection: { kind: 'reference', reference: {
+      sourceId: published.selection.sourceId, revision: published.selection.revision,
+    } },
+  });
+  const selected = f.sources!.index.prepareRecipeSelection(original, () => {});
+  await selected.result;
+  assert.equal((await selected.settlement).confirmed, true);
+  const projected = f.sources!.index.preparedProcessOrigin(original, { ...raw, teamId, memberId: 'team-lead' });
+  assert.deepEqual(projected?.claudeConnection, connection.reference);
+  assert.deepEqual(f.profile.runtime!.providerTemplates![0], raw);
+  f.stale();
+  assert.throws(() => prepared.readProcessOrigin());
 });

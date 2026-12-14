@@ -145,7 +145,7 @@ export async function prepareCapturedRuntimeTransport(
     if (query.kind === 'launch' && view.launchId !== query.launchId) return held();
     if (
       query.kind === 'member' &&
-      (view.rows.length !== 1 || view.rows[0]!.memberId !== query.memberId)
+      (view.rows.length !== 1 || view.rows[0].memberId !== query.memberId)
     )
       return held();
     if (new Set(view.rows.map((row) => row.memberId)).size !== view.rows.length) return held();
@@ -245,7 +245,7 @@ export async function prepareCapturedRuntimeTransport(
         .filter((member) => member.role === 'member')
         .map((member) => ({ name: member.name, ...member.settings }));
       const restored =
-        added[0] && roster.removedMembers.find((member) => member.name === added[0]!.name);
+        added[0] && roster.removedMembers.find((member) => member.name === added[0].name);
       // Remove and ordinary stopped edits do not prepare new native transport.
       if (
         added.length === 1 &&
@@ -263,12 +263,12 @@ export async function prepareCapturedRuntimeTransport(
             memberIds: [lead.memberId],
           };
           const original = await read(query),
-            leadSource = original.rows[0]!;
+            leadSource = original.rows[0];
           if (leadSource.provider !== 'opencode') {
             await admit(original);
             await refresh(
-              added[0]!.providerId ?? leadSource.provider,
-              added[0]!.cwd ?? leadSource.sourceProjectPath
+              added[0].providerId ?? leadSource.provider,
+              added[0].cwd ?? leadSource.sourceProjectPath
             );
             if (!isDeepStrictEqual(await read(query), original)) return held();
           }
@@ -307,7 +307,7 @@ export async function prepareCapturedRuntimeTransport(
           memberIds: member ? [member.memberId] : [lead.memberId],
         };
         const original = await read(query),
-          source = original.rows[0]!;
+          source = original.rows[0];
         const provider =
           selected.draft.providerId === 'anthropic' ? 'claude' : selected.draft.providerId;
         if (!member || provider !== source.provider) {

@@ -59,6 +59,7 @@ import {
   clearDesktopHostTeamOperations,
   requireDesktopHostTeamOperations,
 } from '../composition/DesktopHostTeamOperations';
+import { reportCreateCheckRefusal } from '../composition/reportCreateCheckRefusal';
 export { configureDesktopHostTeamOperations } from '../composition/DesktopHostTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
 import { configureCapturedExtensionCommandRunner } from '../services/extensions/runtime/CapturedExtensionCommandLedger';
@@ -332,13 +333,7 @@ export async function prepareDesktopCreatedTeam(
       context.connectionContextToken
     );
   } catch (error) {
-    try {
-      const c = Object.getOwnPropertyDescriptor(error ?? {}, 'code')?.value;
-      const code = ['invalid', 'conflict', 'busy', 'held', 'hold'].includes(c) ? c : 'unavailable';
-      createLogger('IPC:AgentBackend').diagnostic('Create check', { stage, reason: code });
-    } catch {
-      /* Diagnostics cannot replace the original refusal. */
-    }
+    reportCreateCheckRefusal(stage, error);
     return {
       ready: false,
       message:

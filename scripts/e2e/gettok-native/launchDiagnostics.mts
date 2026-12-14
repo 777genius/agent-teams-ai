@@ -188,8 +188,11 @@ export async function captureNativeLaunchDiagnostics(
 ): Promise<void> {
   const userData = desktop.dirs?.['user-data'];
   if (typeof userData === 'string') {
-    await retainDiagnosticEvidence(desktop, 'gateway-binding-read-diagnostics.json', () =>
-      readGatewayBindingDiagnostics(userData)
+    await retainDiagnosticEvidence(
+      desktop,
+      'gateway-binding-read-diagnostics.json',
+      (deadline, signal, elapsedDeadline) =>
+        readGatewayBindingDiagnostics(userData, deadline, signal, elapsedDeadline)
     );
   }
   if (isHostTeamSelectionKey(teamName)) {

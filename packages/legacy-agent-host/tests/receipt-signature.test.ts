@@ -79,3 +79,33 @@ test('a receipt directory signature needs settled files and changes with its con
   await delay(1200);
   assert.notEqual(store.stateSignature(), first);
 });
+
+for (const mode of ['replacement', 'missing'] as const) {
+  test('verified receipt byte budget is reclaimed after ' + mode, (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-receipt-budget-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = new FileManagementCommandStore(root);
+    const now = Date.now;
+    // Model settled files without waiting a second per write. Real filesystem identities
+    // and the production byte budget, decode and signature checks remain in use.
+    t.mock.method(Date, 'now', () => now() + 2000);
+    const commandId = 'TEST-budget';
+    for (let revision = 0; revision < 5; revision++) {
+      const body = {
+        ...command(commandId, 'prepared'),
+        publicationJson: JSON.stringify({ TEST: '"'.repeat(600_000 + revision) }),
+      };
+      const path = write(root, body);
+      assert.ok(
+        Buffer.byteLength(JSON.stringify({ ...body, digest: managementDigest(body) })) > 2 * 1024 * 1024
+      );
+      assert.equal(store.receiptSignature(commandId), undefined);
+      assert.deepEqual(store.read(commandId), body);
+      assert.ok(store.receiptSignature(commandId), 'the verified entry fits the existing byte budget');
+      if (mode === 'missing') {
+        rmSync(path);
+        assert.equal(store.read(commandId), undefined);
+      }
+    }
+  });
+}

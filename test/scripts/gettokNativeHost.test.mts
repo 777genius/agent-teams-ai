@@ -289,6 +289,28 @@ await test('native refusal joins one fresh USER part to its own same-session API
   );
   assert.equal((await readNativeDenialWitness(witness, observed!, since))?.requestId, requestId);
   assert.equal(await readNativeDenialWitness(witness, messageId, since), null);
+  await t.test('a real SQLite lock withholds evidence until the original row is readable', async () => {
+    seed(fresh());
+    // Deliberately use a rollback journal to reproduce SQLITE_BUSY deterministically.
+    // The pinned native store normally uses WAL; do not change its configuration.
+    database.exec('PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE');
+    try {
+      assert.equal(await read(), null);
+    } finally {
+      database.exec('ROLLBACK; PRAGMA journal_mode = WAL');
+    }
+    assert.equal(await read(), requestId);
+  });
+  await t.test('non-lock SQLite errors remain hard failures', async () => {
+    seed(fresh());
+    database.exec('ALTER TABLE part RENAME TO test_missing_part');
+    try {
+      await assert.rejects(read, { code: 'ERR_SQLITE_ERROR', errcode: 1 });
+    } finally {
+      database.exec('ALTER TABLE test_missing_part RENAME TO part');
+    }
+    assert.equal(await read(), requestId);
+  });
   await t.test('valid error envelope at the response byte limit', async () => {
     const state = fresh();
     state.api.responseBody = state.api.responseBody.padEnd(8192, ' ');
