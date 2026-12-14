@@ -14,12 +14,10 @@ import {
   assertPreparedMemberModelReadiness,
   installMemberModelReadinessFileKey,
   settleMemberModelReadinessFileHandoff,
+  type LocalModelReadinessAction,
+  type PreparedModelReadinessReference,
 } from './prepareTeamModelReadiness.js';
 import { attachInitialRuntimeModelAdmission } from './PreparedModelReadinessSource.js';
-import type {
-  LocalModelReadinessAction,
-  PreparedModelReadinessReference,
-} from './prepareTeamModelReadiness.js';
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import { assertRuntimeWorktree } from './runtimeWorktreeCapture.js';

@@ -22,12 +22,26 @@ function redactSyntax(value: string): string {
   return sanitizeRuntimeDiagnosticText(redactDiagnosticAssignments(value, privateName), Number.MAX_SAFE_INTEGER) ?? '';
 }
 
-function privateValues(context: StderrContext, args: readonly string[]): string[] {
+function privateValues(
+  context: StderrContext, args: readonly string[], launchEnvironment: Readonly<Record<string, string>>
+): string[] {
   const values = context.endpoint
     ? [context.endpoint.bearerToken, ...(context.endpoint.url ? [context.endpoint.url] : [])] : [];
   const assignments = (source: Readonly<Record<string, string>> | undefined): void => {
     for (const [key, value] of Object.entries(source ?? {})) {
       if (privateName(key)) values.push(value);
+      if (/^https?_proxy$/i.test(key)) {
+        // Protected proxy credentials may be printed separately from their URL.
+        try {
+          const proxy = new URL(value.includes('://') ? value : 'http://' + value);
+          if (proxy.username || proxy.password) {
+            values.push(value, proxy.username, proxy.password);
+            for (const part of [proxy.username, proxy.password]) {
+              try { values.push(decodeURIComponent(part)); } catch { /* Keep the literal form. */ }
+            }
+          }
+        } catch { values.push(value); /* Invalid proxy text is not safe diagnostic output. */ }
+      }
     }
   };
   const argumentsOf = (args: readonly string[] | undefined): void => {
@@ -44,6 +58,7 @@ function privateValues(context: StderrContext, args: readonly string[]): string[
     }
   };
   assignments(context.profile.environment);
+  if (launchEnvironment !== context.profile.environment) assignments(launchEnvironment);
   argumentsOf(args);
   for (const server of Object.values(context.profile.capturedMcpServers ?? {})) {
     if (server.type === 'stdio') { assignments(server.env); argumentsOf(server.args); }
@@ -90,7 +105,8 @@ function redactPrivateValues(text: string, secrets: readonly string[]): string {
 
 /** Observe the original target stderr; custody and native protocol streams keep their existing owners. */
 export function observeMemberProcessStderr(
-  child: ObservableNativeProcess, context: StderrContext, args: readonly string[]
+  child: ObservableNativeProcess, context: StderrContext, args: readonly string[],
+  launchEnvironment: Readonly<Record<string, string>> = context.profile.environment
 ): void {
   const observer = context.observeProcessOutput;
   if (!observer) return;
@@ -99,7 +115,7 @@ export function observeMemberProcessStderr(
   };
   let secrets: string[], normalizedSecrets: string[];
   try {
-    secrets = privateValues(context, args);
+    secrets = privateValues(context, args, launchEnvironment);
     normalizedSecrets = secrets.map(secret => secret.replace(/\s+/g, ' ').trim()).filter(Boolean);
   }
   catch { emit({ kind: 'gap', reason: 'oversized' }); return; }

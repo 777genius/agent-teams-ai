@@ -278,9 +278,11 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.claudeStages = [];
       receipt.claudeStagesTruncated = false;
     }
-    if (compatible) {
+    if (original) {
       receipt.createCheckDetails = [];
       receipt.createCheckDetailsTruncated = false;
+    }
+    if (compatible) {
       receipt.windowsSourceSelectionRefusals = [];
       receipt.windowsSourceSelectionRefusalsTruncated = false;
       receipt.windowsMainAllocationTimings = [];
@@ -495,7 +497,7 @@ export async function readCreateCheckDiagnostics(userData) {
             continue;
           }
           if (
-            compatible &&
+            original &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&

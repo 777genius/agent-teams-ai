@@ -338,6 +338,7 @@ export function createScheduledRunProvider(
     context.preparedLauncher,
     context.runtimeTransport
   )(launchProfile, current, context.processCustody);
+  const launchEnvironment = capturedRuntimeTransportEnvironment(launchProfile, context.runtimeTransport);
   const childLogs = new ClaudeSubagentLogProjection(context.binding);
   const selected = (value: OpenConfig) =>
     current() &&
@@ -371,7 +372,7 @@ export function createScheduledRunProvider(
       accountBinding: profile.accountBinding,
       executablePath: profile.executable.path,
       configRevision: profile.configRevision,
-      environment: capturedRuntimeTransportEnvironment(launchProfile, context.runtimeTransport),
+      environment: launchEnvironment,
       sessionPersistence: 'ephemeral',
       ...(profile.configNamespace ? { configNamespace: profile.configNamespace } : {}),
       ...(profile.extraArgs ? { extraArgs: [...profile.extraArgs] } : {}),
@@ -415,7 +416,7 @@ export function createScheduledRunProvider(
       custody: {
         launch: (value) => {
           const child = custody.launch(value);
-          observeMemberProcessStderr(child, context, value.args);
+          observeMemberProcessStderr(child, context, value.args, launchEnvironment);
           return child;
         },
         confirmStopped: () => custody.confirmStopped(),
@@ -469,7 +470,7 @@ export function createScheduledRunProvider(
           ...captureCodexExtraArgs(profile.extraArgs),
         ];
         const child = custody.launch({ command: profile.executable.path, cwd: profile.cwd, args });
-        observeMemberProcessStderr(child, context, args);
+        observeMemberProcessStderr(child, context, args, launchEnvironment);
         return {
           binding: {
             tenantId: value.tenantId,
