@@ -29,8 +29,9 @@ import {
 
 import {
   matchesWindowsSourceAssociation,
-  matchesWindowsSourceOrigin,
+  matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
   matchesWindowsSourceSelection,
+  observeWindowsSourceSelection,
   projectWindowsSourcePrivateReferences,
   sameWindowsSourceCoordinates as sameSourceCoordinates,
 } from './capturedWindowsSourceAssociation';
@@ -688,7 +689,7 @@ export class CapturedWindowsRuntimeSources {
     raw: RuntimeSourceProcessOrigin,
     identity: CapturedHostFingerprintIdentity
   ): void {
-    this.preparedReferences(raw, identity);
+    observeWindowsSourceSelection(() => this.preparedReferences(raw, identity), this.recipes.size);
   }
 
   readPreparedReferences(raw: RuntimeSourceProcessOrigin) {

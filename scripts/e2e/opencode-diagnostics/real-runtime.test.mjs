@@ -1102,3 +1102,58 @@ test('compatible profile retains bounded Main allocation phase observations', as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// Windows source refusal records contain only closed relations and guard categories.
+// The collector rejects private additions and unknown categories, retaining at most sixteen original observations.
+test('compatible profile projects bounded source refusal relations without private fields', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'anthropic-compatible-status-state-'));
+  const userData = path.join(root, 'user-data');
+  try {
+    await mkdir(path.join(userData, 'logs'), { recursive: true });
+    const guard = {
+      stage: 'guard',
+      checkSite: 'prepared-references',
+      code: 'unknown',
+      recipeCount: 1,
+    };
+    const relation = {
+      stage: 'association',
+      provider: 'claude',
+      originKind: 'management',
+      associationPresent: true,
+      connectionMatches: false,
+      transportMatches: true,
+      inheritedTransportMatches: true,
+    };
+    const record = (value) =>
+      JSON.stringify({
+        v: 1,
+        process: 'main',
+        level: 'diagnostic',
+        namespace: 'Host:WindowsSourceSelection',
+        message: 'Windows source selection refusal ' + JSON.stringify(value),
+      });
+    await writeFile(
+      path.join(userData, 'logs', 'app-errors.ndjson'),
+      [
+        record({ ...guard, source: 'TEST-private-excluded' }),
+        record({ ...guard, checkSite: 'TEST-private-excluded' }),
+        record({ ...relation, raw: 'TEST-private-excluded' }),
+        ...Array(17).fill(record(guard)),
+        record(relation),
+      ].join('\n')
+    );
+    const receipt = await readCreateCheckDiagnostics(userData);
+    assert.equal(receipt.windowsSourceSelectionRefusals.length, 16);
+    assert.equal(receipt.windowsSourceSelectionRefusalsTruncated, true);
+    assert.deepEqual(receipt.windowsSourceSelectionRefusals.at(-1), relation);
+    assert.ok(
+      receipt.windowsSourceSelectionRefusals
+        .slice(0, -1)
+        .every((row) => JSON.stringify(row) === JSON.stringify(guard))
+    );
+    assert.equal(JSON.stringify(receipt).includes('TEST-private-excluded'), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

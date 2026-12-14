@@ -279,6 +279,8 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.claudeStagesTruncated = false;
     }
     if (compatible) {
+      receipt.windowsSourceSelectionRefusals = [];
+      receipt.windowsSourceSelectionRefusalsTruncated = false;
       receipt.windowsMainAllocationTimings = [];
       receipt.windowsMainAllocationTimingsTruncated = false;
       receipt.windowsPreallocationTimings = [];
@@ -383,6 +385,55 @@ export async function readCreateCheckDiagnostics(userData) {
               if (receipt.windowsPreallocationTimings.length > 64) {
                 receipt.windowsPreallocationTimings.shift();
                 receipt.windowsPreallocationTimingsTruncated = true;
+              }
+            }
+            continue;
+          }
+          if (
+            compatible &&
+            row?.v === 1 &&
+            row.process === 'main' &&
+            row.level === 'diagnostic' &&
+            row.namespace === 'Host:WindowsSourceSelection' &&
+            typeof row.message === 'string' &&
+            row.message.startsWith('Windows source selection refusal ')
+          ) {
+            const v = JSON.parse(row.message.slice('Windows source selection refusal '.length));
+            const object = v && typeof v === 'object' && !Array.isArray(v);
+            const guard =
+              object &&
+              v.stage === 'guard' &&
+              Object.keys(v).sort().join(',') === 'checkSite,code,recipeCount,stage' &&
+              [
+                'unknown',
+                'protected-candidate',
+                'host-header',
+                'source-material',
+                'prepared-references',
+              ].includes(v.checkSite) &&
+              ['held', 'unknown'].includes(v.code) &&
+              (v.recipeCount === null ||
+                (Number.isSafeInteger(v.recipeCount) &&
+                  v.recipeCount >= 0 &&
+                  v.recipeCount <= 512));
+            const association =
+              object &&
+              v.stage === 'association' &&
+              Object.keys(v).sort().join(',') ===
+                'associationPresent,connectionMatches,inheritedTransportMatches,originKind,provider,stage,transportMatches' &&
+              ['claude', 'codex', 'opencode'].includes(v.provider) &&
+              ['management', 'runtime'].includes(v.originKind) &&
+              [
+                'associationPresent',
+                'connectionMatches',
+                'transportMatches',
+                'inheritedTransportMatches',
+              ].every((key) => typeof v[key] === 'boolean');
+            if (guard || association) {
+              receipt.windowsSourceSelectionRefusals.push(v);
+              if (receipt.windowsSourceSelectionRefusals.length > 16) {
+                receipt.windowsSourceSelectionRefusals.shift();
+                receipt.windowsSourceSelectionRefusalsTruncated = true;
               }
             }
             continue;
