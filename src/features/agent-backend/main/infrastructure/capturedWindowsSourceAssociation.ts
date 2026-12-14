@@ -7,7 +7,8 @@ import {
   runtimeRecipeRawSelection,
   runtimeSourceRecipeIdentity,
 } from '@agent-teams/legacy-agent-host/owned-process';
-import { createLogger } from '@shared/utils/logger';
+
+import { createLogger } from '../../../../shared/utils/logger';
 
 import type {
   CapturedHostFingerprintIdentity,
