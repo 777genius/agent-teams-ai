@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fsPromises, {
   chmod,
@@ -45,6 +45,7 @@ import {
   sendTurn,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
+  failedJourneySource,
   nativeProcessDiagnostic,
   nativeRuntimeDiagnosticSummary,
   observeNativeControlPlane,
@@ -61,11 +62,13 @@ import {
   poll,
   pollPauseMs,
   redactNativeEvidence,
+  repo,
   withDeadline,
   type DesktopFixture,
   type Page,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
+import { retainDiagnosticEvidence } from '../../scripts/e2e/gettok-native/diagnosticEvidence.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
 import type { OpenCodeRuntimeStatus } from '../../src/shared/types/cliInstaller.ts';
@@ -274,6 +277,7 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline', 'renam
             'Publication shares the original observation deadline'
           );
           assert.equal((await outcome).error, original);
+          t.mock.timers.setTime(1000);
         }
         gate.resolve();
         const result = await outcome;
@@ -814,6 +818,74 @@ await test(
     }
   }
 );
+
+await test('failure follow-up locates the exact owned fixture even without failed.json', {
+  skip: process.platform !== 'linux',
+}, async () => {
+  const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-failure-discovery-')));
+  try {
+    const root = path.join(temporary, 'gettok-native-desktop-ABC123');
+    const evidence = path.join(root, 'evidence');
+    const log = path.join(temporary, 'native-joined-qualification.log');
+    const marker = 'Native GetTok joined Desktop scenario failed. Evidence: ' + evidence;
+    await mkdir(path.join(root, 'data'), { recursive: true, mode: 0o700 });
+    await mkdir(evidence, { mode: 0o700 });
+    await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+    const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+    const nativeArchiveSha256 = createHash('sha256').update(
+      await readFile(path.join(repo, 'vendor/gettok/get-tok-native-client-0.1.0.tgz'))
+    ).digest('hex');
+    await writeFile(path.join(evidence, 'source-pins.json'), JSON.stringify({
+      schemaVersion: 2, backendMode: 'normal-host', sourceCommit: revision, nativeArchiveSha256,
+    }), { mode: 0o600 });
+    await writeFile(log, 'unrelated ' + marker + '\n', { mode: 0o600 });
+    await assert.rejects(failedJourneySource(temporary), { message: 'original_receipt_missing' });
+    await writeFile(log, '\t' + marker + '\n', { mode: 0o600 });
+    assert.equal((await failedJourneySource(temporary)).original, root);
+    await rm(path.join(root, '.gettok-native-e2e-owner'));
+    await assert.rejects(failedJourneySource(temporary), { message: 'owner_unverified' });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+await test('control-plane timeout has publication time inside the existing failure budget', async (t) => {
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const original = fsPromises.realpath;
+  const missing = '/TEST-owned-control-plane/data';
+  const writes: unknown[] = [];
+  t.mock.method(fsPromises, 'realpath', async (...args: Parameters<typeof original>) => {
+    if (String(args[0]) !== missing) return Reflect.apply(original, fsPromises, args);
+    entered.resolve();
+    await gate.promise;
+    throw Object.assign(new Error('TEST unavailable path'), { code: 'ENOENT' });
+  });
+  syncBuiltinESMExports();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const pending = retainDiagnosticEvidence(
+    { evidence: async (_name, value) => { writes.push(value); } },
+    'runtime-control-plane-after-failure.json',
+    () => observeNativeControlPlane(missing, 4500)
+  );
+  try {
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('Capture settled before the blocked read')),
+    ]);
+    t.mock.timers.tick(4500);
+    await flush();
+    assert.equal(writes.length, 1);
+    assert.equal((writes[0] as { code: string }).code, 'observation_deadline');
+    await pending;
+  } finally {
+    gate.resolve();
+    await pending;
+    await flush();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
 
 await test('native child environment preserves inherited install identity without parent application data', () => {
   for (const ci of ['true', 'false']) {

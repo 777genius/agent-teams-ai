@@ -805,6 +805,10 @@ async function run(): Promise<void> {
     };
   } catch (error) {
     process.exitCode = 1;
+    // The parent step retains this exact owned path even if diagnostic writes stall.
+    console.error(
+      `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
+    );
     await retainDiagnosticEvidence(desktop, 'failed.json', () => ({
       passed: false,
       team,
@@ -838,7 +842,8 @@ async function run(): Promise<void> {
       'runtime-control-plane-after-failure.json',
       async () => ({
         phase: 'before-desktop-stop',
-        observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
+        // Reserve 500ms of the existing capture window for retaining its timeout.
+        observation: await observeNativeControlPlane(desktop.dirs.data, 4500).catch(() => ({
           phase: 'observer_failed',
         })),
       })
@@ -853,9 +858,6 @@ async function run(): Promise<void> {
     );
     await captureOriginalModelProbeReceipts(desktop);
     await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
-    console.error(
-      `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
-    );
   } finally {
     const pass = pendingPass;
     let finalObservation: NativeUpstreamObservation | undefined;

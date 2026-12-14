@@ -228,11 +228,11 @@ export async function captureNativeLaunchDiagnostics(
       await retainDiagnosticEvidence(
         desktop,
         'runtime-launch-owner-after-failure.json',
-        async (deadline) => ({
+        async (deadline, signal, elapsedDeadline) => ({
           phase: 'before-desktop-stop',
           teamName,
           runId,
-          observation: await observe(desktop.dirs.data, runId, deadline),
+          observation: await observe(desktop.dirs.data, runId, deadline, signal, elapsedDeadline),
         })
       );
       return;
@@ -243,9 +243,8 @@ export async function captureNativeLaunchDiagnostics(
     await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => bundle);
     return;
   }
-  await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () =>
-    nativeLaunchDiagnostics(desktop.page, teamName, runId)
-  );
+  const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
+  await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => observation);
 }
 
 export interface LaunchDialogUi {
