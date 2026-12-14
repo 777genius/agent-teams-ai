@@ -13,7 +13,7 @@ test('projects and bounds the original gateway read timings', async () => {
   try {
     await mkdir(path.join(userData, 'logs'), { recursive: true });
     const value = {
-      readId: '12345678-1234-1234-1234-123456789012',
+      readId: 'a'.repeat(64),
       stage: 'ownership-started',
       elapsedMs: 12,
     };
@@ -35,6 +35,17 @@ test('projects and bounds the original gateway read timings', async () => {
     assert.ok(result.stages.every((row) => JSON.stringify(row) === JSON.stringify(value)));
     assert.equal(JSON.stringify(result).includes('excluded'), false);
     assert.equal((await readGatewayBindingDiagnostics(tmpdir())).stages.length, 0);
+    await writeFile(
+      path.join(userData, 'logs', 'app-errors.ndjson'),
+      [
+        record({ ...value, readId: '[redacted]' }),
+        record({ ...value, readId: 'unrecognized' }),
+      ].join('\n')
+    );
+    const legacy = await readGatewayBindingDiagnostics(userData);
+    assert.deepEqual(legacy.stages, [
+      { readId: null, stage: value.stage, elapsedMs: value.elapsedMs },
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -56,7 +56,7 @@ export async function readGatewayBindingDiagnostics(userData: string) {
             Array.isArray(v) ||
             Object.keys(v).sort().join(',') !== 'elapsedMs,readId,stage' ||
             typeof v.readId !== 'string' ||
-            !/^[a-f0-9-]{36}$/.test(v.readId) ||
+            (!/^[a-f0-9]{64}$/.test(v.readId) && v.readId !== '[redacted]') ||
             ![
               'admitted',
               'ownership-started',
@@ -70,7 +70,12 @@ export async function readGatewayBindingDiagnostics(userData: string) {
             v.elapsedMs > 86_400_000
           )
             continue;
-          receipt.stages.push({ readId: v.readId, stage: v.stage, elapsedMs: v.elapsedMs });
+          // A scrubbed legacy nonce supplies phase timing but never a request join.
+          receipt.stages.push({
+            readId: v.readId === '[redacted]' ? null : v.readId,
+            stage: v.stage,
+            elapsedMs: v.elapsedMs,
+          });
           if (receipt.stages.length > 64) {
             receipt.stages.shift();
             receipt.truncated = true;

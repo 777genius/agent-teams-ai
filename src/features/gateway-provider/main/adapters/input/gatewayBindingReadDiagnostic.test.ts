@@ -1,3 +1,4 @@
+import { formatPersistentLogMessage } from '@main/utils/persistentAppLog';
 import { expect, it } from 'vitest';
 
 import { createGatewayBindingReadDiagnostic } from './gatewayBindingReadDiagnostic';
@@ -25,4 +26,17 @@ it('bounds phases and omits selected names, values and errors', () => {
     throw new Error('private');
   });
   expect(() => broken('failed')).not.toThrow();
+});
+
+// Privacy scrubbing removes raw UUIDs from durable logs. Hashing the fresh
+// diagnostic nonce preserves only this request's phase join through that sink.
+it('preserves its opaque phase join through the real persistent log formatter', () => {
+  const rows: { readId: string; stage: string; elapsedMs: number }[] = [];
+  const observe = createGatewayBindingReadDiagnostic((row) => rows.push(row));
+  observe('admitted');
+  observe('bindings-returned');
+  const roundtrip = rows.map((row) => JSON.parse(formatPersistentLogMessage([row])));
+  expect(roundtrip).toEqual(rows);
+  expect(roundtrip[0].readId).toMatch(/^[a-f0-9]{64}$/);
+  expect(roundtrip[0].readId).toBe(roundtrip[1].readId);
 });

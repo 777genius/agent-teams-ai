@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
 import { createLogger } from '@shared/utils/logger';
@@ -23,7 +23,9 @@ export function createGatewayBindingReadDiagnostic(
 ) {
   let readId: string, start: number;
   try {
-    readId = randomUUID();
+    // The durable log scrubs UUIDs; a digest preserves this diagnostic-only
+    // join without exempting identifiers from the existing privacy policy.
+    readId = createHash('sha256').update(randomUUID()).digest('hex');
     start = now();
   } catch {
     return (_stage: GatewayBindingReadStage): void => {};
