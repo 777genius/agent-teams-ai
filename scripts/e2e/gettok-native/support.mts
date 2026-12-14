@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
+import { publishNativeEvidence, type NativeEvidenceWriter } from './diagnosticEvidence.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
@@ -29,6 +30,7 @@ export interface Locator {
   filter(options: { hasText?: string | RegExp; has?: Locator }): Locator;
   first(): Locator;
   nth(index: number): Locator;
+  scrollIntoViewIfNeeded(options?: { timeout?: number }): Promise<void>;
   count(): Promise<number>;
   getAttribute(name: string): Promise<string | null>;
   textContent(): Promise<string | null>;
@@ -73,6 +75,7 @@ export interface NativeFixture {
   userId: string;
   modelId: string;
   groupId: string;
+  profiles: { groupId: string; groupName: string }[];
   subscriptionId: string;
   meteredCost: boolean;
   denialWitness: string;
@@ -302,6 +305,8 @@ export async function poll<T>(
     // Closing the owned browser during cleanup releases a timed-out CDP read.
     const startedAt = Date.now();
     const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
+    // A delayed timer cannot make a result obtained after the absolute deadline valid.
+    if (Date.now() >= deadline) break;
     if (value) return value;
     const pause = Math.max(minPauseMs, pollPauseMs(Date.now() - startedAt));
     await delay(Math.min(pause, Math.max(0, deadline - Date.now())));
@@ -357,6 +362,22 @@ export async function loadFixture(): Promise<NativeFixture> {
   ] as const)
     assert(typeof fixture[key] === 'string' && fixture[key].length > 0, `Missing fixture ${key}`);
   assert(
+    Array.isArray(fixture.profiles) &&
+      fixture.profiles.length === 2 &&
+      fixture.profiles.every(
+        (profile) =>
+          typeof profile?.groupId === 'string' &&
+          profile.groupId.length > 0 &&
+          typeof profile.groupName === 'string' &&
+          profile.groupName.trim().length > 0
+      ) &&
+      new Set(fixture.profiles.map((profile) => profile.groupId)).size === 2 &&
+      new Set(fixture.profiles.map((profile) => profile.groupName.trim().toLowerCase())).size ===
+        2 &&
+      fixture.profiles[0].groupId === fixture.groupId,
+    'The native fixture must expose two distinct backend profiles for the same paid model'
+  );
+  assert(
     fixture.meteredCost === true,
     'The native fixture must price input tokens at $0.001/token for actual 3→5 usage proof'
   );
@@ -366,7 +387,13 @@ export async function loadFixture(): Promise<NativeFixture> {
       path.dirname(fixture.denialWitness) === path.dirname(filename),
     'The server denial witness must remain with its original private fixture'
   );
-  return fixture;
+  return {
+    ...fixture,
+    profiles: fixture.profiles.map((profile) => ({
+      ...profile,
+      groupName: profile.groupName.trim(),
+    })),
+  };
 }
 export async function invoke<T>(
   page: Page,
@@ -727,11 +754,14 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         /"(?:accessToken|refreshToken|credential|apiKey|api_key)"\s*:\s*"[^"]*"/g,
         '"secret":"[REDACTED]"'
       );
-  const evidence = async (name: string, value: unknown) =>
-    writeFile(
-      path.join(dirs.evidence, name),
-      JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n',
-      { mode: 0o600 }
+  const evidence: NativeEvidenceWriter = (name, value, deadline, signal, elapsedDeadline) =>
+    publishNativeEvidence(
+      dirs.evidence,
+      name,
+      () => JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n',
+      deadline,
+      signal,
+      elapsedDeadline
     );
   const openedFile = path.join(root, 'system-browser-urls.jsonl');
   const opener = path.join(dirs.bin, 'open-browser.mjs');
@@ -779,6 +809,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
     NODE_BINARY: process.execPath,
     AGENT_TEAMS_GETTOK_ORIGIN: fixture.origin,
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
+    LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1',
     CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS: '120000',
     CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS: '120000',
   });

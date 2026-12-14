@@ -49,15 +49,12 @@ function nativeReadinessSettling(runtime: BackendRuntimeSnapshot): boolean {
   return runtime.attached && !runtime.nativeReady && runtime.custody === 'owned' && !runtime.sealed;
 }
 
-/** Canonical Host output: the original native input succeeded and emitted complete assistant text. */
-export function hasHostRuntimeOutput(
+/** A delivered receipt alone cannot qualify a reply. Read just its original member first. */
+function hasTerminalOriginalInput(
   expected: HostRuntimeOutput,
-  receipt: BackendCommandReceipt,
-  runtime: BackendRuntimeSnapshot,
-  activity: BackendActivitySnapshot
+  inputId: string,
+  runtime: BackendRuntimeSnapshot
 ): boolean {
-  const delivery = originalDelivery(expected, receipt);
-  if (!delivery) return false;
   assert.equal(runtime.memberId, expected.memberId);
   assert.equal(runtime.generation, expected.generation);
   // A busy Host may briefly report the attached original as not ready. That is not proof yet, so the
@@ -72,13 +69,26 @@ export function hasHostRuntimeOutput(
       sealed: runtime.sealed,
     })}`
   );
-  assert.equal(activity.memberId, expected.memberId);
-  const inputs = runtime.inputs.filter((input) => input.inputId === delivery.inputId);
+  const inputs = runtime.inputs.filter((input) => input.inputId === inputId);
   assert(inputs.length <= 1, 'One original delivery must have one Runtime input');
   assert(!['failed', 'cancelled'].includes(inputs[0]?.terminal ?? ''));
+  return inputs[0]?.phase === 'terminal' && inputs[0].terminal === 'succeeded';
+}
+
+/** Canonical Host output: the original native input succeeded and emitted complete assistant text. */
+export function hasHostRuntimeOutput(
+  expected: HostRuntimeOutput,
+  receipt: BackendCommandReceipt,
+  runtime: BackendRuntimeSnapshot,
+  activity: BackendActivitySnapshot
+): boolean {
+  const delivery = originalDelivery(expected, receipt);
+  if (!delivery) return false;
+  const succeeded = hasTerminalOriginalInput(expected, delivery.inputId, runtime);
+  if (nativeReadinessSettling(runtime)) return false;
+  assert.equal(activity.memberId, expected.memberId);
   return (
-    inputs[0]?.phase === 'terminal' &&
-    inputs[0].terminal === 'succeeded' &&
+    succeeded &&
     !activity.gap &&
     [...activity.events, ...activity.latest.text].some(
       (event) =>
@@ -175,14 +185,25 @@ export async function expectHostOutput(
     assert.equal(matches.length, 1, 'The original roster must select exactly one participant');
     const expected = { messageId, memberId: matches[0]!.memberId, generation, token };
     const payload = { memberId: expected.memberId, expectedGeneration: generation };
+    const deadline = Date.now() + POLL_TIMEOUT_MS;
+    const elapsedDeadline = performance.now() + POLL_TIMEOUT_MS;
+    let polling = true;
+    const requireCurrentPoll = () => {
+      if (!polling || Date.now() >= deadline || performance.now() >= elapsedDeadline)
+        throw new Error(`Timed out: actual ${member} Host response fidelity`);
+    };
     const lookup = async () => {
+      requireCurrentPoll();
       const value = await read('command.lookup', {}, messageId);
+      requireCurrentPoll();
       if (value === null) return null;
       assert(value && 'operation' in value && 'phase' in value);
       return structuredClone(value as BackendCommandReceipt);
     };
     const runtimeRead = async () => {
+      requireCurrentPoll();
       const value = await read('runtime.read', payload);
+      requireCurrentPoll();
       assert(value && 'inputs' in value && 'generation' in value);
       const runtime = value as BackendRuntimeSnapshot;
       lastRuntime = {
@@ -195,47 +216,81 @@ export async function expectHostOutput(
       return runtime;
     };
     let inputId: string | undefined;
-    await poll(
-      `actual ${member} Host response fidelity`,
-      async () => {
-        attempts++;
-        // The receipt is one cheap read; a runtime snapshot is about ten. Without a delivered
-        // receipt nothing can be accepted, so only a receipt opens the snapshot bracket below.
-        const receipt = await lookup();
-        if (!receipt || !originalDelivery(expected, receipt)) return false;
-        assertSameRuntime(await snapshot());
-        inputId = receipt.messageDelivery!.inputId;
-        const runtime = await runtimeRead();
-        const value = await read('runtime.activity.snapshot', payload);
-        assert(value && 'latest' in value && 'events' in value);
-        const activity = value as BackendActivitySnapshot;
-        const observed = hasHostRuntimeOutput(expected, receipt, runtime, activity);
-        assert.deepEqual(
-          await lookup(),
-          receipt,
-          'The original message receipt must remain unchanged'
-        );
-        const current = await runtimeRead();
-        assertSameRuntime(await snapshot());
-        const stillObserved = hasHostRuntimeOutput(expected, receipt, current, activity);
-        witness = {
-          ...witness,
-          deliveryPresent: true,
-          inputPresent: current.inputs.some((input) => input.inputId === inputId),
-          terminalSucceeded: current.inputs.some(
-            (input) =>
-              input.inputId === inputId &&
-              input.phase === 'terminal' &&
-              input.terminal === 'succeeded'
-          ),
-          activityGap: Boolean(activity.gap),
-          exactCompleteOutput: observed && stillObserved,
-        };
-        await desktop.evidence(witnessName, { stage: 'activity', ...witness });
-        return observed && stillObserved;
-      },
-      POLL_TIMEOUT_MS,
-      HOST_RUNTIME_POLL_PAUSE_MS
+    try {
+      await poll(
+        `actual ${member} Host response fidelity`,
+        async () => {
+          attempts++;
+          // A delivered receipt can still be executing. Observe only the exact original member
+          // until its input succeeds, so pending inference does not compete with full team reads.
+          const receipt = await lookup();
+          if (!receipt) return false;
+          const delivery = originalDelivery(expected, receipt);
+          if (!delivery) return false;
+          inputId = delivery.inputId;
+          const candidate = await runtimeRead();
+          if (!hasTerminalOriginalInput(expected, inputId, candidate)) {
+            witness = {
+              ...witness,
+              deliveryPresent: true,
+              inputPresent: candidate.inputs.some((input) => input.inputId === inputId),
+              terminalSucceeded: candidate.inputs.some(
+                (input) =>
+                  input.inputId === inputId &&
+                  input.phase === 'terminal' &&
+                  input.terminal === 'succeeded'
+              ),
+              activityGap: undefined,
+              exactCompleteOutput: false,
+            };
+            return false;
+          }
+          // No preliminary read qualifies output. A terminal candidate enters the unchanged
+          // fresh whole-run opening/closing bracket and re-reads the original member and receipt.
+          const opening = await snapshot();
+          requireCurrentPoll();
+          assertSameRuntime(opening);
+          const runtime = await runtimeRead();
+          requireCurrentPoll();
+          const value = await read('runtime.activity.snapshot', payload);
+          requireCurrentPoll();
+          assert(value && 'latest' in value && 'events' in value);
+          const activity = value as BackendActivitySnapshot;
+          const observed = hasHostRuntimeOutput(expected, receipt, runtime, activity);
+          assert.deepEqual(
+            await lookup(),
+            receipt,
+            'The original message receipt must remain unchanged'
+          );
+          const current = await runtimeRead();
+          const closing = await snapshot();
+          requireCurrentPoll();
+          assertSameRuntime(closing);
+          const stillObserved = hasHostRuntimeOutput(expected, receipt, current, activity);
+          witness = {
+            ...witness,
+            deliveryPresent: true,
+            inputPresent: current.inputs.some((input) => input.inputId === inputId),
+            terminalSucceeded: current.inputs.some(
+              (input) =>
+                input.inputId === inputId &&
+                input.phase === 'terminal' &&
+                input.terminal === 'succeeded'
+            ),
+            activityGap: Boolean(activity.gap),
+            exactCompleteOutput: observed && stillObserved,
+          };
+          return observed && stillObserved;
+        },
+        Math.max(1, deadline - Date.now()),
+        HOST_RUNTIME_POLL_PAUSE_MS
+      );
+      requireCurrentPoll();
+    } finally {
+      polling = false;
+    }
+    await desktop.evidence(
+      witnessName, { stage: 'activity', ...witness }, deadline, undefined, elapsedDeadline
     );
     await desktop.evidence(`runtime-response-${member}-${token}.json`, {
       team,

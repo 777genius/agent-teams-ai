@@ -1,17 +1,40 @@
-/** Failure-only diagnostics; never changes the joined outcome or native readiness. */
+/** Passive diagnostics; never changes the joined outcome or native readiness. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, type Dirent, type Stats } from 'node:fs';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  opendir,
+  readFile,
+  readdir,
+  realpath,
+  writeFile,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// The same closed Host schema also works before the compiled Host exists.
+import { nativeLocalReadinessEvidenceSchema } from '../../../packages/legacy-agent-host/src/management/nativeLocalReadinessEvidence.ts';
+import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity.ts';
+import { managementCommandIdentitySchema } from '../../../packages/legacy-agent-host/src/management/managementIdentitySchema.ts';
+import { modelSelectionSchema } from '../../../packages/legacy-agent-host/src/modelSelection.ts';
+import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
-import { nativeDesktopInheritedEnvironment, nativeStagedOpenCodePath, repo } from './support.mts';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
+import { createHostPreparationTail } from './preparationDiagnostics.mts';
+import {
+  nativeDesktopInheritedEnvironment,
+  nativeStagedOpenCodePath,
+  repo,
+} from './support.mts';
+import type { DesktopFixture } from './support.mts';
 
 const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
 const endpoints = ['/global/health', '/config', '/session/status'] as const;
@@ -35,8 +58,31 @@ class DiagnosticFault extends Error {
     this.code = code;
   }
 }
+function checkDiagnosticDeadline(deadline?: number): void {
+  if (deadline !== undefined && Date.now() >= deadline)
+    throw new DiagnosticFault('observation_deadline');
+}
 const record = (value: unknown): Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+/** Parse only a stable bounded private receipt. Decode and syntax failures are content faults. */
+function parsePrivateReceipt(bytes: Uint8Array): Json {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw new DiagnosticFault('receipt_invalid');
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new DiagnosticFault('receipt_invalid');
+  return value as Json;
+}
+/** Main's fixed queue-loss record is completeness evidence, never a retained log event. */
+function isPersistentLogDrop(value: unknown): boolean {
+  const row = record(value);
+  return row.v === 1 && row.process === 'main' && row.level === 'warn' &&
+    row.namespace === 'PersistentAppLog' && typeof row.message === 'string' &&
+    /^Dropped [1-9][0-9]* log entries because the write queue was full$/.test(row.message);
+}
 const pause = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 const safeNumber = (value: unknown) =>
@@ -60,35 +106,51 @@ async function readJson(filename: string, maximum = 262_144, privateOwner = fals
     await file.close();
   }
 }
-async function verifyFixtureDataRoot(dataRoot: string): Promise<void> {
-  const canonical = await realpath(dataRoot),
-    root = path.dirname(canonical);
+export async function verifyFixtureDataRoot(dataRoot: string, deadline?: number): Promise<void> {
+  checkDiagnosticDeadline(deadline);
+  const canonical = await realpath(dataRoot).catch((error: unknown) => {
+    checkDiagnosticDeadline(deadline);
+    throw error;
+  });
+  const root = path.dirname(canonical);
+  checkDiagnosticDeadline(deadline);
   if (canonical !== dataRoot || path.basename(canonical) !== 'data')
     throw new DiagnosticFault('owner_unverified');
   for (const marker of ['.gettok-native-e2e-owner', '.gettok-native-runtime-diagnostic-owner']) {
     try {
+      checkDiagnosticDeadline(deadline);
       const file = await open(
         path.join(root, marker),
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
       );
+      let ownerMatches = false;
       try {
+        checkDiagnosticDeadline(deadline);
         const metadata = await file.stat();
+        checkDiagnosticDeadline(deadline);
         if (
           metadata.isFile() &&
           metadata.nlink === 1 &&
           metadata.size < 4096 &&
           (metadata.mode & 0o077) === 0 &&
-          metadata.uid === process.getuid?.() &&
-          (await file.readFile('utf8')) === root
-        )
-          return;
+          metadata.uid === process.getuid?.()
+        ) {
+          const owner = await file.readFile('utf8');
+          checkDiagnosticDeadline(deadline);
+          ownerMatches = owner === root;
+        }
       } finally {
         await file.close();
       }
-    } catch {
+      checkDiagnosticDeadline(deadline);
+      if (ownerMatches) return;
+    } catch (error) {
+      if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
+      checkDiagnosticDeadline(deadline);
       /* Only an exact private fixture marker grants diagnostic scope. */
     }
   }
+  checkDiagnosticDeadline(deadline);
   throw new DiagnosticFault('owner_unverified');
 }
 interface NativeReference {
@@ -232,6 +294,41 @@ export async function observeNativeLifecycle(dataRoot: string) {
   }
 }
 // Closed copies of the original Main decoder values; the native script has no TS module loader.
+const hostNativeFailurePhases = new Set([
+  'admission',
+  'start-admission',
+  'launch',
+  'config-poll',
+  'config-witness',
+  'config-deadline',
+  'verify-config',
+  'catalog-action',
+  'final-current',
+]);
+const hostNativeFailureCodes = new Set([
+  'invalid-profile',
+  'unavailable',
+  'profile-changed',
+  'held',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOENT',
+  'EACCES',
+  'ABORT_ERR',
+  'transport_failure',
+  'http_failure',
+  'invalid_response',
+  'disposed',
+  'body_limit',
+  'media_type',
+  'request_timeout',
+  'operation_deadline',
+  'body_byte_limit',
+  'json_depth_token_limit',
+  'json_list_limit',
+]);
 const hostProbePhases = new Set([
   'run', 'graph-start', 'graph-done',
   'native-launch', 'native-ready', 'graph-manifest-verified',
@@ -297,19 +394,75 @@ const hostProbeCloseCodes = new Set([
   'disposed',
 ]);
 
-/** Project only the two already decoded Main Host observations; never retain identities or text. */
+/** Project only already decoded Main Host observations; never retain identities or text. */
 export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
   const entry = record(row);
   if (entry.v !== 1 || entry.process !== 'main' || entry.level !== 'diagnostic' ||
       typeof entry.message !== 'string' || Buffer.byteLength(entry.message) > 16_384) return;
   const close = entry.namespace === 'Host:OpenCodeProbeClose';
-  const prefix = close ? 'OpenCode probe close failure ' : 'OpenCode probe phase ';
-  if ((!close && entry.namespace !== 'Host:OpenCodeProbe') || !entry.message.startsWith(prefix)) return;
+  const metadata = entry.namespace === 'Host:OpenCodeMetadata';
+  const prefix = metadata
+    ? 'OpenCode metadata stage '
+    : close
+      ? 'OpenCode probe close failure '
+      : 'OpenCode probe phase ';
+  if (
+    (!metadata && !close && entry.namespace !== 'Host:OpenCodeProbe') ||
+    !entry.message.startsWith(prefix)
+  )
+    return;
   let value: Json;
   try { value = record(JSON.parse(entry.message.slice(prefix.length))); } catch { return; }
   const integer = (v: unknown, min: number, max: number): v is number =>
     typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
   const closed = (v: unknown, values: ReadonlySet<string>) => typeof v === 'string' && values.has(v);
+  if (metadata) {
+    const keys = [
+      'profileHash',
+      'mode',
+      'providerHash',
+      'stage',
+      'phase',
+      'code',
+      'status',
+      'source',
+      'line',
+      'column',
+      'hostPid',
+    ];
+    const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+    if (
+      Object.keys(value).length !== keys.length ||
+      !keys.every((key) => Object.hasOwn(value, key)) ||
+      value.stage !== 'native-failed' ||
+      !hash(value.profileHash) ||
+      !(value.mode === 'directory' || value.mode === 'provider') ||
+      !(value.providerHash === null || hash(value.providerHash)) ||
+      (value.mode === 'directory') !== (value.providerHash === null) ||
+      !integer(value.hostPid, 2, Number.MAX_SAFE_INTEGER) ||
+      !closed(value.phase, hostNativeFailurePhases) ||
+      !(value.code === null || closed(value.code, hostNativeFailureCodes)) ||
+      !(value.status === null || integer(value.status, 100, 599)) ||
+      !(
+        value.source === null ||
+        value.source === 'OpenCodeManagementHost' ||
+        value.source === 'readOpenCodeCatalog'
+      ) ||
+      ![value.line, value.column].every((v) => v === null || integer(v, 0, 9_999_999)) ||
+      (value.line === null) !== (value.column === null) ||
+      (value.source === null) !== (value.line === null && value.column === null)
+    )
+      return;
+    return {
+      kind: 'native-failed',
+      phase: value.phase,
+      code: value.code,
+      status: value.status,
+      source: value.source,
+      line: value.line,
+      column: value.column,
+    };
+  }
   const identity = ['profileHash', 'commandHash', 'probeDigest', 'hostPid'];
   if (!identity.slice(0, 3).every(key => typeof value[key] === 'string' && /^[a-f0-9]{64}$/.test(value[key] as string)) ||
       !integer(value.hostPid, 2, Number.MAX_SAFE_INTEGER)) return;
@@ -346,66 +499,862 @@ export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
     ...(catalog ? { catalogProviderPresent: value.catalogProviderPresent, catalogModelPresent: value.catalogModelPresent } : {}) };
 }
 
-/** Failure-only evidence from fixed files under the original private Desktop root. */
-export async function observeOriginalHostProbeDiagnostics(dataRoot: string) {
+/** Passive evidence from fixed files under the original private Desktop root. */
+export async function observeOriginalHostProbeDiagnostics(dataRoot: string, deadline = Date.now() + 5_000) {
   const events: Json[] = [], files: { kind: string; state: string; bytesRead: number }[] = [];
+  const identities = new Map<string, (Pick<Stats, 'dev' | 'ino'> & { bytesRead?: number }) | null>();
+  const preparation = createHostPreparationTail();
   let sourceTruncated = false, eventsTruncated = false;
   const snapshot = (code: 'observed' | 'unknown' | DiagnosticCode) => ({
-    diagnosticOnly: true, code, correlation: 'file-order-only', files, sourceTruncated, eventsTruncated, events,
+    diagnosticOnly: true, code, correlation: 'file-order-only',
+    files: files.map(file => ({ ...file })), sourceTruncated, eventsTruncated, events: [...events],
+    preparation: preparation.snapshot(),
   });
   try {
-    await verifyFixtureDataRoot(dataRoot);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
     for (const [kind, name] of [['rotated', 'app-errors.1.ndjson'], ['current', 'app-errors.ndjson']] as const) {
+      checkDiagnosticDeadline(deadline);
       const source = { kind, state: 'unavailable', bytesRead: 0 };
       files.push(source);
       let file: Awaited<ReturnType<typeof open>> | undefined;
+      const filename = path.join(path.dirname(dataRoot), 'user-data', 'logs', name);
       try {
-        const filename = path.join(path.dirname(dataRoot), 'user-data', 'logs', name);
         const before = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        identities.set(filename, { dev: before.dev, ino: before.ino });
         if (!before.isFile() || before.nlink !== 1 || before.uid !== process.getuid?.() ||
             (await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+        checkDiagnosticDeadline(deadline);
         file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        checkDiagnosticDeadline(deadline);
         const stat = await file.stat();
+        checkDiagnosticDeadline(deadline);
         if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() ||
             stat.dev !== before.dev || stat.ino !== before.ino || !Number.isSafeInteger(stat.size) || stat.size < 0)
           throw new DiagnosticFault('receipt_invalid');
         if (stat.size > 2 * 1024 * 1024) { source.state = 'refused'; sourceTruncated = true; continue; }
         const buffer = Buffer.alloc(stat.size);
+        checkDiagnosticDeadline(deadline);
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        checkDiagnosticDeadline(deadline);
         source.bytesRead = bytesRead;
-        const after = await lstat(filename), retained = await file.stat();
+        const after = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        const retained = await file.stat();
+        checkDiagnosticDeadline(deadline);
         if (!after.isFile() || after.nlink !== 1 || after.uid !== stat.uid || retained.nlink !== 1 ||
             retained.uid !== stat.uid || after.dev !== stat.dev || after.ino !== stat.ino ||
             retained.dev !== stat.dev || retained.ino !== stat.ino || (await realpath(filename)) !== filename)
           throw new DiagnosticFault('receipt_invalid');
-        await verifyFixtureDataRoot(dataRoot);
+        checkDiagnosticDeadline(deadline);
+        await verifyFixtureDataRoot(dataRoot, deadline);
+        checkDiagnosticDeadline(deadline);
         source.state = 'read';
+        identities.set(filename, { dev: stat.dev, ino: stat.ino, bytesRead });
         const lines = buffer.subarray(0, bytesRead).toString('utf8').split('\n');
         if (lines.pop()) sourceTruncated = true; // Never parse an unfinished last record.
         sourceTruncated ||= bytesRead < stat.size || after.size > bytesRead;
         for (const line of lines) {
+          checkDiagnosticDeadline(deadline);
           if (!line.trim()) continue;
           if (Buffer.byteLength(line) > 16_384) { sourceTruncated = true; continue; }
           try {
-            const event = projectOriginalHostProbeEvent(JSON.parse(line));
+            const row: unknown = JSON.parse(line);
+            if (isPersistentLogDrop(row)) sourceTruncated = true;
+            preparation.accept(row);
+            const event = projectOriginalHostProbeEvent(row);
             if (!event || Buffer.byteLength(JSON.stringify(event)) > 512) continue;
             events.push(event);
             if (events.length > 64) { events.shift(); eventsTruncated = true; }
           } catch { /* An unrelated or malformed record provides no observation. */ }
         }
       } catch (error) {
-        source.state = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing'
+        if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
+        checkDiagnosticDeadline(deadline);
+        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+        const absentAtSelection = missing && !identities.has(filename);
+        if (absentAtSelection) identities.set(filename, null);
+        // Rotation is optional, but a selected unreadable or lost file is incomplete.
+        sourceTruncated ||= kind !== 'rotated' || !absentAtSelection;
+        source.state = missing ? 'missing'
           : error instanceof DiagnosticFault ? 'refused' : 'unavailable';
       } finally { await file?.close().catch(() => {}); }
     }
-    await verifyFixtureDataRoot(dataRoot);
-    const result = snapshot(events.length ? 'observed' : 'unknown');
-    if (Buffer.byteLength(JSON.stringify(result)) <= 32_768) return result;
+    // Per-file stability does not cover rotation between the two scans. Recheck each
+    // selected name once, retaining partial evidence without retrying either read.
+    for (const [filename, before] of identities) {
+      checkDiagnosticDeadline(deadline);
+      try {
+        const after = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        if (
+          before === null || after.dev !== before.dev || after.ino !== before.ino ||
+          (before.bytesRead !== undefined && after.size !== before.bytesRead)
+        ) sourceTruncated = true;
+      } catch (error) {
+        checkDiagnosticDeadline(deadline);
+        if (before !== null || (error as NodeJS.ErrnoException).code !== 'ENOENT')
+          sourceTruncated = true;
+      }
+    }
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
+    const result = snapshot(events.length || preparation.snapshot().events.length ? 'observed' : 'unknown');
+    const size = Buffer.byteLength(JSON.stringify(result));
+    checkDiagnosticDeadline(deadline);
+    if (size <= 192 * 1024) return result;
     events.length = 0; eventsTruncated = true;
+    preparation.clear();
     return snapshot('receipt_limit');
   } catch (error) {
+    eventsTruncated ||= events.length > 0;
     events.length = 0;
-    return snapshot(error instanceof DiagnosticFault ? error.code : 'operation_failed');
+    preparation.clear();
+    return snapshot(Date.now() >= deadline
+      ? 'observation_deadline'
+      : error instanceof DiagnosticFault ? error.code : 'operation_failed');
+  }
+}
+
+/** Best-effort retention shares one original deadline for observation and its evidence write. */
+export async function captureOriginalHostProbeDiagnostics(
+  desktop: Pick<DesktopFixture, 'dirs' | 'evidence'>,
+  phase: 'after-first-readiness' | 'after-failure',
+  observe: typeof observeOriginalHostProbeDiagnostics = observeOriginalHostProbeDiagnostics
+): Promise<void> {
+  await retainDiagnosticEvidence(desktop, `runtime-host-probe-${phase}.json`, async (deadline) => ({
+    phase: phase === 'after-failure' ? 'before-desktop-stop' : phase,
+    observation: await observe(desktop.dirs.data, deadline),
+  }));
+}
+
+/** Best-effort retention before the owned Desktop cleanup. */
+export async function captureOriginalModelProbeReceipts(
+  desktop: Pick<DesktopFixture, 'dirs' | 'evidence'>,
+  observe: typeof observeOriginalModelProbeReceipts = observeOriginalModelProbeReceipts
+): Promise<void> {
+  await retainDiagnosticEvidence(desktop, 'runtime-model-probes-after-failure.json', async (deadline) => ({
+    phase: 'before-desktop-stop',
+    observation: await observe(desktop.dirs.data, deadline),
+  }));
+}
+
+/** Failure-only projection of the existing private journal; never grants launch authority. */
+export async function observeOriginalModelProbeReceipts(dataRoot: string, deadline?: number) {
+  const records: Json[] = [];
+  let unstableCount = 0;
+  const snapshot = (code: 'observed' | 'unknown' | 'partial' | DiagnosticCode) => ({
+    diagnosticOnly: true,
+    correlation: 'per-record-snapshot',
+    code,
+    records,
+    unstableCount,
+  });
+  try {
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
+    const directory = path.join(
+      path.dirname(dataRoot),
+      'user-data',
+      'agent-backend',
+      'host',
+      'store',
+      'management-commands'
+    );
+    const original = await lstat(directory);
+    checkDiagnosticDeadline(deadline);
+    if (
+      !original.isDirectory() ||
+      original.isSymbolicLink() ||
+      original.uid !== process.getuid?.() ||
+      (original.mode & 0o077) !== 0 ||
+      (await realpath(directory)) !== directory
+    )
+      throw new DiagnosticFault('receipt_invalid');
+    checkDiagnosticDeadline(deadline);
+    const entries: Dirent[] = [];
+    const listing = await opendir(directory);
+    try {
+      for (;;) {
+        checkDiagnosticDeadline(deadline);
+        const entry = await listing.read();
+        checkDiagnosticDeadline(deadline);
+        if (!entry) break;
+        entries.push(entry);
+        if (entries.length > 128) throw new DiagnosticFault('receipt_limit');
+      }
+    } finally {
+      await listing.close();
+    }
+    const privateFile = (stat: Stats) =>
+      stat.isFile() && stat.uid === original.uid && (stat.mode & 0o077) === 0;
+    let remaining = 8 * 1024 * 1024;
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      checkDiagnosticDeadline(deadline);
+      if (entry.name.startsWith('.tmp-')) continue; // Uncommitted owner writes have no observation.
+      if (!/^[a-f0-9]{64}\.json$/.test(entry.name) || !entry.isFile())
+        throw new DiagnosticFault('receipt_invalid');
+      const filename = path.join(directory, entry.name);
+      let value: Json | undefined;
+      let receiptSize = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        checkDiagnosticDeadline(deadline);
+        const before = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        if (!privateFile(before) || before.nlink !== 1 || (await realpath(filename)) !== filename)
+          throw new DiagnosticFault('receipt_invalid');
+        checkDiagnosticDeadline(deadline);
+        if (
+          !Number.isSafeInteger(before.size) ||
+          before.size < 0 ||
+          before.size > 4 * 1024 * 1024 + 65_536 ||
+          before.size > remaining
+        )
+          throw new DiagnosticFault('receipt_limit');
+        remaining -= before.size;
+        checkDiagnosticDeadline(deadline);
+        const file = await open(
+          filename,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+        );
+        try {
+          checkDiagnosticDeadline(deadline);
+          const selected = await file.stat();
+          checkDiagnosticDeadline(deadline);
+          if (
+            !privateFile(selected) ||
+            selected.dev !== before.dev ||
+            (selected.nlink !== 0 && selected.nlink !== 1)
+          )
+            throw new DiagnosticFault('receipt_invalid');
+          if (selected.ino !== before.ino || selected.nlink === 0) continue;
+          const bytes = Buffer.alloc(before.size + 1);
+          let length = 0;
+          for (;;) {
+            checkDiagnosticDeadline(deadline);
+            const read = await file.read(bytes, length, bytes.length - length, length);
+            checkDiagnosticDeadline(deadline);
+            length += read.bytesRead;
+            if (!read.bytesRead || length === bytes.length) break;
+          }
+          let after = await file.stat();
+          checkDiagnosticDeadline(deadline);
+          const named = await lstat(filename);
+          checkDiagnosticDeadline(deadline);
+          const canonical = (await realpath(filename)) === filename;
+          checkDiagnosticDeadline(deadline);
+          const replacement =
+            privateFile(named) &&
+            named.nlink === 1 &&
+            named.dev === before.dev &&
+            named.ino !== before.ino &&
+            canonical;
+          // A rename can occur after the handle stat but before the path stat.
+          if (replacement && after.nlink === 1) after = await file.stat();
+          checkDiagnosticDeadline(deadline);
+          // The owner atomically replaces a private running receipt at completion.
+          // Retry only that replacement, once, charging both reads to the same budget.
+          if (
+            length === before.size &&
+            after.nlink === 0 &&
+            after.dev === before.dev &&
+            after.ino === before.ino &&
+            after.size === before.size &&
+            after.mtimeMs === before.mtimeMs &&
+            after.uid === before.uid &&
+            after.mode === before.mode &&
+            replacement
+          )
+            continue;
+          if (
+            length !== before.size ||
+            [after, named].some(
+              (stat) =>
+                !stat.isFile() ||
+                stat.nlink !== 1 ||
+                stat.dev !== before.dev ||
+                stat.ino !== before.ino ||
+                stat.size !== before.size ||
+                stat.mtimeMs !== before.mtimeMs ||
+                stat.ctimeMs !== before.ctimeMs ||
+                stat.uid !== before.uid ||
+                stat.mode !== before.mode
+            ) ||
+            !canonical
+          )
+            throw new DiagnosticFault('receipt_invalid');
+          value = parsePrivateReceipt(bytes.subarray(0, length));
+          receiptSize = before.size;
+          break;
+        } finally {
+          await file.close();
+        }
+      }
+      if (value === undefined) {
+        unstableCount++;
+        continue;
+      }
+      if (typeof value.kind !== 'string' || !value.kind)
+        throw new DiagnosticFault('receipt_invalid');
+      if (value.kind !== 'model.probe') continue;
+      const { digest, ...body } = value;
+      const hash = (value: unknown): value is string =>
+        typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+      const readiness = record(body.readiness);
+      const decision = record(readiness.evidence).decision;
+      if (
+        receiptSize > 65_536 ||
+        digest !== managementDigest(body) ||
+        !managementCommandIdentitySchema.safeParse(body).success ||
+        entry.name !== managementDigest(body.commandId) + '.json' ||
+        !modelSelectionSchema.safeParse(body.modelId).success ||
+        typeof body.phase !== 'string' ||
+        !['running', 'completed', 'cancelled', 'held'].includes(body.phase) ||
+        typeof body.ok !== 'boolean' ||
+        (body.ok && body.phase !== 'completed') ||
+        typeof body.resourceHeld !== 'boolean' ||
+        (body.phase === 'running' && !body.resourceHeld) ||
+        ((body.phase === 'completed' || body.phase === 'cancelled') && body.resourceHeld) ||
+        !Number.isSafeInteger(body.expiresAt) ||
+        Number(body.expiresAt) <= 0 ||
+        (body.purpose !== undefined &&
+          (typeof body.purpose !== 'string' ||
+            !['native-local-coordination-v1', 'native-local-readiness-v1'].includes(body.purpose))) ||
+        ((body.purpose !== undefined || body.context !== undefined) && !hash(body.context)) ||
+        (body.preparationContext !== undefined &&
+          (!hash(body.preparationContext) || !hash(body.context))) ||
+        (body.readinessRetired !== undefined && body.readinessRetired !== true) ||
+        (body.purpose === 'native-local-readiness-v1' &&
+          body.phase === 'completed' && body.readiness === undefined) ||
+        (body.readiness !== undefined &&
+          (body.purpose !== 'native-local-readiness-v1' ||
+            body.phase !== 'completed' ||
+            Object.keys(readiness).length !== 3 ||
+            !['context', 'selectionDigest', 'evidence'].every((key) => Object.hasOwn(readiness, key)) ||
+            ![readiness.context, readiness.selectionDigest].every(hash) ||
+            readiness.context !== body.context ||
+            readiness.selectionDigest !== body.selectionDigest ||
+            !nativeLocalReadinessEvidenceSchema.safeParse(readiness.evidence).success ||
+            (decision !== 'allow' && decision !== 'block') ||
+            body.ok !== (decision === 'allow')))
+      )
+        throw new DiagnosticFault('receipt_invalid');
+      records.push({
+        commandId: body.commandId,
+        providerId: body.providerId,
+        modelId: body.modelId,
+        phase: body.phase,
+        // Historical stored outcome, not current authorization to reuse this receipt.
+        ok: body.ok,
+        expiresAt: body.expiresAt,
+        resourceHeld: body.resourceHeld,
+        ...(decision === undefined ? {} : { readinessDecision: decision }),
+        ...(body.readinessRetired === true ? { readinessRetired: true } : {}),
+      });
+      if (records.length > 64 || Buffer.byteLength(JSON.stringify(records)) > 32_000)
+        throw new DiagnosticFault('receipt_limit');
+    }
+    checkDiagnosticDeadline(deadline);
+    const after = await lstat(directory);
+    checkDiagnosticDeadline(deadline);
+    if (
+      after.dev !== original.dev ||
+      after.ino !== original.ino ||
+      !after.isDirectory() ||
+      after.uid !== original.uid ||
+      after.mode !== original.mode ||
+      (await realpath(directory)) !== directory
+    )
+      throw new DiagnosticFault('receipt_invalid');
+    checkDiagnosticDeadline(deadline);
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
+    return snapshot(unstableCount ? 'partial' : records.length ? 'observed' : 'unknown');
+  } catch (error) {
+    records.length = 0;
+    unstableCount = 0;
+    return snapshot(
+      deadline !== undefined && Date.now() >= deadline
+        ? 'observation_deadline'
+        : error instanceof DiagnosticFault
+          ? error.code
+          : (error as NodeJS.ErrnoException).code === 'ENOENT'
+            ? 'original_receipt_missing'
+            : 'operation_failed'
+    );
+  }
+}
+
+/** Last durable original only: active preparation and current readiness are not stored facts. */
+export async function observeOriginalLaunchReceipt(
+  dataRoot: string,
+  runId: string,
+  deadline?: number
+) {
+  const snapshot = (code: 'observed' | DiagnosticCode, value: Json | null = null) => ({
+    diagnosticOnly: true,
+    correlation: 'original-run-durable-snapshot',
+    capturedAt: new Date().toISOString(),
+    code,
+    record: value,
+  });
+  try {
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
+    const selected = parseHostTeamRunId(runId);
+    // TeamLaunchOwner uses SHA256 of JSON.stringify for both path and definition.
+    const launchDigest = (value: string | Json) =>
+      createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const root = path.dirname(dataRoot),
+      backend = path.join(root, 'user-data', 'agent-backend');
+    const store = path.join(backend, 'host', 'store'),
+      teams = path.join(store, 'teams');
+    const directories = new Map<string, Stats>();
+    const invalid = (): never => {
+      throw new DiagnosticFault('receipt_invalid');
+    };
+    const directory = async (name: string, privateRoot = false) => {
+      checkDiagnosticDeadline(deadline);
+      const stat = await lstat(name);
+      checkDiagnosticDeadline(deadline);
+      if (
+        !stat.isDirectory() ||
+        stat.isSymbolicLink() ||
+        stat.uid !== process.getuid?.() ||
+        (privateRoot && (stat.mode & 0o077) !== 0)
+      )
+        invalid();
+      const canonical = await realpath(name);
+      checkDiagnosticDeadline(deadline);
+      if (canonical !== name) invalid();
+      directories.set(name, stat);
+    };
+    for (const name of [
+      root,
+      path.join(root, 'user-data'),
+      backend,
+      path.join(backend, 'bindings'),
+      path.join(backend, 'host'),
+      store,
+      teams,
+    ])
+      await directory(name, name === root || name === store);
+    const privateFile = (stat: Stats) =>
+      stat.isFile() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0;
+    let remaining = 8 * 1024 * 1024;
+    const read = async (filename: string, maximum: number): Promise<Json> => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        checkDiagnosticDeadline(deadline);
+        const before = await lstat(filename);
+        checkDiagnosticDeadline(deadline);
+        if (!privateFile(before) || before.nlink !== 1) invalid();
+        const originalPath = await realpath(filename);
+        checkDiagnosticDeadline(deadline);
+        if (originalPath !== filename) invalid();
+        if (before.size > maximum || before.size > remaining)
+          throw new DiagnosticFault('receipt_limit');
+        remaining -= before.size;
+        checkDiagnosticDeadline(deadline);
+        const file = await open(
+          filename,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+        );
+        try {
+          checkDiagnosticDeadline(deadline);
+          const opened = await file.stat();
+          checkDiagnosticDeadline(deadline);
+          if (!privateFile(opened) || opened.dev !== before.dev || ![0, 1].includes(opened.nlink))
+            invalid();
+          if (opened.ino !== before.ino || opened.nlink === 0) continue;
+          const bytes = Buffer.alloc(before.size + 1);
+          let length = 0;
+          for (;;) {
+            checkDiagnosticDeadline(deadline);
+            const result = await file.read(bytes, length, bytes.length - length, length);
+            checkDiagnosticDeadline(deadline);
+            length += result.bytesRead;
+            if (!result.bytesRead || length === bytes.length) break;
+          }
+          checkDiagnosticDeadline(deadline);
+          let after = await file.stat();
+          checkDiagnosticDeadline(deadline);
+          const named = await lstat(filename);
+          checkDiagnosticDeadline(deadline);
+          const canonical = (await realpath(filename)) === filename;
+          checkDiagnosticDeadline(deadline);
+          const replacement =
+            privateFile(named) &&
+            named.nlink === 1 &&
+            named.dev === before.dev &&
+            named.ino !== before.ino &&
+            canonical;
+          // A rename can occur after the handle stat but before the path stat.
+          if (replacement && after.nlink === 1) {
+            checkDiagnosticDeadline(deadline);
+            after = await file.stat();
+            checkDiagnosticDeadline(deadline);
+          }
+          // The existing writer renames a private file; charge both bounded reads if replaced.
+          if (
+            length === before.size &&
+            after.nlink === 0 &&
+            after.dev === before.dev &&
+            after.ino === before.ino &&
+            after.size === before.size &&
+            after.mtimeMs === before.mtimeMs &&
+            after.uid === before.uid &&
+            after.mode === before.mode &&
+            replacement
+          )
+            continue;
+          if (
+            length !== before.size ||
+            !canonical ||
+            [after, named].some(
+              (stat) =>
+                !privateFile(stat) ||
+                stat.nlink !== 1 ||
+                stat.dev !== before.dev ||
+                stat.ino !== before.ino ||
+                stat.size !== before.size ||
+                stat.mtimeMs !== before.mtimeMs ||
+                stat.ctimeMs !== before.ctimeMs
+            )
+          )
+            invalid();
+          return parsePrivateReceipt(bytes.subarray(0, length));
+        } finally {
+          await file.close();
+        }
+      }
+      return invalid();
+    };
+    const binding = await read(
+      path.join(
+        backend,
+        'bindings',
+        createHash('sha256').update(selected.handleId).digest('hex') + '.json'
+      ),
+      16_384
+    );
+    checkDiagnosticDeadline(deadline);
+    const owner = record(binding.owner),
+      scope = record(binding.scope);
+    const keys = ['projectId', 'workspaceId', 'teamId', 'runId', 'memberId', 'generation'];
+    const id = (value: unknown): value is string =>
+      typeof value === 'string' &&
+      value.length > 0 &&
+      value.length <= 256 &&
+      !/[\0\r\n]/u.test(value);
+    if (
+      binding.schemaVersion !== 1 ||
+      binding.handleId !== selected.handleId ||
+      owner.storageRoot !== store ||
+      !id(owner.ownerId) ||
+      Object.keys(scope).length !== keys.length ||
+      keys.some((key) => !id(scope[key]))
+    )
+      invalid();
+    const entries: Dirent[] = [];
+    checkDiagnosticDeadline(deadline);
+    const teamDirectory = await opendir(teams);
+    try {
+      for (;;) {
+        checkDiagnosticDeadline(deadline);
+        const entry = await teamDirectory.read();
+        checkDiagnosticDeadline(deadline);
+        if (!entry) break;
+        entries.push(entry);
+        if (entries.length > 64) throw new DiagnosticFault('receipt_limit');
+        if (
+          !entry.isDirectory() ||
+          entry.isSymbolicLink() ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(entry.name)
+        )
+          invalid();
+      }
+    } finally {
+      await teamDirectory.close();
+    }
+    const list = (value: unknown, maximum = 16): Json[] => {
+      if (!Array.isArray(value)) return invalid();
+      if (value.length > maximum) throw new DiagnosticFault('receipt_limit');
+      return value.map(record);
+    };
+    const time = (value: unknown) =>
+      typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0 &&
+      value <= 8_640_000_000_000_000;
+    const names = [
+      'team-lead',
+      'metered',
+      'ordinary',
+      'exhaustion',
+      'saved-added',
+      'live-peer',
+      'live-managed',
+    ];
+    const reasons = [
+      'runtime-unconfigured',
+      'preparing',
+      'preparation-unsettled',
+      'no-allocation',
+      'observation-unavailable',
+      'opening',
+      'custody-unresolved',
+      'explicit-stop',
+      'stopped',
+      'binding-mismatch',
+      'retained-interaction-unavailable',
+      'interaction-expired',
+      'human-decision',
+      'context-applied',
+      'bootstrap-timeout',
+      'dependency-unavailable',
+      'context-unconfirmed',
+      'preparation-unavailable',
+      'launch-policy',
+      'not-started',
+    ];
+    let retained: Json | null = null;
+    for (const entry of entries) {
+      checkDiagnosticDeadline(deadline);
+      const team = path.join(teams, entry.name),
+        ownerDirectory = path.join(team, '.host-owner');
+      let value: Json;
+      try {
+        for (const name of [team, ownerDirectory, path.join(ownerDirectory, 'launches')])
+          await directory(name);
+        value = await read(
+          path.join(ownerDirectory, 'launches', launchDigest(selected.launchId) + '.json'),
+          1024 * 1024
+        );
+        checkDiagnosticDeadline(deadline);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
+      }
+      const definition = record(value.definition),
+        rosterScope = record(definition.rosterScope);
+      const preparation = value.preparation === undefined ? undefined : record(value.preparation);
+      const admittedRoster = preparation
+        ? preparation.sourceRosterRevision
+        : value.startCommandId && value.sourceRosterRevision
+          ? value.sourceRosterRevision
+          : definition.rosterRevision;
+      if (
+        value.schemaVersion !== 1 ||
+        value.fingerprint !== launchDigest(definition) ||
+        definition.launchId !== selected.launchId ||
+        admittedRoster !== selected.rosterRevision ||
+        Object.keys(rosterScope).length !== keys.length ||
+        keys.some((key) => rosterScope[key] !== scope[key])
+      )
+        throw new DiagnosticFault('source_mismatch');
+      if (retained) throw new DiagnosticFault('original_receipt_ambiguous');
+      if (
+        (value.startCommandId !== undefined && !id(value.startCommandId)) ||
+        (value.startedAtMs !== undefined && (!value.startCommandId || !time(value.startedAtMs)))
+      )
+        invalid();
+      const expected = list(definition.members),
+        members = list(value.members);
+      const captured = list(record(definition.capture).members);
+      // Bounded projection of published addition identities, not a second launch validator.
+      const hash = (value: unknown): value is string =>
+        typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+      const additionCommands = new Set<string>();
+      const addCaptured = (member: Json, capture: Json, commandId: unknown, attemptId: string) => {
+        const identity = record(capture.member), binding = record(member.binding);
+        if (
+          !id(commandId) || additionCommands.has(commandId) ||
+          capture.schemaVersion !== 1 || capture.commandId !== commandId ||
+          capture.launchId !== selected.launchId || !id(member.memberId) ||
+          identity.memberId !== member.memberId || identity.role !== 'member' ||
+          typeof identity.name !== 'string' || !names.includes(identity.name) ||
+          member.skipped !== false || binding.backendId !== owner.ownerId ||
+          binding.teamId !== scope.teamId || binding.runId !== selected.launchId ||
+          binding.memberId !== member.memberId || !id(binding.generation) ||
+          !expected.some(row => row.memberId === member.memberId) ||
+          list(members.find(row => row.memberId === member.memberId)?.attempts, 65)[0]?.attemptId !== attemptId
+        ) return invalid();
+        additionCommands.add(commandId);
+        captured.push(identity);
+        if (captured.length > 16) throw new DiagnosticFault('receipt_limit');
+      };
+      for (const addition of value.nativeAdditions === undefined ? [] : list(value.nativeAdditions)) {
+        checkDiagnosticDeadline(deadline);
+        const { fingerprint, ...input } = addition;
+        const member = record(input.member), capture = record(input.capture);
+        if (!hash(input.inputAuthority) || !hash(input.rosterRevision) ||
+            capture.configurationRevision !== input.rosterRevision ||
+            fingerprint !== launchDigest(input)) invalid();
+        addCaptured(member, capture, input.commandId,
+          'native-add-' + launchDigest({ commandId: input.commandId, memberId: member.memberId }));
+      }
+      for (const row of value.liveMembership === undefined ? [] : list(value.liveMembership, 64)) {
+        checkDiagnosticDeadline(deadline);
+        const intent = record(row.intent);
+        // Restore/remove and uncommitted additions do not create a new captured member.
+        if (intent.kind !== 'add' || intent.source !== null ||
+            (row.phase !== 'selected' && row.phase !== 'compensated')) continue;
+        const capture = record(row.capture), member = record(row.selected);
+        if (intent.launchId !== selected.launchId || intent.previous !== null ||
+            intent.memberId !== member.memberId || !id(intent.commandId) ||
+            !hash(intent.requestDigest) || !hash(intent.expectedRevision) ||
+            !hash(intent.sourceCaptureDigest) || !hash(row.rosterRevision) ||
+            capture.requestDigest !== intent.requestDigest ||
+            capture.expectedRevision !== intent.expectedRevision ||
+            capture.sourceCaptureDigest !== intent.sourceCaptureDigest ||
+            capture.previous !== null ||
+            row.fingerprint !== launchDigest(intent) ||
+            row.captureDigest !== launchDigest(capture)) invalid();
+        addCaptured(member, capture, intent.commandId, 'live-' + launchDigest(String(intent.commandId)));
+      }
+      for (const rows of [expected, members, captured])
+        if (
+          !rows.length ||
+          rows.some((row) => !id(row.memberId)) ||
+          new Set(rows.map((row) => row.memberId)).size !== rows.length
+        )
+          invalid();
+      if (
+        expected.length !== members.length ||
+        captured.length !== members.length ||
+        new Set(captured.map((row) => row.name)).size !== captured.length
+      )
+        invalid();
+      const projected = members.map((member) => {
+        const memberDefinition = expected.find((row) => row.memberId === member.memberId);
+        const name = captured.find((row) => row.memberId === member.memberId)?.name;
+        const source = record(memberDefinition?.binding),
+          attempts = list(member.attempts, 65);
+        if (
+          !id(member.currentAttemptId) ||
+          !memberDefinition ||
+          typeof name !== 'string' ||
+          !names.includes(name) ||
+          attempts.some((row) => !id(row.attemptId)) ||
+          new Set(attempts.map((row) => row.attemptId)).size !== attempts.length ||
+          attempts.at(-1)?.attemptId !== member.currentAttemptId
+        )
+          return invalid();
+        const attempt = attempts.at(-1)!;
+        if (
+          typeof attempt.status !== 'string' ||
+          ![
+            'not-started',
+            'pending-bootstrap',
+            'pending-human',
+            'ready',
+            'failed',
+            'unknown',
+            'skipped',
+          ].includes(attempt.status) ||
+          typeof attempt.hostIncarnation !== 'string' ||
+          !['claimed', 'noAllocation', 'nativeReady', 'contextApplied', 'everReady', 'usable', 'controlAvailable'].every(
+            (key) => typeof attempt[key] === 'boolean'
+          ) ||
+          !time(attempt.startedAtMs) ||
+          !time(attempt.deadlineMs) ||
+          typeof attempt.reason !== 'string' ||
+          attempt.reason.length > 128
+        )
+          invalid();
+        if (memberDefinition.binding === null) {
+          // The Host's initial failed/skipped projection may legitimately have no runtime binding.
+          if (
+            attempt.noAllocation !== true ||
+            ![
+              'claimed',
+              'nativeReady',
+              'contextApplied',
+              'everReady',
+              'usable',
+              'controlAvailable',
+            ].every((key) => attempt[key] === false) ||
+            !(memberDefinition.skipped === true
+              ? attempt.status === 'skipped' && attempt.reason === 'launch-policy'
+              : memberDefinition.skipped === false &&
+                attempt.status === 'failed' &&
+                attempt.reason === 'runtime-unconfigured')
+          )
+            invalid();
+        } else if (
+          source.backendId !== owner.ownerId ||
+          source.teamId !== scope.teamId ||
+          source.runId !== selected.launchId ||
+          source.memberId !== member.memberId ||
+          !id(source.generation)
+        )
+          invalid();
+        return {
+          memberName: name,
+          storedStatus: attempt.status,
+          storedReason:
+            typeof attempt.reason === 'string' && reasons.includes(attempt.reason)
+              ? attempt.reason
+              : null,
+          claimed: attempt.claimed,
+          noAllocation: attempt.noAllocation,
+          nativeReady: attempt.nativeReady,
+          contextApplied: attempt.contextApplied,
+          usable: attempt.usable,
+          startedAtMs: attempt.startedAtMs,
+          deadlineMs: attempt.deadlineMs,
+        };
+      });
+      const capturePhase = record(record(value.readiness).capture).phase;
+      retained = {
+        startRecorded: value.startCommandId !== undefined,
+        startedAtMs: value.startedAtMs ?? null,
+        // This bounded journal projection does not validate the owner's complete preparation graph.
+        configurationPreparationPublished: preparation === undefined ? false : null,
+        configurationPreparationFieldPresent: preparation !== undefined,
+        storedCapturePhase:
+          typeof capturePhase === 'string' &&
+          ['capturing', 'captured', 'retired'].includes(capturePhase)
+            ? capturePhase
+            : null,
+        members: projected,
+      };
+    }
+    for (const [name, before] of directories) {
+      checkDiagnosticDeadline(deadline);
+      const after = await lstat(name);
+      checkDiagnosticDeadline(deadline);
+      if (
+        !after.isDirectory() ||
+        after.isSymbolicLink() ||
+        after.dev !== before.dev ||
+        after.ino !== before.ino ||
+        after.uid !== before.uid ||
+        after.mode !== before.mode
+      )
+        invalid();
+      const canonical = await realpath(name);
+      checkDiagnosticDeadline(deadline);
+      if (canonical !== name) invalid();
+    }
+    await verifyFixtureDataRoot(dataRoot, deadline);
+    checkDiagnosticDeadline(deadline);
+    const result = snapshot(retained ? 'observed' : 'original_receipt_missing', retained);
+    const size = Buffer.byteLength(JSON.stringify(result));
+    checkDiagnosticDeadline(deadline);
+    if (size > 32_768) throw new DiagnosticFault('receipt_limit');
+    return result;
+  } catch (error) {
+    return snapshot(
+      deadline !== undefined && Date.now() >= deadline
+        ? 'observation_deadline'
+        : error instanceof DiagnosticFault
+          ? error.code
+          : (error as NodeJS.ErrnoException).code === 'ENOENT'
+            ? 'original_receipt_missing'
+            : 'operation_failed'
+    );
   }
 }
 

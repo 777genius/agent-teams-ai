@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 import {
   assertNativeGatewayDetachRetained,
   assertNativeGatewayReceiptRestored,
@@ -27,6 +28,7 @@ import {
   HOST_RUNTIME_POLL_PAUSE_MS,
   invoke,
   invokeBounded,
+  nativeSnapshot,
   poll,
   POLL_TIMEOUT_MS,
   withDeadline,
@@ -53,6 +55,7 @@ import type { TeamProjectContextView } from '../../../src/features/team-project-
 import type {
   TeamAgentRuntimeSnapshot,
   TeamCreateRequest,
+  TeamProvisioningProgress,
 } from '../../../src/shared/types/team.ts';
 export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
@@ -161,7 +164,8 @@ async function chooseGetTok(
   fixture: NativeFixture,
   team: string,
   member: string,
-  onStage?: (stage: string) => void
+  onStage?: (stage: string) => void,
+  groupId = fixture.groupId
 ): Promise<GatewayMemberBindingDto> {
   onStage?.('open-model-selector');
   const unresolved = row.getByRole('combobox', { name: 'Choose team provider', exact: true });
@@ -181,8 +185,22 @@ async function chooseGetTok(
   );
   onStage?.('open-gettok-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const profileTabs = row.locator('[data-testid="gettok-profile-option"]');
+  await poll('two native profile tabs visible', async () => (await profileTabs.count()) === 2);
+  for (const profile of fixture.profiles) {
+    const tab = row.locator(
+      `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(profile.groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+    );
+    assert(await tab.isVisible(), 'Both backend profiles must be visible in the model picker');
+    assert.equal((await tab.textContent())?.trim(), profile.groupName);
+  }
+  const selectedProfile = row.locator(
+    `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+  );
+  await poll('profile selection ready', async () => !(await selectedProfile.isDisabled()));
+  await selectedProfile.click();
   const option = row.locator(
-    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(fixture.groupId)}]`
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
   );
   onStage?.('wait-eligible-model');
   await poll('eligible native model enabled', async () => !(await option.isDisabled()));
@@ -193,7 +211,11 @@ async function chooseGetTok(
     `managed ${member} receipt`,
     async () =>
       (await bindings(page, team)).find(
-        (binding) => binding.memberName === member && binding.managed?.modelId === fixture.modelId
+        (binding) =>
+          binding.memberName === member &&
+          binding.managed?.modelId === fixture.modelId &&
+          binding.managed.groupId === groupId &&
+          binding.managed.subscriptionId === fixture.subscriptionId
       ),
     POLL_TIMEOUT_MS,
     // An authored draft name reads only the local Gateway store; a saved Host team reads the Host.
@@ -409,7 +431,74 @@ export async function prepareTeamThroughUi(
     'GetTok lead must never allocate or copy teammate funding'
   );
   reportStage?.('choose-managed-teammate');
-  const member = await chooseGetTok(page, metered, fixture, team, managedMember);
+  const firstProfileReceipt = await chooseGetTok(page, metered, fixture, team, managedMember);
+  const secondProfile = fixture.profiles[1];
+  reportStage?.('browse-second-profile');
+  await openModel(metered);
+  await metered.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const secondProfileTab = metered.locator(
+    `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(secondProfile.groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+  );
+  await poll('profile browsing ready', async () => !(await secondProfileTab.isDisabled()));
+  await secondProfileTab.click();
+  const browsedModel = metered.locator(
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(secondProfile.groupId)}][data-subscription-id=${JSON.stringify(fixture.subscriptionId)}]`
+  );
+  await poll(
+    'second profile filters the visible model',
+    async () =>
+      (await secondProfileTab.getAttribute('data-state')) === 'active' &&
+      (await browsedModel.isVisible())
+  );
+  assert.deepEqual(
+    (await bindings(page, team)).find((binding) => binding.memberName === managedMember),
+    firstProfileReceipt,
+    'Browsing a profile must preserve the exact participant receipt'
+  );
+  reportStage?.('refresh-browsed-profile');
+  const beforeRefresh = await nativeSnapshot(page);
+  await metered.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+  await poll('fresh catalog and settled participant funding', async () => {
+    const snapshot = await nativeSnapshot(page);
+    return (
+      snapshot.sequence > beforeRefresh.sequence &&
+      snapshot.phase === 'connected' &&
+      !snapshot.refreshing &&
+      !snapshot.stale &&
+      snapshot.status?.freshness === 'current' &&
+      !(await secondProfileTab.isDisabled())
+    );
+  });
+  assert.equal(await secondProfileTab.getAttribute('data-state'), 'active');
+  assert(await browsedModel.isVisible(), 'Refresh must retain the browsed model group');
+  assert.deepEqual(
+    (await bindings(page, team)).find((binding) => binding.memberName === managedMember),
+    firstProfileReceipt,
+    'Catalog refresh must preserve browsing and the original paid receipt'
+  );
+  reportStage?.('choose-second-profile');
+  const member = await chooseGetTok(
+    page,
+    metered,
+    fixture,
+    team,
+    managedMember,
+    undefined,
+    secondProfile.groupId
+  );
+  assert.notEqual(member.gatewayUsageRef, firstProfileReceipt.gatewayUsageRef);
+  assert.notEqual(member.managed!.keyId, firstProfileReceipt.managed!.keyId);
+  await desktop.evidence('native-profile-selection.json', {
+    modelId: fixture.modelId,
+    subscriptionId: fixture.subscriptionId,
+    profiles: fixture.profiles,
+    originalGroupId: firstProfileReceipt.managed!.groupId,
+    selectedGroupId: member.managed!.groupId,
+    browsingAndRefreshRetainedReceipt: true,
+    explicitModelChoiceChangedReceipt: true,
+  });
+  // Existing metered 3+2 requests use the second profile; the lead's 5 uses the first.
+  // No extra inference or altered charge amounts are needed to exercise both paid routes.
   const exhaustionBinding = await chooseGetTok(page, exhaustion, fixture, team, exhaustionMember);
   assert.notEqual(
     member.managed!.keyId,
@@ -643,6 +732,8 @@ export async function assertColdSavedTeam(
       binding.gatewayUsageRef,
       binding.boundAt,
       binding.managed?.keyId,
+      binding.managed?.groupId,
+      binding.managed?.subscriptionId,
       binding.managedModelRoute,
     ]);
   const restored = await bindings(page, owner.selection);
@@ -661,11 +752,65 @@ export async function assertColdSavedTeam(
       .map((member) => JSON.stringify([member.name, member.providerId, member.model]))
       .sort();
   assert.deepEqual(models(saved), models(owner.saved));
+  const selected = restored.find((binding) => binding.memberName === managedMember)?.managed;
+  assert(selected?.groupId && selected.subscriptionId, 'Saved profile identity must be complete');
+  const catalog = await nativeSnapshot(page);
+  const profiles = catalog.models
+    .filter((model) => model.id === selected.modelId)
+    .map(({ groupId, groupName, subscriptionId }) => ({ groupId, groupName, subscriptionId }));
+  assert.equal(profiles.length, 2);
+  assert.notDeepEqual(
+    [profiles[0]!.groupId, profiles[0]!.subscriptionId],
+    [selected.groupId, selected.subscriptionId],
+    'Cold restoration must use a saved profile other than the reopened default'
+  );
+  const selectedProfile = profiles.find(
+    (profile) =>
+      profile.groupId === selected.groupId && profile.subscriptionId === selected.subscriptionId
+  );
+  assert(selectedProfile?.groupName);
+  const { dialog, target } = await openSavedMemberEditor(desktop, owner.selection, managedMember);
+  await openModel(target);
+  await target.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const activeTab = target.locator(
+    `[data-testid="gettok-profile-option"][data-group-id=${JSON.stringify(selected.groupId)}][data-subscription-id=${JSON.stringify(selected.subscriptionId)}]`
+  );
+  const selectedModel = target.locator(
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(selected.modelId)}][data-group-id=${JSON.stringify(selected.groupId)}][data-subscription-id=${JSON.stringify(selected.subscriptionId)}]`
+  );
+  await poll(
+    'cold reopen restores the selected profile and model',
+    async () =>
+      (await activeTab.getAttribute('data-state')) === 'active' &&
+      !(await activeTab.isDisabled()) &&
+      (await selectedModel.isVisible())
+  );
+  assert.equal((await activeTab.textContent())?.trim(), selectedProfile.groupName);
+  assert.equal(await target.locator('[data-testid="gettok-profile-option"]').count(), 2);
+  for (const profile of profiles) {
+    assert(profile.groupName);
+    assert(await target.getByRole('tab', { name: profile.groupName, exact: true }).isVisible());
+  }
+  await activeTab.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: path.join(desktop.dirs.evidence, 'native-profile-cold-reopen.png'),
+    fullPage: true,
+  });
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(
+    (await bindings(page, owner.selection)).map(identity).sort(),
+    restored.map(identity).sort()
+  );
   await desktop.evidence('host-saved-team-cold-reopen.json', {
     selection: owner.selection,
     runtimeNeverLaunched: true,
     exactFundingRetained: true,
     exactSavedModelsRetained: true,
+    profiles,
+    selectedProfile: { ...selectedProfile, modelId: selected.modelId },
+    visibleProfileRestored: true,
+    inspectionAndCancelRetainedReceipt: true,
   });
 }
 
@@ -809,50 +954,170 @@ export async function launchOwnedTeam(
   });
   const launched = { runId };
   try {
-    reportStage('verify-accepted-launch');
-    const prepared = await withDeadline('accepted launch saved request', () =>
+    reportStage('wait-native-readiness');
+    // Keep the original joined qualification deadline, independently of Host's member allowance.
+    const readinessDeadline = Date.now() + 240_000;
+    let observingReadiness = true;
+    const withinReadiness = () => observingReadiness && Date.now() < readinessDeadline;
+    let latestProgress: Record<string, unknown> | undefined;
+    const readOwnedProgress = async () => {
+      if (!withinReadiness()) return undefined;
+      // Pending UI publications do not add a competing Host status reader.
+      const observed = await page.evaluate<{
+        currentProvisioningRunId: string | null;
+        currentRuntimeRunId: string | null;
+        progress:
+          | (TeamProvisioningProgress & {
+              launchDiagnosticObservation: {
+                diagnosticOnly: true;
+                state: 'absent' | 'invalid' | 'observed';
+                count: number | null;
+                truncated: boolean;
+                rows: Array<
+                  Record<'memberName' | 'code' | 'severity' | 'observedAt' | 'reason', string | null>
+                >;
+              };
+            })
+          | null;
+      }>(`(() => {
+        const state = window.__agentTeamsDevStore.getState();
+        const progress = state.provisioningRuns[${JSON.stringify(launched.runId)}];
+        const allowed = (value, values) => typeof value === 'string' && values.includes(value) ? value : null;
+        const input = progress?.launchDiagnostics;
+        const diagnostic = {
+          diagnosticOnly: true,
+          state: input === undefined ? 'absent' : Array.isArray(input) ? 'observed' : 'invalid',
+          count: Array.isArray(input) ? input.length : null,
+          truncated: Array.isArray(input) && input.length > 16,
+          rows: Array.isArray(input) ? input.slice(0, 16).map(value => {
+            const row = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+            const stamp = typeof row.observedAt === 'string' && row.observedAt.length <= 32 && Number.isFinite(Date.parse(row.observedAt))
+              ? new Date(row.observedAt).toISOString() : null;
+            return {
+              memberName: allowed(row.memberName, ['team-lead', 'metered', 'ordinary', 'exhaustion', 'saved-added', 'live-peer', 'live-managed']),
+              code: allowed(row.code, ['runtime_not_found', 'bootstrap_confirmed', 'permission_pending', 'bootstrap_stalled', 'spawn_accepted']),
+              severity: allowed(row.severity, ['info', 'warning', 'error']),
+              observedAt: stamp === row.observedAt ? stamp : null,
+              reason: allowed(row.label, [
+                'runtime-unconfigured', 'preparing', 'preparation-unsettled', 'no-allocation', 'observation-unavailable',
+                'opening', 'custody-unresolved', 'explicit-stop', 'stopped', 'binding-mismatch', 'retained-interaction-unavailable',
+                'interaction-expired', 'human-decision', 'context-applied', 'bootstrap-timeout', 'dependency-unavailable',
+                'context-unconfirmed', 'preparation-unavailable', 'launch-policy', 'not-started'
+              ])
+            };
+          }) : []
+        };
+        return {
+          currentProvisioningRunId: state.currentProvisioningRunIdByTeam[${JSON.stringify(team)}] ?? null,
+          currentRuntimeRunId: state.currentRuntimeRunIdByTeam[${JSON.stringify(team)}] ?? null,
+          progress: progress ? {
+            runId: progress.runId, teamName: progress.teamName, state: progress.state,
+            configReady: progress.configReady, startedAt: progress.startedAt,
+            updatedAt: progress.updatedAt, error: progress.error, message: progress.message,
+            launchDiagnosticObservation: diagnostic
+          } : null
+        };
+      })()`);
+      if (!withinReadiness()) return undefined;
+      for (const current of [observed.currentProvisioningRunId, observed.currentRuntimeRunId])
+        if (current !== null && !current.startsWith('pending:'))
+          assert.equal(current, launched.runId, 'The accepted Host launch ownership changed');
+      if (
+        observed.currentProvisioningRunId !== launched.runId ||
+        observed.currentRuntimeRunId !== launched.runId ||
+        !observed.progress
+      )
+        return undefined;
+      const progress = observed.progress;
+      assert.equal(progress.runId, launched.runId, 'The published Host run must match');
+      assert.equal(progress.teamName, team, 'The published logical team must match');
+      latestProgress = { source: 'published-ui', ...progress };
+      assert(
+        !['failed', 'cancelled', 'disconnected'].includes(progress.state),
+        `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
+      );
+      if (progress.state === 'ready')
+        assert.equal(progress.configReady, true, 'The published Host configuration must be ready');
+      return progress;
+    };
+    try {
+      await poll(
+        'actual native team readiness',
+        async () => {
+          const progress = await readOwnedProgress();
+          if (progress?.state !== 'ready' || !withinReadiness()) return false;
+          // Terminal UI publications stop the ordinary poller. Check the exact run through
+          // the existing Host-backed status API before relying on the retained ready value.
+          let fresh: TeamProvisioningProgress;
+          try {
+            fresh = await invoke<TeamProvisioningProgress>(
+              page,
+              'teams',
+              'getProvisioningStatus',
+              launched.runId
+            );
+          } catch (error) {
+            // A competing newer read may supersede this observation; it is not readiness.
+            if (error instanceof Error && error.message.includes('Stale Host launch read'))
+              return false;
+            throw error;
+          }
+          if (!withinReadiness()) return false;
+          assert.equal(fresh.runId, launched.runId, 'The fresh Host run must match');
+          assert.equal(fresh.teamName, team, 'The fresh logical team must match');
+          assert(
+            !['failed', 'cancelled', 'disconnected'].includes(fresh.state),
+            `Fresh Host runtime ${fresh.state}`
+          );
+          if (fresh.state !== 'ready') return false;
+          assert.equal(fresh.configReady, true, 'The fresh Host configuration must be ready');
+          // The selected UI owner must still match after the awaited Host observation.
+          const closing = await readOwnedProgress();
+          if (closing?.state !== 'ready' || !withinReadiness()) return false;
+          latestProgress = {
+            source: 'published-ui',
+            ...closing,
+            freshHostReadiness: {
+              runId: fresh.runId,
+              teamName: fresh.teamName,
+              state: fresh.state,
+              configReady: fresh.configReady,
+            },
+          };
+          return true;
+        },
+        Math.max(1, readinessDeadline - Date.now()),
+        HOST_READ_POLL_PAUSE_MS
+      );
+    } finally {
+      observingReadiness = false;
+      // Passive evidence is published only after the readiness decision (including failure).
+      // It may neither consume the readiness deadline nor indefinitely hold teardown.
+      if (latestProgress) {
+        const evidence = latestProgress;
+        await retainDiagnosticEvidence(desktop, 'runtime-progress.json', () => evidence);
+      }
+    }
+    // UI progress can expose the runId while launch.start still holds the roster configuration fence.
+    // Read the unchanged saved intent and funding source after the exact run is actually ready.
+    reportStage('verify-ready-launch-configuration');
+    const prepared = await withDeadline('ready launch saved request', () =>
       invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team)
     );
     const preparedLead = (
-      await withDeadline('accepted launch gateway bindings', () => bindings(page, team))
+      await withDeadline('ready launch gateway bindings', () => bindings(page, team))
     ).find((binding) => binding.memberName === 'team-lead');
     await desktop.evidence(receipt, {
       mode,
-      stage: 'accepted',
+      stage: 'ready-configuration',
       leadBindingPresent: Boolean(preparedLead?.managed),
       sameLeadSource: preparedLead?.gatewayUsageRef === lead?.gatewayUsageRef,
       leadModelMatchesSelection: prepared?.model === lead?.managed?.modelId,
       leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
     });
+    assert(prepared, 'The saved launch intent must remain available after readiness');
+    assert.equal(prepared.model, saved.model, 'The saved lead model must remain unchanged');
     assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
-    reportStage('wait-native-readiness');
-    await poll(
-      'actual native team readiness',
-      async () => {
-        let progress: { state: string; error?: string; message?: string };
-        try {
-          progress = await invoke<{ state: string; error?: string; message?: string }>(
-            page,
-            'teams',
-            'getProvisioningStatus',
-            launched.runId
-          );
-        } catch (error) {
-          if (error instanceof Error && error.message.includes('Stale Host launch read'))
-            return false;
-          throw error;
-        }
-        await desktop.evidence('runtime-progress.json', progress);
-        assert(
-          !['failed', 'cancelled', 'disconnected'].includes(progress.state),
-          `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
-        );
-        return progress.state === 'ready';
-      },
-      240_000,
-      // Two catalogs and one launch read, half of a runtime snapshot; ready and failed are durable.
-      HOST_READ_POLL_PAUSE_MS
-    );
     reportStage('wait-project-context');
     const context = await poll('owned project execution context', async () => {
       const view = await invoke<TeamProjectContextView>(

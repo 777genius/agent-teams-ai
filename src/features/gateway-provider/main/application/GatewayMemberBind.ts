@@ -201,6 +201,15 @@ export async function bindGatewayMember(
       };
       state.sources.push(source);
     } else {
+      // Replaying an existing recipient can enrich a legacy receipt without
+      // allocating a new source or changing its managed owner.
+      if (source.managed && managed?.groupId && managed.subscriptionId) {
+        source.managed = {
+          ...source.managed,
+          groupId: managed.groupId,
+          subscriptionId: managed.subscriptionId,
+        };
+      }
       if (ownershipSelection !== undefined) source.ownershipSelection = ownershipSelection;
       source.agentId ??= `${teamName}:${memberName}`;
       source.keyFingerprint = fingerprint.fingerprint;

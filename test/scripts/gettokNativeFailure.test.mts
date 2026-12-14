@@ -11,9 +11,46 @@ import { constants, runInNewContext } from 'node:vm';
 
 import { stopTeamWithEvidence } from '../../scripts/e2e/gettok-native/teamStop.mts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
-import type { DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
+import { loadFixture, type DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+await test('normalizes native fixture display labels without changing profile identities', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'gettok-fixture-labels-'));
+  const previousFixture = process.env.GETTOK_NATIVE_E2E_FIXTURE;
+  try {
+    const filename = path.join(directory, 'private.json');
+    const fixture = {
+      origin: 'http://127.0.0.1:18421',
+      email: 'native-fixture@example.test',
+      password: 'synthetic-private-fixture',
+      userId: '1',
+      modelId: 'gpt-5.1',
+      groupId: '2',
+      profiles: [
+        { groupId: '2', groupName: ' Economy ' },
+        { groupId: '3', groupName: ' Standard ' },
+      ],
+      subscriptionId: '1',
+      meteredCost: true,
+      denialWitness: path.join(directory, 'denial.json'),
+    };
+    await writeFile(filename, JSON.stringify(fixture), { mode: 0o600 });
+    process.env.GETTOK_NATIVE_E2E_FIXTURE = filename;
+
+    assert.deepEqual(await loadFixture(), {
+      ...fixture,
+      profiles: [
+        { groupId: '2', groupName: 'Economy' },
+        { groupId: '3', groupName: 'Standard' },
+      ],
+    });
+  } finally {
+    if (previousFixture === undefined) delete process.env.GETTOK_NATIVE_E2E_FIXTURE;
+    else process.env.GETTOK_NATIVE_E2E_FIXTURE = previousFixture;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 await test('actual native harness startup failure does not print private fixture or callback data', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'gettok-harness-failure-'));

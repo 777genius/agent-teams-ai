@@ -20,6 +20,26 @@ Dialogs preserve gateway models and skip global account/catalog checks only for 
 
 See [`gateway-provider-per-teammate-plan.md`](../../../docs/plans/gateway-provider-per-teammate-plan.md) for the gateway contract and acceptance criteria.
 
+## Native usage modes
+
+The native GetTok catalog supplies public group names for the usage-mode tabs.
+One group is implicit for new selections or a matching saved receipt. Explicit
+profile choices need distinct, consistent backend names. Main trims usable names
+and omits raw blank, oversized or control-character labels. Within that normalized
+catalog snapshot, missing optional labels can inherit the same pair's one usable
+name. Conflicting names or profiles without a distinct usable name make explicit
+profile selection unavailable, regardless of row order. Group names are display
+metadata, while the exact `groupId` and `subscriptionId` pair identifies the
+selected profile. Other provider pickers keep their own catalogs.
+
+Browsing a mode only filters models. Choosing a model uses the existing recipient
+operation and saves the verified profile pair in the managed receipt. A catalog-only
+refresh preserves the current browsing choice. Reopening, changing participant,
+or replacing the receipt's `gatewayUsageRef` or `boundAt` restores the saved profile.
+An ambiguous older receipt or a removed saved pair requires an explicit profile
+choice, even if only one named profile remains. An unnamed remaining profile cannot
+supply that choice. Mode controls wait until participant funding has loaded.
+
 Focused verification:
 
 ```sh

@@ -6,6 +6,8 @@ import type React from 'react';
 export interface TeamModelSelectorProps {
   getTokRecipient?: GetTokPickerTarget;
   initiallyInspectGetTok?: boolean;
+  /** Ends native profile browsing when an opened selector is retained but hidden. */
+  getTokPickerVisible?: boolean;
   selectionDisabledReason?: string | null;
   providerId: TeamProviderId;
   onProviderChange: (providerId: TeamProviderId) => void;

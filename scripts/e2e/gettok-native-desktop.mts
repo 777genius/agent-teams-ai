@@ -8,6 +8,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { startMockUpstream } from './gateway-provider/mockUpstream.ts';
+import { retainDiagnosticEvidence } from './gettok-native/diagnosticEvidence.mts';
 import {
   assertSharedStatus,
   authorizeDesktop,
@@ -21,7 +22,8 @@ import {
 import {
   observeNativeControlPlane,
   observeNativeLifecycle,
-  observeOriginalHostProbeDiagnostics,
+  captureOriginalHostProbeDiagnostics,
+  captureOriginalModelProbeReceipts,
 } from './gettok-native/runtimeDiagnostic.mts';
 import {
   exerciseLiveMembership,
@@ -287,6 +289,7 @@ async function run(): Promise<void> {
     // Retain ordinary team cleanup for every attempt on this owned fixture.
     teamNeedsCleanup = true;
     const executionTeam = await launchOwnedTeam(desktop, team, 'saved-draft');
+    await captureOriginalHostProbeDiagnostics(desktop, 'after-first-readiness');
     stage = 'native-lead-send';
     const leadTurn = await sendTurn(
       desktop,
@@ -801,7 +804,8 @@ async function run(): Promise<void> {
       actualRuntimeEvents: [...upstream.events],
     };
   } catch (error) {
-    await desktop.evidence('failed.json', {
+    process.exitCode = 1;
+    await retainDiagnosticEvidence(desktop, 'failed.json', () => ({
       passed: false,
       team,
       stage,
@@ -828,29 +832,30 @@ async function run(): Promise<void> {
             actualRuntimeEvents: upstream.events,
           }
         : {}),
-    });
-    await desktop.evidence('runtime-control-plane-after-failure.json', {
-      phase: 'before-desktop-stop',
-      observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
-        phase: 'observer_failed',
-      })),
-    });
-    await desktop.evidence('runtime-lifecycle-after-failure.json', {
-      phase: 'before-desktop-stop',
-      observation: await observeNativeLifecycle(desktop.dirs.data),
-    });
-    try {
-      await desktop.evidence('runtime-host-probe-after-failure.json', {
+    }));
+    await retainDiagnosticEvidence(
+      desktop,
+      'runtime-control-plane-after-failure.json',
+      async () => ({
         phase: 'before-desktop-stop',
-        observation: await observeOriginalHostProbeDiagnostics(desktop.dirs.data),
-      });
-    } catch {
-      /* Diagnostic retention cannot replace the original failure or cleanup. */
-    }
+        observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
+          phase: 'observer_failed',
+        })),
+      })
+    );
+    await retainDiagnosticEvidence(
+      desktop,
+      'runtime-lifecycle-after-failure.json',
+      async () => ({
+        phase: 'before-desktop-stop',
+        observation: await observeNativeLifecycle(desktop.dirs.data),
+      })
+    );
+    await captureOriginalModelProbeReceipts(desktop);
+    await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
     );
-    process.exitCode = 1;
   } finally {
     const pass = pendingPass;
     let finalObservation: NativeUpstreamObservation | undefined;

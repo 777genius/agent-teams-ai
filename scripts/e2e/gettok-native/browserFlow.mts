@@ -99,12 +99,21 @@ export async function authorizeDesktop(
     );
     assert.equal(connected.accountId, fixture.userId);
     assert.equal(connected.status?.subscription?.id, fixture.subscriptionId);
-    assert(
-      connected.models.some(
+    for (const profile of fixture.profiles) {
+      const models = connected.models.filter(
         (model) =>
-          model.id === fixture.modelId && model.groupId === fixture.groupId && model.available
-      ),
-      'Paid model must come from the native owner'
+          model.id === fixture.modelId &&
+          model.groupId === profile.groupId &&
+          model.subscriptionId === fixture.subscriptionId
+      );
+      assert.equal(models.length, 1, 'Each profile must expose the same model exactly once');
+      assert.equal(models[0].groupName, profile.groupName, 'Profile labels come from GetTok');
+      assert(models[0].available, 'Both paid profiles must be available from the native owner');
+    }
+    assert.equal(
+      connected.models[0]?.groupId,
+      fixture.groupId,
+      'The first catalog row must belong to the fixture default group'
     );
     assert.equal(new URL(portal.url()).hostname, '127.0.0.1');
     assert.equal(new URL(portal.url()).pathname, '/gettok/callback');
@@ -142,6 +151,7 @@ export async function authorizeDesktop(
         id: model.id,
         displayName: model.displayName,
         groupId: model.groupId,
+        groupName: model.groupName,
         subscriptionId: model.subscriptionId,
         runtimeId: model.runtimeId,
         available: model.available,

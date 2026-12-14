@@ -48,7 +48,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 env:
-  GETTOK_SERVER_REVISION: d2fb995a6a0f658adec9ec699932f0e8b5bd4980
+  GETTOK_SERVER_REVISION: 412c63909125223282f98b9f2f126f9efa5f1357
   GETTOK_DESKTOP_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
   GETTOK_POSTGRES_BIN: /usr/lib/postgresql/18/bin
 
@@ -69,17 +69,14 @@ jobs:
           ref: ${{ env.GETTOK_DESKTOP_REVISION }}
           path: desktop-fixture
           persist-credentials: false
-      - name: Verify source identities and add the test-only denial witness
+      - name: Verify immutable server and Desktop source identities
         run: |
           test "$(git rev-parse HEAD)" = "$GETTOK_SERVER_REVISION"
           test "$(git -C desktop-fixture rev-parse HEAD)" = "$GETTOK_DESKTOP_REVISION"
           git rev-parse HEAD > "$RUNNER_TEMP/native-gettok-source.txt"
           git -C desktop-fixture rev-parse HEAD > "$RUNNER_TEMP/native-desktop-source.txt"
-          git apply --check desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch
-          git apply desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch
-          expected_patch_files="$(printf '%s\n' 'backend/go.mod' 'backend/internal/app/native_subscription_scenario_integration_test.go' 'integrations/payments-host/src/test/synthetic-host.ts' 'tools/architecture/catalog.go' 'tools/architecture/policy_test.go')"
-          test "$(git diff --name-only)" = "$expected_patch_files"
-          sha256sum desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch > "$RUNNER_TEMP/native-fixture-patch-source.txt"
+          git diff --exit-code HEAD -- backend/go.mod backend/internal/app/native_subscription_scenario_integration_test.go integrations/payments-host/src/test/synthetic-host.ts tools/architecture/catalog.go tools/architecture/policy_test.go
+          sha256sum backend/go.mod backend/internal/app/native_subscription_scenario_integration_test.go integrations/payments-host/src/test/synthetic-host.ts tools/architecture/catalog.go tools/architecture/policy_test.go > "$RUNNER_TEMP/native-fixture-source.txt"
       - uses: ./.github/actions/setup-go
         with:
           group: test
@@ -142,6 +139,8 @@ jobs:
         run: |
           node scripts/ci/install-dependencies-with-retry.mjs
           node scripts/legacy-agent-host/stage-node.ts > "$RUNNER_TEMP/native-host-node-source.txt"
+          pnpm --filter @agent-teams/legacy-agent-host build
+          pnpm typecheck:workspace
           pnpm build
           node --test test/scripts/gettokNative*.test.mts
       - name: Prepare browser inputs and source evidence

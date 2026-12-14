@@ -10,6 +10,7 @@ import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRu
 
 import {
   HOST_RUNTIME_POLL_PAUSE_MS,
+  POLL_TIMEOUT_MS,
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import type {
@@ -91,7 +92,9 @@ const initial: TeamAgentRuntimeSnapshot = {
 };
 
 interface FixtureOptions {
+  beforeRuntimeRead?: () => void;
   pendingAttempts?: number;
+  pendingInputReads?: number;
   provider?: 'opencode' | 'anthropic';
   beforeEvidence?: (snapshot: TeamAgentRuntimeSnapshot) => void;
   afterActivity?: (snapshot: TeamAgentRuntimeSnapshot) => void;
@@ -170,13 +173,18 @@ function fixture(options: FixtureOptions = {}) {
           });
           if (request.operation === 'runtime.read') {
             runtimeReads++;
+            options.beforeRuntimeRead?.();
             value = structuredClone(runtime);
+            if (runtimeReads <= (options.pendingInputReads ?? 0))
+              (value as BackendRuntimeSnapshot).inputs = [
+                { inputId: 'original-input', phase: 'consumed' },
+              ];
             if (runtimeReads <= (options.notReadyReads ?? 0))
               Object.assign(value as object, {
                 nativeReady: false,
                 diagnostic: 'readiness-unavailable',
               });
-            if (options.changeRuntime && runtimeReads > 1)
+            if (options.changeRuntime && runtimeReads > 2)
               Object.assign(value as object, {
                 attached: false,
                 custody: 'released',
@@ -205,9 +213,10 @@ function fixture(options: FixtureOptions = {}) {
     runtimeReads: () => runtimeReads,
   };
 }
-// One accepted attempt: the receipt first, then every evidence read inside the snapshot bracket.
+// The targeted terminal candidate is not proof; the full original bracket still owns acceptance.
 const provedAttempt = [
   'command.lookup',
+  'runtime.read',
   'snapshot',
   'runtime.read',
   'runtime.activity.snapshot',
@@ -261,7 +270,7 @@ await test('Host output reads only the receipt until the original delivery is re
   assert.equal(f.evidence.at(-1)!.value.observed, true);
 });
 
-await test('Host output keeps every read of a delivered attempt inside the snapshot bracket', async () => {
+await test('Host output keeps the accepted evidence inside the original whole-run snapshot bracket', async () => {
   const f = fixture();
   await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
   assert.deepEqual(
@@ -309,7 +318,7 @@ for (const [name, mutate] of runtimeChanges) {
     await assert.rejects(
       expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
     );
-    assert.equal(f.runtimeReads(), 0, 'The opening snapshot must refuse before any evidence');
+    assert.equal(f.runtimeReads(), 1, 'Only the preliminary member read may precede the opening refusal');
     assert.equal(f.activityReads(), 0);
     assert.equal(f.evidence.at(-1)!.value.stage, 'failed');
   });
@@ -342,11 +351,24 @@ for (const boundary of ['receipt', 'runtime'] as const) {
 }
 
 await test('Host output reads again while the attached original is not natively ready yet', async () => {
-  // Both runtime reads of the first attempt report the attached, owned original as not ready.
+  // Both preliminary member reads report the attached, owned original as not ready.
   const f = fixture({ notReadyReads: 2 });
   await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
-  assert.equal(f.activityReads(), 2, 'The settling attempt must not count as proof');
-  assert.equal(f.runtimeReads(), 4);
+  assert.equal(f.activityReads(), 1, 'The settling attempts must not read activity');
+  assert.equal(f.runtimeReads(), 5);
+  assert.equal(f.evidence.at(-1)!.value.observed, true);
+});
+
+await test('Host output waits for the exact terminal input without competing full team reads', async () => {
+  const f = fixture({ pendingInputReads: 2 });
+  await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
+  assert.deepEqual(f.reads().map((entry) => entry.read), [
+    'snapshot', 'team.roster.read',
+    'command.lookup', 'runtime.read',
+    'command.lookup', 'runtime.read',
+    ...provedAttempt,
+  ]);
+  assert.equal(f.activityReads(), 1);
   assert.equal(f.evidence.at(-1)!.value.observed, true);
 });
 
@@ -484,4 +506,18 @@ await test('Host output rejects mismatched original command, delivery, custody a
     hasHostRuntimeOutput(expected, receipt, { ...runtime, nativeReady: false }, activity),
     false
   );
+});
+
+await test('a late preliminary runtime response cannot start another full-run bracket or write activity', async (t) => {
+  let clock = 1000;
+  t.mock.method(Date, 'now', () => clock);
+  const f = fixture({ beforeRuntimeRead: () => { clock += POLL_TIMEOUT_MS; } });
+  await assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+    /Timed out/
+  );
+  assert.deepEqual(f.reads().map((entry) => entry.read), ['snapshot', 'team.roster.read', 'command.lookup', 'runtime.read']);
+  assert.equal(f.activityReads(), 0);
+  assert.equal(f.evidence.filter((entry) => entry.value.stage === 'activity').length, 0);
+  assert.equal(f.evidence.at(-1)?.value.stage, 'failed');
 });

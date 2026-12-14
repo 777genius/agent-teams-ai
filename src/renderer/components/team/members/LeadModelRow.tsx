@@ -353,6 +353,7 @@ export const LeadModelRow = ({
         >
           <TeamModelSelector
             initiallyInspectGetTok={inspectGetTok}
+            getTokPickerVisible={modelExpanded}
             getTokRecipient={
               gatewayBindings ? { memberName: 'team-lead', bindings: gatewayBindings } : undefined
             }

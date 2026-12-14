@@ -1,9 +1,11 @@
-import { readGatewayBindingDiagnostics } from './gatewayBindingDiagnostics.mts';
 import assert from 'node:assert/strict';
 import { serializedFunction } from '../release-updater/serialized-function.mts';
 import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
+import { readGatewayBindingDiagnostics } from './gatewayBindingDiagnostics.mts';
 import { invoke, poll, withDeadline } from './support.mts';
+import { observeOriginalLaunchReceipt } from './runtimeDiagnostic.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type {
@@ -181,16 +183,14 @@ export async function nativeLaunchDiagnostics(
 export async function captureNativeLaunchDiagnostics(
   desktop: Pick<DesktopFixture, 'page' | 'evidence' | 'dirs'>,
   teamName: string,
-  runId: string
+  runId: string,
+  observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt
 ): Promise<void> {
-  // Read only the original TEST log projection; a hung Host read cannot block it.
-  try {
-    await desktop.evidence(
-      'gateway-binding-read-diagnostics.json',
-      await readGatewayBindingDiagnostics(desktop.dirs['user-data'])
+  const userData = desktop.dirs?.['user-data'];
+  if (typeof userData === 'string') {
+    await retainDiagnosticEvidence(desktop, 'gateway-binding-read-diagnostics.json', () =>
+      readGatewayBindingDiagnostics(userData)
     );
-  } catch {
-    /* A diagnostic write cannot replace the original launch failure. */
   }
   if (isHostTeamSelectionKey(teamName)) {
     parseHostTeamRunId(runId);
@@ -213,7 +213,7 @@ export async function captureNativeLaunchDiagnostics(
     } catch (error) {
       // A changed/closed Host view can reject every read. Preserve a finite
       // observation without replacing the original launch failure with this one.
-      await desktop.evidence('launch-failure-diagnostics.json', {
+      await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => ({
         source: 'captured-host',
         teamName,
         runId,
@@ -221,17 +221,28 @@ export async function captureNativeLaunchDiagnostics(
           error instanceof Error && /timed out|deadline/i.test(error.message)
             ? 'timed_out'
             : 'unavailable',
-      });
+      }));
+      await retainDiagnosticEvidence(
+        desktop,
+        'runtime-launch-owner-after-failure.json',
+        async (deadline) => ({
+          phase: 'before-desktop-stop',
+          teamName,
+          runId,
+          observation: await observe(desktop.dirs.data, runId, deadline),
+        })
+      );
       return;
     }
     assert.equal(bundle.source, 'captured-host');
     assert.equal(bundle.teamName, teamName);
     assert.equal(bundle.runId, runId);
-    await desktop.evidence('launch-failure-diagnostics.json', bundle);
+    await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => bundle);
     return;
   }
-  const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
-  await desktop.evidence('launch-failure-diagnostics.json', observation);
+  await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () =>
+    nativeLaunchDiagnostics(desktop.page, teamName, runId)
+  );
 }
 
 export interface LaunchDialogUi {
@@ -319,11 +330,10 @@ export async function captureLaunchDialogEvidence(
   file: string,
   facts: Record<string, unknown> = {}
 ): Promise<void> {
-  try {
-    await desktop.evidence(file, { ...facts, dialog: await readLaunchDialog(desktop.page) });
-  } catch {
-    /* Preserve the original failure. */
-  }
+  await retainDiagnosticEvidence(desktop, file, async () => ({
+    ...facts,
+    dialog: await readLaunchDialog(desktop.page),
+  }));
 }
 
 type AcceptanceInput = {
@@ -383,5 +393,5 @@ export async function captureNativeLaunchAcceptanceFailure(
     // The same closed dialog facts as a failed preparation; never raw text or notices.
     readLaunchDialog(desktop.page).catch(() => null),
   ]);
-  await desktop.evidence('launch-acceptance-failure.json', { ui, runtime, dialog });
+  await retainDiagnosticEvidence(desktop, 'launch-acceptance-failure.json', () => ({ ui, runtime, dialog }));
 }
