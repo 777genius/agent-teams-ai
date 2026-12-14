@@ -286,5 +286,6 @@ export async function extractV2ExecutorArchive(
   const target = path.join(root, platformKey.startsWith('win32-') ? 'bun.exe' : 'bun');
   await extractEntry(archive, binary, target);
   await verifyFile(target, descriptor.binary.bytes, descriptor.binary.sha256);
-  if (process.platform !== 'win32') await fs.chmod(target, 0o755);
+  // The executor is owned and launched by the same user inside a private instance.
+  if (process.platform !== 'win32') await fs.chmod(target, 0o700);
 }

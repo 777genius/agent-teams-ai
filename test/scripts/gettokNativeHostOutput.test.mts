@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
 
 import {
   expectHostOutput,
@@ -519,5 +520,71 @@ await test('a late preliminary runtime response cannot start another full-run br
   assert.deepEqual(f.reads().map((entry) => entry.read), ['snapshot', 'team.roster.read', 'command.lookup', 'runtime.read']);
   assert.equal(f.activityReads(), 0);
   assert.equal(f.evidence.filter((entry) => entry.value.stage === 'activity').length, 0);
+  assert.equal(f.evidence.at(-1)?.value.stage, 'failed');
+});
+
+await test('an in-flight activity witness cannot outlive the proof or replace failure evidence', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const f = fixture();
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const written = new Map<string, unknown>();
+  const started: string[] = [];
+  let activitySignal: AbortSignal | undefined;
+  let activityName: string | undefined;
+  let settled = false;
+  f.desktop.evidence = async (name, value, _deadline, signal) => {
+    started.push(name);
+    if ((value as { stage?: string }).stage === 'activity') {
+      activitySignal = signal;
+      activityName = name;
+      entered.resolve();
+      // Model a rename that was submitted before expiry and may still finish.
+      await gate.promise;
+    }
+    written.set(name, value);
+  };
+  const pending = expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
+    .then(() => ({ error: undefined }), (error: unknown) => ({ error }))
+    .then(outcome => { settled = true; return outcome; });
+  try {
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('The proof settled before its activity write started')),
+    ]);
+    t.mock.timers.tick(POLL_TIMEOUT_MS);
+    await flush();
+    assert.equal(settled, true, 'The original deadline releases the proof caller');
+    assert.match(String((await pending).error), /Timed out/);
+    assert.equal(activitySignal?.aborted, true);
+    assert(activityName);
+    const failureName = 'runtime-output-witness-team-lead.json';
+    assert.notEqual(activityName, failureName);
+    assert.equal((written.get(failureName) as { stage: string }).stage, 'failed');
+    gate.resolve();
+    await flush();
+    assert.equal((written.get(activityName) as { stage: string }).stage, 'activity');
+    assert.equal((written.get(failureName) as { stage: string }).stage, 'failed');
+    assert(!started.some(name => name.startsWith('runtime-response-')));
+  } finally {
+    gate.resolve();
+    await pending;
+  }
+});
+
+await test('an activity write that settles after the wall-clock deadline cannot start response publication', async (t) => {
+  let clock = 1000;
+  t.mock.method(Date, 'now', () => clock);
+  const f = fixture();
+  const persist = f.desktop.evidence;
+  f.desktop.evidence = async (name, value, deadline, signal, elapsedDeadline) => {
+    if ((value as { stage?: string }).stage === 'activity') clock += POLL_TIMEOUT_MS;
+    return persist(name, value, deadline, signal, elapsedDeadline);
+  };
+  await assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+    /Timed out/
+  );
+  assert(!f.evidence.some(entry => entry.name.startsWith('runtime-response-')));
   assert.equal(f.evidence.at(-1)?.value.stage, 'failed');
 });

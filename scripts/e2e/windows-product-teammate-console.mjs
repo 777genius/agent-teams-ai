@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CdpClient } from './comment-notification/cdp.mjs';
+import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { proveNativeBudgetStop, seedNativeBudgetStopLedger } from './team-budget-stop-native.mjs';
@@ -272,7 +273,7 @@ async function waitForOwnedPowerShellDescendant(parentPid, label, timeoutMs = 60
 
 async function run() {
   model = await startGroupChatModelServer(modelPath, modelToolDecision, modelId);
-  Object.assign(env, {
+  Object.assign(env, windowsNativeToolchainEnvironment(), {
     ANTHROPIC_BASE_URL: model.baseUrl,
     ANTHROPIC_API_KEY: 'synthetic-owned-key',
     ANTHROPIC_AUTH_TOKEN: '',

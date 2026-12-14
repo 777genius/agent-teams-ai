@@ -62,7 +62,13 @@ function desktop() {
     (context, handle) => context === 'TEST-context-a' && handle.handleId === request.handle.handleId
   );
   const invoke = vi.spyOn(BackendOperationsFacade.prototype, 'invoke').mockResolvedValue(grant);
-  const frame = { url };
+  const frame = {
+    url,
+    processId: 101,
+    routingId: 202,
+    frameToken: 'TEST-original-frame',
+    isDestroyed: () => false,
+  };
   const contents = {
     mainFrame: frame,
     isDestroyed: () => false,
@@ -109,7 +115,7 @@ function desktop() {
     async invoke(channel, value) {
       const handler = handlers.get(channel);
       if (!handler) throw new Error('Missing watch handler');
-      await handler(event, value);
+      await handler({ ...event }, value);
     },
     on(channel, callback) {
       listeners.set(channel, callback);

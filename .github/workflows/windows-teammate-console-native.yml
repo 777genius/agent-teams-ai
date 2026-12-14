@@ -7,6 +7,7 @@ on:
       - '.github/workflows/windows-teammate-console-native.yml'
       - 'scripts/e2e/windows-teammate-console-native.mjs'
       - 'scripts/e2e/windows-product-teammate-console.mjs'
+      - 'scripts/e2e/opencode-diagnostics/windows-build-environment*.mjs'
       - 'scripts/e2e/windows-product-host-ui*'
       - 'scripts/e2e/windows-product-native-identity*'
       - 'scripts/e2e/group-chat-model-server.ts'
@@ -42,6 +43,7 @@ on:
       - '.github/workflows/windows-teammate-console-native.yml'
       - 'scripts/e2e/windows-teammate-console-native.mjs'
       - 'scripts/e2e/windows-product-teammate-console.mjs'
+      - 'scripts/e2e/opencode-diagnostics/windows-build-environment*.mjs'
       - 'scripts/e2e/windows-product-host-ui*'
       - 'scripts/e2e/windows-product-native-identity*'
       - 'scripts/e2e/group-chat-model-server.ts'
@@ -154,7 +156,7 @@ jobs:
           & $fixture (Resolve-Path 'resources/runtime/teammate-console/teammate.exe').Path
           if ($LASTEXITCODE -ne 0) { throw 'Native teammate wrapper Job containment failed' }
       - name: Check original Host UI and native ownership contracts
-        run: node --test scripts/e2e/windows-product-host-ui.test.ts scripts/e2e/windows-product-native-identity.test.mjs
+        run: node --test scripts/e2e/windows-product-host-ui.test.ts scripts/e2e/windows-product-native-identity.test.mjs scripts/e2e/opencode-diagnostics/windows-build-environment.test.mjs
       - name: Verify actual Electron product teammate with synthetic localhost model
         env:
           WINDOWS_PRODUCT_CONSOLE_EVIDENCE: ${{ runner.temp }}/windows-product-console

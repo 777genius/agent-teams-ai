@@ -470,6 +470,7 @@ jobs:
           LEGACY_DESKTOP_PROOF_MODE: emulated-${{ matrix.lane }}-runtime-ui
         run: |
           set -euo pipefail
+          node --test scripts/legacy-agent-host/desktop-opencode-stop-proof.test.ts
           xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
             bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts' \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-$LEGACY_DESKTOP_PROOF_MODE.log"
@@ -1753,7 +1754,22 @@ jobs:
               assert.equal(proof.autonomousGoal.status, 'PASS'); assert.equal(proof.autonomousGoal.attemptsUsed, 0);
               assert.equal(proof.autonomousGoal.controlReceipts, 1);
               assert.ok(proof.autonomousGoal.goalId && proof.autonomousGoal.rootCommandId && proof.autonomousGoal.inputId);
-              assert.equal(proof.stopReleased, true); assert.equal(proof.stoppedInput.phase, 'unknown'); assert.equal(proof.stoppedInput.terminalConfirmed, false);
+              assert.equal(proof.stopReleased, true);
+              if (runtimeProvider === 'opencode') {
+                assert.equal(proof.stoppedInput.phase, 'terminal'); assert.equal(proof.stoppedInput.terminal, 'cancelled');
+                assert.equal(proof.stoppedInput.terminalConfirmed, true); assert.ok(proof.stoppedInput.operationRef);
+                const original = proof.commands.filter(row => row.text === 'TEST_UI_HOLD');
+                assert.equal(original.length, 1); assert.equal(proof.stoppedInput.inputId, original[0].inputId);
+                const native = proof.stoppedInput.nativeCancellation;
+                assert.ok(native.inputId && native.messageId && proof.originalRuntimePids.includes(native.pid));
+                const events = proof.effects.filter(row => row.marker === 'TEST_UI_HOLD');
+                assert.deepEqual(events.map(row => row.event), ['input', 'partial', 'interrupt', 'terminal']);
+                assert.ok(events.every(row => row.provider === 'opencode' && row.role === 'runtime' && row.pid === native.pid && row.inputId === native.inputId));
+                assert.ok([events[0], events[1], events[3]].every(row => row.messageId === native.messageId));
+                assert.equal(events[3].outcome, 'cancelled');
+              } else {
+                assert.equal(proof.stoppedInput.phase, 'unknown'); assert.equal(proof.stoppedInput.terminalConfirmed, false);
+              }
               const catalog = { codex: ['/cost'], claude: ['/compact', '/cost', '/review', '/test-desktop-skill'], opencode: [] }[runtimeProvider];
               assert.deepEqual([...proof.catalog].sort(), [...catalog].sort());
               if (runtimeProvider === 'claude') {

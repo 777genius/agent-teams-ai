@@ -105,10 +105,7 @@ export function readOpenCodeV2ExecutorDelivery(
     )
       invalid();
   }
-  const selected = executors[platformKey] as unknown as Omit<
-    OpenCodeV2ExecutorDescriptor,
-    'version'
-  >;
+  const selected = executors[platformKey] as Omit<OpenCodeV2ExecutorDescriptor, 'version'>;
   return {
     version: deliveries[platformKey].requiredBunVersion,
     archive: { ...selected.archive },

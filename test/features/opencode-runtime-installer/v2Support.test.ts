@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -363,6 +363,28 @@ describe('external OpenCode V2 support installation', () => {
     expect(await readFile(repaired)).toEqual(executorBytes);
     expect(await readFile(original, 'utf8')).toBe('TEST altered executor');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'publishes a private executor and retains only the original compatible executable mode',
+    async () => {
+      const { lock, archive } = fixture();
+      const service = installer(lock);
+      download(archive);
+      await service.install(native.version!, vi.fn());
+      const original = await service.captureExecutor(native.version!);
+      expect((await lstat(original)).mode & 0o777).toBe(0o700);
+      for (const mode of [0o755, 0o644, 0o777]) {
+        await chmod(original, mode);
+        if (mode === 0o755) {
+          await expect(service.captureExecutor(native.version!)).resolves.toBe(original);
+        } else {
+          await expect(service.captureExecutor(native.version!)).rejects.toThrow(
+            'Invalid OpenCode V2 executor file'
+          );
+        }
+      }
+    }
+  );
 
   it.each(['archive', 'manifest', 'file', 'symlink'] as const)(
     'refuses a wrong %s before publishing a receipt',

@@ -8,8 +8,10 @@ import {
   invokeBounded,
   poll,
   POLL_TIMEOUT_MS,
+  withDeadline,
   type DesktopFixture,
 } from './support.mts';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 
 import type {
   BackendActivitySnapshot,
@@ -185,12 +187,33 @@ export async function expectHostOutput(
     assert.equal(matches.length, 1, 'The original roster must select exactly one participant');
     const expected = { messageId, memberId: matches[0]!.memberId, generation, token };
     const payload = { memberId: expected.memberId, expectedGeneration: generation };
+    const label = `actual ${member} Host response fidelity`;
     const deadline = Date.now() + POLL_TIMEOUT_MS;
     const elapsedDeadline = performance.now() + POLL_TIMEOUT_MS;
+    const requireProofDeadline = () => {
+      if (Date.now() >= deadline || performance.now() >= elapsedDeadline)
+        throw new Error(`Timed out: ${label}`);
+    };
     let polling = true;
     const requireCurrentPoll = () => {
-      if (!polling || Date.now() >= deadline || performance.now() >= elapsedDeadline)
-        throw new Error(`Timed out: actual ${member} Host response fidelity`);
+      if (!polling) throw new Error(`Timed out: ${label}`);
+      requireProofDeadline();
+    };
+    const writeProof = async (name: string, value: unknown) => {
+      requireProofDeadline();
+      const controller = new AbortController();
+      try {
+        await withDeadline(
+          label,
+          () => desktop.evidence(name, value, deadline, controller.signal, elapsedDeadline),
+          Math.max(1, Math.ceil(Math.min(
+            deadline - Date.now(), elapsedDeadline - performance.now()
+          )))
+        );
+        requireProofDeadline();
+      } finally {
+        controller.abort();
+      }
     };
     const lookup = async () => {
       requireCurrentPoll();
@@ -218,7 +241,7 @@ export async function expectHostOutput(
     let inputId: string | undefined;
     try {
       await poll(
-        `actual ${member} Host response fidelity`,
+        label,
         async () => {
           attempts++;
           // A delivered receipt can still be executing. Observe only the exact original member
@@ -289,10 +312,12 @@ export async function expectHostOutput(
     } finally {
       polling = false;
     }
-    await desktop.evidence(
-      witnessName, { stage: 'activity', ...witness }, deadline, undefined, elapsedDeadline
-    );
-    await desktop.evidence(`runtime-response-${member}-${token}.json`, {
+    // A rename submitted on time may finish after expiry. Keep its activity
+    // witness separate from the failure receipt, which must remain authoritative.
+    await writeProof(`runtime-output-activity-${member}-${token}.json`, {
+      stage: 'activity', ...witness,
+    });
+    await writeProof(`runtime-response-${member}-${token}.json`, {
       team,
       member,
       token,
@@ -307,7 +332,7 @@ export async function expectHostOutput(
       observed: true,
     });
   } catch (error) {
-    await desktop.evidence(witnessName, {
+    await retainDiagnosticEvidence(desktop, witnessName, () => ({
       stage: 'failed',
       ...witness,
       attempts,
@@ -316,7 +341,7 @@ export async function expectHostOutput(
         error instanceof Error && ['Error', 'AssertionError', 'TypeError'].includes(error.name)
           ? error.name
           : 'other',
-    });
+    }));
     throw error;
   }
 }

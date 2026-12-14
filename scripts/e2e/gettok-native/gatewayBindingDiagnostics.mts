@@ -58,6 +58,8 @@ export async function readGatewayBindingDiagnostics(
       }
       receipt.files.push({ state: 'read' });
       for (const line of bytes.subarray(0, bytesRead).toString('utf8').split('\n')) {
+        if (expired()) break;
+        if (!line.trim()) continue;
         try {
           const row = JSON.parse(line);
           if (
@@ -131,5 +133,6 @@ export async function readGatewayBindingDiagnostics(
       await file?.close().catch(() => {});
     }
   }
+  expired();
   return receipt;
 }

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import type { BrowserWindow, IpcMainInvokeEvent, WebContents, WebFrameMain } from 'electron';
-
 import { captureBackendSenderContext } from './captureBackendSenderContext';
+
+import type { BrowserWindow, IpcMainInvokeEvent, WebContents, WebFrameMain } from 'electron';
 
 const rendererUrl = 'file:///agent-teams/index.html';
 

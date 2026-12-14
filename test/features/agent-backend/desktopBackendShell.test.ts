@@ -30,6 +30,10 @@ const url = 'http://localhost:5173/';
 function renderer() {
   let currentUrl = url;
   const frame = {
+    processId: 101,
+    routingId: 202,
+    frameToken: 'TEST-original-frame',
+    isDestroyed: () => false,
     get url() {
       return currentUrl;
     },
@@ -309,13 +313,13 @@ describe('Desktop backend shell authority', () => {
       env: { NODE_ENV: 'development', AGENT_TEAMS_BACKEND: 'legacy' },
     });
     const connections = handlers.get(AGENT_BACKEND_CONNECTIONS_CHANNEL)!;
-    expect(await connections(main.event)).toEqual({ state: 'unconfigured', bindings: [] });
+    expect(await connections({ ...main.event })).toEqual({ state: 'unconfigured', bindings: [] });
     expect(isDesktopAgentBackendSelected()).toBe(false);
-    const pending = connections(main.event);
+    const pending = connections({ ...main.event });
     contextId = 'ssh:test';
     expect(await pending).toEqual({ state: 'hold', bindings: [] });
     expect(
-      await handlers.get(AGENT_BACKEND_INVOKE_CHANNEL)!(main.event, {
+      await handlers.get(AGENT_BACKEND_INVOKE_CHANNEL)!({ ...main.event }, {
         handle: { handleId: 'forged' },
         commandId: 'test-command',
         operation: 'tasks.list',
@@ -323,7 +327,7 @@ describe('Desktop backend shell authority', () => {
       })
     ).toEqual({ ok: false, code: 'forbidden', outcome: 'not-dispatched' });
     const drain = shutdownDesktopAgentBackend();
-    expect(await connections(main.event)).toEqual({ state: 'shutting-down', bindings: [] });
+    expect(await connections({ ...main.event })).toEqual({ state: 'shutting-down', bindings: [] });
     await drain;
     removeDesktopAgentBackendHandlers();
     expect(handlers.size).toBe(0);

@@ -9,6 +9,7 @@ import { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData 
 import {
   projectWindowsBuildExceptions, storedWindowsBuildExceptions,
 } from './windows-build-exceptions.mjs';
+import { windowsBuildDiscoveryKeys, windowsNativeToolchainKeys } from './windows-build-environment.mjs';
 
 /** Only a closed location from the captured failed verifier; no underlying cause is inferred. */
 export function projectDiagnosticVerificationFailure(scenario, stderr) {
@@ -27,13 +28,6 @@ export function projectDiagnosticVerificationFailure(scenario, stderr) {
 }
 
 const windows = process.platform === 'win32';
-const windowsBuildDiscoveryKeys = [
-  'programdata', 'allusersprofile', 'systemdrive', 'vsinstalldir', 'vcinstalldir',
-  'vctoolsinstalldir', 'vctoolsversion', 'visualstudioversion', 'windowssdkdir',
-  'windowssdkversion', 'windowssdkbinpath', 'windowssdkverbinpath', 'windowssdklibversion',
-  'universalcrtsdkdir', 'ucrtversion', 'include', 'lib', 'libpath',
-  'vs170comntools', 'vs180comntools', 'vscmd_arg_host_arch', 'vscmd_arg_tgt_arch',
-];
 export function windowsBuildEnvironmentPresence(env) {
   return Object.fromEntries(windowsBuildDiscoveryKeys.map(key => [key,
     Object.entries(env).some(([name, value]) => name.toLowerCase() === key &&
@@ -688,20 +682,12 @@ export function isolatedEnvironment(data, inherited = process.env) {
   const env = {};
   // OS/build/display plumbing only; never forward provider keys or configuration overrides.
   const allowed = new Set([
-    ...windowsBuildDiscoveryKeys,
+    ...windowsNativeToolchainKeys,
     'path',
     'systemroot',
     'windir',
     'comspec',
     'pathext',
-    // PowerShell CIM module discovery requires Windows installation plumbing.
-    'programfiles',
-    'programfiles(x86)',
-    'programw6432',
-    'commonprogramfiles',
-    'commonprogramfiles(x86)',
-    'commonprogramw6432',
-    'psmodulepath',
     'display',
     'wayland_display',
     'xauthority',

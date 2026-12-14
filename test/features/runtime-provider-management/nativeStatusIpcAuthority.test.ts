@@ -2,8 +2,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 import {
-  registerDesktopAgentBackend,
+  RUNTIME_PROVIDER_MANAGEMENT_CONNECT,
+  type RuntimeProviderManagementConnectInput,
+} from '../../../src/features/runtime-provider-management/contracts';
+import {
+  registerRuntimeProviderManagementIpc,
+  removeRuntimeProviderManagementIpc,
+  type RuntimeProviderManagementFeatureFacade,
+} from '../../../src/features/runtime-provider-management/main';
+import {
   captureDesktopStatusRequest,
+  registerDesktopAgentBackend,
   removeDesktopAgentBackendHandlers,
   shutdownDesktopAgentBackend,
 } from '../../../src/main/ipc/agentBackend';
@@ -18,15 +27,6 @@ import {
   CLI_INSTALLER_VERIFY_PROVIDER_MODELS,
 } from '../../../src/preload/constants/ipcChannels';
 
-import {
-  registerRuntimeProviderManagementIpc,
-  removeRuntimeProviderManagementIpc,
-  type RuntimeProviderManagementFeatureFacade,
-} from '../../../src/features/runtime-provider-management/main';
-import {
-  RUNTIME_PROVIDER_MANAGEMENT_CONNECT,
-  type RuntimeProviderManagementConnectInput,
-} from '../../../src/features/runtime-provider-management/contracts';
 import type { CliInstallerService } from '../../../src/main/services/infrastructure/CliInstallerService';
 import type { CliInstallationStatus } from '../../../src/shared/types';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -45,7 +45,13 @@ function fixture() {
     removeHandler: (channel: string) => handlers.delete(channel),
   } as unknown as IpcMain;
   const url = 'file:///TEST/native-status/renderer.html',
-    frame = { url };
+    frame = {
+      url,
+      processId: 101,
+      routingId: 202,
+      frameToken: 'TEST-original-frame',
+      isDestroyed: () => false,
+    };
   const contents = { mainFrame: frame, isDestroyed: () => false, getURL: () => url };
   const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
@@ -109,7 +115,7 @@ function fixture() {
       contextId = next;
     },
     invoke: (channel: string, ...args: unknown[]) =>
-      Promise.resolve(handlers.get(channel)!(event, ...args)),
+      Promise.resolve(handlers.get(channel)!({ ...event }, ...args)),
   };
 }
 
@@ -148,6 +154,8 @@ it('Native status refuses forged/iframe senders before invoking any source, with
   vi.mocked(console.warn).mockClear();
 });
 
+// Two status reads reach the native source independently. A foreground context switch
+// then refuses the pending reply and emits only the expected sender diagnostic.
 it('Native reads bypass the legacy TTL/snapshot cache and discard a reply after a foreground context switch', async () => {
   const f = fixture();
   expect(await f.invoke(CLI_INSTALLER_GET_STATUS)).toMatchObject({ success: true });
@@ -165,6 +173,21 @@ it('Native reads bypass the legacy TTL/snapshot cache and discard a reply after 
   release(f.status);
   expect(await pending).toEqual({ success: false, error: 'Native status context changed' });
   expect(f.source.getLatestStatusSnapshot).not.toHaveBeenCalled();
+  expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+    '[IPC:AgentBackend]',
+    'Captured backend sender refused',
+    {
+      windowAvailable: true,
+      mainSender: true,
+      frameAvailable: true,
+      mainFrame: true,
+      frameUrl: true,
+      contentsUrl: true,
+    }
+  );
+  // Consume the asserted context refusal so the shared setup still detects any
+  // unrelated warning from this test.
+  vi.mocked(console.warn).mockClear();
 });
 
 it('CONNECT captures the actual OpenCode sender/selection before awaiting and forwards its non-reviving scope', async () => {

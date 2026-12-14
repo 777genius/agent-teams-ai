@@ -142,7 +142,7 @@ jobs:
           pnpm --filter @agent-teams/legacy-agent-host build
           pnpm typecheck:workspace
           pnpm build
-          node --test test/scripts/gettokNative*.test.mts
+          node --test test/scripts/gettokNative*.test.mts scripts/e2e/gettok-native/gatewayBindingDiagnostics.test.mts
       - name: Prepare browser inputs and source evidence
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_ENV"

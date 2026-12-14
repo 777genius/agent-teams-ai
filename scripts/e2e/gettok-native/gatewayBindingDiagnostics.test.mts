@@ -166,3 +166,75 @@ for (const delayed of ['stat', 'read'] as const) {
     }
   });
 }
+
+test('gateway diagnostics skip blank rows and stop parsing on the original deadline', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'gettok-native-desktop-'));
+  const userData = path.join(root, 'user-data');
+  const logs = path.join(userData, 'logs');
+  try {
+    await mkdir(logs, { recursive: true });
+    const row = JSON.stringify({
+      v: 1, process: 'main', level: 'diagnostic',
+      namespace: 'Feature:GatewayProvider:IPC',
+      message: 'Gateway binding read stage ' + JSON.stringify({
+        readId: 'a'.repeat(64), stage: 'admitted', elapsedMs: 12,
+      }),
+    });
+    await writeFile(path.join(logs, 'app-errors.ndjson'), '\n'.repeat(32) + row + '\n' + row);
+    let clock = 1000;
+    let rows = 0;
+    let blanks = 0;
+    const parse = JSON.parse;
+    t.mock.method(Date, 'now', () => clock);
+    t.mock.method(JSON, 'parse', (...args: Parameters<typeof JSON.parse>) => {
+      if (args[0] === row) {
+        rows++;
+        clock = 6000;
+      }
+      if (!args[0].trim()) blanks++;
+      return Reflect.apply(parse, JSON, args);
+    });
+    const result = await readGatewayBindingDiagnostics(userData, 6000);
+    assert.equal(result.truncated, true);
+    assert.equal(rows, 1, 'Do not start parsing another row after expiry');
+    assert.equal(blanks, 0, 'Blank lines must not be parsed');
+  } finally {
+    t.mock.restoreAll();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('expiry during the final gateway log close marks the receipt truncated', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'gettok-native-desktop-'));
+  const userData = path.join(root, 'user-data');
+  const logs = path.join(userData, 'logs');
+  try {
+    await mkdir(logs, { recursive: true });
+    const current = path.join(logs, 'app-errors.ndjson');
+    await writeFile(current, '{}\n');
+    const sample = await open(current);
+    const prototype = Object.getPrototypeOf(sample) as FileHandle;
+    const stat = prototype.stat;
+    await sample.close();
+    let clock = 1000;
+    let closed = false;
+    t.mock.method(Date, 'now', () => clock);
+    t.mock.method(prototype, 'stat', async function (this: FileHandle, ...args: unknown[]) {
+      const result = await Reflect.apply(stat, this, args);
+      const close = this.close.bind(this);
+      t.mock.method(this, 'close', async () => {
+        await close();
+        closed = true;
+        clock = 6000;
+      });
+      return result;
+    });
+    const result = await readGatewayBindingDiagnostics(userData, 6000);
+    assert.equal(closed, true);
+    assert.equal(result.truncated, true);
+    assert.deepEqual(result.files, [{ state: 'unavailable' }, { state: 'read' }]);
+  } finally {
+    t.mock.restoreAll();
+    await rm(root, { recursive: true, force: true });
+  }
+});
