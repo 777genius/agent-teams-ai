@@ -33,13 +33,18 @@ const fingerprint = (snapshot: BackendConnectionSnapshot): string =>
     bindings: snapshot.bindings,
   });
 
-/** One request, original owner catalog, and complete product reads; never a fallback selector. */
+/** One original catalog capture for owner identities, complete products and fenced configuration reads. */
 export class CapturedHostTeamReads {
   readonly contextId: string;
   readonly bindings: readonly Connection[];
   readonly unavailableOwners: NonNullable<BackendConnectionSnapshot['unavailableOwners']>;
   private readonly signature: string;
   private readonly order = new TeamProductReadOrder();
+  /** Immutable binding identities are shared only inside this original catalog capture. */
+  private readonly identities = new Map<
+    string,
+    Promise<{ kind: 'team_identity'; teamName: string }>
+  >();
   private readonly products = new Map<string, ReturnType<typeof readHostPagedSnapshot>>();
   private readonly configurations = new Map<
     string,
@@ -109,6 +114,39 @@ export class CapturedHostTeamReads {
     )
       throw new Error('Host project owner changed');
     return this.connection(hostTeamSelectionKey(parent.handle.handleId));
+  }
+
+  /**
+   * teamIdentity reads the selected immutable binding under its current Host owner.
+   * It validates the original capture again after the reply; callers keep the
+   * returned assertion through uniqueness checks and later admission.
+   */
+  async teamIdentity(selection: string) {
+    const binding = this.connection(selection);
+    let pending = this.identities.get(selection);
+    if (!pending) {
+      pending = (async () => {
+        const result = await this.invoke({
+          handle: binding.handle,
+          commandId: randomUUID(),
+          operation: 'team.identity.read',
+          payload: {},
+        });
+        this.assertCurrent();
+        if (
+          !result.ok ||
+          !result.value ||
+          !('kind' in result.value) ||
+          result.value.kind !== 'team_identity'
+        )
+          throw new Error('Host team identity unavailable');
+        return Object.freeze({ ...result.value });
+      })();
+      this.identities.set(selection, pending);
+    }
+    const value = await pending;
+    this.assertCurrent();
+    return { data: value, assertCurrent: () => this.assertCurrent() };
   }
 
   product(selection: string): ReturnType<typeof readHostPagedSnapshot> {

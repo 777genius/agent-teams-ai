@@ -5,11 +5,13 @@ import { createLogger } from '@shared/utils/logger';
 
 // HostGatewayOwnershipTiming.ts measures one qualified ownership read. Its
 // generated hash joins only diagnostic phases, preserving the existing source,
-// complete-product, uniqueness and currentness checks without exposing team data.
+// owner-identity, uniqueness and currentness checks without exposing team data.
 export type OwnershipReadStage =
   | 'capture-started'
   | 'capture-returned'
   | 'binding-returned'
+  | 'identity-started'
+  | 'identity-returned'
   | 'product-started'
   | 'product-returned'
   | 'uniqueness-started'

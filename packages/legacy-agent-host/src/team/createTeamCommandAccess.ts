@@ -441,6 +441,13 @@ export function createTeamProductAccess(options: {
           });
         }),
       listTasks: () => options.listTasks(principalId),
+      // Identity reads retain the original Team fence and current read grant.
+      // They expose the immutable binding name without loading unrelated product history.
+      readIdentity: () =>
+        options.store.fenced(() => {
+          options.authorize(principalId, 'read');
+          return { kind: 'team_identity' as const, teamName: options.binding.teamName };
+        }),
       readSnapshot: (query: { cursor?: string } = {}) => readSnapshot(principalId, query),
       readMessagesPage: (options: { cursor?: string; limit?: number; groupChatId?: string } = {}) =>
         messages.readMessagesPage(options),

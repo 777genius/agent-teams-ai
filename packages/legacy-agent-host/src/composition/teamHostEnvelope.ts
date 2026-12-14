@@ -189,6 +189,7 @@ export function projectTeamHostCapabilities(options: {
   return [
     'team.task',
     'team.snapshot',
+    'team.identity.read',
     'team.review-flow.read',
     'team.messages.page',
     'team.roster',
@@ -275,6 +276,9 @@ export function parseTeamTaskListQuery(raw: unknown) {
 export function projectTeamHostRead(
   ...args: Parameters<typeof projectTeamHostReadNow>
 ): JsonValue | undefined {
+  // Ownership resolution requires a fresh owner/read-grant observation, rather
+  // than a display-cache verdict retained from an earlier product read.
+  if (args[0] === 'identity.read') return projectTeamHostReadNow(...args);
   return withDisplayRead(() => projectTeamHostReadNow(...args));
 }
 
@@ -292,6 +296,10 @@ function projectTeamHostReadNow(
   }
 ): JsonValue | undefined {
   const { profile, selected, connection, target, projects, runtime } = context;
+  if (operation === 'identity.read') {
+    z.object({}).strict().parse(input.payload);
+    return { ok: true, value: json(connection.readIdentity()) };
+  }
   if (operation === 'review-flow.read') {
     z.object({}).strict().parse(input.payload);
     return { ok: true, value: json(projects!.review.read(target)) };

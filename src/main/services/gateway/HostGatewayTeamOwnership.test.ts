@@ -324,3 +324,22 @@ describe('gateway ownership through the existing captured Host readers', () => {
     expect(f.legacyMemberSaved).not.toHaveBeenCalled();
   });
 });
+
+// Concurrent Gateway reads each retain their original catalog and owner checks.
+// Name uniqueness still spans every logical Team, while no unrelated full product history is reconstructed.
+it('resolves concurrent original owners through complete identity enumeration without product snapshots', async () => {
+  const f = fixture();
+  const selected = f.addTeam({ name: 'TEST-selected-team' });
+  f.addTeam({ name: 'TEST-other-team' });
+  const results = await Promise.all(
+    Array.from({ length: 5 }, () => f.gateway.resolveTeamName(selected.key))
+  );
+  expect(results.every((result) => result.teamName === selected.binding.teamName)).toBe(true);
+  expect(f.capture).toHaveBeenCalledTimes(5);
+  const requests = f.router.request.mock.calls.map(([, request]) => request.method);
+  expect(requests).toHaveLength(10);
+  expect(requests.every((method) => method === 'team.identity.read')).toBe(true);
+  for (const result of results) result.assertCurrent();
+  f.revokeContext();
+  for (const result of results) expect(() => result.assertCurrent()).toThrow();
+});

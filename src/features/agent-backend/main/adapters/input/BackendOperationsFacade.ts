@@ -191,6 +191,7 @@ export class BackendOperationsFacade {
           request.operation === 'tasks.list' ||
           request.operation === 'tasks.inventory' ||
           request.operation === 'team.review-flow.read' ||
+          request.operation === 'team.identity.read' ||
           request.operation === 'team.snapshot' ||
           request.operation === 'team.messages.page';
         const method =
@@ -203,7 +204,8 @@ export class BackendOperationsFacade {
                 : runtime || launch || memberAction || changes || roster || activity
                   ? request.operation
                   : read
-                    ? request.operation === 'team.snapshot' ||
+                    ? request.operation === 'team.identity.read' ||
+                      request.operation === 'team.snapshot' ||
                       request.operation === 'team.messages.page' ||
                       request.operation === 'team.review-flow.read'
                       ? request.operation

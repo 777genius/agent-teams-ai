@@ -550,6 +550,14 @@ export function projectBackendResult(
     if (value.goalId !== request.payload.goalId) throw new Error('Wrong goal result');
     return { ok: true, value };
   }
+  if (request.operation === 'team.identity.read') {
+    const value = row(source.value);
+    if (Object.keys(value).sort().join(',') !== 'kind,teamName' || value.kind !== 'team_identity')
+      throw new Error('Invalid Host team identity');
+    const teamName = string(value.teamName);
+    if (!teamName || teamName.length > 256) throw new Error('Invalid Host team identity');
+    return { ok: true, value: { kind: 'team_identity', teamName } };
+  }
   if (request.operation === 'team.snapshot')
     return { ok: true, value: projectTeamSnapshot(source.value) };
   if (request.operation === 'team.messages.page')
