@@ -6,8 +6,10 @@ import {
 } from '../../../src/features/agent-backend/contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection';
 import { projectLaunchSnapshot } from '../../../src/features/agent-backend/main/adapters/output/projectLaunchSnapshot';
+import { createHostTeamChanges } from '../../../src/features/agent-backend/renderer/createHostTeamChanges';
 import { createHostTeamProvisioning } from '../../../src/features/agent-backend/renderer/createHostTeamProvisioning';
 import { createHostTeamsApi } from '../../../src/features/agent-backend/renderer/createHostTeamsApi';
+import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
 import { shouldIgnoreProvisioningProgressRegression } from '../../../src/renderer/store/team/teamProvisioningStateRules';
 
 import type { BackendLaunchConfigurationView } from '../../../src/features/agent-backend/contracts/launch';
@@ -830,6 +832,75 @@ describe('existing Host provisioning status API', () => {
     expect(second).toHaveBeenCalledTimes(1);
     stopFirst();
     stopSecond();
+  });
+
+  it('rehydrates only a later progress subscriber, without re-notifying or resyncing others', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    const stream = '11111111-1111-4111-8111-111111111111';
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) =>
+      request.operation === 'team.changes.read'
+        ? { ok: true, value: { streamId: stream, sequence: 0, cursor: stream, events: [] } }
+        : invoke(request)
+    );
+    const watch = createHostTeamChanges({
+      readOrder: new TeamProductReadOrder(),
+      backend: f.backend,
+      captureScope: () => () => true,
+      selectionKey: hostTeamSelectionKey,
+    });
+    const first = vi.fn(),
+      second = vi.fn(),
+      changes = vi.fn();
+    const stopFirst = watch.subscribeProgress(first);
+    const stopChanges = watch.subscribe(changes);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(changes).toHaveBeenCalled();
+    changes.mockClear();
+
+    const stopSecond = watch.subscribeProgress(second);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second.mock.calls[0][1]).toMatchObject({ teamName: hostTeamSelectionKey('owner-A') });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(changes).not.toHaveBeenCalled();
+    stopFirst();
+    stopSecond();
+    stopChanges();
+  });
+
+  it('keeps the running cycle when a progress subscriber joins mid-read', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    const stream = '11111111-1111-4111-8111-111111111111';
+    let finishRead: ((value: BackendOperationResult) => void) | undefined;
+    vi.mocked(f.backend.invoke).mockImplementation((request) =>
+      request.operation === 'team.changes.read'
+        ? new Promise<BackendOperationResult>((resolve) => {
+            finishRead = resolve;
+          })
+        : invoke(request)
+    );
+    const watch = createHostTeamChanges({
+      readOrder: new TeamProductReadOrder(),
+      backend: f.backend,
+      captureScope: () => () => true,
+      selectionKey: hostTeamSelectionKey,
+    });
+    const changes = vi.fn();
+    const stopChanges = watch.subscribe(changes);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(finishRead).toBeDefined();
+    const stopProgress = watch.subscribeProgress(vi.fn());
+    finishRead!({ ok: true, value: { streamId: stream, sequence: 0, cursor: stream, events: [] } });
+    await vi.advanceTimersByTimeAsync(0);
+    // The read in flight still serves the Team change subscriber in this cycle.
+    expect(changes).toHaveBeenCalled();
+    stopProgress();
+    stopChanges();
   });
 
   it('cannot publish pre-stop readiness after cancellation crosses an observer read', async () => {

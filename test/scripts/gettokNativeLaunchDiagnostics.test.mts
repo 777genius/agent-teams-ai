@@ -75,6 +75,9 @@ function hostRenderer(
   })
 ): Page {
   let accepted = false;
+  // The rendered dialog has one submit button, "Launch team"; a pattern locator resolves to it when it matches.
+  const roleName = (name?: string | RegExp): string =>
+    name instanceof RegExp && name.test('Launch team') ? 'Launch team' : String(name);
   const locator = (name: string): Locator =>
     ({
       first() {
@@ -82,7 +85,7 @@ function hostRenderer(
       },
       locator: () => ({ count: async () => 0 }) as unknown as Locator,
       getByRole: (_role: string, options?: { name?: string | RegExp }) =>
-        locator(String(options?.name)),
+        locator(roleName(options?.name)),
       count: async () => 1,
       isDisabled: async () => false,
       waitFor: async () => undefined,
@@ -95,7 +98,7 @@ function hostRenderer(
     }) as unknown as Locator;
   return {
     getByRole: (_role: string, options?: { name?: string | RegExp }) =>
-      locator(String(options?.name)),
+      locator(roleName(options?.name)),
     evaluate: async (fn: unknown, input?: { section: string; method: string; args: unknown[] }) => {
       if (input) return api[input.section]![input.method]!(...input.args);
       if (typeof fn === 'string' && fn.includes('provisioningRuns')) {

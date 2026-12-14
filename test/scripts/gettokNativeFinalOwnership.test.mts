@@ -233,13 +233,13 @@ await test('source partitions retry only a changed ledger publication and reject
       },
     },
   } as unknown as DesktopFixture;
-  const snapshots = await readSourcePartitions(desktop, team, bucket);
+  const snapshots = await readSourcePartitions(desktop, team, [bucket]);
   assert.equal(reads, 6, 'One changed publication is discarded before the full stable read');
   assert.equal(snapshots.all.summary.billableCostUsd, 6);
   assert.equal(snapshots.other.summary.billableCostUsd, 1);
   reads = 0;
   brokenFilter = true;
-  await assert.rejects(() => readSourcePartitions(desktop, team, bucket), /Source views partition/);
+  await assert.rejects(() => readSourcePartitions(desktop, team, [bucket]), /Source views partition/);
   assert.equal(
     reads,
     3,

@@ -121,19 +121,32 @@ describe('original Team selection while approval settings synchronize', () => {
     expect(f.legacy.getData).not.toHaveBeenCalled();
     expect(f.legacy.updateToolApprovalSettings).not.toHaveBeenCalled();
   });
-  it('does not classify the SDK-free saved-model configuration read as a mutation', async () => {
-    const f = fixture(),
-      pending = f.api.teams.getData(key);
-    await f.reading.promise;
-    await f.api.backend.invoke({
+  it.each<BackendOperationRequest>([
+    // SDK-free saved-model configuration read.
+    {
       handle,
       commandId: 'TEST-model-read',
       operation: 'team.launch.model.configuration.read',
       payload: {},
-    });
-    f.releaseRead.resolve();
-    await expect(pending).resolves.toMatchObject({ teamName: key, tasks: [] });
-  });
+    },
+    // A review WAL recovery changes review state only.
+    {
+      handle,
+      commandId: 'TEST-review-recovery',
+      operation: 'review.recovery.read',
+      payload: { scope: {} as never },
+    },
+  ])(
+    'keeps a pending product read valid across the Team-read-preserving $operation',
+    async (request) => {
+      const f = fixture(),
+        pending = f.api.teams.getData(key);
+      await f.reading.promise;
+      await f.api.backend.invoke(request);
+      f.releaseRead.resolve();
+      await expect(pending).resolves.toMatchObject({ teamName: key, tasks: [] });
+    }
+  );
   it.each<BackendOperationRequest>([
     {
       handle,
@@ -146,6 +159,13 @@ describe('original Team selection while approval settings synchronize', () => {
       commandId: 'TEST-task',
       operation: 'task.assign',
       payload: { taskId: 'TEST-task', owner: 'lead' },
+    },
+    // Named like a read, but observing an absent process completes a requested terminate.
+    {
+      handle,
+      commandId: 'TEST-process-lookup',
+      operation: 'process.lookup',
+      payload: { originalCommandId: 'TEST-terminate' },
     },
     {
       handle,

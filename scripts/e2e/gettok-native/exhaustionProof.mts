@@ -17,7 +17,30 @@ import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { OpenCodeRuntimeDeliveryStatus } from '../../../src/shared/types/team.ts';
 import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/shared/constants/openCodeRelayTiming.ts';
 
-/** The test-only server observer retains public facts from the original handler. */
+/**
+ * exhaustionProof.mts qualifies paid-period exhaustion through the current Host
+ * input and the original GetTok server's refusal observation. The message
+ * receipt fixes the participant, generation and input identity, while the server
+ * file supplies the exact committed response UUID, terminal HTTP status and native
+ * allowance code. Prior messages and nearby failures cannot establish that
+ * this attempted input was refused by its purchased native allowance.
+ *
+ * Owner status independently checks the same account, subscription and paid
+ * interval, including positive remaining limits in other windows. Successful
+ * turns must commit their durable delivery before the next input is attempted.
+ * Refusal qualification also checks that no new upstream inference arrived, so
+ * the proof retains both the rejected attempt and its original funding route.
+ */
+
+/**
+ * readNativeDenialWitness qualifies the bounded private observation for one
+ * current refused message. Callers join the original native APIError response UUID to
+ * the original server witness within the attempted turn's time window; an absent or older file
+ * remains unavailable evidence. The complete record must contain only its four
+ * public fields, HTTP 402 and the pinned native-subscription exhaustion code.
+ * Generic billing failures and retryable capacity errors cannot establish the
+ * purchased-period refusal even when they occur near the same Host input.
+ */
 export async function readNativeDenialWitness(
   filename: string,
   requestId: string,

@@ -16,12 +16,13 @@ export interface CapturedHostReadScope {
   feature: Pick<
     DesktopBackendFeature,
     'initialize' | 'discoverBindings' | 'listBindings' | 'authorizeHandle' | 'facade'
-  > & {
-    originalTeamOperations: Pick<
-      DesktopBackendFeature['originalTeamOperations'],
-      'matchesNativeTeam'
-    >;
-  };
+  > &
+    Partial<Pick<DesktopBackendFeature, 'bindingReads'>> & {
+      originalTeamOperations: Pick<
+        DesktopBackendFeature['originalTeamOperations'],
+        'matchesNativeTeam'
+      >;
+    };
   contextId: string;
   isCurrent(): boolean;
 }
@@ -256,16 +257,25 @@ export class CapturedHostTeamReads {
 
 export type CaptureHostTeamReads = () => Promise<CapturedHostTeamReads | undefined>;
 
-export async function captureHostTeamReads(
+/** Read-only capture for observation surfaces such as attention; never use it before an action. */
+export const observeHostTeamReads = (
   scope: CapturedHostReadScope | undefined
+): Promise<CapturedHostTeamReads | undefined> => captureHostTeamReads(scope, { observe: true });
+
+export async function captureHostTeamReads(
+  scope: CapturedHostReadScope | undefined,
+  options: { observe?: boolean } = {}
 ): Promise<CapturedHostTeamReads | undefined> {
   if (!scope) return undefined;
   if (!scope.isCurrent()) throw new Error('Host source context changed');
   await scope.feature.initialize();
   if (!scope.isCurrent()) throw new Error('Host source context changed');
-  const snapshot = await scope.feature.discoverBindings(scope.contextId, {
-    isCurrent: scope.isCurrent,
-  });
+  const guard = { isCurrent: () => scope.isCurrent() };
+  // Only pure read surfaces observe; a capture that may precede an action discovers afresh.
+  const snapshot =
+    options.observe && scope.feature.bindingReads
+      ? await scope.feature.bindingReads.observe(scope.contextId, guard)
+      : await scope.feature.discoverBindings(scope.contextId, guard);
   if (!scope.isCurrent()) throw new Error('Host source context changed');
   if (snapshot.state === 'unconfigured') return undefined;
   return new CapturedHostTeamReads(scope, snapshot);

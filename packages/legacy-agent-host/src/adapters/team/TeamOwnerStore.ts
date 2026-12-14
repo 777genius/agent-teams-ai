@@ -19,7 +19,11 @@ import { digest, safeSegment } from '../../team/identity.js';
 
 import type { TeamStore } from '../../team/ports.js';
 import { withTeamFileFence, writeTeamJson } from './ControllerAdapter.js';
-import { noteOriginalWrite, passObservation } from '../fs/verificationPass.js';
+import {
+  noteOriginalWrite,
+  passObservation,
+  withVerificationFrame,
+} from '../fs/verificationPass.js';
 
 type DirectoryIdentity = Readonly<{
   path: string;
@@ -150,9 +154,10 @@ export class TeamOwnerStore implements TeamStore {
   fenced<T>(action: () => T): T {
     // Nested synchronous operations reuse the exact held lock and revalidate
     // the original directory identities without repeating the recursive census.
+    // Every body, nested or not, is its own verification frame.
     if (this.fenceDepth) {
       this.validateCurrentNamespace();
-      return action();
+      return withVerificationFrame(action);
     }
     // Full preflight remains before lock publication. Lock-owned changes rescan
     // only the owner directory; other Team/Tasks changes trigger a full census.
@@ -166,7 +171,7 @@ export class TeamOwnerStore implements TeamStore {
         this.activeNamespaceSnapshot = snapshot;
         this.fenceDepth++;
         try {
-          return action();
+          return withVerificationFrame(action);
         } finally {
           this.fenceDepth--;
           this.activeNamespaceSnapshot = previous;

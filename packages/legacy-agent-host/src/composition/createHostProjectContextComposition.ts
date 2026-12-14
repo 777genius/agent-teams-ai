@@ -3,6 +3,7 @@ import { HostProjectDefinitionEdits } from '../team-project-context/HostProjectD
 import { TeamOwnerError } from '../team/contracts.js';
 import { replaceRosterPayloadSchema } from '../team/rosterSchema.js';
 import { createHostProjectReviewFlowComposition } from './createHostProjectReviewFlowComposition.js';
+import { inDisplayRead } from './displayReadCache.js';
 import { readHostProjectBoardReadiness } from './readHostProjectBoardReadiness.js';
 import { parsePreparationEnvelope, selectBoundHostTeam, json } from './teamHostEnvelope.js';
 import type { HostMethod, JsonValue } from '../index.js';
@@ -41,7 +42,10 @@ export function createHostProjectContextComposition(options: {
       return options.registry.createProjectContext(...args);
     },
   };
+  // Every released proof of a project context (contexts.assertReleased, definition edits, launch
+  // admission) ends here. It precedes an action, so it never runs inside a display read.
   const assertStopped = (team: HostedTeam) => {
+    if (inDisplayRead()) throw new TeamOwnerError('hold');
     options.assertCurrent();
     team.connection.readRoster();
     const state = options.stores.get(team.definition.binding.teamId)?.read<OwnerState>('state.json'), runtime = options.runtime();

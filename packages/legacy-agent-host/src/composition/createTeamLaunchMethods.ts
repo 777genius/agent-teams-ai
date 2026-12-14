@@ -114,8 +114,9 @@ export function createTeamLaunchMethods(options: {
                 preparation: input.localModelReadinessOrigin, owner: profile.owner,
                 handleId: input.binding.handleId, scope: input.binding.scope,
               } : undefined)
-            )) : operation === 'read' || operation === 'configuration.read'
+            )) : (operation === 'read' || operation === 'configuration.read') && !requireReleased
               // Display reads: launch decisions never run here, so recent custody verdicts are reused.
+              // A read that carries the released proof request answers a definition edit, not a display.
               ? withDisplayRead(() => runtime!.executeLaunch(
                 selected.definition.binding.teamId, operation, input.commandId, payload))
               : runtime.executeLaunch(selected.definition.binding.teamId, operation, input.commandId, payload)),

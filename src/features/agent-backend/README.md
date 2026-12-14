@@ -154,6 +154,20 @@ The existing `createAgentBackendBridge` and `createAgentBackendHttpClient(post, 
 also expose `getConnections()` in the same `AgentBackendApi` namespace. The client
 never supplies a context selector; the main shell captures that context.
 
+`getConnections()` is always a fresh read. Read-only pollers that only display
+bindings (the Team change loop, Team list/task/data/message reads, activity,
+delivery and spawn status reads) call the optional `observeConnections()`, which
+joins a connection read already in flight from the same context and receives its
+own copy. Nothing is cached after a read settles. An observer never inherits
+another caller's failure or `hold`/`shutting-down` refusal, and never joins a read
+that started before a write: every renderer write (an `invoke` operation outside
+`BACKEND_READ_OPERATIONS`, a Team write method, a retained launch choice or a
+stopped import) invalidates the shared read before and after it runs. Action
+targets and checks after a read never observe; they call `getConnections()`.
+Main mirrors this with `CoalescedBindingDiscovery`: renderer discovery stays
+fresh and joinable, the attention poll observes, and facade writes and newly
+registered bindings invalidate it.
+
 For mutable shell contexts, operation authorization returns a main-owned
 `BackendRequestGuard` with `isCurrent()` instead of a one-time boolean. The finite
 adapters carry it through lazy host startup and durable binding reads. The router
@@ -286,10 +300,19 @@ durable business log, Native identity or source of business authority.
 `TeamProductReadOrder` retains metadata only. Older sequences and retired streams
 cannot replace accepted state, including a Team read awaiting Runtime observations.
 Local mutations and Stop invalidate reads crossing dispatch/outcome boundaries;
-unknown outcomes are never replayed. Merged list/task responses check their original
+unknown outcomes are never replayed. An operation counts as a read only if
+`BACKEND_READ_OPERATIONS` lists it, meaning it changes nothing on Desktop Main
+or the Host. Lookups and reads that can finish, settle or prepare work are
+effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few effects that end
+connection reads but keep Team read ordering. The classification test keeps the
+reviewed effect list and fails typechecking for an unclassified operation. Merged list/task responses check their original
 observations again before returning. Subscribers deduplicate source events, preserve
 current-context/unsubscribe fences and rehydrate a new listener without discarding
 the existing source cursor. Independent handles keep working through a read outage.
+Rehydration is per subscriber: a new `onTeamChange` listener receives its own
+`resync` invalidation for every handle, and a new `onProvisioningProgress`
+listener its own current projection. The running cycle continues, and existing
+subscribers are neither re-notified nor forced to resynchronize.
 
 [Native v3 proof](../../../docs/plans/provider-migration/evidence/p5-team-read-feed-handoff.json)
 qualifies this Team product conversation and the ordinary Claude Composer/Task/

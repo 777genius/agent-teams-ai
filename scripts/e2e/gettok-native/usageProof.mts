@@ -60,6 +60,113 @@ export function matchesPaidBucketCost(actual: unknown, expected: number): boolea
     Math.abs(actual - expected) <= 1e-8
   );
 }
+/** Return only UTC accounting days touched by the original native operation. */
+export function accountingDays(startedAt: number, completedAt: number): string[] {
+  assert(Number.isFinite(startedAt) && Number.isFinite(completedAt));
+  assert(completedAt >= startedAt && completedAt - startedAt < 86_400_000);
+  return [
+    ...new Set([startedAt, completedAt].map((at) => new Date(at).toISOString().slice(0, 10))),
+  ];
+}
+/** Find one exact daily charge without adding unrelated source, model or day totals. */
+export function nextPaidCharge(
+  events: readonly TokenUsageEventDto[],
+  previous: readonly TokenUsageEventDto[],
+  source: string,
+  model: string,
+  days: readonly string[],
+  charge: number
+): TokenUsageEventDto | false {
+  const candidates = events.filter(
+    (event) =>
+      event.gatewayUsageRef === source &&
+      event.model === model &&
+      event.usageSourceKind === 'gateway_exact' &&
+      days.includes(event.gatewayDay ?? '')
+  );
+  assert.equal(
+    new Set(candidates.map((event) => event.gatewayDay)).size,
+    candidates.length,
+    'Each exact source/model/day has one authoritative bucket'
+  );
+  const changed = candidates.filter((event) => {
+    const prior = previous.find((entry) => entry.gatewayDay === event.gatewayDay);
+    return matchesPaidBucketCost(event.cost?.billableUsd, (prior?.cost.billableUsd ?? 0) + charge);
+  });
+  if (changed.length !== 1) return false;
+  const current = changed[0];
+  for (const prior of previous) {
+    const observed = events.find((event) => event.id === prior.id);
+    if (!observed) return false;
+    for (const key of [
+      'gatewayUsageRef',
+      'model',
+      'gatewayDay',
+      'usageSourceKind',
+      'teamName',
+      'agentName',
+      'fundingSource',
+    ] as const) {
+      assert.equal(observed[key], prior[key], 'A retained paid bucket keeps its original identity');
+    }
+    const expected =
+      prior.cost.billableUsd + (prior.gatewayDay === current.gatewayDay ? charge : 0);
+    if (!matchesPaidBucketCost(observed.cost?.billableUsd, expected)) return false;
+    if (prior.gatewayDay === current.gatewayDay) assert.equal(current.id, prior.id);
+  }
+  return current;
+}
+/** Poll the original charge's accounting days while retaining every prior bucket. */
+export async function expectPaidCharge(
+  desktop: DesktopFixture,
+  team: NativeHostTeam,
+  source: string,
+  model: string,
+  previous: readonly TokenUsageEventDto[],
+  charge: number,
+  days: readonly string[],
+  expectedMember: string
+): Promise<TokenUsageEventDto[]> {
+  return poll(`authoritative native charge reaches ${charge}`, async () => {
+    await invoke(desktop.page, 'tokenUsage', 'refreshSnapshot', { teamName: team.selection });
+    const ledger = await readLedger(desktop);
+    const next = nextPaidCharge(
+      Object.values(ledger.events),
+      previous,
+      source,
+      model,
+      days,
+      charge
+    );
+    if (!next) return false;
+    assert.equal(next.teamName, team.authoredName);
+    assert.equal(next.agentName, expectedMember);
+    assert.equal(next.fundingSource, 'gettok');
+    assertPaidRunOwnership(Object.values(ledger.runs), source, team.authoredName, expectedMember);
+    return [...previous.filter((event) => event.gatewayDay !== next.gatewayDay), next];
+  });
+}
+/** Re-read every observed paid day separately, preserving its exact identity and cost. */
+export async function expectPaidHistory(
+  desktop: DesktopFixture,
+  team: NativeHostTeam,
+  paid: readonly TokenUsageEventDto[],
+  expectedMember: string
+): Promise<void> {
+  for (const event of paid) {
+    assert(event.gatewayUsageRef && event.gatewayDay && event.model);
+    const retained = await expectBucket(
+      desktop,
+      team,
+      event.gatewayUsageRef,
+      event.model,
+      event.cost.billableUsd,
+      event.gatewayDay,
+      expectedMember
+    );
+    assert.equal(retained.id, event.id);
+  }
+}
 export async function expectBucket(
   desktop: DesktopFixture,
   team: NativeHostTeam,
@@ -103,10 +210,12 @@ export async function expectBucket(
 export async function assertSourcePartitions(
   desktop: DesktopFixture,
   team: NativeHostTeam,
-  nativeBucket: TokenUsageEventDto,
+  paid: readonly TokenUsageEventDto[],
   ordinaryMember: string,
   evidenceSuffix = ''
 ): Promise<void> {
+  const nativeBucket = paid[paid.length - 1];
+  assert(nativeBucket);
   const ordinaryRun = await expectOrdinaryRun(desktop, team, ordinaryMember, 0);
   const ledger = await readLedger(desktop);
   const nativeRunIds = new Set(
@@ -120,7 +229,7 @@ export async function assertSourcePartitions(
       .map((run) => run.appRunId)
   );
   assert(nativeBucket.gatewayUsageRef && nativeRunIds.size > 0);
-  const snapshots = await readSourcePartitions(desktop, team, nativeBucket);
+  const snapshots = await readSourcePartitions(desktop, team, paid);
   assert(snapshots.gettok.summary.runCount > 0, 'Native funded runtime history exists');
   assert(snapshots.other.summary.runCount > 0, 'Ordinary runtime history exists independently');
   // Additive totals alone also pass when the two source responses are swapped.
@@ -182,8 +291,11 @@ export async function assertSourcePartitions(
 export async function readSourcePartitions(
   desktop: DesktopFixture,
   team: NativeHostTeam,
-  nativeBucket: TokenUsageEventDto
+  paid: readonly TokenUsageEventDto[]
 ): Promise<Record<string, TokenUsageAnalyticsSnapshotDto>> {
+  const nativeBucket = paid[paid.length - 1];
+  assert(nativeBucket);
+  const paidTotal = paid.reduce((sum, event) => sum + event.cost.billableUsd, 0);
   const filename = path.join(desktop.dirs['user-data'], 'data', 'token-usage', 'ledger.json');
   const snapshots = await poll('source views read one unchanged ledger publication', async () => {
     // The existing ledger writer atomically replaces this file. Retaining the
@@ -233,12 +345,11 @@ export async function readSourcePartitions(
       .reduce((sum, item) => sum + item.summary.billableCostUsd, 0);
   assert.equal(
     participantCost('gettok'),
-    nativeBucket.cost.billableUsd,
+    paidTotal,
     'The known funded participant contributes its exact retained paid bucket'
   );
   assert(
-    Math.abs(participantCost('all') - participantCost('other') - nativeBucket.cost.billableUsd) <
-      1e-7,
+    Math.abs(participantCost('all') - participantCost('other') - paidTotal) < 1e-7,
     'The retained native bucket contributes only to All and GetTok'
   );
   return snapshots;
@@ -250,24 +361,29 @@ export async function readSourcePartitions(
 export async function assertRetainedSourcePartitions(
   desktop: DesktopFixture,
   team: NativeHostTeam,
-  nativeBucket: TokenUsageEventDto,
+  paid: readonly TokenUsageEventDto[],
   uncertainSource: string,
-  day: string
+  days: readonly string[]
 ): Promise<void> {
   const ledger = await readLedger(desktop);
-  const retained = ledger.events[nativeBucket.id];
-  assert(retained, 'Stopped team retains the settled native bucket');
-  assert.equal(retained.fundingSource, 'gettok');
-  assert.equal(retained.gatewayUsageRef, nativeBucket.gatewayUsageRef);
-  assert.equal(retained.cost.billableUsd, nativeBucket.cost.billableUsd);
+  for (const nativeBucket of paid) {
+    const retained = ledger.events[nativeBucket.id];
+    assert(retained, 'Stopped team retains the settled native bucket');
+    assert.equal(retained.fundingSource, 'gettok');
+    assert.equal(retained.gatewayUsageRef, nativeBucket.gatewayUsageRef);
+    assert.equal(retained.cost.billableUsd, nativeBucket.cost.billableUsd);
+  }
   const incomplete = ledger.sourceStates[uncertainSource];
   assert(incomplete?.degraded, 'Canceled dispatched usage must remain incomplete');
-  assert(incomplete.getTokUnresolvedDays?.[day], 'The unresolved UTC day stays in custody');
-  const snapshots = await readSourcePartitions(desktop, team, retained);
+  assert(
+    days.some((day) => incomplete.getTokUnresolvedDays?.[day]),
+    'The original canceled operation accounting day stays in custody'
+  );
+  const snapshots = await readSourcePartitions(desktop, team, paid);
   assert(snapshots.all.degraded, 'All must disclose incomplete gateway analytics');
   assert(snapshots.gettok.degraded, 'GetTok must disclose incomplete gateway analytics');
   await desktop.evidence('usage-source-partitions-retained.json', {
-    retainedBucket: retained,
+    retainedBuckets: paid,
     incompleteSource: incomplete,
     snapshots,
   });

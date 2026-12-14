@@ -4,7 +4,10 @@ import { RuntimeSessionPreparation } from '../runtime/RuntimeOpenPreparation.js'
 import type { RuntimeSessionPreparationRequest } from '../runtime/RuntimeOpenPreparation.js';
 import type { RuntimeLaunchPort } from '../team-launch/contracts.js';
 import type { RuntimeTeamLaunchOptions } from './createRuntimeTeamLaunch.js';
-import { bindDefaultFreshAllocationAuthority } from './runtimeControlAuthority.js';
+import {
+  bindDefaultFreshAllocationAuthority,
+  selectThenComparePairs,
+} from './runtimeControlAuthority.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
@@ -396,17 +399,29 @@ export function createRuntimeLaunchOpeningPorts(
         input = request(entry, launch);
       const profile = structuredClone(entry.profile),
         pairs = readMemberProfilePairs(entry);
+      // The selected member's own currentness check leaves its profile pair read to the comparison
+      // right after it: one physical read per check instead of two identical ones. An unreadable
+      // pair stays a hold, as when the member check itself observed it.
+      const comparePairs = () => {
+        let current: ReturnType<typeof readMemberProfilePairs>;
+        try {
+          current = readMemberProfilePairs(entry);
+        } catch {
+          throw new RuntimeOwnerError('hold');
+        }
+        if (!isDeepStrictEqual(current, pairs)) throw new RuntimeOwnerError('hold');
+      };
+      const selectMember = () => selected(memberId);
       const stable = () =>
         withVerificationPass(() => {
           options.assertWriter();
           if (
             options.entries !== entries ||
             options.runtime !== runtime ||
-            selected(memberId) !== entry ||
+            selectThenComparePairs(entry, selectMember, comparePairs) !== entry ||
             readLaunch() !== launch ||
             !isDeepStrictEqual(entry.profile, profile) ||
-            !isDeepStrictEqual(request(entry, launch), input) ||
-            !isDeepStrictEqual(readMemberProfilePairs(entry), pairs)
+            !isDeepStrictEqual(request(entry, launch), input)
           )
             throw new RuntimeOwnerError('hold');
         });

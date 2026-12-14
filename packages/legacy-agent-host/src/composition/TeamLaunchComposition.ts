@@ -13,6 +13,7 @@ import { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import { initialContextDigest } from '../team-launch/context.js';
 import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
 import { readMemberProfilePairs, readMemberProfileOriginal } from './createMemberEntry.js';
+import { inDisplayRead } from './displayReadCache.js';
 import { managementValuesEqual } from '../management/identity.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type {
@@ -88,7 +89,13 @@ function capturedLaunchPorts(options: CapturedTeamLaunchOptions, createNamespace
       }
       return originalRead ? originalRead.read<T>(name, decode) : store.read<T>(name, decode);
     },
-    write: (name: string, value: unknown) => store.write(name, value),
+    write: (name: string, value: unknown) => {
+      // A retained launch shares its original verdict within one display read (retainedRuntimeCapture),
+      // so nothing may change its record there.
+      if (!createNamespace && inDisplayRead())
+        throw new TeamLaunchError('hold', 'display-read-write');
+      store.write(name, value);
+    },
   };
   const ports: Omit<TeamLaunchOptions, 'definition'> = {
     store: boundedStore,

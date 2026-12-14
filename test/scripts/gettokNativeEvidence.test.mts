@@ -1156,6 +1156,72 @@ await test(
   }
 );
 
+/** Start times of fast unsatisfied reads, satisfied on the given attempt (never when omitted). */
+async function pollStarts(timeout: number, minPauseMs?: number, satisfiedOn?: number) {
+  const starts: number[] = [];
+  const gaps: number[] = [];
+  const started = Date.now();
+  let outcome: unknown;
+  try {
+    outcome = await poll(
+      'synthetic Host read',
+      () => {
+        const at = Date.now() - started;
+        const previous = starts.at(-1);
+        if (previous !== undefined) gaps.push(at - previous);
+        starts.push(at);
+        return Promise.resolve(starts.length === satisfiedOn && 'ready');
+      },
+      timeout,
+      minPauseMs
+    );
+  } catch (error) {
+    outcome = error;
+  }
+  return { starts, gaps, outcome, elapsed: Date.now() - started };
+}
+
+await test(
+  'a raised poll pause floor holds back the next fast read',
+  { timeout: 5000 },
+  async () => {
+    const raised = await pollStarts(5000, 700, 2);
+    assert.equal(raised.outcome, 'ready');
+    assert.equal(raised.gaps.length, 1);
+    assert(
+      raised.gaps.every((gap) => gap >= 690),
+      'The floor must apply to a fast read'
+    );
+    // Without a floor a fast read keeps the original 200 ms pace.
+    const original = await pollStarts(5000, undefined, 2);
+    assert.equal(original.outcome, 'ready');
+    const [gap] = original.gaps;
+    assert(gap >= 190 && gap < 690, `Unexpected default pause ${gap} ms`);
+  }
+);
+
+await test(
+  'a raised poll pause floor never moves the deadline or the timeout error',
+  { timeout: 10_000 },
+  async () => {
+    // A floor longer than the whole budget: one attempt, then the timeout at the deadline.
+    const single = await pollStarts(300, 5000);
+    assert.match(String(single.outcome), /Timed out: synthetic Host read/);
+    assert.equal(single.starts.length, 1);
+    assert(single.elapsed >= 290 && single.elapsed < 1500, `Late timeout ${single.elapsed} ms`);
+    // Several floors: every attempt starts before the deadline and the error follows it.
+    const repeated = await pollStarts(700, 250);
+    assert.match(String(repeated.outcome), /Timed out: synthetic Host read/);
+    assert(repeated.starts.length >= 2);
+    assert(repeated.starts.every((at) => at < 700));
+    assert(repeated.gaps.every((gap) => gap >= 240));
+    assert(
+      repeated.elapsed >= 690 && repeated.elapsed < 1500,
+      `Late timeout ${repeated.elapsed} ms`
+    );
+  }
+);
+
 await test('native request qualification checks the actual single total-completion control', async () => {
   const upstream = await startMockUpstream({ host: '127.0.0.1' });
   try {

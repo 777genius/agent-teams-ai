@@ -13,8 +13,11 @@ import {
 import {
   configureNativeClaudeRuntime,
   assertNativeClaudeRuntimeSelection,
+  HOST_READ_POLL_PAUSE_MS,
+  HOST_RUNTIME_POLL_PAUSE_MS,
   invokeBounded,
   poll,
+  POLL_TIMEOUT_MS,
   withDeadline,
   type DesktopFixture,
   type Locator,
@@ -453,7 +456,9 @@ export async function exerciseLiveMembership(
     reportStage('cancel-new-managed-draft-verify-detach');
     await poll(
       'live cancel discards only the new receipt',
-      async () => (await bindings(desktop.page, owner.selection)).length === 0
+      async () => (await bindings(desktop.page, owner.selection)).length === 0,
+      POLL_TIMEOUT_MS,
+      HOST_READ_POLL_PAUSE_MS
     );
     await expectRecipientRetirement(desktop, canceled);
     const canceledRuntime = await snapshot();
@@ -482,17 +487,22 @@ export async function exerciseLiveMembership(
     assert(added.managed && added.managedModelRoute);
     assert.notEqual(added.gatewayUsageRef, canceled.gatewayUsageRef);
     reportStage('add-managed-member-wait-native-ready');
-    const live = await poll('live GetTok OpenCode participant is natively ready', async () => {
-      const current = await snapshot();
-      assertLivePeerContinuity(before, current);
-      const target = current.members[liveManagedMember];
-      return target?.alive &&
-        target.providerId === 'opencode' &&
-        target.runtimeGeneration &&
-        target.runtimeModel === added.managedModelRoute
-        ? current
-        : false;
-    });
+    const live = await poll(
+      'live GetTok OpenCode participant is natively ready',
+      async () => {
+        const current = await snapshot();
+        assertLivePeerContinuity(before, current);
+        const target = current.members[liveManagedMember];
+        return target?.alive &&
+          target.providerId === 'opencode' &&
+          target.runtimeGeneration &&
+          target.runtimeModel === added.managedModelRoute
+          ? current
+          : false;
+      },
+      POLL_TIMEOUT_MS,
+      HOST_RUNTIME_POLL_PAUSE_MS
+    );
     reportStage('add-managed-member-verify-roster-and-funding');
     const roster = await readRoster(desktop, team);
     const target = roster.members.find((member) => member.name === liveManagedMember);
@@ -529,23 +539,30 @@ export async function exerciseLiveMembership(
     reportStage('remove-live-member');
     // No team stop is issued until after removal and both original peers reply again.
     await removeManagedMemberThroughUi(desktop, owner.selection, liveManagedMember);
-    await poll('live removal releases exactly the added generation', async () => {
-      assertLivePeerContinuity(before, await snapshot());
-      const value = await readHost(desktop, team, 'runtime.read', {
-        memberId: target.memberId,
-        expectedGeneration: generation,
-      });
-      assert(value && 'generation' in value && 'custody' in value);
-      assert.equal(value.memberId, target.memberId);
-      assert.equal(value.generation, generation);
-      return value.phase === 'closed' && value.custody === 'released' && !value.attached;
-    });
+    await poll(
+      'live removal releases exactly the added generation',
+      async () => {
+        assertLivePeerContinuity(before, await snapshot());
+        const value = await readHost(desktop, team, 'runtime.read', {
+          memberId: target.memberId,
+          expectedGeneration: generation,
+        });
+        assert(value && 'generation' in value && 'custody' in value);
+        assert.equal(value.memberId, target.memberId);
+        assert.equal(value.generation, generation);
+        return value.phase === 'closed' && value.custody === 'released' && !value.attached;
+      },
+      POLL_TIMEOUT_MS,
+      HOST_RUNTIME_POLL_PAUSE_MS
+    );
     const removed = await readRoster(desktop, team);
     assert(!removed.members.some((member) => member.memberId === target.memberId));
     assert(removed.removedMembers.some((member) => member.memberId === target.memberId));
     await poll(
       'live removal detaches only its committed funding',
-      async () => (await bindings(desktop.page, owner.selection)).length === 0
+      async () => (await bindings(desktop.page, owner.selection)).length === 0,
+      POLL_TIMEOUT_MS,
+      HOST_READ_POLL_PAUSE_MS
     );
     await expectRecipientRetirement(desktop, added);
     for (const [index, member] of peers.entries())

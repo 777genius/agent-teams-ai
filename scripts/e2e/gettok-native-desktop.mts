@@ -49,11 +49,13 @@ import {
 import {
   createDesktopFixture,
   finishNativeJourney,
+  HOST_READ_POLL_PAUSE_MS,
   invoke,
   invokeBounded,
   loadFixture,
   nativeSnapshot,
   poll,
+  POLL_TIMEOUT_MS,
   withDeadline,
 } from './gettok-native/support.mts';
 import {
@@ -73,7 +75,9 @@ import { stopTeamWithEvidence } from './gettok-native/teamStop.mts';
 import {
   assertRetainedSourcePartitions,
   assertSourcePartitions,
-  expectBucket,
+  accountingDays,
+  expectPaidCharge,
+  expectPaidHistory,
   expectOrdinaryRun,
 } from './gettok-native/usageProof.mts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -90,7 +94,6 @@ async function run(): Promise<void> {
   const desktop = await createDesktopFixture(fixture);
   const authoredTeam = `native-gettok-${Date.now().toString(36)}`;
   let team = authoredTeam;
-  const day = new Date().toISOString().slice(0, 10);
   let teamNeedsCleanup = false;
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
   let claude: Awaited<ReturnType<typeof startLiveMembershipClaude>> | undefined;
@@ -209,7 +212,11 @@ async function run(): Promise<void> {
     await poll(
       'cancel retires only its provisional managed receipt',
       async () =>
-        !(await bindings(desktop.page, team)).some((binding) => binding.memberName === canceledName)
+        !(await bindings(desktop.page, team)).some(
+          (binding) => binding.memberName === canceledName
+        ),
+      POLL_TIMEOUT_MS,
+      HOST_READ_POLL_PAUSE_MS
     );
     beginTimedStage('main-managed-saved-add-cancel-retirement');
     await expectRecipientRetirement(desktop, canceledReceipt);
@@ -406,6 +413,7 @@ async function run(): Promise<void> {
     completed.push('actual-main-managed-saved-add-dispatch');
     stage = 'joined-scenario';
 
+    const costThreeStartedAt = Date.now();
     const costThreeTurn = await sendTurn(
       desktop,
       executionTeam,
@@ -420,20 +428,19 @@ async function run(): Promise<void> {
       costThreeTurn.messageId
     );
     stage = 'native-usage-three';
-    const first = await expectBucket(
+    const firstPaid = await expectPaidCharge(
       desktop,
       owner,
       member.gatewayUsageRef,
       fixture.modelId,
+      [],
       3,
-      day,
+      accountingDays(costThreeStartedAt, Date.now()),
       managedMember
     );
-    assert.equal(
-      new Date().toISOString().slice(0, 10),
-      day,
-      'Run straddled UTC midnight; rerun the same-day fixture'
-    );
+    const first = firstPaid[0];
+    assert(first);
+    const costTwoStartedAt = Date.now();
     const costTwoTurn = await sendTurn(
       desktop,
       executionTeam,
@@ -448,18 +455,31 @@ async function run(): Promise<void> {
       costTwoTurn.messageId
     );
     stage = 'native-usage-five';
-    const second = await expectBucket(
+    const paid = await expectPaidCharge(
       desktop,
       owner,
       member.gatewayUsageRef,
       fixture.modelId,
-      5,
-      day,
+      firstPaid,
+      2,
+      accountingDays(costTwoStartedAt, Date.now()),
       managedMember
     );
-    assert.equal(first.id, second.id, 'A cumulative read must replace the same exact bucket');
-    assert.equal(second.cost.billableUsd - first.cost.billableUsd, 2);
-    await desktop.evidence('native-authoritative-three-to-five.json', { first, second });
+    assert.equal(
+      paid.reduce((sum, event) => sum + event.cost.billableUsd, 0),
+      5
+    );
+    const second = paid[paid.length - 1];
+    assert(second);
+    if (first.gatewayDay === second.gatewayDay) {
+      assert.equal(first.id, second.id, 'A cumulative read must replace the same exact bucket');
+      assert.equal(second.cost.billableUsd - first.cost.billableUsd, 2);
+    } else {
+      assert.notEqual(first.id, second.id, 'Different UTC accounting days retain distinct buckets');
+      assert.equal(second.cost.billableUsd, 2);
+      await expectPaidHistory(desktop, owner, firstPaid, managedMember);
+    }
+    await desktop.evidence('native-authoritative-three-to-five.json', { first, second, paid });
     completed.push('actual-lead-and-teammate-dispatch-and-cumulative-three-to-five');
 
     stage = 'native-tool-roundtrip';
@@ -492,7 +512,7 @@ async function run(): Promise<void> {
     );
     completed.push('actual-read-tool-and-response-fidelity');
     stage = 'usage-source-partitions';
-    await assertSourcePartitions(desktop, owner, second, ordinaryMember);
+    await assertSourcePartitions(desktop, owner, paid, ordinaryMember);
     stage = 'stop-team-before-detach';
     await withDeadline('native team stop command settlement', () =>
       stopTeamWithEvidence(desktop, team, 'native-stop-before-detach.json')
@@ -551,16 +571,7 @@ async function run(): Promise<void> {
       stage = `detach-paid-member:${step}`;
     });
     stage = 'retained-history-after-detach';
-    const retained = await expectBucket(
-      desktop,
-      owner,
-      member.gatewayUsageRef,
-      fixture.modelId,
-      5,
-      day,
-      managedMember
-    );
-    assert.equal(retained.id, second.id);
+    await expectPaidHistory(desktop, owner, paid, managedMember);
     completed.push('retained-history-after-saved-editor-detach');
 
     stage = 'desktop-stop-before-restart';
@@ -603,20 +614,7 @@ async function run(): Promise<void> {
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
     assert(afterRestart.some((binding) => binding.memberName === exhaustionMember));
-    assert.equal(
-      (
-        await expectBucket(
-          desktop,
-          owner,
-          member.gatewayUsageRef,
-          fixture.modelId,
-          5,
-          day,
-          managedMember
-        )
-      ).id,
-      second.id
-    );
+    await expectPaidHistory(desktop, owner, paid, managedMember);
     const ordinaryStart = Date.now();
     stage = 'restart-team-launch';
     teamNeedsCleanup = true;
@@ -669,6 +667,7 @@ async function run(): Promise<void> {
 
     stage = 'native-runtime-cancellation';
     const holdEventStart = upstream.events.length;
+    const heldStartedAt = Date.now();
     const held = sendTurn(
       desktop,
       executionTeam,
@@ -685,6 +684,7 @@ async function run(): Promise<void> {
       upstream.heldRequestIds.includes(heldRequest.requestId),
       'The exact held request must still be pending when team stop is requested'
     );
+    const heldAccountingDays = accountingDays(heldStartedAt, Date.now());
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
     stage = 'stop-team-after-cancellation';
@@ -746,7 +746,7 @@ async function run(): Promise<void> {
       exhaustionMember
     );
     stage = 'final-active-usage-source-partitions';
-    await assertSourcePartitions(desktop, owner, second, ordinaryMember, '-after-refusal');
+    await assertSourcePartitions(desktop, owner, paid, ordinaryMember, '-after-refusal');
     stage = 'stop-team-after-exhaustion';
     await withDeadline('native team stop command settlement', () =>
       stopTeamWithEvidence(desktop, team, 'native-stop-after-exhaustion.json')
@@ -754,26 +754,18 @@ async function run(): Promise<void> {
     teamNeedsCleanup = false;
     assert.equal(upstream.arrivalCount, refusal.callsBefore);
     stage = 'retained-history-after-exhaustion';
-    assert.equal(
-      (
-        await expectBucket(
-          desktop,
-          owner,
-          member.gatewayUsageRef,
-          fixture.modelId,
-          5,
-          day,
-          managedMember
-        )
-      ).id,
-      second.id,
-      'Exhaustion must retain the retired teammate source without rewriting its cost'
-    );
+    await expectPaidHistory(desktop, owner, paid, managedMember);
     // The canceled lead request may keep its analytics range incomplete. Fresh
     // paid-period status and the parent's native SQL witness prove settled cost 10.
     completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
     stage = 'final-retained-usage-source-partitions';
-    await assertRetainedSourcePartitions(desktop, owner, second, lead.gatewayUsageRef, day);
+    await assertRetainedSourcePartitions(
+      desktop,
+      owner,
+      paid,
+      lead.gatewayUsageRef,
+      heldAccountingDays
+    );
     stage = 'shared-status';
     await assertSharedStatus(desktop);
     stage = 'native-disconnect';
@@ -788,21 +780,7 @@ async function run(): Promise<void> {
       async () => (await nativeSnapshot(desktop.page)).phase === 'disconnected'
     );
     stage = 'retained-history-after-disconnect';
-    assert.equal(
-      (
-        await expectBucket(
-          desktop,
-          owner,
-          member.gatewayUsageRef,
-          fixture.modelId,
-          5,
-          day,
-          managedMember
-        )
-      ).id,
-      second.id,
-      'Disconnect must retain settled history even when a new analytics read is unavailable'
-    );
+    await expectPaidHistory(desktop, owner, paid, managedMember);
     completed.push('acknowledged-disconnect-retains-history');
     stage = 'final-request-profile';
     assertQualifiedRequests(upstream.calls);
@@ -832,7 +810,9 @@ async function run(): Promise<void> {
       team,
       stage,
       // Diagnostic only: the assertion/timeout text of the failing step, bounded.
-      errorText: String((error as Error)?.message ?? error).replace(/\s+/g, ' ').slice(0, 500),
+      errorText: String((error as Error)?.message ?? error)
+        .replace(/\s+/g, ' ')
+        .slice(0, 500),
       ...(timedStage?.name === stage
         ? { stageElapsedMs: Math.round(performance.now() - timedStage.startedAt) }
         : {}),

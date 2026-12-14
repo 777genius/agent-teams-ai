@@ -12,7 +12,7 @@ import {
 } from './bootstrapUserDataMigration';
 import { earlyAnnouncementsProfile } from './bootstrapAnnouncementsProfile';
 import './sentryBootstrap';
-import { captureHostTeamReads } from '@features/agent-backend/main';
+import { captureHostTeamReads, observeHostTeamReads } from '@features/agent-backend/main';
 import { OwnerRoutedTeamConfigurationSnapshotAdapter } from '@features/custom-team-templates/main';
 import type { createGatewayLaunchRuntime } from '@main/services/gateway/createGatewayLaunchRuntime';
 import { cleanupOrphanedDeterministicBootstrapSpecs } from '@main/services/team/provisioning/TeamProvisioningBootstrapSpec';
@@ -2217,7 +2217,7 @@ async function initializeServices(): Promise<void> {
 
   teamProvisioningService.setMainWindow(mainWindow);
   userAttentionFeature = createUserAttentionFeature({
-    captureHost: captureHostReads,
+    captureHost: () => observeHostTeamReads(captureDesktopAgentBackendHttpScope()),
     getContextId: () => contextRegistry.getActive().id,
     getTeamDataService: () => teamDataService,
     listGroupNames: async (teamName) =>

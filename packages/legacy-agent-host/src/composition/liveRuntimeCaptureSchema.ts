@@ -25,6 +25,7 @@ import type {
   MemberEntry,
   MemberProfileOriginal,
   RuntimeMemberObservation,
+  RuntimeMemberOriginal,
   RuntimeMemberPreparation,
 } from './MemberEntry.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
@@ -277,6 +278,13 @@ export function restoreLiveRuntimeOriginals(
     .map((row) => observeLiveRuntimeEntry(options, row, ports));
 }
 
+interface LiveConfigurationProjection {
+  raw?: ReturnType<typeof runtimeRecipeRawSelection> | undefined;
+  nativeGeneration?: 'v2' | undefined;
+  configuration?: RuntimeMemberObservation['configuration'];
+  assertConfiguration?: (() => void) | undefined;
+}
+
 function observeLiveRuntimeEntry(
   options: LiveRuntimeObservationOptions,
   original: ReturnType<typeof retainedLiveCaptures>[number],
@@ -327,7 +335,62 @@ function observeLiveRuntimeEntry(
       new FileTeamRuntimeBindings(original).profileOriginal(initial.delivery)
     );
   };
-  const observe = () => {
+  /** The selected configuration projection; a failure only withholds what is not yet projected. */
+  const projectConfiguration = (
+    observed: MemberProfileOriginal,
+    providerId: Parameters<typeof runtimeRecipeRawSelection>[3]
+  ) => {
+    const projected: LiveConfigurationProjection = {};
+    try {
+      const raw = runtimeRecipeRawSelection(
+        profile.runtime,
+        scope.teamId,
+        capture.member.memberId,
+        providerId,
+        true
+      );
+      projected.raw = raw;
+      if (raw.recipe.provider === 'opencode')
+        projected.nativeGeneration = raw.recipe.nativeGeneration;
+      const project = (recipe: RuntimeMemberProfile) => {
+        const base = ports.compileProfile(team, capture, recipe).profile;
+        return selectedLaunchConfiguration(
+          observed.selection?.configuration === undefined
+            ? base
+            : applyLaunchConfiguration(base, observed.selection.configuration)
+        );
+      };
+      if (!capture.sourceReference) projected.configuration = project(raw.recipe);
+      else {
+        const sourceOwner = options.sources ?? held(),
+          read = sourceOwner.projectRecipeConfiguration ?? held();
+        const selected = (sourceOwner.captureRecipeSelection ?? held()).call(sourceOwner, {
+          slot: raw.slot,
+          scope: {
+            teamId: scope.teamId,
+            projectId: scope.projectId,
+            workspaceId: scope.workspaceId,
+          },
+          projectPath: capture.sourceCwd,
+          selection: { kind: 'reference', reference: capture.sourceReference },
+        });
+        const configuration = read.call(sourceOwner, selected, project);
+        projected.configuration = configuration;
+        projected.assertConfiguration = () => {
+          if (
+            options.sources !== sourceOwner ||
+            sourceOwner.projectRecipeConfiguration !== read ||
+            !isDeepStrictEqual(read.call(sourceOwner, selected, project), configuration)
+          )
+            return held();
+        };
+      }
+    } catch {
+      /* A missing original UI selection withholds configuration, never structural custody. */
+    }
+    return projected;
+  };
+  const observe = ((part: 'configuration' | 'custody') => {
     const observed = readOriginal(),
       retained =
         retainedLiveCaptures(profile, team).find(
@@ -357,54 +420,9 @@ function observeLiveRuntimeEntry(
         : providerId === 'codex' || providerId === 'opencode'
           ? providerId
           : held('live-roster-provider');
-    let nativeGeneration: 'v2' | undefined;
-    let raw: ReturnType<typeof runtimeRecipeRawSelection> | undefined;
-    let configuration: RuntimeMemberObservation['configuration'];
-    let assertConfiguration: (() => void) | undefined;
-    try {
-      raw = runtimeRecipeRawSelection(
-        profile.runtime,
-        scope.teamId,
-        capture.member.memberId,
-        providerId,
-        true
-      );
-      if (raw.recipe.provider === 'opencode') nativeGeneration = raw.recipe.nativeGeneration;
-      const project = (recipe: RuntimeMemberProfile) => {
-        const base = ports.compileProfile(team, capture, recipe).profile;
-        return selectedLaunchConfiguration(
-          observed.selection?.configuration === undefined
-            ? base
-            : applyLaunchConfiguration(base, observed.selection.configuration)
-        );
-      };
-      if (!capture.sourceReference) configuration = project(raw.recipe);
-      else {
-        const sourceOwner = options.sources ?? held(),
-          read = sourceOwner.projectRecipeConfiguration ?? held();
-        const selected = (sourceOwner.captureRecipeSelection ?? held()).call(sourceOwner, {
-          slot: raw.slot,
-          scope: {
-            teamId: scope.teamId,
-            projectId: scope.projectId,
-            workspaceId: scope.workspaceId,
-          },
-          projectPath: capture.sourceCwd,
-          selection: { kind: 'reference', reference: capture.sourceReference },
-        });
-        configuration = read.call(sourceOwner, selected, project);
-        assertConfiguration = () => {
-          if (
-            options.sources !== sourceOwner ||
-            sourceOwner.projectRecipeConfiguration !== read ||
-            !isDeepStrictEqual(read.call(sourceOwner, selected, project), configuration)
-          )
-            return held();
-        };
-      }
-    } catch {
-      /* A missing original UI selection withholds configuration, never structural custody. */
-    }
+    const projected: LiveConfigurationProjection =
+      part === 'configuration' ? projectConfiguration(observed, providerId) : {};
+    const { raw, nativeGeneration, configuration, assertConfiguration } = projected;
     const fresh = effectId(
       'live-roster-agent',
       scope.teamId,
@@ -494,6 +512,9 @@ function observeLiveRuntimeEntry(
       return { reference, projectPath: capture.sourceCwd };
     });
     observation.assertOriginal();
+    // Custody closes structurally; an unprojected configuration never becomes an observation.
+    if (part === 'custody')
+      return { binding: observation.binding, assertOriginal: () => observation.assertOriginal() };
     return {
       observation,
       prepare: (guard: () => void) => {
@@ -510,11 +531,15 @@ function observeLiveRuntimeEntry(
         });
       },
     };
+  }) as {
+    (part: 'custody'): RuntimeMemberOriginal;
+    (part: 'configuration'): Pick<RuntimeMemberPreparation, 'observation' | 'prepare'>;
   };
   return {
     get observation() {
-      return observe().observation;
+      return observe('configuration').observation;
     },
-    prepare: (guard) => observe().prepare(guard),
+    captureOriginal: () => observe('custody'),
+    prepare: (guard) => observe('configuration').prepare(guard),
   };
 }

@@ -68,6 +68,18 @@ import type {
   LaunchPreparation,
 } from './contracts.js';
 
+/**
+ * TeamLaunchOwner.ts manages a captured launch record and its authorized control
+ * transitions. Runtime owns native allocation and input effects, while this owner
+ * retains the selected roster, attempt identities and original launch publication
+ * that later controls must still recognize before they change persistent state.
+ *
+ * Reopened launches keep their original capture guard around every record load.
+ * Public reads project current observations for display, while release checks read
+ * the same guarded record without deriving display configuration. A failed original
+ * check remains lost for this owner, so later controls cannot revive uncertain custody.
+ */
+
 type LaunchValidation = { text: string; fingerprint: string; memberCount: number };
 const originalLaunchIssuer = Symbol('original-launch');
 function checkOriginal(guard: () => void): void {
@@ -89,6 +101,7 @@ export class TeamLaunchOwner {
   private sealed = false;
   private liveReadinessCapture: LiveReadinessCapture | undefined;
   private originalGuard: (() => void) | undefined;
+  /** An original guard refusal keeps later reads held, even if the lost files reappear. */
   private originalLost = false;
   private validatedRecord: LaunchValidation | undefined;
 
@@ -562,6 +575,28 @@ export class TeamLaunchOwner {
           .map(({ memberId }) => memberId),
       };
     });
+  }
+
+  /**
+   * assertControlOriginal checks the authorized original launch record for a
+   * resource release proof. The caller must independently inspect every Runtime
+   * generation; this check never projects public status or runnable configuration.
+   * Its closing original guard runs outside the read's fence and retains loss.
+   * An original that changes after the authorized read refuses the proof before
+   * its caller can use that read to admit a replacement generation.
+   */
+  assertControlOriginal(): void {
+    this.options.authorized('control', () => {
+      this.load();
+    });
+    if (this.originalGuard) {
+      try {
+        checkOriginal(this.originalGuard);
+      } catch (error) {
+        this.originalLost = true;
+        throw error;
+      }
+    }
   }
 
   read(action: 'read' | 'control' = 'read'): TeamLaunchSummary {

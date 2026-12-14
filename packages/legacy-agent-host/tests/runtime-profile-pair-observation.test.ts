@@ -10,9 +10,16 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
-import type { MemberProfilePairs } from '../dist/composition/MemberEntry.js';
+import type { MemberEntry, MemberProfilePairs } from '../dist/composition/MemberEntry.js';
+import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
+import { createRuntimeLaunchOpeningPorts } from '../dist/composition/createRuntimeLifecyclePorts.js';
+import { withDisplayRead } from '../dist/composition/displayReadCache.js';
 import { assertMemberProfilePairsMatch, normalizeMemberProfilePairs } from '../dist/composition/memberProfilePairChecks.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
+import {
+  assertRuntimeMemberCurrent,
+  selectThenComparePairs,
+} from '../dist/composition/runtimeControlAuthority.js';
 
 function testRoot(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-pair-observation-')));
@@ -346,4 +353,111 @@ test('one guard brackets nominal checks of every proof issued for it and loses t
     expected[2],
     'an uncovered proof keeps its own state'
   );
+});
+
+test('a member check leaves only its own pair read to the caller comparison right after it', () => {
+  type Entry = Parameters<typeof assertRuntimeMemberCurrent>[1];
+  const entry = (memberId: string) => ({
+    binding: { teamId: 'TEST-team', memberId },
+    profile: { principalId: 'TEST-principal', memberId },
+    team: { owner: { authorizeMemberBinding: () => true } },
+  }) as unknown as Entry;
+  const own = entry('TEST-own'), other = entry('TEST-other');
+  const reads: string[] = [];
+  const ports = {
+    options: { assertWriter: () => {} },
+    assertAvailable: () => {},
+    isSealed: () => false,
+    readMemberProfilePairs: (row: Entry) => {
+      reads.push(row.profile.memberId);
+      return {} as MemberProfilePairs;
+    },
+    assertCapturedRosterCurrent: () => {},
+    readCapturedProviderAuthority: () => 'current' as const,
+  } as unknown as Parameters<typeof assertRuntimeMemberCurrent>[0];
+  const compare = () => {
+    reads.push('compare');
+  };
+  selectThenComparePairs(own, () => {
+    assertRuntimeMemberCurrent(ports, own);
+    assertRuntimeMemberCurrent(ports, other);
+  }, compare);
+  assert.deepEqual(reads, ['TEST-other', 'compare'], 'only the compared entry skips its read');
+  reads.length = 0;
+  assert.throws(() => selectThenComparePairs(own, () => { throw new Error('TEST-select'); }, compare),
+    /TEST-select/);
+  assert.deepEqual(reads, [], 'a failed selection never reaches the comparison');
+  assert.throws(() => selectThenComparePairs(own, () => 'selected', () => { throw new Error('TEST-pairs'); }),
+    /TEST-pairs/, 'a failed comparison fails the whole check');
+  assertRuntimeMemberCurrent(ports, own);
+  assert.deepEqual(reads, ['TEST-own'], 'after the call every member check reads its pairs again');
+  reads.length = 0;
+  selectThenComparePairs(own, () => withDisplayRead(() => assertRuntimeMemberCurrent(ports, own)), compare);
+  assert.deepEqual(reads, ['TEST-own', 'compare'], 'a reusable display verdict reads its own pairs');
+});
+
+test('a launch preparation check reads the selected pairs once per stable check and refuses a pair change', async (t) => {
+  const f = await fixture(t);
+  let pairs = structuredClone(f.expected),
+    pairReads = 0,
+    between = () => {};
+  const entry = {
+    ...f.entry,
+    binding: { teamId: 'TEST-team', memberId: 'TEST-member' },
+    config: { model: 'TEST-model' },
+    team: { owner: { authorizeMemberBinding: () => true } },
+    readProfilePairs: () => {
+      pairReads++;
+      return structuredClone(pairs);
+    },
+  } as unknown as MemberEntry;
+  const ports = {
+    options: { assertWriter: () => {} },
+    assertAvailable: () => {},
+    isSealed: () => false,
+    readMemberProfilePairs,
+    assertCapturedRosterCurrent: () => {},
+    readCapturedProviderAuthority: () => 'current' as const,
+  } as unknown as Parameters<typeof assertRuntimeMemberCurrent>[0];
+  const launch = { readFreshMemberSource: () => undefined };
+  let evidence: { assertCurrent(): void } | undefined;
+  const opening = createRuntimeLaunchOpeningPorts(
+    {
+      entries: [entry],
+      runtime: {
+        prepareSession: (_input: unknown, _authority: unknown, captured: { assertCurrent(): void }) => {
+          evidence = captured;
+          return 'TEST-prepared';
+        },
+      },
+      isCurrent: (row: MemberEntry) => {
+        // As the coordinator's own currentness check of a launch member.
+        try {
+          assertRuntimeMemberCurrent(ports, row);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      isSealed: () => false,
+      assertWriter: () => {},
+    } as unknown as Parameters<typeof createRuntimeLaunchOpeningPorts>[0],
+    () => launch as unknown as ReturnType<Parameters<typeof createRuntimeLaunchOpeningPorts>[1]>
+  );
+  const original = {
+    deadlineMs: Date.now() + 60_000,
+    assertCurrent: () => between(),
+    assertClaimed: () => {},
+    assertAttempt: () => 'TEST-phase',
+  } as unknown as Parameters<NonNullable<typeof opening.prepareMember>>[2];
+  assert(opening.prepareMember);
+  opening.prepareMember('TEST-member', undefined, original);
+  assert(evidence);
+  pairReads = 0;
+  evidence.assertCurrent();
+  assert.equal(pairReads, 2, 'each of its two stable checks reads the selected pairs exactly once');
+  between = () => {
+    pairs = { ...pairs, configurationDigest: 'f'.repeat(64) };
+  };
+  assert.throws(() => evidence!.assertCurrent(), { code: 'hold' }, 'the second check sees the change');
 });

@@ -29,6 +29,7 @@ import {
   createStoredRuntimeSourcePublicationValidator,
 } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
+import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { createStoredRuntimeSourcePublicationChecks } from '../dist/adapters/profile/runtimeSourcePublicationReads.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import {
@@ -152,7 +153,8 @@ function fixture(t: TestContext) {
     configRevision: 'TEST-seed-revision',
     teamScopes: [],
   };
-  const assertWriter = () => lease.assertCurrent();
+  // The acquired lease's own check, exactly as the Host composition passes it.
+  const assertWriter = lease.assertCurrent;
   let nativeChecks = 0;
   const open = (selected = profile, admission = assertWriter) => {
     const identity = new ManagementFingerprintIdentity(
@@ -1176,6 +1178,56 @@ test('intact selected history remains observable when current private source mat
   assert.equal(derive.mock.callCount(), 0);
   assert.deepEqual([...f.commands().list()], before);
   assert.deepEqual(readFileSync(f.headerPath), header);
+  await owner.close();
+});
+
+test('one pass shares a completed prepared source guard only until an in-process write', async (t) => {
+  const f = selectedFixture(t),
+    warm = f.open();
+  await f.publish(warm, 'TEST-selected-shared-pass');
+  await warm.close();
+  const owner = f.open();
+  owner.initializeMetadata();
+  const original = owner.captureRecipeSelection(f.selection);
+  const selected = owner.prepareRecipeSelection(original, () => {});
+  const guard = await selected.result;
+  assert.deepEqual(await selected.settlement, { confirmed: true });
+  // Every physical source history observation starts with exactly one index file-state signature.
+  // Without a signature the history snapshot memo is never used, so the count is exact.
+  const signatures = t.mock.method(FileRuntimeSourceIndex.prototype, 'stateSignature', () => undefined);
+  const observations = (run: () => void) => {
+    const before = signatures.mock.callCount();
+    run();
+    return signatures.mock.callCount() - before;
+  };
+  // One guard: the shared metadata check runs physically on both sides of the material read
+  // bracket (opening and closing), each observing the history before and after its qualification.
+  // Losing the closing interval would make this 2; losing the metadata pass guard would make it 10.
+  const alone = observations(() => guard.assertCurrent());
+  assert.equal(alone, 4, 'a guard observes the source history on both sides of its read bracket');
+  assert.equal(observations(() => guard.assertCurrent()), alone, 'a later call outside a pass observes again');
+  let first = 0;
+  const shared = observations(() =>
+    withVerificationPass(() => {
+      first = observations(() => guard.assertCurrent());
+      guard.assertCurrent();
+    })
+  );
+  assert.equal(first, alone);
+  assert.equal(shared, first, 'the next guard in the same pass reuses the completed effect-free one');
+  const unrelated = storedManagementCommandSchema.parse({
+    schemaVersion: 1, kind: 'credential.forget', commandId: 'TEST-unrelated-receipt',
+    providerId: 'TEST-provider', profileId: 'TEST-unrelated-profile', configRevision: 'TEST-revision',
+    selectionDigest: '1'.repeat(64), resourceId: '2'.repeat(64), fingerprint: '3'.repeat(64),
+    phase: 'completed', resourceHeld: false, finishedAtMs: 1,
+  });
+  let afterWrite = 0;
+  withVerificationPass(() => {
+    guard.assertCurrent();
+    f.commands().write(unrelated);
+    afterWrite = observations(() => guard.assertCurrent());
+  });
+  assert.equal(afterWrite, alone, 'a receipt write between the guards makes the second one physical');
   await owner.close();
 });
 
@@ -3279,7 +3331,8 @@ async function fencedMaterialFixture(t: TestContext) {
   const { receipt } = f.append({ grant: f.grant, commandId: 'TEST-fenced-material',
     expectedRevision: emptyRuntimeSourceRevision(f.grant.targetId), candidate: f.candidate,
     sourceIdentity: f.sourceIdentity, predecessor: { kind: 'seed' } });
-  const make = (proofs = new PreparedRuntimeSourceSeeds()) => {
+  // `shared`: the parent is wrapped exactly like the source authority's metadata guard.
+  const make = (proofs = new PreparedRuntimeSourceSeeds(), shared?: object) => {
     let lost = false, calls = 0, hook: (() => void) | undefined;
     const history = captureRuntimeSourceStructuralHistory({
       commands: { list: () => f.receipts.values(), read: id => f.receipts.get(id) },
@@ -3288,9 +3341,12 @@ async function fencedMaterialFixture(t: TestContext) {
       loseOriginal: () => { lost = true; },
     });
     const rawSeed = structuredClone(f.seed);
+    const check = () => { calls++; history.assertCurrent(); f.current(); return hook?.(); };
     const material = captureOriginalRuntimeSourceMaterial({ receipt, grant: f.grant,
       candidate: f.candidate, seed: rawSeed, proofs,
-      assertOriginal: () => { calls++; history.assertCurrent(); f.current(); return hook?.(); },
+      assertOriginal: shared
+        ? () => withVerificationPass(() => passGuard(shared, () => { check(); }))
+        : check,
     });
     return { material, rawSeed, count: () => calls, reset: () => { calls = 0; },
       hook: (next?: () => void) => { hook = next; } };
@@ -3305,6 +3361,22 @@ test('fenced material read checks one exact original before and after without ne
   assert.equal(a.count(), 4, '20 repeated parent callbacks collapse to the same-owner pre/post fence');
   a.reset(); await Promise.resolve(); a.material.assertCurrent();
   assert.equal(a.count(), 4, 'no successful observation is cached across reads or await');
+  assert.equal(f.nativeChecks(), 0);
+});
+
+test('a shared recipe parent is still observed physically on both sides of the material read', async t => {
+  const f = await fencedMaterialFixture(t), plain = f.make(), shared = f.make(undefined, {});
+  await plain.material.prepare(() => {});
+  await shared.material.prepare(() => {});
+  plain.reset(); shared.reset();
+  plain.material.assertRecipeCurrent();
+  shared.material.assertRecipeCurrent();
+  // Five parent callbacks; the shared ones collapse to exactly the opening and the closing side.
+  assert.deepEqual([plain.count(), shared.count()], [5, 2]);
+  shared.reset();
+  withVerificationPass(() => { shared.material.assertRecipeCurrent(); shared.material.assertRecipeCurrent(); });
+  // The second opening reuses the first closing check; its own closing side is physical again.
+  assert.equal(shared.count(), 3);
   assert.equal(f.nativeChecks(), 0);
 });
 
@@ -3695,8 +3767,11 @@ test('management material markerless receipt refuses qualification without a rep
   assert.equal(f.nativeChecks(), 0);
 });
 
-/** Actual historical KDF publication and Runtime qualification ports, without a protected tuple. */
-async function legacyRecipeFenceFixture(t: TestContext) {
+/**
+ * Actual historical KDF publication and Runtime qualification ports, without a protected tuple.
+ * `hostQualification`: the Host's own pure qualification instead of a counting caller wrapper.
+ */
+async function legacyRecipeFenceFixture(t: TestContext, hostQualification = false) {
   const f = selectedFixture(t), warm = f.open();
   try { await f.publish(warm, 'TEST-legacy-recipe-fence'); }
   finally { await warm.close(); }
@@ -3728,7 +3803,7 @@ async function legacyRecipeFenceFixture(t: TestContext) {
       return history.assertCurrent();
     } }),
     captureOriginalFingerprintIdentity: () => identity,
-    assertQualification(seed, candidate) {
+    assertQualification: hostQualification ? assertRuntimeSourceQualification : (seed, candidate) => {
       qualifications++;
       assertRuntimeSourceQualification(seed, candidate);
       hook?.(qualifications, seed, candidate);
@@ -3754,6 +3829,24 @@ async function legacyRecipeFenceFixture(t: TestContext) {
     onQualification(next?: typeof hook) { hook = next; },
   };
 }
+
+test('one pass shares a completed Host-only metadata check, never one with an opaque qualification', async t => {
+  for (const host of [true, false]) {
+    const f = await legacyRecipeFenceFixture(t, host);
+    f.reset();
+    withVerificationPass(() => f.input.assertMetadataCurrent());
+    // Both sides of the qualification observe the source history.
+    assert.equal(f.counts().histories, 2);
+    f.reset();
+    withVerificationPass(() => {
+      f.input.assertMetadataCurrent();
+      f.input.assertMetadataCurrent();
+    });
+    assert.equal(f.counts().histories, host ? 2 : 4,
+      host ? 'the adjacent second check reuses the completed one' : 'an opaque qualification stays physical');
+    assert.equal(f.counts().qualifications, host ? 0 : 2);
+  }
+});
 
 /** Independent material originals share real receipt/Header data, never another original's proof. */
 async function legacyMaterialFenceFixture(

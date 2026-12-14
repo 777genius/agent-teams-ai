@@ -11,7 +11,10 @@
  *   bracket (directory, file, directory), is fresh and never served from the pass;
  * - a file-lock fence, and a bracket around other work inside a guard (verificationInterval), is a
  *   boundary: a fenced body never sees outer observations and after the boundary every check
- *   observes again, so both sides of such a bracket always observe the originals themselves;
+ *   observes again, so both sides of such a bracket always observe the originals themselves. The
+ *   one exception is the record load of a retained launch inside a release proof region: both
+ *   sides of each load in the read's own Team fence share one successful capture verdict, keyed
+ *   on verificationEpoch and bound to that fence (composition/releaseProofRegion.ts);
  * - every write to an observed original calls verificationBarrier(), so a check placed after a
  *   write always observes again;
  * - only successful observations are shared; a failure is never remembered;
@@ -27,9 +30,21 @@ let depth = 0;
 let writes = 0;
 /** Fences and bracket boundaries. */
 let boundaries = 0;
+/** Failures leaving a pass or a shared guard verdict. */
+let failures = 0;
 
 /** Run a synchronous guard as (part of) one verification pass. */
 export function withVerificationPass<T>(run: () => T): T {
+  try {
+    return pass(run);
+  } catch (error) {
+    // Nothing verified before a failure is reused after it (see verificationEpoch).
+    failures++;
+    throw error;
+  }
+}
+
+function pass<T>(run: () => T): T {
   if (depth > 0) {
     depth++;
     try {
@@ -97,6 +112,9 @@ const GUARD = 'guard';
  * not repeated while no write or boundary happened since: nothing but guard code runs inside one
  * synchronous pass. A guard that wrote or ran effectful foreign work is never shared. Outside a
  * pass, and after any failure, it runs.
+ * Never run foreign (caller-supplied) code between two such guards of one pass without a fence or
+ * barrier: the pass cannot see what it did, so the completed guard would be reused after it. An
+ * external change between them is likewise seen only by the next pass (or after a boundary).
  */
 export function passGuard(owner: object, run: () => void): void {
   if (memo === undefined) return run();
@@ -135,6 +153,51 @@ export function noteOriginalWrite(): void {
 /** Monotonic count of in-process authority writes; display read caches key on it. */
 export function originalWriteEpoch(): number {
   return originalWrites;
+}
+
+/** Monotonic count of in-process effects: every verificationBarrier kind and authority write. */
+export function verificationEffects(): number {
+  return writes + originalWrites;
+}
+
+/**
+ * Monotonic epoch for a verdict shared inside one synchronous region. Unlike originalWriteEpoch it
+ * also moves on Runtime session writes and opaque checks, bracket intervals, failures and every
+ * fence boundary, so a verdict never outlives the file lock hold it was computed under.
+ */
+export function verificationEpoch(): number {
+  return writes + originalWrites + boundaries + failures;
+}
+
+/** A refused check outside a pass: nothing verified before it is reused after it. */
+export function noteVerificationFailure(): void {
+  failures++;
+}
+
+/** Team fence bodies running on the current synchronous call, outermost first. */
+const frames: object[] = [];
+
+/**
+ * Run one Team fence body (TeamOwnerStore.fenced). Leaving a fence nested in an already held lock
+ * moves no epoch, but it always closes its frame, so a verdict bound to a frame ends with it.
+ */
+export function withVerificationFrame<T>(run: () => T): T {
+  frames.push({});
+  try {
+    return run();
+  } finally {
+    frames.pop();
+  }
+}
+
+/** Number of Team fence bodies currently running. */
+export function verificationFrameDepth(): number {
+  return frames.length;
+}
+
+/** The Team fence body running at `depth` (0 is the outermost), if there is one. */
+export function verificationFrame(depth: number): object | undefined {
+  return frames.at(depth);
 }
 
 /** The two sides of a guard's bracket around other work: every later check observes again. */

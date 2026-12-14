@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 import {
   assertNativeGatewayDetachRetained,
   assertNativeGatewayReceiptRestored,
@@ -24,10 +24,13 @@ import {
   readLaunchDialog,
 } from './launchDiagnostics.mts';
 import {
+  HOST_READ_POLL_PAUSE_MS,
+  HOST_RUNTIME_POLL_PAUSE_MS,
   invoke,
   invokeBounded,
   nativeSnapshot,
   poll,
+  POLL_TIMEOUT_MS,
   withDeadline,
   type DesktopFixture,
   type Locator,
@@ -37,6 +40,7 @@ import {
 } from './support.mts';
 import {
   hostTeamSelectionKey,
+  isHostTeamSelectionKey,
   parseHostTeamSelectionKey,
 } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {
@@ -203,20 +207,43 @@ async function chooseGetTok(
   onStage?.('choose-model');
   await option.click();
   onStage?.('wait-managed-receipt');
-  return poll(`managed ${member} receipt`, async () =>
-    (await bindings(page, team)).find(
-      (binding) =>
-        binding.memberName === member &&
-        binding.managed?.modelId === fixture.modelId &&
-        binding.managed.groupId === groupId &&
-        binding.managed.subscriptionId === fixture.subscriptionId
-    )
+  return poll(
+    `managed ${member} receipt`,
+    async () =>
+      (await bindings(page, team)).find(
+        (binding) =>
+          binding.memberName === member &&
+          binding.managed?.modelId === fixture.modelId &&
+          binding.managed.groupId === groupId &&
+          binding.managed.subscriptionId === fixture.subscriptionId
+      ),
+    POLL_TIMEOUT_MS,
+    // An authored draft name reads only the local Gateway store; a saved Host team reads the Host.
+    isHostTeamSelectionKey(team) ? HOST_READ_POLL_PAUSE_MS : 0
   );
 }
 /**
  * selectOrdinary switches one member to the ordinary local model through rendered controls.
  * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
  */
+/** Diagnostic only: the option's state and status text when it never became eligible. */
+async function captureOrdinaryModelEvidence(desktop: DesktopFixture, model: Locator): Promise<void> {
+  try {
+    await desktop.evidence('ordinary-model-ineligible.json', {
+      ariaDisabled: await model.getAttribute('aria-disabled'),
+      // The option's accessible name carries its status message (TeamModelSelector).
+      ariaLabel: await model.getAttribute('aria-label'),
+      text: (await model.innerText({ timeout: 2_000 })).slice(0, 300),
+    });
+    await desktop.page.screenshot({
+      path: path.join(desktop.dirs.evidence, 'ordinary-model-ineligible.png'),
+      fullPage: true,
+    });
+  } catch {
+    /* Preserve the original failure. */
+  }
+}
+
 async function selectOrdinary(
   desktop: DesktopFixture,
   row: Locator,
@@ -266,13 +293,20 @@ async function selectOrdinary(
     `[data-testid="team-model-selector-model-option"][data-model-id=${JSON.stringify(`${ordinaryProvider}/${fixture.modelId}`)}]`
   );
   onStage?.('wait-ordinary-model');
+  // The option renders before its provider catalog and availability checks settle, so it may be
+  // disabled at first. It must become eligible within the same 60 s budget as its visibility.
+  const modelDeadline = Date.now() + 60_000;
   await model.waitFor({ timeout: 60_000 });
   onStage?.('validate-ordinary-model');
-  assert.equal(
-    await model.getAttribute('aria-disabled'),
-    'false',
-    'The ordinary fixture model must actually be eligible'
-  );
+  const eligible = await poll(
+    'the ordinary fixture model becomes eligible',
+    async () => (await model.getAttribute('aria-disabled')) === 'false',
+    Math.max(1, modelDeadline - Date.now())
+  ).catch(() => false);
+  if (!eligible) {
+    await captureOrdinaryModelEvidence(desktop, model);
+    assert.fail('The ordinary fixture model must actually be eligible');
+  }
   onStage?.('select-ordinary-model');
   await model.click();
   return { before, staged };
@@ -610,37 +644,50 @@ export async function saveOnlyTeamThroughUi(
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   await create.waitFor({ state: 'hidden', timeout: 60_000 });
   reportStage?.('read-saved-owner');
-  const selection = await poll('saved team has its original Host owner', async () => {
-    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
-    assert.equal(catalog.state, 'ready');
-    assert.equal(catalog.unavailableOwners?.length ?? 0, 0);
-    const added = catalog.bindings.filter(
-      (candidate) =>
-        !candidate.projectContext &&
-        !before.bindings.some((original) => original.handle.handleId === candidate.handle.handleId)
-    );
-    const matches: string[] = [];
-    for (const candidate of added) {
-      const result = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
-        handle: candidate.handle,
-        commandId: randomUUID(),
-        operation: 'team.snapshot',
-        payload: {},
-      });
-      assert(result.ok && result.value && 'teamName' in result.value && 'members' in result.value);
-      if (result.value.teamName !== team) continue;
-      assert(
-        'runtimeNeverLaunched' in result.value && result.value.runtimeNeverLaunched === true,
-        'Saved-only creation must not allocate a native runtime'
+  const selection = await poll(
+    'saved team has its original Host owner',
+    async () => {
+      const catalog = await invoke<BackendConnectionSnapshot>(
+        page,
+        'agentBackend',
+        'getConnections'
       );
-      matches.push(hostTeamSelectionKey(candidate.handle.handleId));
-    }
-    assert(
-      matches.length <= 1,
-      'Authored team identity must select exactly one original Host owner'
-    );
-    return matches[0];
-  });
+      assert.equal(catalog.state, 'ready');
+      assert.equal(catalog.unavailableOwners?.length ?? 0, 0);
+      const added = catalog.bindings.filter(
+        (candidate) =>
+          !candidate.projectContext &&
+          !before.bindings.some(
+            (original) => original.handle.handleId === candidate.handle.handleId
+          )
+      );
+      const matches: string[] = [];
+      for (const candidate of added) {
+        const result = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+          handle: candidate.handle,
+          commandId: randomUUID(),
+          operation: 'team.snapshot',
+          payload: {},
+        });
+        assert(
+          result.ok && result.value && 'teamName' in result.value && 'members' in result.value
+        );
+        if (result.value.teamName !== team) continue;
+        assert(
+          'runtimeNeverLaunched' in result.value && result.value.runtimeNeverLaunched === true,
+          'Saved-only creation must not allocate a native runtime'
+        );
+        matches.push(hostTeamSelectionKey(candidate.handle.handleId));
+      }
+      assert(
+        matches.length <= 1,
+        'Authored team identity must select exactly one original Host owner'
+      );
+      return matches[0];
+    },
+    POLL_TIMEOUT_MS,
+    HOST_READ_POLL_PAUSE_MS
+  );
   return selection;
 }
 /** The first launch must reopen the same saved-only Host owner, not create a new one. */
@@ -663,7 +710,9 @@ export async function assertColdSavedTeam(
           !binding.projectContext &&
           hostTeamSelectionKey(binding.handle.handleId) === owner.selection
       );
-    }
+    },
+    POLL_TIMEOUT_MS,
+    HOST_READ_POLL_PAUSE_MS
   );
   const snapshot = await invokeBounded<BackendOperationResult>(page, 'agentBackend', 'invoke', {
     handle: connection.handle,
@@ -838,7 +887,9 @@ export async function launchOwnedTeam(
     await continuation.click();
     await page.getByRole('option', { name: 'Fresh Launch', exact: true }).click();
   }
-  const submit = dialog.getByRole('button', { name: 'Launch team', exact: true });
+  // A team that already has its project execution context (the launch after a Desktop restart
+  // or after a stop) opens this dialog in relaunch mode, see useStoppedTeamLaunchDialog.
+  const submit = dialog.getByRole('button', { name: /^(Launch team|Relaunch team)$/ });
   reportStage('prepare-launch-roster');
   // The Host checks the participants' models one after another, each within one Launch check budget.
   const prepareTimeoutMs = (1 + saved.members.length) * LAUNCH_CAPTURE_BUDGET_MS + 60_000;
@@ -1035,7 +1086,8 @@ export async function launchOwnedTeam(
           };
           return true;
         },
-        Math.max(1, readinessDeadline - Date.now())
+        Math.max(1, readinessDeadline - Date.now()),
+        HOST_READ_POLL_PAUSE_MS
       );
     } finally {
       observingReadiness = false;
@@ -1095,37 +1147,42 @@ export async function launchOwnedTeam(
     // Saved models are authored intent. The public live snapshot observes the
     // qualified route and generation prepared by the actual Host owner.
     reportStage('verify-runtime-observations');
-    const runtime = await poll('qualified funded runtime observations', async () => {
-      const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
-        page,
-        'teams',
-        'getTeamAgentRuntime',
-        context.executionTeamName
-      );
-      await desktop.evidence('actual-team-runtime.json', snapshot);
-      return snapshot.teamName === context.executionTeamName &&
-        snapshot.runId === launched.runId &&
-        (qualification === 'ordinary-claude'
-          ? ['team-lead', ...saved.members.map((member) => member.name)].every((name) => {
-              const member = snapshot.members[name];
-              return (
-                member?.providerId === 'anthropic' &&
-                member.alive &&
-                Boolean(member.runtimeGeneration)
-              );
-            })
-          : currentBindings.every((binding) => {
-              const member = snapshot.members[binding.memberName];
-              return (
-                member?.providerId === 'opencode' &&
-                member.runtimeModel === binding.managedModelRoute &&
-                member.alive === true &&
-                Boolean(member.runtimeGeneration)
-              );
-            }))
-        ? snapshot
-        : false;
-    });
+    const runtime = await poll(
+      'qualified funded runtime observations',
+      async () => {
+        const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
+          page,
+          'teams',
+          'getTeamAgentRuntime',
+          context.executionTeamName
+        );
+        await desktop.evidence('actual-team-runtime.json', snapshot);
+        return snapshot.teamName === context.executionTeamName &&
+          snapshot.runId === launched.runId &&
+          (qualification === 'ordinary-claude'
+            ? ['team-lead', ...saved.members.map((member) => member.name)].every((name) => {
+                const member = snapshot.members[name];
+                return (
+                  member?.providerId === 'anthropic' &&
+                  member.alive &&
+                  Boolean(member.runtimeGeneration)
+                );
+              })
+            : currentBindings.every((binding) => {
+                const member = snapshot.members[binding.memberName];
+                return (
+                  member?.providerId === 'opencode' &&
+                  member.runtimeModel === binding.managedModelRoute &&
+                  member.alive === true &&
+                  Boolean(member.runtimeGeneration)
+                );
+              }))
+          ? snapshot
+          : false;
+      },
+      POLL_TIMEOUT_MS,
+      HOST_RUNTIME_POLL_PAUSE_MS
+    );
     await desktop.evidence('runtime-project-context.json', {
       mode,
       state: context.state,

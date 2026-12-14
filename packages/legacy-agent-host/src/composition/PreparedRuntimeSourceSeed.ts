@@ -8,7 +8,7 @@ import {
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { verificationInterval, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
 import {
   canonicalManagementValue,
@@ -595,6 +595,8 @@ export class PreparedRuntimeSourceCandidate {
       result = { selectionDigest: readActualSeedSelection.call(seed, grant, read), sourceIdentity };
     } finally {
       read.close();
+      // The closing side of this read bracket observes every parent itself, never a shared run.
+      verificationInterval();
       verify(true);
     }
     // A post guard may reenter a public read and observe a loss before restoring its aliases.
@@ -704,7 +706,8 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       checkVoid(parent);
       const read = new OriginalProofRead(new Set([parent, stable]));
       try { assertCurrent(read); }
-      finally { read.close(); checkVoid(parent); }
+      // As above: the closing parent check is physical even when the opening one is shared.
+      finally { read.close(); verificationInterval(); checkVoid(parent); }
       // The closing owner may reenter a public read. It receives no scoped token;
       // retain its observed loss and recheck every raw alias after it returns.
       const finalRead = new OriginalProofRead(new Set([parent, stable]));

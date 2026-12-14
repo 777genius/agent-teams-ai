@@ -41,6 +41,7 @@ import type {
   HostedTeam,
   MemberProfileOriginal,
   RuntimeMemberObservation,
+  RuntimeMemberOriginal,
   RuntimeMemberPreparation,
 } from './MemberEntry.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
@@ -126,7 +127,7 @@ function observeNativeRuntimeEntry(
       throw error;
     }
   };
-  const observe = () => {
+  const observe = ((part: 'configuration' | 'custody') => {
     assertStable();
     const row = readNativeRuntimeCaptureOriginal(profile, team, addition.commandId) ?? held();
     const observed = owner.withLaunchAuthority(profile.principalId, 'read', (_revision, original) =>
@@ -159,30 +160,31 @@ function observeNativeRuntimeEntry(
     let nativeGeneration: 'v2' | undefined;
     let raw: ReturnType<typeof runtimeRecipeRawSelection> | undefined;
     let configuration: RuntimeMemberObservation['configuration'];
-    try {
-      raw = runtimeRecipeRawSelection(
-        profile.runtime,
-        scope.teamId,
-        capture.member.memberId,
-        providerId,
-        true
-      );
-      if (raw.recipe.provider === 'opencode') nativeGeneration = raw.recipe.nativeGeneration;
-      const base = compileRuntimeMemberProfile(
-        raw.recipe,
-        capture,
-        capture.member,
-        capture.leadProvider,
-        capture.launchId
-      );
-      configuration = selectedLaunchConfiguration(
-        observed.selection?.configuration === undefined
-          ? base
-          : applyLaunchConfiguration(base, observed.selection.configuration)
-      );
-    } catch {
-      /* Missing material withholds UI configuration without erasing structural cleanup metadata. */
-    }
+    if (part === 'configuration')
+      try {
+        raw = runtimeRecipeRawSelection(
+          profile.runtime,
+          scope.teamId,
+          capture.member.memberId,
+          providerId,
+          true
+        );
+        if (raw.recipe.provider === 'opencode') nativeGeneration = raw.recipe.nativeGeneration;
+        const base = compileRuntimeMemberProfile(
+          raw.recipe,
+          capture,
+          capture.member,
+          capture.leadProvider,
+          capture.launchId
+        );
+        configuration = selectedLaunchConfiguration(
+          observed.selection?.configuration === undefined
+            ? base
+            : applyLaunchConfiguration(base, observed.selection.configuration)
+        );
+      } catch {
+        /* Missing material withholds UI configuration without erasing structural cleanup metadata. */
+      }
     const delivery = structuredClone({
       ...initial.delivery,
       ...(observed.selection?.binding ?? {}),
@@ -264,6 +266,9 @@ function observeNativeRuntimeEntry(
       return { reference, projectPath: capture.savedSettings.cwd };
     });
     observation.assertOriginal();
+    // Custody closes structurally; an unprojected configuration never becomes an observation.
+    if (part === 'custody')
+      return { binding: observation.binding, assertOriginal: () => observation.assertOriginal() };
     return {
       observation,
       prepare: (guard: () => void) => {
@@ -283,12 +288,16 @@ function observeNativeRuntimeEntry(
         });
       },
     };
+  }) as {
+    (part: 'custody'): RuntimeMemberOriginal;
+    (part: 'configuration'): Pick<RuntimeMemberPreparation, 'observation' | 'prepare'>;
   };
   return {
     get observation() {
-      return observe().observation;
+      return observe('configuration').observation;
     },
-    prepare: (guard) => observe().prepare(guard),
+    captureOriginal: () => observe('custody'),
+    prepare: (guard) => observe('configuration').prepare(guard),
   };
 }
 

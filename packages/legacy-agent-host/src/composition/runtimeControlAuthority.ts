@@ -20,7 +20,22 @@ import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { inDisplayRead } from './displayReadCache.js';
+import { captureRuntimeReleaseCensus } from './runtimeReleaseCensus.js';
+import { withReleaseProofRegion } from './releaseProofRegion.js';
 import type { CapturedProviderCurrent, TeamOwner } from '../team/TeamOwner.js';
+
+/**
+ * runtimeControlAuthority.ts checks the original Team and Runtime resources used
+ * by control operations. Saved definitions, initial sessions and retained launches
+ * can describe different generations, so a missing current launch cannot establish
+ * that those original resources have been released or authorize another allocation.
+ *
+ * Control checks retain the owner's grant and namespace observations across the
+ * operations they protect. Historical release proofs inspect every retained launch
+ * and session, while an owner census keeps removed allocations visible after a
+ * Desktop restart. Display reads never supply an action's release authority.
+ */
 
 /** A no-Launch Team may still own initial sessions. Inspect originals without preparing material. */
 export function assertInitialRuntimeReleased(options: {
@@ -518,7 +533,14 @@ export function assertUnavailableRuntimeReleased(options: {
   }
 }
 
-/** The same captured original inventory and original Runtime release checks. */
+/**
+ * assertRuntimeRosterReleased proves the original resource inventory released before
+ * a saved definition changes. A Team without retained launches keeps its initial
+ * resource proof; a cold historical roster checks every retained generation and
+ * its current and removed owner allocations instead of claiming it never launched.
+ * Every launch and session keeps its physical custody check, and the closing
+ * census refuses resources omitted by a recreated profile or changed during the proof.
+ */
 export function assertRuntimeRosterReleased(
   ports: {
     options: Pick<
@@ -544,14 +566,27 @@ export function assertRuntimeRosterReleased(
     assertCurrent(): void;
   }
 ): void {
+  // A release proof precedes a definition edit; it never takes a display read's shared verdicts.
+  if (inDisplayRead()) throw new RuntimeOwnerError('hold');
   input.assertCurrent();
   if (ports.hasRuntimeOpening(input.opening, input.teamId, input.excludeOpening))
     throw new RuntimeOwnerError('hold');
   const retained = [...input.retainedLaunches.values()].filter(
     (row) => row.team.definition.binding.teamId === input.teamId
   );
+  const team = ports.options.teams.get(input.teamId);
+  if (!team) throw new RuntimeOwnerError('hold');
+  const history = !input.isCaptured &&
+    team.owner.runtimeCaptures(ports.options.profile.principalId).length > 0;
+  const assertCensus = history
+    ? captureRuntimeReleaseCensus({
+        team,
+        principalId: ports.options.profile.principalId,
+        assertCurrent: input.assertCurrent,
+      })
+    : undefined;
   let releasedInitial: readonly DeliveryBinding[] = [];
-  if (!retained.length || !input.isCaptured) {
+  if (!retained.length || (!input.isCaptured && !history)) {
     releasedInitial = assertInitialRuntimeReleased({
       profile: ports.options.profile,
       teams: ports.options.teams,
@@ -564,10 +599,13 @@ export function assertRuntimeRosterReleased(
     if (!retained.length) return;
   }
   const known = new Set<string>();
+  const exactBindings = new Set<string>();
+  const launches = new Set<string>();
   for (const row of retained) {
     input.assertCurrent();
     const launchId = row.team.launchId ?? row.team.definition.scope.runId,
       store = ports.store(row.team);
+    launches.add(launchId);
     const read = () =>
       row.team.owner.withLaunchAuthority(
         ports.options.profile.principalId,
@@ -583,7 +621,9 @@ export function assertRuntimeRosterReleased(
         }
       );
     const record = read();
-    row.launch.read('control');
+    // The region covers the whole read. Only the record loads inside the read's own Team fence
+    // share one capture check; its closing guard and Runtime reads after that fence check physically.
+    withReleaseProofRegion(() => row.launch.assertControlOriginal());
     if (
       record.memberActions?.some((action) => !['selected', 'refused'].includes(action.phase)) ||
       record.liveMembership?.some(
@@ -614,6 +654,7 @@ export function assertRuntimeRosterReleased(
       )
         throw new RuntimeOwnerError('hold');
       known.add(runtimeDigest({ memberId: normalized.memberId, runId: normalized.runId }));
+      exactBindings.add(key);
       bindings.set(key, {
         binding: normalized,
         absentAllowed: absentAllowed && (bindings.get(key)?.absentAllowed ?? true),
@@ -642,6 +683,9 @@ export function assertRuntimeRosterReleased(
     input.assertCurrent();
     if (!managementValuesEqual(read(), record)) throw new RuntimeOwnerError('hold');
   }
+  // A cold historical roster cannot become a no-launch proof when initial profile slots disappear.
+  // Its owner census must still match the exact generations and registrations checked above.
+  assertCensus?.(exactBindings, launches);
   if (
     input.members.some(
       (member) =>
@@ -674,6 +718,33 @@ interface RuntimeMemberAuthorityPorts {
   assertCapturedRosterCurrent: typeof import('./teamRoster.js').assertCapturedRosterCurrent;
   readCapturedProviderAuthority: typeof import('./teamRoster.js').readCapturedProviderAuthority;
 }
+/** Entries whose profile pairs the active synchronous caller reads and compares itself next. */
+const pairsComparedByCaller = new Set<MemberEntry>();
+
+/**
+ * Run `select`, whose member currentness check would read `entry`'s profile pairs, and then let
+ * `compare` read and compare those pairs once, physically, in the same synchronous call. Only that
+ * identical read of this exact entry is left to `compare`; every other member is read as before,
+ * and a failed `select` never reaches `compare`. A display read inside `select` still reads its
+ * own pairs: its verdict may be reused later in that read, without this comparison.
+ */
+export function selectThenComparePairs<T>(
+  entry: MemberEntry,
+  select: () => T,
+  compare: () => void
+): T {
+  const owned = !pairsComparedByCaller.has(entry);
+  if (owned) pairsComparedByCaller.add(entry);
+  let result: T;
+  try {
+    result = select();
+  } finally {
+    if (owned) pairsComparedByCaller.delete(entry);
+  }
+  compare();
+  return result;
+}
+
 export function assertRuntimeMemberCurrent(
   ports: RuntimeMemberAuthorityPorts,
   entry: MemberEntry,
@@ -682,7 +753,7 @@ export function assertRuntimeMemberCurrent(
   withVerificationPass(() => {
     ports.options.assertWriter();
     ports.assertAvailable(entry.binding.teamId);
-    ports.readMemberProfilePairs(entry);
+    if (inDisplayRead() || !pairsComparedByCaller.has(entry)) ports.readMemberProfilePairs(entry);
     ports.assertCapturedRosterCurrent(entry.team, entry.profile.principalId);
     if (
       ports.isSealed() ||

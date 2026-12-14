@@ -53,6 +53,7 @@ import type {
   MemberEntry,
   MemberProfileOriginal,
   RuntimeMemberObservation,
+  RuntimeMemberOriginal,
   RuntimeMemberPreparation,
   RuntimeOriginalInventory,
 } from './MemberEntry.js';
@@ -412,7 +413,7 @@ export function createCapturedRuntimePreparation(options: {
     return { value: selectedOriginal.value, record: selectedOriginal.record };
   };
   const readOriginal = () => readSelectedOriginal(false).value;
-  const observe = () => {
+  const observe = ((part: 'configuration' | 'custody') => {
     const { value: original, record } = readSelectedOriginal(true);
     const binding = normalizeBinding(original.selection?.binding ?? selected.delivery);
     const current =
@@ -448,7 +449,7 @@ export function createCapturedRuntimePreparation(options: {
     }
     let configuration: RuntimeMemberObservation['configuration'],
       assertConfiguration: (() => void) | undefined;
-    if (raw)
+    if (raw && part === 'configuration')
       try {
         const project = (recipe: RuntimeMemberProfile) => {
           const base = compileRuntimeMemberProfile(
@@ -534,60 +535,66 @@ export function createCapturedRuntimePreparation(options: {
       assertOriginal: structural,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
     } satisfies Parameters<typeof observeRuntimeMemberMetadata>[0];
-    return {
-      captureOriginal: () => captureMetadataOriginal(metadata, binding),
-      get observation() {
-        const observation = attachRuntimeSourceOriginal(observeRuntimeMemberMetadata(metadata), () => {
-          structural();
-          const current = options.readSource();
-          if (!sameRuntimeCaptureSource(current, source)) throw new RuntimeOwnerError('hold');
-          const reference = current.recipeSources?.find(row => row.memberId === memberId);
-          if (!reference && raw?.recipe.runtimeTransport) throw new RuntimeOwnerError('hold');
-          structural();
-          return { reference: reference ? { sourceId: reference.sourceId, revision: reference.revision } : undefined,
-            projectPath: member.role === 'lead' ? current.savedSettings.cwd : (member.settings.cwd ?? current.savedSettings.cwd) };
-        });
-        const assertPairs = observation.assertProfileIdentity;
-        observation.assertProfileIdentity = () => {
-          assertPairs();
-          if (
-            configuration &&
-            !managementValuesEqual(
-              runtimeRecipeRawSelection(
-                options.profile.runtime,
-                binding.teamId,
-                memberId,
-                providerId,
-                true
-              ),
-              raw
-            )
-          )
-            throw new RuntimeOwnerError('hold');
-          assertConfiguration?.();
-          const descriptors = [
-            source.templateIdentity?.fingerprintKdf,
-            member.recipeIdentity?.fingerprintKdf,
-            original.pairs?.baseConfigurationIdentity?.fingerprintKdf,
-            original.pairs?.configurationIdentity?.fingerprintKdf,
-          ].filter((value): value is SecretFingerprintKdf => value !== undefined);
-          if (descriptors.some((value) => !managementValuesEqual(value, descriptors[0])))
-            throw new RuntimeOwnerError('hold');
-          if (descriptors[0]) options.captureFingerprintIdentity(descriptors[0]).assertCurrent();
-          validateRuntimeCaptureMcpArtifacts(options.profile, team, source, [memberId]);
-          observation.assertOriginal();
-        };
-        return observation;
-      },
+    if (part === 'custody') return captureMetadataOriginal(metadata, binding);
+    const observation = attachRuntimeSourceOriginal(observeRuntimeMemberMetadata(metadata), () => {
+      structural();
+      const current = options.readSource();
+      if (!sameRuntimeCaptureSource(current, source)) throw new RuntimeOwnerError('hold');
+      const reference = current.recipeSources?.find((row) => row.memberId === memberId);
+      if (!reference && raw?.recipe.runtimeTransport) throw new RuntimeOwnerError('hold');
+      structural();
+      return {
+        reference: reference
+          ? { sourceId: reference.sourceId, revision: reference.revision }
+          : undefined,
+        projectPath:
+          member.role === 'lead'
+            ? current.savedSettings.cwd
+            : (member.settings.cwd ?? current.savedSettings.cwd),
+      };
+    });
+    const assertPairs = observation.assertProfileIdentity;
+    observation.assertProfileIdentity = () => {
+      assertPairs();
+      if (
+        configuration &&
+        !managementValuesEqual(
+          runtimeRecipeRawSelection(
+            options.profile.runtime,
+            binding.teamId,
+            memberId,
+            providerId,
+            true
+          ),
+          raw
+        )
+      )
+        throw new RuntimeOwnerError('hold');
+      assertConfiguration?.();
+      const descriptors = [
+        source.templateIdentity?.fingerprintKdf,
+        member.recipeIdentity?.fingerprintKdf,
+        original.pairs?.baseConfigurationIdentity?.fingerprintKdf,
+        original.pairs?.configurationIdentity?.fingerprintKdf,
+      ].filter((value): value is SecretFingerprintKdf => value !== undefined);
+      if (descriptors.some((value) => !managementValuesEqual(value, descriptors[0])))
+        throw new RuntimeOwnerError('hold');
+      if (descriptors[0]) options.captureFingerprintIdentity(descriptors[0]).assertCurrent();
+      validateRuntimeCaptureMcpArtifacts(options.profile, team, source, [memberId]);
+      observation.assertOriginal();
     };
+    return observation;
+  }) as {
+    (part: 'custody'): RuntimeMemberOriginal; // the closing witness only, never an observation
+    (part: 'configuration'): RuntimeMemberObservation;
   };
   return {
     get observation() {
-      return observe().observation;
+      return observe('configuration');
     },
-    captureOriginal: () => observe().captureOriginal(),
+    captureOriginal: () => observe('custody'),
     prepare: async (guard) => {
-      const observation = observe().observation;
+      const observation = observe('configuration');
       observation.assertProfileIdentity();
       guard();
       const prepared = await prepareRuntimeCaptureProfiles({

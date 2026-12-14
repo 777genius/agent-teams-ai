@@ -4,6 +4,7 @@ import { extractToolPreview, extractToolResultPreview } from '@shared/utils/tool
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { parseHostTeamSelectionKey } from '../contracts/teamSelection';
 
+import { observeConnections } from './coalesceConnectionReads';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 
@@ -110,7 +111,7 @@ export function createHostToolActivity(options: {
     }
     const current = options.captureScope();
     if (!current()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
-    const snapshot = await options.backend.getConnections();
+    const snapshot = await observeConnections(options.backend);
     if (!current()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
     if (requests.get(handleId) !== token) return;
     const family = captureHostProjectFamily(snapshot, teamName);

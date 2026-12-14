@@ -6,6 +6,7 @@ import { readOriginalHostTeamOperation } from '../infrastructure/readOriginalHos
 import type { BackendHandle } from '../../contracts';
 import type { BackendOwnerRef, BackendRequestGuard } from '../application/backendBinding';
 import type { BackendOwnerRouter } from '../application/BackendOwnerRouter';
+import type { CoalescedBindingDiscovery } from '../application/CoalescedBindingDiscovery';
 import type { HostTeamOperation } from '../application/HostTeamOperations';
 import type { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
@@ -45,7 +46,11 @@ export function matchesOriginalHostNativeTeam(
   );
 }
 
-/** Read-only app-shell access to the already captured feature state and source proofs. */
+/**
+ * App-shell access to original Host outcomes over the already captured feature state.
+ * Some outcome reads are effects, such as a probe read or a purge lookup that retires the Team,
+ * so each read ends any coalesced binding discovery that predates it.
+ */
 export function createOriginalHostTeamOperations(
   context: DesktopBackendCompositionContext,
   registry: (
@@ -54,20 +59,26 @@ export function createOriginalHostTeamOperations(
   ) => Promise<{
     client: CapturedTeamRegistry;
     owner: BackendOwnerRef;
-  }>
+  }>,
+  bindingReads: Pick<CoalescedBindingDiscovery, 'invalidate'>
 ) {
   return {
     matchesNativeTeam(identity: Parameters<typeof matchesOriginalHostNativeTeam>[1]) {
       return matchesOriginalHostNativeTeam(context, identity);
     },
     async read(operation: HostTeamOperation, guard?: BackendRequestGuard) {
-      await context.initialize();
-      return readOriginalHostTeamOperation(operation, guard, {
-        router: context.router,
-        definitions: context.definitions(),
-        registry: () => registry(operation.contextId, guard),
-        authorize: (handle) => context.authorizeHandle(operation.contextId, handle),
-      });
+      bindingReads.invalidate();
+      try {
+        await context.initialize();
+        return await readOriginalHostTeamOperation(operation, guard, {
+          router: context.router,
+          definitions: context.definitions(),
+          registry: () => registry(operation.contextId, guard),
+          authorize: (handle) => context.authorizeHandle(operation.contextId, handle),
+        });
+      } finally {
+        bindingReads.invalidate();
+      }
     },
     async assertOpenCodeArtifacts(
       operation: HostTeamOperation,

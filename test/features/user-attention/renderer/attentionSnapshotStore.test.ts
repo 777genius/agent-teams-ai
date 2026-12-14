@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { HOST_TEAM_CHANGE_DETAILS, hostTeamSelectionKey } from '@features/agent-backend/contracts';
+
 import {
   getAttentionStoreState,
+  HOST_ATTENTION_REFRESH_INTERVAL_MS,
   setAttentionContext,
   subscribeAttention,
 } from '../../../../src/features/user-attention/renderer/hooks/attentionSnapshotStore';
@@ -209,5 +212,41 @@ describe('Attention snapshot live update scheduling', () => {
     expect(getAttentionStoreState().snapshot?.teams.map((row) => row.teamName))
       .toEqual(['safe-team']);
     expect(getAttentionStoreState().contextId).toBe(second);
+  });
+
+  it('refreshes only an invalidated Host team, at most once per interval with a trailing pass', async () => {
+    const context = 'attention-host-pacing';
+    const key = hostTeamSelectionKey('TEST-handle');
+    fake.fetch.mockImplementation(async (name) => snapshot(context, [name ?? key]));
+    setAttentionContext(context, 31);
+    unsubscribe = subscribeAttention(() => {});
+    await vi.advanceTimersByTimeAsync(250);
+    const calls = () => fake.fetch.mock.calls.map(([name]) => name);
+    const change = (type: 'config' | 'inbox') =>
+      fake.changeListener?.(null, {
+        type,
+        teamName: key,
+        detail: HOST_TEAM_CHANGE_DETAILS.product,
+      } as TeamChangeEvent);
+
+    // A Host product change names one team: no workspace scan.
+    change('config');
+    change('inbox');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(calls()).toEqual([undefined, key]);
+
+    // A burst inside the interval waits for exactly one trailing refresh.
+    for (let index = 0; index < 4; index += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      change('config');
+    }
+    expect(calls()).toEqual([undefined, key]);
+    await vi.advanceTimersByTimeAsync(HOST_ATTENTION_REFRESH_INTERVAL_MS);
+    expect(calls()).toEqual([undefined, key, key]);
+
+    // Local Team configuration changes still reconcile the whole workspace.
+    fake.changeListener?.(null, { type: 'config', teamName: 'local-team' } as TeamChangeEvent);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(calls()).toEqual([undefined, key, key, undefined]);
   });
 });

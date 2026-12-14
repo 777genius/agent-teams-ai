@@ -349,7 +349,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
   templates?: RuntimeRecipeTemplateIdentity | undefined;
   previous?: readonly { profile: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[];
   assertStableOriginal(): void;
-  assertPreparationCurrent(): void;
+  assertPreparationCurrent: () => void;
 }) {
   const held = (): never => {
     throw new TeamLaunchError('hold', 'capture-profile-preparation');
@@ -465,8 +465,10 @@ export async function prepareRuntimeCaptureProfiles(options: {
       throw error;
     }
   };
+  /** The caller's own preparation guard: every preparation check runs it first. */
+  const preparationGuard = options.assertPreparationCurrent;
   const preparing = () => {
-    options.assertPreparationCurrent();
+    preparationGuard();
     stable();
     if (
       selectionOriginal !== undefined &&
@@ -739,6 +741,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     sources: resolvedSources,
     assertStableOriginal: recipeStable,
     assertPreparationCurrent: preparing,
+    preparationGuard,
     readProcessOrigin(memberId: string) {
       stable();
       const row = selected.find((value) => value.member.memberId === memberId) ?? held();

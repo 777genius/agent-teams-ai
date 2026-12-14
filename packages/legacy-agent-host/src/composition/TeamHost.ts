@@ -135,7 +135,7 @@ export function createTeamHost(
       },
       (snapshot) => emitOAuthProgress?.(snapshot),
       processCustody,
-      () => lease.assertCurrent(),
+      lease.assertCurrent,
       retainedWindowsLaunch,
       sourceAuthority
     );

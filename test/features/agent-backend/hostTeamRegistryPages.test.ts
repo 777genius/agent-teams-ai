@@ -430,11 +430,14 @@ it('actual captured Host discovery registers every complete published row and no
   const f = await desktopFixture(false);
   await f.feature.initialize();
   expect(f.feature.listBindings(contextId)).toMatchObject({ state: 'ready', bindings: [] });
+  const invalidate = vi.spyOn(f.feature.bindingReads, 'invalidate');
   const result = await f.feature.discoverBindings(contextId, { isCurrent: () => true });
   expect(result.state).toBe('ready');
   expect(result.bindings.map((binding) => binding.handle.handleId)).toEqual(
     f.catalog.teams.map((row) => row.binding.handleId)
   );
+  // Each newly registered binding keeps later observers off a discovery that predates it.
+  expect(invalidate).toHaveBeenCalledTimes(f.catalog.teams.length);
   expect(new Set(result.bindings.map((binding) => binding.handle.handleId)).size).toBe(18);
   expect(
     result.bindings.some(

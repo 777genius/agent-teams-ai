@@ -1,0 +1,123 @@
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts
+index 9eb5cf7..a50bb49 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts
+@@ -11,6 +11,8 @@ export type ClaudeModelProbeConfig = ClaudeNativeManagementConfig & {
+   context?: 'model-default' | 'one-million';
+   /** Caller rechecks the original authority immediately before the only SDK input. */
+   canSubmit: () => boolean;
++  /** Passive finite diagnostic only; never receives native payloads or changes the outcome. */
++  observeRefusal?: (reason: 'eof' | 'initialization-invalid' | 'assistant-invalid' | 'result-invalid' | 'forbidden-event' | 'authority-lost') => void;
+ };
+ export type ClaudeModelProbeBoundary = {
+   query(input: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): AsyncIterable<unknown> & Pick<Query, 'supportedModels' | 'close'>;
+@@ -20,6 +22,7 @@ const configuration = nativeManagementConfiguration.safeExtend({
+   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+   context: z.enum(['model-default', 'one-million']).optional(),
+   canSubmit: z.custom<() => boolean>(value => typeof value === 'function'),
++  observeRefusal: z.custom<NonNullable<ClaudeModelProbeConfig['observeRefusal']>>(value => typeof value === 'function').optional(),
+ });
+ const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+ const disallowedTypes = new Set<unknown>(['tool_progress', 'tool_use_summary', 'auth_status']);
+@@ -67,7 +70,8 @@ function successfulResult(value: Record<string, unknown>, expected: string, sess
+ }
+
+ /** Requires actual main-thread text and terminal usage of exactly the selected native model. */
+-async function consume(native: AsyncIterable<unknown>, expected: string, session: string, oneMillion: boolean): Promise<boolean> {
++async function consume(native: AsyncIterable<unknown>, expected: string, session: string, oneMillion: boolean,
++  refuse: (reason: Parameters<NonNullable<ClaudeModelProbeConfig['observeRefusal']>>[0]) => false): Promise<boolean> {
+   let text = false;
+   let initialized = false;
+   let bytes = 0;
+@@ -76,21 +80,21 @@ async function consume(native: AsyncIterable<unknown>, expected: string, session
+   const iterator = native[Symbol.asyncIterator]();
+   for (;;) {
+     const next = await iterator.next();
+-    if (next.done === true) { return false; }
++    if (next.done === true) { return refuse('eof'); }
+     const raw = next.value;
+     bytes += Buffer.byteLength(serialized(raw)); events++;
+     if (bytes > 512 * 1024 || events > 256) { throw new Error('claude.probe.output-limit'); }
+     const value = record(raw);
+     if (value.type === 'system' && value.subtype === 'init') {
+-      if (value.session_id !== session || value.permissionMode !== 'dontAsk' || !Array.isArray(value.tools) || value.tools.length) { return false; }
++      if (value.session_id !== session || value.permissionMode !== 'dontAsk' || !Array.isArray(value.tools) || value.tools.length) { return refuse('initialization-invalid'); }
+       initialized = true;
+     } else if (value.type === 'assistant') {
+       const assistant = assistantText(value, expected, session);
+-      if (!initialized || assistant === undefined) { return false; }
++      if (!initialized || assistant === undefined) { return refuse('assistant-invalid'); }
+       text ||= assistant;
+     } else if (value.type === 'result') {
+-      return initialized && text && successfulResult(value, expected, session, oneMillion);
+-    } else if (disallowedTypes.has(value.type)) { return false; }
++      return (initialized && text && successfulResult(value, expected, session, oneMillion)) || refuse('result-invalid');
++    } else if (disallowedTypes.has(value.type)) { return refuse('forbidden-event'); }
+   }
+ }
+
+@@ -110,6 +114,11 @@ export async function probeClaudeModel(selected: ClaudeModelProbeConfig, signal?
+   if (!parsed.success) { throw new Error('claude.probe.invalid-config'); }
+   if (signal?.aborted === true) { throw new Error('claude.probe.cancelled'); }
+   const captured = parsed.data;
++  const refuse = (reason: Parameters<NonNullable<ClaudeModelProbeConfig['observeRefusal']>>[0]): false => {
++    try { void Promise.resolve(captured.observeRefusal?.(reason)).catch(() => {}); }
++    catch { /* A diagnostic observer cannot change the probe or original cleanup. */ }
++    return false;
++  };
+   const abortController = new AbortController();
+   const session = randomUUID();
+   let inputSealed = false;
+@@ -153,10 +162,10 @@ export async function probeClaudeModel(selected: ClaudeModelProbeConfig, signal?
+       const expected = expectedModel(await active.supportedModels(), captured.model, captured.effort);
+       if (sealed() || signal?.aborted === true || abortController.signal.aborted || !captured.canSubmit()) { throw new Error('claude.probe.cancelled'); }
+       release();
+-      return consume(active, expected, session, captured.context === 'one-million' || captured.model.endsWith('[1m]'));
++      return consume(active, expected, session, captured.context === 'one-million' || captured.model.endsWith('[1m]'), refuse);
+     })(native);
+     result = await Promise.race([read, timeout, cancelled]);
+-    if (signalAborted(signal) || !captured.canSubmit()) { result = false; }
++    if (signalAborted(signal) || !captured.canSubmit()) { result = refuse('authority-lost'); }
+   } catch (error) {
+     failed = probeFailure(error);
+   } finally {
+diff --git a/packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts b/packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts
+index 5efb761..dcac173 100644
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts
+@@ -73,6 +73,35 @@ test('catalog metadata alone, wrong model, tool use, child output, failed result
+   }
+ });
+
++test('refusal observations identify only the finite predicate and cannot change Boolean results or cleanup', async () => {
++  const cases: [Parameters<NonNullable<ClaudeModelProbeConfig['observeRefusal']>>[0], typeof frames][] = [
++    ['eof', session => frames(session).slice(0, 1)],
++    ['initialization-invalid', session => [{ ...frames(session)[0], tools: ['TEST-private-tool'] }]],
++    ['assistant-invalid', session => { const rows = frames(session); rows[1] = { ...rows[1], message: { model: 'TEST-private-model', content: [] } }; return rows; }],
++    ['result-invalid', session => { const rows = frames(session); rows[2] = { ...rows[2], is_error: true, errors: ['TEST-private-error'] }; return rows; }],
++    ['forbidden-event', session => [{ type: 'auth_status', session_id: session, auth: 'TEST-private-auth' }]],
++  ];
++  for (const [expected, messages] of cases) {
++    const f = new Fixture(), reasons: unknown[] = []; f.messages = messages;
++    assert.equal(await probeClaudeModel({ ...config(), observeRefusal: reason => { reasons.push(reason); } }, undefined, f.boundary), false);
++    assert.deepEqual(reasons, [expected]); assert.equal(f.closed, 1); assert.equal(f.inputs.length, 1);
++    assert.doesNotMatch(JSON.stringify(reasons), /TEST-private|session|modelUsage/);
++  }
++  const lost = new Fixture(), reasons: string[] = []; let current = true;
++  lost.messages = session => { current = false; return frames(session); };
++  assert.equal(await probeClaudeModel({ ...config(), canSubmit: () => current,
++    observeRefusal: reason => { reasons.push(reason); } }, undefined, lost.boundary), false);
++  assert.deepEqual(reasons, ['authority-lost']); assert.equal(lost.closed, 1);
++  const positive = new Fixture(), observations: string[] = [];
++  assert.equal(await probeClaudeModel({ ...config(), observeRefusal: reason => { observations.push(reason); } }, undefined, positive.boundary), true);
++  assert.deepEqual(observations, []); assert.equal(positive.closed, 1);
++  for (const observeRefusal of [() => { throw new Error('TEST-private-observer'); }, () => Promise.reject(new Error('TEST-private-observer'))]) {
++    const f = new Fixture(); f.messages = session => [{ ...frames(session)[0], tools: ['TEST-private-tool'] }];
++    assert.equal(await probeClaudeModel({ ...config(), observeRefusal }, undefined, f.boundary), false);
++    await setImmediate(); assert.equal(f.closed, 1); assert.equal(f.inputs.length, 1);
++  }
++});
++
+ test('revoked authority and cancellation during metadata do not hand a model input to SDK', async () => {
+   for (const action of ['revoke', 'cancel'] as const) {
+     const f = new Fixture(); const selected = config(); const models = deferred<ModelInfo[]>();

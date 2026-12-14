@@ -2,7 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { LAUNCH_CAPTURE_BUDGET_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+import {
+  LAUNCH_CAPTURE_BUDGET_MS,
+  launchStartWindowMs,
+} from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { capturedTeamSelectionSignature } from '@shared/utils/capturedTeamReadiness';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
 
@@ -20,6 +23,21 @@ import type {
   TeamProvisioningModelCheckRequest,
   TeamProvisioningPrepareResult,
 } from '@shared/types/team';
+
+/**
+ * prepareCapturedTeamModels.ts qualifies the selected Team models through their
+ * captured Host accounts and publishes the current dialog's readiness proof.
+ * Model requests have durable identities: repeated reads and renders retain the
+ * same original even when its outcome is unavailable. Changing the dialog's
+ * explicit preparation permits replacement only after the original check has
+ * reached a known released terminal outcome.
+ *
+ * A retained success also needs enough remaining evidence for the existing
+ * per-participant Launch start budget before a new preparation can reuse it.
+ * Otherwise the new preparation obtains fresh evidence without extending the
+ * original proof's lifetime. Native custody, selected roster identity and current
+ * foreground checks still gate every request and its final readiness result.
+ */
 
 export interface CapturedTeamModelRequest {
   cwd?: string;
@@ -79,7 +97,19 @@ function configurationFingerprint(view: ModelView): string {
   });
 }
 
-/** Existing dialog model preflight. Never allocates member sessions or reads fork/global defaults. */
+/**
+ * prepareCapturedTeamModels checks the dialog's exact selections and returns
+ * readiness only while the captured roster and foreground remain current.
+ * Callers provide a stable preparation ID and durable intent storage when they
+ * need a proof that Launch can consume. Repeated calls for that preparation
+ * retain the original check, including unavailable and expired outcomes.
+ *
+ * A new explicit preparation may replace a released terminal check, including a
+ * completed OpenCode check whose remaining evidence cannot cover Launch start.
+ * This decision admits fresh validation rather than extending old evidence.
+ * Interrupted running checks are cancelled through their original owner; the
+ * result never allocates member sessions or reads global provider defaults.
+ */
 export async function prepareCapturedTeamModels(options: {
   backend: {
     invoke(
@@ -422,12 +452,18 @@ export async function prepareCapturedTeamModels(options: {
             'model' in original.value &&
             (original.value.phase === 'completed' || original.value.phase === 'cancelled');
         }
+        // A fresh dialog must not reuse evidence that cannot cover its existing
+        // Launch start allowance. The original remains immutable for earlier preparations.
+        const insufficientLaunchWindow =
+          connected(selection) &&
+          proof !== null &&
+          proof.expiresAt <= Date.now() + launchStartWindowMs(selected.length);
         const renew =
           !retained.retained &&
           (invalidatedReleased ||
             (proof !== null &&
               (proof.phase === 'completed' || proof.phase === 'cancelled') &&
-              (!proof.ok || proof.expiresAt <= Date.now())));
+              (!proof.ok || proof.expiresAt <= Date.now() || insufficientLaunchWindow)));
         const admittedId = await options.intents.admit(rootId, request.preparationId, id, renew);
         if (!alive()) throw new Error('Team context changed.');
         if (admittedId !== id) {
