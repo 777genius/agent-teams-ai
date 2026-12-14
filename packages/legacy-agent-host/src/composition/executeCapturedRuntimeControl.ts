@@ -611,6 +611,12 @@ export async function executeCapturedRuntimeControl(
       record = await options.runtime.stopSession(entry.binding, assertAuthority, commandId);
       if ('profileIdentity' in entry) await options.closeEndpoint(entry);
     }
+    // Publish the retained Launch's final observation before acknowledging released custody.
+    // Otherwise the next renderer read can be the first writer of an explicit Stop receipt.
+    if (record.phase === 'closed' && record.custody === 'released' && launch) {
+      options.assertWriter();
+      launch.refresh();
+    }
   } else if (operation === 'reconcile') record = options.runtime.reconcileSession(entry.binding);
   else if (operation === 'interrupt')
     record = await options.runtime.interrupt(

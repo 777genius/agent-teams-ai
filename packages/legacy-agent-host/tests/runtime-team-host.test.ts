@@ -902,10 +902,15 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   const originalPayload = new FileRuntimeStore(initial.root).readCheckpointPayload(checkpoint.value.reference);
   const originalOpaque = JSON.stringify(originalPayload);
   assert.deepEqual(readOpenCodeV2EmbeddedCheckpoint(originalPayload.opaque).selectionBinding, originalSelection);
-  assert.equal((await initial.rpc('runtime.stop', target) as { ok: boolean }).ok, true);
+  assert.equal((await initial.rpc('runtime.stop', target, { commandId: 'TEST-initial-explicit-stop' }) as { ok: boolean }).ok, true);
   const originalBinding = initial.contexts[0]!.endpoint.binding;
   assert.equal(new FileRuntimeStore(initial.root).fenced(originalBinding, tx => tx.get()?.custody), 'released');
-  const originalLaunch = JSON.stringify(launchStore.read<TeamLaunchRecord>(launchPath));
+  const stoppedLaunch = launchStore.read<TeamLaunchRecord>(launchPath)!;
+  const stoppedAttempt = stoppedLaunch.members.find(row => row.memberId === target.memberId)!.attempts.at(-1)!;
+  assert.equal(stoppedAttempt.reason, 'explicit-stop', 'Stop publishes its final Launch receipt before returning');
+  assert.equal(stoppedAttempt.status, 'failed');
+  assert.equal(stoppedAttempt.usable, false);
+  const originalLaunch = JSON.stringify(stoppedLaunch);
   await initial.restart();
   assert.equal(initial.opens(), 1, 'cold reconstruction performs no initial admission or native work');
   assert.equal(JSON.stringify(launchStore.read<TeamLaunchRecord>(launchPath)), originalLaunch);
