@@ -376,7 +376,13 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   } as unknown as IpcMain;
   let contextId = 'local';
   const rendererUrl = 'file:///TEST/renderer/index.html';
-  const frame = { url: rendererUrl };
+  const frame = {
+    url: rendererUrl,
+    processId: 101,
+    routingId: 202,
+    frameToken: 'TEST-original-frame',
+    isDestroyed: () => false,
+  };
   const contents = { mainFrame: frame, getURL: () => rendererUrl, isDestroyed: () => false };
   const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   const sender = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
@@ -597,7 +603,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   try {
     connect();
     const invokeStatus = <T>(channel: string, ...payload: unknown[]) =>
-      observe(channel, () => handlers.get(channel)!(sender, ...payload) as Promise<IpcResult<T>>);
+      observe(channel, () => handlers.get(channel)!({ ...sender }, ...payload) as Promise<IpcResult<T>>);
     reportPhase('native-status');
     const status = await invokeStatus<CliInstallationStatus>(CLI_INSTALLER_GET_STATUS);
     expect(status.success).toBe(true);

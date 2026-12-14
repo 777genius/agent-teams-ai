@@ -45,7 +45,13 @@ function fixture() {
     removeHandler: (channel: string) => handlers.delete(channel),
   } as unknown as IpcMain;
   const url = 'file:///TEST/native-status/renderer.html',
-    frame = { url };
+    frame = {
+      url,
+      processId: 101,
+      routingId: 202,
+      frameToken: 'TEST-original-frame',
+      isDestroyed: () => false,
+    };
   const contents = { mainFrame: frame, isDestroyed: () => false, getURL: () => url };
   const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
@@ -109,7 +115,7 @@ function fixture() {
       contextId = next;
     },
     invoke: (channel: string, ...args: unknown[]) =>
-      Promise.resolve(handlers.get(channel)!(event, ...args)),
+      Promise.resolve(handlers.get(channel)!({ ...event }, ...args)),
   };
 }
 
