@@ -140,6 +140,8 @@ export interface RuntimeOpenPreparationContext {
   /** Actual dependent callback/finalizer; caller refusal does not settle this work. */
   retainSettlement(settlement: Promise<RuntimePreparationSettlement>): void;
   readonly launch?: RuntimeLaunchPreparationEvidence;
+  /** Join the same retained Launch attempt check with the pending Runtime original. */
+  readonly assertLaunchAttempt?: RuntimeLaunchPreparationEvidence['assertAttempt'];
   readonly checkpoint?: {
     readonly value: unknown;
     /** Before claim reads the captured original; after claim retains the existing opening-session reader. */

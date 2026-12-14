@@ -102,6 +102,7 @@ export function prepareRuntimeOpenCodeMember(
   if (!isDeepStrictEqual(entry.binding, preparation.binding))
     throw new RuntimeOwnerError('forbidden');
   const launchAdmission = preparation.launch;
+  const assertLaunchAttempt = preparation.assertLaunchAttempt;
   const originalDeadlineMs = launchAdmission?.deadlineMs;
   const management = options.modelReadiness;
   if (entry.profile.provider === 'opencode' && !management) throw new RuntimeOwnerError('hold');
@@ -219,7 +220,8 @@ export function prepareRuntimeOpenCodeMember(
     assertCurrent();
     return result;
   };
-  let assertReadinessOriginal = () => {};
+  // True means the original pending Runtime was also checked by the Launch attempt guard.
+  let assertReadinessOriginal: (joinRuntime?: true) => boolean = () => false;
   const assertPreparationCurrent = () => {
     const finishTiming = timing?.beginAuthority();
     try {
@@ -229,11 +231,11 @@ export function prepareRuntimeOpenCodeMember(
         try {
           if (
             preparation.launch !== launchAdmission ||
+            preparation.assertLaunchAttempt !== assertLaunchAttempt ||
             launchAdmission?.deadlineMs !== originalDeadlineMs
           )
             throw new RuntimeOwnerError('hold');
-          assertReadinessOriginal();
-          preparation.assertCurrent();
+          if (!assertReadinessOriginal(true)) preparation.assertCurrent();
         } finally {
           finishLaunch?.();
         }
@@ -341,7 +343,7 @@ export function prepareRuntimeOpenCodeMember(
       });
     const readinessFileKey = readFileKey();
     let assertProbeOriginal = () => {};
-    assertReadinessOriginal = () => {
+    assertReadinessOriginal = (joinRuntime) => {
       try {
         const observed = launch.readModelReadiness(selected);
         assertProbeOriginal();
@@ -358,9 +360,13 @@ export function prepareRuntimeOpenCodeMember(
           if (!isDeepStrictEqual(currentAttempt, originalAttempt))
             throw new RuntimeOwnerError('hold');
           assertLaunchReadinessConsumable(readiness.consumer, () => currentAttempt);
+          return false;
         } else {
           // Only the same aggregate opening can authorize its exact preclaim-to-claim transition.
-          const phase = launchAdmission.assertAttempt(originalAttempt, currentAttempt);
+          const joined = joinRuntime === true && assertLaunchAttempt !== undefined;
+          const phase = joined
+            ? assertLaunchAttempt(originalAttempt, currentAttempt)
+            : launchAdmission.assertAttempt(originalAttempt, currentAttempt);
           if (
             preparation.launch !== launchAdmission ||
             launchAdmission.deadlineMs !== originalDeadlineMs ||
@@ -393,6 +399,7 @@ export function prepareRuntimeOpenCodeMember(
           } else if (phase === 'claimed') {
             assertLaunchReadinessConsumable(readiness.consumer, () => currentAttempt);
           } else throw new RuntimeOwnerError('hold');
+          return joined;
         }
       } catch (error) {
         lost = true;
