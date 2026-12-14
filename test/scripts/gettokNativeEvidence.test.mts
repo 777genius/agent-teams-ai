@@ -906,6 +906,108 @@ await test('control-plane timeout has publication time inside the existing failu
   }
 });
 
+for (const delayed of ['directory open', 'directory stat', 'child open', 'child read', 'child close', 'monotonic only'] as const) {
+  await test(`control-plane expiry during ${delayed} stops nested process reads`, {
+    skip: process.platform !== 'linux',
+    timeout: 15_000,
+  }, async (t) => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-control-plane-')));
+    const data = path.join(root, 'data');
+    const profile = path.join(data, 'opencode', 'profiles', 'synthetic');
+    const directory = path.join(profile, 'host-authority', 'synthetic');
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const handles: FileHandle[] = [];
+    let elapsed = 0, wall = 1000, blocked = 0;
+    let pending: ReturnType<typeof observeNativeControlPlane> | undefined;
+    try {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+      const stat = await readFile('/proc/self/stat', 'utf8');
+      const birth = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      await writeFile(path.join(directory, 'current-custody.json'), JSON.stringify({
+        phase: 'published', profileRoot: profile,
+        reference: {
+          platform: 'linux', profileRoot: profile, baseUrl: 'http://127.0.0.1:18423',
+          nativePid: process.pid, nativeBirth: birth,
+          custodianPid: process.pid, custodianBirth: birth,
+        },
+      }), { mode: 0o600 });
+      const target = delayed === 'monotonic only' ? 'child open' : delayed;
+      const pause = async (operation: string) => {
+        calls.push(operation);
+        if (operation === target && blocked < 2) {
+          blocked++;
+          if (blocked === 2) entered.resolve();
+          await gate.promise;
+        }
+      };
+      const originalOpen = fsPromises.open;
+      t.mock.method(fsPromises, 'open', async (...args: Parameters<typeof originalOpen>) => {
+        const handle = await Reflect.apply(originalOpen, fsPromises, args);
+        const filename = String(args[0]);
+        const isDirectory = filename === '/proc/' + process.pid;
+        if (!isDirectory && !filename.startsWith('/proc/self/fd/')) return handle;
+        handles.push(handle);
+        const kind = isDirectory ? 'directory' : 'child';
+        const originalStat = handle.stat.bind(handle);
+        const originalRead = handle.read.bind(handle);
+        const originalClose = handle.close.bind(handle);
+        t.mock.method(handle, 'stat', async (...input: unknown[]) => {
+          const value = await Reflect.apply(originalStat, handle, input);
+          await pause(kind + ' stat');
+          return value;
+        });
+        t.mock.method(handle, 'read', async (...input: unknown[]) => {
+          const value = await Reflect.apply(originalRead, handle, input);
+          await pause(kind + ' read');
+          return value;
+        });
+        t.mock.method(handle, 'close', async () => {
+          await originalClose();
+          if (!isDirectory && delayed === 'child close') await pause('child close');
+        });
+        await pause(kind + ' open');
+        return handle;
+      });
+      syncBuiltinESMExports();
+      t.mock.method(Date, 'now', () => wall);
+      t.mock.method(performance, 'now', () => elapsed);
+      let fetches = 0;
+      t.mock.method(globalThis, 'fetch', async () => {
+        fetches++;
+        throw new Error('Expired process observation must not contact an endpoint');
+      });
+      pending = observeNativeControlPlane(data, 5000, controller.signal, 5000);
+      await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('Control-plane observation settled before both process reads')),
+      ]);
+      const count = calls.length;
+      elapsed = 5000;
+      wall = 500;
+      if (delayed !== 'monotonic only') controller.abort();
+      gate.resolve();
+      const result = await pending;
+      assert.equal(result.code, 'observation_deadline');
+      assert.deepEqual(calls.slice(count), [], 'Only handle cleanup may follow expiry');
+      assert.equal(fetches, 0);
+      assert(handles.every((handle) => handle.fd === -1));
+    } finally {
+      gate.resolve();
+      try {
+        await pending;
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+}
+
 await test('native child environment preserves inherited install identity without parent application data', () => {
   for (const ci of ['true', 'false']) {
     const inherited = nativeDesktopInheritedEnvironment({

@@ -1555,23 +1555,31 @@ export function nativeProcessDiagnostic(
 async function observeNativeProcess(
   pid: number,
   birth: string,
-  deadline: number
+  deadline: number,
+  signal: AbortSignal,
+  elapsedDeadline: number
 ): Promise<NativeProcessObservation | null> {
-  if (Date.now() >= deadline) return null;
+  const checkCurrent = () => checkDiagnosticDeadline(deadline, signal, elapsedDeadline);
   let directory: Awaited<ReturnType<typeof open>> | undefined;
   try {
+    checkCurrent();
     directory = await open(
       '/proc/' + pid,
       constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
     );
-    if ((await directory.stat()).uid !== process.getuid?.()) return null;
+    checkCurrent();
+    const owner = await directory.stat();
+    checkCurrent();
+    if (owner.uid !== process.getuid?.()) return null;
     const proc = '/proc/self/fd/' + directory.fd;
     const read = async (name: 'stat' | 'wchan', maximum: number) => {
-      if (Date.now() >= deadline) throw new DiagnosticFault('observation_deadline');
+      checkCurrent();
       const file = await open(proc + '/' + name, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
+        checkCurrent();
         const bytes = Buffer.alloc(maximum + 1);
         const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+        checkCurrent();
         if (bytesRead > maximum) throw new DiagnosticFault('receipt_invalid');
         return bytes.subarray(0, bytesRead).toString('utf8');
       } finally {
@@ -1581,7 +1589,8 @@ async function observeNativeProcess(
     if (!nativeProcessDiagnostic(await read('stat', 4096), birth, '')) return null;
     const wait = await read('wchan', 128);
     const stat = await read('stat', 4096);
-    return Date.now() < deadline ? nativeProcessDiagnostic(stat, birth, wait) : null;
+    checkCurrent();
+    return nativeProcessDiagnostic(stat, birth, wait);
   } catch {
     // Unavailable process facts cannot change liveness, readiness or cleanup authority.
     return null;
@@ -1617,11 +1626,18 @@ export interface NativeControlPlaneObservation {
 async function observeEndpoint(
   reference: NativeReference,
   endpoint: (typeof endpoints)[number],
-  deadline: number
+  deadline: number,
+  captureSignal: AbortSignal,
+  elapsedDeadline: number
 ): Promise<EndpointObservation> {
   const start = Date.now();
-  if (start >= deadline) return { endpoint, status: null, elapsedMs: 0, code: 'timeout' };
-  const signal = AbortSignal.timeout(Math.max(1, deadline - start));
+  const remaining = Math.min(deadline - start, elapsedDeadline - performance.now());
+  if (captureSignal.aborted || remaining <= 0)
+    return { endpoint, status: null, elapsedMs: 0, code: 'timeout' };
+  const signal = AbortSignal.any([
+    captureSignal,
+    AbortSignal.timeout(Math.max(1, Math.ceil(remaining))),
+  ]);
   try {
     const response = await fetch(reference.baseUrl + endpoint, {
       redirect: 'error',
@@ -1631,6 +1647,8 @@ async function observeEndpoint(
     // 401 proves only listener/auth-middleware responsiveness. No private body
     // is parsed, and this request cannot substitute for a custody-checked read.
     void response.body?.cancel().catch(() => undefined);
+    if (diagnosticDeadlineExpired(deadline, signal, elapsedDeadline))
+      return { endpoint, status: null, elapsedMs: Date.now() - start, code: 'timeout' };
     return {
       endpoint,
       status: response.status,
@@ -1642,7 +1660,7 @@ async function observeEndpoint(
       endpoint,
       status: null,
       elapsedMs: Date.now() - start,
-      code: signal.aborted || Date.now() >= deadline ? 'timeout' : 'transport',
+      code: diagnosticDeadlineExpired(deadline, signal, elapsedDeadline) ? 'timeout' : 'transport',
     };
   }
 }
@@ -1654,16 +1672,22 @@ export async function observeNativeControlPlane(
   captureElapsedDeadline?: number
 ): Promise<NativeControlPlaneObservation> {
   const start = Date.now(),
+    startElapsed = performance.now(),
     deadline = start + budgetMs - 500;
   const controller = new AbortController();
   const signal = captureSignal
     ? AbortSignal.any([controller.signal, captureSignal])
     : controller.signal;
   const elapsedDeadline = Math.min(
-    performance.now() + budgetMs - 500,
+    startElapsed + budgetMs - 500,
+    captureElapsedDeadline ?? Number.POSITIVE_INFINITY
+  );
+  const finalElapsedDeadline = Math.min(
+    startElapsed + budgetMs,
     captureElapsedDeadline ?? Number.POSITIVE_INFINITY
   );
   const checkCurrent = () => checkDiagnosticDeadline(deadline, signal, elapsedDeadline);
+  const checkFinal = () => checkDiagnosticDeadline(start + budgetMs, signal, finalElapsedDeadline);
   let timer: NodeJS.Timeout | undefined;
   const base = {
     diagnosticOnly: true as const,
@@ -1701,23 +1725,26 @@ export async function observeNativeControlPlane(
           const [nativeProcess, custodianProcess] =
             selected.has(candidate) && ref
               ? await Promise.all([
-                  observeNativeProcess(ref.nativePid, ref.nativeBirth, deadline),
-                  observeNativeProcess(ref.custodianPid, ref.custodianBirth, deadline),
+                  observeNativeProcess(ref.nativePid, ref.nativeBirth, deadline, signal, elapsedDeadline),
+                  observeNativeProcess(ref.custodianPid, ref.custodianBirth, deadline, signal, elapsedDeadline),
                 ])
               : [null, null];
           checkCurrent();
           const observed =
             selected.has(candidate) && ref
               ? await Promise.all(
-                  endpoints.map((endpoint) => observeEndpoint(ref, endpoint, deadline))
+                  endpoints.map((endpoint) =>
+                    observeEndpoint(ref, endpoint, deadline, signal, elapsedDeadline)
+                  )
                 )
               : [];
-          // The endpoint timeout may consume its smaller request budget.
-          // Only the enclosing capture cancellation stops further observations.
-          if (signal.aborted) throw new DiagnosticFault('observation_deadline');
+          // A timed-out endpoint can still report its closed timeout observation.
+          // The existing final 500ms reserve bounds the remaining liveness reads.
+          checkFinal();
           const nativeAliveAfter = !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth));
-          if (signal.aborted) throw new DiagnosticFault('observation_deadline');
+          checkFinal();
           const custodianAliveAfter = !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth));
+          checkFinal();
           return {
             phase: receipt.phase,
             nativeAlive,
@@ -1730,6 +1757,7 @@ export async function observeNativeControlPlane(
           };
         })
       );
+      checkFinal();
       return {
         ...base,
         code: 'observed',
