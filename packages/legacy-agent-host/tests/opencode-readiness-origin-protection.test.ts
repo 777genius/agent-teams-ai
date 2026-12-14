@@ -64,6 +64,62 @@ test('protected source preparation shares only adjacent synchronous boundaries',
   assert.equal(readOpenCodeReadinessSource(present(origin), 1024 * 1024, noop, proof), f.bytes.toString('utf8').slice(1));
 });
 
+test('a retained V1 source requalifies the exact bytes under a new member without repeating source KDF', async t => {
+  const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
+  let originalCurrent = true, newCurrent = true;
+  const proof = await PreparedOpenCodeReadinessOrigin.prepare(origin, f.profile, f.providerId,
+    () => originalCurrent, noop);
+  assert.ok(proof);
+  const before = f.crypto.materials.length;
+  const selected = { ...f.profile, profileId: 'TEST-new-member', configRevision: 'TEST-new-revision' };
+  let checks = 0;
+  const next = await PreparedOpenCodeReadinessOrigin.prepare(origin, selected, f.providerId,
+    () => newCurrent, () => { checks++; }, proof);
+  assert.ok(next && next !== proof);
+  assert.equal(checks, 2);
+  assert.equal(f.crypto.materials.length, before, 'The same protected bytes need no new source KDF');
+  assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(proof, origin, selected, f.providerId), { code: 'held' });
+  assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(next, origin, f.profile, f.providerId), { code: 'held' });
+  assert.equal(readOpenCodeReadinessSource(present(origin), 1024 * 1024, noop, next), f.bytes.toString('utf8').slice(1));
+  // The actual fresh account constructor consumes only the newly bound source evidence.
+  const account = await prepareOpenCodeTestAccount(selected, { providerId: f.providerId, modelId: f.modelId },
+    () => newCurrent, { capturedOrigin: origin, retainedReadinessOrigin: proof });
+  assert.ok(account.account.hasAccount());
+  assert.equal(f.crypto.materials.length, before);
+  assert.ok(account.account.isCurrent());
+  originalCurrent = false;
+  assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(proof, origin, f.profile, f.providerId), { code: 'held' });
+  assert.equal(readOpenCodeReadinessSource(present(origin), 1024 * 1024, noop, next), f.bytes.toString('utf8').slice(1));
+  newCurrent = false;
+  assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(next, origin, selected, f.providerId), { code: 'held' });
+  newCurrent = true;
+  assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(next, origin, selected, f.providerId), { code: 'held' });
+});
+
+for (const fault of ['origin', 'provider', 'workspace', 'owner', 'new-owner', 'closing-write'] as const)
+  test('retained source requalification rejects ' + fault + ' without deriving or rebinding', async t => {
+    const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
+    let current = true;
+    const proof = await PreparedOpenCodeReadinessOrigin.prepare(origin, f.profile, f.providerId,
+      () => current, noop);
+    assert.ok(proof);
+    const before = f.crypto.materials.length;
+    let checks = 0;
+    if (fault === 'owner') current = false;
+    await assert.rejects(PreparedOpenCodeReadinessOrigin.prepare(
+      fault === 'origin' ? { ...origin, commandId: 'TEST-other' } : origin,
+      { ...f.profile, cwd: fault === 'workspace' ? f.home : f.profile.cwd },
+      fault === 'provider' ? 'TEST-foreign' : f.providerId,
+      () => fault !== 'new-owner',
+      () => {
+        if (++checks === 2 && fault === 'closing-write')
+          writeFileSync(f.path, f.bytes.toString().replace('TEST-inline', 'TEST-changed'));
+      }, proof), { code: 'held' });
+    assert.equal(f.crypto.materials.length, before);
+    if (fault === 'closing-write')
+      assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(proof, origin, f.profile, f.providerId), { code: 'held' });
+  });
+
 test('protected sync reads use the completed nominal only, derive nothing, and outlive preparation completion', async t => {
   const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
   let preparing = true;

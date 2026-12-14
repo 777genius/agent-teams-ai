@@ -428,8 +428,11 @@ export function prepareRuntimeOpenCodeMember(
     const originalProbe = reference
       ? management.probes.readRetainedProbe(reference.commandId, reference.context)
       : undefined;
-    if (originalProbe && reference) {
-      const source = PreparedModelReadinessSource.read(management, originalProfile, originalProbe);
+    const originalSource = originalProbe && reference
+      ? PreparedModelReadinessSource.read(management, originalProfile, originalProbe)
+      : undefined;
+    if (originalSource && reference) {
+      const source = originalSource;
       assertProbeOriginal = () =>
         source.assertMatches(
           originalProfile,
@@ -472,6 +475,9 @@ export function prepareRuntimeOpenCodeMember(
       ...(originalProfile.nativeGeneration !== 'v2' ? { withAccountRead: observe } : {}),
       ...(originalProbe?.localModelReadinessOrigin
         ? { capturedOrigin: originalProbe.localModelReadinessOrigin }
+        : {}),
+      ...(originalSource?.account?.readinessOrigin
+        ? { retainedReadinessOrigin: originalSource.account.readinessOrigin }
         : {}),
     });
     timing?.mark('account', 'return');

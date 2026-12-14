@@ -178,11 +178,15 @@ export class PreparedOpenCodeReadinessOrigin {
     return typeof value === 'object' && value !== null && #sources in value;
   }
   static async prepare(raw: LocalModelReadinessOrigin, profile: Profile, providerId: string,
-    isCurrent: () => boolean, assertPreparing: () => void): Promise<PreparedOpenCodeReadinessOrigin | undefined> {
+    isCurrent: () => boolean, assertPreparing: () => void,
+    retained?: PreparedOpenCodeReadinessOrigin): Promise<PreparedOpenCodeReadinessOrigin | undefined> {
     const origin = localModelReadinessOriginSchema.parse(raw), selected = profileIdentity(profile);
     const references = readinessOriginSources(origin);
     if (references.some(source => source.present && !('fingerprintKdf' in source))) held();
-    if (!references.some(source => 'fingerprintKdf' in source)) return undefined;
+    if (!references.some(source => 'fingerprintKdf' in source)) {
+      if (retained !== undefined) held();
+      return undefined;
+    }
     let lost = false;
     const current = () => {
       if (lost) held();
@@ -192,9 +196,46 @@ export class PreparedOpenCodeReadinessOrigin {
       } catch (error) { lost = true; throw error; }
     };
     current();
-    const sources = await captureSources(origin, current, assertPreparing, false);
+    const sources = retained === undefined
+      ? await captureSources(origin, current, assertPreparing, false)
+      : this.requalifySources(retained, origin, profile, providerId, current, assertPreparing);
     current();
     return new PreparedOpenCodeReadinessOrigin(issue, origin, profile, providerId, sources, current);
+  }
+  /** Reuse only the exact completed source KDF witness, never its profile or allocation authority.
+   * The new member has its own current/preparing guards and receives a newly bound nominal.
+   * Read all original bytes again, including absences, on both sides of the preparation callback.
+   */
+  private static requalifySources(retained: unknown, origin: LocalModelReadinessOrigin,
+    profile: Profile, providerId: string, current: () => void, assertPreparing: () => void): CapturedSource[] {
+    if (!PreparedOpenCodeReadinessOrigin.is(retained)) held();
+    retained.#check();
+    if (!managementValuesEqual(retained.#origin, origin) ||
+        retained.#profile.cwd !== profile.cwd || retained.#providerId !== providerId) held();
+    const check = () => {
+      current();
+      const result: unknown = assertPreparing();
+      if (result !== undefined) { void Promise.resolve(result).catch(() => {}); held(); }
+      current();
+      retained.#check();
+    };
+    const read = (item: CapturedSource): CapturedSource => {
+      try {
+        const observed = observe(item.reference, item.maximum);
+        if (!same(item.observed, observed)) held();
+        return { reference: item.reference, maximum: item.maximum, observed };
+      } catch (error) {
+        retained.#lost = true;
+        throw error;
+      }
+    };
+    check();
+    const captures = retained.#sources.map(read);
+    check();
+    const verified = captures.map(read);
+    current();
+    retained.#check();
+    return verified;
   }
   static assert(value: unknown, origin: LocalModelReadinessOrigin, profile: Profile, providerId: string): void {
     if (!PreparedOpenCodeReadinessOrigin.is(value)) held();
