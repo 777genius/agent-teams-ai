@@ -904,89 +904,152 @@ export async function launchOwnedTeam(
   try {
     reportStage('wait-native-readiness');
     // Keep the original joined qualification deadline, independently of Host's member allowance.
-    await poll(
-      'actual native team readiness',
-      async () => {
-        // Observe the UI owner's publication without adding a competing Host status reader.
-        // This retained snapshot does not replace the live source/context/runtime checks below.
-        const observed = await page.evaluate<{
-          currentProvisioningRunId: string | null;
-          currentRuntimeRunId: string | null;
-          progress:
-            | (TeamProvisioningProgress & {
-                launchDiagnosticObservation: {
-                  diagnosticOnly: true;
-                  state: 'absent' | 'invalid' | 'observed';
-                  count: number | null;
-                  truncated: boolean;
-                  rows: Array<
-                    Record<'memberName' | 'code' | 'severity' | 'observedAt' | 'reason', string | null>
-                  >;
-                };
-              })
-            | null;
-        }>(`(() => {
-          const state = window.__agentTeamsDevStore.getState();
-          const progress = state.provisioningRuns[${JSON.stringify(launched.runId)}];
-          const allowed = (value, values) => typeof value === 'string' && values.includes(value) ? value : null;
-          const input = progress?.launchDiagnostics;
-          const diagnostic = {
-            diagnosticOnly: true,
-            state: input === undefined ? 'absent' : Array.isArray(input) ? 'observed' : 'invalid',
-            count: Array.isArray(input) ? input.length : null,
-            truncated: Array.isArray(input) && input.length > 16,
-            rows: Array.isArray(input) ? input.slice(0, 16).map(value => {
-              const row = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-              const stamp = typeof row.observedAt === 'string' && row.observedAt.length <= 32 && Number.isFinite(Date.parse(row.observedAt))
-                ? new Date(row.observedAt).toISOString() : null;
-              return {
-                memberName: allowed(row.memberName, ['team-lead', 'metered', 'ordinary', 'exhaustion', 'saved-added', 'live-peer', 'live-managed']),
-                code: allowed(row.code, ['runtime_not_found', 'bootstrap_confirmed', 'permission_pending', 'bootstrap_stalled', 'spawn_accepted']),
-                severity: allowed(row.severity, ['info', 'warning', 'error']),
-                observedAt: stamp === row.observedAt ? stamp : null,
-                reason: allowed(row.label, [
-                  'runtime-unconfigured', 'preparing', 'preparation-unsettled', 'no-allocation', 'observation-unavailable',
-                  'opening', 'custody-unresolved', 'explicit-stop', 'stopped', 'binding-mismatch', 'retained-interaction-unavailable',
-                  'interaction-expired', 'human-decision', 'context-applied', 'bootstrap-timeout', 'dependency-unavailable',
-                  'context-unconfirmed', 'preparation-unavailable', 'launch-policy', 'not-started'
-                ])
+    const readinessDeadline = Date.now() + 240_000;
+    let observingReadiness = true;
+    const withinReadiness = () => observingReadiness && Date.now() < readinessDeadline;
+    let latestProgress: Record<string, unknown> | undefined;
+    const readOwnedProgress = async () => {
+      if (!withinReadiness()) return undefined;
+      // Pending UI publications do not add a competing Host status reader.
+      const observed = await page.evaluate<{
+        currentProvisioningRunId: string | null;
+        currentRuntimeRunId: string | null;
+        progress:
+          | (TeamProvisioningProgress & {
+              launchDiagnosticObservation: {
+                diagnosticOnly: true;
+                state: 'absent' | 'invalid' | 'observed';
+                count: number | null;
+                truncated: boolean;
+                rows: Array<
+                  Record<'memberName' | 'code' | 'severity' | 'observedAt' | 'reason', string | null>
+                >;
               };
-            }) : []
-          };
-          return {
-            currentProvisioningRunId: state.currentProvisioningRunIdByTeam[${JSON.stringify(team)}] ?? null,
-            currentRuntimeRunId: state.currentRuntimeRunIdByTeam[${JSON.stringify(team)}] ?? null,
-            progress: progress ? {
-              runId: progress.runId, teamName: progress.teamName, state: progress.state,
-              configReady: progress.configReady, startedAt: progress.startedAt,
-              updatedAt: progress.updatedAt, error: progress.error, message: progress.message,
-              launchDiagnosticObservation: diagnostic
-            } : null
-          };
-        })()`);
-        for (const current of [observed.currentProvisioningRunId, observed.currentRuntimeRunId])
-          if (current !== null && !current.startsWith('pending:'))
-            assert.equal(current, launched.runId, 'The accepted Host launch ownership changed');
-        if (
-          observed.currentProvisioningRunId !== launched.runId ||
-          observed.currentRuntimeRunId !== launched.runId ||
-          !observed.progress
-        )
-          return false;
-        const progress = observed.progress;
-        assert.equal(progress.runId, launched.runId, 'The published Host run must match');
-        assert.equal(progress.teamName, team, 'The published logical team must match');
-        await desktop.evidence('runtime-progress.json', { source: 'published-ui', ...progress });
-        assert(
-          !['failed', 'cancelled', 'disconnected'].includes(progress.state),
-          `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
-        );
-        if (progress.state !== 'ready') return false;
+            })
+          | null;
+      }>(`(() => {
+        const state = window.__agentTeamsDevStore.getState();
+        const progress = state.provisioningRuns[${JSON.stringify(launched.runId)}];
+        const allowed = (value, values) => typeof value === 'string' && values.includes(value) ? value : null;
+        const input = progress?.launchDiagnostics;
+        const diagnostic = {
+          diagnosticOnly: true,
+          state: input === undefined ? 'absent' : Array.isArray(input) ? 'observed' : 'invalid',
+          count: Array.isArray(input) ? input.length : null,
+          truncated: Array.isArray(input) && input.length > 16,
+          rows: Array.isArray(input) ? input.slice(0, 16).map(value => {
+            const row = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+            const stamp = typeof row.observedAt === 'string' && row.observedAt.length <= 32 && Number.isFinite(Date.parse(row.observedAt))
+              ? new Date(row.observedAt).toISOString() : null;
+            return {
+              memberName: allowed(row.memberName, ['team-lead', 'metered', 'ordinary', 'exhaustion', 'saved-added', 'live-peer', 'live-managed']),
+              code: allowed(row.code, ['runtime_not_found', 'bootstrap_confirmed', 'permission_pending', 'bootstrap_stalled', 'spawn_accepted']),
+              severity: allowed(row.severity, ['info', 'warning', 'error']),
+              observedAt: stamp === row.observedAt ? stamp : null,
+              reason: allowed(row.label, [
+                'runtime-unconfigured', 'preparing', 'preparation-unsettled', 'no-allocation', 'observation-unavailable',
+                'opening', 'custody-unresolved', 'explicit-stop', 'stopped', 'binding-mismatch', 'retained-interaction-unavailable',
+                'interaction-expired', 'human-decision', 'context-applied', 'bootstrap-timeout', 'dependency-unavailable',
+                'context-unconfirmed', 'preparation-unavailable', 'launch-policy', 'not-started'
+              ])
+            };
+          }) : []
+        };
+        return {
+          currentProvisioningRunId: state.currentProvisioningRunIdByTeam[${JSON.stringify(team)}] ?? null,
+          currentRuntimeRunId: state.currentRuntimeRunIdByTeam[${JSON.stringify(team)}] ?? null,
+          progress: progress ? {
+            runId: progress.runId, teamName: progress.teamName, state: progress.state,
+            configReady: progress.configReady, startedAt: progress.startedAt,
+            updatedAt: progress.updatedAt, error: progress.error, message: progress.message,
+            launchDiagnosticObservation: diagnostic
+          } : null
+        };
+      })()`);
+      if (!withinReadiness()) return undefined;
+      for (const current of [observed.currentProvisioningRunId, observed.currentRuntimeRunId])
+        if (current !== null && !current.startsWith('pending:'))
+          assert.equal(current, launched.runId, 'The accepted Host launch ownership changed');
+      if (
+        observed.currentProvisioningRunId !== launched.runId ||
+        observed.currentRuntimeRunId !== launched.runId ||
+        !observed.progress
+      )
+        return undefined;
+      const progress = observed.progress;
+      assert.equal(progress.runId, launched.runId, 'The published Host run must match');
+      assert.equal(progress.teamName, team, 'The published logical team must match');
+      latestProgress = { source: 'published-ui', ...progress };
+      assert(
+        !['failed', 'cancelled', 'disconnected'].includes(progress.state),
+        `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
+      );
+      if (progress.state === 'ready')
         assert.equal(progress.configReady, true, 'The published Host configuration must be ready');
-        return true;
-      },
-      240_000
-    );
+      return progress;
+    };
+    try {
+      await poll(
+        'actual native team readiness',
+        async () => {
+          const progress = await readOwnedProgress();
+          if (progress?.state !== 'ready' || !withinReadiness()) return false;
+          // Terminal UI publications stop the ordinary poller. Check the exact run through
+          // the existing Host-backed status API before relying on the retained ready value.
+          let fresh: TeamProvisioningProgress;
+          try {
+            fresh = await invoke<TeamProvisioningProgress>(
+              page,
+              'teams',
+              'getProvisioningStatus',
+              launched.runId
+            );
+          } catch (error) {
+            // A competing newer read may supersede this observation; it is not readiness.
+            if (error instanceof Error && error.message.includes('Stale Host launch read'))
+              return false;
+            throw error;
+          }
+          if (!withinReadiness()) return false;
+          assert.equal(fresh.runId, launched.runId, 'The fresh Host run must match');
+          assert.equal(fresh.teamName, team, 'The fresh logical team must match');
+          assert(
+            !['failed', 'cancelled', 'disconnected'].includes(fresh.state),
+            `Fresh Host runtime ${fresh.state}`
+          );
+          if (fresh.state !== 'ready') return false;
+          assert.equal(fresh.configReady, true, 'The fresh Host configuration must be ready');
+          // The selected UI owner must still match after the awaited Host observation.
+          const closing = await readOwnedProgress();
+          if (closing?.state !== 'ready' || !withinReadiness()) return false;
+          latestProgress = {
+            source: 'published-ui',
+            ...closing,
+            freshHostReadiness: {
+              runId: fresh.runId,
+              teamName: fresh.teamName,
+              state: fresh.state,
+              configReady: fresh.configReady,
+            },
+          };
+          return true;
+        },
+        Math.max(1, readinessDeadline - Date.now())
+      );
+    } finally {
+      observingReadiness = false;
+      // Passive evidence is published only after the readiness decision (including failure).
+      // It may neither consume the readiness deadline nor indefinitely hold teardown.
+      if (latestProgress) {
+        const evidence = latestProgress;
+        const deadline = Date.now() + 5_000;
+        await withDeadline(
+          'runtime progress evidence',
+          () => desktop.evidence('runtime-progress.json', evidence, deadline),
+          5_000
+        ).catch(() => undefined);
+      }
+    }
     // UI progress can expose the runId while launch.start still holds the roster configuration fence.
     // Read the unchanged saved intent and funding source after the exact run is actually ready.
     reportStage('verify-ready-launch-configuration');

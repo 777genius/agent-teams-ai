@@ -404,6 +404,14 @@ for (const fault of [
   'in-budget-native-readiness',
   'late-native-readiness',
   'competing-status-read',
+  'fresh-status-pending',
+  'fresh-not-ready',
+  'fresh-failed',
+  'fresh-wrong-run',
+  'fresh-wrong-team',
+  'fresh-missing-config',
+  'owner-changed-after-fresh',
+  'readiness-evidence-pending',
   'diagnostics-known',
   'diagnostics-empty',
   'diagnostics-invalid',
@@ -445,7 +453,8 @@ for (const fault of [
     };
     let savedReads = 0,
       bindingReads = 0,
-      runtimeReads = 0;
+      runtimeReads = 0,
+      statusReads = 0;
     const safeDiagnostic = {
       id: secret,
       memberName: 'metered',
@@ -579,12 +588,25 @@ for (const fault of [
           getProvisioningStatus: async (selectedRun) => {
             assert.equal(selectedRun, hostRun);
             calls.push('direct-status');
-            if (fault === 'readiness-pending') return new Promise<never>(() => undefined);
+            statusReads++;
+            assert.equal(ownerCompleted, true, 'No fresh Host read competes with pending UI readiness');
+            if (fault === 'fresh-status-pending') return new Promise<never>(() => undefined);
             await ownerReady;
-            // The real owner regression proves a newer ordinary UI publication invalidates this
-            // competing direct reader. Its rejection does not invalidate the published UI state.
-            if (fault === 'competing-status-read') throw new Error('Stale Host launch read');
-            return { state: 'ready' };
+            if (fault === 'competing-status-read' && statusReads === 1)
+              throw new Error('Stale Host launch read');
+            if (fault === 'owner-changed-after-fresh')
+              published.currentRuntimeRunIdByTeam[hostTeam] = otherRun;
+            return {
+              runId: fault === 'fresh-wrong-run' ? otherRun : hostRun,
+              teamName: fault === 'fresh-wrong-team' ? hostExecution : hostTeam,
+              state:
+                fault === 'fresh-not-ready'
+                  ? 'assembling'
+                  : fault === 'fresh-failed'
+                    ? 'failed'
+                    : 'ready',
+              configReady: fault === 'fresh-missing-config' ? undefined : true,
+            };
           },
           getProjectContextView: () => {
             calls.push('context');
@@ -633,6 +655,8 @@ for (const fault of [
       dirs: { sandbox: '/TEST-owned-project' },
       evidence: async (name: string, value: unknown) => {
         evidence.push({ name, value });
+        if (fault === 'readiness-evidence-pending' && name === 'runtime-progress.json')
+          await new Promise<never>(() => undefined);
       },
     } as unknown as DesktopFixture;
     let settled = false;
@@ -666,6 +690,8 @@ for (const fault of [
     const noReadyPublication = [
       'late-native-readiness',
       'readiness-pending',
+      'fresh-status-pending',
+      'fresh-not-ready',
       'prior-run-row',
       'pending-owners',
       'diagnostics-pending',
@@ -685,8 +711,14 @@ for (const fault of [
       t.mock.timers.tick(1);
       await flush();
     } else if (fault === 'competing-status-read' && !settled) {
-      // A competing direct reader must still settle within the readiness observation budget.
-      t.mock.timers.tick(1000 + readinessDeadlineMs - Date.now());
+      t.mock.timers.tick(2_000);
+      await flush();
+    } else if (fault === 'readiness-evidence-pending') {
+      assert.equal(statusReads, 1, 'The readiness decision precedes optional evidence');
+      t.mock.timers.tick(4_999);
+      await flush();
+      assert.equal(settled, false);
+      t.mock.timers.tick(1);
       await flush();
     }
     assert.equal(settled, true, 'The launch helper must settle within its existing read deadlines');
@@ -697,6 +729,7 @@ for (const fault of [
         'none',
         'in-budget-native-readiness',
         'competing-status-read',
+        'readiness-evidence-pending',
         'diagnostics-known',
         'diagnostics-empty',
         'diagnostics-invalid',
@@ -706,11 +739,25 @@ for (const fault of [
       assert.equal(result.error, undefined);
       assert.equal(result.execution, hostExecution);
       assert(
-        Date.now() >= 1000 + ownerCompletionMs && Date.now() <= 1000 + ownerCompletionMs + 2_000
+        Date.now() >= 1000 + ownerCompletionMs &&
+          Date.now() <=
+            1000 + ownerCompletionMs +
+              (fault === 'readiness-evidence-pending'
+                ? 7_000
+                : fault === 'competing-status-read'
+                  ? 4_000
+                  : 2_000)
       );
-      for (const call of ['ui-ready-publication', 'saved-after', 'bindings-after', 'context'])
+      for (const call of [
+        'ui-ready-publication',
+        'direct-status',
+        'saved-after',
+        'bindings-after',
+        'context',
+      ])
         assert(calls.includes(call), `The launch path must include ${call}`);
-      assert(calls.indexOf('ui-ready-publication') < calls.indexOf('saved-after'));
+      assert(calls.indexOf('ui-ready-publication') < calls.indexOf('direct-status'));
+      assert(calls.lastIndexOf('direct-status') < calls.indexOf('saved-after'));
       assert(calls.indexOf('saved-after') < calls.indexOf('context'));
       assert(calls.indexOf('bindings-after') < calls.indexOf('context'));
       assert.equal(
@@ -761,6 +808,12 @@ for (const fault of [
         startedAt: '2026-12-13T03:54:32.454Z',
         updatedAt: '2026-12-13T03:57:02.454Z',
         launchDiagnosticObservation: expectedDiagnostics,
+        freshHostReadiness: {
+          runId: hostRun,
+          teamName: hostTeam,
+          state: 'ready',
+          configReady: true,
+        },
       });
     } else {
       assert.equal(
@@ -803,7 +856,23 @@ for (const fault of [
       assert(JSON.stringify(progress.launchDiagnosticObservation).length <= 8192);
     }
     assert(!JSON.stringify(observations.publications).includes(secret));
-    assert.equal(calls.filter((call) => call === 'direct-status').length, 0);
+    const withoutReadyUi = [
+      'late-native-readiness',
+      'readiness-pending',
+      'prior-run-row',
+      'pending-owners',
+      'diagnostics-pending',
+      'changed-provisioning-run',
+      'changed-runtime-run',
+      'wrong-progress-run',
+      'wrong-progress-team',
+      'missing-ready-configuration',
+      'failed',
+      'cancelled',
+      'disconnected',
+    ].includes(fault);
+    assert.equal(statusReads === 0, withoutReadyUi);
+    if (fault === 'competing-status-read') assert.equal(statusReads, 2);
     assert(observations.publications.length > 0, 'The actual UI projection is exercised');
   });
 }
@@ -914,7 +983,12 @@ for (const writeFails of [false, true]) {
       gatewayProvider: { listGatewayBindings: () => [lead] },
       teams: {
         getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
-        getProvisioningStatus: () => ({ state: 'ready' }),
+        getProvisioningStatus: () => ({
+          runId: hostRun,
+          teamName: hostTeam,
+          state: 'ready',
+          configReady: true,
+        }),
         getProjectContextView: () => ({
           mode: 'per_project',
           state: 'ready',
@@ -1053,6 +1127,12 @@ await test(
         gatewayProvider: { listGatewayBindings: () => [lead] },
         teams: {
           getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
+          getProvisioningStatus: () => ({
+            runId: hostRun,
+            teamName: hostTeam,
+            state: 'ready',
+            configReady: true,
+          }),
           getProjectContextView: () => ({
             mode: 'per_project',
             state: 'ready',
