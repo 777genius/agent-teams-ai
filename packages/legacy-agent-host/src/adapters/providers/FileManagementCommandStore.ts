@@ -220,7 +220,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       return parsed;
     } catch (error) {
       this.#decoded = [];
-      this.#verified.delete(path);
+      this.evictVerified(path);
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       this.dropVerified();
       throw new ManagementCommandError('held');
@@ -350,7 +350,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         completed = previous; // The two-entry decode cache is untouched by a snapshot hit.
         return copy ? structuredClone(reusable.value) : reusable.value;
       }
-      this.#verified.delete(path);
+      this.evictVerified(path);
       fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       if (!sameRecordFile(before, fstatSync(fd, { bigint: true })))
         throw new ManagementCommandError('held');
@@ -458,9 +458,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   private rememberVerified(path: string, stat: BigIntStats, value: StoredCommand): void {
     // A file touched within the racy window could still change inside one timestamp tick: never trust it.
     if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) return;
-    const previous = this.#verified.get(path);
-    if (previous) this.#verifiedBytes -= Number(previous.size);
-    this.#verified.delete(path);
+    this.evictVerified(path);
     if (this.#verifiedBytes + Number(stat.size) > snapshotByteBudget) return;
     this.#verified.set(path, {
       dev: stat.dev,
@@ -474,13 +472,16 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     });
     this.#verifiedBytes += Number(stat.size);
   }
+  private evictVerified(path: string): void {
+    const entry = this.#verified.get(path);
+    if (!entry) return;
+    this.#verified.delete(path);
+    this.#verifiedBytes -= Number(entry.size);
+  }
   private pruneVerified(names: readonly string[]): void {
     const present = new Set(names.map((name) => join(this.#directory, name)));
-    for (const [path, entry] of this.#verified)
-      if (!present.has(path)) {
-        this.#verified.delete(path);
-        this.#verifiedBytes -= Number(entry.size);
-      }
+    for (const path of this.#verified.keys())
+      if (!present.has(path)) this.evictVerified(path);
   }
   private dropVerified(): void {
     this.#verified.clear();
@@ -510,6 +511,7 @@ const originalReceiptReadPath = [
   'checkDirectory',
   'matchesVerified',
   'rememberVerified',
+  'evictVerified',
   'pruneVerified',
   'dropVerified',
 ].map((name) => {
