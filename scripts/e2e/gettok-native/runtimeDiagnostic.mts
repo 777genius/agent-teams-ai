@@ -2141,7 +2141,15 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
   const retainedProcesses = new Map<string, { pid: number; birth: string }>();
   const captureOwnership = async () => {
     try {
-      for (const receipt of await nativeReceipts(dirs.data, Date.now() + 1000)) {
+      // Cleanup retains its own one-second ownership-read budget even after
+      // the main diagnostic has been aborted.
+      const budgetMs = 1000;
+      for (const receipt of await nativeReceipts(
+        dirs.data,
+        Date.now() + budgetMs,
+        AbortSignal.timeout(budgetMs),
+        performance.now() + budgetMs
+      )) {
         const ref = receipt.reference;
         if (ref)
           for (const [pid, birth] of [
