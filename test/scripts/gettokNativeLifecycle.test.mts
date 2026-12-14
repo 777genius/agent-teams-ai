@@ -250,11 +250,13 @@ for (const delayed of [
       }
     } finally {
       gate.resolve();
-      await observed;
-      await capture;
-      t.mock.restoreAll();
-      syncBuiltinESMExports();
-      await rm(root, { recursive: true, force: true });
+      try {
+        await Promise.allSettled([observed, capture]);
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+        await rm(root, { recursive: true, force: true });
+      }
     }
   });
 }

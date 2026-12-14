@@ -94,6 +94,7 @@ const initial: TeamAgentRuntimeSnapshot = {
 
 interface FixtureOptions {
   beforeRuntimeRead?: () => void;
+  beforeLookup?: (lookup: number) => void | Promise<void>;
   pendingAttempts?: number;
   pendingInputReads?: number;
   provider?: 'opencode' | 'anthropic';
@@ -166,6 +167,7 @@ function fixture(options: FixtureOptions = {}) {
           };
         } else if (request.operation === 'command.lookup') {
           assert.equal(request.commandId, expected.messageId);
+          await options.beforeLookup?.(lookupReads + 1);
           value = lookupReceipt(options, ++lookupReads);
         } else {
           assert.deepEqual(request.payload, {
@@ -240,6 +242,8 @@ for (const provider of ['opencode', 'anthropic'] as const) {
     assert.equal(final.terminal, 'succeeded');
     assert.equal(final.providerId, provider);
     assert.equal(final.observed, true);
+    assert.equal(final.diagnosticOnly, true);
+    assert.equal(final.qualification, 'requires-passed-journey');
   });
 }
 
@@ -587,4 +591,93 @@ await test('an activity write that settles after the wall-clock deadline cannot 
   );
   assert(!f.evidence.some(entry => entry.name.startsWith('runtime-response-')));
   assert.equal(f.evidence.at(-1)?.value.stage, 'failed');
+});
+
+await test('Host output bounds a pending retry by the earlier monotonic deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const f = fixture({
+    missingReceipts: 1,
+    beforeLookup: async lookup => {
+      if (lookup !== 2) return;
+      entered.resolve();
+      await gate.promise;
+    },
+  });
+  let settled = false;
+  const pending = assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+    /Timed out/
+  ).then(() => { settled = true; });
+  try {
+    await flush();
+    elapsed = POLL_TIMEOUT_MS - 1000;
+    // The wall clock still has almost five minutes left; the elapsed clock has one second.
+    t.mock.timers.tick(HOST_RUNTIME_POLL_PAUSE_MS);
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('The second lookup did not start')),
+    ]);
+    t.mock.timers.tick(999);
+    await flush();
+    assert.equal(settled, false);
+    elapsed = POLL_TIMEOUT_MS;
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(settled, true);
+    assert.equal(f.runtimeReads(), 0);
+    gate.resolve();
+    await flush();
+    assert.equal(f.runtimeReads(), 0);
+    assert(!f.evidence.some(entry => entry.value.observed === true));
+  } finally {
+    gate.resolve();
+    await pending;
+  }
+});
+
+await test('a late response rename retains only an observation, never a qualified success', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const f = fixture();
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const written = new Map<string, unknown>();
+  let responseName: string | undefined;
+  let settled = false;
+  f.desktop.evidence = async (name, value) => {
+    if (name.startsWith('runtime-response-')) {
+      responseName = name;
+      entered.resolve();
+      await gate.promise;
+    }
+    written.set(name, value);
+  };
+  const pending = assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+    /Timed out/
+  ).then(() => { settled = true; });
+  try {
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('The response write did not start')),
+    ]);
+    t.mock.timers.tick(POLL_TIMEOUT_MS);
+    await flush();
+    assert.equal(settled, true);
+    gate.resolve();
+    await flush();
+    assert.equal(responseName, 'runtime-response-observation-team-lead-' + expected.token + '.json');
+    const observation = written.get(responseName!) as { diagnosticOnly: boolean; qualification: string };
+    assert.equal(observation.diagnosticOnly, true);
+    assert.equal(observation.qualification, 'requires-passed-journey');
+    assert(!written.has('runtime-response-team-lead-' + expected.token + '.json'));
+    assert(!written.has('passed.json'));
+    assert.equal((written.get('runtime-output-witness-team-lead.json') as { stage: string }).stage, 'failed');
+  } finally {
+    gate.resolve();
+    await pending;
+  }
 });

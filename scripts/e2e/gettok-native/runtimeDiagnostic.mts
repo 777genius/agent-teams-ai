@@ -101,18 +101,28 @@ const safeNumber = (value: unknown) =>
     ? value
     : null;
 
-async function readJson(filename: string, maximum = 262_144, privateOwner = false): Promise<Json> {
+async function readJson(
+  filename: string,
+  maximum = 262_144,
+  privateOwner = false,
+  checkCurrent: () => void = () => {}
+): Promise<Json> {
+  checkCurrent();
   const file = await open(
     filename,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
   );
   try {
+    checkCurrent();
     const metadata = await file.stat();
+    checkCurrent();
     if (!metadata.isFile() || metadata.nlink !== 1 || metadata.size > maximum)
       throw new DiagnosticFault('receipt_invalid');
     if (privateOwner && ((metadata.mode & 0o077) !== 0 || metadata.uid !== process.getuid?.()))
       throw new DiagnosticFault('receipt_invalid');
-    return record(JSON.parse(await file.readFile('utf8')));
+    const bytes = await file.readFile('utf8');
+    checkCurrent();
+    return record(JSON.parse(bytes));
   } finally {
     await file.close();
   }
@@ -1404,24 +1414,37 @@ export async function observeOriginalLaunchReceipt(
   }
 }
 
-async function nativeReceipts(dataRoot: string, deadline: number): Promise<NativeReceipt[]> {
-  await verifyFixtureDataRoot(dataRoot);
+async function nativeReceipts(
+  dataRoot: string, deadline: number, signal: AbortSignal, elapsedDeadline: number
+): Promise<NativeReceipt[]> {
+  const checkCurrent = () => checkDiagnosticDeadline(deadline, signal, elapsedDeadline);
+  await verifyFixtureDataRoot(dataRoot, deadline, signal, elapsedDeadline);
+  checkCurrent();
   const profiles = path.join(dataRoot, 'opencode', 'profiles'),
     receipts: NativeReceipt[] = [];
-  for (const profile of await childDirectories(profiles)) {
-    for (const host of await childDirectories(path.join(profile, 'host-authority'))) {
-      if (Date.now() >= deadline) throw new DiagnosticFault('observation_deadline');
+  const roots = await childDirectories(profiles);
+  checkCurrent();
+  for (const profile of roots) {
+    checkCurrent();
+    const hosts = await childDirectories(path.join(profile, 'host-authority'));
+    checkCurrent();
+    for (const host of hosts) {
+      checkCurrent();
       if (receipts.length >= 64) throw new DiagnosticFault('receipt_limit');
       const filename = path.join(host, 'current-custody.json');
       try {
-        if ((await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+        const canonical = await realpath(filename);
+        checkCurrent();
+        if (canonical !== filename) throw new DiagnosticFault('receipt_invalid');
       } catch (error) {
+        checkCurrent();
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         receipts.push({ phase: 'preparing', reference: null });
         continue;
       }
-      const value = await readJson(filename, 262_144, true),
-        raw = record(value.reference);
+      const value = await readJson(filename, 262_144, true, checkCurrent);
+      checkCurrent();
+      const raw = record(value.reference);
       if (!phases.includes(value.phase as Phase) || value.profileRoot !== profile)
         throw new DiagnosticFault('receipt_invalid');
       let reference: NativeReference | null = null;
@@ -1626,10 +1649,21 @@ async function observeEndpoint(
 /** Only after actual failure; at most three hosts and five seconds, no private headers. */
 export async function observeNativeControlPlane(
   dataRoot: string,
-  budgetMs = 5000
+  budgetMs = 5000,
+  captureSignal?: AbortSignal,
+  captureElapsedDeadline?: number
 ): Promise<NativeControlPlaneObservation> {
   const start = Date.now(),
     deadline = start + budgetMs - 500;
+  const controller = new AbortController();
+  const signal = captureSignal
+    ? AbortSignal.any([controller.signal, captureSignal])
+    : controller.signal;
+  const elapsedDeadline = Math.min(
+    performance.now() + budgetMs - 500,
+    captureElapsedDeadline ?? Number.POSITIVE_INFINITY
+  );
+  const checkCurrent = () => checkDiagnosticDeadline(deadline, signal, elapsedDeadline);
   let timer: NodeJS.Timeout | undefined;
   const base = {
     diagnosticOnly: true as const,
@@ -1638,16 +1672,20 @@ export async function observeNativeControlPlane(
   };
   const observation = async (): Promise<NativeControlPlaneObservation> => {
     try {
-      const receipts = await nativeReceipts(dataRoot, deadline);
+      const receipts = await nativeReceipts(dataRoot, deadline, signal, elapsedDeadline);
+      checkCurrent();
       const candidates = await Promise.all(
         receipts.map(async (receipt) => {
           const ref = receipt.reference;
+          checkCurrent();
           const nativeAlive = !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth));
+          checkCurrent();
           const custodianAlive =
             !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth));
           return { receipt, nativeAlive, custodianAlive };
         })
       );
+      checkCurrent();
       const active = candidates.filter(
         (candidate) =>
           candidate.receipt.phase === 'published' &&
@@ -1659,6 +1697,7 @@ export async function observeNativeControlPlane(
         candidates.map(async (candidate) => {
           const { receipt, nativeAlive, custodianAlive } = candidate,
             ref = receipt.reference;
+          checkCurrent();
           const [nativeProcess, custodianProcess] =
             selected.has(candidate) && ref
               ? await Promise.all([
@@ -1666,19 +1705,25 @@ export async function observeNativeControlPlane(
                   observeNativeProcess(ref.custodianPid, ref.custodianBirth, deadline),
                 ])
               : [null, null];
+          checkCurrent();
           const observed =
             selected.has(candidate) && ref
               ? await Promise.all(
                   endpoints.map((endpoint) => observeEndpoint(ref, endpoint, deadline))
                 )
               : [];
+          // The endpoint timeout may consume its smaller request budget.
+          // Only the enclosing capture cancellation stops further observations.
+          if (signal.aborted) throw new DiagnosticFault('observation_deadline');
+          const nativeAliveAfter = !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth));
+          if (signal.aborted) throw new DiagnosticFault('observation_deadline');
+          const custodianAliveAfter = !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth));
           return {
             phase: receipt.phase,
             nativeAlive,
             custodianAlive,
-            nativeAliveAfter: !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth)),
-            custodianAliveAfter:
-              !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth)),
+            nativeAliveAfter,
+            custodianAliveAfter,
             nativeProcess,
             custodianProcess,
             endpoints: observed,
@@ -1707,20 +1752,23 @@ export async function observeNativeControlPlane(
       observation(),
       new Promise<NativeControlPlaneObservation>((resolve) => {
         timer = setTimeout(
-          () =>
+          () => {
+            controller.abort();
             resolve({
               ...base,
               code: 'observation_deadline',
               elapsedMs: Date.now() - start,
               omittedEndpointHosts: 0,
               hosts: [],
-            }),
+            });
+          },
           budgetMs
         );
       }),
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+    controller.abort();
   }
 }
 const runtimeStates = [
@@ -1842,16 +1890,7 @@ export async function failedJourneySource(temporaryRoot: string) {
       entry.name.startsWith('gettok-native-desktop-')
   );
   if (fixtureEntries.length > 16) throw new DiagnosticFault('receipt_limit');
-  for (const item of fixtureEntries) {
-    const entry = path.join(temporaryRoot, item.name);
-    try {
-      if ((await readJson(path.join(entry, 'evidence', 'failed.json'))).passed === false)
-        candidates.push(entry);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-  }
-  if (!candidates.length) {
+  {
     // The joined Go step's own failure output names the original fixture
     // independently of the bounded failed.json writer. Read only a fixed tail
     // of the existing qualification log and compare against enumerated roots.
@@ -1874,7 +1913,11 @@ export async function failedJourneySource(temporaryRoot: string) {
         length += read.bytesRead;
       }
       const lines = bytes.subarray(0, length).toString('utf8').split('\n');
-      if (offset > 0) lines.shift();
+      if (offset > 0) {
+        const preceding = Buffer.alloc(1);
+        const { bytesRead } = await log.read(preceding, 0, 1, offset - 1);
+        if (bytesRead !== 1 || preceding[0] !== 10) lines.shift();
+      }
       for (const item of fixtureEntries) {
         const entry = path.join(temporaryRoot, item.name);
         const marker = 'Native GetTok joined Desktop scenario failed. Evidence: ' +
@@ -1886,6 +1929,17 @@ export async function failedJourneySource(temporaryRoot: string) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     } finally {
       await log?.close();
+    }
+  }
+  if (!candidates.length) {
+    for (const item of fixtureEntries) {
+      const entry = path.join(temporaryRoot, item.name);
+      try {
+        if ((await readJson(path.join(entry, 'evidence', 'failed.json'))).passed === false)
+          candidates.push(entry);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     }
   }
   if (!candidates.length) throw new DiagnosticFault('original_receipt_missing');

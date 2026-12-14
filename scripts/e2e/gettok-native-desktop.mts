@@ -840,10 +840,10 @@ async function run(): Promise<void> {
     await retainDiagnosticEvidence(
       desktop,
       'runtime-control-plane-after-failure.json',
-      async () => ({
+      async (_deadline, signal, elapsedDeadline) => ({
         phase: 'before-desktop-stop',
         // Reserve 500ms of the existing capture window for retaining its timeout.
-        observation: await observeNativeControlPlane(desktop.dirs.data, 4500).catch(() => ({
+        observation: await observeNativeControlPlane(desktop.dirs.data, 4500, signal, elapsedDeadline).catch(() => ({
           phase: 'observer_failed',
         })),
       })
@@ -925,14 +925,18 @@ async function run(): Promise<void> {
           : undefined
       );
     } catch (error) {
-      if (pass)
-        await desktop.evidence('failed.json', {
+      if (pass) {
+        console.error(
+          `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
+        );
+        await retainDiagnosticEvidence(desktop, 'failed.json', () => ({
           ...pass,
           passed: false,
           stage: 'teardown-or-pass-publication',
           upstreamObservation: 'before-cleanup',
           error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
-        });
+        }));
+      }
       throw error;
     }
   }

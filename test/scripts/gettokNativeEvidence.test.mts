@@ -840,7 +840,12 @@ await test('failure follow-up locates the exact owned fixture even without faile
     }), { mode: 0o600 });
     await writeFile(log, 'unrelated ' + marker + '\n', { mode: 0o600 });
     await assert.rejects(failedJourneySource(temporary), { message: 'original_receipt_missing' });
-    await writeFile(log, '\t' + marker + '\n', { mode: 0o600 });
+    const older = path.join(temporary, 'gettok-native-desktop-OLD123');
+    await mkdir(path.join(older, 'evidence'), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(older, 'evidence', 'failed.json'), '{"passed":false}', { mode: 0o600 });
+    const markerLine = '\t' + marker + '\n';
+    const tail = markerLine + 'x'.repeat(256 * 1024 - Buffer.byteLength(markerLine));
+    await writeFile(log, 'prior-line\n' + tail, { mode: 0o600 });
     assert.equal((await failedJourneySource(temporary)).original, root);
     await rm(path.join(root, '.gettok-native-e2e-owner'));
     await assert.rejects(failedJourneySource(temporary), { message: 'owner_unverified' });
@@ -855,18 +860,25 @@ await test('control-plane timeout has publication time inside the existing failu
   const original = fsPromises.realpath;
   const missing = '/TEST-owned-control-plane/data';
   const writes: unknown[] = [];
+  const originalOpen = fsPromises.open;
+  let ownerOpens = 0;
+  t.mock.method(fsPromises, 'open', (...args: Parameters<typeof originalOpen>) => {
+    if (String(args[0]).startsWith('/TEST-owned-control-plane/')) ownerOpens++;
+    return Reflect.apply(originalOpen, fsPromises, args);
+  });
   t.mock.method(fsPromises, 'realpath', async (...args: Parameters<typeof original>) => {
     if (String(args[0]) !== missing) return Reflect.apply(original, fsPromises, args);
     entered.resolve();
     await gate.promise;
-    throw Object.assign(new Error('TEST unavailable path'), { code: 'ENOENT' });
+    return missing;
   });
   syncBuiltinESMExports();
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
   const pending = retainDiagnosticEvidence(
     { evidence: async (_name, value) => { writes.push(value); } },
     'runtime-control-plane-after-failure.json',
-    () => observeNativeControlPlane(missing, 4500)
+    (_deadline, signal, elapsedDeadline) =>
+      observeNativeControlPlane(missing, 4500, signal, elapsedDeadline)
   );
   try {
     await Promise.race([
@@ -878,12 +890,19 @@ await test('control-plane timeout has publication time inside the existing failu
     assert.equal(writes.length, 1);
     assert.equal((writes[0] as { code: string }).code, 'observation_deadline');
     await pending;
+    t.mock.timers.setTime(1000);
+    gate.resolve();
+    await flush();
+    assert.equal(ownerOpens, 0, 'Expired scan must not open an owner marker after rollback');
   } finally {
     gate.resolve();
-    await pending;
-    await flush();
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
+    try {
+      await pending;
+      await flush();
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
   }
 });
 

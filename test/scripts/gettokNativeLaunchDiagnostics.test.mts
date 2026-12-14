@@ -1346,10 +1346,12 @@ await test(
             assert.deepEqual(calls, [[hostTeam, hostRun]]);
           } finally {
             gate.resolve();
-            await failure;
-            if (observed) await observed;
-            t.mock.restoreAll();
-            syncBuiltinESMExports();
+            try {
+              await Promise.allSettled([failure, observed]);
+            } finally {
+              t.mock.restoreAll();
+              syncBuiltinESMExports();
+            }
           }
         }
       );

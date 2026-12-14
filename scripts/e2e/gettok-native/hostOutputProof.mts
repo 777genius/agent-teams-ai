@@ -306,7 +306,8 @@ export async function expectHostOutput(
           return observed && stillObserved;
         },
         Math.max(1, deadline - Date.now()),
-        HOST_RUNTIME_POLL_PAUSE_MS
+        HOST_RUNTIME_POLL_PAUSE_MS,
+        elapsedDeadline
       );
       requireCurrentPoll();
     } finally {
@@ -317,7 +318,12 @@ export async function expectHostOutput(
     await writeProof(`runtime-output-activity-${member}-${token}.json`, {
       stage: 'activity', ...witness,
     });
-    await writeProof(`runtime-response-${member}-${token}.json`, {
+    // This receipt is an observation, not an independently committed pass:
+    // a filesystem rename submitted before expiry cannot be withdrawn.
+    // Only the joined scenario's strict passed.json commits qualification.
+    await writeProof(`runtime-response-observation-${member}-${token}.json`, {
+      diagnosticOnly: true,
+      qualification: 'requires-passed-journey',
       team,
       member,
       token,
