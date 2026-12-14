@@ -7,7 +7,8 @@ export type NativeEvidenceWriter = (
   name: string,
   value: unknown,
   deadline?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  elapsedDeadline?: number
 ) => Promise<void>;
 
 /** One best-effort diagnostic capture. Expiry stays sticky even if the wall clock rolls back. */
@@ -18,6 +19,7 @@ export async function retainDiagnosticEvidence(
 ): Promise<void> {
   const controller = new AbortController();
   const deadline = Date.now() + 5_000;
+  const elapsedDeadline = performance.now() + 5_000;
   let timer: NodeJS.Timeout | undefined;
   try {
     await Promise.race([
@@ -29,8 +31,13 @@ export async function retainDiagnosticEvidence(
       }),
       (async () => {
         const value = await observe(deadline);
-        if (controller.signal.aborted || Date.now() >= deadline) return;
-        await desktop.evidence(name, value, deadline, controller.signal);
+        if (
+          controller.signal.aborted ||
+          Date.now() >= deadline ||
+          performance.now() >= elapsedDeadline
+        )
+          return;
+        await desktop.evidence(name, value, deadline, controller.signal, elapsedDeadline);
       })(),
     ]);
   } catch {
@@ -47,10 +54,15 @@ export async function publishNativeEvidence(
   name: string,
   serialize: () => string,
   deadline?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  elapsedDeadline?: number
 ): Promise<void> {
   const current = () => {
-    if (signal?.aborted || (deadline !== undefined && Date.now() >= deadline))
+    if (
+      signal?.aborted ||
+      (deadline !== undefined && Date.now() >= deadline) ||
+      (elapsedDeadline !== undefined && performance.now() >= elapsedDeadline)
+    )
       throw new Error('Native evidence publication deadline exceeded');
   };
   current();

@@ -210,9 +210,9 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline', 'renam
         });
         syncBuiltinESMExports();
         const persist = desktop.evidence;
-        desktop.evidence = (file, value, deadline?: number) => {
+        desktop.evidence = (file, value, deadline, signal, elapsedDeadline) => {
           suppliedDeadline = deadline;
-          publication = persist(file, value, deadline);
+          publication = persist(file, value, deadline, signal, elapsedDeadline);
           return publication;
         };
         if (expired) t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });

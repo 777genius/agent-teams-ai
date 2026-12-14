@@ -754,13 +754,14 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         /"(?:accessToken|refreshToken|credential|apiKey|api_key)"\s*:\s*"[^"]*"/g,
         '"secret":"[REDACTED]"'
       );
-  const evidence: NativeEvidenceWriter = (name, value, deadline, signal) =>
+  const evidence: NativeEvidenceWriter = (name, value, deadline, signal, elapsedDeadline) =>
     publishNativeEvidence(
       dirs.evidence,
       name,
       () => JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n',
       deadline,
-      signal
+      signal,
+      elapsedDeadline
     );
   const openedFile = path.join(root, 'system-browser-urls.jsonl');
   const opener = path.join(dirs.bin, 'open-browser.mjs');

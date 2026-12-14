@@ -78,9 +78,11 @@ test('real atomic evidence writer refuses a late rename even after clock rollbac
   });
   const capture = retainDiagnosticEvidence(
     {
-      evidence: async (name, value, deadline, signal) => {
+      evidence: async (name, value, deadline, signal, elapsedDeadline) => {
         try {
-          await publishNativeEvidence(directory, name, () => JSON.stringify(value), deadline, signal);
+          await publishNativeEvidence(
+            directory, name, () => JSON.stringify(value), deadline, signal, elapsedDeadline
+          );
           settled.resolve(null);
         } catch (error) {
           settled.resolve(error);
@@ -121,6 +123,33 @@ test('strict writer still publishes complete JSON and reports serialization fail
       (error) => error === original
     );
     assert.deepEqual(await readdir(directory), ['passed.json']);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a late observation cannot publish after a wall-clock rollback before its timer callback', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  let writes = 0;
+  await retainDiagnosticEvidence({ evidence: async () => { writes++; } }, 'failed.json', () => {
+    elapsed = 5000;
+    t.mock.timers.setTime(1000);
+    return { passed: false };
+  });
+  assert.equal(writes, 0);
+});
+
+test('the strict writer rejects an elapsed monotonic deadline independently of the wall clock', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'TEST-native-evidence-'));
+  try {
+    t.mock.method(performance, 'now', () => 5000);
+    await assert.rejects(
+      publishNativeEvidence(directory, 'failed.json', () => '{}', Date.now() + 5000, undefined, 5000),
+      /publication deadline exceeded/
+    );
+    assert.deepEqual(await readdir(directory), []);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

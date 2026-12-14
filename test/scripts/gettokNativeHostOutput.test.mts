@@ -10,6 +10,7 @@ import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRu
 
 import {
   HOST_RUNTIME_POLL_PAUSE_MS,
+  POLL_TIMEOUT_MS,
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import type {
@@ -91,6 +92,7 @@ const initial: TeamAgentRuntimeSnapshot = {
 };
 
 interface FixtureOptions {
+  beforeRuntimeRead?: () => void;
   pendingAttempts?: number;
   pendingInputReads?: number;
   provider?: 'opencode' | 'anthropic';
@@ -171,6 +173,7 @@ function fixture(options: FixtureOptions = {}) {
           });
           if (request.operation === 'runtime.read') {
             runtimeReads++;
+            options.beforeRuntimeRead?.();
             value = structuredClone(runtime);
             if (runtimeReads <= (options.pendingInputReads ?? 0))
               (value as BackendRuntimeSnapshot).inputs = [
@@ -503,4 +506,18 @@ await test('Host output rejects mismatched original command, delivery, custody a
     hasHostRuntimeOutput(expected, receipt, { ...runtime, nativeReady: false }, activity),
     false
   );
+});
+
+await test('a late preliminary runtime response cannot start another full-run bracket or write activity', async (t) => {
+  let clock = 1000;
+  t.mock.method(Date, 'now', () => clock);
+  const f = fixture({ beforeRuntimeRead: () => { clock += POLL_TIMEOUT_MS; } });
+  await assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+    /Timed out/
+  );
+  assert.deepEqual(f.reads().map((entry) => entry.read), ['snapshot', 'team.roster.read', 'command.lookup', 'runtime.read']);
+  assert.equal(f.activityReads(), 0);
+  assert.equal(f.evidence.filter((entry) => entry.value.stage === 'activity').length, 0);
+  assert.equal(f.evidence.at(-1)?.value.stage, 'failed');
 });
