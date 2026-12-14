@@ -1482,6 +1482,15 @@ function aggregatePreparation(
       now += ms;
     },
     path: `launches/${runtimeDigest(launchId)}.json`,
+    readAttempt: () =>
+      store.fenced(() => {
+        const member = store.read<TeamLaunchRecord>(
+          `launches/${runtimeDigest(launchId)}.json`
+        )!.members[0]!;
+        return structuredClone(
+          member.attempts.find((row) => row.attemptId === member.currentAttemptId)!
+        );
+      }),
   };
 }
 
@@ -1502,11 +1511,14 @@ test(
       premature++;
     });
     const opening = a.launch.startMember(binding().memberId)!;
-    await f.entered();
+    const context = await f.entered();
     const original = a.launch.read().members[0]!.attempt;
     assert.equal(original.claimed, false);
     assert.equal(original.noAllocation, true);
     assert.equal(original.reason, 'preparing');
+    assert.ok(context.assertLaunchAttempt);
+    const exactAttempt = a.readAttempt();
+    assert.equal(context.assertLaunchAttempt(exactAttempt, exactAttempt), 'preparing');
     assert.deepEqual(f.targetWrites(), []);
     assert.equal(a.launch.startMember(binding().memberId), opening);
     await assert.rejects(f.owner.openSession({ binding: binding(), config: config() }), held);
@@ -1524,6 +1536,42 @@ test(
     await a.launch.settlePreparations();
   }
 );
+
+for (const fault of ['foreign-attempt', 'expired', 'runtime-denied'] as const)
+  test(
+    'joined Launch and Runtime preparation guard rejects ' + fault + ' without allocation',
+    { timeout: 10000 },
+    async (t) => {
+      const f = fixture(t);
+      f.arm();
+      const a = aggregatePreparation(f);
+      const opening = a.launch.startMember(binding().memberId)!;
+      const context = await f.entered();
+      const original = a.readAttempt();
+      assert.ok(context.assertLaunchAttempt);
+      const check = context.assertLaunchAttempt;
+      assert.equal(check(original, original), 'preparing');
+      if (fault === 'expired') a.advance(30_001);
+      if (fault === 'runtime-denied') f.admit(false);
+      assert.throws(
+        () =>
+          check(
+            original,
+            fault === 'foreign-attempt' ? { ...original, attemptId: 'TEST-foreign' } : original
+          ),
+        fault === 'runtime-denied' ? { code: 'forbidden' } : /Team launch hold/
+      );
+      f.admit(true);
+      assert.throws(() => check(original, original), held, 'Observed loss is sticky');
+      f.release();
+      await opening;
+      await a.launch.settlePreparations();
+      await f.owner.settlePreparations();
+      assert.deepEqual(f.count(), { prepares: 1, opens: 0 });
+      assert.deepEqual(f.targetWrites(), []);
+      a.launch.seal();
+    }
+  );
 
 test(
   'aggregate public abandonment retains the actual unfinished preparation and has no Runtime claim',
@@ -1859,6 +1907,8 @@ for (const hostIncarnation of ['TEST-host', 'TEST-cold-host'])
       const context = await a.f.entered();
       assert.ok(context.launch);
       assert.equal(context.launch.assertAttempt(a.originalAttempt, a.readAttempt()), 'retained');
+      assert.ok(context.assertLaunchAttempt);
+      assert.equal(context.assertLaunchAttempt(a.originalAttempt, a.readAttempt()), 'retained');
       assert.throws(() => context.launch!.assertClaimed(), /Team launch hold/);
       assert.throws(
         () =>
