@@ -14,6 +14,7 @@ import {startGroupChatModelServer} from './group-chat-model-server.ts';
 import {CdpClient} from './comment-notification/cdp.mjs';
 import {readCreateCheckDiagnostics} from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
+import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
 readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
 import {captureWindowsNativeActor, nativeIdentityCommand,
@@ -88,13 +89,9 @@ const model=await startGroupChatModelServer(path.join(f.root,'model.ndjson'),bod
     command:nativeIdentityCommand(request.path,identity,request.marker),
     description:'Disposable Windows native identity proof'}};
 });
-// Preserve only Windows installation plumbing needed for CIM module discovery,
-// as in isolatedEnvironment; keep the TEST profile and local model boundary.
-const windowsModuleEnv=new Set(['programfiles','programfiles(x86)','programw6432',
-'commonprogramfiles','commonprogramfiles(x86)','commonprogramw6432','psmodulepath']);
-const nativeEnv=Object.fromEntries(Object.entries(process.env)
-.filter(([key])=>windowsModuleEnv.has(key.toLowerCase())));
-const env={...nativeEnv,...f.env,
+// Preserve the existing Windows compiler discovery and CIM allowlist only.
+// The disposable TEST profile and local model boundary still override it.
+const env={...windowsNativeToolchainEnvironment(),...f.env,
 ANTHROPIC_BASE_URL:model.baseUrl,ANTHROPIC_API_KEY:'synthetic-owned-key',
 NODE_BINARY:process.execPath,CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS:'180000',
 CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS:'180000',
