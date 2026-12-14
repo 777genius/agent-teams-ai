@@ -88,7 +88,7 @@ const model=await startGroupChatModelServer(path.join(f.root,'model.ndjson'),bod
   return {id:request.toolId,name:bash,input:{
     command:nativeIdentityCommand(request.path,identity,request.marker),
     description:'Disposable Windows native identity proof'}};
-});
+},'claude-sonnet-4-6');
 // Preserve the existing Windows compiler discovery and CIM allowlist only.
 // The disposable TEST profile and local model boundary still override it.
 const env={...windowsNativeToolchainEnvironment(),...f.env,
@@ -418,6 +418,6 @@ if(app?.pid){
   result.appTreePipesClosed=closed.every(Boolean);
   if(!result.appTreePipesClosed){result.cleanupUnconfirmed=true;result.success=false;}
 }
-await model.close().catch(()=>{});await save();
+await model.close().catch(()=>{});result.modelCatalogRequests=model.catalogRequestCount();await save();
 if(result.cleanupUnconfirmed)throw Error('Owned development process tree cleanup unconfirmed');}
 console.log(JSON.stringify({success:result.success,phase:result.phase,realProductTeammateLaunch:result.realProductTeammateLaunch}));
