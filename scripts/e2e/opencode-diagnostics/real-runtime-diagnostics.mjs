@@ -279,6 +279,8 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.claudeStagesTruncated = false;
     }
     if (compatible) {
+      receipt.createCheckDetails = [];
+      receipt.createCheckDetailsTruncated = false;
       receipt.windowsSourceSelectionRefusals = [];
       receipt.windowsSourceSelectionRefusalsTruncated = false;
       receipt.windowsMainAllocationTimings = [];
@@ -489,6 +491,58 @@ export async function readCreateCheckDiagnostics(userData) {
             if (receipt.claudeStages.length > 64) {
               receipt.claudeStages.shift();
               receipt.claudeStagesTruncated = true;
+            }
+            continue;
+          }
+          if (
+            compatible &&
+            row?.v === 1 &&
+            row.process === 'main' &&
+            row.level === 'diagnostic' &&
+            row.namespace === 'IPC:AgentBackend' &&
+            typeof row.message === 'string' &&
+            row.message.startsWith('Create check detail ')
+          ) {
+            const value = JSON.parse(row.message.slice('Create check detail '.length));
+            if (
+              value &&
+              typeof value === 'object' &&
+              !Array.isArray(value) &&
+              Object.keys(value).sort().join(',') === 'reason,site,stage' &&
+              ['capture', 'draft', 'prepare'].includes(value.stage) &&
+              [
+                'invalid',
+                'conflict',
+                'busy',
+                'held',
+                'hold',
+                'unavailable',
+                'invalid-binding',
+                'binding-conflict',
+                'budget-blocked',
+                'shutting-down',
+                'forbidden',
+              ].includes(value.reason) &&
+              [
+                'unknown',
+                'sender-current',
+                'registry',
+                'capture-target',
+                'source-refresh',
+                'runtime-transport',
+                'configured-draft',
+                'model-preparation',
+              ].includes(value.site)
+            ) {
+              receipt.createCheckDetails.push({
+                stage: value.stage,
+                reason: value.reason,
+                site: value.site,
+              });
+              if (receipt.createCheckDetails.length > 16) {
+                receipt.createCheckDetails.shift();
+                receipt.createCheckDetailsTruncated = true;
+              }
             }
             continue;
           }

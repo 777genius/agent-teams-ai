@@ -1,0 +1,98 @@
+// @vitest-environment node
+import { afterAll, expect, it } from 'vitest';
+
+import { addLogSink } from '../../shared/utils/logger';
+
+import { reportCreateCheckRefusal } from './reportCreateCheckRefusal';
+
+import type { LogSinkEntry } from '../../shared/utils/logger';
+
+// These tests exercise refusal observations only. No prepared source, native
+// effect or caller result can be manufactured by the diagnostic reporter.
+const rows: LogSinkEntry[] = [];
+const removeSink = addLogSink((entry) => rows.push(entry));
+afterAll(removeSink);
+
+it('preserves coarse refusal rows and distinguishes a forbidden registry without private frames', () => {
+  const error = Object.assign(new Error('TEST-private-error'), { code: 'forbidden' });
+  error.stack =
+    'TEST-private-error\n    at DesktopBackendFeature.registry$2 (C:/TEST-private-root/token:1:2)';
+  reportCreateCheckRefusal('prepare', error);
+  expect(rows.at(-2)?.args).toEqual(['Create check', { stage: 'prepare', reason: 'unavailable' }]);
+  expect(rows.at(-1)?.args).toEqual([
+    'Create check detail',
+    { stage: 'prepare', reason: 'forbidden', site: 'registry' },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain('TEST-private');
+});
+
+it('classifies the original native Error stack without a caller-provided formatter', () => {
+  function registry() {
+    return Object.assign(new Error('TEST-private-native-error'), { code: 'forbidden' });
+  }
+  reportCreateCheckRefusal('prepare', registry());
+  expect(rows.at(-1)?.args).toEqual([
+    'Create check detail',
+    {
+      stage: 'prepare',
+      reason: 'forbidden',
+      site: 'registry',
+    },
+  ]);
+});
+
+it('projects only closed sender and source-refresh sites', () => {
+  for (const [frame, site] of [
+    ['assertBackendRequestGuard', 'sender-current'],
+    ['DesktopBackendFeature.refreshLaunchConfiguration', 'source-refresh'],
+  ] as const) {
+    const error = Object.assign(new Error('TEST-private'), { code: 'hold' });
+    error.stack = 'TEST-private\n    at ' + frame + ' (TEST-private-path:1:2)';
+    reportCreateCheckRefusal('prepare', error);
+    expect(rows.at(-1)?.args).toEqual([
+      'Create check detail',
+      { stage: 'prepare', reason: 'hold', site },
+    ]);
+  }
+});
+
+it('does not invoke a code getter or retain a failed stack formatter', () => {
+  let getters = 0;
+  let stackGetters = 0;
+  const error = new Error('TEST-private');
+  Object.defineProperty(error, 'code', {
+    get() {
+      getters++;
+      throw new Error('TEST-private');
+    },
+  });
+  Object.defineProperty(error, 'stack', {
+    get() {
+      stackGetters++;
+      throw new Error('TEST-private');
+    },
+  });
+  expect(() => reportCreateCheckRefusal('draft', error)).not.toThrow();
+  expect(getters).toBe(0);
+  expect(stackGetters).toBe(0);
+  expect(rows.at(-1)?.args).toEqual([
+    'Create check detail',
+    { stage: 'draft', reason: 'unavailable', site: 'unknown' },
+  ]);
+});
+
+it('contains sink failures and bounds details without changing ordinary refusal rows', () => {
+  const removeBrokenSink = addLogSink(() => {
+    throw new Error('TEST-private-sink');
+  });
+  try {
+    for (let i = 0; i < 32; i++)
+      expect(() => reportCreateCheckRefusal('capture', new Error('TEST-private'))).not.toThrow();
+  } finally {
+    removeBrokenSink();
+  }
+  const details = rows.filter((row) => row.args[0] === 'Create check detail');
+  expect(rows.filter((row) => row.args[0] === 'Create check detail')).toHaveLength(8);
+  expect(rows.filter((row) => row.args[0] === 'Create check')).toHaveLength(37);
+  expect(JSON.stringify(details)).not.toContain('TEST-private');
+});

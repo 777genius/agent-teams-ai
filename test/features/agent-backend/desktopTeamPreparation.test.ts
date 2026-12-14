@@ -22,7 +22,10 @@ import type {
 } from '../../../src/features/agent-backend/contracts/launch';
 import type { BackendOperationRequest } from '../../../src/features/agent-backend/contracts/operations';
 import type { CapturedTeamModelRequest } from '../../../src/features/agent-backend/main';
-import type { TeamCreateDraft, TeamProvisioningPrepareResult } from '../../../src/shared/types/team';
+import type {
+  TeamCreateDraft,
+  TeamProvisioningPrepareResult,
+} from '../../../src/shared/types/team';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
 
 afterEach(async () => {
@@ -33,7 +36,13 @@ afterEach(async () => {
 
 function fixture() {
   const url = 'http://localhost:5173/';
-  const frame = { url };
+  const frame = {
+    url,
+    isDestroyed: () => false,
+    processId: 101,
+    routingId: 202,
+    frameToken: 'TEST-original-frame',
+  };
   const contents = { mainFrame: frame, isDestroyed: () => false, getURL: () => url };
   const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
@@ -346,9 +355,9 @@ describe('captured Create preparation exception diagnostics', () => {
             : f.event;
         const cwd = stage === 'draft' ? '/TEST/other-workspace' : draft.cwd;
         expect(await prepareDesktopCreatedTeam(event, context, cwd)).toEqual(refusal);
-        expect(entries.map((entry) => entry.args)).toEqual([
-          ['Create check', { stage, reason: 'unavailable' }],
-        ]);
+        expect(
+          entries.filter((entry) => entry.args[0] === 'Create check').map((entry) => entry.args)
+        ).toEqual([['Create check', { stage, reason: 'unavailable' }]]);
         expect(entries[0]?.level).toBe('diagnostic');
         expect(propertyRead).not.toHaveBeenCalled();
         expect(capture).toHaveBeenCalledTimes(stage === 'prepare' ? 1 : 0);
@@ -369,14 +378,20 @@ describe('captured Create preparation exception diagnostics', () => {
       const remove = observe(entries);
       try {
         expect(await prepareDesktopCreatedTeam(f.event, context, draft.cwd)).toEqual(refusal);
-        expect(entries.map(entry => entry.args)).toEqual([
-          ['Create check', { stage: 'prepare',
-            reason: code === 'TEST-private-token' ? 'unavailable' : code }],
+        expect(
+          entries.filter((entry) => entry.args[0] === 'Create check').map((entry) => entry.args)
+        ).toEqual([
+          [
+            'Create check',
+            { stage: 'prepare', reason: code === 'TEST-private-token' ? 'unavailable' : code },
+          ],
         ]);
         expect(JSON.stringify(entries)).not.toContain('TEST-private');
         expect(JSON.stringify(entries)).not.toContain('TEST-secret');
         expect(f.invoke).not.toHaveBeenCalled();
-      } finally { remove(); }
+      } finally {
+        remove();
+      }
     }
   );
 
@@ -384,7 +399,8 @@ describe('captured Create preparation exception diagnostics', () => {
     'preserves an ordinary ready:%s result without a diagnostic',
     async (ready) => {
       const result: TeamProvisioningPrepareResult = { ready, message: 'TEST original result' };
-      const prepare = vi.fn<ReturnType<typeof accountPreparation.createAccountTeamPreparation>>()
+      const prepare = vi
+        .fn<ReturnType<typeof accountPreparation.createAccountTeamPreparation>>()
         .mockResolvedValue(result);
       vi.spyOn(accountPreparation, 'createAccountTeamPreparation').mockReturnValue(prepare);
       const f = fixture();

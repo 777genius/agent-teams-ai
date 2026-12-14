@@ -1157,3 +1157,69 @@ test('compatible profile projects bounded source refusal relations without priva
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// Create refusal detail retains only its original closed phase, code and function category.
+test('compatible Create details preserve authorization category and bound both log files', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'anthropic-compatible-status-state-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userData = path.join(root, 'user-data'),
+    logs = path.join(userData, 'logs');
+  await mkdir(logs, { recursive: true });
+  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+  const line =
+    JSON.stringify({
+      v: 1,
+      process: 'main',
+      level: 'diagnostic',
+      namespace: 'IPC:AgentBackend',
+      message: 'Create check detail ' + JSON.stringify(value),
+    }) + '\n';
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), line.repeat(8));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), line.repeat(16));
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(
+    receipt.createCheckDetails,
+    Array.from({ length: 16 }, () => value)
+  );
+  assert.equal(receipt.createCheckDetailsTruncated, true);
+  assert.deepEqual(receipt.checks, []);
+});
+
+test('Create detail rejects private fields, foreign rows and unrelated profiles', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'anthropic-compatible-status-state-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userData = path.join(root, 'user-data'),
+    logs = path.join(userData, 'logs');
+  await mkdir(logs, { recursive: true });
+  const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+  const row = (value) => ({
+    v: 1,
+    process: 'main',
+    level: 'diagnostic',
+    namespace: 'IPC:AgentBackend',
+    message: 'Create check detail ' + JSON.stringify(value),
+  });
+  const values = [
+    row({ ...valid, stage: 'TEST-private' }),
+    row({ ...valid, reason: 'TEST-private' }),
+    row({ ...valid, site: 'TEST-private-path' }),
+    row({ ...valid, source: 'TEST-private' }),
+    { ...row(valid), namespace: 'TEST-private' },
+    { ...row(valid), process: 'renderer' },
+    { ...row(valid), level: 'warn' },
+    { ...row(valid), v: 2 },
+  ]
+    .map((value) => JSON.stringify(value))
+    .join('\n');
+  await writeFile(path.join(logs, 'app-errors.ndjson'), values);
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.createCheckDetails, []);
+  assert.equal(receipt.createCheckDetailsTruncated, false);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+  const other = await createCheckFixture(t);
+  await writeFile(path.join(other.logs, 'app-errors.ndjson'), JSON.stringify(row(valid)));
+  assert.equal(
+    Object.hasOwn(await readCreateCheckDiagnostics(other.userData), 'createCheckDetails'),
+    false
+  );
+});
