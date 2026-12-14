@@ -172,7 +172,7 @@ jobs:
           native_keyring_pid=$!
           trap 'kill "$native_keyring_pid" 2>/dev/null || true; wait "$native_keyring_pid" 2>/dev/null || true' EXIT
           gdbus wait --session --timeout 20 org.freedesktop.secrets
-          tools/native-postgres.sh "$RUNNER_TEMP/native-joined.test" -test.run '^TestNative(InstalledClientGoBoundary|PaymentEvidenceEmbeddedRoutes|JoinedInputObserver|SubscriptionFixtureCatalog|SubscriptionDesktopJourney)$' -test.v -test.timeout 80m
+          tools/native-postgres.sh "$RUNNER_TEMP/native-joined.test" -test.run '^TestNative(InstalledClientGoBoundary|PaymentEvidenceEmbeddedRoutes|JoinedInputObserver|JoinedDesktopEnv|SubscriptionFixtureCatalog|SubscriptionDesktopJourney)$' -test.v -test.timeout 80m
           NATIVE_RUN
       - name: Observe native runtime after a failed journey
         if: ${{ failure() && steps.native_joined.outcome == 'failure' }}
