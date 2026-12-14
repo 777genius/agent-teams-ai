@@ -33,7 +33,7 @@ function privateValues(
       if (/^https?_proxy$/i.test(key)) {
         // Protected proxy credentials may be printed separately from their URL.
         try {
-          const proxy = new URL(value);
+          const proxy = new URL(value.includes('://') ? value : 'http://' + value);
           if (proxy.username || proxy.password) {
             values.push(value, proxy.username, proxy.password);
             for (const part of [proxy.username, proxy.password]) {

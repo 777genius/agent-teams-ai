@@ -349,3 +349,33 @@ for (const field of ['HTTP_PROXY', 'https_proxy'] as const) {
     assert.deepEqual(f.observations.at(-1), { kind: 'process-output', stream: 'stderr', text: 'tail' });
   });
 }
+
+for (const field of ['HTTP_PROXY', 'https_proxy'] as const) {
+  for (const user of ['TEST_PROXY_USER_CANARY', 'test-proxy-user-canary'] as const) {
+    test('scheme-less ' + field + ' masks original and decoded credentials: ' + user, async () => {
+      const f = fixture();
+      const password = 'TEST_PROXY_PASSWORD%40CANARY', decoded = 'TEST_PROXY_PASSWORD@CANARY';
+      const proxy = user + ':' + password + '@test.invalid:1234';
+      observeMemberProcessStderr(f.child, {
+        profile: { environment: {} }, observeProcessOutput: f.context.observeProcessOutput,
+      }, [], { [field]: proxy });
+      const lines = ['ordinary diagnostic', user, password, decoded, proxy, 'tail'];
+      for (const byte of Buffer.from(lines.join('\n'))) f.child.stderr.write(Buffer.from([byte]));
+      const ended = once(f.child.stderr, 'end'); f.child.stderr.end(); await ended;
+      assert.deepEqual(f.observations.map(value => value.kind === 'process-output' ? value.text : value.kind),
+        ['ordinary diagnostic', '[redacted]', '[redacted]', '[redacted]', '[redacted]', 'tail']);
+    });
+  }
+  for (const proxy of ['test.invalid:1234', 'http://test.invalid:1234'] as const) {
+    test(field + ' retains unauthenticated proxy diagnostics: ' + proxy, async () => {
+      const f = fixture();
+      observeMemberProcessStderr(f.child, {
+        profile: { environment: {} }, observeProcessOutput: f.context.observeProcessOutput,
+      }, [], { [field]: proxy });
+      f.child.stderr.write(['ordinary diagnostic', proxy, 'tail'].join('\n'));
+      const ended = once(f.child.stderr, 'end'); f.child.stderr.end(); await ended;
+      assert.deepEqual(f.observations.map(value => value.kind === 'process-output' ? value.text : value.kind),
+        ['ordinary diagnostic', proxy, 'tail']);
+    });
+  }
+}
