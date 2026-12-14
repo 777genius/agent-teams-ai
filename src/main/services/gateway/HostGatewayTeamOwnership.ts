@@ -22,6 +22,7 @@ import {
   gatewayModel,
   hostLaunchModel,
 } from './HostGatewayModelSelection';
+import { createHostGatewayOwnershipTiming } from './HostGatewayOwnershipTiming';
 import {
   confirmedHostRosterRevision,
   createHostRosterBindingRetirement,
@@ -50,7 +51,7 @@ export type HostReads = Pick<
   | 'assertCurrent'
   | 'connection'
   | 'logicalConnection'
-  | 'product'
+  | 'teamIdentity'
   | 'observeSavedConfiguration'
   | 'savedConfiguration'
 >;
@@ -75,9 +76,9 @@ export function createHostGatewayTeamOwnership(
     );
     const teams = await Promise.all(
       [...selections].map(async (selection) => {
-        const product = await reads.product(selection);
-        product.assertCurrent();
-        return { selection, name: product.data.teamName };
+        const identity = await reads.teamIdentity(selection);
+        identity.assertCurrent();
+        return { selection, name: identity.data.teamName };
       })
     );
     reads.assertCurrent();
@@ -113,13 +114,21 @@ export function createHostGatewayTeamOwnership(
           assertCurrent: () => undefined,
         };
       }
+      const observe = createHostGatewayOwnershipTiming();
+      observe('capture-started');
       const captured = await capture();
+      observe('capture-returned');
       const reads = requireReads(captured);
       const binding = reads.logicalConnection(reads.connection(selection));
       const logical = hostTeamSelectionKey(binding.handle.handleId);
-      const product = await reads.product(logical);
-      product.assertCurrent();
-      const owner = await find(reads, product.data.teamName);
+      observe('binding-returned');
+      observe('identity-started');
+      const identity = await reads.teamIdentity(logical);
+      identity.assertCurrent();
+      observe('identity-returned');
+      observe('uniqueness-started');
+      const owner = await find(reads, identity.data.teamName);
+      observe('uniqueness-returned');
       if (!owner || owner.selection !== logical)
         throw new Error('Host team ownership changed. Refresh and retry.');
       return {
@@ -128,7 +137,7 @@ export function createHostGatewayTeamOwnership(
         ownershipSelection: logical,
         assertCurrent: () => {
           reads.assertCurrent();
-          product.assertCurrent();
+          identity.assertCurrent();
         },
       };
     },

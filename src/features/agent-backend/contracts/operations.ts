@@ -212,6 +212,8 @@ export interface BackendOperationPayloads
   'tasks.list': { deleted?: true; cursor?: string };
   'tasks.inventory': import('./taskInventory').BackendTaskInventoryQuery;
   'team.snapshot': { cursor?: string };
+  /** Fresh owner-authorized immutable binding name; no product history or launch authority. */
+  'team.identity.read': Record<string, never>;
   'team.messages.page': { cursor?: string; limit?: number; groupChatId?: string };
   'team.changes.read': { cursor?: string };
   'team.roster.read': Record<string, never>;
@@ -550,6 +552,7 @@ export type BackendOperationResult =
         | BackendTeamSessionPage
         | BackendLeadActivity
         | BackendLeadContext
+        | { kind: 'team_identity'; teamName: string }
         | BackendTeamSnapshot
         | AutonomousGoalStatus
         | import('./projectContext').BackendProjectContextSnapshot

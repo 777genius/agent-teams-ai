@@ -403,6 +403,7 @@ export function createTeamHost(
         | 'getTask'
         | 'listTasks'
         | 'snapshot'
+        | 'identity.read'
         | 'review-flow.read'
         | 'goal.control'
         | 'messages.page'
@@ -692,6 +693,7 @@ export function createTeamHost(
         'team.task.get': method('getTask'),
         'team.tasks.list': method('listTasks'),
         'team.snapshot': method('snapshot'),
+        'team.identity.read': method('identity.read'),
         'team.goal.control': method('goal.control'),
         'team.review-flow.read': method('review-flow.read'),
         'team.messages.page': method('messages.page'),

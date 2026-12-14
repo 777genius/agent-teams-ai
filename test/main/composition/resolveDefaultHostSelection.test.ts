@@ -14,9 +14,7 @@ import { dirname, join } from 'node:path';
 
 import { staticCodexDefaultLaunchModel } from '@features/codex-model-catalog/main';
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
-import {
-  captureManagedProviderRuntimePreferences,
-} from '@features/runtime-provider-management/main/readiness';
+import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 import {
   loadPreviousHostSelection,
   writeCurrentHostSelection,
@@ -144,14 +142,16 @@ describe('resolveDefaultHostSelection', () => {
     const assertCurrent = vi.fn(() => {
       if (!current) throw new Error('TEST original foreground changed');
     });
-    const result = await resolveDefaultHostSelection(input({
-      resolveClaude: async () => {
-        current = false;
-        return '/TEST/claude';
-      },
-      prepare,
-      assertCurrent,
-    }));
+    const result = await resolveDefaultHostSelection(
+      input({
+        resolveClaude: async () => {
+          current = false;
+          return '/TEST/claude';
+        },
+        prepare,
+        assertCurrent,
+      })
+    );
     expect(result).toEqual({ selected: null, reason: 'selection-failed' });
     expect(assertCurrent).toHaveBeenCalledTimes(1);
     expect(prepare).not.toHaveBeenCalled();
@@ -169,6 +169,9 @@ describe('resolveDefaultHostSelection', () => {
     const capture = vi
       .spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled')
       .mockResolvedValue(embedded);
+    vi.spyOn(OpenCodeV2SupportInstaller.prototype, 'captureExecutor').mockResolvedValue(
+      '/support/bun'
+    );
     const prepare = vi.fn(() => ({ path: '/p', sha256: 'b'.repeat(64) }));
     expect(
       await resolveDefaultHostSelection(
@@ -183,6 +186,7 @@ describe('resolveDefaultHostSelection', () => {
     expect(capture).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
     expect(prepare).toHaveBeenCalledWith(
       expect.objectContaining({
+        opencodePath: '/support/bun',
         opencodeProtocolRevision: '2.1.4',
         opencodeV2: { ...embedded, externalDirectory: 'deny' },
       })
@@ -271,7 +275,8 @@ describe('resolveDefaultHostSelection', () => {
     };
     const hostRoot = join(selection.userDataPath, 'agent-backend', 'host');
     writeCurrentHostSelection(
-      hostRoot, writeImmutableHostSnapshot(hostRoot, 'descriptor', JSON.stringify(descriptor))
+      hostRoot,
+      writeImmutableHostSnapshot(hostRoot, 'descriptor', JSON.stringify(descriptor))
     );
     return retainedSelection(selection);
   };
@@ -287,7 +292,9 @@ describe('resolveDefaultHostSelection', () => {
       const globalRoot = join(homeDir, 'managed', 'opencode');
       const globalPath = join(globalRoot, 'global-runtime-preferences.json');
       const saved = {
-        schemaVersion: 2, defaultModelId: 'TEST-provider/saved', updatedAt: null,
+        schemaVersion: 2,
+        defaultModelId: 'TEST-provider/saved',
+        updatedAt: null,
         modelLimitOverrides: {
           'TEST-provider/saved': { contextTokens: 8192, outputTokens: 1024, updatedAt: null },
         },
@@ -297,7 +304,8 @@ describe('resolveDefaultHostSelection', () => {
         model: 'TEST-provider/native',
         provider: { 'TEST-provider': { options: { baseURL: 'https://TEST-native.invalid/v1' } } },
       });
-      if (connected) writeJson(authPath, { 'TEST-provider': { type: 'api', key: 'TEST-native-key' } });
+      if (connected)
+        writeJson(authPath, { 'TEST-provider': { type: 'api', key: 'TEST-native-key' } });
       writeJson(foreignPreferences, { schemaVersion: 2, defaultModelId: 'TEST-provider/foreign' });
       writeJson(globalPath, saved);
       const paths = [configPath, foreignPreferences, globalPath, ...(connected ? [authPath] : [])];
@@ -326,21 +334,24 @@ describe('resolveDefaultHostSelection', () => {
     const { selection, homeDir } = stageLocalOpenCode();
     await prepareLocalSelection(selection);
     const original = retainLegacyNativeSelection(selection);
-    const before = [original.selection.path, original.profileSelection.path].map(
-      (path) => readFileSync(path)
+    const before = [original.selection.path, original.profileSelection.path].map((path) =>
+      readFileSync(path)
     );
     const originalRow = nativeManagement(original);
     expect(originalRow).not.toHaveProperty('preferences');
     const upgraded = await prepareLocalSelection(selection);
     expect(nativeManagement(upgraded)).toEqual({
       ...originalRow,
-      preferences: { projectRoot: null, globalRoot: realpathSync(join(homeDir, 'managed', 'opencode')) },
+      preferences: {
+        projectRoot: null,
+        globalRoot: realpathSync(join(homeDir, 'managed', 'opencode')),
+      },
     });
     expect(upgraded.profileSelection).toEqual(original.profileSelection);
     expect(upgraded.selection).not.toEqual(original.selection);
-    expect([original.selection.path, original.profileSelection.path].map(
-      (path) => readFileSync(path)
-    )).toEqual(before);
+    expect(
+      [original.selection.path, original.profileSelection.path].map((path) => readFileSync(path))
+    ).toEqual(before);
     expect(() => original.assertCurrent()).not.toThrow();
     expect((await prepareLocalSelection(selection)).selection).toEqual(upgraded.selection);
   });
@@ -352,15 +363,19 @@ describe('resolveDefaultHostSelection', () => {
       await prepareLocalSelection(selection);
       const original = retainLegacyNativeSelection(selection);
       const row = nativeManagement(original);
-      const before = [original.selection.path, original.profileSelection.path].map(
-        (path) => readFileSync(path)
+      const before = [original.selection.path, original.profileSelection.path].map((path) =>
+        readFileSync(path)
       );
       let current = selection;
       if (state === 'missing') {
         rmSync(retainedBinary);
         const claude = join(root, 'TEST-claude');
         writeFileSync(claude, 'TEST-other-provider-not-executed');
-        current = { ...selection, resolveOpenCode: async () => null, resolveClaude: async () => claude };
+        current = {
+          ...selection,
+          resolveOpenCode: async () => null,
+          resolveClaude: async () => claude,
+        };
       } else {
         vi.stubEnv('XDG_DATA_HOME', join(homeDir, 'TEST-changed-native-root'));
       }
@@ -370,9 +385,9 @@ describe('resolveDefaultHostSelection', () => {
         expect.objectContaining({ profileId: row.profileId, blocked: true })
       );
       expect(nativeManagement(retainedSelection(selection))).not.toHaveProperty('preferences');
-      expect([original.selection.path, original.profileSelection.path].map(
-        (path) => readFileSync(path)
-      )).toEqual(before);
+      expect(
+        [original.selection.path, original.profileSelection.path].map((path) => readFileSync(path))
+      ).toEqual(before);
       expect(() => original.assertCurrent()).not.toThrow();
     }
   );
@@ -385,29 +400,47 @@ describe('resolveDefaultHostSelection', () => {
         const directory = join(root, 'TEST-support-' + marker);
         mkdirSync(directory);
         return {
-          version: '2.1.4' as const, directory: realpathSync(directory),
+          version: '2.1.4' as const,
+          directory: realpathSync(directory),
           manifestSha256: marker.repeat(64),
           platform: process.platform as 'darwin' | 'linux' | 'win32',
           arch: process.arch as 'arm64' | 'x64',
         };
       };
+      // Repair keeps the independently captured executor stable. The native CLI
+      // still selects generation; preference ownership must survive graph replacement.
+      if (repair) {
+        const executor = join(root, 'TEST-qualified-v2-executor');
+        writeFileSync(executor, 'TEST qualified Bun fixture', { mode: 0o755 });
+        vi.spyOn(OpenCodeV2SupportInstaller.prototype, 'captureExecutor').mockResolvedValue(
+          realpathSync(executor)
+        );
+      }
       const initialSupport = repair ? support('a') : undefined;
       const capture = initialSupport
-        ? vi.spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled').mockResolvedValue(initialSupport)
+        ? vi
+            .spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled')
+            .mockResolvedValue(initialSupport)
         : undefined;
       const current = repair
-        ? { ...selection, resolveOpenCode: async () => ({ path: retainedBinary, version: '2.1.4' }) }
+        ? {
+            ...selection,
+            resolveOpenCode: async () => ({ path: retainedBinary, version: '2.1.4' }),
+          }
         : selection;
       const original = await prepareLocalSelection(current);
       const originalRow = nativeManagement(original);
-      const originalSeed = original.profile.management!.find((row) => row.profileId === originalRow.profileId)!;
-      const before = [original.selection.path, original.profileSelection.path].map(
-        (path) => readFileSync(path)
+      const originalSeed = original.profile.management!.find(
+        (row) => row.profileId === originalRow.profileId
+      )!;
+      const before = [original.selection.path, original.profileSelection.path].map((path) =>
+        readFileSync(path)
       );
       const otherRoot = join(homeDir, 'TEST-other-app-root');
       vi.stubEnv('CLAUDE_MULTIMODEL_DATA_HOME', otherRoot);
       writeJson(join(otherRoot, 'opencode', 'global-runtime-preferences.json'), {
-        schemaVersion: 2, defaultModelId: 'TEST-provider/other',
+        schemaVersion: 2,
+        defaultModelId: 'TEST-provider/other',
       });
       const repairedSupport = repair ? support('b') : undefined;
       if (repairedSupport) capture!.mockResolvedValue(repairedSupport);
@@ -417,18 +450,24 @@ describe('resolveDefaultHostSelection', () => {
       expect(retainedRow.configRevision).toBe(originalRow.configRevision);
       expect(retainedRow.owner).toEqual(originalRow.owner);
       if (repairedSupport) {
-        const seed = retained.profile.management!.find((row) => row.profileId === retainedRow.profileId)!;
+        const seed = retained.profile.management!.find(
+          (row) => row.profileId === retainedRow.profileId
+        )!;
         expect(seed).toMatchObject({
-          nativeGeneration: 'v2', profileId: originalSeed.profileId,
+          nativeGeneration: 'v2',
+          profileId: originalSeed.profileId,
           configRevision: originalSeed.configRevision,
-          embedded: { directory: repairedSupport.directory, manifestSha256: repairedSupport.manifestSha256 },
+          embedded: {
+            directory: repairedSupport.directory,
+            manifestSha256: repairedSupport.manifestSha256,
+          },
         });
       } else {
         expect(retained.selection).toEqual(original.selection);
       }
-      expect([original.selection.path, original.profileSelection.path].map(
-        (path) => readFileSync(path)
-      )).toEqual(before);
+      expect(
+        [original.selection.path, original.profileSelection.path].map((path) => readFileSync(path))
+      ).toEqual(before);
       expect(() => original.assertCurrent()).not.toThrow();
     }
   );
@@ -848,38 +887,71 @@ describe('resolveDefaultHostSelection', () => {
     }
   );
 
-  it.each([false, true])('first Codex lookup uses private network values only while the original remains current (lost=%s)', async lost => {
-    const { selection } = stageLocalOpenCode();
-    const codexHome = join(root, 'TEST-network-codex-home'); mkdirSync(codexHome);
-    vi.stubEnv('CODEX_HOME', codexHome);
-    const binary = join(root, 'native', 'codex'); writeFileSync(binary, 'TEST-codex');
-    let current = true, checks = 0;
-    const captureRuntimeTransport: NonNullable<DefaultHostSelectionInput['captureRuntimeTransport']> = () => ({
-      material: { version: 1,
-        platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
-        environment: { HTTPS_PROXY: 'http://TEST-user:TEST-default-private@127.0.0.1:9',
-          HTTP_PROXY: '', SSL_CERT_FILE: join(root, 'TEST-private-ca.pem') } },
-      assertCurrent() { checks++; if (!current) throw new Error('TEST original transport changed'); },
-    });
-    const readCodexDefaultModel = vi.fn(async ({ env }: { env: Record<string, string> }) => {
-      expect(env).toMatchObject({ CODEX_HOME: realpathSync(codexHome), HTTP_PROXY: '',
-        HTTPS_PROXY: 'http://TEST-user:TEST-default-private@127.0.0.1:9', SSL_CERT_FILE: join(root, 'TEST-private-ca.pem') });
-      expect(env).not.toHaveProperty('TEST_UNRELATED');
-      if (lost) current = false;
-      return 'TEST-private-live-default';
-    });
-    const result = await resolveDefaultHostSelection({ ...selection, resolveOpenCode: async () => null,
-      resolveCodex: async () => binary, codexVersion: async () => '0.162.0', readCodexDefaultModel,
-      captureRuntimeTransport });
-    expect(result.selected).not.toBeNull();
-    expect(readCodexDefaultModel).toHaveBeenCalledTimes(1);
-    expect(checks).toBeGreaterThanOrEqual(2);
-    const saved = loadPreviousHostSelection(join(selection.userDataPath, 'agent-backend', 'host'))!;
-    expect(saved.profile.runtime?.providerTemplates?.find(row => row.provider === 'codex')?.model)
-      .toBe(lost ? staticCodexDefaultLaunchModel() : 'TEST-private-live-default');
-    expect(JSON.stringify(saved.profile)).not.toContain('TEST-default-private');
-    expect(JSON.stringify(saved.profile)).not.toContain('TEST-private-ca.pem');
-  });
+  it.each([false, true])(
+    'first Codex lookup uses private network values only while the original remains current (lost=%s)',
+    async (lost) => {
+      const { selection } = stageLocalOpenCode();
+      const codexHome = join(root, 'TEST-network-codex-home');
+      mkdirSync(codexHome);
+      vi.stubEnv('CODEX_HOME', codexHome);
+      const binary = join(root, 'native', 'codex');
+      writeFileSync(binary, 'TEST-codex');
+      let current = true,
+        checks = 0;
+      const captureRuntimeTransport: NonNullable<
+        DefaultHostSelectionInput['captureRuntimeTransport']
+      > = () => ({
+        material: {
+          version: 1,
+          platform:
+            process.platform === 'win32'
+              ? 'win32'
+              : process.platform === 'darwin'
+                ? 'darwin'
+                : 'linux',
+          environment: {
+            HTTPS_PROXY: 'http://TEST-user:TEST-default-private@127.0.0.1:9',
+            HTTP_PROXY: '',
+            SSL_CERT_FILE: join(root, 'TEST-private-ca.pem'),
+          },
+        },
+        assertCurrent() {
+          checks++;
+          if (!current) throw new Error('TEST original transport changed');
+        },
+      });
+      const readCodexDefaultModel = vi.fn(async ({ env }: { env: Record<string, string> }) => {
+        expect(env).toMatchObject({
+          CODEX_HOME: realpathSync(codexHome),
+          HTTP_PROXY: '',
+          HTTPS_PROXY: 'http://TEST-user:TEST-default-private@127.0.0.1:9',
+          SSL_CERT_FILE: join(root, 'TEST-private-ca.pem'),
+        });
+        expect(env).not.toHaveProperty('TEST_UNRELATED');
+        if (lost) current = false;
+        return 'TEST-private-live-default';
+      });
+      const result = await resolveDefaultHostSelection({
+        ...selection,
+        resolveOpenCode: async () => null,
+        resolveCodex: async () => binary,
+        codexVersion: async () => '0.162.0',
+        readCodexDefaultModel,
+        captureRuntimeTransport,
+      });
+      expect(result.selected).not.toBeNull();
+      expect(readCodexDefaultModel).toHaveBeenCalledTimes(1);
+      expect(checks).toBeGreaterThanOrEqual(2);
+      const saved = loadPreviousHostSelection(
+        join(selection.userDataPath, 'agent-backend', 'host')
+      )!;
+      expect(
+        saved.profile.runtime?.providerTemplates?.find((row) => row.provider === 'codex')?.model
+      ).toBe(lost ? staticCodexDefaultLaunchModel() : 'TEST-private-live-default');
+      expect(JSON.stringify(saved.profile)).not.toContain('TEST-default-private');
+      expect(JSON.stringify(saved.profile)).not.toContain('TEST-private-ca.pem');
+    }
+  );
 
   it('captures the Codex account live default only once and never over the configured model', async () => {
     const { selection } = stageLocalOpenCode();

@@ -298,7 +298,10 @@ export async function requestWithLocalModelReadiness(
         throw new BackendRoutingError('hold', 'unknown');
       return raw;
     }
-    const budget = preparation ?? command.requestBudget ?? captureRequestReadinessBudget(routing.requestTimeoutMs);
+    const budget =
+      preparation ??
+      command.requestBudget ??
+      captureRequestReadinessBudget(routing.requestTimeoutMs);
     assertBackendRequestGuard(command.guard);
     readinessRemaining(budget);
     if (!definition) return held();
@@ -336,7 +339,8 @@ export async function requestWithLocalModelReadiness(
     : undefined;
   if (knownProvider === 'claude' || knownProvider === 'anthropic' || knownProvider === 'codex')
     return (await acquire()).request(handle, command);
-  const budget = preparation ?? command.requestBudget ?? captureRequestReadinessBudget(routing.requestTimeoutMs);
+  const budget =
+    preparation ?? command.requestBudget ?? captureRequestReadinessBudget(routing.requestTimeoutMs);
   assertBackendRequestGuard(command.guard);
   readinessRemaining(budget);
   const router = await acquire();

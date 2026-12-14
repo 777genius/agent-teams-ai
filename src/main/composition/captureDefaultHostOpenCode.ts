@@ -9,6 +9,14 @@ import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer
 
 import type { HostSelectionInputs } from './prepareHostSelection';
 
+/**
+ * captureDefaultHostOpenCode.ts selects the resources for normal OpenCode Host
+ * startup. The measured CLI determines generation eligibility. V1 retains that
+ * CLI, while V2 requires its verified engine graph and separate qualified Bun
+ * executor. Missing delivery keeps explicit support repair available.
+ */
+
+/** Selection carries execution resources while provider accounts retain their original namespaces. */
 type Selection = Pick<
   HostSelectionInputs,
   'opencodePath' | 'opencodeProtocolRevision' | 'opencodeV2'
@@ -17,12 +25,19 @@ type Selection = Pick<
 /** Only a qualified native V2 with missing or corrupt delivery permits support-only recovery. */
 export class DefaultHostOpenCodeSupportUnavailable extends Error {}
 
-/** The delivery owner verifies every support file; a native version alone cannot select V2. */
+/**
+ * captureDefaultHostOpenCode captures execution resources for the measured native CLI.
+ * V2 requires both the selected platform's engine graph and its pinned executor;
+ * unavailable support refuses selection without substituting PATH or the CLI.
+ */
 export async function captureDefaultHostOpenCode(
   binary: { path: string; version: string } | null | undefined,
   platform: NodeJS.Platform,
   arch: string,
-  support: Pick<OpenCodeV2SupportInstaller, 'captureInstalled'> = new OpenCodeV2SupportInstaller({
+  support: Pick<
+    OpenCodeV2SupportInstaller,
+    'captureInstalled' | 'captureExecutor'
+  > = new OpenCodeV2SupportInstaller({
     platform,
     arch,
   })
@@ -47,8 +62,15 @@ export async function captureDefaultHostOpenCode(
     throw new DefaultHostOpenCodeSupportUnavailable(
       'OpenCode V2 support does not match the selected platform and engine'
     );
+  // A CLI executable selects the generation but cannot execute the embedded engine.
+  // Capture its separately delivered Bun only after the engine graph is verified.
+  const executorPath = await support.captureExecutor(native.version).catch(() => {
+    throw new DefaultHostOpenCodeSupportUnavailable(
+      'OpenCode V2 executor must be installed or repaired'
+    );
+  });
   return {
-    opencodePath: binary.path,
+    opencodePath: executorPath,
     opencodeProtocolRevision: embedded.version,
     opencodeV2: { ...embedded, externalDirectory: 'deny' },
   };

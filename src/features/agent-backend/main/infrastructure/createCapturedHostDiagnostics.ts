@@ -115,6 +115,12 @@ export function createCapturedHostDiagnostics(hostPid: () => number | undefined)
           ...observation,
           hostPid: pid,
         });
+    },
+    (observation) => {
+      createLogger('Host:WindowsLaunch').diagnostic(
+        'elapsedMs' in observation ? 'Windows preallocation timing' : 'Windows launch refusal',
+        observation
+      );
     }
   );
 }

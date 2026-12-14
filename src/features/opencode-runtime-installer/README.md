@@ -29,15 +29,29 @@ is reported as incompatible for legacy use, with its selected path, version,
 manifest and bytes preserved. Captured Host selection retains its existing
 verification and publication contract independently.
 
-External V2 support is an optional ZIP delivery pinned by the runtime lock. The
-main support installer streams verified archive records into immutable UUID
-instances and atomically publishes a per-descriptor location receipt. Native
-selection and authentication remain separate. A support-only install/repair
-uses the existing Install transport with `supportOnly: true`; native Update
-keeps its existing intent. Status checks only support metadata and helper
-availability. Every install/repair and runtime acquisition verifies actual bytes.
-An absent external descriptor retains the old bundled runtime mode; malformed
-or incomplete new metadata fails closed. Focused coverage is in
+External V2 support keeps these resources distinct:
+
+| Resource        | Selection and custody                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Native CLI      | Discovery measures the installed CLI and selects the supported generation. V1 executes that CLI.                       |
+| V2 engine graph | The optional support descriptor pins the complete graph manifest and platform delivery.                                |
+| V2 executor     | The support installer captures a separate Bun executable whose bytes match the same platform's qualified base runtime. |
+
+Normal V2 Host startup uses the verified executor to run the embedded JavaScript
+engine. No ambient Bun or legacy runtime launcher participates in this selection.
+The existing Install transport with `supportOnly: true` acquires both the graph
+and executor; native Update retains its existing intent. Executor archives come
+from the official Bun release, with archive and binary digests in `runtime.lock.json`.
+The required version comes from the existing platform support descriptor. Updating
+those pins requires matching the official binary to the checksum-verified base archive.
+
+Each delivery publishes an immutable UUID instance before updating its location
+receipt. Running owners retain their original paths. Status checks graph metadata
+and helper availability plus complete executor bytes; source capture and repair
+also verify every graph file. Missing or corrupt support stays unavailable, and
+repair preserves the selected native CLI and credentials. An absent external
+descriptor retains the old bundled runtime mode; malformed or incomplete new
+metadata fails closed. Focused coverage is in
 `test/features/opencode-runtime-installer/v2Support.test.ts` and the existing
 installer, quick-connect, environment, and packaged-runtime suites.
 

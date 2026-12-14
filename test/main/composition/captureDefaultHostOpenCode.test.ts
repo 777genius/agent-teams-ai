@@ -1,11 +1,11 @@
-import {
-  captureDefaultHostOpenCode,
-  DefaultHostOpenCodeSupportUnavailable,
-} from '@main/composition/captureDefaultHostOpenCode';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { getOpenCodeV2EngineVersion } from '@features/opencode-compatibility';
+import {
+  captureDefaultHostOpenCode,
+  DefaultHostOpenCodeSupportUnavailable,
+} from '@main/composition/captureDefaultHostOpenCode';
 import { describe, expect, it, vi } from 'vitest';
 
 const delivery = {
@@ -17,6 +17,7 @@ const delivery = {
 } as const;
 
 describe('captureDefaultHostOpenCode', () => {
+  const captureExecutor = vi.fn(async () => '/support/bun');
   const supportsAmbientV2 = Boolean(getOpenCodeV2EngineVersion('2.1.4'));
   it.skipIf(!supportsAmbientV2)(
     'captures the qualified engine through the full installed-delivery verification API',
@@ -27,16 +28,34 @@ describe('captureDefaultHostOpenCode', () => {
           { path: '/native/opencode', version: '2.1.4' },
           'darwin',
           'arm64',
-          { captureInstalled }
+          { captureInstalled, captureExecutor }
         )
       ).toEqual({
-        opencodePath: '/native/opencode',
+        opencodePath: '/support/bun',
         opencodeProtocolRevision: '2.1.4',
         opencodeV2: { ...delivery, externalDirectory: 'deny' },
       });
       expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
     }
   );
+
+  // The engine may already be installed while its executor is absent or corrupt.
+  // This protects normal startup from silently substituting the selected CLI or PATH.
+  it.skipIf(!supportsAmbientV2)('requires the qualified executor after graph capture', async () => {
+    await expect(
+      captureDefaultHostOpenCode(
+        { path: '/native/opencode', version: '2.1.4' },
+        'darwin',
+        'arm64',
+        {
+          captureInstalled: async () => delivery,
+          captureExecutor: async () => {
+            throw new Error('missing executor');
+          },
+        }
+      )
+    ).rejects.toBeInstanceOf(DefaultHostOpenCodeSupportUnavailable);
+  });
 
   it.skipIf(!supportsAmbientV2).each(['missing', 'corrupt'])(
     'refuses %s delivery without replacing the selected native generation',
@@ -49,7 +68,7 @@ describe('captureDefaultHostOpenCode', () => {
           { path: '/native/opencode', version: '2.1.4' },
           'darwin',
           'arm64',
-          { captureInstalled }
+          { captureInstalled, captureExecutor }
         )
       ).rejects.toBeInstanceOf(DefaultHostOpenCodeSupportUnavailable);
     }
@@ -60,6 +79,7 @@ describe('captureDefaultHostOpenCode', () => {
     await expect(
       captureDefaultHostOpenCode({ path: '/native/opencode', version: '2.1.4' }, 'linux', 'arm64', {
         captureInstalled,
+        captureExecutor,
       })
     ).resolves.toEqual({});
     expect(captureInstalled).not.toHaveBeenCalled();
@@ -71,7 +91,10 @@ describe('captureDefaultHostOpenCode', () => {
         { path: '/native/opencode', version: '2.1.4' },
         'darwin',
         'arm64',
-        { captureInstalled: async () => ({ ...delivery, platform: 'linux' as const }) }
+        {
+          captureInstalled: async () => ({ ...delivery, platform: 'linux' as const }),
+          captureExecutor,
+        }
       )
     ).rejects.toThrow('does not match');
   });
@@ -82,6 +105,7 @@ describe('captureDefaultHostOpenCode', () => {
       expect(
         await captureDefaultHostOpenCode({ path: '/native/opencode', version }, 'darwin', 'arm64', {
           captureInstalled,
+          captureExecutor,
         })
       ).toEqual({ opencodePath: '/native/opencode', opencodeProtocolRevision: version });
     expect(captureInstalled).not.toHaveBeenCalled();
@@ -93,6 +117,7 @@ describe('captureDefaultHostOpenCode', () => {
       expect(
         await captureDefaultHostOpenCode({ path: '/native/opencode', version }, 'darwin', 'arm64', {
           captureInstalled,
+          captureExecutor,
         })
       ).toEqual({});
     expect(captureInstalled).not.toHaveBeenCalled();

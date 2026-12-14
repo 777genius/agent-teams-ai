@@ -1304,3 +1304,66 @@ test('failure of the original refusal publisher cannot replace a currentness thr
     await f.close();
   }
 });
+
+// A settled launcher loses its captured owner before the next allocation.
+// Main must preserve refusal and report only completed guards before native staging.
+test('allocation checkpoints identify original owner refusal before any native port', async () => {
+  const launcher = launcherFixture();
+  const phases: string[] = [];
+  let changed = false;
+  const owner = new RetainedWindowsCustody({
+    ...launcher.options,
+    assertOriginal: () => {
+      launcher.options.assertOriginal();
+      if (changed) throw new Error('TEST original source lost');
+    },
+    observeAllocation: (phase) => phases.push(phase),
+    selectBroker: () => assert.fail('Refused launcher cannot select a broker'),
+    createPort: () => assert.fail('Refused launcher cannot allocate a native port'),
+    verifyLaunch: async () => assert.fail('Refused launcher cannot prepare a native root'),
+  });
+  try {
+    const port = owner.attach({
+      profileId: 'TEST-profile',
+      originalLauncherSource: launcher.originalLauncherSource,
+      binding: { ...binding, mainEpoch: owner.mainEpoch },
+      signal: new AbortController().signal,
+      hostExited: new Promise<void>(() => {}),
+    });
+    const pair = await launcher.qualify(port);
+    changed = true;
+    await assert.rejects(
+      async () =>
+        port.handle({
+          operation: 'allocate',
+          capability: 'TEST-original',
+          owner: {
+            teamIncarnation: 'TEST-team',
+            runId: 'TEST-run',
+            laneId: 'TEST-member',
+            processGeneration: '00112233-4455-6677-8899-aabbccddeeff',
+          },
+          launcher: pair,
+          brokerRef: 'b'.repeat(64),
+          executableSha256: 'c'.repeat(64),
+          launchSha256: 'd'.repeat(64),
+          launchBytes: 1,
+          budgetMs: 1000,
+        }),
+      /Original native custody unavailable/
+    );
+    assert.deepEqual(phases, [
+      'entered',
+      'attachment-returned',
+      'admission-returned',
+      'launcher-started',
+      'launcher-pair-returned',
+      'launcher-material-returned',
+    ]);
+  } finally {
+    // The refused allocation retained no native process. Close its original owner
+    // before removing the private fixture, preserving normal physical custody ordering.
+    assert.equal(await owner.close(), true);
+    launcher.close();
+  }
+});

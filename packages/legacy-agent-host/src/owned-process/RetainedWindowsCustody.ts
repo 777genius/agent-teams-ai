@@ -1,3 +1,11 @@
+import { createWindowsAllocationTiming } from './RetainedWindowsAllocation.js';
+import type {
+  Selection,
+  Attachment,
+  Allocation,
+  LauncherMaterial,
+  WindowsAllocationPhase,
+} from './RetainedWindowsAllocation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
@@ -15,7 +23,6 @@ import { RetainedWindowsServices } from './RetainedWindowsServices.js';
 import { isHostServiceCall } from './retainedServiceContracts.js';
 
 import type { Readable } from 'node:stream';
-import type { NativeProcessProfile } from '../composition/nativeProcessProfile.js';
 import type {
   HostLauncherSourceSelection,
   RuntimeSourceProcessOrigin,
@@ -24,17 +31,8 @@ import type {
   CapturedHostFingerprintIdentity,
   HostFingerprintIdentity,
 } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { OwnedLaunchPort, ResolvedLaunchSpec } from './contract.js';
 import type {
-  OwnedLaunchPort,
-  PendingOwnedProcess,
-  PreparedOwnedProcess,
-  ResolvedLaunchSpec,
-  RootExit,
-  TreeOutcome,
-  TreeReceipt,
-} from './contract.js';
-import type {
-  HostCustodyBinding,
   HostCustodyCall,
   HostCustodyHint,
   HostCustodyOwner,
@@ -46,49 +44,17 @@ import type {
   HostLauncherSelectionPreparation,
 } from './hostCustody.js';
 
-type Selection = NonNullable<NativeProcessProfile['windowsBroker']>;
-type AllocationCall = Extract<HostCustodyCall, { operation: 'allocate' }>;
-interface Attachment {
-  binding: HostCustodyBinding;
-  signal: AbortSignal;
-  exited: boolean;
-  inputSealed: boolean;
-  observer?: (hint: HostCustodyHint) => boolean;
-}
-interface Allocation {
-  call: AllocationCall;
-  attachment: Attachment;
-  selection: Selection;
-  port: OwnedLaunchPort;
-  pending: PendingOwnedProcess;
-  deadline: number;
-  timer: ReturnType<typeof setTimeout>;
-  bytes?: Buffer;
-  loaded: number;
-  spec?: ResolvedLaunchSpec;
-  prepared?: PreparedOwnedProcess;
-  services?: RetainedWindowsServices;
-  wholeJobReceipt?: TreeReceipt;
-  preparation?: Promise<void>;
-  resumption?: Promise<void>;
-  running: boolean;
-  inputSealed: boolean;
-  exit?: RootExit;
-  transportFailed: boolean;
-  released: boolean;
-  readonly dirty: Set<HostCustodyHint['stream']>;
-  readonly subscriptions: (() => void)[];
-  readonly stops: Map<string, { outcome: Promise<TreeOutcome>; receiptRef?: string }>;
-  readonly receipts: Map<string, TreeReceipt>;
-}
-
-interface LauncherMaterial {
-  readonly identity: CapturedHostFingerprintIdentity;
-  readonly result: Promise<HostLauncherPair>;
-  readonly settlement: Promise<void>;
-  settled: boolean;
-  value?: HostLauncherPair;
-}
+// RetainedWindowsCustody.ts retains Main's original native process allocations
+// across replaceable Host attachments. A Host receives capabilities rather than
+// owning broker handles, launcher authority or physical cleanup. Allocation
+// verifies the settled launcher, original source and prepared selection before
+// creating any native port, so changed authority cannot enter staging.
+//
+// Main keeps admitted allocations and settlement callbacks until their physical
+// outcome is known. Input sealing prevents new work without discarding original
+// cleanup capabilities. Optional timing checkpoints report only completed guards
+// and bounded elapsed durations; failures in the diagnostic sink cannot replace
+// an authority refusal, authorize launch or alter native cleanup ownership.
 
 function unavailable(): never {
   throw new Error('Original native custody unavailable');
@@ -110,6 +76,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
 
   constructor(
     private readonly options: {
+      observeAllocation?(phase: WindowsAllocationPhase, elapsedMs: number): void;
       profileId: string;
       originalLauncherSource: unknown;
       fingerprintOwner: Readonly<Pick<HostFingerprintIdentity, 'ownerId' | 'profileId'>>;
@@ -218,7 +185,13 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       this.assertLauncher(allocation.call.launcher, allocation.call.runtimeSourceOrigin);
   }
 
-  private assertLauncherOriginal(identity?: CapturedHostFingerprintIdentity): void {
+  /** assertLauncherOriginal refuses lost custody before source and fingerprint checks.
+   * Optional observations report completed guards only and never replace their verdicts.
+   */
+  private assertLauncherOriginal(
+    identity?: CapturedHostFingerprintIdentity,
+    observe?: (phase: WindowsAllocationPhase) => void
+  ): void {
     if (this.launcherLost) unavailable();
     try {
       const result: unknown = this.options.assertOriginal();
@@ -226,9 +199,12 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         void Promise.resolve(result).catch(() => {});
         unavailable();
       }
+      observe?.('launcher-owner-returned');
       if (!isDeepStrictEqual(this.options.originalLauncherSource, this.originalLauncherSource))
         unavailable();
+      observe?.('launcher-source-returned');
       identity?.assertCurrent();
+      observe?.('launcher-identity-returned');
     } catch {
       this.launcherLost = true;
       unavailable();
@@ -243,7 +219,6 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       if (previous.identity.value !== identity.value) unavailable();
       if (!previous.settled || previous.value) return previous;
     }
-    let cell: LauncherMaterial;
     const result = Promise.resolve()
       .then(() =>
         deriveHostLauncherIdentity(this.originalLauncherSource, identity, () =>
@@ -264,16 +239,26 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       .finally(() => {
         cell.settled = true;
       });
-    cell = { identity, result, settlement, settled: false };
+    const cell: LauncherMaterial = { identity, result, settlement, settled: false };
     this.launcherMaterial = cell; // Retain the actual callback before its first asynchronous turn.
     return cell;
   }
 
-  private assertLauncher(raw: HostLauncherPair, origin?: RuntimeSourceProcessOrigin): void {
+  /** assertLauncher verifies settled material and the selected original source.
+   * Allocation checkpoints contain only closed phase labels; failed guards retain
+   * their original refusal and cannot authorize native staging or process input.
+   */
+  private assertLauncher(
+    raw: HostLauncherPair,
+    origin?: RuntimeSourceProcessOrigin,
+    observe?: (phase: WindowsAllocationPhase) => void
+  ): void {
     const pair = hostLauncherPairSchema.parse(raw),
       cell = this.launcherMaterial;
+    observe?.('launcher-pair-returned');
     if (!cell?.settled || !cell.value || !isDeepStrictEqual(pair, cell.value)) unavailable();
-    this.assertLauncherOriginal(cell.identity);
+    observe?.('launcher-material-returned');
+    this.assertLauncherOriginal(cell.identity, observe);
     if (origin) {
       const assert = this.options.assertPreparedSelection ?? unavailable();
       const result: unknown = assert(origin, cell.identity);
@@ -282,7 +267,9 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         unavailable();
       }
     }
+    observe?.('launcher-selection-returned');
     this.assertLauncherOriginal(cell.identity);
+    observe?.('launcher-final-returned');
   }
 
   private async qualify(
@@ -483,10 +470,19 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     context?: HostCustodyRequestContext
   ): Promise<HostCustodyResult> {
     if (call.operation === 'qualify-launcher') return this.qualify(attached, call, context);
+    const observe =
+      call.operation === 'allocate'
+        ? createWindowsAllocationTiming(this.options.observeAllocation)
+        : undefined;
+    observe?.('entered');
     this.assertAttached(attached);
+    observe?.('attachment-returned');
     if (!hostCustodyCleanup(call)) this.input(attached);
+    observe?.('admission-returned');
     if (call.operation === 'allocate') {
-      this.assertLauncher(call.launcher, call.runtimeSourceOrigin);
+      observe?.('launcher-started');
+      this.assertLauncher(call.launcher, call.runtimeSourceOrigin, observe);
+      observe?.('launcher-returned');
       this.trimReleased();
       if (
         !call.budgetMs ||
@@ -497,6 +493,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       )
         unavailable();
       const selection = Object.freeze({ ...this.options.selectBroker(call.brokerRef) });
+      observe?.('broker-returned');
       const port =
         this.options.createPort?.(selection) ??
         createWindowsOwnedLaunchPort(
@@ -505,7 +502,9 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
           undefined,
           selection.capability ?? 'whole-job-v1'
         );
+      observe?.('port-returned');
       const pending = port.allocate(Object.freeze({ ...call.owner }));
+      observe?.('pending-returned');
       const allocation: Allocation = {
         call: structuredClone(call),
         attachment: attached,
@@ -527,6 +526,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       this.allocations.set(call.capability, allocation); // Original pending retained before any async native work.
       allocation.bytes = Buffer.alloc(call.launchBytes);
       this.staging = allocation;
+      observe?.('retained');
       return { operation: call.operation, state: 'allocated' };
     }
     const allocation = this.allocation(call.capability);

@@ -18,6 +18,14 @@ import type { OpenCodeV2DeliveryDescriptor } from '../../../src/features/opencod
 import type { OpenCodeRuntimeStatus } from '@shared/types';
 
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+const executorTarget = `${process.platform.replace('win32', 'windows')}-${process.arch.replace('arm64', 'aarch64')}`;
+const executorDirectory = `bun-${executorTarget}`;
+const executorMember = `${executorDirectory}/${process.platform === 'win32' ? 'bun.exe' : 'bun'}`;
+const executorBytes = Buffer.from('TEST qualified executor fixture');
+const executorArchive = zipFixture([
+  { name: `${executorDirectory}/`, data: '', directory: true },
+  { name: executorMember, data: executorBytes },
+]);
 
 function fixture(
   change?: (
@@ -95,7 +103,20 @@ function fixture(
     version: '0.0.999',
     releaseRepository: '777genius/agent_teams_orchestrator_binaries',
     releaseTag: 'runtime-v0.0.999',
-    assets: { [platformKey]: {} },
+    assets: { [platformKey]: { sha256: 'b'.repeat(64) } },
+    opencodeV2Executors: {
+      [platformKey]: {
+        baseArchiveSha256: 'b'.repeat(64),
+        archive: {
+          file: `${executorDirectory}.zip`,
+          sha256: sha(executorArchive),
+          bytes: executorArchive.length,
+          entries: 2,
+          expandedBytes: executorBytes.length,
+        },
+        binary: { path: executorMember, sha256: sha(executorBytes), bytes: executorBytes.length },
+      },
+    },
     opencodeV2: { qualified: { [platformKey]: ['2.1.4'] } },
     opencodeV2Delivery: { [platformKey]: descriptor },
   };
@@ -122,13 +143,16 @@ describe('external OpenCode V2 support installation', () => {
     return new OpenCodeV2SupportInstaller({ lock, cacheRoot: () => root });
   }
   function download(archive: Buffer) {
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(new Uint8Array(archive), {
-          headers: { 'content-length': String(archive.length) },
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const body = String(input).startsWith('https://github.com/oven-sh/bun/')
+        ? executorArchive
+        : archive;
+      return Promise.resolve(
+        new Response(new Uint8Array(body), {
+          headers: { 'content-length': String(body.length) },
         })
-      )
-    );
+      );
+    });
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
@@ -269,7 +293,7 @@ describe('external OpenCode V2 support installation', () => {
       'not in the qualified support delivery'
     );
     await service.install(native.version!, vi.fn());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     const originalFile = path.join(
       directory(descriptor),
       original.instance,
@@ -296,7 +320,48 @@ describe('external OpenCode V2 support installation', () => {
         'utf8'
       )
     ).toBe('native fixture');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  // A malformed executor pin must fail before downloading or publishing even a
+  // valid graph. This preserves the complete support-install admission boundary.
+  it.each(['missing', 'base', 'path', 'hash'] as const)(
+    'refuses invalid executor %s before effects',
+    async (kind) => {
+      const { lock, archive } = fixture();
+      const row = lock.opencodeV2Executors[`${process.platform}-${process.arch}`];
+      if (kind === 'missing')
+        delete (lock as { opencodeV2Executors?: unknown }).opencodeV2Executors;
+      if (kind === 'base') row.baseArchiveSha256 = 'c'.repeat(64);
+      if (kind === 'path') row.binary.path = '../bun';
+      if (kind === 'hash') row.binary.sha256 = 'not-a-digest';
+      const fetchMock = download(archive);
+      await expect(installer(lock).install(native.version!, vi.fn())).rejects.toThrow(
+        'executor delivery'
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await readdir(root)).toEqual([]);
+    }
+  );
+
+  // A complete graph cannot authorize a missing or changed executable. Repair
+  // publishes a different instance and keeps the original owner's bytes in place.
+  it('captures Bun separately and repairs executor corruption without replacing its old instance', async () => {
+    const { lock, archive } = fixture();
+    const service = installer(lock);
+    download(archive);
+    await service.install(native.version!, vi.fn());
+    const original = await service.captureExecutor(native.version!);
+    expect(original).not.toBe(native.binaryPath);
+    expect(await readFile(original)).toEqual(executorBytes);
+    await writeFile(original, 'TEST altered executor');
+    expect((await service.withStatus(native)).v2Support).toBe('required');
+    await expect(service.captureExecutor(native.version!)).rejects.toThrow();
+    await service.install(native.version!, vi.fn());
+    const repaired = await service.captureExecutor(native.version!);
+    expect(repaired).not.toBe(original);
+    expect(await readFile(repaired)).toEqual(executorBytes);
+    expect(await readFile(original, 'utf8')).toBe('TEST altered executor');
   });
 
   it.each(['archive', 'manifest', 'file', 'symlink'] as const)(
@@ -447,23 +512,24 @@ describe('external OpenCode V2 support installation', () => {
     let streamed = false;
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          new Response(
-            new ReadableStream({
-              async pull(controller) {
-                if (!streamed) {
-                  streamed = true;
-                  controller.enqueue(archive.subarray(0, 32));
-                } else {
-                  await resume;
-                  controller.enqueue(archive.subarray(32));
-                  controller.close();
-                }
-              },
-            })
-          )
-      )
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).startsWith('https://github.com/oven-sh/bun/'))
+          return new Response(new Uint8Array(executorArchive));
+        return new Response(
+          new ReadableStream({
+            async pull(controller) {
+              if (!streamed) {
+                streamed = true;
+                controller.enqueue(archive.subarray(0, 32));
+              } else {
+                await resume;
+                controller.enqueue(archive.subarray(32));
+                controller.close();
+              }
+            },
+          })
+        );
+      })
     );
     const installing = service.install(native.version!, (progress) => {
       if (progress.downloadedBytes === 32) observeProgress();

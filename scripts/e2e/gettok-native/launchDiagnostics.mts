@@ -3,6 +3,7 @@ import { serializedFunction } from '../release-updater/serialized-function.mts';
 import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
+import { readGatewayBindingDiagnostics } from './gatewayBindingDiagnostics.mts';
 import { invoke, poll, withDeadline } from './support.mts';
 import { observeOriginalLaunchReceipt } from './runtimeDiagnostic.mts';
 
@@ -185,6 +186,12 @@ export async function captureNativeLaunchDiagnostics(
   runId: string,
   observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt
 ): Promise<void> {
+  const userData = desktop.dirs?.['user-data'];
+  if (typeof userData === 'string') {
+    await retainDiagnosticEvidence(desktop, 'gateway-binding-read-diagnostics.json', () =>
+      readGatewayBindingDiagnostics(userData)
+    );
+  }
   if (isHostTeamSelectionKey(teamName)) {
     parseHostTeamRunId(runId);
     // The original Host diagnostic owner already projects and bounds these
@@ -261,17 +268,29 @@ function readLaunchDialogUi(): LaunchDialogUi {
     : [];
   // Arbitrary UI/Host messages stay in the renderer; only closed facts cross evaluate.
   const text = dialog ? visible(dialog) : '';
-  const reason: LaunchDialogUi['reason'] = /model check expired/i.test(text) ? 'evidence-expired'
-    : /selection changed during the model checks/.test(text) ? 'selection-changed'
-      : /model check did not succeed/.test(text) ? 'check-failed'
+  const reason: LaunchDialogUi['reason'] = /model check expired/i.test(text)
+    ? 'evidence-expired'
+    : /selection changed during the model checks/.test(text)
+      ? 'selection-changed'
+      : /model check did not succeed/.test(text)
+        ? 'check-failed'
         : /model check (?:timed out|outcome is unknown|is unavailable)/.test(text)
-          ? 'check-unavailable' : null;
-  return { dialogOpen: Boolean(dialog), checking: /checking/i.test(text),
+          ? 'check-unavailable'
+          : null;
+  return {
+    dialogOpen: Boolean(dialog),
+    checking: /checking/i.test(text),
     errorNoticePresent: notices.length > 0,
-    failure: notices.length > 0 ? 'notice'
-      : /\bis blocked\b/.test(text) ? 'blocked'
-        : /Failed to prepare selected providers/.test(text) ? 'provider-preparation'
-          : /\bERR\b/.test(text) ? 'provider-error' : null,
+    failure:
+      notices.length > 0
+        ? 'notice'
+        : /\bis blocked\b/.test(text)
+          ? 'blocked'
+          : /Failed to prepare selected providers/.test(text)
+            ? 'provider-preparation'
+            : /\bERR\b/.test(text)
+              ? 'provider-error'
+              : null,
     ...(reason ? { reason } : {}),
   };
 }
@@ -295,9 +314,13 @@ export function launchDialogChecking(ui: LaunchDialogUi): boolean {
  */
 export function launchDialogError(ui: LaunchDialogUi): LaunchDialogUi['failure'] {
   switch (ui.failure) {
-    case 'notice': case 'blocked': case 'provider-preparation': case 'provider-error':
+    case 'notice':
+    case 'blocked':
+    case 'provider-preparation':
+    case 'provider-error':
       return ui.failure;
-    default: return null;
+    default:
+      return null;
   }
 }
 
