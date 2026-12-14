@@ -118,6 +118,9 @@ interface Waiter {
   assertCurrent(): void;
   assertAllocation(mode?: unknown): void;
 }
+type LaunchAttemptPair = Parameters<RuntimeLaunchPreparationEvidence['assertAttempt']>;
+type LaunchAttemptPhase = ReturnType<RuntimeLaunchPreparationEvidence['assertAttempt']>;
+
 interface Pending {
   readonly binding: RuntimeBinding;
   readonly config: OpenConfig;
@@ -509,8 +512,7 @@ export class RuntimeOpenPreparation {
       claimed: false,
       lost: false,
       assertCurrent: () => {
-        if (pending.commitTransaction) this.check(pending, pending.commitTransaction);
-        else this.options.store.fenced(binding, (tx) => this.check(pending, tx));
+        this.assertPending(pending);
       },
       settle: () => {
         if (!pending.preparationDone || (pending.claimed && !pending.allocationDone)) return;
@@ -596,7 +598,16 @@ export class RuntimeOpenPreparation {
           pending.dependencies.add(dependency);
           void dependency.catch(() => {});
         },
-        ...(reservation?.launch ? { launch: reservation.launch } : {}),
+        ...(reservation?.launch
+          ? {
+              launch: reservation.launch,
+              assertLaunchAttempt: (...attempt: LaunchAttemptPair) => {
+                const phase = this.assertPending(pending, attempt);
+                if (phase === undefined) throw new RuntimeOwnerError('hold');
+                return phase;
+              },
+            }
+          : {}),
         ...(checkpoint
           ? {
               checkpoint: {
@@ -628,7 +639,19 @@ export class RuntimeOpenPreparation {
     });
   }
 
-  private check(pending: Pending, tx: RuntimeTransaction): void {
+  private assertPending(
+    pending: Pending,
+    attempt?: LaunchAttemptPair
+  ): LaunchAttemptPhase | undefined {
+    if (pending.commitTransaction) return this.check(pending, pending.commitTransaction, attempt);
+    return this.options.store.fenced(pending.binding, (tx) => this.check(pending, tx, attempt));
+  }
+
+  private check(
+    pending: Pending,
+    tx: RuntimeTransaction,
+    attempt?: LaunchAttemptPair
+  ): LaunchAttemptPhase | undefined {
     if (
       pending.lost ||
       pending.claimed ||
@@ -638,7 +661,14 @@ export class RuntimeOpenPreparation {
     try {
       this.authorize(pending.binding);
       if (pending.reservation?.abandoned) throw new RuntimeOwnerError('hold');
-      pending.reservation?.launch?.assertCurrent();
+      const launch = pending.reservation?.launch;
+      let phase: LaunchAttemptPhase | undefined;
+      if (attempt) {
+        if (!launch) throw new RuntimeOwnerError('hold');
+        // assertAttempt includes the full original Launch guard. Use it instead of
+        // asserting that same Launch again before checking the Runtime journal.
+        phase = launch.assertAttempt(...attempt);
+      } else launch?.assertCurrent();
       const source = pending.original.checkpoint?.sourceBinding;
       if (source && !this.options.authorize(source, 'read'))
         throw new RuntimeOwnerError('forbidden');
@@ -654,6 +684,7 @@ export class RuntimeOpenPreparation {
         }
       }
       if (!current) throw new RuntimeOwnerError('hold');
+      return phase;
     } catch (error) {
       pending.lost = true;
       throw error;
