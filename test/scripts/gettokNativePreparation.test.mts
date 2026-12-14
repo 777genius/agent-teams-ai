@@ -242,6 +242,7 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file',
       const missingRotated = rotation === 'after a missing rotated file';
       const growthAfterRead = rotation === 'growth after read';
       const retainedHandles = new Set<FileHandle>();
+      const markerHandles = new WeakSet<FileHandle>();
       let reads = 0,
         rotatedOnce = false;
       try {
@@ -251,12 +252,15 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file',
           await writeFile(rotated, line(preparationRow({ ...timing, atMs: 100 })));
         await writeFile(current, line(preparationRow({ ...timing, atMs: 200 })));
         const rotateAfter = (await lstat(missingRotated || growthAfterRead ? current : rotated)).ino;
+        const ownerMarker = await lstat(path.join(root, '.gettok-native-e2e-owner'));
         const sample = await open(current, 'r');
         const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
         await sample.close();
         const { stat, read } = prototype;
         t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
           const value = await stat.call(this, options);
+          if (value.dev === ownerMarker.dev && value.ino === ownerMarker.ino)
+            markerHandles.add(this);
           if (rotation !== 'none' && value.ino === rotateAfter && !retainedHandles.has(this)) {
             retainedHandles.add(this);
             const close = this.close;
@@ -275,7 +279,9 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file',
           return value;
         });
         t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
-          reads++;
+          // The bounded owner-marker verifier also uses FileHandle.read now.
+          // Count every non-marker read to retain the original no-rescan assertion.
+          if (!markerHandles.has(this)) reads++;
           return Reflect.apply(read, this, args);
         });
         const result = await observeOriginalHostProbeDiagnostics(data);

@@ -827,6 +827,7 @@ export async function observeOriginalModelProbeReceipts(
           await file.close();
         }
       }
+      checkDiagnosticDeadline(deadline, signal, elapsedDeadline);
       if (value === undefined) {
         unstableCount++;
         continue;
@@ -844,10 +845,10 @@ export async function observeOriginalModelProbeReceipts(
       checkDiagnosticDeadline(deadline, signal, elapsedDeadline);
       if (
         receiptSize > 65_536 ||
-        digest !== managementDigest(body) ||
-        entry.name !== managementDigest(body.commandId) + '.json' ||
+        !storedModelProbeSchema.safeParse(body).success ||
         !Number.isSafeInteger(body.expiresAt) ||
-        !storedModelProbeSchema.safeParse(body).success
+        digest !== managementDigest(body) ||
+        entry.name !== managementDigest(body.commandId) + '.json'
       )
         throw new DiagnosticFault('receipt_invalid');
       const decision = record(record(body.readiness).evidence).decision;
