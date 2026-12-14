@@ -217,6 +217,8 @@ export async function prepareOpenCodeProbeAccount(options: {
   withAccountRead?: <T>(read: () => T) => T;
   original?: Readonly<StoredModelProbe>;
   capturedOrigin?: StoredModelProbe['localModelReadinessOrigin'];
+  /** Exact completed V1 receipt source; not a substitute for the new account or its authority. */
+  retainedReadinessOrigin?: PreparedOpenCodeReadinessOrigin;
   preparedFileKey?: PreparedModelFileKey;
   preparedAuth?: PreparedOpenCodeV2Credential;
   originalAccount?: unknown;
@@ -260,6 +262,8 @@ export async function prepareOpenCodeProbeAccount(options: {
   const capturedOriginal = original && structuredClone(original);
   const suppliedOrigin = capturedOrigin ?? original?.localModelReadinessOrigin;
   const origin = suppliedOrigin === undefined ? undefined : structuredClone(suppliedOrigin);
+  const retainedReadinessOrigin = options.retainedReadinessOrigin;
+  if (retainedReadinessOrigin !== undefined && (!origin || profile.nativeGeneration === 'v2')) held();
   let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined = undefined;
   const check = () => {
     assertOperationOriginal();
@@ -292,7 +296,9 @@ export async function prepareOpenCodeProbeAccount(options: {
     assertOpenCodeV2NativeModel(captureProfile, nativeInput);
   // Original policy refusal precedes auth capture; this extra bracket is preparation-only.
   const preparedOrigin = origin
-    ? await PreparedOpenCodeReadinessOrigin.prepare(origin, captureProfile, nativeInput.providerId, isCurrent, check)
+    ? await PreparedOpenCodeReadinessOrigin.prepare(
+        origin, captureProfile, nativeInput.providerId, isCurrent, check, retainedReadinessOrigin
+      )
     : undefined;
   check();
   preparationOrigin = origin

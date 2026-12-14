@@ -20,7 +20,7 @@ export async function prepareOpenCodeTestAccount(
   input: Parameters<typeof prepareOpenCodeProbeAccount>[0]['input'],
   isCurrent: () => boolean = () => true,
   options: Pick<Parameters<typeof prepareOpenCodeProbeAccount>[0],
-    'capturedOrigin' | 'inputMode' | 'configurationPurpose'> = {}
+    'capturedOrigin' | 'inputMode' | 'configurationPurpose' | 'retainedReadinessOrigin'> = {}
 ) {
   const directories = [...new Set([profile.cwd, ...[
     'HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',

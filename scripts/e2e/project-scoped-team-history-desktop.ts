@@ -1829,10 +1829,19 @@ async function verifySchedules(f: Fixture) {
     '.find((b) => b.textContent?.trim() === "Create Schedule"))()';
   await waitFor('(() => { const b = ' + create + '; return Boolean(b) && !b.disabled; })()', 'Create Schedule enabled', 60_000);
   await clickText('[role=dialog] button', 'Create Schedule');
-  // The team keeps a one-time launch prompt: scheduling asks to review it once, like for any team.
-  await clickSelector('#schedule-saved-prompt-reviewed', 'saved prompt review checkbox');
-  await waitFor('document.querySelector("#schedule-saved-prompt-reviewed")?.getAttribute("data-state") === "checked"',
-    'saved prompt review confirmed');
+  // The first submit re-reads saved instructions asynchronously and may reset the preview.
+  // Wait for that original refusal to settle before acknowledging; never submit a second mutation in flight.
+  const uncheckedReview = '#schedule-saved-prompt-reviewed[data-state="unchecked"]';
+  await waitFor('(() => { const b = ' + create + '; const el = document.querySelector(' +
+    JSON.stringify(uncheckedReview) + '); return Boolean(b) && !b.disabled && Boolean(el) && !el.disabled; })()',
+    'original saved prompt review settled without acknowledgement');
+  assert.deepEqual(await readSchedules(), [], 'Unreviewed saved instructions must not create a schedule');
+  const reviewUi = physicalUi();
+  await reviewUi.scrollTo(uncheckedReview, 'saved prompt review checkbox');
+  await reviewUi.click(uncheckedReview, 'saved prompt review checkbox');
+  await waitFor('(() => { const b = ' + create + '; return Boolean(b) && !b.disabled && ' +
+    'document.querySelector("#schedule-saved-prompt-reviewed")?.getAttribute("data-state") === "checked"; })()',
+    'saved prompt review confirmed and Create Schedule enabled');
   await clickText('[role=dialog] button', 'Create Schedule');
   await waitFor('!document.querySelector("#dialog-prompt")', 'schedule dialog closed after create');
 
