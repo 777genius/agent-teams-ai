@@ -1036,3 +1036,37 @@ test('compatible profile projects bounded native Windows launch refusal evidence
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// Synchronous launch verification can stall before native allocation begins.
+// The original TEST log exposes finite phase timing without executable identity.
+test('compatible profile projects only closed Windows preallocation timings', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'anthropic-compatible-status-state-'));
+  const userData = path.join(root, 'user-data');
+  try {
+    await mkdir(path.join(userData, 'logs'), { recursive: true });
+    const value = { phase: 'target-verified', elapsedMs: 123 };
+    const record = (v) =>
+      JSON.stringify({
+        v: 1,
+        process: 'main',
+        level: 'diagnostic',
+        namespace: 'Host:WindowsLaunch',
+        message: 'Windows preallocation timing ' + JSON.stringify(v),
+      });
+    await writeFile(
+      path.join(userData, 'logs', 'app-errors.ndjson'),
+      [record({ ...value, path: 'excluded' }), ...Array(65).fill(record(value))].join('\n')
+    );
+    const result = await readCreateCheckDiagnostics(userData);
+    assert.equal(result.windowsPreallocationTimings.length, 64);
+    assert.equal(result.windowsPreallocationTimingsTruncated, true);
+    assert.ok(
+      result.windowsPreallocationTimings.every(
+        (row) => JSON.stringify(row) === JSON.stringify(value)
+      )
+    );
+    assert.equal(JSON.stringify(result).includes('excluded'), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

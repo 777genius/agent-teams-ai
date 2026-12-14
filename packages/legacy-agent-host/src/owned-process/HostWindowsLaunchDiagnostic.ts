@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { channel } from 'node:diagnostics_channel';
 import type { LaunchPhase, LaunchRefusal, LaunchCheckSite } from './HostWindowsServices.js';
 
@@ -55,5 +56,28 @@ export function createWindowsLaunchRefusalDiagnostic(
       } catch {
         /* Existing observers cannot replace the original refusal. */
       }
+  };
+}
+
+/** Measure original synchronous launch phases without changing native admission. */
+export function createWindowsPreallocationDiagnostic() {
+  const start = performance.now();
+  return (
+    phase: 'admitted' | 'broker-verified' | 'target-verified' | 'spec-created' | 'allocated'
+  ): void => {
+    try {
+      if (!stderrObserved) {
+        stderrObserved = true;
+        process.stderr.on('error', () => {});
+      }
+      const elapsedMs = Math.round(performance.now() - start);
+      if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0 || elapsedMs > 86_400_000) return;
+      process.stderr.write(
+        'legacy-agent-host: windows-preallocation ' + JSON.stringify({ phase, elapsedMs }) + '\n',
+        () => {}
+      );
+    } catch {
+      /* Timing cannot alter the original launch or cleanup result. */
+    }
   };
 }

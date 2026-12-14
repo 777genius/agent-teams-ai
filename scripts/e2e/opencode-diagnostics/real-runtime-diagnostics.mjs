@@ -279,6 +279,8 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.claudeStagesTruncated = false;
     }
     if (compatible) {
+      receipt.windowsPreallocationTimings = [];
+      receipt.windowsPreallocationTimingsTruncated = false;
       receipt.windowsLaunchRefusals = [];
       receipt.windowsLaunchRefusalsTruncated = false;
     }
@@ -345,6 +347,40 @@ export async function readCreateCheckDiagnostics(userData) {
               if (receipt.windowsLaunchRefusals.length > 64) {
                 receipt.windowsLaunchRefusals.shift();
                 receipt.windowsLaunchRefusalsTruncated = true;
+              }
+            }
+            continue;
+          }
+          if (
+            compatible &&
+            row?.v === 1 &&
+            row.process === 'main' &&
+            row.level === 'diagnostic' &&
+            row.namespace === 'Host:WindowsLaunch' &&
+            typeof row.message === 'string' &&
+            row.message.startsWith('Windows preallocation timing ')
+          ) {
+            const v = JSON.parse(row.message.slice('Windows preallocation timing '.length));
+            if (
+              v &&
+              typeof v === 'object' &&
+              !Array.isArray(v) &&
+              Object.keys(v).sort().join(',') === 'elapsedMs,phase' &&
+              [
+                'admitted',
+                'broker-verified',
+                'target-verified',
+                'spec-created',
+                'allocated',
+              ].includes(v.phase) &&
+              Number.isSafeInteger(v.elapsedMs) &&
+              v.elapsedMs >= 0 &&
+              v.elapsedMs <= 86_400_000
+            ) {
+              receipt.windowsPreallocationTimings.push(v);
+              if (receipt.windowsPreallocationTimings.length > 64) {
+                receipt.windowsPreallocationTimings.shift();
+                receipt.windowsPreallocationTimingsTruncated = true;
               }
             }
             continue;

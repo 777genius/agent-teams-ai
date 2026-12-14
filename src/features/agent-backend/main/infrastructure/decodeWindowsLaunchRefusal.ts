@@ -79,12 +79,42 @@ export function decodeWindowsLaunchRefusal(
 
 /** Forward one closed row while preserving the existing stderr decoder framing. */
 export function createWindowsLaunchRefusalDecoder(
-  retain?: (value: WindowsLaunchRefusalDiagnostic) => void
+  retain?: (value: WindowsLaunchRefusalDiagnostic | WindowsPreallocationTimingDiagnostic) => void
 ) {
   return (text: string): boolean => {
-    const value = decodeWindowsLaunchRefusal(text);
+    const value = decodeWindowsLaunchRefusal(text) ?? decodeWindowsPreallocationTiming(text);
     if (!value) return false;
     retain?.(value);
     return true;
   };
+}
+
+/** Closed elapsed observations contain no selected executable or process identity. */
+export interface WindowsPreallocationTimingDiagnostic {
+  phase: string;
+  elapsedMs: number;
+}
+
+/** Validate timing independently from launch refusals before retaining stderr evidence. */
+export function decodeWindowsPreallocationTiming(
+  text: string
+): WindowsPreallocationTimingDiagnostic | undefined {
+  const prefix = 'legacy-agent-host: windows-preallocation ';
+  if (!text.startsWith(prefix) || text.length > 256) return;
+  try {
+    const v: unknown = JSON.parse(text.slice(prefix.length));
+    if (
+      !exact(v, ['phase', 'elapsedMs']) ||
+      !['admitted', 'broker-verified', 'target-verified', 'spec-created', 'allocated'].includes(
+        v.phase as string
+      ) ||
+      !Number.isSafeInteger(v.elapsedMs) ||
+      (v.elapsedMs as number) < 0 ||
+      (v.elapsedMs as number) > 86_400_000
+    )
+      return;
+    return v as unknown as WindowsPreallocationTimingDiagnostic;
+  } catch {
+    /* Malformed timing supplies no native launch evidence. */
+  }
 }

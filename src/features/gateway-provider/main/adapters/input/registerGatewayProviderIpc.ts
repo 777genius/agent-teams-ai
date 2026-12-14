@@ -4,6 +4,8 @@ import { createLogger } from '@shared/utils/logger';
 
 import { GATEWAY_PROVIDER_CHANNELS } from '../../../contracts/index';
 
+import { createGatewayBindingReadDiagnostic } from './gatewayBindingReadDiagnostic';
+
 import type { GatewayProviderFeatureFacade } from '../../composition/createGatewayProviderFeature';
 import type { IpcMain, WebContents } from 'electron';
 
@@ -82,16 +84,31 @@ export function registerGatewayProviderIpc(
       .then((models) => ({ models }));
   });
   ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, async (event, teamName: unknown) => {
-    const owner = ownerFor(event.sender);
-    if (typeof teamName !== 'string' || !teamName.trim())
-      return feature.listGatewayBindings(undefined, owner.id);
-    const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
-    selected?.assertCurrent();
-    const bindings = await feature.listGatewayBindings(selected?.teamName ?? teamName, owner.id);
-    selected?.assertCurrent();
-    // The renderer's draft lifetime uses its original selection. The feature
-    // retains canonical ownership and the exact source/receipt underneath it.
-    return bindings.map((binding) => ({ ...binding, teamName }));
+    const observe = createGatewayBindingReadDiagnostic();
+    observe('admitted');
+    try {
+      const owner = ownerFor(event.sender);
+      if (typeof teamName !== 'string' || !teamName.trim()) {
+        observe('bindings-started');
+        const bindings = await feature.listGatewayBindings(undefined, owner.id);
+        observe('bindings-returned');
+        return bindings;
+      }
+      observe('ownership-started');
+      const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
+      selected?.assertCurrent();
+      observe('ownership-returned');
+      observe('bindings-started');
+      const bindings = await feature.listGatewayBindings(selected?.teamName ?? teamName, owner.id);
+      selected?.assertCurrent();
+      observe('bindings-returned');
+      // The renderer's draft lifetime uses its original selection. The feature
+      // retains canonical ownership and the exact source/receipt underneath it.
+      return bindings.map((binding) => ({ ...binding, teamName }));
+    } catch (error) {
+      observe('failed');
+      throw error;
+    }
   });
   const withDraftOwner = async <T>(
     sender: WebContents,

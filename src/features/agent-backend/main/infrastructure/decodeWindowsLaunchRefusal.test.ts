@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { decodeClaudeCloseDiagnostics } from './decodeClaudeCloseDiagnostics';
-import { decodeWindowsLaunchRefusal } from './decodeWindowsLaunchRefusal';
+import {
+  decodeWindowsLaunchRefusal,
+  decodeWindowsPreallocationTiming,
+} from './decodeWindowsLaunchRefusal';
 
 // decodeWindowsLaunchRefusal.test.ts protects the private native diagnostic
 // boundary. Only closed launch observations survive framing; arbitrary fields,
@@ -56,4 +59,22 @@ describe('Windows launch refusal observations', () => {
     expect(decodeWindowsLaunchRefusal(prefix + '{')).toBeUndefined();
     expect(decodeWindowsLaunchRefusal(prefix + 'x'.repeat(513))).toBeUndefined();
   });
+});
+
+// A slow synchronous verification leaves its last completed phase observable.
+// Invalid timing values never become native launch or cleanup evidence.
+it('validates bounded preallocation phase timings without identities', () => {
+  const prefix = 'legacy-agent-host: windows-preallocation ';
+  expect(
+    decodeWindowsPreallocationTiming(
+      prefix + JSON.stringify({ phase: 'broker-verified', elapsedMs: 25 })
+    )
+  ).toEqual({ phase: 'broker-verified', elapsedMs: 25 });
+  for (const row of [
+    { phase: 'other', elapsedMs: 1 },
+    { phase: 'admitted', elapsedMs: -1 },
+    { phase: 'admitted', elapsedMs: Infinity },
+    { phase: 'admitted', elapsedMs: 1, path: 'private' },
+  ])
+    expect(decodeWindowsPreallocationTiming(prefix + JSON.stringify(row))).toBeUndefined();
 });
