@@ -64,6 +64,25 @@ function checkDiagnosticDeadline(deadline?: number): void {
 }
 const record = (value: unknown): Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+/** Parse only a stable bounded private receipt. Decode and syntax failures are content faults. */
+function parsePrivateReceipt(bytes: Uint8Array): Json {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw new DiagnosticFault('receipt_invalid');
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new DiagnosticFault('receipt_invalid');
+  return value as Json;
+}
+/** Main's fixed queue-loss record is completeness evidence, never a retained log event. */
+function isPersistentLogDrop(value: unknown): boolean {
+  const row = record(value);
+  return row.v === 1 && row.process === 'main' && row.level === 'warn' &&
+    row.namespace === 'PersistentAppLog' && typeof row.message === 'string' &&
+    /^Dropped [1-9][0-9]* log entries because the write queue was full$/.test(row.message);
+}
 const pause = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 const safeNumber = (value: unknown) =>
@@ -542,6 +561,7 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
           if (Buffer.byteLength(line) > 16_384) { sourceTruncated = true; continue; }
           try {
             const row: unknown = JSON.parse(line);
+            if (isPersistentLogDrop(row)) sourceTruncated = true;
             preparation.accept(row);
             const event = projectOriginalHostProbeEvent(row);
             if (!event || Buffer.byteLength(JSON.stringify(event)) > 512) continue;
@@ -552,9 +572,12 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
       } catch (error) {
         if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
         checkDiagnosticDeadline(deadline);
-        if (!identities.has(filename) && (error as NodeJS.ErrnoException).code === 'ENOENT')
-          identities.set(filename, null);
-        source.state = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing'
+        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+        const absentAtSelection = missing && !identities.has(filename);
+        if (absentAtSelection) identities.set(filename, null);
+        // Rotation is optional, but a selected unreadable or lost file is incomplete.
+        sourceTruncated ||= kind !== 'rotated' || !absentAtSelection;
+        source.state = missing ? 'missing'
           : error instanceof DiagnosticFault ? 'refused' : 'unavailable';
       } finally { await file?.close().catch(() => {}); }
     }
@@ -761,16 +784,7 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
             !canonical
           )
             throw new DiagnosticFault('receipt_invalid');
-          let decoded: string;
-          try {
-            decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
-          } catch {
-            throw new DiagnosticFault('receipt_invalid');
-          }
-          const parsed: unknown = JSON.parse(decoded);
-          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
-            throw new DiagnosticFault('receipt_invalid');
-          value = parsed as Json;
+          value = parsePrivateReceipt(bytes.subarray(0, length));
           receiptSize = before.size;
           break;
         } finally {
@@ -1009,9 +1023,7 @@ export async function observeOriginalLaunchReceipt(
             )
           )
             invalid();
-          return record(
-            JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)))
-          );
+          return parsePrivateReceipt(bytes.subarray(0, length));
         } finally {
           await file.close();
         }
@@ -1246,7 +1258,9 @@ export async function observeOriginalLaunchReceipt(
             (key) => typeof attempt[key] === 'boolean'
           ) ||
           !time(attempt.startedAtMs) ||
-          !time(attempt.deadlineMs)
+          !time(attempt.deadlineMs) ||
+          typeof attempt.reason !== 'string' ||
+          attempt.reason.length > 128
         )
           invalid();
         if (memberDefinition.binding === null) {
@@ -1327,8 +1341,9 @@ export async function observeOriginalLaunchReceipt(
     await verifyFixtureDataRoot(dataRoot, deadline);
     checkDiagnosticDeadline(deadline);
     const result = snapshot(retained ? 'observed' : 'original_receipt_missing', retained);
-    if (Buffer.byteLength(JSON.stringify(result)) > 32_768)
-      throw new DiagnosticFault('receipt_limit');
+    const size = Buffer.byteLength(JSON.stringify(result));
+    checkDiagnosticDeadline(deadline);
+    if (size > 32_768) throw new DiagnosticFault('receipt_limit');
     return result;
   } catch (error) {
     return snapshot(

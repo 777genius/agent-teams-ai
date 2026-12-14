@@ -1003,6 +1003,56 @@ await test('original Host probe reads retain the last bounded complete rows from
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+await test('Host log completeness distinguishes optional rotation from dropped or unreadable rows', { skip: process.platform !== 'linux' }, async (t) => {
+  const root = await createNativeFixtureRoot(os.tmpdir());
+  const data = path.join(root, 'data'), logs = path.join(root, 'user-data', 'logs');
+  const current = path.join(logs, 'app-errors.ndjson'), rotated = path.join(logs, 'app-errors.1.ndjson');
+  const row = JSON.stringify(probeRecord(probeFields)) + '\n';
+  const drop = { v: 1, process: 'main', level: 'warn', namespace: 'PersistentAppLog',
+    message: 'Dropped 17 log entries because the write queue was full' };
+  try {
+    await mkdir(data, { mode: 0o700 });
+    await mkdir(logs, { recursive: true, mode: 0o700 });
+    await writeFile(current, row);
+    const complete = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(complete.code, 'observed');
+    assert.deepEqual(complete.files.map(file => file.state), ['missing', 'read']);
+    assert.equal(complete.sourceTruncated, false);
+    for (const invalid of [{ ...drop, process: 'renderer' }, { ...drop, namespace: 'Other' },
+      { ...drop, level: 'info' }, { ...drop, message: 'Dropped 0 log entries because the write queue was full' }]) {
+      await writeFile(current, row + JSON.stringify(invalid) + '\n');
+      assert.equal((await observeOriginalHostProbeDiagnostics(data)).sourceTruncated, false);
+    }
+    await writeFile(current, row + JSON.stringify(drop) + '\n');
+    const dropped = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(dropped.code, 'observed');
+    assert.equal(dropped.sourceTruncated, true);
+    assert.deepEqual(dropped.events, complete.events);
+    assert(!JSON.stringify(dropped).includes(drop.message));
+    await writeFile(rotated, row);
+    await writeFile(current, row);
+    const inode = (await lstat(current)).ino;
+    const sample = await open(current, 'r');
+    const prototype: Pick<FileHandle, 'read'> = Object.getPrototypeOf(sample);
+    await sample.close();
+    const read = prototype.read;
+    t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
+      if ((await this.stat()).ino === inode)
+        throw Object.assign(new Error('PRIVATE_LOG_READ_ERROR'), { code: 'EIO' });
+      return Reflect.apply(read, this, args);
+    });
+    const incomplete = await observeOriginalHostProbeDiagnostics(data);
+    assert.equal(incomplete.code, 'observed');
+    assert.equal(incomplete.sourceTruncated, true);
+    assert.deepEqual(incomplete.files.map(file => file.state), ['read', 'unavailable']);
+    assert.deepEqual(incomplete.events, complete.events);
+    assert(!JSON.stringify(incomplete).includes('PRIVATE'));
+  } finally {
+    t.mock.restoreAll();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 await test('original Host probe reads refuse unowned roots and unsafe fixed log paths', { skip: process.platform !== 'linux' }, async () => {
   const root = await createNativeFixtureRoot(os.tmpdir());
   const data = path.join(root, 'data'), logs = path.join(root, 'user-data', 'logs');
@@ -1424,7 +1474,7 @@ await test(
         await refused('receipt_invalid');
       }
       await writeFile(filename, 'PRIVATE_INVALID_JSON', { mode: 0o600 });
-      await refused('operation_failed');
+      await refused('receipt_invalid');
       await publish(base);
       await chmod(filename, 0o644);
       await refused('receipt_invalid');
@@ -1665,6 +1715,12 @@ await test(
       'bound missing host incarnation',
       'bound missing ever ready',
       'bound missing control available',
+      'bound missing reason',
+      'bound nonstring reason',
+      'bound oversized reason',
+      'malformed launch JSON',
+      'malformed launch UTF-8',
+      'late launch serialization',
       'missing',
       'wrong scope',
       'wrong roster',
@@ -1813,8 +1869,13 @@ await test(
             ['bound missing host incarnation', 'hostIncarnation'],
             ['bound missing ever ready', 'everReady'],
             ['bound missing control available', 'controlAvailable'],
+            ['bound missing reason', 'reason'],
           ])
             if (scenario === name) Reflect.deleteProperty(body.members[0]!.attempts[0]!, key!);
+          if (scenario === 'bound nonstring reason')
+            Object.assign(body.members[0]!.attempts[0]!, { reason: 42 });
+          if (scenario === 'bound oversized reason')
+            body.members[0]!.attempts[0]!.reason = 'x'.repeat(129);
           if (scenario === 'wrong scope') body.definition.rosterScope.teamId = 'other-team';
           if (scenario === 'no preparation') Reflect.deleteProperty(body, 'preparation');
           if (scenario === 'partial preparation') Reflect.deleteProperty(body.preparation, 'members');
@@ -1876,6 +1937,10 @@ await test(
             { mode: 0o600 }
           );
           await publish(filename);
+          if (scenario === 'malformed launch JSON')
+            await writeFile(filename, '{"definition":', { mode: 0o600 });
+          if (scenario === 'malformed launch UTF-8')
+            await writeFile(filename, Buffer.from([0xc3, 0x28]), { mode: 0o600 });
           if (scenario === 'missing')
             await rename(
               filename,
@@ -1932,8 +1997,21 @@ await test(
             );
           }
           const originalBinding = await readFile(bindingFile, 'utf8');
+          let deadline: number | undefined;
+          if (scenario === 'late launch serialization') {
+            t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+            deadline = 6000;
+            const stringify = JSON.stringify;
+            t.mock.method(JSON, 'stringify', (...args: unknown[]) => {
+              const result = Reflect.apply(stringify, JSON, args);
+              const value = args[0] as { correlation?: unknown; code?: unknown } | undefined;
+              if (value?.correlation === 'original-run-durable-snapshot' && value.code === 'observed')
+                t.mock.timers.tick(5000);
+              return result;
+            });
+          }
           const beforeObservation = Date.now();
-          const observed = await observeOriginalLaunchReceipt(data, selectedRun);
+          const observed = await observeOriginalLaunchReceipt(data, selectedRun, deadline);
           assert.equal(observed.diagnosticOnly, true);
           assert.equal(observed.correlation, 'original-run-durable-snapshot');
           assert.equal(new Date(observed.capturedAt).toISOString(), observed.capturedAt);
@@ -1990,9 +2068,11 @@ await test(
             assert(!Object.hasOwn(observed.record, 'ready'));
           } else {
             const expected =
-              scenario === 'missing'
-                ? 'original_receipt_missing'
-                : scenario === 'ambiguous'
+              scenario === 'late launch serialization'
+                ? 'observation_deadline'
+                : scenario === 'missing'
+                  ? 'original_receipt_missing'
+                  : scenario === 'ambiguous'
                   ? 'original_receipt_ambiguous'
                   : scenario === 'missing marker'
                     ? 'owner_unverified'
