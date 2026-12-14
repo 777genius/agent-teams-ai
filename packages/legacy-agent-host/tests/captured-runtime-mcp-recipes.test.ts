@@ -126,7 +126,8 @@ test('new Codex MCP recipe capture forwards its exact retained Main owner to the
   writeFileSync(f.profile.executable.path, bytes, { mode: 0o700 });
   f.profile.executable.sha256 = createHash('sha256').update(bytes).digest('hex');
   const marker = new Error('TEST original Main catalog port');
-  const canLaunch = () => true;
+  let launchCurrent = true;
+  const canLaunch = () => launchCurrent;
   let launcher: Awaited<ReturnType<typeof qualifiedRuntimeSourceLauncher>> | undefined;
   let reads = 0,
     ports = 0;
@@ -170,7 +171,14 @@ test('new Codex MCP recipe capture forwards its exact retained Main owner to the
       ) => {
         ports++;
         assert.deepEqual(profile, selected[0]);
-        assert.equal(current, canLaunch);
+        assert.equal(current(), true);
+        launchCurrent = false;
+        try {
+          assert.equal(current(), false);
+        } finally {
+          launchCurrent = true;
+        }
+        assert.equal(current(), true);
         assert.equal(captureCurrent, undefined);
         assert.deepEqual(processOrigin, originalOrigin);
         assert.equal(proof, prepared);

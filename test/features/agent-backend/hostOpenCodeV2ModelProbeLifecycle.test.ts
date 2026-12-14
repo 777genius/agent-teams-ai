@@ -1370,6 +1370,7 @@ test.each(['refused', 'accepted', 'threw', 'revoked-open'] as const)(
 test('actual V2 process boundary overlays only protected network values after its OS filter', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-network-boundary-')));
   let live = true, server: ReturnType<typeof import('../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer')['createOpenCodeV2EmbeddedServer']> | undefined;
+  let custodyCalls = 0;
   const originalProcess = capturedProcess.CapturedProcess;
   let selected: ConstructorParameters<typeof originalProcess>[0] | undefined;
   let current: (() => boolean) | undefined;
@@ -1395,6 +1396,10 @@ test('actual V2 process boundary overlays only protected network values after it
         platform: process.platform, arch: process.arch },
       databasePath: join(root, 'data', 'TEST-unused.sqlite'), configDirectory: join(root, 'config'),
       config: {}, canAllocate: () => true,
+      processCustody: {
+        captureRoot() { custodyCalls++; throw new Error('TEST unexpected root capture'); },
+        readRootExecutable() { custodyCalls++; throw new Error('TEST unexpected executable measurement'); },
+      },
     };
     const original = structuredClone(options.profile);
     const actual = await vi.importActual<typeof import('../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer')>(
@@ -1417,6 +1422,7 @@ test('actual V2 process boundary overlays only protected network values after it
     live = true;
     expect(current()).toBe(false);
     await expect(server.stopOwned()).resolves.toBe(true);
+    expect(custodyCalls).toBe(0);
     expect(controlled.spawn).not.toHaveBeenCalled();
   } finally {
     await server?.stopOwned();

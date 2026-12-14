@@ -223,7 +223,7 @@ export async function prepareRetainedRuntimeTransport(
     if (retained[0]) admitted.push({ sources, original: retained[0] });
   }
   if (admitted.length !== 1) throw new BackendRoutingError('hold');
-  const selected = admitted[0]!;
+  const selected = admitted[0];
   if (input.provider === 'claude' && selected.original.claudeConnection) {
     const expected = selected.original.claudeConnection;
     const captured = await selected.sources.captureClaudeConnection?.(expected);
