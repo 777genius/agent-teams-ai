@@ -24,6 +24,7 @@ import {
   validateRuntimeCaptureMcpArtifacts,
 } from './runtimeCaptureSource.js';
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
+import { releaseProofGuard } from './releaseProofRegion.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
@@ -536,6 +537,11 @@ export function installRuntimeTeamLaunchMetadata(
     return;
   }
   const entries: MemberEntry[] = [];
+  // Owner of this launch's shared capture verdicts: one release proof read, or one display read,
+  // checks the retained member captures once, however many of its launch loads bracket them. Every
+  // other read and action, and every later proof or display read, checks them again; the writer
+  // lease is checked on every call.
+  const originals = {};
   const launch = createLaunch({
     root: options.profile.owner.storageRoot,
     team,
@@ -552,8 +558,13 @@ export function installRuntimeTeamLaunchMetadata(
     original: true,
     readObservations: () => options.inventory.readObservations(teamId, launchId),
     assertOriginal() {
-      options.assertWriter();
-      options.inventory.assertOriginals(teamId, launchId);
+      // The writer lease runs on every call. A display read shares only its own display verdict:
+      // a release proof region never shares there, and outside one it checks physically.
+      releaseProofGuard(
+        originals,
+        () => options.assertWriter(),
+        () => options.inventory.assertOriginals(teamId, launchId)
+      );
     },
   });
   if (!launch) return;

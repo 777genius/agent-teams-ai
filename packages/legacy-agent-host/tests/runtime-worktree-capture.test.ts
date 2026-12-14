@@ -37,6 +37,8 @@ import {
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { effectId } from '../dist/team/identity.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import type { RuntimeCaptureSource } from '../dist/composition/runtimeCaptureSource.js';
+import type { RuntimeRecipeSources } from '../dist/composition/runtimeSourceContracts.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
@@ -1391,4 +1393,209 @@ test('private raw selection material loss stays refused after the real template 
   const fresh = await f.prepareCapture(command);
   fresh.assertStableOriginal();
   assert.equal(f.observed.length, 0);
+});
+
+test('a captured original close keeps every custody read and never projects configuration', async (t) => {
+  const f = await fixture(t), command = 'TEST-custody-close';
+  await f.capture(command);
+  const launchId = f.record(command).definition.launchId;
+  const registration = f.owner.runtimeCaptures(f.profile.principalId)
+    .find((row) => row.launchId === launchId);
+  assert.ok(registration);
+  const memberId = registration.members[0]!.memberId;
+  const team = capturedTeam(f.team, readRuntimeCaptureSourceOriginal(f.profile, f.team, registration),
+    registration);
+  // A retained source reference sends the configuration projection through a counted source owner.
+  const reference = { sourceId: 'e'.repeat(64), revision: 'f'.repeat(64) };
+  const referenced = (source: RuntimeCaptureSource): RuntimeCaptureSource =>
+    ({ ...source, recipeSources: [{ memberId, ...reference }] });
+  const counts = { selections: 0, projections: 0, structural: 0, sources: 0, originals: 0 };
+  let projection: 'healthy' | 'failed' = 'healthy';
+  const sources: RuntimeRecipeSources = {
+    captureRecipeSelection(selection) {
+      counts.selections++;
+      assert.deepEqual(selection.selection, { kind: 'reference', reference });
+      return { reference, assertCurrent() {} };
+    },
+    projectRecipeConfiguration(_original, project) {
+      counts.projections++;
+      if (projection === 'failed') throw new Error('TEST configuration material is unavailable');
+      return project(structuredClone(f.profile.runtime!.providerTemplates![0]!));
+    },
+    currentForRecipe: () => assert.fail('a retained selection never reads the current source'),
+    resolveRecipe: () => assert.fail('a retained selection resolves only its own original'),
+  };
+  // Only the physical reader's answer for this one member is replaced; every read still happens.
+  let missing = false, changeAfter: number | undefined;
+  const actualRead = FileTeamRuntimeBindings.prototype.profileOriginal;
+  t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal', function (
+    this: FileTeamRuntimeBindings, ...args: Parameters<FileTeamRuntimeBindings['profileOriginal']>
+  ) {
+    const value = actualRead.apply(this, args);
+    if (args[0].runId !== launchId || args[0].memberId !== memberId) return value;
+    counts.originals++;
+    if (missing) return { selection: undefined, pairs: undefined };
+    if (changeAfter !== undefined && counts.originals > changeAfter && value.pairs)
+      return { ...value, pairs: { ...value.pairs, configurationDigest: '0'.repeat(64) } };
+    return value;
+  });
+  const preparation = createCapturedRuntimePreparation({
+    profile: f.profile, team, registration, memberId, sources,
+    captureTemplates: f.captureTemplates,
+    captureFingerprintIdentity: f.captureFingerprintIdentity,
+    assertCurrent: () => {
+      counts.structural++;
+      f.owner.withLaunchAuthority(f.profile.principalId, 'read', () => undefined);
+    },
+    readSource: (withSource) => {
+      counts.sources++;
+      return referenced(readRuntimeCaptureSourceOriginal(f.profile, f.team, registration,
+        withSource && ((source) => withSource(referenced(source)))));
+    },
+    readRuntimeSiblings: () => assert.fail('captured metadata uses its actual published generation'),
+  });
+  const delta = (run: () => void) => {
+    const before = { ...counts };
+    run();
+    return { selections: counts.selections - before.selections,
+      projections: counts.projections - before.projections,
+      structural: counts.structural - before.structural, sources: counts.sources - before.sources,
+      originals: counts.originals - before.originals };
+  };
+  // One retained launch guard call per row: capture the closing witness, then close it.
+  const close = () => preparation.captureOriginal!().assertOriginal();
+  assert.deepEqual(Object.keys(preparation.captureOriginal!()).sort(), ['assertOriginal', 'binding'],
+    'a custody witness carries no observation');
+  const observed = delta(() => assert.ok(preparation.observation.configuration));
+  assert.deepEqual([observed.selections, observed.projections], [1, 1],
+    'a display observation still projects its selected configuration');
+  const custody = { selections: 0, projections: 0, structural: 6, sources: 3, originals: 3 };
+  assert.deepEqual(delta(close), custody,
+    'the close keeps every structural, source and member original read and never projects');
+
+  projection = 'failed';
+  const withheld = delta(() => assert.equal(preparation.observation.configuration, undefined));
+  assert.equal(withheld.projections, 1, 'a failed projection only withholds the selection');
+  assert.deepEqual(delta(close), custody, 'a failed projection never changes the close verdict');
+  const stop = new Error('TEST preparation guard');
+  const preparing = counts.projections;
+  await assert.rejects(preparation.prepare(() => { throw stop; }), (error) => error === stop,
+    'prepare withholds a failed projection and reaches its own guard');
+  assert.equal(counts.projections - preparing, 1, 'prepare still projects its selection');
+
+  missing = true;
+  assert.throws(close, { code: 'hold' }, 'a lost member original refuses the close');
+  projection = 'healthy';
+  assert.throws(close, { code: 'hold' }, 'a healthy projection cannot hide the lost original');
+  missing = false;
+  changeAfter = counts.originals + 1;
+  assert.throws(close, { code: 'hold' }, 'an original changed after its first read refuses the close');
+  changeAfter = undefined;
+  assert.deepEqual(delta(close), custody);
+  assert.equal(f.observed.length, 0);
+});
+
+test('a capture preparation guard runs the caller guard first and names it', async (t) => {
+  const f = await fixture(t), command = 'TEST-preparation-guard-first';
+  await f.capture(command);
+  const readOriginal = () => runtimeCaptureSourceSchema.parse(f.record(command).definition.capture);
+  const source = readOriginal(), events: string[] = [];
+  const guard = () => { events.push('guard'); };
+  const prepared = await prepareRuntimeCaptureProfiles({ profile: f.profile, team: f.team, source,
+    mode: 'restore', captureFingerprintIdentity: f.captureFingerprintIdentity,
+    captureTemplates: f.captureTemplates, readOriginal,
+    assertStableOriginal: () => {
+      events.push('stable');
+      assert.deepEqual(readOriginal(), source);
+    },
+    assertPreparationCurrent: guard });
+  // RuntimeTeamCaptures skips its own repeat of this guard only because of this contract.
+  assert.equal(prepared.preparationGuard, guard, 'the result names the guard it runs');
+  events.length = 0;
+  prepared.assertPreparationCurrent();
+  assert.equal(events[0], 'guard', 'the caller guard runs before any other preparation check');
+  assert.equal(events.filter((event) => event === 'guard').length, 1);
+  assert.equal(f.observed.length, 0);
+});
+
+test('a retained live roster close keeps every custody read and never projects configuration', async (t) => {
+  const f = await fixture(t), baseCommand = 'TEST-live-custody-base', commandId = 'TEST-live-custody-add';
+  await f.capture(baseCommand);
+  await f.runtime().execute(f.team.definition.binding.teamId, 'open', { memberId: 'lead' });
+  const roster = f.connection.readRoster();
+  const payload = { expectedRevision: roster.revision, members: [
+    ...roster.members.filter(member => member.role !== 'lead').map(member => ({ name: member.name, ...member.settings })),
+    { name: 'charlie', isolation: 'worktree' as const, providerId: 'anthropic' as const,
+      providerBackendId: 'adapter' as const, model: 'TEST-member-model' }] };
+  const invoke = (conversation: LiveRosterPrivateInput) => f.runtime().executeLiveRoster({
+    teamId: f.team.definition.binding.teamId, commandId, payload, conversation, method: 'team.roster.replace',
+    binding: { schemaVersion: 1, handleId: 'TEST-live-custody-handle', owner: f.profile.owner,
+      scope: f.team.definition.scope } });
+  const captured = await invoke({ phase: 'capture', remainingMs: 100_000 });
+  assert.ok(captured.ok && 'liveRosterCapture' in captured);
+  const view = captured.liveRosterCapture;
+  const completed = await invoke({ phase: 'continue', captureDigest: view.captureDigest, remainingMs: 100_000 });
+  assert.ok(completed.ok && 'value' in completed, JSON.stringify(completed));
+  const owner = f.runtime() as unknown as { retainedLaunches: Map<string, RetainedNativeLaunch> };
+  const retained = [...owner.retainedLaunches.values()].find(value => value.team.launchId === view.launchId)!;
+  assert.ok(retained);
+  const counts = { projections: 0, structural: 0, originals: 0 };
+  let projection: 'healthy' | 'failed' = 'healthy', missing = false, changeAfter: number | undefined;
+  // Only the physical reader's answer for the live member is replaced; every read still happens.
+  const actualRead = FileTeamRuntimeBindings.prototype.profileOriginal;
+  t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal', function (
+    this: FileTeamRuntimeBindings, ...args: Parameters<FileTeamRuntimeBindings['profileOriginal']>
+  ) {
+    const value = actualRead.apply(this, args);
+    if (args[0].memberId !== view.target.memberId) return value;
+    counts.originals++;
+    if (missing) return { selection: undefined, pairs: undefined };
+    if (changeAfter !== undefined && counts.originals > changeAfter && value.pairs)
+      return { ...value, pairs: { ...value.pairs, configurationDigest: '0'.repeat(64) } };
+    return value;
+  });
+  const rows = restoreLiveRuntimeOriginals({ profile: f.profile, team: retained.team,
+    assertCurrent() {
+      counts.structural++;
+      assert.equal([...owner.retainedLaunches.values()].includes(retained), true);
+    },
+    captureFingerprintIdentity: f.captureFingerprintIdentity,
+  }, {
+    hostedTeam: liveRosterHostedTeam,
+    compileProfile(...args: Parameters<typeof compileLiveProfile>) {
+      counts.projections++;
+      if (projection === 'failed') throw new Error('TEST live configuration material is unavailable');
+      return compileLiveProfile(...args);
+    },
+    prepare: async () => assert.fail('a custody close never prepares a native member'),
+  });
+  assert.equal(rows.length, 1);
+  const row = rows[0]!;
+  const delta = (run: () => void) => {
+    const before = { ...counts };
+    run();
+    return { projections: counts.projections - before.projections,
+      structural: counts.structural - before.structural, originals: counts.originals - before.originals };
+  };
+  // The exact close RuntimeTeamCaptures.assertOriginals runs for every retained row.
+  const close = () => (row.captureOriginal?.() ?? row.observation).assertOriginal();
+  assert.deepEqual(Object.keys(row.captureOriginal!()).sort(), ['assertOriginal', 'binding'],
+    'a custody witness carries no observation');
+  const observed = delta(() => assert.ok(row.observation.configuration));
+  assert.equal(observed.projections, 1, 'a display observation still projects its configuration');
+  const custody = { projections: 0, structural: 3, originals: 3 };
+  assert.deepEqual(delta(close), custody,
+    'the close keeps every structural and member original read and never projects');
+  projection = 'failed';
+  assert.equal(row.observation.configuration, undefined, 'a failed projection only withholds it');
+  assert.deepEqual(delta(close), custody, 'a failed projection never changes the close verdict');
+  missing = true;
+  assert.throws(close, { code: 'hold' }, 'a lost member original refuses the close');
+  projection = 'healthy';
+  assert.throws(close, { code: 'hold' }, 'a healthy projection cannot hide the lost original');
+  missing = false;
+  changeAfter = counts.originals + 1;
+  assert.throws(close, { code: 'hold' }, 'an original changed after its first read refuses the close');
+  changeAfter = undefined;
+  assert.deepEqual(delta(close), custody);
 });

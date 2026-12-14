@@ -1,3 +1,6 @@
+import { HOST_TEAM_CHANGE_DETAILS } from '../contracts/teamChanges';
+
+import { observeConnections } from './coalesceConnectionReads';
 import {
   captureHostProvisioningMemberSnapshot,
   projectHostMemberSpawnStatuses,
@@ -7,10 +10,12 @@ import {
   cloneHostProjectProgress,
   projectHostProjectProgress,
 } from './hostProjectProvisioningOwner';
+import { hostTeamFeedHealth } from './hostTeamFeedHealth';
 import { projectHostProvisioningProgress } from './projectHostProvisioningProgress';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
 
 import type { AgentBackendApi } from '../contracts/operations';
+import type { HostTeamFeedHealth } from './hostTeamFeedHealth';
 import type { TeamProductReadOrder } from './TeamProductReadOrder';
 import type { TeamChangeEvent, TeamProvisioningProgress } from '@shared/types/team';
 
@@ -31,7 +36,10 @@ export function createHostTeamChanges(options: {
   readOrder: TeamProductReadOrder;
   /** Presentation hint only: a started launch changed its observed progress. */
   onLaunchProgress?(handleId: string): void;
+  /** Records successful feed reads so fallback polling can tell a healthy feed from a stale one. */
+  feedHealth?: HostTeamFeedHealth;
 }) {
+  const feedHealth = options.feedHealth ?? hostTeamFeedHealth;
   const listeners = new Map<symbol, Listener>();
   const progressListeners = new Map<symbol, ProgressListener>();
   const progressSignatures = new Map<string, string>();
@@ -44,6 +52,27 @@ export function createHostTeamChanges(options: {
   const hasListeners = () => listeners.size > 0 || progressListeners.size > 0;
   const cursors = new Map<string, string>();
   const resync = new Set<string>();
+  // A new subscriber is rehydrated alone; existing ones keep their running cycle and cursors.
+  const joining = new Set<symbol>();
+  const listenerResync = new Map<string, Set<symbol>>();
+  const progressJoining = new Set<symbol>();
+  const progressResync = new Map<string, Set<symbol>>();
+  /** Assigns the subscribers that joined before this cycle to every handle it reads. */
+  const assignJoined = (
+    joined: Set<symbol>,
+    live: Map<symbol, unknown>,
+    pending: Map<string, Set<symbol>>,
+    handleIds: readonly string[]
+  ): void => {
+    for (const token of joined) {
+      if (!live.has(token)) continue;
+      for (const handleId of handleIds) {
+        const tokens = pending.get(handleId) ?? new Set<symbol>();
+        pending.set(handleId, tokens.add(token));
+      }
+    }
+    joined.clear();
+  };
   const delivered = new Map<string, { streamId: string; sequence: number }>();
   let resyncAll = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -57,17 +86,22 @@ export function createHostTeamChanges(options: {
     if (priorScope && !priorScope()) {
       cursors.clear();
       resync.clear();
+      joining.clear();
+      listenerResync.clear();
+      progressJoining.clear();
+      progressResync.clear();
       delivered.clear();
       progressSignatures.clear();
       progressIdleUntil.clear();
       conversationSignatures.clear();
+      feedHealth.forget();
       resyncAll = true;
     }
     const current = options.captureScope();
     priorScope = current;
     const active = () => current() && capturedEpoch === epoch && hasListeners();
     try {
-      const observedConnections = await options.backend.getConnections();
+      const observedConnections = await observeConnections(options.backend);
       if (!active() || observedConnections.state !== 'ready') return;
       const snapshot = structuredClone(observedConnections);
       options.readOrder.capture(current);
@@ -75,8 +109,13 @@ export function createHostTeamChanges(options: {
         for (const binding of snapshot.bindings) resync.add(binding.handle.handleId);
         resyncAll = false;
       }
-      const retained = new Set(snapshot.bindings.map((binding) => binding.handle.handleId));
+      const handleIds = snapshot.bindings.map((binding) => binding.handle.handleId);
+      assignJoined(joining, listeners, listenerResync, handleIds);
+      assignJoined(progressJoining, progressListeners, progressResync, handleIds);
+      const retained = new Set(handleIds);
       for (const key of cursors.keys()) if (!retained.has(key)) cursors.delete(key);
+      for (const key of listenerResync.keys()) if (!retained.has(key)) listenerResync.delete(key);
+      for (const key of progressResync.keys()) if (!retained.has(key)) progressResync.delete(key);
       for (const key of progressSignatures.keys())
         if (!retained.has(key)) progressSignatures.delete(key);
       for (const key of progressIdleUntil.keys())
@@ -111,6 +150,7 @@ export function createHostTeamChanges(options: {
             )
               progressIdleUntil.set(handleId, Date.now() + HOST_PROGRESS_IDLE_READ_MS);
             else progressIdleUntil.delete(handleId);
+            const joined = progressResync.get(handleId);
             if (configuration && configuration.launch.startedAtMs !== null) {
               const members = projectHostMemberSpawnStatuses(handleId, configuration);
               const assertCurrent = () => {
@@ -122,8 +162,8 @@ export function createHostTeamChanges(options: {
                 snapshot,
                 assertCurrent
               );
-              // Observation time alone is not a product change. New subscribers
-              // clear this signature and receive their own current projection.
+              // Observation time alone is not a product change. A new subscriber
+              // receives its own current projection; the others are not re-notified.
               const signature = JSON.stringify({
                 ...progress,
                 updatedAt: undefined,
@@ -131,10 +171,11 @@ export function createHostTeamChanges(options: {
                   ({ observedAt: _time, ...item }) => item
                 ),
               });
-              if (progressSignatures.get(handleId) !== signature) {
+              const changed = progressSignatures.get(handleId) !== signature;
+              if (changed || joined?.size) {
                 for (const [token, listener] of [...progressListeners]) {
                   if (!active()) return;
-                  if (!progressListeners.has(token)) continue;
+                  if (!progressListeners.has(token) || (!changed && !joined?.has(token))) continue;
                   try {
                     listener(
                       undefined,
@@ -151,18 +192,21 @@ export function createHostTeamChanges(options: {
                 assertCurrent();
                 progressSignatures.set(handleId, signature);
                 try {
-                  options.onLaunchProgress?.(handleId);
+                  if (changed) options.onLaunchProgress?.(handleId);
                 } catch {
                   /* A hint cannot change the delivered progress. */
                 }
               }
             }
+            // Joined subscribers now hold this handle's current projection, or it has none.
+            progressResync.delete(handleId);
           } catch {
             /* An unavailable owner has no fabricated progress outcome. */
           }
         }
         if (!listeners.size) continue;
         const cursor = cursors.get(handleId) ?? options.readOrder.position(handleId)?.cursor;
+        const feedKey = options.selectionKey(handleId);
         try {
           const result = await options.backend.invoke({
             handle: { handleId },
@@ -178,8 +222,10 @@ export function createHostTeamChanges(options: {
             !('cursor' in result.value) ||
             !('streamId' in result.value) ||
             typeof result.value.cursor !== 'string'
-          )
+          ) {
+            feedHealth.forget(feedKey);
             continue;
+          }
           const feed = result.value;
           if (
             !options.readOrder.observeFeed(handleId, {
@@ -187,10 +233,15 @@ export function createHostTeamChanges(options: {
               sequence: feed.sequence,
               cursor: feed.cursor,
             })
-          )
+          ) {
+            feedHealth.forget(feedKey);
             continue;
+          }
           cursors.set(handleId, feed.cursor);
+          feedHealth.observe(feedKey);
           const force = resync.delete(handleId);
+          const rehydrating = listenerResync.get(handleId);
+          listenerResync.delete(handleId);
           const acknowledged = delivered.get(handleId);
           const fresh = feed.events.some(
             (event) =>
@@ -202,14 +253,16 @@ export function createHostTeamChanges(options: {
           if (signature === undefined) conversationSignatures.delete(handleId);
           else conversationSignatures.set(handleId, signature);
           const productChanged = fresh || !!feed.gap || force;
-          if (!productChanged && !conversationChanged) continue;
+          if (!productChanged && !conversationChanged && !rehydrating?.size) continue;
           // These are full-read invalidations, not synthesized business events.
           // Existing consumers refresh roster/board/global tasks and message head.
-          const types = productChanged ? (['config', 'inbox'] as const) : (['inbox'] as const);
-          for (const type of types) {
+          for (const type of ['config', 'inbox'] as const) {
             for (const [token, listener] of [...listeners]) {
               if (!listeners.has(token)) continue;
               if (!active()) return;
+              const forced = force || !!rehydrating?.has(token);
+              if (!productChanged && !forced && (type === 'config' || !conversationChanged))
+                continue;
               try {
                 for (const teamName of destinations) {
                   if (!active() || !listeners.has(token)) break;
@@ -217,12 +270,12 @@ export function createHostTeamChanges(options: {
                     type,
                     teamName,
                     detail: feed.gap
-                      ? 'host-product-gap'
-                      : force
-                        ? 'host-subscription-resync'
+                      ? HOST_TEAM_CHANGE_DETAILS.gap
+                      : forced
+                        ? HOST_TEAM_CHANGE_DETAILS.resync
                         : productChanged
-                          ? 'host-product-invalidated'
-                          : 'host-conversation-invalidated',
+                          ? HOST_TEAM_CHANGE_DETAILS.product
+                          : HOST_TEAM_CHANGE_DETAILS.conversation,
                   });
                 }
               } catch {
@@ -231,7 +284,8 @@ export function createHostTeamChanges(options: {
             }
           }
         } catch {
-          /* Preserve that owner's cursor and continue independent captured teams. */
+          // Preserve that owner's cursor and continue independent captured teams.
+          feedHealth.forget(feedKey);
         }
       }
     } catch {
@@ -252,10 +306,15 @@ export function createHostTeamChanges(options: {
     timer = undefined;
     cursors.clear();
     resync.clear();
+    joining.clear();
+    listenerResync.clear();
+    progressJoining.clear();
+    progressResync.clear();
     delivered.clear();
     progressSignatures.clear();
     progressIdleUntil.clear();
     conversationSignatures.clear();
+    feedHealth.forget();
   }
   function startIfNeeded(): void {
     if (listeners.size + progressListeners.size === 1 && !polling)
@@ -278,13 +337,18 @@ export function createHostTeamChanges(options: {
     subscribeProgress(listener: ProgressListener): () => void {
       const token = Symbol();
       progressListeners.set(token, listener);
-      epoch++;
-      resyncAll = true;
-      progressSignatures.clear();
+      // Only this subscriber is rehydrated: the running cycle, Team change subscribers and the
+      // other progress subscribers are untouched. Idle handles are read again for its first view.
+      progressJoining.add(token);
       progressIdleUntil.clear();
       startIfNeeded();
+      let disposed = false;
       return () => {
+        if (disposed) return;
+        disposed = true;
         progressListeners.delete(token);
+        progressJoining.delete(token);
+        for (const tokens of progressResync.values()) tokens.delete(token);
         stopIfIdle();
       };
     },
@@ -292,15 +356,17 @@ export function createHostTeamChanges(options: {
       const token = Symbol();
       listeners.set(token, listener);
       // A new legacy UI subscriber needs its own initial full read even if an
-      // existing observer already consumed the shared feed cursor.
-      epoch++;
-      resyncAll = true;
+      // existing observer already consumed the shared feed cursor. Only it is
+      // rehydrated, and the running cycle keeps serving existing subscribers.
+      joining.add(token);
       startIfNeeded();
       let disposed = false;
       return () => {
         if (disposed) return;
         disposed = true;
         listeners.delete(token);
+        joining.delete(token);
+        for (const tokens of listenerResync.values()) tokens.delete(token);
         stopIfIdle();
       };
     },

@@ -1,3 +1,4 @@
+import { observeConnections } from './coalesceConnectionReads';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 
@@ -25,7 +26,7 @@ export function createHostMessageDeliveryStatus(
       if (!currentScope()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
     };
     current();
-    const family = captureHostProjectFamily(await backend.getConnections(), teamName);
+    const family = captureHostProjectFamily(await observeConnections(backend), teamName);
     current();
     const handle = { ...family.selected.handle };
     readOrder.capture(currentScope);

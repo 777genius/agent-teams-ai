@@ -1,13 +1,12 @@
 import { isAbsolute } from 'node:path';
 
-import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
-
 import {
   assertBackendRequestGuard,
   BackendRoutingError,
   ownerKey,
 } from '../application/backendBinding';
 import { BackendOwnerRouter } from '../application/BackendOwnerRouter';
+import { CoalescedBindingDiscovery } from '../application/CoalescedBindingDiscovery';
 import { createCapturedHostBackup } from '../application/createCapturedHostBackup';
 import { ForegroundModelChecks } from '../application/ForegroundModelChecks';
 import {
@@ -36,7 +35,9 @@ import { createDesktopScheduledRunCapture } from './createDesktopScheduledRunCap
 import { createOriginalHostTeamOperations } from './createOriginalHostTeamOperations';
 import { projectDesktopRegistryHandle } from './DesktopBackendCompositionContext';
 import { DesktopBackendManagementTargets } from './DesktopBackendManagementTargets';
+import { fenceBindingReadsOnWrites } from './fenceBindingReadsOnWrites';
 import { createAccountTeamPreparation } from './prepareCreatedAccountTeam';
+import { projectDesktopBindings } from './projectDesktopBindings';
 import { registerDesktopBackendOwners } from './registerDesktopBackendOwners';
 
 import type { BackendHandle } from '../../contracts';
@@ -67,6 +68,7 @@ export class DesktopBackendFeature {
   readonly captureScheduledRuns: ReturnType<typeof createDesktopScheduledRunCapture>;
   readonly originalTeamOperations: ReturnType<typeof createOriginalHostTeamOperations>;
   readonly prepareCreatedTeam: ReturnType<typeof createAccountTeamPreparation>;
+  readonly bindingReads = new CoalescedBindingDiscovery(this);
   private readonly store: HandleBindingStore;
   private router?: BackendOwnerRouter;
   private descriptor?: DesktopBackendDescriptor;
@@ -151,9 +153,11 @@ export class DesktopBackendFeature {
       accounts: this.managementTargets.creationAccounts,
       capture: (contextId, guard) => this.captureTeamCreation(contextId, guard),
     });
-    this.facade = createDesktopBackendFacade(context);
-    this.originalTeamOperations = createOriginalHostTeamOperations(context, (contextId, guard) =>
-      this.registry(contextId, guard)
+    this.facade = fenceBindingReadsOnWrites(createDesktopBackendFacade(context), this.bindingReads);
+    this.originalTeamOperations = createOriginalHostTeamOperations(
+      context,
+      (contextId, guard) => this.registry(contextId, guard),
+      this.bindingReads
     );
   }
 
@@ -323,6 +327,7 @@ export class DesktopBackendFeature {
     assertBackendRequestGuard(guard, 'unknown');
     if (this.sealed) throw new BackendRoutingError('shutting-down');
     this.dynamicHandles.set(entry.handleId, entry);
+    this.bindingReads.invalidate();
   }
 
   /** Main-only transfer authority for this exact configured owner/profile/principal. */
@@ -579,39 +584,15 @@ export class DesktopBackendFeature {
   }
 
   listBindings(contextId: string): BackendConnectionSnapshot {
-    const router = this.router;
-    return {
-      state: this.sealed ? 'shutting-down' : this.state,
-      ...(!this.sealed && this.state === 'hold' && this.unavailableReason
-        ? { unavailableReason: this.unavailableReason }
-        : {}),
-      bindings:
-        this.state !== 'ready' || this.sealed || !router
-          ? []
-          : this.handleDefinitions()
-              .filter(
-                (entry) => entry.contextId === contextId && !this.retiredHandles.has(entry.handleId)
-              )
-              .map((entry) => ({
-                handle: { handleId: entry.handleId },
-                label: entry.label,
-                ...(entry.projectContextMode
-                  ? { projectContextMode: entry.projectContextMode }
-                  : {}),
-                ...(entry.projectContext
-                  ? { projectContext: structuredClone(entry.projectContext) }
-                  : {}),
-                ownerResourceRef: router.ownerDisplayRef(entry.owner),
-                teamResourceRef: crossTeamTeamResourceRef(
-                  router.ownerDisplayRef(entry.owner),
-                  entry.scope
-                ),
-                members: entry.members.map((member) => ({
-                  memberId: member.memberId,
-                  label: member.label,
-                })),
-              })),
-    };
+    return projectDesktopBindings({
+      contextId,
+      state: this.state,
+      sealed: this.sealed,
+      unavailableReason: this.unavailableReason,
+      router: this.router,
+      definitions: this.handleDefinitions(),
+      retired: this.retiredHandles,
+    });
   }
 
   authorizeHandle(contextId: string, handle: BackendHandle): boolean {

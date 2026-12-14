@@ -29,6 +29,7 @@ import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesyste
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { normalizeBinding } from '../dist/runtime/identity.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { createTeamMcpTools } from '../dist/mcp/tools.js';
 import { initialContextDigest } from '../dist/team-launch/context.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
@@ -42,6 +43,18 @@ import type { OwnerState } from '../dist/team/ownerState.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import type { NativeMemberModelPreflight, RetainedNativeLaunch } from '../dist/composition/createRuntimeNativeMemberCreation.js';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
+
+/**
+ * native-member-creation-runtime.test.ts exercises native member creation against
+ * the real Team owner, launch coordinator and filesystem stores. Controlled provider
+ * sessions expose their actual input and event boundaries so tests can inspect
+ * allocations, custody and captured source identity without launching an external CLI.
+ *
+ * The fixtures retain launch records and private runtime profiles across coordinator
+ * restarts. Cases verify that saved roster changes, native additions and recovered
+ * metadata preserve their original ownership checks. Closed session observations and
+ * explicit refusals distinguish a released generation from missing or unusable material.
+ */
 
 class ControlledSession implements Session {
   readonly sessionRef: string;
@@ -978,3 +991,127 @@ for (const boundary of ['observation', 'preparation'] as const) {
     assert.deepEqual(readFileSync(join(directory, 'state.json')), stateBytes);
   });
 }
+
+test('a retained native member close keeps every custody read and never projects configuration', async t => {
+  const f = await fixture(t);
+  await f.tool.callAsync('team_member_create', f.input);
+  const actual = f.coordinator() as unknown as { retainedLaunches: Map<string, RetainedNativeLaunch> };
+  const launchId = f.store.read<TeamLaunchRecord>(f.path)!.definition.launchId;
+  const retained = [...actual.retainedLaunches.values()].find(row => row.team.launchId === launchId)!;
+  assert.ok(retained);
+  const counts = { recipes: 0, structural: 0, originals: 0 };
+  let recipes: 'healthy' | 'missing' = 'healthy', missing = false, changeAfter: number | undefined;
+  let memberId: string | undefined = undefined;
+  // Every configuration projection starts from the runtime recipes; a custody close never reads them.
+  const profile: TeamHostProfile = { ...f.profile, get runtime() {
+    counts.recipes++;
+    return recipes === 'missing' ? undefined : f.profile.runtime;
+  } };
+  // Only the physical reader's answer for the native member is replaced; every read still happens.
+  const actualRead = FileTeamRuntimeBindings.prototype.profileOriginal;
+  t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal', function (
+    this: FileTeamRuntimeBindings, ...args: Parameters<FileTeamRuntimeBindings['profileOriginal']>
+  ) {
+    const value = actualRead.apply(this, args);
+    if (memberId === undefined || args[0].memberId !== memberId) return value;
+    counts.originals++;
+    if (missing) return { selection: undefined, pairs: undefined };
+    if (changeAfter !== undefined && counts.originals > changeAfter && value.pairs)
+      return { ...value, pairs: { ...value.pairs, configurationDigest: '0'.repeat(64) } };
+    return value;
+  });
+  const rows = restoreNativeRuntimeEntries({ profile, team: retained.team,
+    assertCurrent() {
+      counts.structural++;
+      assert.equal([...actual.retainedLaunches.values()].includes(retained), true);
+    },
+    captureFingerprintIdentity: f.captureFingerprintIdentity });
+  assert.equal(rows.length, 1);
+  const row = rows[0]!;
+  memberId = row.observation.profile.memberId;
+  const delta = (run: () => void) => {
+    const before = { ...counts };
+    run();
+    return { recipes: counts.recipes - before.recipes, structural: counts.structural - before.structural,
+      originals: counts.originals - before.originals };
+  };
+  // The exact close RuntimeTeamCaptures.assertOriginals runs for every retained row.
+  const close = () => (row.captureOriginal?.() ?? row.observation).assertOriginal();
+  assert.deepEqual(Object.keys(row.captureOriginal!()).sort(), ['assertOriginal', 'binding'],
+    'a custody witness carries no observation');
+  const observed = delta(() => assert.equal(row.observation.configuration?.model, 'TEST-selected-model'));
+  assert.ok(observed.recipes > 0, 'a display observation still projects its configuration');
+  const custody = { recipes: 0, structural: 3, originals: 3 };
+  assert.deepEqual(delta(close), custody,
+    'the close keeps every structural and member original read and never projects');
+  recipes = 'missing';
+  assert.equal(row.observation.configuration, undefined, 'missing recipes only withhold the configuration');
+  assert.deepEqual(delta(close), custody, 'missing recipes never change the close verdict');
+  missing = true;
+  assert.throws(close, { code: 'hold' }, 'a lost member original refuses the close');
+  recipes = 'healthy';
+  assert.throws(close, { code: 'hold' }, 'healthy recipes cannot hide the lost original');
+  missing = false;
+  changeAfter = counts.originals + 1;
+  assert.throws(close, { code: 'hold' }, 'an original changed after its first read refuses the close');
+  changeAfter = undefined;
+  assert.deepEqual(delta(close), custody);
+  await f.completeInputs();
+  await f.coordinator().close();
+});
+
+// A Desktop restart retains registered launch history after a saved detach, but its recreated
+// profile supplies provider templates instead of obsolete initial sessions. Release proof must
+// read every captured generation and must not require a never-launched owner publication.
+test('cold registered capture proves stopped roster after initial profile slots disappear', async t => {
+  const f = await fixture(t);
+  // Finish controlled inference before Stop so the test isolates durable release
+  // from an interrupted input and keeps the original completion receipts terminal.
+  await f.completeInputs();
+  for (const context of f.contexts) {
+    await f.coordinator().execute('TEST-team', 'stop', {
+      memberId: context.profile.memberId,
+      expectedGeneration: context.endpoint.binding.generation,
+    });
+  }
+  const roster = f.team.connection.readRoster();
+  f.team.connection.replaceRoster({
+    commandId: 'TEST-detach-before-cold-release',
+    expectedRevision: roster.revision,
+    members: [],
+  });
+  assert.ok(f.owner.runtimeCaptures('human').length > 0, 'real capture registration is retained');
+  // Close the prior coordinator before replacing its profile, so its original
+  // authority remains intact during cleanup and the next Host reads a new snapshot.
+  await f.coordinator().close();
+  // Dynamic registry definitions carry authored members, while their registered capture retains
+  // the technical delivery identities. Recreate that profile only after the old coordinator closes.
+  f.team.definition.members = f.team.definition.members.map(
+    ({ delivery: _delivery, ...member }) => member
+  );
+  f.profile.runtime!.members = [];
+  await f.cold();
+  assert.doesNotThrow(() => f.coordinator().assertRosterEditable(
+    'TEST-team', f.team.connection.readRoster().members
+  ));
+  assert.equal(f.contexts.length, 2, 'the proof allocates no replacement provider');
+  // A removed member still owns its exact generation. Replacing that delivery with an unrepresented
+  // generation must refuse release, even when every current member and registered launch is closed.
+  const originalState = f.store.fenced(() => f.store.read<OwnerState>('state.json'))!;
+  const changed = structuredClone(originalState);
+  const removed = changed.removedMembers?.find(member => member.delivery);
+  assert.ok(removed?.delivery);
+  removed.delivery.generation = 'TEST-unproven-removed-generation';
+  f.store.fenced(() => f.store.write('state.json', changed));
+  try {
+    assert.throws(() => f.coordinator().assertRosterEditable(
+      'TEST-team', f.team.connection.readRoster().members
+    ), { code: 'hold' });
+  } finally {
+    // Restore the synthetic publication before fixture disposal checks its original closed sessions.
+    f.store.fenced(() => f.store.write('state.json', originalState));
+  }
+  assert.doesNotThrow(() => f.coordinator().assertRosterEditable(
+    'TEST-team', f.team.connection.readRoster().members
+  ));
+});

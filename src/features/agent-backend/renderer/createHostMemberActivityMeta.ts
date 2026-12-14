@@ -3,6 +3,7 @@ import {
   projectMemberActivityFacts,
 } from '@shared/utils/memberActivityMeta';
 
+import { observeConnections } from './coalesceConnectionReads';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { readHostMessagesPage } from './readHostMessagesPage';
@@ -23,7 +24,7 @@ export function createHostMemberActivityMeta(
       if (!check()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
     };
     current();
-    const connections = await backend.getConnections();
+    const connections = await observeConnections(backend);
     current();
     const family = captureHostProjectFamily(connections, teamName);
     readOrder.capture(check);

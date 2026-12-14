@@ -1,4 +1,7 @@
 import { FileHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import { isAcquiredProfileWriterCheck } from '../adapters/profile/ProfileWriterLease.js';
+import { isGenuineManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
+import { isRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
 import {
   canonicalManagementValue,
   managementValuesEqual,
@@ -111,6 +114,14 @@ export class ManagementFingerprintIdentity {
       if (lost) throw new ManagementCommandError('held');
       try {
         verificationFence(() => {
+          // Decided before any writer, store or caller value runs or is read. Only the Host's own
+          // genuine store and an acquired lease's own writer check, over plain retained data, run
+          // no caller code here; anything else (an injected writer that could have effects or turn
+          // `saved` into an accessor, an injected store, caller accessors) stays opaque.
+          const hostOwned =
+            isGenuineManagementCommandStore(this.commands) &&
+            isAcquiredProfileWriterCheck(this.assertWriter) &&
+            isRuntimeSourcePlainData(saved);
           this.assertIdentityCurrent();
           header.assertCurrent();
           const current = this.commands.readCanonical
@@ -119,7 +130,7 @@ export class ManagementFingerprintIdentity {
           if (current !== originalForm || !managementValuesEqualToProven(saved, original))
             throw new ManagementCommandError('held');
           // Opaque store/caller work cannot be reused by an enclosing composite guard.
-          verificationBarrier('opaque-check');
+          if (!hostOwned) verificationBarrier('opaque-check');
           header.assertCurrent();
         });
       } catch (error) {

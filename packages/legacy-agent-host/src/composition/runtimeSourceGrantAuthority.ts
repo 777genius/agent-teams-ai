@@ -14,6 +14,7 @@ import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
+  passGuard,
   verificationBarrier,
   verificationFence,
   verificationInterval,
@@ -396,7 +397,10 @@ export function captureRuntimeSourceRecipeOriginalInput(
       if (!isDeepStrictEqual(selected, record)) held();
     }
   };
-  const metadataCurrent = () => withVerificationPass(checkMetadata);
+  // A completed effect-free metadata guard is shared by the next one in the same pass until any
+  // write or boundary; an opaque qualification or Header store run is never recorded.
+  const metadataGuard = {};
+  const metadataCurrent = () => withVerificationPass(() => passGuard(metadataGuard, checkMetadata));
   const checkMetadata = () => {
     // Both sides of every qualification bracket below observe the originals themselves.
     if (record) verificationInterval();

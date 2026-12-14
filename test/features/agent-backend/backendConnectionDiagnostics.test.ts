@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import { registerBackendConnectionsIpc } from '../../../src/features/agent-backend/main/adapters/input/registerBackendConnections';
+import { CoalescedBindingDiscovery } from '../../../src/features/agent-backend/main/application/CoalescedBindingDiscovery';
 import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
 import type { DesktopBackendFeature } from '../../../src/features/agent-backend/main/composition/DesktopBackendFeature';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -12,7 +13,7 @@ function setup(options: { context?: () => string | null; guard?: () => boolean; 
   const discoverBindings = vi.fn(options.discover ?? (async () => ready));
   let handler: ((event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) | undefined;
   registerBackendConnectionsIpc({ handle: (_channel: string, selected: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => { handler = selected; }, removeHandler: () => {} } as unknown as Pick<IpcMain, 'handle' | 'removeHandler'>,
-    { initialize, discoverBindings } as unknown as DesktopBackendFeature, options.context ?? (() => 'TEST-context'),
+    { initialize, discoverBindings, bindingReads: new CoalescedBindingDiscovery({ discoverBindings }) } as unknown as DesktopBackendFeature, options.context ?? (() => 'TEST-context'),
     options.guard ? () => ({ isCurrent: options.guard! }) : undefined);
   return { initialize, discoverBindings, invoke: (...args: unknown[]) => handler!({} as IpcMainInvokeEvent, ...args) };
 }

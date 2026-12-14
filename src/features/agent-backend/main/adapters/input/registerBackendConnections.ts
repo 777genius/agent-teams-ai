@@ -93,7 +93,8 @@ async function snapshot<Context>(
       return denied();
     }
     phase = 'discover-bindings';
-    const result = await feature.discoverBindings(before, {
+    // Always fresh for the renderer; concurrent main read-only observers may join it.
+    const result = await feature.bindingReads.discover(before, {
       isCurrent: () => captureContext(context) === before && (!guard || guard.isCurrent()),
     });
     if (result.state === 'hold') reportHeld(phase, 'hold');

@@ -8,7 +8,10 @@ import {
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 
-import type { DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
+import {
+  HOST_RUNTIME_POLL_PAUSE_MS,
+  type DesktopFixture,
+} from '../../scripts/e2e/gettok-native/support.mts';
 import type {
   BackendActivitySnapshot,
   BackendCommandReceipt,
@@ -87,16 +90,44 @@ const initial: TeamAgentRuntimeSnapshot = {
   },
 };
 
-function fixture(
-  options: {
-    pendingAttempts?: number;
-    provider?: 'opencode' | 'anthropic';
-    afterActivity?: (snapshot: TeamAgentRuntimeSnapshot) => void;
-    changeReceipt?: boolean;
-    changeRuntime?: boolean;
-  } = {}
-) {
+interface FixtureOptions {
+  pendingAttempts?: number;
+  provider?: 'opencode' | 'anthropic';
+  beforeEvidence?: (snapshot: TeamAgentRuntimeSnapshot) => void;
+  afterActivity?: (snapshot: TeamAgentRuntimeSnapshot) => void;
+  changeReceipt?: boolean;
+  changeRuntime?: boolean;
+  notReadyReads?: number;
+  missingReceipts?: number;
+  undeliveredReceipts?: number;
+}
+
+/** The receipt for the given lookup: missing, then admitted without a delivery, then delivered. */
+function lookupReceipt(options: FixtureOptions, lookup: number): unknown {
+  const missing = options.missingReceipts ?? 0;
+  if (lookup <= missing) return null;
+  if (lookup <= missing + (options.undeliveredReceipts ?? 0))
+    return {
+      commandId: receipt.commandId,
+      messageId: receipt.messageId,
+      operation: receipt.operation,
+      phase: 'applying',
+    };
+  return {
+    ...structuredClone(receipt),
+    ...(options.changeReceipt && lookup > 1 ? { phase: 'held' } : {}),
+  };
+}
+
+/** A runtime change seen after the receipt but before evidence, or after the activity read. */
+function runtimeChange(options: FixtureOptions, lookups: number, activities: number) {
+  if (activities > 0) return options.afterActivity;
+  return lookups > 0 ? options.beforeEvidence : undefined;
+}
+
+function fixture(options: FixtureOptions = {}) {
   const evidence: { name: string; value: Record<string, unknown> }[] = [];
+  const reads: { read: string; at: number }[] = [];
   let activityReads = 0,
     lookupReads = 0,
     runtimeReads = 0;
@@ -109,9 +140,10 @@ function fixture(
         if (input.section === 'teams') {
           assert.equal(input.method, 'getTeamAgentRuntime');
           assert.deepEqual(input.args, [team]);
+          reads.push({ read: 'snapshot', at: Date.now() });
           const value = structuredClone(initial);
           value.members['team-lead']!.providerId = options.provider ?? 'opencode';
-          if (activityReads > 0) options.afterActivity?.(value);
+          runtimeChange(options, lookupReads, activityReads)?.(value);
           // These are canonical Host snapshots: there is no native session/lane locator.
           assert(!Object.hasOwn(value.members['team-lead']!, 'runtimeSessionId'));
           assert(!Object.hasOwn(value.members['team-lead']!, 'laneId'));
@@ -121,6 +153,7 @@ function fixture(
         assert.equal(input.method, 'invoke');
         const request = input.args[0] as BackendOperationRequest;
         assert.deepEqual(request.handle, { handleId });
+        reads.push({ read: request.operation, at: Date.now() });
         let value: unknown;
         if (request.operation === 'team.roster.read') {
           value = {
@@ -129,11 +162,7 @@ function fixture(
           };
         } else if (request.operation === 'command.lookup') {
           assert.equal(request.commandId, expected.messageId);
-          lookupReads++;
-          value = {
-            ...structuredClone(receipt),
-            ...(options.changeReceipt && lookupReads > 1 ? { phase: 'held' } : {}),
-          };
+          value = lookupReceipt(options, ++lookupReads);
         } else {
           assert.deepEqual(request.payload, {
             memberId: expected.memberId,
@@ -142,6 +171,11 @@ function fixture(
           if (request.operation === 'runtime.read') {
             runtimeReads++;
             value = structuredClone(runtime);
+            if (runtimeReads <= (options.notReadyReads ?? 0))
+              Object.assign(value as object, {
+                nativeReady: false,
+                diagnostic: 'readiness-unavailable',
+              });
             if (options.changeRuntime && runtimeReads > 1)
               Object.assign(value as object, {
                 attached: false,
@@ -163,8 +197,24 @@ function fixture(
       evidence.push({ name, value });
     },
   } as unknown as DesktopFixture;
-  return { desktop, evidence, activityReads: () => activityReads };
+  return {
+    desktop,
+    evidence,
+    reads: () => reads,
+    activityReads: () => activityReads,
+    runtimeReads: () => runtimeReads,
+  };
 }
+// One accepted attempt: the receipt first, then every evidence read inside the snapshot bracket.
+const provedAttempt = [
+  'command.lookup',
+  'snapshot',
+  'runtime.read',
+  'runtime.activity.snapshot',
+  'command.lookup',
+  'runtime.read',
+  'snapshot',
+];
 
 for (const provider of ['opencode', 'anthropic'] as const) {
   await test(`Host output qualifies original ${provider} activity without legacy session or lane IDs`, async () => {
@@ -197,7 +247,30 @@ await test('Host output refuses a legacy team key and missing original message i
   assert.deepEqual(f.evidence, []);
 });
 
-for (const [name, mutate] of [
+await test('Host output reads only the receipt until the original delivery is recorded', async () => {
+  const f = fixture({ missingReceipts: 1, undeliveredReceipts: 1 });
+  await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
+  assert.deepEqual(
+    f.reads().map((entry) => entry.read),
+    ['snapshot', 'team.roster.read', 'command.lookup', 'command.lookup', ...provedAttempt],
+    'An attempt without a delivered receipt must not read a runtime snapshot'
+  );
+  const [first, second] = f.reads().filter((entry) => entry.read === 'command.lookup');
+  // The runtime proof keeps its raised Host pause floor while the receipt is pending.
+  assert(second.at - first.at >= HOST_RUNTIME_POLL_PAUSE_MS - 20);
+  assert.equal(f.evidence.at(-1)!.value.observed, true);
+});
+
+await test('Host output keeps every read of a delivered attempt inside the snapshot bracket', async () => {
+  const f = fixture();
+  await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
+  assert.deepEqual(
+    f.reads().map((entry) => entry.read),
+    ['snapshot', 'team.roster.read', ...provedAttempt]
+  );
+});
+
+const runtimeChanges = [
   [
     'run',
     (value: TeamAgentRuntimeSnapshot) => {
@@ -228,7 +301,21 @@ for (const [name, mutate] of [
       value.teamName = hostTeamSelectionKey('foreign-handle');
     },
   ],
-] as const) {
+] as const;
+
+for (const [name, mutate] of runtimeChanges) {
+  await test(`Host output refuses changed ${name} between the receipt and its evidence`, async () => {
+    const f = fixture({ beforeEvidence: mutate });
+    await assert.rejects(
+      expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
+    );
+    assert.equal(f.runtimeReads(), 0, 'The opening snapshot must refuse before any evidence');
+    assert.equal(f.activityReads(), 0);
+    assert.equal(f.evidence.at(-1)!.value.stage, 'failed');
+  });
+}
+
+for (const [name, mutate] of runtimeChanges) {
   await test(`Host output refuses changed ${name} after an exact native response was read`, async () => {
     const f = fixture({ afterActivity: mutate });
     await assert.rejects(
@@ -253,6 +340,31 @@ for (const boundary of ['receipt', 'runtime'] as const) {
     assert(!f.evidence.some((entry) => entry.value.observed === true));
   });
 }
+
+await test('Host output reads again while the attached original is not natively ready yet', async () => {
+  // Both runtime reads of the first attempt report the attached, owned original as not ready.
+  const f = fixture({ notReadyReads: 2 });
+  await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
+  assert.equal(f.activityReads(), 2, 'The settling attempt must not count as proof');
+  assert.equal(f.runtimeReads(), 4);
+  assert.equal(f.evidence.at(-1)!.value.observed, true);
+});
+
+await test('Host output records its attempts and the last original runtime state when it fails', async () => {
+  const f = fixture({ changeRuntime: true });
+  await assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
+  );
+  const failed = f.evidence.at(-1)!.value;
+  assert.equal(failed.stage, 'failed');
+  assert.equal(failed.attempts, 1);
+  assert.deepEqual(failed.lastRuntime, {
+    attached: false,
+    nativeReady: true,
+    custody: 'released',
+    sealed: true,
+  });
+});
 
 await test('Host output requires a unique terminal native input, complete text and retained activity', () => {
   assert.equal(hasHostRuntimeOutput(expected, receipt, runtime, activity), true);
@@ -352,7 +464,9 @@ await test('Host output rejects mismatched original command, delivery, custody a
     { ...runtime, memberId: 'foreign-member' },
     { ...runtime, generation: 'successor' },
     { ...runtime, attached: false },
-    { ...runtime, nativeReady: false },
+    { ...runtime, attached: false, nativeReady: false },
+    { ...runtime, nativeReady: false, custody: 'unknown' as const },
+    { ...runtime, nativeReady: false, sealed: true },
     { ...runtime, custody: 'unknown' as const },
     { ...runtime, sealed: true },
     {
@@ -365,4 +479,9 @@ await test('Host output rejects mismatched original command, delivery, custody a
     },
   ])
     assert.throws(() => hasHostRuntimeOutput(expected, receipt, changed, activity));
+  // Only the attached, owned and unsealed original may still be settling its native readiness.
+  assert.equal(
+    hasHostRuntimeOutput(expected, receipt, { ...runtime, nativeReady: false }, activity),
+    false
+  );
 });

@@ -46,7 +46,20 @@ export interface BackendConnectionSnapshot {
   }[];
 }
 
+/**
+ * A `ready` or `unconfigured` snapshot is a binding list; `hold` and `shutting-down` are refusals.
+ * Coalesced reads share only conclusive snapshots, so no caller inherits another one's refusal.
+ */
+export function isConclusiveConnectionSnapshot(snapshot: BackendConnectionSnapshot): boolean {
+  return snapshot.state === 'ready' || snapshot.state === 'unconfigured';
+}
+
 export interface AgentBackendConnectionsApi {
   /** Context is captured by the shell; clients cannot select another context. */
   getConnections(): Promise<BackendConnectionSnapshot>;
+  /**
+   * Read-only observation that may join a read already in flight from the same context. It is
+   * never used to resolve an action target or to check bindings after a read.
+   */
+  observeConnections?(): Promise<BackendConnectionSnapshot>;
 }

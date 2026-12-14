@@ -31,10 +31,18 @@ import {
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
-import { PreparedRuntimeTransport, runtimeTransportMaterialSchema } from '../dist/management/runtimeTransport.js';
+import {
+  PreparedRuntimeTransport,
+  runtimeTransportMaterialSchema,
+} from '../dist/management/runtimeTransport.js';
 import type { RuntimeTransportMaterial } from '../dist/management/runtimeTransport.js';
 import type { RuntimeSourceIndexOptions } from '../dist/composition/createRuntimeSourceMethods.js';
-import { resolveRuntimeSourceRecipe } from '../dist/composition/runtimeRecipe.js';
+import {
+  resolveRuntimeSourceRecipe,
+  runtimeRecipeRawSelection,
+  runtimeRecipeSelection,
+} from '../dist/composition/runtimeRecipe.js';
+import { selectedLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
 import { installRuntimeSourceAuthority } from '../dist/composition/readProfile.js';
@@ -769,6 +777,55 @@ test('publication decode retains at most two values within one original UTF-8 pu
   bounded(oversized);
   bounded(oversized);
   assert.equal(decodes(), beforeOversized + 2, 'an over-budget direct input is never retained');
+});
+
+test('a lost retained source withholds observation and refuses prepare without an earlier guard projection', async (t) => {
+  const f = leased(t),
+    commandId = 'TEST-lost-retained-source';
+  const publication = await f.index.publish(
+    {
+      grant: f.grant,
+      commandId,
+      expectedRevision: (await f.index.current({ grant: f.grant })).revision,
+      candidate: f.candidate,
+    },
+    () => {}
+  );
+  assert.equal(publication.phase, 'published');
+  const captured = await captureFixtureSource(f, 'TEST-lost-source-capture', 'TEST-roster', f.roster, {
+    deferMcp: true,
+    sources: f.index,
+  });
+  const reference = captured.recipeSources?.[0];
+  assert.ok(reference);
+  const teamId = f.team.definition.binding.teamId,
+    scope = f.team.definition.scope;
+  const providerId = runtimeRecipeSelection(f.profile.runtime, teamId, reference.memberId, undefined, true)
+    .providerId;
+  // The same source selection and projection a captured observation makes for its configuration.
+  const observe = () => {
+    const raw = runtimeRecipeRawSelection(f.profile.runtime, teamId, reference.memberId, providerId, true);
+    const selected = f.index.captureRecipeSelection({
+      slot: raw.slot,
+      scope: { teamId, projectId: scope.projectId, workspaceId: scope.workspaceId },
+      projectPath: captured.savedSettings.cwd,
+      selection: {
+        kind: 'reference',
+        reference: { sourceId: reference.sourceId, revision: reference.revision },
+      },
+    });
+    return f.index.projectRecipeConfiguration(selected, (recipe) => selectedLaunchConfiguration(recipe));
+  };
+  assert.ok(observe(), 'the healthy retained source projects its configuration');
+  assert.deepEqual((await compileFixtureSource(f, captured)).profiles[0]!.executable, f.replacement);
+  // A restarted owner has no earlier projection, memo or latch from any retained launch guard.
+  await f.restart();
+  const path = join(f.root, 'management-commands', runtimeDigest(commandId) + '.json');
+  const bytes = readFileSync(path);
+  rmSync(path);
+  assert.throws(observe, 'a lost source withholds the observed configuration');
+  await assert.rejects(compileFixtureSource(f, captured), { code: 'held' }, 'a lost source refuses prepare');
+  writeFileSync(path, bytes, { mode: 0o600 });
 });
 
 test('warm source history still refuses changed physical receipts, missing history and revoked current authority', async (t) => {

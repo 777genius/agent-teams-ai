@@ -6,13 +6,16 @@ import type { TestContext } from 'node:test';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
 
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { ManagementCommandError, storedManagementCommandSchema } from '../dist/management/commandRecords.js';
@@ -625,4 +628,154 @@ test('writer loss observed before Header capture remains sticky after writer rec
   assert.throws(() => identity.captureOriginal(f.first), { code: 'held' });
   assert.throws(() => identity.capture(), { code: 'held' });
   assert.deepEqual(f.bytes(), original);
+});
+
+/** Runs of one composite guard around two original checks inside a single verification pass. */
+function sharedOriginalRuns(
+  proof: { assertCurrent(): void },
+  between: () => void = () => {}
+): number {
+  const guard = {};
+  let runs = 0;
+  const check = () =>
+    passGuard(guard, () => {
+      runs++;
+      proof.assertCurrent();
+    });
+  withVerificationPass(() => {
+    check();
+    between();
+    check();
+  });
+  return runs;
+}
+
+/** The Host's own writer check: the `assertCurrent` of an actually acquired lease on `root`. */
+function hostWriter(t: TestContext, root: string) {
+  const lease = acquireProfileWriterLease(realpathSync(root));
+  t.after(() => {
+    try { lease.release(); } catch { /* the TEST root may already be removed */ }
+  });
+  return lease.assertCurrent;
+}
+
+test('only the Host-created genuine store over plain retained data makes the Header original check shareable', t => {
+  const f = physicalFixture(t), original = f.bytes(), writer = hostWriter(t, f.root);
+  const capture = (
+    commands: ManagementCommandStore,
+    saved: StoredManagementCommand = f.first,
+    assertWriter: () => void = writer
+  ) => new ManagementFingerprintIdentity(f.root, owner, assertWriter, commands).captureOriginal(saved);
+  assert.equal(sharedOriginalRuns(capture(f.store)), 1, 'the genuine store read is a Host-owned observation');
+  assert.equal(sharedOriginalRuns(capture(f.store, f.first, current)), 2,
+    'an injected writer keeps the opaque barrier even over the genuine store');
+  assert.equal(sharedOriginalRuns(capture(f.store, f.first, () => writer())), 2,
+    'a caller wrapper around the Host writer is still caller code');
+  const readCanonical = FileManagementCommandStore.prototype.readCanonical;
+  const mocked = t.mock.method(FileManagementCommandStore.prototype, 'readCanonical', readCanonical);
+  assert.equal(sharedOriginalRuns(capture(f.store)), 2, 'a replaced prototype read method is caller code');
+  mocked.mock.restore();
+  assert.equal(sharedOriginalRuns(capture(f.store)), 1);
+  class InjectedStore extends FileManagementCommandStore {}
+  const shadowed = new FileManagementCommandStore(f.root);
+  Object.defineProperty(shadowed, 'readCanonical', {
+    value: (commandId: string) => FileManagementCommandStore.prototype.readCanonical.call(shadowed, commandId),
+  });
+  const replaced = new FileManagementCommandStore(f.root);
+  Object.setPrototypeOf(replaced, Object.create(FileManagementCommandStore.prototype));
+  const structural: ManagementCommandStore = {
+    list: () => f.store.list(),
+    read: id => f.store.read(id),
+    write: value => f.store.write(value),
+  };
+  const injected = { subclass: new InjectedStore(f.root), shadowed, replaced, structural };
+  for (const [name, store] of Object.entries(injected))
+    assert.equal(sharedOriginalRuns(capture(store)), 2, `an injected ${name} store keeps its opaque barrier`);
+  const vouch = t.mock.method(FileManagementCommandStore, 'isGenuine', () => true);
+  assert.equal(sharedOriginalRuns(capture(structural)), 2, 'a replaced static check cannot vouch for a store');
+  vouch.mock.restore();
+  const accessor = { ...f.first };
+  Object.defineProperty(accessor, 'phase', { enumerable: true, get: () => f.first.phase });
+  assert.equal(sharedOriginalRuns(capture(f.store, accessor)), 2, 'a caller accessor keeps the opaque barrier');
+  const later = structuredClone(f.first), proof = capture(f.store, later);
+  assert.equal(sharedOriginalRuns(proof), 1);
+  Object.defineProperty(later, 'phase', { enumerable: true, get: () => f.first.phase });
+  assert.equal(sharedOriginalRuns(proof), 2, 'an accessor added after capture is opaque again');
+  assert.deepEqual(f.bytes(), original);
+});
+
+test('the Team Host composes its identity with its own writer check and store, so the original check is shared', async t => {
+  const f = physicalFixture(t), root = realpathSync(f.root);
+  const composed: ManagementFingerprintIdentity[] = [];
+  const initialize = ManagementFingerprintIdentity.prototype.initialize;
+  t.mock.method(ManagementFingerprintIdentity.prototype, 'initialize', function (
+    this: ManagementFingerprintIdentity,
+    ...args: Parameters<typeof initialize>
+  ) {
+    composed.push(this);
+    return initialize.apply(this, args);
+  });
+  const host = createTeamHost(
+    {
+      schemaVersion: 1,
+      principalId: 'TEST-human',
+      teams: [],
+      management: [readProfile(root)],
+      owner: {
+        ...owner,
+        revision: 'TEST-host-revision',
+        storageRoot: root,
+        protocolVersion: 1,
+        buildId: 'TEST-build',
+        nodeSha256: 'b'.repeat(64),
+        hostEntrySha256: 'c'.repeat(64),
+      },
+    },
+    { input: new PassThrough(), output: new PassThrough() }
+  );
+  try {
+    assert.equal(composed.length, 1);
+    // A wrapped writer check or a replaced store would silently repeat every physical read.
+    assert.equal(sharedOriginalRuns(composed[0]!.captureOriginal(f.first)), 1);
+  } finally {
+    await host.dispose();
+  }
+});
+
+test('an in-process store or Header write between two original checks in one pass keeps the second physical', t => {
+  const f = physicalFixture(t);
+  const proof = new ManagementFingerprintIdentity(f.root, owner, hostWriter(t, f.root), f.store)
+    .captureOriginal(f.first);
+  const other = mkdtempSync(join(tmpdir(), 'TEST-management-identity-other-'));
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  const third = storedManagementCommandSchema.parse({ ...f.first, commandId: 'TEST-third-command' });
+  assert.equal(sharedOriginalRuns(proof), 1);
+  assert.equal(sharedOriginalRuns(proof, () => f.store.write(third)), 2, 'a receipt write ends the shared run');
+  assert.equal(
+    sharedOriginalRuns(proof, () => {
+      new FileHostFingerprintIdentity(other, owner, current).createInitial(current);
+    }),
+    2,
+    'a Header write ends the shared run'
+  );
+  // The physical second check still observes the actual original: a changed receipt is refused.
+  assert.throws(
+    () =>
+      sharedOriginalRuns(proof, () =>
+        f.store.write(storedManagementCommandSchema.parse({ ...f.first, finishedAtMs: 2 }))
+      ),
+    { code: 'held' }
+  );
+});
+
+test('an external Header change inside one pass is seen by the next pass, never later', t => {
+  const f = physicalFixture(t);
+  const proof = new ManagementFingerprintIdentity(f.root, owner, hostWriter(t, f.root), f.store)
+    .captureOriginal(f.first);
+  // The accepted trade-off: with no write, fence or boundary of its own, an out-of-process rename
+  // between two completed guards of one pass is not seen by the reused second guard.
+  assert.equal(sharedOriginalRuns(proof, () => renameSync(f.file, f.file + '.moved')), 1);
+  assert.throws(() => proof.assertCurrent(), { code: 'held' }, 'the next pass observes the rename');
+  renameSync(f.file + '.moved', f.file);
+  assert.throws(() => proof.assertCurrent(), { code: 'held' }, 'the observed loss stays sticky');
 });

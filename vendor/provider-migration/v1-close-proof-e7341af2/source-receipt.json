@@ -1,0 +1,52 @@
+{
+  "sourceBase": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "sourceBranch": "review/opencode-catalog-activation-20261123",
+  "patches": [
+    {
+      "file": "producer-reason.patch",
+      "sha256": "b587a7d0deacac3faffce6dd5a2e6cb0ac7d9fa9dfa976347f81a45a831cca80"
+    },
+    {
+      "file": "assistant-predicate-producer.patch",
+      "sha256": "5ae0bf9f2f0da9b4fa60d4d9c757c03ecdd81176c33da63db1320c858d0a868a"
+    },
+    {
+      "file": "provider-v1-payment-refusal.patch",
+      "sha256": "f54d412969bcd3817989f70a75af58e9aff015f4616a2f24c61b0cad9c7401fd"
+    },
+    {
+      "file": "provider-v1-socket-read.patch",
+      "sha256": "9485b0a1237e6a8de27b7f6222d45cd6ac53376e79cb847961e06639ea9f0ede"
+    },
+    {
+      "file": "provider-v1-close-proof.patch",
+      "sha256": "1a9edc99969a3ec1f7f3561256a9dbcbf98af7b6942733e7ef457d8c81f14e4b"
+    }
+  ],
+  "artifactSha256": "e7341af295ab55008ac8d16a8dfbfd09697f1e1d6dd11a81af71b2bf844afe77",
+  "qualification": "pnpm check passed on Node24.21.0/pnpm11.18.0: both builds/typechecks,631 source tests,contracts and provider packed-consumers1/1. Subsequent provider packed-consumer retained this exact normal-packed archive. Real OpenCode1.19.5 cancellation repro passed: one held fixture inference,one original prompt POST,one abort,actual cancelled terminal before confirmed physical close. Original artifact emitted unknown under identical native input. Full joined Desktop qualification is separate.",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.18.0"
+  },
+  "sourceManifestSha256": "2c7d09479e535863ed278bd02f4255487139e6758f5f460f4fb31093264b2448",
+  "packages": {
+    "provider-implementations": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "sha256": "e7341af295ab55008ac8d16a8dfbfd09697f1e1d6dd11a81af71b2bf844afe77",
+      "bytes": 196128
+    }
+  },
+  "payloadDelta": [
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/driver-session.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/driver-session.js"
+  ],
+  "sourceReplay": {
+    "matchedTrackedFiles": 277,
+    "mismatches": []
+  },
+  "observedAt": "2026-12-13T21:41:08.974566+00:00"
+}

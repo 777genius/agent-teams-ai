@@ -64,7 +64,6 @@ import type {
   RuntimeMemberObservation,
   RuntimeMemberPreparation,
 } from './MemberEntry.js';
-
 import type { TeamRuntimeCapture } from '../team/runtimeRegistrationContracts.js';
 
 const id = z
@@ -467,7 +466,8 @@ export class RuntimeTeamCaptures {
     let intent = prepared.source;
     if (!readRecord.matchesSource(intent)) readRecord.expectSource(structuredClone(intent));
     const assertCurrent = () => {
-      assertAuthority();
+      // A preparation guard built on assertAuthority runs it first; never repeat it back to back.
+      if (prepared.preparationGuard !== assertAuthority) assertAuthority();
       prepared.assertPreparationCurrent();
     };
     const withCaptureAuthority = <T>(action: () => T): T => {

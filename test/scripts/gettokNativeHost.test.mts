@@ -14,14 +14,27 @@ import {
   assertNativeRestartPreserved,
   assertQualifiedRequests,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
-import { expectBucket, expectOrdinaryRun } from '../../scripts/e2e/gettok-native/usageProof.mts';
+import {
+  accountingDays,
+  nextPaidCharge,
+  expectBucket,
+  expectOrdinaryRun,
+} from '../../scripts/e2e/gettok-native/usageProof.mts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+import type { TokenUsageEventDto } from '../../src/features/token-usage/contracts/dto.ts';
 import type { DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
 import type {
   BackendCommandReceipt,
   BackendRuntimeSnapshot,
 } from '../../src/features/agent-backend/contracts/operations.ts';
+
+/**
+ * gettokNativeHost.test.mts checks the joined fixture's current Host and funding
+ * evidence against controlled observations. The cases keep participant, input,
+ * credential and paid-period identities distinct, so an unrelated error or an
+ * older response cannot satisfy native qualification.
+ */
 
 await test('managed request qualification rejects missing and foreign upstream credentials', () => {
   const expected = { authFingerprint: 'synthetic-managed-fingerprint' };
@@ -128,6 +141,9 @@ await test('allowance proof requires the exact failed Host delivery, never nearb
   );
 });
 
+// A private current-message witness carries the exact native allowance code.
+// Generic billing limits, retryable capacity and unrelated errors remain
+// insufficient even when the timestamp, message tag and HTTP status match.
 await test('server witness requires the current public tag, actual 402 and the exact paid-limit code', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'native-denial-proof-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -136,7 +152,7 @@ await test('server witness requires the current public tag, actual 402 and the e
   const valid = {
     messageId,
     status: 402,
-    code: 'USAGE_LIMIT_EXCEEDED',
+    code: 'native_subscription_allowance_exhausted',
     observedAt: new Date(since).toISOString(),
   };
   const publish = (value: unknown) => writeFile(filename, JSON.stringify(value), { mode: 0o600 });
@@ -145,7 +161,7 @@ await test('server witness requires the current public tag, actual 402 and the e
   assert.deepEqual(await readNativeDenialWitness(filename, messageId, since), valid);
   assert.equal(
     (await readNativeDenialWitness(filename, messageId, since))?.code,
-    'USAGE_LIMIT_EXCEEDED'
+    'native_subscription_allowance_exhausted'
   );
   await publish({ ...valid, messageId: 'older-message' });
   assert.equal(await readNativeDenialWitness(filename, messageId, since), null);
@@ -157,6 +173,7 @@ await test('server witness requires the current public tag, actual 402 and the e
     { ...valid, status: 200 },
     { ...valid, status: 429 },
     { ...valid, status: 429, code: 'NATIVE_ALLOWANCE_UNAVAILABLE' },
+    { ...valid, code: 'USAGE_LIMIT_EXCEEDED' },
     { ...valid, code: 'provider-failure' },
     { ...valid, code: 'NATIVE_ALLOWANCE_UNAVAILABLE' },
     { ...valid, code: 'RATE_LIMIT' },
@@ -389,4 +406,60 @@ await test('native hold proof rejects changed roster, funding or runtime generat
     change(after);
     assert.throws(() => assertNativeRestartPreserved(before, after));
   }
+});
+
+/** Charges use their own accounting windows even when startup was on the prior UTC day. */
+await test('native accounting retains exact daily charges across UTC midnight', () => {
+  const bucket = (id: string, day: string, cost: number): TokenUsageEventDto =>
+    ({
+      id,
+      gatewayUsageRef: 'paid-source',
+      model: 'model',
+      gatewayDay: day,
+      usageSourceKind: 'gateway_exact',
+      cost: { billableUsd: cost },
+    }) as TokenUsageEventDto;
+  const before = Date.parse('2026-12-13T23:59:59.999Z');
+  const after = Date.parse('2026-12-14T00:00:00.001Z');
+  const days = accountingDays(before, after);
+  assert.deepEqual(days, ['2026-12-13', '2026-12-14']);
+  const first = bucket('old-day', days[0], 3);
+  const next = bucket('new-day', days[1], 2);
+  assert.equal(nextPaidCharge([next, first], [first], 'paid-source', 'model', days, 2), next);
+  const replaced = bucket(first.id, first.gatewayDay!, 5);
+  assert.equal(nextPaidCharge([replaced], [first], 'paid-source', 'model', [days[0]], 2), replaced);
+  const initial = bucket('new-day-first', days[1], 3);
+  assert.equal(nextPaidCharge([initial], [], 'paid-source', 'model', [days[1]], 3), initial);
+  assert.equal(nextPaidCharge([initial], [], 'paid-source', 'model', [days[0]], 3), false);
+  assert.equal(
+    nextPaidCharge(
+      [{ ...initial, gatewayUsageRef: 'foreign' }],
+      [],
+      'paid-source',
+      'model',
+      days,
+      3
+    ),
+    false
+  );
+  assert.equal(
+    nextPaidCharge([{ ...initial, model: 'foreign' }], [], 'paid-source', 'model', days, 3),
+    false
+  );
+  assert.equal(
+    nextPaidCharge(
+      [next, { ...first, cost: { ...first.cost, billableUsd: 4 } }],
+      [first],
+      'paid-source',
+      'model',
+      days,
+      2
+    ),
+    false
+  );
+  assert.equal(nextPaidCharge([next], [first], 'paid-source', 'model', days, 2), false);
+  assert.throws(() =>
+    nextPaidCharge([next, { ...next, id: 'duplicate' }], [first], 'paid-source', 'model', days, 2)
+  );
+  assert.throws(() => accountingDays(after, before));
 });

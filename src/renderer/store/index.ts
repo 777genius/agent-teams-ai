@@ -1,6 +1,8 @@
 /**
  * Store index - combines all slices and exports the unified store.
  */
+import { isHostTeamChangeInvalidation } from '@features/agent-backend/contracts';
+import { hostTeamFeedHealth } from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
 import { cleanupStale as cleanupCommentReadState } from '@renderer/services/commentReadStorage';
 import { syncRendererTelemetry } from '@renderer/telemetry';
@@ -55,11 +57,13 @@ import { createUISlice } from './slices/uiSlice';
 import { createUpdateSlice } from './slices/updateSlice';
 import { invalidateTaskDetailForTeamChange } from './team/taskDetailReadAuthority';
 import { startTaskLogStreamTracking } from './team/taskLogStreamTracking';
+import { createTeamChangeAggregateRefresh } from './team/teamChangeAggregateRefresh';
 import {
   cancelNewlyTrashedTeamRefreshes,
   captureTeamManagementRefreshScope,
   continueAcceptedTeamManagementChange,
 } from './team/teamManagementNotices';
+import { createTeamMessageFallbackPolicy } from './team/teamMessageFallbackPolicy';
 import {
   addIgnoredTeamRun,
   isTeamRunIgnored,
@@ -79,10 +83,7 @@ import {
   type TeamProcessFanoutDecision,
 } from './teamProcessFanoutDryRun';
 import { installTeamRefreshFanoutDebugBridge } from './teamRefreshFanoutDebugBridge';
-import {
-  noteTeamRefreshFanout,
-  type TeamRefreshFanoutOperation,
-} from './teamRefreshFanoutDiagnostics';
+import { noteTeamRefreshFanout } from './teamRefreshFanoutDiagnostics';
 import {
   getFocusedVisibleTeamName as readFocusedVisibleTeamName,
   startViewedTeamNotificationSync,
@@ -366,10 +367,11 @@ export function initializeNotificationListeners(): () => void {
   let inProgressChangePresencePollInFlight = false;
   let teamMessageFallbackPollInFlight = false;
   const inProgressChangePresenceCursorByTeam = new Map<string, number>();
-  let teamListRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-  let globalTasksRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-  const pendingTeamListRefreshDiagnostics = new Map<string, Set<string>>();
-  const pendingGlobalTasksRefreshDiagnostics = new Map<string, Set<string>>();
+  const messageFallback = createTeamMessageFallbackPolicy({
+    maxAgeMs: TEAM_MESSAGE_FALLBACK_POLL_MS,
+    isFeedCurrent: (teamName, maxAgeMs, now) =>
+      hostTeamFeedHealth.isCurrent(teamName, maxAgeMs, now),
+  });
   const SESSION_REFRESH_DEBOUNCE_MS = 150;
   const PROJECT_REFRESH_DEBOUNCE_MS = 300;
   const TEAM_REFRESH_THROTTLE_MS = 800;
@@ -377,9 +379,6 @@ export function initializeNotificationListeners(): () => void {
   const TEAM_MEMBER_SPAWN_REFRESH_THROTTLE_MS = 500;
   const TEAM_AGENT_RUNTIME_REFRESH_THROTTLE_MS = 500;
   const TEAM_AGENT_RUNTIME_PROCESS_LITE_REFRESH_THROTTLE_MS = 5_000;
-  const TEAM_LIST_REFRESH_THROTTLE_MS = 2000;
-  const GLOBAL_TASKS_REFRESH_THROTTLE_MS = 500;
-  const GLOBAL_TASKS_REFRESH_DURING_LAUNCH_THROTTLE_MS = 5000;
   const PROCESS_LITE_STRUCTURAL_RECONCILE_IDLE_MS = 2_500;
   const PROCESS_LITE_STRUCTURAL_RECONCILE_MAX_WAIT_MS = 15_000;
   const buildTeamChangeFanoutReason = (eventType: string): string => `event:${eventType}`;
@@ -394,68 +393,21 @@ export function initializeNotificationListeners(): () => void {
   const shouldDeferAutomaticTeamDataRefreshDuringLaunch = (teamName: string): boolean => {
     return isTeamProcessLiteFanoutEnabled() && hasActiveProvisioningRunForTeam(teamName);
   };
-  const addPendingGlobalRefreshDiagnostic = (
-    pending: Map<string, Set<string>>,
-    teamName: string,
-    reason: string
-  ): void => {
-    const reasons = pending.get(teamName) ?? new Set<string>();
-    reasons.add(reason);
-    pending.set(teamName, reasons);
-    // Cap the diagnostic maps to prevent unbounded growth
-    if (pending.size > 1000) {
-      const entries = Array.from(pending.entries()).sort(([, a], [, b]) => a.size - b.size);
-      pending.clear();
-      for (const [name, reasonSet] of entries.slice(-500)) {
-        pending.set(name, reasonSet);
-      }
-    }
-  };
-  const drainPendingGlobalRefreshDiagnostics = (
-    pending: Map<string, Set<string>>,
-    operation: TeamRefreshFanoutOperation
-  ): void => {
-    const entries = Array.from(pending.entries());
-    pending.clear();
-    for (const [teamName, reasons] of entries) {
-      for (const reason of reasons) {
-        noteTeamRefreshFanout({
-          teamName,
-          surface: 'team-change-listener',
-          phase: 'executed',
-          reason,
-          operation,
-        });
-      }
-    }
-  };
-  const noteGlobalRefreshScheduled = (
-    pending: Map<string, Set<string>>,
-    teamName: string | null | undefined,
-    reason: string,
-    operation: TeamRefreshFanoutOperation,
-    coalesced: boolean
-  ): void => {
-    if (!teamName) {
-      return;
-    }
-    addPendingGlobalRefreshDiagnostic(pending, teamName, reason);
-    noteTeamRefreshFanout({
-      teamName,
-      surface: 'team-change-listener',
-      phase: coalesced ? 'coalesced' : 'scheduled',
-      reason,
-      operation,
-    });
-  };
-  const refreshTrackedTeamMessages = async (teamName: string): Promise<void> => {
+  const aggregateRefresh = createTeamChangeAggregateRefresh(
+    useStore,
+    shouldDeferAutomaticTeamDataRefreshDuringLaunch
+  );
+  /** Resolves true only when a message head page was applied; stale reads apply none. */
+  const refreshTrackedTeamMessages = async (teamName: string): Promise<boolean> => {
     if (!teamName || !shouldRefreshTeamMessages(teamName)) {
-      return;
+      return false;
     }
 
     const current = useStore.getState();
+    let headApplied = false;
     try {
       const headResult = await current.refreshTeamMessagesHead(teamName);
+      headApplied = headResult.feedRevision !== null;
       const latest = useStore.getState();
       const meta = latest.memberActivityMetaByTeam[teamName];
       if (headResult.feedChanged || meta?.feedRevision !== headResult.feedRevision) {
@@ -464,6 +416,7 @@ export function initializeNotificationListeners(): () => void {
     } catch {
       // Best-effort refresh for message-driven events and fallback polling only.
     }
+    return headApplied;
   };
   type RuntimeRefreshReason = 'event:member-spawn' | 'event:process-lite';
   interface RuntimeRefreshScheduleOptions {
@@ -601,7 +554,9 @@ export function initializeNotificationListeners(): () => void {
         reason,
         operation: 'fetchTeamMessageHead',
       });
-      void refreshTrackedTeamMessages(teamName);
+      void refreshTrackedTeamMessages(teamName).then((applied) => {
+        if (applied) messageFallback.noteRefreshed(teamName);
+      });
     }, TEAM_REFRESH_THROTTLE_MS);
     teamMessageRefreshTimers.set(teamName, timer);
   };
@@ -1205,14 +1160,18 @@ export function initializeNotificationListeners(): () => void {
     try {
       await Promise.allSettled(
         Array.from(teamNames, (teamName) => {
+          // A healthy Host feed that just refreshed this Team's messages makes this poll redundant.
+          const skip = messageFallback.shouldSkip(teamName);
           noteTeamRefreshFanout({
             teamName,
             surface: 'pending-reply-fallback',
-            phase: 'executed',
-            reason: 'pending-reply:fallback-poll',
+            phase: skip ? 'coalesced' : 'executed',
+            reason: skip
+              ? 'pending-reply:fallback-poll:host-feed-current'
+              : 'pending-reply:fallback-poll',
             operation: 'fetchTeamMessageHead',
           });
-          return refreshTrackedTeamMessages(teamName);
+          return skip ? Promise.resolve(false) : refreshTrackedTeamMessages(teamName);
         })
       );
     } finally {
@@ -2081,49 +2040,17 @@ export function initializeNotificationListeners(): () => void {
 
       const eventReason = buildTeamChangeFanoutReason(event.type);
 
-      // Throttled refresh of summary list (keeps TeamListView current without flooding).
-      noteGlobalRefreshScheduled(
-        pendingTeamListRefreshDiagnostics,
-        event.teamName,
-        eventReason,
-        'fetchTeams',
-        teamListRefreshTimer != null
-      );
-      if (!teamListRefreshTimer) {
-        teamListRefreshTimer = setTimeout(() => {
-          teamListRefreshTimer = null;
-          drainPendingGlobalRefreshDiagnostics(pendingTeamListRefreshDiagnostics, 'fetchTeams');
-          void useStore.getState().fetchTeams();
-        }, TEAM_LIST_REFRESH_THROTTLE_MS);
-      }
-
-      const shouldRefreshGlobalTasks = event.type === 'task' || event.type === 'config';
-
-      // Throttled refresh of global tasks list for sidebar.
-      if (shouldRefreshGlobalTasks) {
-        const globalTasksRefreshDelayMs = shouldDeferAutomaticTeamDataRefreshDuringLaunch(
-          event.teamName
-        )
-          ? GLOBAL_TASKS_REFRESH_DURING_LAUNCH_THROTTLE_MS
-          : GLOBAL_TASKS_REFRESH_THROTTLE_MS;
-        noteGlobalRefreshScheduled(
-          pendingGlobalTasksRefreshDiagnostics,
-          event.teamName,
-          eventReason,
-          'fetchAllTasks',
-          globalTasksRefreshTimer != null
-        );
-        if (!globalTasksRefreshTimer) {
-          globalTasksRefreshTimer = setTimeout(() => {
-            globalTasksRefreshTimer = null;
-            drainPendingGlobalRefreshDiagnostics(
-              pendingGlobalTasksRefreshDiagnostics,
-              'fetchAllTasks'
-            );
-            void useStore.getState().fetchAllTasks({ afterChange: true });
-          }, globalTasksRefreshDelayMs);
-        }
-      }
+      // Throttled list and global task refreshes. A visible Host Team's own detail refresh below
+      // projects its summary and tasks, so its feed invalidation only defers their reconciliation.
+      const hostDetailOwnsSummary =
+        event.type === 'config' &&
+        isHostTeamChangeInvalidation(event) &&
+        isTeamVisibleInAnyPane(event.teamName);
+      aggregateRefresh.schedule(event.teamName, eventReason, {
+        globalTasks: event.type === 'task' || event.type === 'config',
+        duringLaunch: shouldDeferAutomaticTeamDataRefreshDuringLaunch(event.teamName),
+        hostDetailOwnsSummary,
+      });
 
       if (!event?.teamName || !isTeamVisibleInAnyPane(event.teamName)) {
         return;
@@ -2166,7 +2093,16 @@ export function initializeNotificationListeners(): () => void {
           visible: isTeamVisibleInAnyPane(event.teamName),
           activeTab: getFocusedVisibleTeamName() === event.teamName,
         });
-        void current.refreshTeamData(event.teamName, { withDedup: true });
+        const previous = selectTeamDataForName(current, event.teamName);
+        void Promise.resolve(current.refreshTeamData(event.teamName, { withDedup: true })).then(
+          () => {
+            if (!hostDetailOwnsSummary) return;
+            aggregateRefresh.afterHostDetailRefresh(event.teamName, {
+              previous,
+              duringLaunch: shouldDeferAutomaticTeamDataRefreshDuringLaunch(event.teamName),
+            });
+          }
+        );
       }, TEAM_REFRESH_THROTTLE_MS);
       teamRefreshTimers.set(event.teamName, timer);
     });
@@ -2196,16 +2132,7 @@ export function initializeNotificationListeners(): () => void {
         processLiteStructuralReconcileTimers = new Map();
         teamLastRelevantActivityAt.clear();
         teamLastIdleWatchdogRefreshAt.clear();
-        if (teamListRefreshTimer) {
-          clearTimeout(teamListRefreshTimer);
-          teamListRefreshTimer = null;
-        }
-        pendingTeamListRefreshDiagnostics.clear();
-        if (globalTasksRefreshTimer) {
-          clearTimeout(globalTasksRefreshTimer);
-          globalTasksRefreshTimer = null;
-        }
-        pendingGlobalTasksRefreshDiagnostics.clear();
+        aggregateRefresh.dispose();
       });
     }
   }
@@ -2506,12 +2433,8 @@ export function initializeNotificationListeners(): () => void {
     teamLastRelevantActivityAt.clear();
     teamLastIdleWatchdogRefreshAt.clear();
     inProgressChangePresenceCursorByTeam.clear();
-    // Clear diagnostic maps
-    pendingTeamListRefreshDiagnostics.clear();
-    pendingGlobalTasksRefreshDiagnostics.clear();
-    // Clear top-level timers
-    if (teamListRefreshTimer) clearTimeout(teamListRefreshTimer);
-    if (globalTasksRefreshTimer) clearTimeout(globalTasksRefreshTimer);
+    // Clear the aggregate list and global task timers with their diagnostics.
+    aggregateRefresh.dispose();
     cleanupFns.forEach((fn) => fn());
   };
 }

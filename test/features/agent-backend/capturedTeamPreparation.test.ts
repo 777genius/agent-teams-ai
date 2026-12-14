@@ -25,6 +25,13 @@ import type { TeamsAPI } from '../../../src/shared/types/api';
 import type { TeamProvisioningModelCheckRequest } from '../../../src/shared/types/team';
 import type { IpcMainInvokeEvent } from 'electron';
 
+/**
+ * capturedTeamPreparation.test.ts exercises dialog preparation against controlled
+ * Host observations and the real durable intent store. The fixtures distinguish
+ * repeated original reads from new model dispatches, so unavailable outcomes,
+ * expired evidence and explicit preparation changes cannot silently replay work.
+ */
+
 function fixture() {
   let current = true;
   const probes = new Map<string, BackendLaunchModelProbe>();
@@ -555,13 +562,70 @@ describe('explicit Team check renewal', () => {
   afterEach(async () => {
     await rm(directory, { recursive: true, force: true });
   });
-  function attempt(f: ReturnType<typeof fixture>, preparationId: string) {
+  /**
+   * attempt reconstructs the caller against the same durable intent directory.
+   * Each preparation ID retains its admitted original across later caller
+   * reconstruction, without creating another outcome or custody owner.
+   */
+  function attempt(
+    f: { options: Parameters<typeof prepareCapturedTeamModels>[0] },
+    preparationId: string
+  ) {
     return {
       ...f.options,
       intents: new FileTeamModelProbeIntents(directory),
       request: { ...f.options.request, preparationId },
     };
   }
+  // A new explicit OpenCode preparation compares released evidence with the
+  // existing Launch start budget. It renews insufficient evidence once and reuses
+  // a sufficiently fresh proof, while old preparations retain their exact original.
+  it.each([
+    [1, 120_000, true],
+    [1, 180_000, false],
+    [4, 180_000, true],
+  ] as const)(
+    'renews short-lived completed OpenCode evidence only for a new explicit preparation (%s participants, %s ms)',
+    async (participants, remainingMs, renewed) => {
+      const f = fixture();
+      f.view.members[0].selected!.provider = 'opencode';
+      for (let index = 1; index < participants; index++) {
+        f.view.members.push({
+          ...structuredClone(f.view.members[0]),
+          memberId: `TEST-member-${index}`,
+          label: `Member-${index}`,
+          role: 'member',
+        });
+      }
+      const opencode = {
+        options: {
+          ...f.options,
+          request: {
+            ...f.options.request,
+            providerId: 'opencode' as const,
+            providerIds: ['opencode' as const],
+            modelChecks: [],
+          },
+        },
+      };
+      expect((await prepareCapturedTeamModels(attempt(opencode, 'TEST-A'))).ready).toBe(true);
+      const originals = new Set(f.starts.map((start) => start.commandId));
+      for (const original of originals) {
+        f.probes.get(original)!.expiresAt = Date.now() + remainingMs;
+      }
+      expect((await prepareCapturedTeamModels(attempt(opencode, 'TEST-A'))).ready).toBe(true);
+      expect(f.starts).toHaveLength(participants);
+      expect((await prepareCapturedTeamModels(attempt(opencode, 'TEST-B'))).ready).toBe(true);
+      expect(f.starts).toHaveLength(participants * (renewed ? 2 : 1));
+      if (renewed) {
+        for (const start of f.starts.slice(participants)) {
+          expect(originals.has(start.commandId)).toBe(false);
+        }
+      }
+      expect((await prepareCapturedTeamModels(attempt(opencode, 'TEST-A'))).ready).toBe(true);
+      expect(f.starts).toHaveLength(participants * (renewed ? 2 : 1));
+    }
+  );
   it('renews an expired completed proof once for a new preparation, preserving every old caller after cold reconstruction', async () => {
     const f = fixture();
     expect((await prepareCapturedTeamModels(attempt(f, 'TEST-A'))).ready).toBe(true);

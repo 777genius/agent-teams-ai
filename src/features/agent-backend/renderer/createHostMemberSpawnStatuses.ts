@@ -1,6 +1,7 @@
 import { hostLaunchRunId, parseHostTeamRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey, parseHostTeamSelectionKey } from '../contracts/teamSelection';
 
+import { observeConnections } from './coalesceConnectionReads';
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { hostProjectProgressOwners } from './hostProjectProvisioningOwner';
 import { isExplicitlyStoppedHostMember } from './isExplicitlyStoppedHostLaunch';
@@ -263,7 +264,7 @@ export function createHostMemberSpawnStatuses(
     };
     try {
       readOrder.capture(check);
-      const snapshot = await backend.getConnections();
+      const snapshot = await observeConnections(backend);
       current();
       if (snapshot.state !== 'ready') throw new Error('Host teams unavailable');
       const family = captureHostProjectFamily(snapshot, key);

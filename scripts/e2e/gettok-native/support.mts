@@ -279,11 +279,22 @@ export function pollPauseMs(readMs: number): number {
   if (!Number.isFinite(readMs)) return POLL_MAX_PAUSE_MS;
   return Math.min(POLL_MAX_PAUSE_MS, Math.max(POLL_MIN_PAUSE_MS, Math.round(readMs)));
 }
+// A cold OpenCode server installs its plugin cache first (the Host allows it 60 s to start).
+export const POLL_TIMEOUT_MS = 300_000;
+/** Pause floor for a poll whose every read is a whole team runtime snapshot (about ten Host requests). */
+export const HOST_RUNTIME_POLL_PAUSE_MS = POLL_MAX_PAUSE_MS;
+/** Pause floor for a poll whose read is one Host catalog, binding or launch status read. */
+export const HOST_READ_POLL_PAUSE_MS = 1_000;
+/**
+ * minPauseMs raises the pause of a poll that waits for a durable Host state, so it leaves the Host
+ * to the app while nothing has changed. The pause still ends at the deadline: the timeout, the last
+ * attempt and the timeout error stay where they were.
+ */
 export async function poll<T>(
   label: string,
   read: () => Promise<T | false | null | undefined>,
-  // A cold OpenCode server installs its plugin cache first (the Host allows it 60 s to start).
-  timeout = 300_000
+  timeout = POLL_TIMEOUT_MS,
+  minPauseMs = 0
 ): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -292,7 +303,8 @@ export async function poll<T>(
     const startedAt = Date.now();
     const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
     if (value) return value;
-    await delay(Math.min(pollPauseMs(Date.now() - startedAt), Math.max(0, deadline - Date.now())));
+    const pause = Math.max(minPauseMs, pollPauseMs(Date.now() - startedAt));
+    await delay(Math.min(pause, Math.max(0, deadline - Date.now())));
   }
   throw new Error(`Timed out: ${label}`);
 }

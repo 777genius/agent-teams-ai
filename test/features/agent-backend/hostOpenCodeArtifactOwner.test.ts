@@ -201,9 +201,13 @@ it('retains actual inline environments and the original profile guard for later 
       (entry) => entry.provider === 'opencode'
     )!.environment.OPENCODE_CONFIG_CONTENT = inline;
   });
-  const operations = createOriginalHostTeamOperations(f.context, async () => {
-    throw new Error('No registry capture is needed');
-  });
+  const operations = createOriginalHostTeamOperations(
+    f.context,
+    async () => {
+      throw new Error('No registry capture is needed');
+    },
+    { invalidate: () => undefined }
+  );
   const authority = await operations.assertOpenCodeArtifacts(f.operation, f.configHome, {
     isCurrent: () => true,
   });

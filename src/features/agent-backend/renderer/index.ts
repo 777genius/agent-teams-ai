@@ -33,6 +33,7 @@ export {
 export { captureHostProjectFamily } from './hostProjectBindings';
 export { hostProjectProgressOwners } from './hostProjectProvisioningOwner';
 export { HostReviewOperationError } from './HostReviewOperationError';
+export { HostTeamFeedHealth, hostTeamFeedHealth } from './hostTeamFeedHealth';
 export { isExplicitlyStoppedHostLaunch } from './isExplicitlyStoppedHostLaunch';
 export {
   closeRetainedLegacyLaunch,

@@ -18,9 +18,10 @@ import type { Event, Input, Session } from '@agent-teams/provider-session-contra
 
 export type GoalMember = 'lead' | 'worker';
 
-export async function eventually(check: () => boolean, message: string | (() => string)): Promise<void> {
+export async function eventually(check: () => boolean, message: string | (() => string),
+  timeoutMs = 5000): Promise<void> {
   // Observation timeout only: production pumps include durable filesystem writes.
-  const deadline = performance.now() + 5000;
+  const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
     if (check()) return;
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -151,6 +152,8 @@ export async function goalHost(t: TestContext, options: {
   solo?: boolean;
   review?: boolean;
   provider?: 'claude' | 'codex';
+  /** A test that loses a retained original leaves its release unproven, so disposal fails. */
+  cleanup?: 'completed' | 'failed';
 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-autonomous-goal-')));
   const workspace = join(root, 'workspace');
@@ -217,24 +220,24 @@ export async function goalHost(t: TestContext, options: {
   let host = createTeamHost(selected, { input, output, limits: { disposeTimeoutMs: 30000 } }, composition);
   t.after(async () => {
     const closed = await host.dispose();
-    assert.equal(closed.cleanup, 'completed', 'only disposable TEST sessions are cleaned up');
+    assert.equal(closed.cleanup, options.cleanup ?? 'completed', 'only disposable TEST sessions are cleaned up');
     rmSync(root, { recursive: true, force: true });
   });
   const binding = { schemaVersion: 1, handleId: 'TEST-goal-handle', owner: selected.owner,
     scope: selected.teams[0]!.scope };
   let sequence = 0;
-  const request = async (method: string, params: unknown) => {
+  const request = async (method: string, params: unknown, timeoutMs?: number) => {
     const id = ++sequence;
     input.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-    await eventually(() => frames.has(id), `${method} must return its original response`);
+    await eventually(() => frames.has(id), `${method} must return its original response`, timeoutMs);
     const frame = frames.get(id)!;
     frames.delete(id);
     assert.equal(frame.error, undefined, JSON.stringify(frame.error));
     return frame.result;
   };
   const rpc = (method: string, payload: unknown, commandId = `TEST-command-${sequence + 1}`,
-    liveRoster?: { phase: 'capture' | 'read'; remainingMs?: number }) =>
-    request(method, { commandId, binding, payload, ...(liveRoster ? { liveRoster } : {}) });
+    liveRoster?: { phase: 'capture' | 'read'; remainingMs?: number }, timeoutMs?: number) =>
+    request(method, { commandId, binding, payload, ...(liveRoster ? { liveRoster } : {}) }, timeoutMs);
   await request('host.handshake', { protocolVersion: 1 });
   const runtimeStore = new FileRuntimeStore(root);
   const teamStore = new TeamOwnerStore(root, selected.teams[0]!.binding.teamName);

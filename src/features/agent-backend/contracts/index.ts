@@ -37,6 +37,7 @@ export type * from './roster';
 export type * from './sessionHistory';
 export * from './stoppedImport';
 export { HostTaskSubmissionRefusal, HostTeamOperationError } from './taskSubmission';
+export { HOST_TEAM_CHANGE_DETAILS, isHostTeamChangeInvalidation } from './teamChanges';
 export {
   hostTeamRunId,
   isHostTeamRunId,

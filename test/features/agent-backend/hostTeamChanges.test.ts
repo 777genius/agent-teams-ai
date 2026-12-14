@@ -6,6 +6,7 @@ import {
   createHostTeamsApi,
   hostTeamSelectionKey,
 } from '../../../src/features/agent-backend/renderer/createHostTeamsApi';
+import { HostTeamFeedHealth } from '../../../src/features/agent-backend/renderer/hostTeamFeedHealth';
 import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
 
 import type { AgentBackendApi } from '../../../src/features/agent-backend/contracts/operations';
@@ -138,14 +139,80 @@ describe('ordinary Host snapshot invalidation', () => {
       ok: true,
       value: { streamId: b, sequence: 0, cursor: b, events: [] },
     }));
-    const first = f.watch.subscribe(() => undefined);
+    const early = vi.fn();
+    const first = f.watch.subscribe(early);
     await vi.advanceTimersByTimeAsync(0);
+    expect(early).toHaveBeenCalledTimes(4);
     const late = vi.fn();
     const second = f.watch.subscribe(late);
     await vi.advanceTimersByTimeAsync(2000);
     expect(late).toHaveBeenCalledTimes(4);
+    expect(late.mock.calls.every(([, event]) => event.detail === 'host-subscription-resync')).toBe(
+      true
+    );
+    // The existing subscriber already holds current data and is not rehydrated again.
+    expect(early).toHaveBeenCalledTimes(4);
     first();
     second();
+  });
+  it('keeps serving the running cycle when another subscriber joins mid-read', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const reads: ((value: Awaited<ReturnType<AgentBackendApi['invoke']>>) => void)[] = [];
+    vi.mocked(f.backend.invoke).mockImplementation(() => new Promise((done) => reads.push(done)));
+    const feed = { ok: true as const, value: { streamId: b, sequence: 0, cursor: b, events: [] } };
+    const early = vi.fn();
+    const stopEarly = f.watch.subscribe(early);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveLength(1);
+    const late = vi.fn();
+    const stopLate = f.watch.subscribe(late);
+    reads[0](feed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(early.mock.calls.map(([, event]) => [event.teamName, event.type])).toEqual([
+      [hostTeamSelectionKey('A'), 'config'],
+      [hostTeamSelectionKey('A'), 'inbox'],
+    ]);
+    expect(reads).toHaveLength(2);
+    reads[1](feed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(early).toHaveBeenCalledTimes(4);
+    expect(late).not.toHaveBeenCalled();
+    // The late subscriber's own rehydration comes with the next cycle.
+    await vi.advanceTimersByTimeAsync(2000);
+    reads[2](feed);
+    await vi.advanceTimersByTimeAsync(0);
+    reads[3](feed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late).toHaveBeenCalledTimes(4);
+    expect(early).toHaveBeenCalledTimes(4);
+    stopEarly();
+    stopLate();
+  });
+  it('reports a healthy feed only for accepted reads and forgets it on failure', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const health = new HostTeamFeedHealth();
+    const watch = createHostTeamChanges({
+      readOrder: new TeamProductReadOrder(),
+      backend: f.backend,
+      captureScope: () => () => true,
+      selectionKey: hostTeamSelectionKey,
+      feedHealth: health,
+    });
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) =>
+      request.handle.handleId === 'A'
+        ? { ok: false, code: 'hold', outcome: 'unknown' }
+        : { ok: true, value: { streamId: b, sequence: 0, cursor: b, events: [] } }
+    );
+    const stop = watch.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(health.isCurrent(hostTeamSelectionKey('A'), 10_000)).toBe(false);
+    expect(health.isCurrent(hostTeamSelectionKey('B'), 10_000)).toBe(true);
+    vi.mocked(f.backend.invoke).mockRejectedValue(new Error('TEST transport failure'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(health.isCurrent(hostTeamSelectionKey('B'), 10_000)).toBe(false);
+    stop();
   });
   it('deduplicates replayed source events while a new subscriber still gets its own initial read', async () => {
     vi.useFakeTimers();

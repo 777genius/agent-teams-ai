@@ -17,12 +17,25 @@ export class ProfileWriterUnavailable extends Error {
 }
 
 export interface ProfileWriterLease {
-  /** Recheck before admitting work if the trusted store's identity may have changed. */
-  assertCurrent(): void;
+  /**
+   * Recheck before admitting work if the trusted store's identity may have changed. Bound to its
+   * lease: the exact function may be handed out as the writer check.
+   */
+  assertCurrent: () => void;
   release(): void;
 }
 
 const acquiredLeaseToken = Symbol('acquired-profile-writer-lease');
+/** The exact `assertCurrent` functions of actually acquired leases. */
+const acquiredChecks = new WeakSet<object>();
+
+/**
+ * True only for the `assertCurrent` function of an actually acquired lease: it runs nothing but this
+ * module's code over that lease's private state, so a caller may treat it as a Host-owned check.
+ */
+export function isAcquiredProfileWriterCheck(value: unknown): boolean {
+  return typeof value === 'function' && acquiredChecks.has(value);
+}
 
 /** The same acquired lock, with runtime provenance for new source installation. */
 class AcquiredProfileWriterLease implements ProfileWriterLease {
@@ -36,6 +49,7 @@ class AcquiredProfileWriterLease implements ProfileWriterLease {
     this.#root = root;
     this.#current = current;
     this.#release = release;
+    acquiredChecks.add(this.assertCurrent);
   }
 
   readonly assertCurrent = (): void => {

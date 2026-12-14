@@ -2,6 +2,7 @@ import { captureHostNotification } from '../contracts/hostNotification';
 import { isHostTeamRunId } from '../contracts/teamRunSelection';
 import { readHostProcessCatalog } from '../core/application/readHostProcessCatalog';
 
+import { observeConnections } from './coalesceConnectionReads';
 import { createHostDefinitionEdits } from './createHostDefinitionEdits';
 import { createHostLaunchDiagnostics } from './createHostLaunchDiagnostics';
 import { createHostLeadApi } from './createHostLeadApi';
@@ -154,9 +155,10 @@ export function createHostTeamsApi(
   });
   async function connections(
     check: CurrentScope,
-    unavailable?: TeamReadUnavailable[]
+    unavailable?: TeamReadUnavailable[],
+    read = observeConnections
   ): Promise<Connection[]> {
-    const state = await backend.getConnections();
+    const state = await read(backend);
     current(check);
     if (state.state !== 'ready' && state.state !== 'unconfigured')
       throw new Error('Host teams unavailable');
@@ -181,6 +183,12 @@ export function createHostTeamsApi(
     );
     if (!connection) throw new Error('Host team unavailable');
     return connection;
+  }
+  // Action targets never join a connection read that started before the action.
+  const actionConnections = (check: CurrentScope): Promise<Connection[]> =>
+    connections(check, undefined, (source) => source.getConnections());
+  async function resolveForAction(key: string, check: CurrentScope): Promise<Connection> {
+    return resolveConnection(key, check, await actionConnections(check));
   }
   async function selected(key: string, check: CurrentScope, assertOriginal?: () => void) {
     assertOriginal?.();
@@ -473,7 +481,7 @@ export function createHostTeamsApi(
     captureScope,
     invalidateReads: (handle) => readOrder.invalidateReads(handle.handleId),
     async resolve(key, check, referenceTeams) {
-      const bindings = await connections(check);
+      const bindings = await actionConnections(check);
       const connection = await resolveConnection(key, check, bindings);
       if (referenceTeams?.some((team) => !storeHostTaskReferenceTeam(team, '', key, bindings)))
         throw new HostTeamOperationError('unsupported', 'not-dispatched');
@@ -492,7 +500,7 @@ export function createHostTeamsApi(
     captureScope,
     resolve: (key, check) => {
       readOrder.capture(check);
-      return resolveConnection(key, check);
+      return resolveForAction(key, check);
     },
     invalidateReads: (handle) => readOrder.invalidateReads(handle.handleId),
   });
@@ -501,7 +509,7 @@ export function createHostTeamsApi(
     captureScope,
     resolve: (key: string, check: CurrentScope) => {
       readOrder.capture(check);
-      return resolveConnection(key, check);
+      return resolveForAction(key, check);
     },
     invalidateReads: (handle: import('../contracts').BackendHandle) =>
       readOrder.invalidateReads(handle.handleId),
@@ -558,7 +566,7 @@ export function createHostTeamsApi(
     captureScope,
     invalidateReads: (handleId) => readOrder.invalidateReads(handleId),
     async resolve(key, check) {
-      const connection = await resolveConnection(key, check);
+      const connection = await resolveForAction(key, check);
       return { handle: connection.handle, assertCurrent: () => current(check) };
     },
   });
@@ -566,7 +574,7 @@ export function createHostTeamsApi(
     backend,
     captureScope,
     resolve: async (key, check) => {
-      const connection = await resolveConnection(key, check);
+      const connection = await resolveForAction(key, check);
       return { handle: connection.handle, assertCurrent: () => current(check) };
     },
     invalidateReads: (handleId) => readOrder.invalidateReads(handleId),
