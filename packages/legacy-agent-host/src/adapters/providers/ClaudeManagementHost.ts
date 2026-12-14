@@ -199,7 +199,8 @@ export class ClaudeManagementHost {
         this.custody.seal();
         for (let attempt = 0; attempt < 4; attempt++) {
           const confirmed = await this.custody.confirmStopped();
-          if (confirmed || !this.custody.isRunning()) return confirmed;
+          // Root exit does not establish release of the retained process custody.
+          if (confirmed) return true;
         }
         return false;
       })
