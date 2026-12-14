@@ -71,13 +71,21 @@ export function createHostPreparationTimingDecoder(
         )
           return true;
         const parts = row.partsMs;
-        if (Object.hasOwn(row, 'partsMs') &&
-          (!Array.isArray(parts) || parts.length !== 3 ||
-            !parts.every((part) => integer(part, 0, authorityTotalMs))))
+        if (
+          Object.hasOwn(row, 'partsMs') &&
+          (!Array.isArray(parts) ||
+            parts.length !== 3 ||
+            !parts.every((part) => integer(part, 0, authorityTotalMs)))
+        )
           return true;
-        const partsMs = parts === undefined ? undefined : Object.freeze([
-          (parts as number[])[0]!, (parts as number[])[1]!, (parts as number[])[2]!,
-        ] as const);
+        const partsMs =
+          parts === undefined
+            ? undefined
+            : Object.freeze([
+                (parts as number[])[0]!,
+                (parts as number[])[1]!,
+                (parts as number[])[2]!,
+              ] as const);
         record = Object.freeze({
           ordinal: row.ordinal,
           stage,

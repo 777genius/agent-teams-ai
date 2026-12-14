@@ -9,6 +9,7 @@ import { BackendOwnerRouter } from '../../../src/features/agent-backend/main/app
 import { createDesktopScheduledRunCapture } from '../../../src/features/agent-backend/main/composition/createDesktopScheduledRunCapture';
 import { prepareCapturedRuntimeTransport } from '../../../src/features/agent-backend/main/composition/prepareCapturedRuntimeTransport';
 import { CapturedHostClient } from '../../../src/features/agent-backend/main/infrastructure/CapturedHostClient';
+import { requestWithLocalModelReadiness } from '../../../src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 
 import type { BoundBackendCommand } from '../../../src/features/agent-backend/main/application/BackendOwnerRouter';
 import type { DesktopBackendCompositionContext } from '../../../src/features/agent-backend/main/composition/DesktopBackendCompositionContext';
@@ -168,3 +169,49 @@ it('a changed-provider draft refreshes only its new Codex source and retains the
   expect(f.request.mock.calls.filter(row => row[1].runtimeSourceOriginals)).toHaveLength(2);
   expect(f.request.mock.calls.filter(row => row[1].method === 'team.roster.read')).toHaveLength(2);
 });
+
+it.each(['anthropic', 'codex'] as const)(
+  'saved %s probe preserves transport budget without inventing OpenCode readiness',
+  async (providerId) => {
+    const f = fixture();
+    const roster = {
+      revision: 'c'.repeat(64),
+      members: [
+        { memberId: 'TEST-lead', name: 'captain', role: 'lead', settings: { providerId } },
+      ],
+      removedMembers: [],
+      savedSettings: { cwd: f.project, providerId },
+    };
+    const outcome = { ok: true, value: null };
+    f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => {
+      if (command.method === 'team.roster.read') return { ok: true, value: roster };
+      if (command.method === 'team.launch.probe.start') return outcome;
+      throw new Error('TEST unexpected readiness capture: ' + command.method);
+    });
+    const command = {
+      ...f.command,
+      method: 'team.launch.probe.start',
+      payload: {
+        launchId: 'saved-model-' + 'a'.repeat(64),
+        rosterRevision: roster.revision,
+        memberId: 'TEST-lead',
+        model: 'TEST-selected-model',
+        projectPath: f.project,
+      },
+    };
+    const prepared = await prepareCapturedRuntimeTransport(
+      f.context, f.router, f.handle, command, f.definition
+    );
+    expect(prepared.requestBudget).toBe(command.requestBudget);
+    expect(prepared.localModelReadinessContext).toBeUndefined();
+    expect(prepared.payload).toBe(command.payload);
+    expect(await requestWithLocalModelReadiness(
+      async () => f.router, f.handle, prepared, f.definition
+    )).toEqual(outcome);
+    expect(f.request.mock.calls.map(row => row[1].method)).toEqual([
+      'team.roster.read', 'team.roster.read', 'team.launch.probe.start',
+    ]);
+    expect(f.request.mock.calls.at(-1)?.[1].requestBudget).toBe(command.requestBudget);
+    expect(f.request.mock.calls.at(-1)?.[1].localModelReadinessOrigin).toBeUndefined();
+  }
+);
