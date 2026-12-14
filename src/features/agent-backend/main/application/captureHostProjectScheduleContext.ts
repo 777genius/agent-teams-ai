@@ -45,6 +45,15 @@ export async function captureHostProjectScheduleContext(options: {
       payload: { projectPath: options.projectPath, scheduleAdmission: true },
     });
     assertCurrent();
+    // Preserve the existing project-folder refusal after the captured Host rejects the path.
+    // Shared teams may accept the same input; do not guess their mode before the owner replies.
+    if (
+      !result.ok &&
+      result.code === 'invalid' &&
+      result.outcome === 'rejected' &&
+      !path.isAbsolute(options.projectPath)
+    )
+      throw new Error('The project folder does not exist. Choose an existing absolute folder');
     if (
       !result.ok ||
       !result.value ||
