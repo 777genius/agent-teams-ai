@@ -2216,7 +2216,9 @@ async function connectHistoryMcp() {
   const info = await cdp.evaluate('window.electronAPI.externalAgentConnection.getConnectionInfo()') as ConnectionInfoV1;
   assert.equal(info.mcp.authentication, 'bearer'); assert(info.mcp.url);
   assert(!/"(?:token|registrationToken|headers)"|Bearer /.test(JSON.stringify(info)), 'Public discovery must not expose registration');
-  await clickText('[role=tab]', 'Set up manually'); await clickText('[role=tab]', 'Other MCP client');
+  // The manual tab includes the visible help text; match the complete original control.
+  await clickText('[role=tab]', 'Set up manuallyUse a command or MCP address.', 'Set up manually');
+  await clickText('[role=tab]', 'Other MCP client');
   // Reuse only this harness's original debugger; Copy must not enable external renderer access.
   await nativeSelection.assertCurrent();
   assert.equal(app.exitCode, null); assert.equal(app.signalCode, null);
