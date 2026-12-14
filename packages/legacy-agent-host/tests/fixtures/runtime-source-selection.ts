@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileRuntimeSourceIndex } from '../../dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -10,6 +11,7 @@ import { teamModelProbeProfile } from '../../dist/composition/teamLaunchModelPro
 import { runtimeSourceProcessContextSchema } from '../../dist/owned-process/runtimeSourceSelections.js';
 import { runtimeSourceRecipeIdentity } from '../../dist/composition/runtimeSourceProcessOrigin.js';
 import { providerManagementProfileSchema } from '../../dist/management/profile.js';
+import type { PreparedClaudeConnection } from '../../dist/management/claudeConnection.js';
 import { runtimeDigest } from '../../dist/runtime/identity.js';
 import { qualifiedHostLauncher } from './native-host.ts';
 import type { QualifiedLauncherSourceOwner } from './native-host.ts';
@@ -59,7 +61,14 @@ export async function runtimeSourceSelectionFixture(
   // Sources published with a KDF header are re-read through the original-receipt port, exactly as the
   // production composition wires it (createHostProviderManagementComposition); without it the selected
   // source cannot be re-qualified and every original read holds.
+  // Only real prepared TEST connections can be published by this fixture owner.
+  const connections: PreparedClaudeConnection[] = [];
   const index = new RuntimeSourceIndex(profile, assertWriter, {
+    assertClaudeConnection(reference) {
+      const connection = connections.find(value => isDeepStrictEqual(value.reference, reference));
+      assert.ok(connection, 'TEST connection must belong to this source fixture');
+      connection.assertCurrent();
+    },
     captureFingerprintIdentity,
     captureOriginalFingerprintIdentity,
   });
@@ -70,14 +79,17 @@ export async function runtimeSourceSelectionFixture(
     // Historical fixture seeding must share the owner's CAS observation, not an external writer.
     historicalStore: index['store'],
     seed: template.executable,
-    async publish(name: string) {
+    /** Publish an executable and optional owner-checked connection through the real source journal. */
+    async publish(name: string, connection?: PreparedClaudeConnection) {
+      if (connection) connections.push(connection);
       const selected = executable(name);
       const publication = await index.publish(
         {
           grant,
           commandId: name,
           expectedRevision: (await index.current({ grant })).revision,
-          candidate: { sourceKind: 'app-managed', executable: selected },
+          candidate: { sourceKind: 'app-managed', executable: selected,
+            ...(connection ? { claudeConnection: connection.reference } : {}) },
         },
         () => {}
       );

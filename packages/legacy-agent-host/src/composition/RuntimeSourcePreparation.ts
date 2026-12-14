@@ -247,7 +247,7 @@ export class RuntimeSourceRecipeOriginal {
       ? Object.freeze({ assertCurrent: () => value.assertPreparedOriginal() })
       : await this.prepare(owner, original, preparing);
     preparing();
-    this.resolve(owner, original, recipe);
+    const resolved = this.resolve(owner, original, recipe);
     identity.assertCurrent();
     value.#assertHeader(identity);
     const reference = value.#reference;
@@ -304,12 +304,13 @@ export class RuntimeSourceRecipeOriginal {
       base?.read(value.#recipe, identity);
       prepared.assertCurrent();
     };
+    // Project the qualified connection; keep the raw recipe immutable for source identity.
     const readProcessOrigin = () => {
       assertCurrent();
       if (!required || !reference) return undefined;
       const origin = runtimeSourceProcessOriginSchema.parse({
         ...reference,
-        ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
+        ...(resolved.provider === 'claude' && resolved.claudeConnection ? { claudeConnection: resolved.claudeConnection } : {}),
         ...(recipe.runtimeTransport ? { runtimeTransport: recipe.runtimeTransport } : {}),
         origin: {
           kind: 'runtime',
@@ -335,7 +336,7 @@ export class RuntimeSourceRecipeOriginal {
     nativeOrigin: boolean
   ) {
     const value = this.owned(owner, original);
-    this.resolve(owner, original, recipe);
+    const resolved = this.resolve(owner, original, recipe);
     if (
       !value.#reference ||
       !nativeOrigin ||
@@ -350,7 +351,7 @@ export class RuntimeSourceRecipeOriginal {
     value.assertPreparedOriginal();
     return runtimeSourceProcessOriginSchema.parse({
       ...value.#reference,
-      ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
+      ...(resolved.provider === 'claude' && resolved.claudeConnection ? { claudeConnection: resolved.claudeConnection } : {}),
       ...(recipe.runtimeTransport ? { runtimeTransport: recipe.runtimeTransport } : {}),
       origin: {
         kind: 'runtime',
