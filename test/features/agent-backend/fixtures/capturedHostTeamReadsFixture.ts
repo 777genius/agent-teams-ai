@@ -45,6 +45,9 @@ export function capturedHostTeamReadsFixture(rosterCommands?: CapturedRosterComm
       const payload = request.payload as Record<string, unknown>;
       let value: unknown;
       switch (request.method) {
+        case 'team.identity.read':
+          value = team.human.readIdentity();
+          break;
         case 'team.snapshot':
           value = team.human.readSnapshot(payload.cursor ? { cursor: String(payload.cursor) } : {});
           break;

@@ -72,6 +72,8 @@ export async function readGatewayBindingDiagnostics(userData: string) {
               'capture-started',
               'capture-returned',
               'binding-returned',
+              'identity-started',
+              'identity-returned',
               'product-started',
               'product-returned',
               'uniqueness-started',

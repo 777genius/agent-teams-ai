@@ -690,6 +690,12 @@ test(
       assert.equal(handshake.buildId, owner.buildId);
       assert.ok((handshake.capabilities as string[]).includes('team.task'));
       assert.ok(!(handshake.capabilities as string[]).includes('runtime.session'));
+      // The actual captured CLI authorizes the immutable original binding name.
+      // This read must not require a full product snapshot or invent native runtime presence.
+      assert.ok((handshake.capabilities as string[]).includes('team.identity.read'));
+      assert.deepEqual(await current.rpc('team.identity.read', {
+        commandId: 'TEST-team-identity', binding, payload: {},
+      }), { ok: true, value: { kind: 'team_identity', teamName: 'test-team' } });
       assert.deepEqual(
         await current.rpc('team.launch.read', {
           commandId: 'TEST-offline-launch-read',

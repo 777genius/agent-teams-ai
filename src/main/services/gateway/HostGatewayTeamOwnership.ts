@@ -51,7 +51,7 @@ export type HostReads = Pick<
   | 'assertCurrent'
   | 'connection'
   | 'logicalConnection'
-  | 'product'
+  | 'teamIdentity'
   | 'observeSavedConfiguration'
   | 'savedConfiguration'
 >;
@@ -76,9 +76,9 @@ export function createHostGatewayTeamOwnership(
     );
     const teams = await Promise.all(
       [...selections].map(async (selection) => {
-        const product = await reads.product(selection);
-        product.assertCurrent();
-        return { selection, name: product.data.teamName };
+        const identity = await reads.teamIdentity(selection);
+        identity.assertCurrent();
+        return { selection, name: identity.data.teamName };
       })
     );
     reads.assertCurrent();
@@ -122,12 +122,12 @@ export function createHostGatewayTeamOwnership(
       const binding = reads.logicalConnection(reads.connection(selection));
       const logical = hostTeamSelectionKey(binding.handle.handleId);
       observe('binding-returned');
-      observe('product-started');
-      const product = await reads.product(logical);
-      product.assertCurrent();
-      observe('product-returned');
+      observe('identity-started');
+      const identity = await reads.teamIdentity(logical);
+      identity.assertCurrent();
+      observe('identity-returned');
       observe('uniqueness-started');
-      const owner = await find(reads, product.data.teamName);
+      const owner = await find(reads, identity.data.teamName);
       observe('uniqueness-returned');
       if (!owner || owner.selection !== logical)
         throw new Error('Host team ownership changed. Refresh and retry.');
@@ -137,7 +137,7 @@ export function createHostGatewayTeamOwnership(
         ownershipSelection: logical,
         assertCurrent: () => {
           reads.assertCurrent();
-          product.assertCurrent();
+          identity.assertCurrent();
         },
       };
     },

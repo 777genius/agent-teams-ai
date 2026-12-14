@@ -117,3 +117,42 @@ it('keeps an unconfigured Host distinct from a held or incomplete source', async
   f.setSnapshot({ state: 'hold', bindings: [] });
   await expect(f.capture()).rejects.toThrow();
 });
+
+// Ownership needs an immutable original Team name, not its task or message history.
+// The real filesystem owner supplies that name once per captured scope through read authorization.
+it('reads the original binding identity without a full product snapshot', async () => {
+  const f = fixture();
+  const team = f.addTeam();
+  const host = (await f.capture())!;
+  const identity = await host.teamIdentity(team.key);
+  expect(identity.data).toEqual({ kind: 'team_identity', teamName: team.binding.teamName });
+  await host.teamIdentity(team.key);
+  expect(f.router.request.mock.calls.map(([, request]) => request.method)).toEqual([
+    'team.identity.read',
+  ]);
+  identity.assertCurrent();
+  f.revokeContext();
+  expect(() => identity.assertCurrent()).toThrow();
+});
+
+// A reply cannot publish its original identity after the captured owner changes.
+// The post-read check rejects it even though the actual filesystem read completed successfully.
+it('refuses a Team identity whose owner changes before publication', async () => {
+  const f = fixture();
+  const team = f.addTeam();
+  const host = (await f.capture())!;
+  f.afterRead(() => {
+    f.snapshot().bindings[0].ownerResourceRef = 'TEST-changed-owner';
+  });
+  await expect(host.teamIdentity(team.key)).rejects.toThrow();
+});
+
+// Identity reads remain subject to the actual Team owner's current read grant.
+// Revocation after catalog capture must refuse the first identity request before any name is published.
+it('refuses an identity read after the original Team read grant is revoked', async () => {
+  const f = fixture();
+  const team = f.addTeam();
+  const host = (await f.capture())!;
+  team.human.revoke('human');
+  await expect(host.teamIdentity(team.key)).rejects.toThrow();
+});

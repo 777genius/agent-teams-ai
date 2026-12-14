@@ -26,6 +26,7 @@ const READ_OPERATIONS = [
   'task.get',
   'tasks.list',
   'team.snapshot',
+  'team.identity.read',
   'team.review-flow.read',
   'team.changes.read',
   'team.messages.page',

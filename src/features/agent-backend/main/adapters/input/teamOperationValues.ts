@@ -175,6 +175,7 @@ export function parseBackendTeamOperation(
       return projectContextPrepareSchema.parse(value);
     case 'team.project-context.launch-source.read':
       return projectReadinessLocatorSchema.parse(value);
+    case 'team.identity.read':
     case 'team.review-flow.read':
     case 'team.lead.activity.read':
     case 'team.lead.context.read':
