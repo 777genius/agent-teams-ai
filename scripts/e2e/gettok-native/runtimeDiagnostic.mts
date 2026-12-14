@@ -27,12 +27,12 @@ import { parseHostTeamRunId } from '../../../src/features/agent-backend/contract
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 import { createHostPreparationTail } from './preparationDiagnostics.mts';
 import {
   nativeDesktopInheritedEnvironment,
   nativeStagedOpenCodePath,
   repo,
-  withDeadline,
 } from './support.mts';
 import type { DesktopFixture } from './support.mts';
 
@@ -600,22 +600,10 @@ export async function captureOriginalHostProbeDiagnostics(
   phase: 'after-first-readiness' | 'after-failure',
   observe: typeof observeOriginalHostProbeDiagnostics = observeOriginalHostProbeDiagnostics
 ): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  let active = true;
-  try {
-    await withDeadline('original Host probe evidence', async () => {
-      const observation = await observe(desktop.dirs.data, deadline);
-      if (!active || Date.now() >= deadline) return;
-      await desktop.evidence(`runtime-host-probe-${phase}.json`, {
-        phase: phase === 'after-failure' ? 'before-desktop-stop' : phase,
-        observation,
-      }, deadline);
-    }, 5_000);
-  } catch {
-    /* Diagnostic retention cannot replace the original failure or cleanup. */
-  } finally {
-    active = false;
-  }
+  await retainDiagnosticEvidence(desktop, `runtime-host-probe-${phase}.json`, async (deadline) => ({
+    phase: phase === 'after-failure' ? 'before-desktop-stop' : phase,
+    observation: await observe(desktop.dirs.data, deadline),
+  }));
 }
 
 /** Best-effort retention before the owned Desktop cleanup. */
@@ -623,27 +611,10 @@ export async function captureOriginalModelProbeReceipts(
   desktop: Pick<DesktopFixture, 'dirs' | 'evidence'>,
   observe: typeof observeOriginalModelProbeReceipts = observeOriginalModelProbeReceipts
 ): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  let active = true;
-  try {
-    await withDeadline(
-      'original model probe failure evidence',
-      async () => {
-        const observation = await observe(desktop.dirs.data, deadline);
-        // A timed-out read may still settle; it must not start a write after cleanup resumes.
-        if (!active || Date.now() >= deadline) return;
-        await desktop.evidence('runtime-model-probes-after-failure.json', {
-          phase: 'before-desktop-stop',
-          observation,
-        }, deadline);
-      },
-      5_000
-    );
-  } catch {
-    /* Diagnostic retention cannot replace the original failure or cleanup. */
-  } finally {
-    active = false;
-  }
+  await retainDiagnosticEvidence(desktop, 'runtime-model-probes-after-failure.json', async (deadline) => ({
+    phase: 'before-desktop-stop',
+    observation: await observe(desktop.dirs.data, deadline),
+  }));
 }
 
 /** Failure-only projection of the existing private journal; never grants launch authority. */

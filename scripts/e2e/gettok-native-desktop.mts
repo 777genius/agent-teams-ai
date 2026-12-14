@@ -8,6 +8,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { startMockUpstream } from './gateway-provider/mockUpstream.ts';
+import { retainDiagnosticEvidence } from './gettok-native/diagnosticEvidence.mts';
 import {
   assertSharedStatus,
   authorizeDesktop,
@@ -826,11 +827,7 @@ async function run(): Promise<void> {
     };
   } catch (error) {
     process.exitCode = 1;
-    const retain = async (capture: () => Promise<unknown>) => {
-      try { await capture(); }
-      catch { /* Retention failure cannot mask the original scenario failure. */ }
-    };
-    await retain(() => desktop.evidence('failed.json', {
+    await retainDiagnosticEvidence(desktop, 'failed.json', () => ({
       passed: false,
       team,
       stage,
@@ -856,18 +853,26 @@ async function run(): Promise<void> {
           }
         : {}),
     }));
-    await retain(async () => desktop.evidence('runtime-control-plane-after-failure.json', {
-      phase: 'before-desktop-stop',
-      observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
-        phase: 'observer_failed',
-      })),
-    }));
-    await retain(async () => desktop.evidence('runtime-lifecycle-after-failure.json', {
-      phase: 'before-desktop-stop',
-      observation: await observeNativeLifecycle(desktop.dirs.data),
-    }));
-    await retain(() => captureOriginalModelProbeReceipts(desktop));
-    await retain(() => captureOriginalHostProbeDiagnostics(desktop, 'after-failure'));
+    await retainDiagnosticEvidence(
+      desktop,
+      'runtime-control-plane-after-failure.json',
+      async () => ({
+        phase: 'before-desktop-stop',
+        observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
+          phase: 'observer_failed',
+        })),
+      })
+    );
+    await retainDiagnosticEvidence(
+      desktop,
+      'runtime-lifecycle-after-failure.json',
+      async () => ({
+        phase: 'before-desktop-stop',
+        observation: await observeNativeLifecycle(desktop.dirs.data),
+      })
+    );
+    await captureOriginalModelProbeReceipts(desktop);
+    await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
     );

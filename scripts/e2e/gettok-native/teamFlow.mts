@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -1042,12 +1043,7 @@ export async function launchOwnedTeam(
       // It may neither consume the readiness deadline nor indefinitely hold teardown.
       if (latestProgress) {
         const evidence = latestProgress;
-        const deadline = Date.now() + 5_000;
-        await withDeadline(
-          'runtime progress evidence',
-          () => desktop.evidence('runtime-progress.json', evidence, deadline),
-          5_000
-        ).catch(() => undefined);
+        await retainDiagnosticEvidence(desktop, 'runtime-progress.json', () => evidence);
       }
     }
     // UI progress can expose the runId while launch.start still holds the roster configuration fence.

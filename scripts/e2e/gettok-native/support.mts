@@ -1,27 +1,24 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
-  open,
   readFile,
   readdir,
   realpath,
-  rename,
   stat,
   symlink,
-  unlink,
   writeFile,
 } from 'node:fs/promises';
-import type { FileHandle } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
+import { publishNativeEvidence, type NativeEvidenceWriter } from './diagnosticEvidence.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
@@ -745,37 +742,14 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         /"(?:accessToken|refreshToken|credential|apiKey|api_key)"\s*:\s*"[^"]*"/g,
         '"secret":"[REDACTED]"'
       );
-  const evidence = async (name: string, value: unknown, deadline?: number) => {
-    const current = () => {
-      if (deadline !== undefined && Date.now() >= deadline)
-        throw new Error('Native evidence publication deadline exceeded');
-    };
-    current();
-    const contents = JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n';
-    // Incomplete candidates stay outside the artifact JSON glob and never replace a prior receipt.
-    const temporary = path.join(dirs.evidence, '.tmp-evidence-' + randomUUID());
-    let file: FileHandle | undefined;
-    let owned = false;
-    try {
-      current();
-      file = await open(temporary, 'wx', 0o600);
-      owned = true;
-      current();
-      await file.writeFile(contents);
-      current();
-      await file.close();
-      file = undefined;
-      // The deadline bounds the caller's wait and the start of publication. Once
-      // submitted, a filesystem rename cannot be cancelled; it may finish after
-      // capture returns, but can only replace the artifact with complete JSON.
-      current();
-      await rename(temporary, path.join(dirs.evidence, name));
-      owned = false;
-    } finally {
-      await file?.close().catch(() => undefined);
-      if (owned) await unlink(temporary).catch(() => undefined);
-    }
-  };
+  const evidence: NativeEvidenceWriter = (name, value, deadline, signal) =>
+    publishNativeEvidence(
+      dirs.evidence,
+      name,
+      () => JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n',
+      deadline,
+      signal
+    );
   const openedFile = path.join(root, 'system-browser-urls.jsonl');
   const opener = path.join(dirs.bin, 'open-browser.mjs');
   await writeFile(
