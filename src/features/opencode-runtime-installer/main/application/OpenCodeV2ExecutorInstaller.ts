@@ -103,11 +103,13 @@ export class OpenCodeV2ExecutorInstaller {
       this.platformKey.startsWith('win32-') ? 'bun.exe' : 'bun'
     );
     const before = await fs.lstat(executable, { bigint: true });
+    // Retain the exact historical published mode as well as the new private mode.
+    const mode = before.mode & 0o777n;
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
       before.size !== BigInt(descriptor.binary.bytes) ||
-      (process.platform !== 'win32' && (before.mode & 0o777n) !== 0o755n)
+      (process.platform !== 'win32' && mode !== 0o700n && mode !== 0o755n)
     )
       throw new Error('Invalid OpenCode V2 executor file');
     // Hash the opened original and close the pathname observation before accepting
