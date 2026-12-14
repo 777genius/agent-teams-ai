@@ -6,7 +6,7 @@ import { readNativeHostCostProof } from '../../packages/legacy-agent-host/tests/
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { processTable } from './desktop-backend-observations.ts';
 import { openDesktopEmulatedBootChat } from './desktop-emulated-boot-chat.ts';
-import { proveOpenCodeHeldStop } from './desktop-opencode-stop-proof.ts';
+import { proveOpenCodeHeldStop, proveUnconfirmedHeldStop } from './desktop-opencode-stop-proof.ts';
 import { readDesktopEmulatedRuntimeEffects, verifyDesktopEmulatedRuntimeFixture, type prepareDesktopEmulatedRuntimeFixture } from './desktop-emulated-runtime-fixture.ts';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { captureDesktopCodexCostReply, sendDesktopNativeCommandFromComposer } from './desktop-native-commands-ui-proof.ts';
@@ -125,7 +125,7 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
       record(row.command).operation === 'message.send' && record(record(row.command).payload).text === text && row.phase === 'completed'), 'original message receipt');
     const matches = entries.filter(row => !before.has(row.commandId) && record(row.command).operation === 'message.send' && record(record(row.command).payload).text === text);
     assert.equal(matches.length, 1); const receipt = matches[0]!, inputId = record(receipt.effects).deliveryId;
-    assert.equal(typeof inputId, 'string'); commands.push({ text, commandId: receipt.commandId, inputId });
+    assert.ok(typeof inputId === 'string'); commands.push({ text, commandId: receipt.commandId, inputId });
     return { receipt, inputId };
   };
   const send = async (text: string) => {
@@ -788,12 +788,9 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
   await ui.scrollTo('button[aria-label="Stop"]', 'original Team Stop'); await ui.click('button[aria-label="Stop"]', 'stop original Team once', 'Stop');
   await poll(session, value => value.phase === 'closed' && value.custody === 'released', 'original Host released custody');
   const stoppedSession = await session();
-  if (provider === 'opencode') proof.stoppedInput = proveOpenCodeHeldStop(held.inputId, beforeStop, stoppedSession, beforeStopEffects, await effects());
-  else {
-    const stoppedInput = array(stoppedSession.inputs).find(row => record(row.intent).inputId === held.inputId);
-    assert.ok(stoppedInput); assert.equal(stoppedInput.phase, 'unknown'); assert.equal(stoppedInput.terminal, undefined);
-    proof.stoppedInput = { inputId: held.inputId, phase: stoppedInput.phase, terminalConfirmed: false };
-  }
+  proof.stoppedInput = provider === 'opencode'
+    ? proveOpenCodeHeldStop(held.inputId, beforeStop, stoppedSession, beforeStopEffects, await effects())
+    : proveUnconfirmedHeldStop(held.inputId, stoppedSession);
   await poll(async () => processTable(), rows => originalPids.every(pid => !rows.some(row => row.pid === pid)), 'original peer PIDs absent after Team Stop');
   proof.stoppedScreenshot = await screenshot('stopped'); proof.originalRuntimePids = originalPids; proof.stopReleased = true;
   proof.effects = await effects(); proof.fixturePins = await verifyDesktopEmulatedRuntimeFixture(fixture);

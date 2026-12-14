@@ -47,3 +47,10 @@ export function proveOpenCodeHeldStop(inputId: string, before: Row, after: Row,
     operationRef: original.operationRef, nativeCancellation: { pid: first.pid,
       inputId: first.inputId, messageId: first.messageId } };
 }
+
+/** Claude and Codex retain the original unconfirmed terminal contract. */
+export function proveUnconfirmedHeldStop(inputId: string, after: Row) {
+  const stopped = originalInput(after, inputId);
+  assert.equal(stopped.phase, 'unknown'); assert.equal(stopped.terminal, undefined);
+  return { inputId, phase: stopped.phase, terminalConfirmed: false };
+}

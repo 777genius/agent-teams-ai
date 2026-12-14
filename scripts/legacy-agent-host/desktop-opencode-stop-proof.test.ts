@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { proveOpenCodeHeldStop } from './desktop-opencode-stop-proof.ts';
+import { proveOpenCodeHeldStop, proveUnconfirmedHeldStop } from './desktop-opencode-stop-proof.ts';
 
 type Row = Record<string, unknown>;
 function fixture() {
@@ -43,3 +43,14 @@ for (const [name, change] of [
 ] satisfies [string, (f: ReturnType<typeof fixture>) => void][]) {
   test(`refuses ${name}`, () => { const f = fixture(); change(f); assert.throws(() => proof(f)); });
 }
+
+
+test('preserves the original unconfirmed held-input contract for Claude and Codex', () => {
+  const f = fixture();
+  const after = { ...f.after, inputs: [{ ...f.before.inputs[0]!, phase: 'unknown' }] };
+  assert.deepEqual(proveUnconfirmedHeldStop('TEST-host-input', after), {
+    inputId: 'TEST-host-input', phase: 'unknown', terminalConfirmed: false,
+  });
+  assert.throws(() => proveUnconfirmedHeldStop('TEST-host-input', f.after));
+  assert.throws(() => proveUnconfirmedHeldStop('TEST-other-input', after));
+});
