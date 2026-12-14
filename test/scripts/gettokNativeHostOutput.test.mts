@@ -181,7 +181,7 @@ function fixture(options: FixtureOptions = {}) {
                 nativeReady: false,
                 diagnostic: 'readiness-unavailable',
               });
-            if (options.changeRuntime && runtimeReads > 1)
+            if (options.changeRuntime && runtimeReads > 2)
               Object.assign(value as object, {
                 attached: false,
                 custody: 'released',
