@@ -1,15 +1,46 @@
+diff --git a/backend/go.mod b/backend/go.mod
+index b5a2aad..d66226b 100644
+--- a/backend/go.mod
++++ b/backend/go.mod
+@@ -22,6 +22,7 @@ require (
+ 	github.com/cespare/xxhash/v2 v2.3.0
+ 	github.com/coder/websocket v1.8.14
+ 	github.com/dgraph-io/ristretto v1.0.0
++	github.com/felixge/httpsnoop v1.1.0
+ 	github.com/fxamacker/cbor/v2 v2.9.2
+ 	github.com/get-tok/get-tok/backend/shared-billing v0.0.0
+ 	github.com/gin-gonic/gin v1.9.1
+@@ -124,7 +125,6 @@ require (
+ 	github.com/dustin/go-humanize v1.0.1 // indirect
+ 	github.com/ebitengine/purego v0.8.4 // indirect
+ 	github.com/fatih/color v1.18.0 // indirect
+-	github.com/felixge/httpsnoop v1.1.0 // indirect
+ 	github.com/gabriel-vasile/mimetype v1.4.2 // indirect
+ 	github.com/gin-contrib/sse v0.1.0 // indirect
+ 	github.com/go-logr/logr v1.4.4 // indirect
 diff --git a/backend/internal/app/native_subscription_scenario_integration_test.go b/backend/internal/app/native_subscription_scenario_integration_test.go
+index 4486702..00bf163 100644
 --- a/backend/internal/app/native_subscription_scenario_integration_test.go
 +++ b/backend/internal/app/native_subscription_scenario_integration_test.go
-@@ -20,6 +20,7 @@
+@@ -3,6 +3,7 @@
+ package app
+ 
+ import (
++	"bufio"
+ 	"context"
+ 	"crypto/rand"
+ 	"crypto/sha256"
+@@ -20,7 +21,9 @@ import (
  	"os"
  	"os/exec"
  	"path/filepath"
 +	"regexp"
  	"runtime"
++	"slices"
  	"strconv"
  	"strings"
-@@ -30,6 +31,7 @@
+ 	"sync/atomic"
+@@ -30,6 +33,7 @@ import (
  
  	"entgo.io/ent/dialect"
  	entsql "entgo.io/ent/dialect/sql"
@@ -17,15 +48,34 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	"github.com/gin-gonic/gin"
  	"github.com/stretchr/testify/require"
  	"gopkg.in/yaml.v3"
-@@ -102,6 +104,41 @@
+@@ -73,6 +77,21 @@ const (
+ 	// purchased input admission; neither the real handler nor its limit uses it.
+ 	nativeJoinedInputCaptureLimit = 1 << 20
+ 
++	// nativeJoinedDesktopBudget bounds how long the parent test waits for the
++	// actual Desktop child to exit. Desktop team launch runs five sequential
++	// OpenCode model probes of about 95 seconds each, so a passing journey takes
++	// 25 minutes or more. The budget stays below the 80-minute -test.timeout in
++	// native-subscriptions.yml, so an expired wait fails with captured Desktop
++	// output and still runs test cleanup instead of aborting the binary.
++	nativeJoinedDesktopBudget = 70 * time.Minute
++
++	// nativeJoinedDenialCaptureLimit bounds the test-only capture to the synthetic request envelope.
++	nativeJoinedDenialCaptureLimit = 256 * 1024
++
++	// nativeJoinedDenialObserveBudget bounds selected-refusal correlation without
++	// extending admission or waiting indefinitely for a partly uploaded request.
++	nativeJoinedDenialObserveBudget = 200 * time.Millisecond
++
+ 	// nativeJoinedModelCatalog fixes the synthetic tariff in the ordinary catalog
+ 	// source. Explicit free output and cache buckets cannot inherit commercial rates.
+ 	nativeJoinedModelCatalog = `{
+@@ -108,6 +127,25 @@ type nativeJoinedFixture struct {
  	SubscriptionID string `json:"subscriptionId"` // evidence-issued paid grant identity
  	CheckoutOrigin string `json:"checkoutOrigin"` // exact synthetic HTTPS origin
  	MeteredCost    bool   `json:"meteredCost"`    // actual native settlement witness
-+	DenialWitness string `json:"denialWitness"` // private original refusal observation
++	DenialWitness  string `json:"denialWitness"`  // private original refusal observation
 +}
-+
-+// Match the complete retained OpenCode request envelope used by the synthetic purchase.
-+const nativeJoinedDenialCaptureLimit = 256 * 1024
 +
 +// nativeJoinedDenialCapture retains a bounded copy without changing stream writes.
 +type nativeJoinedDenialCapture struct {
@@ -34,14 +84,36 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +	complete bool   // original request body reached a verified end
 +}
 +
++// nativeJoinedDenialBody records reads from the original request stream.
++// Handler reads and bounded selected-refusal correlation share this capture; the
++// wrapper retains the original closer and never substitutes request bytes.
 +type nativeJoinedDenialBody struct {
-+	source        io.ReadCloser
-+	capture       *nativeJoinedDenialCapture
-+	contentLength int64
++	source        io.ReadCloser              // original request stream
++	capture       *nativeJoinedDenialCapture // bounded observer state
++	contentLength int64                      // advertised request size, or -1 if unknown
++	// A non-EOF read failure invalidates correlation even when the captured prefix is complete JSON.
++	readFailed bool
+ }
+ 
+ // nativeJoinedPayment describes one privately started synthetic SDK payment host.
+@@ -137,6 +175,37 @@ type nativeJoinedInputCapture struct {
+ 	read int    // consumed byte count
+ }
+ 
++// nativeJoinedIncompleteBody simulates an interrupted transfer for the refusal observer regression.
++type nativeJoinedIncompleteBody struct {
++	body []byte // prefix delivered before the simulated interruption
++	sent bool   // the prefix has been delivered
 +}
 +
++// Read records actual request bytes and their original I/O result. A non-EOF
++// read failure invalidates correlation even when its captured prefix is complete
++// JSON with the advertised content length.
 +func (body *nativeJoinedDenialBody) Read(p []byte) (int, error) {
 +	n, err := body.source.Read(p)
++	if err != nil && err != io.EOF {
++		body.readFailed = true
++	}
 +	if n > 0 {
 +		_, _ = body.capture.Write(p[:n])
 +		if body.contentLength >= 0 && int64(len(body.capture.body)) == body.contentLength {
@@ -54,12 +126,15 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +	return n, err
 +}
 +
++// Close releases the original request stream without reading additional bytes.
 +func (body *nativeJoinedDenialBody) Close() error {
 +	return body.source.Close()
- }
- 
- // nativeJoinedPayment describes one privately started synthetic SDK payment host.
-@@ -200,6 +237,7 @@
++}
++
+ // Receive delegates to the explicit test observation of the actual handler's authenticated ingress.
+ func (receive nativeJoinedEvidenceReceive) Receive(ctx context.Context, raw []byte, digest, key string) (payment.NativeEvidenceReceipt, error) {
+ 	return receive(ctx, raw, digest, key)
+@@ -206,6 +275,7 @@ func TestNativePaymentEvidenceEmbeddedRoutes(t *testing.T) {
  // source. The commercial fallback remains unqualified, while the fixture's local
  // publication must establish its exact charge amounts through ordinary billing.
  func TestNativeSubscriptionFixtureCatalog(t *testing.T) {
@@ -67,7 +142,64 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	groupID := int64(1)
  	terms := billing.NativePaidTerms{
  		PlanName: "Catalog regression", OfferID: "catalog-regression", OfferVersion: "1", PolicyVersion: "1",
-@@ -334,6 +372,8 @@
+@@ -288,6 +358,56 @@ func TestNativeJoinedInputObserver(t *testing.T) {
+ 	}
+ }
+ 
++// TestNativeJoinedDesktopEnv preserves the operator's explicit package-manager
++// launch setting without forwarding unrelated credentials. An optional fixture
++// script exercises the same Go child boundary with the real Desktop startup.
++func TestNativeJoinedDesktopEnv(t *testing.T) {
++	t.Setenv("pnpm_config_verify_deps_before_run", "false")
++	require.Contains(
++		t,
++		nativeJoinedDesktopEnv("TEST-fixture.json"),
++		"pnpm_config_verify_deps_before_run=false",
++	)
++
++	t.Run("explicit enabled setting", func(t *testing.T) {
++		t.Setenv("pnpm_config_verify_deps_before_run", "true")
++		require.Contains(
++			t,
++			nativeJoinedDesktopEnv("TEST-fixture.json"),
++			"pnpm_config_verify_deps_before_run=true",
++		)
++	})
++	t.Run("unset setting stays absent", func(t *testing.T) {
++		t.Setenv("pnpm_config_verify_deps_before_run", "")
++		for _, value := range nativeJoinedDesktopEnv("TEST-fixture.json") {
++			require.False(t, strings.HasPrefix(value, "pnpm_config_verify_deps_before_run="))
++		}
++	})
++	t.Run("unrelated credential stays absent", func(t *testing.T) {
++		t.Setenv("OPENAI_API_KEY", "TEST-not-inherited")
++		for _, value := range nativeJoinedDesktopEnv("TEST-fixture.json") {
++			require.False(t, strings.HasPrefix(value, "OPENAI_API_KEY="))
++		}
++	})
++
++	script := os.Getenv("GETTOK_NATIVE_E2E_STARTUP_SMOKE_SCRIPT")
++	if script == "" {
++		return
++	}
++	require.True(t, filepath.IsAbs(script))
++	node, err := exec.LookPath("node")
++	require.NoError(t, err)
++	process := startTestProcess(
++		t, node, filepath.Dir(script),
++		nativeJoinedDesktopEnv("TEST-startup-fixture.json"),
++		"--", script,
++	)
++	// The ordinary startup and owned shutdown budgets fit within this smoke cap.
++	require.NoError(t, process.wait(t, 5*time.Minute), process.output.text())
++	require.Contains(t, process.output.text(), `"passed":true`)
++	t.Log(process.output.text())
++}
++
+ // TestNativeSubscriptionDesktopJourney buys a paid interval through the rendered
+ // application, then drains the payment SDK before actual Desktop executes its
+ // recipients. Native SQL observations verify fulfillment, settlement and final
+@@ -340,6 +460,8 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
  	application, err := Initialize(run, cfg, BuildInfo{Version: "native-subscriptions-synthetic"}, restarter)
  	require.NoError(t, err)
  	application.Server.Handler = nativeJoinedObserveInput(application.Server.Handler, func(summary []byte) { t.Log(string(summary)) })
@@ -76,18 +208,36 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -382,6 +422,344 @@
+@@ -382,9 +504,10 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
+ 	nativeJoinedWrite(t, fixtureFile, fixture)
+ 	desktopDirectory := filepath.Join(root, "desktop-fixture")
+ 	desktop := startTestProcess(t, node, desktopDirectory, nativeJoinedDesktopEnv(fixtureFile), "--", filepath.Join(desktopDirectory, "scripts/e2e/gettok-native-desktop.mts"))
+-	// This aggregate test budget covers actual CLI launches, restart, cancellation,
+-	// refusal and retained analytics. Keep each consumer operation's own deadline.
+-	require.NoError(t, desktop.wait(t, 20*time.Minute), desktop.output.text())
++	// This aggregate test budget covers actual CLI launches with their model
++	// probes, restart, cancellation, refusal and retained analytics. Keep each
++	// consumer operation's own deadline.
++	require.NoError(t, desktop.wait(t, nativeJoinedDesktopBudget), desktop.output.text())
  	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
- 	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
+ 	// The exhausted payer follows the refusal's plan link into the cabinet; the
+ 	// policy test pins that refusals publish exactly this link. CI retains the
+@@ -399,6 +522,503 @@ func TestNativeSubscriptionDesktopJourney(t *testing.T) {
+ 	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual","upgradePage":"exhausted"}`)
  }
-+
+ 
 +// nativeJoinedObserveDenials observes the original inference handler without
-+// replacing its response or admission decisions. The existing HTTP wrapper
-+// preserves flushing, cancellation and optional writer interfaces, while request
-+// and response copies are limited to 256 KiB each. Only a complete request with
-+// one public turn tag and the actual paid-limit HTTP 402 can publish evidence.
-+// Correlation uses only bytes the actual owner consumed. Missing correlation
-+// cannot delay the original response; request bodies and credentials never reach disk.
++// replacing its response or admission decisions. The HTTP wrapper preserves
++// flushing, cancellation and optional writer interfaces. Request and response
++// copies are limited to 256 KiB each, and only the actual paid-limit HTTP 402
++// can publish a witness for one exact current user turn.
++//
++// Admission may reject before decoding the request. Once the handler selects
++// HTTP 402, a declared finite HTTP/1 request can complete correlation under a
++// short read deadline before net/http commits and drains it. Unknown or oversized lengths, unsupported
++// deadline control and incomplete transfers cannot establish a witness. The
++// handler's status and body remain unchanged; captured prompts and credentials
++// remain private and never enter the retained evidence.
 +func nativeJoinedObserveDenials(t *testing.T, next http.Handler, filename string) http.Handler {
 +	t.Helper()
 +	tag := regexp.MustCompile(`HOST_GETTOK_DENIAL_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
@@ -102,7 +252,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			} `json:"error"`
 +		}
 +		if json.Unmarshal(response.body, &envelope) != nil ||
-+			envelope.Error.Type != "insufficient_quota" || envelope.Error.Code != "USAGE_LIMIT_EXCEEDED" {
++			envelope.Error.Type != "insufficient_quota" || envelope.Error.Code != gatewayhttp.NativeAllowanceExhaustedCode {
 +			return ""
 +		}
 +		return envelope.Error.Code
@@ -118,12 +268,42 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			source: originalBody, capture: &requestBody, contentLength: request.ContentLength,
 +		}
 +		request.Body = observedBody
++		controller := http.NewResponseController(w)
++		readDeadlineSet := false
++		// Restore connection ownership after the response and witness finish.
++		// Reset failure on an already closed connection cannot create evidence.
++		defer func() {
++			if readDeadlineSet {
++				_ = controller.SetReadDeadline(time.Time{})
++			}
++		}()
++		// observeSelectedRefusal reads one bounded HTTP/1 body after its handler
++		// selects402. Unsupported deadlines, unknown lengths and failed transfers
++		// never establish correlation for the retained current-turn witness.
++		observeSelectedRefusal := func() {
++			if requestBody.complete || requestBody.overflow || request.ProtoMajor != 1 ||
++				request.ContentLength <= 0 || request.ContentLength > nativeJoinedDenialCaptureLimit {
++				return
++			}
++			// The handler already selected refusal. Observe only this finite
++			// original body before net/http may drain it while committing402;
++			// a real connection deadline keeps incomplete uploads unavailable.
++			if err := controller.SetReadDeadline(time.Now().Add(nativeJoinedDenialObserveBudget)); err != nil {
++				return
++			}
++			readDeadlineSet = true
++			remaining := request.ContentLength - int64(len(requestBody.body))
++			_, _ = io.CopyN(io.Discard, observedBody, remaining)
++		}
 +		status := 0
 +		writer := httpsnoop.Wrap(w, httpsnoop.Hooks{
 +			WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 +				return func(code int) {
 +					if status == 0 && code >= http.StatusOK {
 +						status = code
++						if code == http.StatusPaymentRequired {
++							observeSelectedRefusal()
++						}
 +					}
 +					next(code)
 +				}
@@ -152,13 +332,14 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +		if code == "" {
 +			return
 +		}
-+		if !requestBody.complete || requestBody.overflow || !json.Valid(requestBody.body) {
++		if !requestBody.complete || requestBody.overflow || observedBody.readFailed || !json.Valid(requestBody.body) ||
++			request.ContentLength >= 0 && int64(len(requestBody.body)) != request.ContentLength {
 +			return
 +		}
 +		// Only text in the active user turn can correlate this refusal.
 +		var chat struct {
 +			Messages []struct {
-+				Role string `json:"role"`
++				Role    string          `json:"role"`
 +				Content json.RawMessage `json:"content"`
 +			} `json:"messages"`
 +		}
@@ -166,8 +347,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			return
 +		}
 +		var currentText string
-+		for i := len(chat.Messages) - 1; i >= 0; i-- {
-+			message := chat.Messages[i]
++		for _, message := range slices.Backward(chat.Messages) {
 +			if message.Role != "user" {
 +				continue
 +			}
@@ -210,7 +390,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			temporary, err = os.CreateTemp(filepath.Dir(filename), ".native-denial-witness-*")
 +			if err == nil {
 +				temporaryName := temporary.Name()
-+				defer os.Remove(temporaryName)
++				defer func() { _ = os.Remove(temporaryName) }()
 +				if err = temporary.Chmod(0o600); err == nil {
 +					_, err = temporary.Write(evidence)
 +				}
@@ -256,20 +436,22 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +func nativeJoinedDenialWitness(t *testing.T) {
 +	const messageID = "12345678-1234-1234-1234-123456789abc"
 +	const prompt = `{"messages":[{"role":"user","content":"HOST_GETTOK_DENIAL_` + messageID + ` private-prompt"}]}`
-+	const rejected = `{"error":{"type":"insufficient_quota","code":"USAGE_LIMIT_EXCEEDED","message":"private-response","param":null}}`
++	const rejected = `{"error":{"type":"insufficient_quota","code":"native_subscription_allowance_exhausted","message":"private-response","param":null}}`
++	const genericRefusal = `{"error":{"type":"insufficient_quota","code":"USAGE_LIMIT_EXCEEDED","message":"private-response","param":null}}`
 +	const capacityRefusal = `{"error":{"type":"rate_limit_error","code":"NATIVE_ALLOWANCE_UNAVAILABLE","message":"private-response","param":null}}`
-+	const legacyRefusal = `{"code":"USAGE_LIMIT_EXCEEDED","message":"private-response"}`
++	const legacyRefusal = `{"code":"native_subscription_allowance_exhausted","message":"private-response"}`
 +	for _, scenario := range []struct {
-+		name string // individual observation boundary
-+		status int // actual handler status
-+		body string // actual handler response
-+		prompt string // actual incoming JSON
-+		readBody bool // admission reads before refusal
-+		witness bool // exact refusal is expected
++		name     string // individual observation boundary
++		status   int    // actual handler status
++		body     string // actual handler response
++		prompt   string // actual incoming JSON
++		readBody bool   // admission reads before refusal
++		witness  bool   // exact refusal is expected
 +	}{
 +		{"before body read", http.StatusPaymentRequired, rejected, prompt, false, false},
 +		{"after admission read", http.StatusPaymentRequired, rejected, prompt, true, true},
 +		{"successful stream", http.StatusOK, rejected, prompt, true, false},
++		{"generic billing limit is not native exhaustion", http.StatusPaymentRequired, genericRefusal, prompt, true, false},
 +		{"retryable capacity refusal", http.StatusTooManyRequests, capacityRefusal, prompt, false, false},
 +		{"paid code with retryable status", http.StatusTooManyRequests, rejected, prompt, false, false},
 +		{"capacity code with terminal status", http.StatusPaymentRequired, capacityRefusal, prompt, false, false},
@@ -298,7 +480,12 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +				w.WriteHeader(scenario.status)
 +				_, err := io.WriteString(w, scenario.body)
 +				require.NoError(t, err)
-+				w.(http.Flusher).Flush()
++				flusher, ok := w.(http.Flusher)
++				if !ok {
++					t.Error("response writer lost its original Flush interface")
++					return
++				}
++				flusher.Flush()
 +			})
 +			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(scenario.prompt))
 +			request.Header.Set("Authorization", "Bearer private-credential")
@@ -319,7 +506,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			require.Len(t, observed, 4)
 +			require.Equal(t, messageID, observed["messageId"])
 +			require.Equal(t, float64(http.StatusPaymentRequired), observed["status"])
-+			require.Equal(t, "USAGE_LIMIT_EXCEEDED", observed["code"])
++			require.Equal(t, gatewayhttp.NativeAllowanceExhaustedCode, observed["code"])
 +			for _, private := range []string{"private-prompt", "private-response", "private-credential"} {
 +				require.NotContains(t, string(evidence), private)
 +			}
@@ -328,37 +515,130 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 +		})
 +	}
-+	t.Run("real HTTP server preserves consumed-body refusal", func(t *testing.T) {
-+		filename := filepath.Join(t.TempDir(), "denial.json")
-+		next := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-+			_, err := io.Copy(io.Discard, request.Body)
++	// A real HTTP response controller bounds post-admission observation. Both
++	// consumed and early refusals must retain the exact request tag and response.
++	for _, consumeBody := range []bool{false, true} {
++		t.Run(fmt.Sprintf("real HTTP refusal consumed=%t", consumeBody), func(t *testing.T) {
++			filename := filepath.Join(t.TempDir(), "denial.json")
++			next := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
++				if consumeBody {
++					_, err := io.Copy(io.Discard, request.Body)
++					require.NoError(t, err)
++				}
++				w.WriteHeader(http.StatusPaymentRequired)
++				_, err := io.WriteString(w, rejected)
++				require.NoError(t, err)
++				flusher, ok := w.(http.Flusher)
++				if !ok {
++					t.Error("response writer lost its original Flush interface")
++					return
++				}
++				flusher.Flush()
++			})
++			server := httptest.NewServer(nativeJoinedObserveDenials(t, next, filename))
++			defer server.Close()
++			client := server.Client()
++			client.Timeout = 5 * time.Second
++			response, err := client.Post(server.URL+"/v1/chat/completions", "application/json", strings.NewReader(prompt))
 +			require.NoError(t, err)
++			defer func() { _ = response.Body.Close() }()
++			body, err := io.ReadAll(response.Body)
++			require.NoError(t, err)
++			require.Equal(t, http.StatusPaymentRequired, response.StatusCode)
++			require.Equal(t, rejected, string(body))
++			evidence, err := os.ReadFile(filename)
++			require.NoError(t, err)
++			require.Contains(t, string(evidence), messageID)
++			require.NotContains(t, string(evidence), "private-prompt")
++		})
++	}
++	// The optional operator owns one real native CLI outside this Go process.
++	// This server records its actual tagged request and unchanged early refusal;
++	// the done file only keeps that server alive until the CLI has observed it.
++	t.Run("actual native CLI refusal", func(t *testing.T) {
++		directory := os.Getenv("GETTOK_NATIVE_E2E_DENIAL_SMOKE_DIR")
++		if directory == "" {
++			t.Skip("real native CLI refusal is an explicit isolated operator check")
++		}
++		require.True(t, filepath.IsAbs(directory))
++		require.NoError(t, os.MkdirAll(directory, 0o700))
++		filename := filepath.Join(directory, "denial.json")
++		var arrivals atomic.Int32
++		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++			arrivals.Add(1)
++			w.Header().Set("Content-Type", "application/json")
 +			w.WriteHeader(http.StatusPaymentRequired)
-+			_, err = io.WriteString(w, rejected)
++			_, err := io.WriteString(w, rejected)
 +			require.NoError(t, err)
-+			w.(http.Flusher).Flush()
 +		})
 +		server := httptest.NewServer(nativeJoinedObserveDenials(t, next, filename))
 +		defer server.Close()
-+		client := server.Client()
-+		client.Timeout = 5 * time.Second
-+		response, err := client.Post(server.URL+"/v1/chat/completions", "application/json", strings.NewReader(prompt))
++		fixture, err := json.Marshal(map[string]string{
++			"origin": server.URL, "messageId": messageID,
++		})
 +		require.NoError(t, err)
-+		defer response.Body.Close()
++		// Publish complete metadata once, so the independently started native
++		// client cannot observe a partially written loopback fixture description.
++		temporary := filepath.Join(directory, "fixture.json.tmp")
++		file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
++		require.NoError(t, err)
++		_, err = file.Write(fixture)
++		require.NoError(t, err)
++		require.NoError(t, file.Sync())
++		require.NoError(t, file.Close())
++		require.NoError(t, os.Link(temporary, filepath.Join(directory, "fixture.json")))
++		require.NoError(t, os.Remove(temporary))
++		// The native process owns completion; no fixture file creates a Runtime
++		// input result or replaces the actual server refusal witness below.
++		require.Eventually(t, func() bool {
++			_, err := os.Stat(filepath.Join(directory, "done.json"))
++			return err == nil
++		}, time.Minute, 25*time.Millisecond)
++		require.Equal(t, int32(1), arrivals.Load())
++		evidence, err := os.ReadFile(filename)
++		require.NoError(t, err)
++		var observed map[string]any
++		require.NoError(t, json.Unmarshal(evidence, &observed))
++		require.Len(t, observed, 4)
++		require.Equal(t, messageID, observed["messageId"])
++		require.Equal(t, float64(http.StatusPaymentRequired), observed["status"])
++		require.Equal(t, gatewayhttp.NativeAllowanceExhaustedCode, observed["code"])
++	})
++	// A complete JSON prefix cannot qualify an incompletely transferred request.
++	// The real connection deadline bounds observation and preserves the original
++	// refusal even when the client advertises more bytes and stops uploading.
++	t.Run("known incomplete HTTP body stays bounded", func(t *testing.T) {
++		filename := filepath.Join(t.TempDir(), "denial.json")
++		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++			w.WriteHeader(http.StatusPaymentRequired)
++			_, err := io.WriteString(w, rejected)
++			require.NoError(t, err)
++		})
++		server := httptest.NewServer(nativeJoinedObserveDenials(t, next, filename))
++		defer server.Close()
++		connection, err := net.Dial("tcp", server.Listener.Addr().String())
++		require.NoError(t, err)
++		defer func() { _ = connection.Close() }()
++		require.NoError(t, connection.SetDeadline(time.Now().Add(time.Second)))
++		started := time.Now()
++		_, err = fmt.Fprintf(connection, "POST /v1/chat/completions HTTP/1.1\r\nHost: test\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(prompt)+100, prompt)
++		require.NoError(t, err)
++		response, err := http.ReadResponse(bufio.NewReader(connection), nil)
++		require.NoError(t, err)
++		defer func() { _ = response.Body.Close() }()
 +		body, err := io.ReadAll(response.Body)
 +		require.NoError(t, err)
 +		require.Equal(t, http.StatusPaymentRequired, response.StatusCode)
 +		require.Equal(t, rejected, string(body))
-+		evidence, err := os.ReadFile(filename)
-+		require.NoError(t, err)
-+		require.Contains(t, string(evidence), messageID)
-+		require.NotContains(t, string(evidence), "private-prompt")
++		require.Less(t, time.Since(started), time.Second)
++		_, err = os.ReadFile(filename)
++		require.ErrorIs(t, err, os.ErrNotExist)
 +	})
 +	t.Run("pending unread body cannot delay original response", func(t *testing.T) {
 +		filename := filepath.Join(t.TempDir(), "denial.json")
 +		body, sender := io.Pipe()
-+		defer body.Close()
-+		defer sender.Close()
++		defer func() { _ = body.Close() }()
++		defer func() { _ = sender.Close() }()
 +		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 +		request.ContentLength = -1
 +		request.Body = body
@@ -367,7 +647,12 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 +			w.WriteHeader(http.StatusPaymentRequired)
 +			_, _ = io.WriteString(w, rejected)
-+			w.(http.Flusher).Flush()
++			flusher, ok := w.(http.Flusher)
++			if !ok {
++				t.Error("response writer lost its original Flush interface")
++				return
++			}
++			flusher.Flush()
 +		})
 +		go func() {
 +			nativeJoinedObserveDenials(t, next, filename).ServeHTTP(response, request)
@@ -381,6 +666,28 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			t.Fatal("denial observer waited for unread request bytes")
 +		}
 +		require.True(t, response.Flushed)
++		require.Equal(t, http.StatusPaymentRequired, response.Code)
++		require.Equal(t, rejected, response.Body.String())
++		_, err := os.ReadFile(filename)
++		require.ErrorIs(t, err, os.ErrNotExist)
++	})
++	// A consumed JSON body cannot witness a request whose original stream failed.
++	// The I/O error remains disqualifying even when every advertised JSON byte
++	// arrived before a later read exposed the interrupted transfer.
++	t.Run("consumed complete JSON with read failure", func(t *testing.T) {
++		filename := filepath.Join(t.TempDir(), "denial.json")
++		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
++		request.ContentLength = int64(len(prompt))
++		request.Body = &nativeJoinedIncompleteBody{body: []byte(prompt)}
++		next := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
++			_, err := io.ReadAll(request.Body)
++			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
++			w.WriteHeader(http.StatusPaymentRequired)
++			_, err = io.WriteString(w, rejected)
++			require.NoError(t, err)
++		})
++		response := httptest.NewRecorder()
++		nativeJoinedObserveDenials(t, next, filename).ServeHTTP(response, request)
 +		require.Equal(t, http.StatusPaymentRequired, response.Code)
 +		require.Equal(t, rejected, response.Body.String())
 +		_, err := os.ReadFile(filename)
@@ -404,11 +711,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +	})
 +}
 +
-+type nativeJoinedIncompleteBody struct {
-+	body []byte
-+	sent bool
-+}
-+
++// Read returns the available prefix, followed by an incomplete-transfer error.
 +func (body *nativeJoinedIncompleteBody) Read(p []byte) (int, error) {
 +	if body.sent {
 +		return 0, io.ErrUnexpectedEOF
@@ -417,20 +720,54 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +	return copy(p, body.body), nil
 +}
 +
++// Close is a no-op for the in-memory test stream.
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
- 
++
  // nativeJoinedObserveInput observes only bytes the real handler consumes from
  // the first matching requests. The tee retains a private prefix, while its
-@@ -604,4 +982,5 @@
+ // writer always accepts the full read and the original closer remains attached.
+@@ -619,6 +1239,7 @@ func nativeJoinedPaidTariff(t *testing.T, cfg *config.Config, fixture nativeJoin
+ 	}
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())
 +	require.GreaterOrEqual(t, paid.Terms.MaxAccepted, 8, "accepted-request capacity must not mask paid-period exhaustion")
  	groupID, err := strconv.ParseInt(fixture.GroupID, 10, 64)
  	require.NoError(t, err)
+ 	require.Contains(t, paid.Terms.GroupIDs, groupID)
+@@ -692,10 +1313,26 @@ func nativeJoinedReady(t *testing.T, origin string) {
+ // nativeJoinedDesktopEnv passes only explicit runtime and genuine keychain inputs.
+ // The Desktop launcher creates its own isolated home and application profile.
+ // Neither browser session material nor native tokens cross this fixture boundary.
+-// CI and PNPM_HOME preserve the verified package install across both child hops.
++// CI, PNPM_HOME and the explicit package-manager launch guard retain the verified
++// package graph across both child hops without copying authentication state.
+ func nativeJoinedDesktopEnv(fixture string) []string {
+ 	values := []string{"GETTOK_NATIVE_E2E_FIXTURE=" + fixture}
+-	for _, key := range []string{"CI", "PNPM_HOME", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "XDG_RUNTIME_DIR", "GETTOK_NATIVE_E2E_PNPM", "GETTOK_NATIVE_E2E_PLAYWRIGHT", "ELECTRON_OVERRIDE_DIST_PATH", "GETTOK_NATIVE_E2E_BROWSER", "GETTOK_NATIVE_E2E_TMP"} {
++	for _, key := range []string{
++		"CI",
++		"PNPM_HOME",
++		"pnpm_config_verify_deps_before_run",
++		"DISPLAY",
++		"XAUTHORITY",
++		"DBUS_SESSION_BUS_ADDRESS",
++		"XDG_CURRENT_DESKTOP",
++		"DESKTOP_SESSION",
++		"XDG_RUNTIME_DIR",
++		"GETTOK_NATIVE_E2E_PNPM",
++		"GETTOK_NATIVE_E2E_PLAYWRIGHT",
++		"ELECTRON_OVERRIDE_DIST_PATH",
++		"GETTOK_NATIVE_E2E_BROWSER",
++		"GETTOK_NATIVE_E2E_TMP",
++	} {
+ 		if value := os.Getenv(key); value != "" {
+ 			values = append(values, key+"="+value)
+ 		}
 diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
+index f970b0d..11d0ecb 100644
 --- a/integrations/payments-host/src/test/synthetic-host.ts
 +++ b/integrations/payments-host/src/test/synthetic-host.ts
-@@ -201,7 +201,7 @@
+@@ -201,7 +201,7 @@ async function main(): Promise<void> {
      groupIds: [groupId], groupRates: { [String(groupId)]: 1 }, models: [model],
      // Working turns retain MCP tool schemas and prior conversation after restart.
      // Match the full synthetic Desktop qualification ceiling without changing production terms.
@@ -439,3 +776,32 @@ diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integration
    } }]), { mode: 0o600, flag: 'wx' });
    await writeFile(readyFile, JSON.stringify({ hostUrl: `http://127.0.0.1:${host.port}`, catalogFile,
      serviceSecret, callbackSecret, offerId: offer.offerId, scope, producerNamespace, consumerId, checkoutOrigin,
+diff --git a/tools/architecture/catalog.go b/tools/architecture/catalog.go
+index 173b59a..4e37123 100644
+--- a/tools/architecture/catalog.go
++++ b/tools/architecture/catalog.go
+@@ -470,6 +470,9 @@ internal/upstream/zhipu/...`, Tests: ""},
+ 		"internal/app/runtime_shared_billing.go":                  "github.com/get-tok/get-tok/backend/shared-billing github.com/get-tok/get-tok/backend/shared-billing/flexprice github.com/get-tok/get-tok/backend/shared-billing/postgres",
+ 		"internal/app/runtime_shared_billing_test.go":             "github.com/get-tok/get-tok/backend/shared-billing",
+ 		"internal/app/runtime_shared_billing_integration_test.go": "github.com/get-tok/get-tok/backend/shared-billing github.com/get-tok/get-tok/backend/shared-billing/flexprice github.com/get-tok/get-tok/backend/shared-billing/postgres",
++
++		// The joined native test observes actual response writes without replacing optional HTTP writer interfaces.
++		"internal/app/native_subscription_scenario_integration_test.go": "github.com/felixge/httpsnoop",
+ 	}
+ 
+ 	// File permissions bind imports to reviewed source files; neighboring files
+diff --git a/tools/architecture/policy_test.go b/tools/architecture/policy_test.go
+index 0d5239e..50c4dcc 100644
+--- a/tools/architecture/policy_test.go
++++ b/tools/architecture/policy_test.go
+@@ -38,6 +38,10 @@ func TestDependencyBoundaries(t *testing.T) {
+ 		{"internal/app/runtime_shared_billing.go", "github.com/get-tok/get-tok/backend/shared-billing/flexprice", true},
+ 		{"internal/app/runtime_shared_billing.go", "github.com/get-tok/get-tok/backend/shared-billing/flexprice/child", false},
+ 		{"internal/app/other.go", "github.com/get-tok/get-tok/backend/shared-billing/flexprice", false},
++		{"internal/app/native_subscription_scenario_integration_test.go", "github.com/felixge/httpsnoop", true},
++		{"internal/app/native_subscription_scenario_integration_test.go", "github.com/felixge/httpsnoop/child", false},
++		{"internal/app/native_subscription_scenario.go", "github.com/felixge/httpsnoop", false},
++		{"internal/app/other_test.go", "github.com/felixge/httpsnoop", false},
+ 		{"internal/billing/postgres/shared_usage.go", "github.com/get-tok/get-tok/backend/shared-billing/postgres", true},
+ 		{"internal/billing/postgres/other.go", "github.com/get-tok/get-tok/backend/shared-billing/postgres", false},
+ 		{"internal/usage/postgres/other.go", "github.com/get-tok/get-tok/backend/shared-billing/postgres", false},
