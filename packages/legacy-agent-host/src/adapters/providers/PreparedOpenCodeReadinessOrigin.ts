@@ -131,8 +131,11 @@ async function captureSources(origin: LocalModelReadinessOrigin, current: () => 
     if (result !== undefined) { void Promise.resolve(result).catch(() => {}); held(); }
     current();
   };
-  for (const source of readinessOriginSources(origin)) {
-    check();
+  const sources = readinessOriginSources(origin);
+  // The previous source's closing check is also the next source's opening
+  // check: no callback, I/O, or await occurs between those boundaries.
+  if (sources.length) check();
+  for (const source of sources) {
     const maximum = !('notConsulted' in origin.approval) && source.path === origin.approval.source.path
       ? 131072 : 1024 * 1024;
     if (source.present && !('fingerprintKdf' in source) && !protectLegacy) held();

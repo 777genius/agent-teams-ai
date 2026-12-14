@@ -47,6 +47,23 @@ test('present source protection commits original BOM bytes and strict marker sha
   assert.equal(readinessSourceReferenceSchema.safeParse({ ...absent, fingerprintKdf: source.fingerprintKdf }).success, false);
 });
 
+test('protected source preparation shares only adjacent synchronous boundaries', async t => {
+  const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
+  const sources = readinessOriginSources(origin);
+  const protectedCount = sources.filter(row => 'fingerprintKdf' in row).length;
+  assert.equal(sources.length, 4);
+  assert.equal(protectedCount, 1);
+  const before = f.crypto.materials.length;
+  let checks = 0;
+  const proof = await PreparedOpenCodeReadinessOrigin.prepare(origin, f.profile, f.providerId,
+    () => true, () => { checks++; });
+  assert.ok(proof);
+  // One opening check, one closing check per source, and both sides of every KDF.
+  assert.equal(checks, 1 + sources.length + 2 * protectedCount);
+  assert.equal(f.crypto.materials.length - before, protectedCount);
+  assert.equal(readOpenCodeReadinessSource(present(origin), 1024 * 1024, noop, proof), f.bytes.toString('utf8').slice(1));
+});
+
 test('protected sync reads use the completed nominal only, derive nothing, and outlive preparation completion', async t => {
   const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
   let preparing = true;
