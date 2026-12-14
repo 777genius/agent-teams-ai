@@ -329,9 +329,15 @@ export async function prepareCapturedRuntimeTransport(
     ...command,
     guard,
     requestBudget: budget,
-    localModelReadinessContext: {
-      ...command.localModelReadinessContext,
-      remainingMs: budget.remainingMs.bind(budget),
-    },
+    // A transport budget is not an OpenCode readiness intent. Ordinary saved
+    // Claude/Codex probes must retain their original (absent) readiness context.
+    ...(command.localModelReadinessContext
+      ? {
+          localModelReadinessContext: {
+            ...command.localModelReadinessContext,
+            remainingMs: budget.remainingMs.bind(budget),
+          },
+        }
+      : {}),
   };
 }
