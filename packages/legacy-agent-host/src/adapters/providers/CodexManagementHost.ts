@@ -3,6 +3,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { CodexAppServerClient, probeCodexModel } from '@agent-teams/provider-implementations/codex';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { confirmManagedProcessStopped } from './managementProcessCleanup.js';
 import { codexByteTransport } from './codexByteTransport.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { codexManagementProfileSchema } from '../../management/profile.js';
@@ -253,7 +254,9 @@ export class CodexManagementHost {
     this.abort.abort();
     this.client?.close();
     this.custody.seal();
-    this.closing = this.custody.confirmStopped();
+    this.closing = Promise.resolve().then(() =>
+      confirmManagedProcessStopped(this.custody, this.profile.windowsBroker !== undefined)
+    );
     return this.closing;
   }
 }

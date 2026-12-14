@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { confirmManagedProcessStopped } from './managementProcessCleanup.js';
 import { createHostPreparationTiming } from '../../diagnostics/preparationTiming.js';
 import { createOpenCodeMetadataDiagnostic, projectOpenCodeNativeFailure } from './createClaudeCloseDiagnostic.js';
 import type { OpenCodeNativeFailure, OpenCodeNativeFailurePhase } from './createClaudeCloseDiagnostic.js';
@@ -418,7 +419,13 @@ export class OpenCodeManagementHost {
   }
 
   private stopOwned(): Promise<boolean> {
-    return this.stopping ??= this.custody.confirmStopped();
+    return this.stopping ??= Promise.resolve().then(() =>
+      confirmManagedProcessStopped(
+        this.custody,
+        this.profile.windowsBroker !== undefined,
+        this.coordination?.deadline ?? this.admittedDeadline
+      )
+    );
   }
 
   private async runNative<T>(
@@ -486,7 +493,7 @@ export class OpenCodeManagementHost {
         try { clean = await this.stopOwned() && clean; } catch { clean = false; }
         return clean;
       })(), this.coordination.deadline);
-    } else this.closing ??= this.admittedDeadline === undefined ? this.custody.confirmStopped()
+    } else this.closing ??= this.admittedDeadline === undefined ? this.stopOwned()
       : closeCoordinationByDeadline(this.stopOwned(), this.admittedDeadline);
     return this.closing;
   }
