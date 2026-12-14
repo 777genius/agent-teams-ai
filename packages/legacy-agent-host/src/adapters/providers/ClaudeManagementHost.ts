@@ -190,27 +190,22 @@ export class ClaudeManagementHost {
   close(): Promise<boolean> {
     if (this.closing) return this.closing;
     this.sealed = true;
-    // Cache before entering custody ports so reentrant callers share this attempt.
-    // An unconfirmed/failed attempt is not a terminal custody fact: Windows may
-    // finish the suspended preparation after the first stop request and its
-    // retained port deliberately supports a later bounded reconciliation.
-    const closing = Promise.resolve()
-      .then(() => {
+    // Cache before entering custody ports so reentrant callers share the full
+    // bounded reconciliation. Windows custody may return one unconfirmed stop
+    // while its suspended preparation settles; the SDK accepts the native
+    // result only when this same close call returns confirmed cleanup.
+    this.closing = Promise.resolve()
+      .then(async () => {
         this.custody.seal();
-        return this.custody.confirmStopped();
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const confirmed = await this.custody.confirmStopped();
+          if (confirmed || !this.custody.isRunning()) return confirmed;
+        }
+        return false;
       })
       .finally(() => {
         this.abort.abort();
       });
-    this.closing = closing;
-    void closing.then(
-      (confirmed) => {
-        if (!confirmed && this.closing === closing) this.closing = undefined;
-      },
-      () => {
-        if (this.closing === closing) this.closing = undefined;
-      }
-    );
-    return closing;
+    return this.closing;
   }
 }
