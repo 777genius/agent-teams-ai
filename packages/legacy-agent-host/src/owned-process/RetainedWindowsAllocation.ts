@@ -65,17 +65,29 @@ export interface LauncherMaterial {
   value?: HostLauncherPair;
 }
 
+/** WindowsAllocationPhase identifies completed, secret-free guards in one Main allocation. */
 export type WindowsAllocationPhase =
   | 'entered'
   | 'attachment-returned'
   | 'admission-returned'
   | 'launcher-started'
+  | 'launcher-pair-returned'
+  | 'launcher-material-returned'
+  | 'launcher-owner-returned'
+  | 'launcher-source-returned'
+  | 'launcher-identity-returned'
+  | 'launcher-selection-returned'
+  | 'launcher-final-returned'
   | 'launcher-returned'
   | 'broker-returned'
   | 'port-returned'
   | 'pending-returned'
   | 'retained';
-/** Observe one original allocation without affecting its guard or native outcome. */
+/**
+ * createWindowsAllocationTiming observes completed guards for one original allocation.
+ * Sink failures remain isolated from authority checks; at most twenty closed
+ * phase and elapsed-time records survive this synchronous observer.
+ */
 export function createWindowsAllocationTiming(
   retain?: (phase: WindowsAllocationPhase, elapsedMs: number) => void,
   now: () => number = () => performance.now()
@@ -84,7 +96,8 @@ export function createWindowsAllocationTiming(
   let count = 0;
   return (phase: WindowsAllocationPhase): void => {
     try {
-      if (count++ >= 10) return;
+      // Retain every admission and launcher checkpoint, then bound duplicate observations.
+      if (count++ >= 20) return;
       const elapsedMs = Math.round(now() - start);
       if (Number.isSafeInteger(elapsedMs) && elapsedMs >= 0 && elapsedMs <= 86_400_000)
         retain?.(phase, elapsedMs);

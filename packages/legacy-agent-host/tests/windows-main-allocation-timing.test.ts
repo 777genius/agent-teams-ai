@@ -22,7 +22,7 @@ test('retains bounded Main admission phases without private state', () => {
     { phase: 'launcher-returned', elapsedMs: 22990 },
   ]);
   for (let i = 0; i < 20; i++) observe('retained');
-  assert.equal(rows.length, 10);
+  assert.equal(rows.length, 20);
   assert.doesNotThrow(() =>
     createWindowsAllocationTiming(() => {
       throw new Error('private');

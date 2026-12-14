@@ -1078,7 +1078,7 @@ test('compatible profile retains bounded Main allocation phase observations', as
   const userData = path.join(root, 'user-data');
   try {
     await mkdir(path.join(userData, 'logs'), { recursive: true });
-    const value = { phase: 'launcher-started', elapsedMs: 12 };
+    const value = { phase: 'launcher-selection-returned', elapsedMs: 12 };
     const record = (v) =>
       JSON.stringify({
         v: 1,
