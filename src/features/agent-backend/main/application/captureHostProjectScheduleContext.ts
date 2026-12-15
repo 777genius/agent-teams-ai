@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import * as path from 'node:path';
 
 import { parseHostTeamSelectionKey } from '../../contracts/teamSelection';
@@ -47,13 +48,20 @@ export async function captureHostProjectScheduleContext(options: {
     assertCurrent();
     // Preserve the existing project-folder refusal after the captured Host rejects the path.
     // Shared teams may accept the same input; do not guess their mode before the owner replies.
-    if (
-      !result.ok &&
-      result.code === 'invalid' &&
-      result.outcome === 'rejected' &&
-      !path.isAbsolute(options.projectPath)
-    )
-      throw new Error('The project folder does not exist. Choose an existing absolute folder');
+    if (!result.ok && result.code === 'invalid' && result.outcome === 'rejected') {
+      let missingFolder = !path.isAbsolute(options.projectPath);
+      if (!missingFolder) {
+        try {
+          missingFolder = !(await stat(options.projectPath)).isDirectory();
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          missingFolder = code === 'ENOENT' || code === 'ENOTDIR';
+        }
+        assertCurrent();
+      }
+      if (missingFolder)
+        throw new Error('The project folder does not exist. Choose an existing absolute folder');
+    }
     if (
       !result.ok ||
       !result.value ||

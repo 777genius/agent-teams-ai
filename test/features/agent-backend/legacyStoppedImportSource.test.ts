@@ -831,6 +831,26 @@ describe('actual legacy source owners and existing fences', () => {
     } finally { await f.dispose(); }
   });
 
+  it('does not let a passive cross-team reply wait authorize config WorkSync without a native owner', async () => {
+    const f = await automaticWorkSyncFixture();
+    const originalRead = f.provisioning.readStoppedTeamImportRuntimeFacts.bind(f.provisioning);
+    const read = vi.spyOn(f.provisioning, 'readStoppedTeamImportRuntimeFacts')
+      .mockImplementation(teamName => ({ ...originalRead(teamName), crossTeamReplies: 1 }));
+    const before = workSyncInputSnapshot(f.team);
+    try {
+      expect(f.allow(f.teamName)).toBe(false);
+      f.notify();
+      await f.drain();
+      expect(f.feature.getQueueDiagnostics()).toMatchObject({ enqueued: 0, reconciled: 0 });
+      expect(workSyncInputSnapshot(f.team)).toEqual(before);
+      read.mockRestore();
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
+    } finally {
+      read.mockRestore();
+      await f.dispose();
+    }
+  });
+
   it('retains the actual pending Main owner and drains its already captured router and queue after owner maps settle', async () => {
     const f = await automaticWorkSyncFixture();
     try {

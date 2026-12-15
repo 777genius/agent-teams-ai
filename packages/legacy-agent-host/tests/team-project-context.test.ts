@@ -82,8 +82,8 @@ test('a new folder creates separate history while both registry children retain 
 test('missing folder remains a readonly empty view but cannot admit prepare or a schedule', t => {
   const f = projectTeamFixture(t), logical = f.create().record, missing = join(f.root, 'TEST-missing');
   assert.equal(f.contexts.read(f.target(logical), { projectPath: missing }).view.state, 'empty');
-  assert.throws(() => f.prepare(logical, 'TEST-launch', missing));
-  assert.throws(() => f.contexts.read(f.target(logical), { projectPath: missing, scheduleAdmission: true }));
+  assert.throws(() => f.prepare(logical, 'TEST-launch', missing), { code: 'invalid' });
+  assert.throws(() => f.contexts.read(f.target(logical), { projectPath: missing, scheduleAdmission: true }), { code: 'invalid' });
   assert.equal(f.registry.list(f.contextId).teams.length, 1);
 });
 

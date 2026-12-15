@@ -39,6 +39,7 @@ export * from './stoppedImport';
 export { HostTaskSubmissionRefusal, HostTeamOperationError } from './taskSubmission';
 export { HOST_TEAM_CHANGE_DETAILS, isHostTeamChangeInvalidation } from './teamChanges';
 export {
+  HOST_TEAM_RUN_ID_MAX_LENGTH,
   hostTeamRunId,
   isHostTeamRunId,
   matchesHostTeamRun,

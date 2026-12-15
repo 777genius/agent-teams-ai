@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { resolve } from 'node:path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { captureHostProjectScheduleContext } from '@features/agent-backend/main';
 import { describe, expect, it, vi } from 'vitest';
@@ -43,11 +45,26 @@ describe('captured scheduled project folder refusal', () => {
     });
   });
 
-  it('does not reinterpret an invalid absolute path as a relative-path refusal', async () => {
+  it('does not reinterpret another invalid request for an existing directory as a folder refusal', async () => {
     const f = fixture({ ok: false, code: 'invalid', outcome: 'rejected' });
-    await expect(f.capture(resolve('TEST-project'))).rejects.toThrow(
+    await expect(f.capture(resolve('.'))).rejects.toThrow(
       'Scheduled project admission is unavailable'
     );
+  });
+
+  it('preserves the folder refusal for a missing absolute path and a regular file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'TEST-schedule-folder-'));
+    try {
+      const file = join(root, 'not-a-directory');
+      await writeFile(file, 'TEST');
+      for (const target of [join(root, 'absent'), file]) {
+        const f = fixture({ ok: false, code: 'invalid', outcome: 'rejected' });
+        await expect(f.capture(target)).rejects.toThrow('project folder does not exist');
+        expect(f.invoke).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it.each([

@@ -217,6 +217,7 @@ export class TeamOwner {
       authorize: (principal, permission) => this.authorize(principal, permission),
       runtimeBindings: this.runtimeBindings,
       taskRecovery: this.taskRecovery,
+      hasRuntimeCapture: (principalId, binding) => this.runtimeRegistration.has(principalId, binding),
       authorizeRetainedCancellation: this.commandAccess.authorizeRetainedCancellation,
       retractingRetainedDelivery: this.commandAccess.retractingRetainedDelivery,
       taskAuthorityCurrent: (receipt) => this.taskAuthorityCurrent(receipt),

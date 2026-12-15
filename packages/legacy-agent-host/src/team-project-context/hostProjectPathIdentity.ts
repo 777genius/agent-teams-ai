@@ -11,7 +11,11 @@ export function hostProjectPathIdentity(raw: string, requireDirectory = false): 
     path = realpathSync.native(path);
     if (requireDirectory && !statSync(path).isDirectory()) throw new TeamOwnerError('invalid');
   } catch (error) {
-    if (requireDirectory || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    // Missing launch/admission folders are a rejected input, not an unknown
+    // native failure. Navigation retains its existing missing-history behavior.
+    if (requireDirectory && (code === 'ENOENT' || code === 'ENOTDIR')) throw new TeamOwnerError('invalid');
+    if (requireDirectory || code !== 'ENOENT') throw error;
   }
   return { path, key: digest(process.platform === 'win32' ? path.toLowerCase() : path) };
 }

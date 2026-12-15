@@ -139,6 +139,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node ./scripts/ensure-terminal-platform-runtime.mjs
+      # Preserve the normal toolchain in the existing isolated environment allowlist.
+      - name: Initialize Windows native build environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
       - name: Probe real Electron Main OS console inheritance without a vendor
         env:
           TEAMS_CREATE_E2E_ARTIFACT_DIR: ${{ runner.temp }}/windows-console-electron

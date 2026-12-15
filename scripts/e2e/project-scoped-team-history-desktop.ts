@@ -261,6 +261,8 @@ async function fixture() {
       name: alias, createdAt: joinedAt, description: 'Disposable project context',
       leadAgentId: 'team-lead@' + alias, members: ownMembers, projectPath: cwd,
       projectPathHistory: [cwd],
+      // Existing backup identity keeps periodic backup from initializing this archive fixture.
+      _backupIdentityId: randomUUID(),
     });
     await json(path.join(teamDir, 'team.meta.json'), {
       version: 1, cwd, createdAt: joinedAt, projectContextMode: 'shared', providerId: 'anthropic',
@@ -293,6 +295,8 @@ async function fixture() {
       name: partner, createdAt: joinedAt, description: 'Disposable cross-team partner',
       leadAgentId: 'team-lead@' + partner, members: ownMembers, projectPath: cwd,
       projectPathHistory: [cwd],
+      // Existing backup identity keeps periodic backup from initializing this archive fixture.
+      _backupIdentityId: randomUUID(),
     });
     await json(path.join(teamDir, 'team.meta.json'), {
       version: 1, cwd, createdAt: joinedAt, projectContextMode: 'shared',
@@ -367,7 +371,8 @@ async function hostRead<T>(team: HistoryHostTeam, operation: string, payload: un
     return api.agentBackend.invoke(${desktopJsLiteral({ handle: { handleId },
       operation, commandId, payload })});
   })()`));
-  assert.equal(result.ok, true, 'Original Host read must succeed: ' + operation);
+  assert.equal(result.ok, true, 'Original Host read must succeed: ' + operation + ' ' +
+    JSON.stringify({ code: result.code, outcome: result.outcome }));
   return result.value as T;
 }
 async function hostProductRead<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -656,9 +661,23 @@ function physicalUi() {
 }
 async function stopImportedTeam(f: Fixture): Promise<void> {
   assert(cdp && f.host);
-  const live = [];
-  for (const team of [f.host.a, f.host.b])
-    if (await hostProductRead<boolean>('processAlive', team.key)) live.push(team);
+  const pendingRuntimeRead = (error: unknown) =>
+    /^Error: (?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(String(error)) ||
+    /^Error: HostTeamOperationError: Host runtime state unavailable \(not-dispatched\)(?:\n|$)/.test(String(error));
+  // An accepted launch may still be starting. A refused read proves neither
+  // presence nor release, so wait for the original runtime view before Stop.
+  const live = await observeUntil('original Host runtime state settles before Stop', async () => {
+    const running = [];
+    for (const team of [f.host!.a, f.host!.b]) {
+      try {
+        if (await hostProductRead<boolean>('processAlive', team.key)) running.push(team);
+      } catch (error) {
+        if (pendingRuntimeRead(error)) return null;
+        throw error;
+      }
+    }
+    return running;
+  }, SCHEDULED_RUN_SETTLE_MS);
   if (live.length) {
     const selected = live[0]!;
     await selectProject(f, selected === f.host.a ? 'project-a' : 'project-b');
@@ -670,7 +689,14 @@ async function stopImportedTeam(f: Fixture): Promise<void> {
   }
   await observeUntil('original Host project copy stopped', async () => {
     for (const team of [f.host!.a, f.host!.b]) {
-      if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+      try {
+        if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+      } catch (error) {
+        // Ordinary Stop can invalidate an overlapping read. Observe again within
+        // this same deadline; a refused read never establishes process release.
+        if (pendingRuntimeRead(error)) return null;
+        throw error;
+      }
     }
     const current = nativeProcesses.sample();
     for (const original of nativeObservations.flatMap(row => [...row.processes, ...row.custodians]))
@@ -706,7 +732,26 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
     assert(lead && lead.name === 'team-lead');
     const selected = launch.members.find(member => member.memberId === lead.memberId)!;
     assert(selected?.generation && selected.nativeReady && selected.usable);
+    let approvedRequestId: string | undefined;
     const runtime = await observeUntil('same-generation scheduled native input completed', async () => {
+      // Manual project permissions remain enabled. Approve only the nonce-bound identity
+      // command through the ordinary Sheet; never persist an Allow all setting.
+      if (scheduledNativeProof && !approvedRequestId) {
+        const pending = await cdp!.evaluate(`window.__agentTeamsDevStore.getState().pendingApprovals.map(
+          ({requestId,teamName,source,toolName,toolInput}) => ({requestId,teamName,source,toolName,command:toolInput?.command}))`) as
+          { requestId: string; teamName: string; source: string; toolName: string; command?: string }[];
+        if (pending.length) {
+          assert.equal(pending.length, 1, 'Only the scheduled identity command may await approval');
+          const approval = pending[0]!;
+          assert.equal(approval.teamName, team.key);
+          assert.equal(approval.source, lead.name);
+          assert.equal(approval.toolName, 'Bash');
+          assert.equal(approval.command, scheduledIdentityCommand(scheduledNativeProof));
+          await nativeSelection!.assertCurrent();
+          await physicalUi().click('div.fixed button', 'Allow only the scheduled native identity command', 'Allow');
+          approvedRequestId = approval.requestId;
+        }
+      }
       const value = await hostRead<BackendRuntimeSnapshot>(team, 'runtime.read', {
         memberId: lead.memberId, expectedGeneration: selected.generation });
       assert.equal(value.generation, selected.generation);
@@ -747,8 +792,21 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
     // Restore the pending task left by the former denying fixture through the normal user API.
     // This is scenario cleanup, never a claim that the model completed the task.
     assert(cdp);
-    await cdp.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
-      await api.teams.updateTaskStatus(${desktopJsLiteral(team.key)},${desktopJsLiteral(run.linkedTaskId)},'pending');})()`);
+    await observeUntil('post-Stop task cleanup target settles before dispatch', async () => {
+      try {
+        await cdp!.evaluate(`(async()=>{const {api}=await import('/api/index.ts');
+          await api.teams.updateTaskStatus(${desktopJsLiteral(team.key)},${desktopJsLiteral(run.linkedTaskId)},'pending');})()`);
+        return true;
+      } catch (error) {
+        const failure = String(error);
+        // This exact renderer resolve stack precedes upload and mutation in execute().
+        // Other errors, including uncertain mutation receipts, must never be retried.
+        if (/^Error: (?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(failure) &&
+          /at async Object.resolve .*createHostTeamsApi/.test(failure) &&
+          /at async execute .*createHostTeamMutations/.test(failure)) return null;
+        throw error;
+      }
+    });
     const task = (await hostRead<BackendTeamSnapshot>(team, 'team.snapshot')).tasks.find(row => row.id === run.linkedTaskId);
     assert.equal(task?.status, 'pending'); assert.equal(task?.owner, 'team-lead');
     assert.equal(task?.prompt, 'SCHEDULED_PROJECT_A_PROMPT');
@@ -2356,16 +2414,25 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   assert(cdp && f.host && externalMcpConnection && externalMcpClient && neverCapturedMcpRefusal);
   await externalMcpConnection.assertCurrent();
   const { call, refusal } = externalMcpConnection;
-  // Import the same stopped shared partner through its original Launch dialog, then Close.
+  // Earlier positive cross-team sends leave A's original required delivery unresolved.
+  // Its stopped import must stay held; board compatibility uses the quiescent shared C owner.
+  const nativeBeforeShared = nativeObservations.length;
   await selectProject(f, 'project-a'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
-  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch team"]', 'original shared partner Launch');
+  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch team"]', 'original pending-delivery partner Launch');
+  await waitFor('document.querySelector("[role=dialog]")?.textContent.includes("Stopped Team import held: delivery-unknown")',
+    'original partner A pending delivery remains held');
+  await clickText('[role=dialog] button', 'Close');
+  await assertSourceArchive(f);
+  await selectProject(f, 'project-empty'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
+  await clickSelector('div[role=button][data-team-name="' + f.partnerC + '"] button[aria-label="Launch team"]', 'original quiescent shared partner Launch');
   const selectedHost = 'Array.from(document.querySelector("[role=dialog]")?.querySelectorAll("span") ?? [])' +
     '.map(span=>span.textContent?.trim()).find(text=>text?.startsWith("host-team:"))';
   await waitFor('Boolean(' + selectedHost + ')', 'shared partner captured selection');
-  const shared: HistoryHostTeam = { key: hostKey(String(await cdp.evaluate(selectedHost))), name: f.partnerA };
-  assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).teamName, f.partnerA);
+  const shared: HistoryHostTeam = { key: hostKey(String(await cdp.evaluate(selectedHost))), name: f.partnerC };
+  assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).teamName, f.partnerC);
   await clickText('[role=dialog] button', 'Close');
   assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).runtimeNeverLaunched, true);
+  assert.equal(nativeObservations.length, nativeBeforeShared, 'Shared imports cannot dispatch native input');
   await assertSourceArchive(f);
   const taskFiles = async (team: HistoryHostTeam) => (await hostRead<BackendTeamSnapshot>(team, 'team.snapshot')).tasks;
   const indexBefore = await readFile(f.indexPath, 'utf8');
@@ -2448,6 +2515,7 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   await cdp.screenshot(path.join(f.screenshots, 'mcp-board-project-a.png'));
   await externalMcpClient.close(); externalMcpClient = undefined; externalMcpConnection = undefined;
   return { transport: 'real Copy / private native credential / authenticated HTTP',
+    sharedSource: f.partnerC, heldSource: { team: f.partnerA, reason: 'delivery-unknown' },
     messageScope: 'never-captured B refusal before any Schedule/launch-settings capture; later spoofed actor refusal; no inbox/outbox/native effects; positive native peer delivery is qualified separately',
     refusals: [noProject.code, noHistory.code, mismatch.code, spoofed.code, neverCapturedMcpRefusal] };
 }
@@ -2597,7 +2665,7 @@ async function verifyLaunchSettings(f: Fixture) {
   // Older copies carry settings of their own from earlier launches; the definition has none yet.
   const before = await savedByDialog();
   assert(!('model' in before) && !('effort' in before), 'The fixture definition starts without launch settings');
-  assert.equal((await metaOf(f.host.b)).extraCliArgs, '--own-to-project-b', 'The original imported B copy keeps its own arguments');
+  assert.equal((await metaOf(f.host.b)).extraCliArgs, '--max-turns 6', 'The original imported B copy keeps its own arguments');
 
   // 1. A launch in project A: the team keeps what was chosen, but not trust or runtime arguments.
   noteStage('launch-settings:first-a');
@@ -2628,7 +2696,7 @@ async function verifyLaunchSettings(f: Fixture) {
   noteStage('launch-settings:second-b');
   const second = await launch(f.projectB, {
     providerId: 'anthropic', model: 'sonnet', effort: 'medium', limitContext: true,
-    extraCliArgs: '--own-to-project-b', skipPermissions: false,
+    extraCliArgs: '--max-turns 6', skipPermissions: false,
   });
   assert(second.ok, 'The launch in project B must be accepted: ' + JSON.stringify(second));
   await definitionWhere((meta) => meta.model === 'sonnet' && meta.effort === 'medium',
@@ -2638,7 +2706,7 @@ async function verifyLaunchSettings(f: Fixture) {
     const meta = await metaOf(f.host!.b); return meta.model === 'sonnet' && meta.effort === 'medium' ? meta : null;
   });
   assert.notEqual(copyB.skipPermissions, true, 'Trust of project A must not reach project B');
-  assert.equal(copyB.extraCliArgs, '--own-to-project-b', 'Project B keeps its own runtime arguments');
+  assert.equal(copyB.extraCliArgs, '--max-turns 6', 'Project B keeps its own runtime arguments');
   assert(!('extraCliArgs' in await savedByDialog()), 'Runtime arguments still must not be in the team');
   assert.equal((await metaOf(f.host.a)).model, 'opus', 'The copy of project A is behind the team');
 
@@ -2646,7 +2714,7 @@ async function verifyLaunchSettings(f: Fixture) {
   noteStage('launch-settings:unset-b');
   const third = await launch(f.projectB, {
     providerId: 'anthropic', model: 'sonnet', effort: undefined, limitContext: true,
-    extraCliArgs: '--own-to-project-b', skipPermissions: false,
+    extraCliArgs: '--max-turns 6', skipPermissions: false,
   });
   assert(third.ok, 'The launch that unsets the effort must be accepted: ' + JSON.stringify(third));
   const unset = await definitionWhere((meta) => !('effort' in meta) && meta.model === 'sonnet',
@@ -2726,6 +2794,9 @@ async function waitForScheduledLaunch(f: Fixture, scheduleId: string) {
   assert.equal(run.teamName, f.host.logical.key); assert.equal(run.executionTeamName, f.host.a.key);
   assert(run.linkedTaskId);
   const launch = await hostRead<BackendLaunchSnapshot>(f.host.a, 'team.launch.read');
+  // Task-start ACK precedes upstream input. Observe only this original allocated generation.
+  await observeUntil('the later schedule reaches its original native project A generation', async () =>
+    nativeObservations.some(row => row.launch.launchId === launch.launchId && row.team === f.nativeA) ? true : null);
   assert(nativeObservations.some(row => row.launch.launchId === launch.launchId && row.team === f.nativeA),
     'The later schedule must reach its actual original native project A generation');
   if (run.status === 'dispatched') {
@@ -2885,7 +2956,7 @@ async function run() {
     for (const alias of [f.nativeA, f.nativeB]) {
       const file = path.join(f.rootTeams, alias, 'team.meta.json');
       await json(file, { ...await readJsonFile(file), providerId: 'anthropic', model: 'stale-model', effort: 'low',
-        ...(alias === f.nativeB ? { extraCliArgs: '--own-to-project-b' } : {}) });
+        ...(alias === f.nativeB ? { extraCliArgs: '--max-turns 6' } : {}) });
     }
     await captureSourceArchive(f);
     assert.equal(nativeObservations.length, 0, 'Read-only history and saved edits cannot launch a native Team');

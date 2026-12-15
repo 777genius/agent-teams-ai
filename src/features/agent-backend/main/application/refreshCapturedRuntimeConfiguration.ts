@@ -13,27 +13,68 @@ import { BackendRoutingError } from './backendBinding';
 import type { CapturedRuntimeSources } from '../infrastructure/CapturedRuntimeSources';
 import type { RuntimeSourcePublication } from '@agent-teams/legacy-agent-host/runtime-sources';
 
-const preparations = new WeakMap<object, { tail: Promise<unknown>; pending: number }>();
+type RuntimeConfigurationSelection = object | string;
+const preparations = new Map<
+  RuntimeConfigurationSelection,
+  { tail: Promise<unknown>; pending: number }
+>();
 
 /** Existing management Save/Refresh keeps one original source owner and its durable publication. */
 export async function refreshCapturedRuntimeConfiguration(
   sources: CapturedRuntimeSources,
   selection?: object
 ) {
-  if (!selection) return refreshConfiguration(sources);
-  const queue = preparations.get(selection) ?? { tail: Promise.resolve(), pending: 0 };
-  if (queue.pending >= 32) throw new BackendRoutingError('hold', 'not-dispatched');
-  // Serialize preparation only. Every caller keeps its own original source and guard.
-  const pending = queue.tail.catch(() => {}).then(() => refreshConfiguration(sources));
-  queue.tail = pending;
-  queue.pending++;
-  preparations.set(selection, queue);
+  const original = sources.capturedSourceId ?? selection;
+  if (!original) return refreshConfiguration(sources);
+  return withCurrentRuntimeConfiguration([original], () => refreshConfiguration(sources));
+}
+
+/** A finite capture keeps these original source selections stable against management refresh.
+ * Reservations for overlapping selections are atomic, so independent owners remain concurrent
+ * and callers cannot invert an acquisition order. Every original operation retains its guard.
+ */
+export async function withCurrentRuntimeConfiguration<T>(
+  selections: readonly RuntimeConfigurationSelection[],
+  operation: () => Promise<T>
+): Promise<T> {
+  const originals = [...new Set(selections)];
+  if (originals.length === 0) return operation();
+  const queues = originals.map(
+    (selection) => preparations.get(selection) ?? { tail: Promise.resolve(), pending: 0 }
+  );
+  if (queues.some((queue) => queue.pending >= 32))
+    throw new BackendRoutingError('hold', 'not-dispatched');
+  const pending = Promise.all(queues.map((queue) => queue.tail.catch(() => {}))).then(operation);
+  for (const [index, queue] of queues.entries()) {
+    queue.tail = pending;
+    queue.pending++;
+    preparations.set(originals[index]!, queue);
+  }
   try {
     return await pending;
   } finally {
-    if (--queue.pending === 0 && preparations.get(selection) === queue)
-      preparations.delete(selection);
+    for (const [index, queue] of queues.entries()) {
+      if (--queue.pending === 0 && preparations.get(originals[index]!) === queue)
+        preparations.delete(originals[index]!);
+    }
   }
+}
+
+/** Prepare each original requested context and capture it before another refresh may retire it. */
+export async function captureWithRefreshedRuntimeConfiguration<T>(
+  originals: readonly {
+    selection: RuntimeConfigurationSelection;
+    sources: CapturedRuntimeSources;
+  }[],
+  capture: () => Promise<T>
+): Promise<T> {
+  return withCurrentRuntimeConfiguration(
+    originals.map((original) => original.sources.capturedSourceId ?? original.selection),
+    async () => {
+      for (const original of originals) await refreshConfiguration(original.sources);
+      return capture();
+    }
+  );
 }
 
 async function refreshConfiguration(sources: CapturedRuntimeSources) {

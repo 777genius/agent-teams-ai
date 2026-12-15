@@ -38,7 +38,7 @@ export function authorizeTeamGrant(
   return grant;
 }
 
-/** Current Team delivery authority, shared unchanged by live admission and evidence attribution. */
+/** Exact Team delivery identities: live effect gates and owned registrations for read-only history. */
 export function createTeamDeliveryAuthority(options: {
   binding: TeamBinding;
   store: TeamStore;
@@ -48,6 +48,8 @@ export function createTeamDeliveryAuthority(options: {
   state(): OwnerState;
   authorize(principalId: string, permission: 'read' | 'message.write'): TeamGrant;
   runtimeBindings?: TeamRuntimeBindings | undefined;
+  /** Exact retained Team registration permits history lookup, never fresh input admission. */
+  hasRuntimeCapture?(principalId: string, binding: RuntimeMemberBinding): boolean;
   taskRecovery: Pick<TaskRecovery, 'authorizeRetraction' | 'retracting' | 'owns'>;
   taskAuthorityCurrent(receipt: CommandReceipt): boolean;
   authorizeRetainedCancellation?(raw: ImmutableDelivery): boolean;
@@ -107,7 +109,9 @@ export function createTeamDeliveryAuthority(options: {
     return options.store.fenced(() => memberAuthorized(binding, action));
   }
 
-  /** Runtime passes the original persisted input identity, never an actor claimed by a tool. */
+  /** Runtime passes the original persisted input identity, never an actor claimed by a tool.
+   * Read-only history retains its owned registration; effects still require current live authority.
+   */
   function authorizeIntent(
     raw: ImmutableDelivery,
     action: 'read' | 'admit' | 'dispatch' | 'control' = 'admit'
@@ -130,7 +134,7 @@ export function createTeamDeliveryAuthority(options: {
         return (
           !!intent &&
           digest(deliveryIdentity(raw)) === digest(deliveryIdentity(intent)) &&
-          deliveryAuthorized(intent)
+          deliveryAuthorized(intent, action === 'read' ? 'read' : 'admit')
         );
       } catch {
         return false;
@@ -187,9 +191,16 @@ export function createTeamDeliveryAuthority(options: {
   }
 
   /** Called under the same Team fence as mutations/revoke and outbox publication. */
-  function deliveryAuthorized(intent: DeliveryIntent): boolean {
+  function deliveryAuthorized(intent: DeliveryIntent, action: 'read' | 'admit' = 'admit'): boolean {
     try {
-      if (intent.schemaVersion !== 1 || !memberAuthorized(intent.binding, 'admit')) return false;
+      if (intent.schemaVersion !== 1) return false;
+      // Stopped/replaced cohorts retain their exact delivery receipts. Read their original
+      // registration under the current read grant; effects still require the live admit gate.
+      const memberAvailable = action === 'read'
+        ? runtimeAccess(intent.principalId, memberBinding(intent.binding), 'read') ||
+          options.hasRuntimeCapture?.(intent.principalId, memberBinding(intent.binding)) === true
+        : memberAuthorized(intent.binding, 'admit');
+      if (!memberAvailable) return false;
       const receipt = readProductCommand(options.store, intent.commandId);
       if (receipt?.group) assertGroupOriginal(options.store, options.binding, receipt.group);
       if (receipt?.crossTeam && !crossTeamOriginalAuthorized(receipt.crossTeam)) return false;
