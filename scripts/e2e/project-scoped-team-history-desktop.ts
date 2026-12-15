@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 
 // @ts-expect-error The existing shared CDP transport has no TypeScript declaration.
 import { CdpClient, isCdpCommandTimeout } from './comment-notification/cdp.mjs';
+// @ts-expect-error The existing closed failure collector has no TypeScript declaration.
+import { readCreateCheckDiagnostics } from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import { startGroupChatModelServer, type Json as ModelRequest } from './group-chat-model-server.ts';
 import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from './anthropic-compatible-status/packaged-default-processes.ts';
 // @ts-expect-error Existing shared JavaScript native identity controls have no declarations.
@@ -3012,6 +3014,10 @@ async function run() {
     await cdp?.screenshot(path.join(f.screenshots, 'failure.png')).catch(() => undefined);
     const failure = {
       error: String(error), diagnostics, logs: logs.slice(-80),
+      // Read this failed profile's bounded logs before teardown removes evidence; collection never issues a Host request.
+      createChecks: diagnostics.stage === 'budget-enforcement'
+        ? await readCreateCheckDiagnostics(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR)
+        : undefined,
       visibleBody: await cdp?.evaluate('document.body?.innerText').catch(() => null),
     };
     await json(path.join(f.screenshots, 'failure.json'), failure);

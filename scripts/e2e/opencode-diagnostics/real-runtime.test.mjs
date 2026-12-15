@@ -1218,3 +1218,31 @@ test('Create detail refuses unrelated profiles', async (t) => {
     { kind: 'current', state: 'refused' },
   ]);
 });
+
+// The history budget failure can stall before its original model checks return.
+// Only its exact disposable profile retains the existing closed stages and omits private join hashes.
+test('history budget failure admits only its exact TEST profile and projects private preflight logs', async (t) => {
+  for (const prefix of ['project-team-desktop-', 'other-project-team-desktop-',
+    'project-team-desktop-extra-', 'project-team-desktop-TEST']) {
+    const { userData, logs } = await createCheckFixture(t, prefix);
+    const bytes = claudeStageLog(claudeStage) +
+      createCheckLog({ stage: 'prepare', reason: 'held' }) +
+      createCheckLog({ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' },
+        { message: 'Create check detail ' + JSON.stringify({
+          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation',
+        }) });
+    await writeFile(path.join(logs, 'app-errors.ndjson'), bytes);
+    const receipt = await readCreateCheckDiagnostics(userData);
+    const valid = prefix === 'project-team-desktop-';
+    assert.deepEqual(receipt.claudeStages, valid
+      ? [{ stage: 'host-probe-entry', code: 'claude.probe.started' }] : undefined);
+    assert.deepEqual(receipt.checks, valid ? [{ stage: 'prepare', reason: 'held' }] : []);
+    assert.deepEqual(receipt.createCheckDetails, valid
+      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' }] : undefined);
+    assert.equal(receipt.observationOnly, true);
+    assert(!JSON.stringify(receipt).includes(claudeStage.profileHash));
+    assert(!JSON.stringify(receipt).includes(claudeStage.namespaceHash));
+    assert(!JSON.stringify(receipt).includes(userData));
+    assert.equal(await readFile(path.join(logs, 'app-errors.ndjson'), 'utf8'), bytes);
+  }
+});
