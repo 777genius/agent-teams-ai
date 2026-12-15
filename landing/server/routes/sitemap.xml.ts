@@ -9,8 +9,6 @@ const escapeXml = (value: string) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
 
-const buildDate = new Date().toISOString().split("T")[0];
-
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig();
   const siteUrl = ((config.public.siteUrl as string) || "https://agentteams.live").replace(/\/+$/, "");
@@ -44,13 +42,12 @@ ${entries
         .map((imagePath) => `    <image:image>\n      <image:loc>${escapeXml(toSiteUrl(imagePath))}</image:loc>\n    </image:image>`)
         .join("\n");
       const defaultHref = toSiteUrl(getLocalizedPagePath(page, defaultLocale));
-      return `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n${alternates}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(defaultHref)}" />\n${images}\n    <lastmod>${buildDate}</lastmod>\n  </url>`;
+      return `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n${alternates}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(defaultHref)}" />\n${images}\n  </url>`;
     }
   )
   .join("\n")}
   <url>
     <loc>${escapeXml(toSiteUrl("/privacy"))}</loc>
-    <lastmod>${buildDate}</lastmod>
   </url>
 </urlset>
 `;
