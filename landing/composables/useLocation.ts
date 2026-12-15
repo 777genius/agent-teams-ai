@@ -6,7 +6,7 @@ export const useLocation = () => {
   const i18n = nuxtApp.$i18n as { locale?: { value: string }; setLocale?: (code: string) => void } | undefined;
   const localeStore = useLocaleStore();
   const route = useRoute();
-  const cookie = useCookie("i18n_redirected", { default: () => "" });
+  const cookie = useCookie("i18n_redirected", { default: () => "", maxAge: 60 * 60 * 24 * 365 });
 
   const getBrowserLocale = () => {
     if (!import.meta.client) return "en";

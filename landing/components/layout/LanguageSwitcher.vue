@@ -8,7 +8,7 @@ const nuxtApp = useNuxtApp();
 const switchLocalePath = useSwitchLocalePath();
 const props = defineProps<{ fullWidth?: boolean; compact?: boolean; iconOnly?: boolean }>();
 const localeStore = useLocaleStore();
-const localeCookie = useCookie("i18n_redirected", { default: () => "" });
+const localeCookie = useCookie("i18n_redirected", { default: () => "", maxAge: 60 * 60 * 24 * 365 });
 
 // Sync store with actual i18n locale on mount (handles SSG hydration)
 onMounted(() => {
