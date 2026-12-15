@@ -5,6 +5,7 @@ export const useLocation = () => {
   const nuxtApp = useNuxtApp();
   const i18n = nuxtApp.$i18n as { locale?: { value: string }; setLocale?: (code: string) => void } | undefined;
   const localeStore = useLocaleStore();
+  const route = useRoute();
   const cookie = useCookie("i18n_redirected", { default: () => "" });
 
   const getBrowserLocale = () => {
@@ -19,8 +20,8 @@ export const useLocation = () => {
     // Sync store with actual i18n locale (already resolved from route by nuxt-i18n)
     const currentLocale = i18n?.locale?.value || "en";
 
-    if (cookie.value) {
-      // Cookie exists — sync store, but don't override route-based locale
+    if (route.path !== "/") {
+      // An explicit URL takes precedence over the browser and saved language.
       localeStore.setLocale(currentLocale, false);
       if (cookie.value !== currentLocale) {
         cookie.value = currentLocale;
@@ -28,8 +29,9 @@ export const useLocation = () => {
       return;
     }
 
-    // No cookie — detect from browser and set
-    const detected = getBrowserLocale();
+    // On the root page, restore a supported saved language or detect it once.
+    const supported = supportedLocales.some((item) => item.code === cookie.value);
+    const detected = supported ? cookie.value : getBrowserLocale();
     localeStore.setLocale(detected, false);
     if (i18n?.setLocale) {
       i18n.setLocale(detected);
