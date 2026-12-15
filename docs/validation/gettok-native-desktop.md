@@ -260,3 +260,50 @@ zero active native grants while retaining history. Original artifact16858000989
 has SHA256 `dfedc3827daac761a46ad4dd3f067747025c6c7d94135a4afb9f667ce6fb6331`.
 This is a native PASS for that exact published pair; it does not qualify this
 subsequent failure-path change or the remaining common Full/packaged gates.
+
+### Observe the original native readiness bracket — 2026-12-15
+
+PRE, M02 normal Host launch: the unchanged Desktop
+`c1fc01866fffdf9d958ff4b4d8c696c3688d3d78` / GetTok
+`965155b898ad4001d7426970c56220303b7306b2` original
+[run 49502936351](https://github.com/777genius/agent-teams-ai/actions/runs/49502936351/job/152397750864)
+failed at `saved-team-first-launch` with `Timed out: actual native team readiness`.
+Artifact `16869618765` has SHA-256
+`2179b290fb1d3197550f42a0e250b135875c29625f013bfffda2c7ca578f9475`.
+The published UI ready snapshot was updated within the existing 240-second
+window, but the evidence does not identify when the harness read it or retain
+a completed fresh Host status bracket.
+The durable ready snapshot was captured after that window. Neither observation
+replaces the failed original qualification. Compared with the prior `1370afcf`
+PASS, the final five preparation flights retained the same 210 authority checks
+per flight and observed concurrency of five, while their recorded duration was
+about 2.25 times greater. This does not identify the pending readiness operation
+or establish a product performance correction.
+
+The nearest evidence correction records only three closed harness phases around
+the existing awaits: published UI read, fresh Host status, and closing UI read.
+Keep fixed-size counters, monotonic timings, pending/returned/rejected outcomes
+and the existing stale-status count. Freeze the observation before the existing
+post-decision evidence write; late completions cannot change it. No additional
+RPC, await, timer, retry, deadline, owner check or readiness decision is introduced.
+Validate pending fresh/closing reads, stale observations, original error identity,
+late completion and a failing diagnostic clock using the owning Node fixtures.
+The resulting source still requires its original exact-pair native execution.
+
+POST: the candidate records three fixed phase summaries around the existing UI,
+fresh-status and closing-UI awaits, including counts, last monotonic timing,
+pending outcome and recognized stale-status count. The snapshot is detached and
+frozen before the existing evidence write, and is included in the existing Host
+failure receipt when no accepted progress row exists. Original exceptions,
+request counts, ownership assertions and 240-second readiness decision are
+unchanged. Direct Node 24.24.0 owning tests passed **74/74**: the existing launch
+fixture retains all deadline/ownership checks and now distinguishes pending fresh
+and closing reads, stale supersession and the identical original rejection. Eight
+helper checks cover closed projection, bounded rows, clock failure, monotonic
+timing and late-callback immutability. No dependency installation or Desktop/native
+launch was performed in that isolated candidate. On the combined delivery tree,
+the complete joined harness passed **527/527** under the pinned Node 24.21.0,
+with zero failures, cancellations or skips. The original Desktop E2E TypeScript
+project and changed-file fast lint also passed. Independent review approved the
+diagnostic transparency and bounded projection. These results do not qualify
+the new native source pair; its original financial journey remains required.

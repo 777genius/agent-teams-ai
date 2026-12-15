@@ -17,6 +17,7 @@ export interface DesktopOpenCodeV2Selection {
   readonly bunSha256: string;
   readonly engineDirectory: string;
   readonly modelUrl: string;
+  readonly modelPath?: '/host';
   readonly imageInput?: boolean;
   readonly settingsProjectModel?: boolean;
   readonly endpoint: string;
@@ -36,6 +37,8 @@ export async function prepareDesktopOpenCodeV2Recipe(options: {
   >;
 }): Promise<OpenCodeMemberProfile> {
   const { root, selection } = options;
+  assert.ok(selection.modelPath === undefined || selection.modelPath === '/host',
+    'only the captured Host model path is accepted');
   assert.ok(
     (process.platform === 'linux' && process.arch === 'x64') ||
       (process.platform === 'darwin' && ['arm64', 'x64'].includes(process.arch)),
@@ -51,6 +54,7 @@ export async function prepareDesktopOpenCodeV2Recipe(options: {
     assert.ok(url.port);
     assert.equal(url.origin, value, 'only a captured loopback origin is accepted');
   }
+  const baseURL = `${selection.modelUrl}${selection.modelPath ?? ''}/v1`;
   assert.equal(await realpath(selection.bunPath), selection.bunPath);
   assert.equal(await realpath(selection.engineDirectory), selection.engineDirectory);
   assert.match(selection.bunSha256, /^[a-f0-9]{64}$/);
@@ -83,7 +87,7 @@ export async function prepareDesktopOpenCodeV2Recipe(options: {
     externalDirectory: 'deny' as const,
     providerConfiguration: {
       package: 'aisdk:@ai-sdk/openai-compatible',
-      settings: { baseURL: `${selection.modelUrl}/v1`, apiKey: 'TEST-LOCALHOST-ONLY' },
+      settings: { baseURL, apiKey: 'TEST-LOCALHOST-ONLY' },
       models: {
         ...(selection.settingsProjectModel ? {
           'TEST-project-model': {

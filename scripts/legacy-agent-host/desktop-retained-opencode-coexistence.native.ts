@@ -170,6 +170,7 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
       seedUiPreferences: true, launchDialog: true,
       nativeOpenCodeV2: { bunPath: bun, bunSha256: await fileDigest(bun),
         engineDirectory: await realpath(process.env.OPENCODE_V2_EMBEDDED_GRAPH!), modelUrl: model.url,
+        modelPath: '/host',
         endpoint: `http://127.0.0.1:${await reservePort()}`,
         managementEndpoint: `http://127.0.0.1:${await reservePort()}` },
     });
@@ -191,8 +192,6 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     const { profile, descriptor } = configureRetainedOpenCodeImportAuthority(
       await json(fixture.profilePath), await json(fixture.descriptorPath)
     );
-    const runtime = record(profile.runtime), member = record((runtime.members as unknown[])[0]);
-    record(record(member.embedded).providerConfiguration).settings = { baseURL: `${model.url}/host/v1`, apiKey: 'TEST-LOCALHOST-ONLY' };
     const profileBytes = JSON.stringify(profile);
     await writeFile(fixture.profilePath, profileBytes, { mode: 0o600 });
     record(record(record((descriptor.owners as unknown[])[0]).profile).env).LEGACY_AGENT_HOST_PROFILE_SHA256 = digest(profileBytes);

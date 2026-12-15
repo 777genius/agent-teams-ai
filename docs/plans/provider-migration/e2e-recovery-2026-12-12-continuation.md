@@ -1718,3 +1718,110 @@ diff checks pass. No deadlines, native limits, credentials, stored captures or
 digest algorithm changed. Independent source/test review approves the narrow
 correction. This resolves the compact original-SDK reproduction; the published
 canonical CI and original complete Claude UI journey are still required.
+
+### Continuation PRE — packaged cold-restore preparation observations
+
+Current c1fc Windows x64 job 152415521780 exhausted the unchanged 180s restore RPC
+after six original steps; ARM64 exhausted the unchanged 480s outer run 129687ms
+into restore. Earlier 1370 x64 completed the same cold flow. Neither retained
+receipt locates the preparation delay. Enable existing bounded Host startup
+diagnostics through a packaged TEST opt-in; retain only strict preparation and
+runtime-open projections. Reserve 128 preparation records per original Host epoch,
+256 total, with bounded line buffers. Preserve default
+and native child environments, RPCs, clocks, assertions, currentness, custody and
+cleanup. This separates preparation stages; it does not promise the native cause.
+
+### Continuation qualification — packaged preparation observations
+
+Five new retention controls fail on the original helper. Final existing lifecycle
+and native-host owners pass 28/28, zero skips, on the pinned Node 24.21.0, including
+warm-first saturation, privacy, fragmented input, failure neutrality and actual
+child opt-in. Node 24.24.0 initially left two existing pinned observer tests
+inactive; no assertion or runtime guard was changed. Canonical Host-test types,
+scoped fast lint, source-size and diff checks pass. The noEmit test root includes the unchanged
+pure decoder; production config, test include and strict flags remain unchanged.
+The decoder already belongs to the source freeze. Typed ESLint exhausted 4GiB
+(exit134), without rule diagnostics; it remains unqualified locally. No production
+edit, native Windows qualification or publication is inferred.
+
+### Continuation PRE — assert the expected foreign-context directory refusal
+
+On `c1fc01866`, canonical Full test job `152445342330` completes the existing
+captured-management scenario in 55.251 seconds: all 32 original IPC calls settle
+without rejection. Its sole failure is the global unexpected-console guard.
+The scenario deliberately changes its context to `foreign` and already requires
+an absent directory with `runtime-unhealthy`; the admitted-account owner correctly
+refuses that read, and the IPC owner logs the exact unavailable-account error.
+
+Keep this provider-management refusal, all original actions and the 60-second
+budget. In the existing test, require an empty error log before that deliberate
+context change, assert exactly the one expected three-argument error afterwards,
+then consume only that asserted call. The global console guard still checks every
+earlier and later error. Run the complete unchanged owner once with the exact
+pinned Host Node and existing dependencies; no production or setup-guard change.
+
+### Continuation qualification — foreign-context directory refusal assertion
+
+Independent review approves the seven added assertion/consumption lines. Scoped
+fast lint and diff checks pass. The one local complete-owner attempt keeps the
+original 60-second budget and is INCOMPLETE: at expiry, 19 of 20 dispatched IPCs
+had settled without rejection; the pending second default-model operation had
+run for 6.515 seconds. Cleanup settles that original call, records all owned
+native processes absent and performs one shutdown. The final foreign-context
+assertions were not reached locally; no retry or timeout increase was made.
+
+The original canonical `c1fc01866` run remains evidence that all 32 original
+actions finish within the budget and expose precisely the expected final log.
+Its console-guard failure is not counted as PASS. Qualification of the corrected
+complete test remains required in canonical CI; no production behavior changed.
+
+### Continuation PRE — capture one retained-coexistence Host model route
+
+On `c1fc01866`, the retained V1 / Host V2 Desktop scenario reaches the Host
+launch after reopening the retained owner, then holds with no Host model request
+and no model-oracle failure. Its fixture constructs the V2 runtime and management
+profiles from the default `/v1` model route, then rewrites only the already-built
+runtime member to `/host/v1`. The two captured recipes therefore disagree before
+launch. This source defect is proven; it is not yet the unique proven cause of
+the observed hold.
+
+Select the existing Host oracle route before either recipe is constructed, using
+only an optional literal `/host` in the TEST V2 selection. Reject other values at
+runtime and preserve captured loopback-origin validation, delivery pins, custody,
+authentication, native assertions and all budgets. The coexistence caller opts
+in and removes its late member-only mutation; the independently coherent source
+recipe path stays unchanged. Extend the existing file-only composition owner to
+check default and Host routes across runtime, management, templates and profile
+pins, plus a pre-I/O refusal for unqualified paths. Genuine pinned Bun/engine
+inputs are required for full composition/native qualification; absent inputs are
+reported as NOT_RUN or skipped, never PASS.
+
+### Continuation qualification — retained Host route fixture
+
+The new pre-I/O rejection case fails against the original recipe, which ignores
+the unqualified path and proceeds to read the unavailable native executable. With
+the closed selection validation, it passes all seven invalid values and creates
+no fixture state. Scoped fast lint, diff checks and independent review pass. The original composition
+owner now checks both the unchanged default route and `/host`, including equal
+runtime/template/management configuration and unchanged profile/descriptor pins.
+
+The local file result is 1 PASS / 2 SKIP: genuine pinned Bun and embedded graph
+inputs are unavailable, so neither complete composition case nor the real
+retained Desktop journey is locally qualified. Their canonical execution with
+the already-prepared real inputs remains required. No production behavior,
+source recipe, credentials, native assertions, subprocesses or budgets changed.
+
+Canonical retained step 22 will run this existing file-only composition owner
+before its original dbus Desktop scenario, with the exact prepared Bun and graph
+inputs and explicit nonempty Bun path/digest/graph prerequisites. This preserves
+the original native journey and prevents missing delivery inputs from turning
+the two composition cases into a skipped qualification.
+
+The combined candidate passes the complete original strict legacy-host script
+TypeScript project. The required retained CI step now asserts that its existing
+prepared Bun, Bun hash and embedded graph are present, then executes the same
+composition owner before the unchanged native scenario. Both real-input route
+cases must therefore execute; an environment-based skip cannot qualify this
+step. Existing workflow-policy tests pass 31/31 with zero skips; the parsed
+original shell passes syntax validation. The existing job timeout, model oracle,
+original launch/Stop/cold-history assertions and source-freeze inputs stay intact.

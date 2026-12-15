@@ -24,6 +24,11 @@ import {
   readLaunchDialog,
 } from './launchDiagnostics.mts';
 import {
+  createNativeReadinessObserver,
+  type NativeReadinessObservation,
+  type NativeReadinessPhase,
+} from './readinessDiagnostics.mts';
+import {
   HOST_READ_POLL_PAUSE_MS,
   HOST_RUNTIME_POLL_PAUSE_MS,
   invoke,
@@ -953,17 +958,20 @@ export async function launchOwnedTeam(
     throw error;
   });
   const launched = { runId };
+  let readinessReadObservation: NativeReadinessObservation | undefined;
   try {
     reportStage('wait-native-readiness');
     // Keep the original joined qualification deadline, independently of Host's member allowance.
     const readinessDeadline = Date.now() + 240_000;
+    const readinessObserver = createNativeReadinessObserver();
     let observingReadiness = true;
     const withinReadiness = () => observingReadiness && Date.now() < readinessDeadline;
     let latestProgress: Record<string, unknown> | undefined;
-    const readOwnedProgress = async () => {
+    const readOwnedProgress = async (phase: NativeReadinessPhase) => {
       if (!withinReadiness()) return undefined;
       // Pending UI publications do not add a competing Host status reader.
-      const observed = await page.evaluate<{
+      const finished = readinessObserver.begin(phase);
+      let observed: {
         currentProvisioningRunId: string | null;
         currentRuntimeRunId: string | null;
         progress:
@@ -979,7 +987,9 @@ export async function launchOwnedTeam(
               };
             })
           | null;
-      }>(`(() => {
+      };
+      try {
+        observed = await page.evaluate<typeof observed>(`(() => {
         const state = window.__agentTeamsDevStore.getState();
         const progress = state.provisioningRuns[${JSON.stringify(launched.runId)}];
         const allowed = (value, values) => typeof value === 'string' && values.includes(value) ? value : null;
@@ -1018,6 +1028,11 @@ export async function launchOwnedTeam(
           } : null
         };
       })()`);
+      } catch (error) {
+        finished('rejected');
+        throw error;
+      }
+      finished('returned');
       if (!withinReadiness()) return undefined;
       for (const current of [observed.currentProvisioningRunId, observed.currentRuntimeRunId])
         if (current !== null && !current.startsWith('pending:'))
@@ -1044,11 +1059,12 @@ export async function launchOwnedTeam(
       await poll(
         'actual native team readiness',
         async () => {
-          const progress = await readOwnedProgress();
+          const progress = await readOwnedProgress('ui-progress-read');
           if (progress?.state !== 'ready' || !withinReadiness()) return false;
           // Terminal UI publications stop the ordinary poller. Check the exact run through
           // the existing Host-backed status API before relying on the retained ready value.
           let fresh: TeamProvisioningProgress;
+          const finished = readinessObserver.begin('fresh-host-status');
           try {
             fresh = await invoke<TeamProvisioningProgress>(
               page,
@@ -1056,10 +1072,14 @@ export async function launchOwnedTeam(
               'getProvisioningStatus',
               launched.runId
             );
+            finished('returned');
           } catch (error) {
+            finished('rejected');
             // A competing newer read may supersede this observation; it is not readiness.
-            if (error instanceof Error && error.message.includes('Stale Host launch read'))
+            if (error instanceof Error && error.message.includes('Stale Host launch read')) {
+              readinessObserver.noteStaleStatus();
               return false;
+            }
             throw error;
           }
           if (!withinReadiness()) return false;
@@ -1072,7 +1092,7 @@ export async function launchOwnedTeam(
           if (fresh.state !== 'ready') return false;
           assert.equal(fresh.configReady, true, 'The fresh Host configuration must be ready');
           // The selected UI owner must still match after the awaited Host observation.
-          const closing = await readOwnedProgress();
+          const closing = await readOwnedProgress('closing-ui-progress');
           if (closing?.state !== 'ready' || !withinReadiness()) return false;
           latestProgress = {
             source: 'published-ui',
@@ -1091,10 +1111,11 @@ export async function launchOwnedTeam(
       );
     } finally {
       observingReadiness = false;
+      readinessReadObservation = readinessObserver.stop();
       // Passive evidence is published only after the readiness decision (including failure).
       // It may neither consume the readiness deadline nor indefinitely hold teardown.
       if (latestProgress) {
-        const evidence = latestProgress;
+        const evidence = { ...latestProgress, readinessReadObservation };
         await retainDiagnosticEvidence(desktop, 'runtime-progress.json', () => evidence);
       }
     }
@@ -1194,7 +1215,13 @@ export async function launchOwnedTeam(
     });
     return context.executionTeamName;
   } catch (error) {
-    await captureNativeLaunchDiagnostics(desktop, team, launched.runId).catch(() => undefined);
+    await captureNativeLaunchDiagnostics(
+      desktop,
+      team,
+      launched.runId,
+      undefined,
+      readinessReadObservation
+    ).catch(() => undefined);
     throw error;
   }
 }

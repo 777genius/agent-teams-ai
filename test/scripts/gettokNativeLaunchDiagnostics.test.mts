@@ -24,6 +24,7 @@ import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRu
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 
 import type { DesktopFixture, Locator, Page } from '../../scripts/e2e/gettok-native/support.mts';
+import type { NativeReadinessObservation } from '../../scripts/e2e/gettok-native/readinessDiagnostics.mts';
 import type { StatOptions } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 
@@ -73,7 +74,8 @@ function hostRenderer(
         configReady: true,
       },
     },
-  })
+  }),
+  pendingPublication: () => boolean = () => false
 ): Page {
   let accepted = false;
   // The rendered dialog has one submit button, "Launch team"; a pattern locator resolves to it when it matches.
@@ -104,6 +106,7 @@ function hostRenderer(
       if (input) return api[input.section]![input.method]!(...input.args);
       if (typeof fn === 'string' && fn.includes('provisioningRuns')) {
         assert(accepted, 'Readiness must belong to the rendered launch intent');
+        if (pendingPublication()) return new Promise<never>(() => undefined);
         let reads = 0;
         const realm = {
           window: {
@@ -410,6 +413,8 @@ for (const fault of [
   'late-native-readiness',
   'competing-status-read',
   'fresh-status-pending',
+  'closing-ui-pending',
+  'fresh-status-error',
   'fresh-not-ready',
   'fresh-failed',
   'fresh-wrong-run',
@@ -452,6 +457,7 @@ for (const fault of [
     const calls: string[] = [];
     const stages: string[] = [];
     const evidence: { name: string; value: unknown }[] = [];
+    const originalStatusError = new Error('Original fresh status failure');
     const observations = {
       dialogs: [] as unknown[],
       submissions: 0,
@@ -607,6 +613,7 @@ for (const fault of [
             statusReads++;
             assert.equal(ownerCompleted, true, 'No fresh Host read competes with pending UI readiness');
             if (fault === 'fresh-status-pending') return new Promise<never>(() => undefined);
+            if (fault === 'fresh-status-error') throw originalStatusError;
             await ownerReady;
             if (fault === 'competing-status-read' && statusReads === 1)
               throw new Error('Stale Host launch read');
@@ -666,7 +673,8 @@ for (const fault of [
       () => {
         calls.push(ownerCompleted ? 'ui-ready-publication' : 'ui-pending-publication');
         return published;
-      }
+      },
+      () => fault === 'closing-ui-pending' && statusReads > 0
     );
     const desktop = {
       page,
@@ -715,6 +723,7 @@ for (const fault of [
       'late-native-readiness',
       'readiness-pending',
       'fresh-status-pending',
+      'closing-ui-pending',
       'fresh-not-ready',
       'prior-run-row',
       'pending-owners',
@@ -824,7 +833,10 @@ for (const fault of [
         ]
       );
       const progress = evidence.find((row) => row.name === 'runtime-progress.json')?.value;
-      assert.deepEqual(progress, {
+      assert(progress && typeof progress === 'object' && 'readinessReadObservation' in progress);
+      const { readinessReadObservation: observation, ...publication } = progress;
+      assert(observation);
+      assert.deepEqual(publication, {
         source: 'published-ui',
         runId: hostRun,
         teamName: hostTeam,
@@ -847,7 +859,8 @@ for (const fault of [
         'The caller cannot start paid turns before all launch checks'
       );
       assert(result.error instanceof Error);
-      if (!noReadyPublication && fault !== 'saved-pending' && fault !== 'bindings-pending')
+      if (fault === 'fresh-status-error') assert.equal(result.error, originalStatusError);
+      else if (!noReadyPublication && fault !== 'saved-pending' && fault !== 'bindings-pending')
         assert.equal(result.error.name, 'AssertionError');
       else
         assert.equal(
@@ -898,6 +911,36 @@ for (const fault of [
     ].includes(fault);
     assert.equal(statusReads === 0, withoutReadyUi);
     if (fault === 'competing-status-read') assert.equal(statusReads, 2);
+    const captured = evidence.find((row) => row.name === 'runtime-progress.json')?.value ??
+      evidence.find((row) => row.name === 'launch-failure-diagnostics.json')?.value;
+    assert(captured && typeof captured === 'object' && 'readinessReadObservation' in captured);
+    const readObservation = captured.readinessReadObservation as NativeReadinessObservation;
+    assert.equal(readObservation.diagnosticOnly, true);
+    assert.deepEqual(readObservation.phases.map((row) => row.phase), [
+      'ui-progress-read', 'fresh-host-status', 'closing-ui-progress',
+    ]);
+    assert(Object.isFrozen(readObservation));
+    assert(readObservation.phases.every((row) => Object.isFrozen(row)));
+    assert.equal(readObservation.staleStatusReads, fault === 'competing-status-read' ? 1 : 0);
+    const fresh = readObservation.phases[1];
+    const closing = readObservation.phases[2];
+    assert.equal(fresh?.calls, statusReads, 'Observation must not issue another fresh read');
+    if (fault === 'fresh-status-pending') {
+      assert.equal(fresh?.pending, 1);
+      assert.equal(fresh?.lastResult, 'pending');
+      assert.equal(closing?.calls, 0);
+    }
+    if (fault === 'closing-ui-pending') {
+      assert.equal(fresh?.returned, 1);
+      assert.equal(closing?.pending, 1);
+      assert.equal(closing?.lastResult, 'pending');
+    }
+    if (fault === 'competing-status-read') {
+      assert.equal(fresh?.rejected, 1);
+      assert.equal(fresh?.returned, 1);
+    }
+    if (fault === 'fresh-status-error') assert.equal(fresh?.rejected, 1);
+    assert(!JSON.stringify(readObservation).includes(secret));
     assert(observations.publications.length > 0, 'The actual UI projection is exercised');
   });
 }

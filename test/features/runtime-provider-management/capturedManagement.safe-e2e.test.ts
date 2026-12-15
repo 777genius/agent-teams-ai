@@ -1232,6 +1232,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       expect.objectContaining({ modelId: 'TEST-api/TEST-model', status: 'available' })
     );
     expect(verified.data?.authenticated).toBe(false);
+    expect(console.error).not.toHaveBeenCalled();
     contextId = 'foreign';
     const denied = await invoke<Dto.RuntimeProviderManagementDirectoryResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY,
@@ -1239,6 +1240,12 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     );
     expect(denied.directory).toBeUndefined();
     expect(denied.error?.code).toBe('runtime-unhealthy');
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      '[Feature:RuntimeProviderManagement:IPC]',
+      'Failed to load runtime provider directory',
+      'Original OpenCode account is unavailable'
+    );
+    vi.mocked(console.error).mockClear();
     const foreign = await invokeStatus<CliInstallationStatus>(CLI_INSTALLER_GET_STATUS);
     if (foreign.success && foreign.data) {
       expect(foreign.data.installed).toBe(false);

@@ -10,11 +10,58 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { closeNativeHostInput, readNativeHostFrame, startHost } from './fixtures/native-host.ts';
+import { closeNativeHostInput, nativeHostEnvironment, readNativeHostFrame, startHost } from './fixtures/native-host.ts';
 import { ATTACHMENT_CHUNK_BYTES } from '../dist/attachments/contracts.js';
 import { createOpenCodeProbeDiagnostic } from '../dist/adapters/providers/createClaudeCloseDiagnostic.js';
 import { createPassiveNativeDiagnosticCapture, projectOriginalHostCpuFailure, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
 import { DEFAULT_HOST_LIMITS, TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../src/contracts.ts';
+
+test('preparation timing opt-in reaches only the selected TEST Host environment', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-preparation-environment-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const entry = join(root, 'TEST-host.mjs'), profile = join(root, 'TEST-profile.json');
+  const profileBytes = JSON.stringify({ environment: nativeHostEnvironment(process.execPath, root) });
+  writeFileSync(profile, profileBytes);
+  writeFileSync(entry, `import { readFileSync } from 'node:fs';
+process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'TEST-preparation-environment', params: {
+  hostFlag: process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS ?? null,
+  nativeProfileFlag: JSON.parse(readFileSync(process.env.LEGACY_AGENT_HOST_PROFILE_PATH, 'utf8')).environment.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS ?? null,
+} }) + '\\n');
+process.stdin.resume();
+`);
+  const previous = process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
+  try {
+    // An ambient diagnostic flag must not opt ordinary/source native fixtures in.
+    process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
+    for (const enabled of [false, true]) {
+      const observations: unknown[] = [];
+      const host = startHost({ node: process.execPath, entry, root, profile, profileHash: 'a'.repeat(64),
+        ...(enabled ? { testPreparationTiming: true as const } : {}),
+        onNotification: (method, value) => {
+          assert.equal(method, 'TEST-preparation-environment');
+          observations.push(value);
+        } });
+      const closed = once(host.child, 'close');
+      await host.close();
+      await closed;
+      assert.deepEqual(observations, [{ hostFlag: enabled ? '1' : null, nativeProfileFlag: null }]);
+      assert.equal(host.facts().exitCode, 0);
+      assert.equal(readFileSync(profile, 'utf8'), profileBytes);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
+    else process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = previous;
+  }
+});
+
+test('closed TEST preparation timing accepts only literal true before process creation', () => {
+  const root = join(tmpdir(), 'TEST-never-spawned');
+  const selection = { node: process.execPath, entry: join(root, 'entry.mjs'),
+    root, profile: join(root, 'profile.json'), profileHash: 'a'.repeat(64) };
+  for (const value of [false, 0, 1, '1', {}])
+    assert.throws(() => Reflect.apply(startHost, undefined, [{ ...selection, testPreparationTiming: value }]),
+      /closed TEST preparation timing opt-in/);
+});
 
 test('relocated TEST fixture reads attachment contracts from its captured Host entry without a checkout fallback', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-attachment-relocation-')));

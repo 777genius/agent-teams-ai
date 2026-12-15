@@ -7,6 +7,7 @@ import { readGatewayBindingDiagnostics } from './gatewayBindingDiagnostics.mts';
 import { invoke, poll, withDeadline } from './support.mts';
 import { observeOriginalLaunchReceipt } from './runtimeDiagnostic.mts';
 
+import type { NativeReadinessObservation } from './readinessDiagnostics.mts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type {
   TeamAgentRuntimeSnapshot,
@@ -184,7 +185,8 @@ export async function captureNativeLaunchDiagnostics(
   desktop: Pick<DesktopFixture, 'page' | 'evidence' | 'dirs'>,
   teamName: string,
   runId: string,
-  observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt
+  observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt,
+  readinessReadObservation?: NativeReadinessObservation
 ): Promise<void> {
   const userData = desktop.dirs?.['user-data'];
   if (typeof userData === 'string') {
@@ -220,6 +222,7 @@ export async function captureNativeLaunchDiagnostics(
         source: 'captured-host',
         teamName,
         runId,
+        ...(readinessReadObservation ? { readinessReadObservation } : {}),
         observation:
           error instanceof Error && /timed out|deadline/i.test(error.message)
             ? 'timed_out'
@@ -240,7 +243,9 @@ export async function captureNativeLaunchDiagnostics(
     assert.equal(bundle.source, 'captured-host');
     assert.equal(bundle.teamName, teamName);
     assert.equal(bundle.runId, runId);
-    await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => bundle);
+    await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () =>
+      readinessReadObservation ? { ...bundle, readinessReadObservation } : bundle
+    );
     return;
   }
   const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);

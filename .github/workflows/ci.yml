@@ -789,6 +789,10 @@ jobs:
           OPENCODE_V1_V2_COEXISTENCE_GO: '1'
         run: |
           set -euo pipefail
+          test -n "${OPENCODE_V2_EMBEDDED_BUN:-}"
+          test -n "${OPENCODE_V2_EMBEDDED_BUN_SHA256:-}"
+          test -n "${OPENCODE_V2_EMBEDDED_GRAPH:-}"
+          node --test scripts/legacy-agent-host/desktop-opencode-v2-fixture.test.ts
           node --test scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts scripts/legacy-agent-host/desktop-retained-opencode-launch.test.ts scripts/legacy-agent-host/desktop-retained-open-diagnostics.test.ts scripts/legacy-agent-host/desktop-retained-product-record-diagnostics.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
           dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --retained-opencode-coexistence 2>&1 | tee "$RUNNER_TEMP/retained-opencode-coexistence.log"
       - name: Exercise original OpenCode Install Refresh and Update controls once
