@@ -67,7 +67,7 @@ function fixture() {
       const parsed = parseBackendOperation(raw);
       if (parsed.operation === 'team.snapshot')
         return projectBackendResult(parsed, { ok: true, value: human.readSnapshot() });
-      if (parsed.operation === 'task.create')
+      if (parsed.operation === 'task.create' || parsed.operation === 'task.update')
         return projectBackendResult(parsed, {
           ok: true,
           value: human.execute({
@@ -88,7 +88,12 @@ function fixture() {
       return { ok: false, code: 'hold', outcome: 'unknown' };
     }),
   };
-  const legacy = { createTask: vi.fn(), getData: vi.fn(), getTask: vi.fn() } as unknown as TeamsAPI;
+  const legacy = {
+    createTask: vi.fn(),
+    updateTaskFields: vi.fn(),
+    getData: vi.fn(),
+    getTask: vi.fn(),
+  } as unknown as TeamsAPI;
   return {
     root,
     binding,
@@ -201,4 +206,75 @@ it('retains validated association on receipt, Task reads and snapshot but refuse
       })
     ).toThrow();
   }
+});
+
+it('preserves existing task group edits, reassociation and unlink through the original Host owner', async () => {
+  const f = fixture();
+  const linked = await f.teams.createTask(f.key, {
+    subject: 'TEST linked task',
+    groupChatId: groupId,
+  });
+  const secondId = '10000000-0000-4000-8000-000000000002';
+  const foreignId = '10000000-0000-4000-8000-000000000003';
+  const catalog = join(f.root, 'teams', f.binding.teamName, 'group-chats.json');
+  const second = { ...f.group, id: secondId, name: 'TEST second group' };
+  const archived = { ...f.group, archivedAt: '2026-10-28T00:00:00.000Z' };
+  const writeCatalog = (groups: unknown[]) =>
+    writeFileSync(catalog, JSON.stringify({ version: 1, groups }));
+  writeCatalog([archived, second]);
+
+  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: groupId, subject: 'Edited' });
+  expect(await f.teams.getTask(f.key, linked.id)).toMatchObject({
+    groupChatId: groupId, subject: 'Edited',
+  });
+  await expect(f.teams.updateTaskFields(f.key, linked.id, {
+    groupChatId: foreignId, subject: 'Must not change',
+  })).rejects.toThrow();
+  expect(await f.teams.getTask(f.key, linked.id)).toMatchObject({
+    groupChatId: groupId, subject: 'Edited',
+  });
+  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: secondId });
+  expect(await f.teams.getTask(f.key, linked.id)).toMatchObject({ groupChatId: secondId });
+  await expect(f.teams.updateTaskFields(f.key, linked.id, { groupChatId: groupId })).rejects.toThrow();
+  expect(await f.teams.getTask(f.key, linked.id)).toMatchObject({ groupChatId: secondId });
+
+  const command = {
+    commandId: 'TEST-update-retain',
+    operation: 'task.update' as const,
+    payload: { taskId: linked.id, groupChatId: secondId, subject: 'Retained' },
+  };
+  // The catalog no longer contains the original link. Ordinary edits and unlink
+  // must still work; replay of the old association must never resurrect it.
+  writeCatalog([]);
+  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: secondId, subject: 'Still linked' });
+  const receipt = f.human.execute(command);
+  expect(receipt.phase).toBe('completed');
+  expect(f.human.execute(command)).toEqual(receipt);
+  await f.teams.updateTaskFields(f.key, linked.id, { groupChatId: null });
+  expect(f.human.execute(command)).toEqual(receipt);
+  expect(() => f.human.execute({
+    ...command, payload: { ...command.payload, groupChatId: groupId },
+  })).toThrow();
+  const readback = await f.teams.getTask(f.key, linked.id);
+  expect(readback).toMatchObject({ subject: 'Retained' });
+  expect(readback).not.toHaveProperty('groupChatId');
+  const data = await f.teams.getData(f.key);
+  expect(data.tasks).toHaveLength(1);
+  expect(data.tasks[0]).not.toHaveProperty('groupChatId');
+  expect(JSON.parse(readFileSync(join(f.root, 'tasks', f.binding.teamName, `${linked.id}.json`), 'utf8')))
+    .not.toHaveProperty('groupChatId');
+  expect(f.legacy.updateTaskFields).not.toHaveBeenCalled();
+});
+
+it('accepts only UUID or explicit null for task.update group association', () => {
+  const update = (groupChatId: unknown) => ({
+    handle,
+    commandId: 'TEST-update',
+    operation: 'task.update',
+    payload: { taskId: 'TEST-task', groupChatId },
+  });
+  expect(parseBackendOperation(update(groupId))).toEqual(update(groupId));
+  expect(parseBackendOperation(update(null))).toEqual(update(null));
+  for (const value of [undefined, '', 1, {}, [], 'not-a-uuid'])
+    expect(() => parseBackendOperation(update(value))).toThrow();
 });
