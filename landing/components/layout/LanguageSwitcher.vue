@@ -71,7 +71,8 @@ watch(iconMenuOpen, (open) => {
 
 const { trackLanguageSwitch } = useAnalytics();
 
-const onChange = async (value: string | LocaleCode) => {
+const onChange = async (value: string | LocaleCode | null) => {
+  if (!supportedLocales.some((item) => item.code === value)) return;
   const nextLocale = value as LocaleCode;
   iconMenuOpen.value = false;
   trackLanguageSwitch(locale.value as string, nextLocale);
