@@ -23,10 +23,13 @@ concurrency:
 
 jobs:
   real-product-synthetic-boundary:
-    runs-on: windows-latest
+    # Keep the native product fixture on the supported VS2022 build image.
+    # The rolling VS18 CL compiler-ID task failed before Host publication.
+    runs-on: windows-2022
     timeout-minutes: 55
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
+      CMAKE_GENERATOR: Visual Studio 17 2022
     steps:
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
