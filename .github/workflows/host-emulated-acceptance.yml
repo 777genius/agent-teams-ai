@@ -330,7 +330,12 @@ jobs:
             scripts/legacy-agent-host/desktop-task-notification-ui-smoke.ts
           pnpm typecheck:workspace
           node node_modules/@typescript/native/bin/tsc --noEmit -p test/features/agent-backend/tsconfig.json
-          pnpm lint:ci:files src/main src/preload src/shared src/types --cache-location .eslintcache-main
+          # Match root CI: release typed project state between source roots.
+          mkdir -p .eslintcache-main
+          for lint_path in src/main src/preload src/shared src/types; do
+            lint_cache_name="${lint_path//\//-}"
+            pnpm lint:ci:files "$lint_path" --cache-location ".eslintcache-main/$lint_cache_name"
+          done
           pnpm lint:ci:files src/renderer --cache-location .eslintcache-renderer
           pnpm lint:ci:files src/features --cache-location .eslintcache-features
           pnpm lint:mcp
