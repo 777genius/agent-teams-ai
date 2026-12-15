@@ -1,7 +1,9 @@
+import type { ClarificationQuestionSet, SaveClarificationAnswersRequest } from '@shared/types/clarification';
 import type { InboxMessage } from '@shared/types/team';
 
 export const USER_ATTENTION_CHANNEL = 'user-attention:get-snapshot';
 export const USER_ATTENTION_HTTP_ROUTE = '/api/user-attention';
+export const SAVE_CLARIFICATION_ANSWERS_CHANNEL = 'user-attention:save-clarification-answers';
 
 /** The backend does not expose this feature, as distinct from a transient read failure. */
 export class UserAttentionUnsupportedError extends Error {
@@ -22,6 +24,7 @@ export interface AttentionTaskCandidate {
   owner?: string;
   requestedAt: string | null;
   projectPath?: string;
+  questionSet?: ClarificationQuestionSet;
 }
 
 export interface AttentionTeamSnapshot {
@@ -48,4 +51,5 @@ export interface AttentionSnapshot {
 
 export interface UserAttentionApi {
   getUserAttentionSnapshot(teamName?: string): Promise<AttentionSnapshot>;
+  saveClarificationAnswers?(request: SaveClarificationAnswersRequest): Promise<ClarificationQuestionSet>;
 }

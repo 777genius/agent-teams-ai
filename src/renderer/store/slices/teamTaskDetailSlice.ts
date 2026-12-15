@@ -40,6 +40,7 @@ import {
 import { api } from '@renderer/api';
 import { isTaskDetailTab } from '@renderer/types/tabs';
 import { unwrapIpc } from '@renderer/utils/unwrapIpc';
+import { getLegacyClarificationRequestId } from '@shared/utils/clarificationQuestions';
 import { deriveTaskDisplayId } from '@shared/utils/taskIdentity';
 
 import { createTaskDetailActivationFeedbackActions } from '../team/taskDetailActivationFeedbackActions';
@@ -545,8 +546,7 @@ export const createTeamTaskDetailSlice: StateCreator<AppState, [], [], TeamTaskD
         if (!hasContent) next.answerClarificationRequestId = undefined;
         else if (next.answerClarificationRequestId === undefined) {
           const task = state.taskDetailById[key]?.full;
-          next.answerClarificationRequestId = task?.needsClarification === 'user'
-            ? task.clarificationRequestId ?? null : null;
+          next.answerClarificationRequestId = getLegacyClarificationRequestId(task) ?? null;
         }
       }
       return {
@@ -654,8 +654,7 @@ export const createTeamTaskDetailSlice: StateCreator<AppState, [], [], TeamTaskD
           ...state.taskDetailSessionById,
           [key]: {
             ...next,
-            answerClarificationRequestId: task?.needsClarification === 'user'
-              ? task.clarificationRequestId ?? null : null,
+            answerClarificationRequestId: getLegacyClarificationRequestId(task) ?? null,
           },
         } };
       }

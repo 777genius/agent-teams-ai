@@ -940,7 +940,6 @@ function addTaskComment(paths, taskRef, text, options = {}) {
     nowIso,
     uuidPattern: UUID_TASK_ID_PATTERN,
   });
-
   if (answerRequestId) {
     // Called under the controller's team-board lock. A stale answer must never
     // clear a newer question, even if it was successfully recorded earlier.
@@ -961,6 +960,7 @@ function addTaskComment(paths, taskRef, text, options = {}) {
     if (answerRequestId &&
         (currentTask.needsClarification !== 'user' ||
          currentTask.clarificationRequestId !== answerRequestId ||
+         currentTask.clarificationQuestionSet?.requestId === answerRequestId ||
          currentTask.status === 'deleted' || currentTask.deletedAt)) {
       throw new Error('Clarification request changed; reload the task before replying');
     }

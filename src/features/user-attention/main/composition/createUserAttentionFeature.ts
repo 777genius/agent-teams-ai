@@ -11,8 +11,19 @@ export function createUserAttentionFeature(deps: {
   getContextId(): string;
   listGroupNames?: (teamName: string) => Promise<Record<string, string>>;
   getTeamDataService(): Pick<TeamDataService,
-    'listTeams' | 'getUserAttentionTasks' | 'getMessageFeed'>;
+    'listTeams' | 'getUserAttentionTasks' | 'getMessageFeed'> &
+    Partial<Pick<TeamDataService, 'saveTaskClarificationAnswers'>>;
 }): UserAttentionFeatureFacade {
   const source = new TeamDataAttentionSource(deps);
-  return new GetAttentionSnapshot(source);
+  const snapshot = new GetAttentionSnapshot(source);
+  return {
+    getUserAttentionSnapshot: (teamName) => snapshot.getUserAttentionSnapshot(teamName),
+    saveClarificationAnswers: (request) => {
+      const isCurrent = () => deps.getContextId() === request.contextId;
+      if (!isCurrent()) throw new Error('The task workspace changed');
+      const data = deps.getTeamDataService();
+      if (!data.saveTaskClarificationAnswers) throw new Error('Question sets are unavailable');
+      return data.saveTaskClarificationAnswers(request, isCurrent);
+    },
+  };
 }

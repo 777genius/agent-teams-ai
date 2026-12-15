@@ -803,14 +803,13 @@ export function buildTeamCtlOpsInstructions(teamName: string, leadName: string):
       `Clarification handling (CRITICAL — MANDATORY for correct task board state):`,
       `- When a teammate needs clarification (needsClarification: "lead"), you MUST reply via task comment first. This is the durable answer on the board.`,
       `- If you also send a SendMessage for urgency/visibility, treat it as an extra notification only — never as a substitute for the task-comment reply.`,
-      `- Clarification flags are not assumed to auto-clear. After the blocker is truly resolved, clear the flag explicitly with:`,
+      `- For a teammate's clarification, clear the flag explicitly after answering:`,
       `  task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "clear" }`,
       `- If you cannot answer and the user needs to decide — ESCALATION PROTOCOL:`,
-      `  1) FIRST, set the flag to "user" via MCP tool task_set_clarification (this updates the task board):`,
-      `     { teamName: "${teamName}", taskId: "<taskId>", value: "user" }`,
-      `  2) THEN, send a message to "user" explaining the question.`,
-      `  3) THEN, reply to the teammate telling them to wait.`,
-      `  IMPORTANT: Always update the task board BEFORE sending messages. Without the flag, the task board won't show that the task is blocked waiting for user input.`,
+      `  1) Open a question set on the task so Attention shows the decisions the user needs to make:`,
+      `     task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "user", questionSet: { from: "${leadName}", purpose: "<why the decision is needed>", questions: [{ prompt: "<specific decision>", required: true }] } }`,
+      `  2) If applicable, tell the teammate the task is waiting for the user. Send a separate message to the user only for urgency.`,
+      `  3) Keep the task blocked while required answers are missing. The app closes the request and posts the answers on the task once every required question is answered. Read the answers with task_get.`,
     ].join('\n')
   );
 }

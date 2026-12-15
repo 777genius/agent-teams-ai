@@ -218,6 +218,7 @@ export const AttentionInboxPanel = ({
             <div className="flex flex-col gap-1">
               {shownTasks.map((task) => {
                 const age = relativeAttentionAge(task.requestedAt, now, resolvedLanguage, '');
+                const questions = task.questionSet;
                 const project = task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
                 const teamContext = project ? `${task.teamDisplayName} · ${project}` : task.teamDisplayName;
                 return (
@@ -227,7 +228,7 @@ export const AttentionInboxPanel = ({
                     onClick={() => onOpenTask(task)}
                     className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-emphasis"
                     aria-label={
-                      t('attention.openTask', {
+                      t(questions ? 'attention.questionSets.open' : 'attention.openTask', {
                         subject: task.subject,
                         team: teamContext,
                       }) + (task.owner ? ` · ${displayMemberName(task.owner)}` : '')
@@ -255,6 +256,17 @@ export const AttentionInboxPanel = ({
                           </span>
                         )}
                       </span>
+                      <span className="mt-1 block text-xs text-text-secondary">
+                        {questions ? t('attention.questionSets.progress', {
+                          answered: questions.questions.filter(({ answer }) => Boolean(answer)).length,
+                          total: questions.questions.length,
+                        }) : t('attention.questionSets.missing')}
+                      </span>
+                      {questions && (
+                        <span className="mt-1 block truncate text-xs text-text-muted">
+                          {questions.purpose || questions.questions[0]?.prompt}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
