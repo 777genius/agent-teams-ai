@@ -21,9 +21,10 @@ export const useLocation = () => {
     const currentLocale = i18n?.locale?.value || "en";
 
     if (route.path !== "/") {
-      // An explicit URL takes precedence over the browser and saved language.
+      // Only a locale-prefixed URL expresses a language preference.
       localeStore.setLocale(currentLocale, false);
-      if (cookie.value !== currentLocale) {
+      const pathLocale = route.path.split("/")[1];
+      if (supportedLocales.some((item) => item.code === pathLocale) && cookie.value !== currentLocale) {
         cookie.value = currentLocale;
       }
       return;
