@@ -16,7 +16,7 @@ export const useLocation = () => {
     return supported.includes(normalized) ? normalized : "en";
   };
 
-  const initLocale = () => {
+  const initLocale = async (initialUrlSuffix = "") => {
     // Sync store with actual i18n locale (already resolved from route by nuxt-i18n)
     const currentLocale = i18n?.locale?.value || "en";
 
@@ -33,6 +33,14 @@ export const useLocation = () => {
     // On the root page, restore a supported saved language or detect it once.
     const supported = supportedLocales.some((item) => item.code === cookie.value);
     const detected = supported ? cookie.value : getBrowserLocale();
+    if (detected !== "en") {
+      // Hydrate the localized prerendered page in its own language, including
+      // sections that are hydrated later as they enter the viewport.
+      cookie.value = detected;
+      await nextTick();
+      window.location.replace(`/${detected}/${initialUrlSuffix}`);
+      return;
+    }
     localeStore.setLocale(detected, false);
     if (i18n?.setLocale) {
       i18n.setLocale(detected);
