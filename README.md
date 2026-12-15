@@ -216,7 +216,7 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 - [Security](#security)
 - [License](#license)
 
-## ❤️ Sponsors
+## ❤️ Sponsors and Partners
 
 <p>
   <a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d"><img src="https://i.imgur.com/AJN5mpd.png" alt="Sponsor: OpenDesign - low cost models" /></a>
