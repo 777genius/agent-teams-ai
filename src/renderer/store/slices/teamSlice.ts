@@ -76,8 +76,8 @@ import {
   type TaskDetailReadHandle,
   unwrapTaskDetailReadResult,
 } from '../team/taskDetailReadAuthority';
+import { createTeamAgentRuntimeReadAction } from '../team/teamAgentRuntimeReadAction';
 import { areTeamAgentRuntimeSnapshotsEqual } from '../team/teamAgentRuntimeSnapshotEquality';
-import { stabilizeTeamAgentRuntimeSnapshot } from '../team/teamAgentRuntimeSnapshotStabilizer';
 import {
   clearAllLastResolvedTeamDataRefreshes,
   clearLastResolvedTeamDataRefreshAt,
@@ -196,9 +196,7 @@ import {
 } from '../team/teamResolvedMembers';
 import {
   captureHostProvisioningStatusRead,
-  nextRuntimeRunIdByTeamAfterAdoption,
   projectIncomingMemberSpawnSnapshot,
-  resolveIncomingRuntimeRunAdoption,
   retainTerminalMemberSpawnStatuses,
   shouldAdoptSuccessorProvisioningRun,
 } from '../team/teamRuntimeRunAdoption';
@@ -375,6 +373,7 @@ const inFlightTeamMemberActivityMetaRequests = new ScopedReadRequests<void>(() =
 // Slow Host reads must not stack overlapping full reads behind refresh timers.
 const inFlightTeamsFetchRequests = new ScopedReadRequests<void>(() => undefined);
 const inFlightMemberSpawnStatusRequests = new ScopedReadRequests<void>(() => undefined);
+const inFlightTeamAgentRuntimeRequests = new ScopedReadRequests<void>(() => undefined);
 const pendingTeamPendingReplyRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let latestTeamsFetchRequestId = 0,
   deletedTasksFetchId = 0;
@@ -529,6 +528,7 @@ export function __resetTeamSliceModuleStateForTests(): void {
   inFlightTeamMemberActivityMetaRequests.clear();
   inFlightTeamsFetchRequests.clear();
   inFlightMemberSpawnStatusRequests.clear();
+  inFlightTeamAgentRuntimeRequests.clear();
   for (const timer of pendingTeamPendingReplyRefreshTimers.values()) {
     clearTimeout(timer);
   }
@@ -575,6 +575,7 @@ function clearTeamScopedTransientState(teamName: string, get: () => AppState): v
   queuedTeamMessagesHeadRefreshesAfterOlder.delete(teamName);
   inFlightTeamMemberActivityMetaRequests.delete(teamName);
   inFlightMemberSpawnStatusRequests.delete(teamName);
+  inFlightTeamAgentRuntimeRequests.delete(teamName);
   clearLastResolvedTeamDataRefreshAt(teamName);
   clearMemberSpawnStatusesIpcBackoff(teamName);
   clearTeamRefreshBurstDiagnostics(teamName);
@@ -1814,79 +1815,18 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       () => isTeamRequestScopeCurrent(get, teamName, requestScope)
     );
   },
-  fetchTeamAgentRuntime: async (teamName: string) => {
-    if (!api.teams?.getTeamAgentRuntime) return;
-    const requestScope = captureTeamRequestScope(get, teamName);
-    try {
-      const snapshot = await api.teams.getTeamAgentRuntime(teamName);
-      if (!isTeamRequestScopeCurrent(get, teamName, requestScope)) {
-        return;
-      }
-      const previousRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
-      set((prev) => {
-        const adoption = resolveIncomingRuntimeRunAdoption({
-          teamName,
-          snapshotRunId: snapshot.runId,
-          currentRuntimeRunId: prev.currentRuntimeRunIdByTeam[teamName],
-          ignoredRuntimeRunIds: prev.ignoredRuntimeRunIds,
-          leadActivity: prev.leadActivityByTeam[teamName],
-          pinnedSpawnStatuses: prev.memberSpawnStatusesByTeam[teamName],
-        });
-        if (adoption === 'reject') {
-          return {};
-        }
-        const nextCurrentRuntimeRunIdByTeam = nextRuntimeRunIdByTeamAfterAdoption(
-          prev.currentRuntimeRunIdByTeam,
-          teamName,
-          snapshot.runId,
-          adoption,
-          false
-        );
-        const progressProjection = projectProvisioningRuntimeAdoption(
-          prev,
-          teamName,
-          nextCurrentRuntimeRunIdByTeam[teamName]
-        );
-        const visibleSnapshot = prev.teamAgentRuntimeByTeam[teamName];
-        const previousSnapshot = getTeamAgentRuntimeFreshnessSnapshot(
-          teamName,
-          visibleSnapshot,
-          snapshot
-        );
-        const stabilizedSnapshot = stabilizeTeamAgentRuntimeSnapshot(previousSnapshot, snapshot);
-        rememberTeamAgentRuntimeFreshnessSnapshot(teamName, stabilizedSnapshot);
-        if (areTeamAgentRuntimeSnapshotsEqual(visibleSnapshot, stabilizedSnapshot)) {
-          if (nextCurrentRuntimeRunIdByTeam === prev.currentRuntimeRunIdByTeam) {
-            return {};
-          }
-          return {
-            ...progressProjection,
-            currentRuntimeRunIdByTeam: nextCurrentRuntimeRunIdByTeam,
-          };
-        }
-        return {
-          ...progressProjection,
-          ...(nextCurrentRuntimeRunIdByTeam === prev.currentRuntimeRunIdByTeam
-            ? {}
-            : { currentRuntimeRunIdByTeam: nextCurrentRuntimeRunIdByTeam }),
-          teamAgentRuntimeByTeam: {
-            ...prev.teamAgentRuntimeByTeam,
-            [teamName]: stabilizedSnapshot,
-          },
-        };
-      });
-      if (
-        snapshot.runId &&
-        previousRuntimeRunId &&
-        previousRuntimeRunId !== snapshot.runId &&
-        get().currentRuntimeRunIdByTeam[teamName] === snapshot.runId
-      ) {
-        refreshAdoptedProvisioningRun(get, snapshot.runId);
-      }
-    } catch {
-      // ignore — runtime snapshots are best-effort
-    }
-  },
+  fetchTeamAgentRuntime: createTeamAgentRuntimeReadAction({
+    get,
+    set,
+    requests: inFlightTeamAgentRuntimeRequests,
+    available: () => Boolean(api.teams?.getTeamAgentRuntime),
+    captureScope: (teamName) => captureTeamRequestScope(get, teamName),
+    isScopeCurrent: (teamName, scope) => isTeamRequestScopeCurrent(get, teamName, scope),
+    readSnapshot: (teamName) => api.teams.getTeamAgentRuntime(teamName),
+    previousFreshness: getTeamAgentRuntimeFreshnessSnapshot,
+    rememberFreshness: rememberTeamAgentRuntimeFreshnessSnapshot,
+    refreshAdoptedRun: (runId) => refreshAdoptedProvisioningRun(get, runId),
+  }),
   kanbanFilterQuery: null,
   groupTaskNavigation: null,
   showGroupTasks: (teamName, groupChatId) => {

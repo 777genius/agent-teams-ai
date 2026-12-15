@@ -1365,21 +1365,30 @@ for (const status of ['Checking models', 'Runtime environment is not available -
   });
 }
 
-for (const clearsBeforeExpiry of [false, true]) {
-  await test(clearsBeforeExpiry
+for (const [clearsBeforeExpiry, exactBoundary] of [
+  [false, true],
+  [false, false],
+  [true, true],
+  [true, false],
+] as const) {
+  const name = clearsBeforeExpiry
     ? 'an error-free checking read restarts the full Launch failure grace without exporting private text'
-    : 'a failed model check fails before Launch without exporting private dialog text', async (t) => {
+    : 'a failed model check fails before Launch without exporting private dialog text';
+  await test(name + (exactBoundary ? ' at the exact boundary' : ' just before the boundary'), async (t) => {
     const privateValues = [secret, hostTeam, hostExecution, hostRun];
     const failure =
       'Runtime environment is not available - launch is blocked ' + privateValues.join(' ');
     const evidence: { name: string; value: unknown }[] = [];
     const observations = { dialogs: [] as unknown[], submissions: 0 };
-    let clock = 1000;
-    t.mock.method(Date, 'now', () => clock);
-    // The final observation in each sequence is the existing failure-evidence read.
-    const offsets = clearsBeforeExpiry
-      ? [0, 59_999, 60_000, 60_001, 120_000, 120_001, 120_001]
-      : [0, 59_999, 60_000, 60_000];
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const failureStartedOffset = clearsBeforeExpiry ? 60_399 : 0;
+    const boundary = failureStartedOffset + 60_000;
+    const offsets = clearsBeforeExpiry ? [0, 59_999, 60_199, 60_399] : [0];
+    // Separate cases retain the exact boundary and the millisecond just before it,
+    // while consecutive reads respect the existing 200 ms minimum pause.
+    if (exactBoundary) offsets.push(boundary, boundary);
+    else offsets.push(boundary - 1, boundary + 199, boundary + 199);
+    // The final repeated timestamp is the existing failure-evidence read.
     let reads = 0;
     const page = hostRenderer(
       {
@@ -1402,7 +1411,7 @@ for (const clearsBeforeExpiry of [false, true]) {
         const index = reads++, offset = offsets[index];
         assert.ok(offset !== undefined, 'The dialog must settle within the bounded unit observations');
         assert.equal(observations.submissions, 0);
-        clock = 1000 + offset;
+        assert.equal(Date.now(), 1000 + offset, 'The fixture clock advances before each read');
         return { dialogOpen: true, errorNotice: null,
           text: clearsBeforeExpiry && index === 2
             ? 'Checking providers... ' + privateValues.join(' ') : failure };
@@ -1417,14 +1426,27 @@ for (const clearsBeforeExpiry of [false, true]) {
       },
     } as unknown as DesktopFixture;
     let rejection: unknown;
-    await assert.rejects(
-      () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
+    let settled = false;
+    const pending = assert.rejects(
+      launchOwnedTeam(desktop, hostTeam, 'saved-draft').finally(() => { settled = true; }),
       (error) => {
         rejection = error;
         return error instanceof Error &&
           error.message === 'The Launch dialog reported a failure before launch (blocked).';
       }
     );
+    await flush();
+    assert.equal(reads, 1);
+    for (const offset of offsets.slice(1, -1)) {
+      const advance = 1000 + offset - Date.now();
+      assert(advance >= 200, 'Every next observation respects the original poll pause');
+      t.mock.timers.tick(advance);
+      await flush();
+      if (offset < boundary)
+        assert.equal(settled, false, 'A full grace interval is required after the latest failure');
+    }
+    assert.equal(settled, true, 'The finite boundary observations must settle the launch');
+    await pending;
     const captured = evidence.find((row) => row.name === 'launch-dialog-prepare-error.json');
     assert.deepEqual((captured?.value as { dialog?: unknown } | undefined)?.dialog, {
       dialogOpen: true,
@@ -1435,7 +1457,7 @@ for (const clearsBeforeExpiry of [false, true]) {
     assert(!evidence.some((row) => row.name === 'launch-dialog-prepare-timeout.json'));
     assert.equal(observations.submissions, 0);
     assert.equal(reads, offsets.length);
-    assert.equal(clock - 1000, clearsBeforeExpiry ? 120_001 : 60_000);
+    assert.equal(Date.now() - 1000 - failureStartedOffset, exactBoundary ? 60_000 : 60_199);
     assert.equal(observations.dialogs.length, offsets.length, 'bounded polls and one failure evidence read');
     assert.deepEqual(observations.dialogs, offsets.map((_, index) => ({
       dialogOpen: true, checking: clearsBeforeExpiry && index === 2, errorNoticePresent: false,
