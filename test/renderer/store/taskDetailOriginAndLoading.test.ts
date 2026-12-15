@@ -397,6 +397,38 @@ describe('task detail origin and loading postconditions', () => {
     }
   });
 
+  it('opens the destination task when its team tab mounts during the full metadata read', async () => {
+    const store = createTestStore();
+    const identity = { contextId: 'local', teamName: 'shared-team', taskId: 'X' };
+    const sourceProject = snapshot('/TEST/project-a');
+    const destinationProject = snapshot('/TEST/project-b');
+    const full = deferred<TeamViewSnapshot>();
+    const thin = deferred<TeamViewSnapshot>();
+    apiMock.teams.getData.mockReturnValueOnce(full.promise).mockReturnValueOnce(thin.promise);
+    apiMock.teams.getTask.mockResolvedValue({
+      id: 'X',
+      subject: 'TEST project B task',
+      status: 'in_progress',
+    });
+    store.setState({ selectedTeamName: 'project-a-team', selectedTeamData: sourceProject });
+    const detail = store.getState().ensureTaskDetail(identity);
+    const selection = store.getState().selectTeam(identity.teamName);
+    try {
+      full.resolve(destinationProject);
+      await detail;
+      expect(apiMock.teams.getTask).toHaveBeenCalledWith(identity.teamName, identity.taskId);
+      expect(store.getState().taskDetailById[taskDetailKey(identity)]).toMatchObject({
+        phase: 'ready',
+        full: { subject: 'TEST project B task' },
+      });
+      expect(apiMock.teams.getData).toHaveBeenCalledTimes(1);
+    } finally {
+      full.resolve(destinationProject);
+      thin.resolve(destinationProject);
+      await Promise.allSettled([selection, detail]);
+    }
+  });
+
   it('retains a visible read demand when metadata is invalidated before it settles', async () => {
     const store = createTestStore();
     const identity = { contextId: 'local', teamName: 'shared-team', taskId: 'X' };

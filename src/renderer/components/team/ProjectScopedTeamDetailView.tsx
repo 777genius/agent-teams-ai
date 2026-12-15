@@ -59,6 +59,7 @@ export const ProjectScopedTeamDetailView = ({
     selectedProjectId,
     activeProjectId,
     logicalDisplayName,
+    teamTabProjectNavigationIntent,
   } = useStore(
     useShallow((state) => ({
       repositoryGroups: state.repositoryGroups,
@@ -68,6 +69,7 @@ export const ProjectScopedTeamDetailView = ({
       selectedProjectId: state.selectedProjectId,
       activeProjectId: state.activeProjectId,
       logicalDisplayName: state.teamByName[teamName]?.displayName ?? teamName,
+      teamTabProjectNavigationIntent: state.teamTabProjectNavigationIntent,
     }))
   );
   // A launch can start in Create Team or Team List, before this view owns a launchRef.
@@ -75,7 +77,7 @@ export const ProjectScopedTeamDetailView = ({
   const provisioningError = useStore((s) => s.provisioningErrorByTeam[teamName] ?? null);
   const provisioningRunId = useStore((s) => s.currentProvisioningRunIdByTeam[teamName] ?? null);
   const selectedTeamName = useStore((s) => s.selectedTeamName);
-  const selectedProjectPath = useMemo(
+  const resolvedSelectionPath = useMemo(
     () =>
       resolveTeamProjectSelection({
         repositoryGroups,
@@ -94,6 +96,14 @@ export const ProjectScopedTeamDetailView = ({
       activeProjectId,
     ]
   );
+  // While a navigation target for this logical tab is still unresolved (cold
+  // catalog), bind to the intended physical path instead of the previously
+  // selected project, so the context view never silently reflects the prior one.
+  const pendingNavigationPath =
+    teamTabProjectNavigationIntent && teamTabProjectNavigationIntent.teamName === teamName
+      ? teamTabProjectNavigationIntent.projectPath.trim() || null
+      : null;
+  const selectedProjectPath = pendingNavigationPath ?? resolvedSelectionPath;
   const key = `${teamName}\u0000${selectedProjectPath ?? ''}`;
   const [result, setResult] = useState<ViewResult | null>(null);
   const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
