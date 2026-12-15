@@ -6,6 +6,7 @@ export const useLocation = () => {
   const i18n = nuxtApp.$i18n as { locale?: { value: string }; setLocale?: (code: string) => void } | undefined;
   const localeStore = useLocaleStore();
   const route = useRoute();
+  const baseURL = useRuntimeConfig().app.baseURL.replace(/\/?$/, "/");
   const cookie = useCookie("i18n_redirected", { default: () => "", maxAge: 60 * 60 * 24 * 365 });
 
   const getBrowserLocale = () => {
@@ -38,7 +39,7 @@ export const useLocation = () => {
       // sections that are hydrated later as they enter the viewport.
       cookie.value = detected;
       await nextTick();
-      window.location.replace(`/${detected}/${initialUrlSuffix}`);
+      window.location.replace(`${baseURL}${detected}/${initialUrlSuffix}`);
       return;
     }
     localeStore.setLocale(detected, false);
