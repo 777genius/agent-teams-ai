@@ -8,6 +8,7 @@ const nuxtApp = useNuxtApp();
 const switchLocalePath = useSwitchLocalePath();
 const props = defineProps<{ fullWidth?: boolean; compact?: boolean; iconOnly?: boolean }>();
 const localeStore = useLocaleStore();
+const localeCookie = useCookie("i18n_redirected", { default: () => "" });
 
 // Sync store with actual i18n locale on mount (handles SSG hydration)
 onMounted(() => {
@@ -76,6 +77,7 @@ const onChange = async (value: string | LocaleCode) => {
   iconMenuOpen.value = false;
   trackLanguageSwitch(locale.value as string, nextLocale);
   localeStore.setLocale(nextLocale, true);
+  localeCookie.value = nextLocale;
   const runtimeI18n = nuxtApp.$i18n as RuntimeI18n | undefined;
   if (runtimeI18n?.setLocale) {
     await runtimeI18n.setLocale(nextLocale);
