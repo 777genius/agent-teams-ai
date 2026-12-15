@@ -15,11 +15,16 @@ import {
   BackendRoutingError,
   ownerKey,
 } from '../application/backendBinding';
+import {
+  captureWithRefreshedRuntimeConfiguration,
+  withCurrentRuntimeConfiguration,
+} from '../application/refreshCapturedRuntimeConfiguration';
 import { refreshRequestedRuntimeSources } from '../application/refreshRequestedRuntimeSources';
 import {
   captureRequestReadinessBudget,
   readinessRemaining,
 } from '../infrastructure/CapturedReadinessOrigin';
+import { capturedLegacyRuntimeSourceGrant } from '../infrastructure/capturedRuntimeSourceGrant';
 
 import {
   captureDesktopRuntimeSources,
@@ -30,6 +35,7 @@ import type { BackendHandle } from '../../contracts';
 import type { BackendOwnerRouter, BoundBackendCommand } from '../application/BackendOwnerRouter';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
+import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type { CapturedRuntimeTransport } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type {
   RuntimeSourceOriginalsInput,
@@ -340,4 +346,71 @@ export async function prepareCapturedRuntimeTransport(
         }
       : {}),
   };
+}
+
+/** An unprepared saved API launch prepares its original configured Claude project before guarded capture. */
+export async function requestWithCurrentClaudeConfiguration(
+  context: DesktopBackendCompositionContext,
+  router: BackendOwnerRouter,
+  handle: BackendHandle,
+  command: BoundBackendCommand,
+  definition: DesktopBackendDescriptor['handles'][number],
+  capture: (command: BoundBackendCommand) => Promise<JsonValue>
+): Promise<JsonValue> {
+  if (command.method !== 'team.launch.capture') return capture(command);
+  const rows = (context.descriptor?.management ?? []).filter(
+    (row) =>
+      row.runtimeId === 'claude' &&
+      row.contextId === definition.contextId &&
+      ownerKey(row.owner) === ownerKey(definition.owner)
+  );
+  if (rows.length === 0) return capture(command);
+  const owner = context.clients.get(ownerKey(definition.owner));
+  if (!owner) return held();
+  const budget =
+    command.requestBudget ??
+    command.localModelReadinessContext ??
+    captureRequestReadinessBudget(owner.client.profile.requestTimeoutMs);
+  const bound = { ...command, requestBudget: budget };
+  const current = () => {
+    assertBackendRequestGuard(bound.guard);
+    readinessRemaining(budget);
+  };
+  current();
+  // Prepared UI intents retain their exact captured references and never refresh them here.
+  if (object(command.payload) && command.payload.modelPreparation !== undefined)
+    return withCurrentRuntimeConfiguration(
+      rows.map((row) => capturedLegacyRuntimeSourceGrant(context.descriptor!, row).targetId),
+      () => {
+        current();
+        return capture(bound);
+      }
+    );
+  const raw = await router.request(handle, {
+    ...bound,
+    method: 'team.roster.read',
+    payload: {},
+    control: true,
+  });
+  current();
+  if (!object(raw) || raw.ok !== true) return raw;
+  // The saved project prepares this source only. Host capture still resolves and validates
+  // every effective member recipe, retained history and original project scope itself.
+  const roster = projectRosterConfiguration(raw.value);
+  const cwd = roster.savedSettings?.cwd;
+  if (!cwd) return capture(bound);
+  if (!isAbsolute(cwd) || resolve(cwd) !== cwd) return held();
+  const exact = rows.filter((row) => row.projectPath === cwd);
+  const matches = exact.length ? exact : rows.filter((row) => row.projectPath === null);
+  if (matches.length !== 1) return held();
+  const selected = matches[0]!;
+  const sources = await captureDesktopRuntimeSources(context, selected, bound.guard, cwd, () =>
+    readinessRemaining(budget)
+  );
+  current();
+  if (!sources) return held();
+  return captureWithRefreshedRuntimeConfiguration([{ selection: selected, sources }], () => {
+    current();
+    return capture(bound);
+  });
 }

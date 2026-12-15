@@ -413,7 +413,13 @@ export function hostTeamHttpFailure(
   if (error instanceof HostTeamOperationError)
     return {
       code: error.code,
-      statusCode: error.outcome === 'unknown' ? 503 : 409,
+      // Invalid input with an authoritative refusal is not a conflict or an uncertain effect.
+      statusCode:
+        error.outcome === 'unknown'
+          ? 503
+          : error.code === 'invalid' && error.outcome === 'rejected'
+            ? 400
+            : 409,
       error: error.message,
       outcome: error.outcome,
       ...(error.commandId ? { commandId: error.commandId } : {}),

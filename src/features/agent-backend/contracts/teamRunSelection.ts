@@ -1,3 +1,6 @@
+/** Bounded application run selection, including its encoded original identity tuple. */
+export const HOST_TEAM_RUN_ID_MAX_LENGTH = 16_384;
+
 const prefix = 'host-run:';
 const valid = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 256 && !value.includes('\0');
@@ -42,7 +45,8 @@ export function parseHostTeamRunId(value: string): {
   launchId: string;
   rosterRevision: string;
 } {
-  if (!isHostTeamRunId(value) || value.length > 16_384) throw new Error('Invalid Host run');
+  if (!isHostTeamRunId(value) || value.length > HOST_TEAM_RUN_ID_MAX_LENGTH)
+    throw new Error('Invalid Host run');
   const tuple: unknown = JSON.parse(decodeURIComponent(value.slice(prefix.length)));
   if (!Array.isArray(tuple) || tuple.length !== 3 || !tuple.every(valid))
     throw new Error('Invalid Host run');

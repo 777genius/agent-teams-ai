@@ -61,6 +61,7 @@ export interface CapturedRuntimeSources {
     original?: RuntimeSourceReference
   ): Promise<RuntimeTransportReference | undefined>;
   readonly sourceAuthority?: Readonly<{ version: 1; kind: 'desktop' | 'host-profile' }>;
+  /** Original grant identity; wrapper objects and displayed current revisions may differ. */
   readonly capturedSourceId?: string;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
   current(): Promise<RuntimeSourceSummary>;
@@ -190,6 +191,7 @@ export function captureRuntimeSources(options: {
     }
   };
   return Object.freeze({
+    capturedSourceId: grant.targetId,
     ...(options.captureRuntimeTransport
       ? {
           readRuntimeTransport: () => runtimeTransport,
@@ -289,7 +291,6 @@ export function captureRuntimeSources(options: {
     ...('sourceAuthority' in grant
       ? {
           sourceAuthority: Object.freeze({ ...grant.sourceAuthority }),
-          capturedSourceId: grant.targetId,
         }
       : {}),
     ...(options.capturePreferences ? { capturePreferences: options.capturePreferences } : {}),

@@ -8,12 +8,14 @@ import {
 } from '../application/backendBinding';
 import { runHostTeamOperation } from '../application/HostTeamOperations';
 import { capturedTeamModelProbeRootId } from '../application/prepareCapturedTeamModels';
-import { withCurrentRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
 import { requestWithLocalModelReadiness } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedRosterCommands } from '../infrastructure/CapturedRosterCommands';
 
 import { admitCapturedTeamBudget } from './admitCapturedTeamBudget';
-import { prepareCapturedRuntimeTransport } from './prepareCapturedRuntimeTransport';
+import {
+  prepareCapturedRuntimeTransport,
+  requestWithCurrentClaudeConfiguration,
+} from './prepareCapturedRuntimeTransport';
 import { recoverCapturedHost } from './recoverCapturedHost';
 
 import type { BackendHandle } from '../../contracts';
@@ -101,16 +103,13 @@ export function createDesktopBackendFacade(
             payload: captured.payload,
           },
           async (observeRoster) =>
-            withCurrentRuntimeConfiguration(
-              captured.method === 'team.launch.capture'
-                ? (context.descriptor?.management ?? []).filter(
-                    (row) =>
-                      row.runtimeId === 'claude' &&
-                      row.contextId === definition.contextId &&
-                      ownerKey(row.owner) === ownerKey(definition.owner)
-                  )
-                : [],
-              async () =>
+            requestWithCurrentClaudeConfiguration(
+              context,
+              router,
+              handle,
+              captured,
+              definition,
+              async (sourceCommand) =>
                 requestWithLocalModelReadiness(
                   async () => router,
                   handle,
@@ -118,7 +117,7 @@ export function createDesktopBackendFacade(
                     context,
                     router,
                     handle,
-                    captured,
+                    sourceCommand,
                     definition
                   ),
                   definition,

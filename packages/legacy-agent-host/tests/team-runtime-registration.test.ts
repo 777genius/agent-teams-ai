@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createFilesystemTeamOwner as createOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
+import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { TeamRuntimeRegistration } from '../dist/team/TeamRuntimeRegistration.js';
@@ -13,6 +15,7 @@ import { TeamRosterTransitions } from '../dist/team/TeamRosterTransitions.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import type { DeliveryIntent } from '../dist/team/contracts.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type { RegisterTeamRuntime } from '../dist/team/runtimeRegistrationContracts.js';
 import type { TestContext } from 'node:test';
@@ -766,4 +769,48 @@ test('OwnerState custom reader bindings retain canonical omissions and unsupport
   assert.equal(observed.read(), 1);
   assert.ok(getterReads >= 5, 'every current custom value is observed through its actual getter');
   assert.equal(readFileSync(observed.path, 'utf8'), observed.text);
+});
+
+test('retained queue lookup reads the exact registered original without authorizing new effects', async t => {
+  const f = fixture(t), first = f.request();
+  f.owner.registerRuntime('human', first);
+  const receipt = f.human.execute({
+    commandId: 'TEST-retained-queue-send', operation: 'message.send',
+    payload: { to: 'worker', text: 'TEST-retained-queue-original' },
+  });
+  const file = `outbox/${receipt.effects.deliveryId}.json`;
+  const intent = f.store.read<DeliveryIntent>(file)!;
+  let opened = 0;
+  const runtime = new RuntimeOwner({
+    store: new FileRuntimeStore(f.root), profileId: 'TEST-retained-profile', hostIncarnation: 'TEST-retained-incarnation',
+    driverFactory: { async open() { opened++; throw new Error('History lookup cannot allocate native work'); } },
+    authorize: (binding, action, original) => original
+      ? f.owner.authorizeDeliveryIntent(original, action)
+      : f.owner.authorizeMemberBinding(binding, action),
+    canDispatch: () => false,
+  });
+  const delivery = {
+    fingerprintDelivery: runtime.fingerprintDelivery.bind(runtime),
+    admitDelivery: runtime.admitDelivery.bind(runtime),
+    lookupDelivery: runtime.lookupDelivery.bind(runtime),
+    cancelDelivery: runtime.cancelDelivery.bind(runtime),
+  };
+  assert.equal((await f.owner.resumeDeliveries(delivery))[0]!.outcome, 'admitted');
+  const admitted = f.store.read<DeliveryIntent>(file)!;
+  f.owner.registerRuntime('human', f.request('replacement'));
+  assert.equal(f.owner.authorizeDeliveryIntent(intent, 'read'), true);
+  for (const action of ['admit', 'dispatch', 'control'] as const)
+    assert.equal(f.owner.authorizeDeliveryIntent(intent, action), false);
+  assert.equal((await runtime.lookupDelivery(intent)).outcome, 'admitted');
+  assert.deepEqual((await f.owner.queuedMessages('human', delivery).list('worker')).messages.map(row => row.messageId),
+    [intent.messageId]);
+  assert.equal(f.owner.authorizeDeliveryIntent({ ...intent, content: 'TEST-forged' }, 'read'), false);
+  assert.equal(f.owner.authorizeDeliveryIntent({ ...intent, binding: { ...intent.binding, generation: 'TEST-foreign' } }, 'read'), false);
+  f.store.write(file, { ...admitted, content: 'TEST-tampered-original' });
+  assert.equal(f.owner.authorizeDeliveryIntent({ ...intent, content: 'TEST-tampered-original' }, 'read'), false);
+  f.store.write(file, admitted);
+  f.human.revoke('human');
+  assert.equal(f.owner.authorizeDeliveryIntent(intent, 'read'), false);
+  await assert.rejects(runtime.lookupDelivery(intent));
+  assert.equal(opened, 0);
 });

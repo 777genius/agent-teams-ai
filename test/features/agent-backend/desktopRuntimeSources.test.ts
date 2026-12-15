@@ -7,7 +7,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, expect, it, vi } from 'vitest';
-import { withCurrentRuntimeConfiguration } from '../../../src/features/agent-backend/main/application/refreshCapturedRuntimeConfiguration';
+import {
+  captureWithRefreshedRuntimeConfiguration,
+  refreshCapturedRuntimeConfiguration,
+  withCurrentRuntimeConfiguration,
+} from '../../../src/features/agent-backend/main/application/refreshCapturedRuntimeConfiguration';
 
 import { CapturedRuntimeSourceCurrentHeldError } from '../../../src/features/agent-backend/main';
 import { DesktopBackendFeature } from '../../../src/features/agent-backend/main/composition/DesktopBackendFeature';
@@ -760,10 +764,9 @@ it('only an explicit protected current hold can recover an original selection, o
     await expect(service.install(captured(malformed), { generation: 'v1' })).rejects.toThrow();
     expect(malformed).toHaveBeenCalledTimes(1);
   }
-  const noOriginal = vi.fn(async (method: string): Promise<JsonValue> =>
-    method === 'runtime.source.current'
-      ? { ok: false, code: 'held' }
-      : { ok: true, value: null }
+  const noOriginal = vi.fn(
+    async (method: string): Promise<JsonValue> =>
+      method === 'runtime.source.current' ? { ok: false, code: 'held' } : { ok: true, value: null }
   );
   await expect(service.install(captured(noOriginal), { generation: 'v1' })).rejects.toBeInstanceOf(
     CapturedRuntimeSourceCurrentHeldError
@@ -918,30 +921,51 @@ it.skipIf(process.platform === 'win32')(
   20000
 );
 
-
 it('ordinary Main Codex refresh retains a protected transport reference and cold admission selects only that original', async () => {
-  const material = { version: 1 as const, platform: process.platform === 'win32' ? 'win32' as const :
-    process.platform === 'darwin' ? 'darwin' as const : 'linux' as const,
-    environment: { HTTPS_PROXY: 'http://TEST-user:TEST-network-secret@127.0.0.1:18439' } };
+  const material = {
+    version: 1 as const,
+    platform:
+      process.platform === 'win32'
+        ? ('win32' as const)
+        : process.platform === 'darwin'
+          ? ('darwin' as const)
+          : ('linux' as const),
+    environment: { HTTPS_PROXY: 'http://TEST-user:TEST-network-secret@127.0.0.1:18439' },
+  };
   const f = await fixture('codex', true, 0, false, () => ({ material, assertCurrent() {} }));
   const first = f.open();
-  await first.refreshLaunchConfiguration('TEST-context', f.root, { isCurrent: () => true }, undefined, undefined, ['codex']);
+  await first.refreshLaunchConfiguration(
+    'TEST-context',
+    f.root,
+    { isCurrent: () => true },
+    undefined,
+    undefined,
+    ['codex']
+  );
   const sources = await first.captureRuntimeSources('TEST-context', f.root, 'codex');
   const original = await sources.current();
   expect(original.runtimeTransport?.fingerprint).toMatch(/^[a-f0-9]{64}$/);
   expect(JSON.stringify(original)).not.toContain('TEST-network-secret');
   await first.shutdown();
   const retained = await f.open().captureRuntimeSources('TEST-context', f.root, 'codex');
-  expect(await retained.prepareRuntimeTransport!({ sourceId: original.sourceId, revision: original.revision }))
-    .toEqual(original.runtimeTransport);
+  expect(
+    await retained.prepareRuntimeTransport!({
+      sourceId: original.sourceId,
+      revision: original.revision,
+    })
+  ).toEqual(original.runtimeTransport);
   expect((await retained.current()).revision).toBe(original.revision);
   expect(retained.readRuntimeTransport!()?.material).toEqual(material);
 });
 
-
 it('cold base management with absent transport keeps its original control without inventing a source record', async () => {
   const f = await fixture('claude', false, 0, false, () => ({
-    material: { version: 1, platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux', environment: {} },
+    material: {
+      version: 1,
+      platform:
+        process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
+      environment: {},
+    },
     assertCurrent() {},
   }));
   const first = f.open();
@@ -951,9 +975,12 @@ it('cold base management with absent transport keeps its original control withou
   expect(original.sourceKind).toBe('captured');
   expect(original.runtimeTransport).toBeUndefined();
   await first.shutdown();
-  const cold = f.open(), restored = await cold.restoreProviderManagement('TEST-context', base.targetId);
+  const cold = f.open(),
+    restored = await cold.restoreProviderManagement('TEST-context', base.targetId);
   expect(restored.profileId).toBe(base.profileId);
-  expect(await restored.request('skills.capture', { scope: 'project', rootKind: 'claude' })).toMatchObject({ ok: true });
+  expect(
+    await restored.request('skills.capture', { scope: 'project', rootKind: 'claude' })
+  ).toMatchObject({ ok: true });
   const retained = await cold.captureRuntimeSources('TEST-context', f.root, 'claude');
   expect(await retained.current()).toEqual(original);
   expect(await retained.retained()).toEqual([original]);
@@ -965,8 +992,12 @@ it('keeps overlapping source refresh behind capture without blocking an independ
   const sibling = {};
   let release!: () => void;
   let entered!: () => void;
-  const started = new Promise<void>(resolve => { entered = resolve; });
-  const hold = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let revision = 1;
   const capture = withCurrentRuntimeConfiguration([original, sibling], async () => {
     entered();
@@ -974,8 +1005,12 @@ it('keeps overlapping source refresh behind capture without blocking an independ
     expect(revision).toBe(1);
   });
   await started;
-  const refresh = withCurrentRuntimeConfiguration([sibling, original], async () => { revision = 2; });
-  await withCurrentRuntimeConfiguration([{}], async () => { expect(revision).toBe(1); });
+  const refresh = withCurrentRuntimeConfiguration([sibling, original], async () => {
+    revision = 2;
+  });
+  await withCurrentRuntimeConfiguration([{}], async () => {
+    expect(revision).toBe(1);
+  });
   expect(revision).toBe(1);
   release();
   await Promise.all([capture, refresh]);
@@ -985,8 +1020,68 @@ it('keeps overlapping source refresh behind capture without blocking an independ
 /** An original failed command releases its reservation; it cannot poison later source refresh. */
 it('releases a failed source capture before the next original operation', async () => {
   const original = {};
-  const capture = withCurrentRuntimeConfiguration([original], async () => { throw new Error('TEST capture refused'); });
+  const capture = withCurrentRuntimeConfiguration([original], async () => {
+    throw new Error('TEST capture refused');
+  });
   const refresh = withCurrentRuntimeConfiguration([original], async () => 'TEST refreshed');
   await expect(capture).rejects.toThrow('TEST capture refused');
   await expect(refresh).resolves.toBe('TEST refreshed');
+});
+
+/** Refresh and capture retain one grant even when management uses a different wrapper object. */
+it('refreshes the requested Claude context before capture and defers another wrapper of the same source', async () => {
+  let connection = { projectPath: 'TEST-other-project' };
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sources = (requested: { projectPath: string }, read = () => {}) =>
+    ({
+      capturedSourceId: 'TEST-original-grant',
+      current: async () => {
+        read();
+        return {
+          configurationCurrent: true,
+          revision: 'TEST-original',
+          claudeConnection: connection,
+        };
+      },
+      recover: async () => undefined,
+      captureClaudeConnection: async () => requested,
+      refreshConfiguration: async () => {
+        connection = requested;
+        return {
+          phase: 'published',
+          selection: { revision: 'TEST-prepared', claudeConnection: connection },
+        };
+      },
+    }) as unknown as CapturedRuntimeSources;
+  const requested = { projectPath: 'TEST-requested-project' };
+  const capture = captureWithRefreshedRuntimeConfiguration(
+    [{ selection: {}, sources: sources(requested) }],
+    async () => {
+      expect(connection).toEqual(requested);
+      entered();
+      await hold;
+      expect(connection).toEqual(requested);
+    }
+  );
+  await started;
+  let competingEntered = false;
+  const catalog = refreshCapturedRuntimeConfiguration(
+    sources({ projectPath: 'TEST-global-context' }, () => {
+      competingEntered = true;
+    }),
+    {}
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const blockedBeforeRelease = !competingEntered;
+  release();
+  await Promise.all([capture, catalog]);
+  expect(blockedBeforeRelease).toBe(true);
+  expect(connection.projectPath).toBe('TEST-global-context');
 });

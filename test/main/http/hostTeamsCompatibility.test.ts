@@ -782,6 +782,30 @@ describe('published Team HTTP routes on the captured Host', () => {
     expect(protocol.calls.some((call) => call.operation === 'team.launch.start')).toBe(false);
   });
 
+  it.each([
+    ['rejected', 400],
+    ['unknown', 503],
+  ] as const)('maps invalid project %s without dispatching a launch', async (outcome, status) => {
+    const f = setup(),
+      protocol = launchProtocol(f);
+    const original = vi.mocked(f.source.facade.invoke).getMockImplementation()!;
+    vi.mocked(f.source.facade.invoke).mockImplementation(async (value, guard) => {
+      const request = f.source.facade.validate(value);
+      if (request.operation === 'team.project-context.read')
+        return { ok: false, code: 'invalid', outcome };
+      return original(value, guard);
+    });
+    const result = await f.post(`/api/teams/${encodeURIComponent(protocol.logical.key)}/launch`, {
+      cwd: '/TEST/missing-project',
+      command: identity('TEST-invalid-project'),
+      savedSettingsFingerprint: protocol.revision,
+    });
+    expect(result.statusCode).toBe(status);
+    expect(result.json()).toMatchObject({ code: 'invalid', outcome });
+    expect(protocol.calls.some((call) => call.operation === 'team.launch.start')).toBe(false);
+    expect(f.legacy.launchTeam).not.toHaveBeenCalled();
+  });
+
   it('invalidates the captured HTTP adapter on server closure', async () => {
     const source = capturedHostTeamReadsFixture(),
       app = Fastify();
