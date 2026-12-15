@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Nog {{remaining}} {{unit}}",
+    "unlimitedAllowance": "Onbeperkt {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Opties voor gevorderde gebruikers: configuratie exporteren/importeren, standaardwaarden resetten en ruwe configuratie bewerken.",

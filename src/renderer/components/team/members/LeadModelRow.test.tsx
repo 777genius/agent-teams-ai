@@ -238,9 +238,35 @@ describe('LeadModelRow', () => {
     const onProviderChange = vi.fn();
     const onModelChange = vi.fn();
     const onRuntimeSelectionChange = vi.fn();
+    const onSyncModelsWithTeammatesChange = vi.fn();
     const { host, root } = renderLeadModelRow({
       onProviderChange,
       onModelChange,
+      onRuntimeSelectionChange,
+      onSyncModelsWithTeammatesChange,
+    });
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[aria-label="anthropic provider, opus"]')!.click()
+    );
+    const choice = Array.from(host.querySelectorAll('button')).find(
+      (button) => button.textContent === 'choose-gettok'
+    );
+    expect(choice).toBeDefined();
+    act(() => choice!.click());
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledBefore(onRuntimeSelectionChange);
+    expect(onRuntimeSelectionChange).toHaveBeenCalledExactlyOnceWith('opencode', 'native-only');
+    expect(onProviderChange).not.toHaveBeenCalled();
+    expect(onModelChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it('clears inherited relaunch sync when the visible sync checkbox is already off', () => {
+    const onSyncModelsWithTeammatesChange = vi.fn();
+    const onRuntimeSelectionChange = vi.fn();
+    const { host, root } = renderLeadModelRow({
+      syncModelsWithTeammates: false,
+      onSyncModelsWithTeammatesChange,
       onRuntimeSelectionChange,
     });
     act(() =>
@@ -251,9 +277,111 @@ describe('LeadModelRow', () => {
     );
     expect(choice).toBeDefined();
     act(() => choice!.click());
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledBefore(onRuntimeSelectionChange);
     expect(onRuntimeSelectionChange).toHaveBeenCalledExactlyOnceWith('opencode', 'native-only');
-    expect(onProviderChange).not.toHaveBeenCalled();
-    expect(onModelChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it.each([false, true])('normalizes a restored GetTok lead with sync=%s', (syncEnabled) => {
+    const onSyncModelsWithTeammatesChange = vi.fn();
+    const { host, root } = renderLeadModelRow({
+      providerId: 'opencode',
+      model: 'gateway-team-lead-0123456789ab/fixture-model',
+      gatewayBindings: {
+        teamName: 'alpha',
+        bindings: [
+          {
+            teamName: 'alpha',
+            memberName: 'team-lead',
+            profileId: 'profile',
+            profileDisplayName: 'GetTok',
+            gatewayUsageRef: 'ref-lead',
+            boundAt: '2026-12-06T00:00:00Z',
+            credentialStatus: 'ready',
+            managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+            managedSaved: true,
+            managed: {
+              kind: 'gettok',
+              accountId: '1',
+              grantId: 'grant-1',
+              bindingId: 'binding-lead',
+              keyId: '100',
+              revision: 1,
+              runtimeId: 'opencode',
+              modelId: 'fixture-model',
+            },
+          },
+        ],
+        boundMemberNames: new Set(['team-lead']),
+        pending: false,
+        error: null,
+        refresh: async () => undefined,
+      },
+      syncModelsWithTeammates: syncEnabled,
+      onSyncModelsWithTeammatesChange,
+    });
+    const sync = host.querySelector<HTMLInputElement>('#sync-models-with-lead');
+    expect(sync?.checked).toBe(false);
+    expect(sync?.disabled).toBe(true);
+    const help = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="GetTok requires a separate model and funding for each participant."]'
+    );
+    expect(help).not.toBeNull();
+    expect(help?.closest('[title]')).toBeNull();
+    act(() => help?.focus());
+    expect(document.activeElement).toBe(help);
+    expect(help?.getAttribute('data-state')).not.toBe('closed');
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledTimes(syncEnabled ? 1 : 0);
+    if (syncEnabled) expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledWith(false);
+    act(() => sync?.click());
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledTimes(syncEnabled ? 1 : 0);
+    act(() => root.unmount());
+  });
+
+  it('allows ordinary lead sync with the saved GetTok receipt staged for detach', () => {
+    const onSyncModelsWithTeammatesChange = vi.fn();
+    const { host, root } = renderLeadModelRow({
+      providerId: 'anthropic',
+      model: 'opus',
+      gatewayBindings: {
+        teamName: 'alpha',
+        bindings: [
+          {
+            teamName: 'alpha',
+            memberName: 'team-lead',
+            profileId: 'profile',
+            profileDisplayName: 'GetTok',
+            gatewayUsageRef: 'ref-lead',
+            boundAt: '2026-12-06T00:00:00Z',
+            credentialStatus: 'ready',
+            managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+            managedSaved: true,
+            managed: {
+              kind: 'gettok',
+              accountId: '1',
+              grantId: 'grant-1',
+              bindingId: 'binding-lead',
+              keyId: '100',
+              revision: 1,
+              runtimeId: 'opencode',
+              modelId: 'fixture-model',
+            },
+          },
+        ],
+        boundMemberNames: new Set(['team-lead']),
+        pending: false,
+        error: null,
+        refresh: async () => undefined,
+        isDetachStaged: () => true,
+      },
+      syncModelsWithTeammates: true,
+      onSyncModelsWithTeammatesChange,
+    });
+    const sync = host.querySelector<HTMLInputElement>('#sync-models-with-lead');
+    expect(sync?.checked).toBe(true);
+    expect(sync?.disabled).toBe(false);
+    expect(onSyncModelsWithTeammatesChange).not.toHaveBeenCalled();
     act(() => root.unmount());
   });
 

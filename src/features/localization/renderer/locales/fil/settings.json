@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} ang natitira",
+    "unlimitedAllowance": "Walang limitasyong {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Mga opsyon para sa power-user: i-export/i-import ang config, i-reset ang mga default, at raw na pag-edit ng configuration.",

@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} বাকি",
+    "unlimitedAllowance": "সীমাহীন {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-user সংক্রান্ত বিকল্প: এক্সপোর্ট করতে ব্যবহৃত কনফিগারেশন কনফিগারেশন, ডিফল্ট মান ও HOME কনফিগারেশন পুনরায় স্থাপন করা হবে।",

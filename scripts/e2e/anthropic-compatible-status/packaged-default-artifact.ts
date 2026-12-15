@@ -21,6 +21,14 @@ export interface DefaultArtifact {
   orchestrator: Fingerprint;
   renderer: string;
   rendererArtifact: Fingerprint;
+  host?: {
+    packageManifest: Fingerprint;
+    entry: Fingerprint;
+    nodeManifest: Fingerprint;
+    node: Fingerprint;
+    platform: string;
+    version: string;
+  };
 }
 interface Asset {
   file: string;
@@ -59,6 +67,48 @@ export async function defaultArtifact(executable: string): Promise<DefaultArtifa
       path.join(resources, 'app.asar.unpacked/out/renderer/index.html')
     ),
   };
+}
+
+/** Read the ordinary startup witness in this TEST profile; never inject or rewrite a selection. */
+export async function capturedPackagedClaude(userData: string, artifact: DefaultArtifact) {
+  const root = await realpath(path.join(userData, 'agent-backend', 'host'));
+  const readLocal = async (file: string, expected?: string) => {
+    const resolved = await realpath(file), relative = path.relative(root, resolved);
+    assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative));
+    const before = await lstat(file);
+    assert(before.isFile() && !before.isSymbolicLink() && before.size <= 8 * 1024 * 1024);
+    const bytes = await readFile(file);
+    const after = await lstat(file);
+    assert(before.dev === after.dev && before.ino === after.ino && before.size === after.size &&
+      before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs,
+    'Original startup witness changed during read');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (expected !== undefined) assert.equal(sha256, expected, 'Original startup witness changed');
+    return { value: JSON.parse(bytes.toString('utf8')), path: resolved, sha256 };
+  };
+  const pointer = await readLocal(path.join(root, 'current-selection.json'));
+  assert.equal(pointer.value.version, 1);
+  const descriptor = await readLocal(pointer.value.descriptor.path, pointer.value.descriptor.sha256);
+  assert.equal(descriptor.value.owners.length, 1);
+  const selected = descriptor.value.owners[0].profile.env;
+  const profile = await readLocal(selected.LEGACY_AGENT_HOST_PROFILE_PATH,
+    selected.LEGACY_AGENT_HOST_PROFILE_SHA256);
+  assert.equal(profile.value.processCustody?.kind, 'main-windows-v1');
+  const native = profile.value.runtime.providerTemplates.filter((row: { provider?: string }) => row.provider === 'claude');
+  assert.equal(native.length, 1);
+  const executable = await fingerprint(native[0].executable.path) as Fingerprint;
+  const relative = path.relative(await realpath(path.dirname(artifact.app.path)), executable.path);
+  assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative),
+    'The captured official SDK must come from this packaged candidate');
+  assert.equal(executable.sha256, native[0].executable.sha256);
+  const manifest = JSON.parse(await readFile(path.join(path.dirname(executable.path), 'package.json'), 'utf8'));
+  assert.equal(manifest.name, '@anthropic-ai/claude-agent-sdk-win32-' + process.arch);
+  assert.equal(path.basename(executable.path).toLowerCase(), 'claude.exe');
+  await readLocal(profile.path, profile.sha256);
+  await readLocal(descriptor.path, descriptor.sha256);
+  await readLocal(pointer.path, pointer.sha256);
+  return Object.freeze({ executable: Object.freeze(executable), sdkVersion: manifest.version,
+    descriptorSha256: descriptor.sha256, profileSha256: profile.sha256 });
 }
 
 async function inventory(directory: string, relative = ''): Promise<[string, string][]> {

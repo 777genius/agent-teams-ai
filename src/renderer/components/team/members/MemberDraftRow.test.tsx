@@ -330,6 +330,7 @@ describe('MemberDraftRow', () => {
         gatewayUsageRef: 'alice-ref',
         boundAt: '2026-12-06T00:00:00Z',
         credentialStatus: 'ready',
+        managedModelRoute: `gateway-alpha-alice-0123456789ab/${nativeMemberModel.id}`,
         managed: {
           kind: 'gettok',
           accountId: '1',
@@ -366,6 +367,7 @@ describe('MemberDraftRow', () => {
               getSnapshot: async (): Promise<GetTokSnapshot> => ({
                 sequence: 1,
                 phase: 'connected',
+                accountId: '1',
                 status: null,
                 models: [nativeMemberModel],
                 refreshing: false,

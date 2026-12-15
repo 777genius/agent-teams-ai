@@ -389,7 +389,10 @@ describe('pinned OpenCode V2 contract', () => {
 
 describe('native runtime discovery', () => {
   it.each([
+    ['1.16.0', true],
     ['1.18.35', true],
+    ['1.19.5', true],
+    ['1.99.12', true],
     ['2.0.0', true],
     ['opencode v2.0.32', true],
     ['2.0.21', true],

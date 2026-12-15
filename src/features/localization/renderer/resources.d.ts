@@ -2771,6 +2771,7 @@ export default interface Resources {
       "externalAgentConnection": {
         "addressChanges": "If the address changes after a restart, remove the old server entry from your client, then register the new command or address shown here.",
         "advanced": "Advanced: UI access and diagnostics",
+        "authenticatedOtherInstructions": "Add a Streamable HTTP server in your client using this URL and Authorization header. Copy setup to include the private connection credential.",
         "cdpDescription": "Optional. Local processes gain full access to the app interface and its exposed APIs; the browser endpoint can see other app targets. Enabling or disabling requires restarting the app.",
         "cdpEnableHint": "Enable this to connect both MCP and the interface. A regular app launch requires a restart.",
         "cdpError": "Interface access is unavailable. Check diagnostics or restart the app.",
@@ -2781,6 +2782,7 @@ export default interface Resources {
         "chooseClient": "Set up manually",
         "chooseMethod": "Choose how to connect",
         "cliInstructions": "Run this command in a macOS/Linux terminal or Windows PowerShell where your agent is installed.",
+        "codexConfigInstructions": "For Codex, copy this setup and add the TOML section to your user configuration. Keep the Authorization header private.",
         "confirmationBoth": "{{agentName}} reports it connected to both MCP and the interface (CDP). The app received this request through MCP; the client reports its name and CDP verification.",
         "confirmationClose": "Done",
         "confirmationDescription": "{{agentName}} reached this app through MCP and requested this confirmation. The agent name is supplied by the client.",
@@ -2791,6 +2793,7 @@ export default interface Resources {
         "copyCommand": "Copy command",
         "copyFailed": "Could not copy. Refresh the connection and try again.",
         "copyPrompt": "Copy connection prompt",
+        "copySetup": "Copy setup",
         "copyUnavailable": "The app connection changed or became unavailable. Wait for the current connection and try again.",
         "copyingPrompt": "Copying…",
         "dashboardLine1": "Connect AI",
@@ -2906,6 +2909,10 @@ export default interface Resources {
         },
         "title": "Startup"
       }
+    },
+    "getTok": {
+      "remainingAllowance": "{{remaining}} {{unit}} remaining",
+      "unlimitedAllowance": "Unlimited {{unit}}"
     },
     "notificationTriggers": {
       "add": {
@@ -3515,6 +3522,11 @@ export default interface Resources {
         "title": "Fast mode default",
         "unavailableForRuntime": "Fast mode is currently unavailable for this Anthropic runtime."
       },
+      "nativeNextPrompt": {
+        "description": "Suggests a next message in the composer after this provider's teammates reply. Uses extra model requests on your account. On by default; turn it off here. Applies to new teammate sessions after restarting Agent Teams.",
+        "error": "Could not save the setting.",
+        "title": "Next-message suggestions"
+      },
       "progress": {
         "applyingConnectionChanges": "Applying connection changes...",
         "refreshingProviderStatus": "Refreshing provider status...",
@@ -4092,6 +4104,7 @@ export default interface Resources {
         "creating": "Creating...",
         "finishSetup": "Finish team setup",
         "openExisting": "Open Existing Team",
+        "queued": "Creating when checks pass...",
         "skipPreflightAndCreate": "Skip preflight and create"
       },
       "conflict": {
@@ -4985,6 +4998,8 @@ export default interface Resources {
         "goToDashboard": "Go to Dashboard",
         "launchTeam": "Launch team",
         "launching": "Launching...",
+        "queuedLaunch": "Launching when checks pass...",
+        "queuedRelaunch": "Relaunching when checks pass...",
         "relaunchTeam": "Relaunch team",
         "relaunching": "Relaunching...",
         "saveChanges": "Save Changes",
@@ -5059,6 +5074,7 @@ export default interface Resources {
       "schedule": {
         "agentDescription": "When the team is off, runs an isolated agent. When live, creates an assigned task.",
         "execution": "Execution",
+        "executionLimitsNote": "These limits apply only to standalone one-shot runs. Tasks assigned to a running team do not use them.",
         "historicalPromptAcknowledged": "I've reviewed the saved prompt and separated any lasting instructions. Keep the old prompt, but never run it for scheduled work.",
         "historicalPromptReviewRequired": "Review the team's saved one-time instructions before scheduling. Clear or separate the old launch prompt first.",
         "labelOptional": "Label (optional)",
@@ -5123,6 +5139,28 @@ export default interface Resources {
         "retry": "Retry",
         "stopTeam": "Stop team",
         "stopping": "Stopping..."
+      },
+      "aggregate": {
+        "emptyTasks": "No loaded tasks match this view.",
+        "emptyTeams": "No loaded teams match this view.",
+        "loadedCount": "{{count}} loaded",
+        "loadedTasks": "Loaded tasks",
+        "loadedTrash": "Trash ({{count}} loaded)",
+        "openTeam": "Open {{name}}",
+        "partialTasks": "Some tasks could not be loaded",
+        "partialTeams": "Some teams could not be loaded",
+        "refresh": "Refresh",
+        "staleDescription": "Previously loaded results remain visible. Their counts may be out of date.",
+        "staleTasks": "Tasks could not be refreshed",
+        "staleTeams": "Teams could not be refreshed",
+        "tasksDescription": "Showing loaded tasks only. Counts and filters do not include unavailable results.",
+        "teamsDescription": "Showing loaded teams only. Counts and filters do not include unavailable results.",
+        "unavailableOwners_one": "{{count}} unavailable owner; team count unknown",
+        "unavailableOwners_other": "{{count}} unavailable owners; team count unknown",
+        "unavailableTeams_one": "{{count}} unavailable team",
+        "unavailableTeams_other": "{{count}} unavailable teams",
+        "unknown": "Unknown",
+        "unknownTasks": "Task counts unavailable"
       },
       "deleteDraft": {
         "cancelLabel": "Cancel",
@@ -5586,6 +5624,11 @@ export default interface Resources {
         "reusedCrossTeamRequest": "Reused recent cross-team request",
         "teamOffline": "offline"
       },
+      "suggestions": {
+        "dismiss": "Dismiss suggestion",
+        "insert": "Insert",
+        "tab": "Tab"
+      },
       "teamSelector": {
         "current": "current",
         "offline": "offline",
@@ -5846,6 +5889,13 @@ export default interface Resources {
         "optionalLabel": "Fast mode (optional)",
         "runtimeBackedHint": "Fast mode is runtime-backed and only unlocks when the resolved Anthropic launch model supports it."
       },
+      "getTokApplyMode": "Choose a model to apply this mode.",
+      "getTokOrdinaryActivate": "Use {{provider}}",
+      "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove GetTok funding. Confirm to switch providers.",
+      "getTokProfileNamesUnavailable": "Profile names are unavailable. Refresh the catalog before choosing a model.",
+      "getTokProfileNoModels": "No eligible models are available for this mode.",
+      "getTokProfileReselect": "Choose a usage mode, then select a model for this participant.",
+      "getTokUsageMode": "Usage mode",
       "label": "Model (optional)",
       "localModels": {
         "addAndTest": "Add and test",
@@ -6560,6 +6610,10 @@ export default interface Resources {
         "starting": "Starting"
       }
     },
+    "queuedSubmit": {
+      "draftChanged": "The form changed, so the waiting action was cancelled. Click again to continue.",
+      "timeout": "The checks took too long, so the waiting action was cancelled. Click again to retry."
+    },
     "review": {
       "conflict": {
         "cancel": "Cancel",
@@ -6936,6 +6990,7 @@ export default interface Resources {
         "searchPlaceholder": "Search teams"
       },
       "title": "Review flow",
+      "unavailable": "Settings for {{count}} team or owner could not be read. Retry before editing those teams.",
       "unreadable": {
         "heading": "Teams with unreadable settings ({{count}})"
       },
@@ -7043,7 +7098,9 @@ export default interface Resources {
       "status": {
         "active": "Active",
         "disabled": "Disabled",
-        "paused": "Paused"
+        "hostUnsupported": "Host scheduling unavailable",
+        "paused": "Paused",
+        "saved": "Saved"
       },
       "title": "Schedules"
     },

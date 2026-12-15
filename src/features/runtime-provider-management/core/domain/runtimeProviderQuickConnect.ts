@@ -23,18 +23,37 @@ export type RuntimeProviderQuickPlanState =
 
 const MINIMUM_OPENCODE_PROVIDER_OAUTH_VERSION = [1, 15, 7] as const;
 
-/** A managed install or update cannot change the binary that a binary override selects. */
+/** An explicit override remains selected; a current Host source supports managed future launches. */
 export function canManagedInstallChangeOpenCodeRuntime(
   runtimeStatus: OpenCodeRuntimeStatus | null
 ): boolean {
-  return runtimeStatus?.source !== 'override';
+  return (
+    runtimeStatus?.source !== 'override' &&
+    (runtimeStatus?.source !== 'captured-host' || runtimeStatus.sourceRevision !== undefined)
+  );
+}
+
+/** Presentation of an attested V1 engine never invents a selecting CLI version. */
+export function isCapturedOpenCodeV1Runtime(runtimeStatus: OpenCodeRuntimeStatus | null): boolean {
+  return (
+    runtimeStatus?.installed === true &&
+    runtimeStatus.state === 'ready' &&
+    runtimeStatus.source === 'captured-host' &&
+    runtimeStatus.nativeGeneration === 'v1' &&
+    runtimeStatus.version === undefined &&
+    runtimeStatus.engineVersion === undefined &&
+    runtimeStatus.v2Support === undefined &&
+    runtimeStatus.compatibleV2Version === undefined &&
+    runtimeStatus.v2Maintenance === undefined
+  );
 }
 
 export function isOpenCodeRuntimeUsable(runtimeStatus: OpenCodeRuntimeStatus | null): boolean {
   return (
-    runtimeStatus?.installed === true &&
-    runtimeStatus.v2Support !== 'required' &&
-    isOpenCodeVersionServedByRuntime(runtimeStatus.version)
+    isCapturedOpenCodeV1Runtime(runtimeStatus) ||
+    (runtimeStatus?.installed === true &&
+      runtimeStatus.v2Support !== 'required' &&
+      isOpenCodeVersionServedByRuntime(runtimeStatus.version))
   );
 }
 
@@ -70,6 +89,13 @@ export function resolveOpenCodeQuickConnectGate(input: {
     return 'installing';
   }
   if (
+    runtimeStatus?.state === 'failed' &&
+    runtimeStatus.error ===
+      'OpenCode is installed locally. Restart the app to make it available for teams.'
+  ) {
+    return 'error';
+  }
+  if (
     (runtimeStatus?.state === 'ready' || runtimeStatus?.state === 'failed') &&
     isOpenCodeRuntimeUsable(runtimeStatus)
   ) {
@@ -102,10 +128,12 @@ export function resolveOpenCodeQuickConnectGate(input: {
  * version or binary after an update) means earlier directory reads describe
  * another runtime and must not be reused.
  */
-export function resolveOpenCodeQuickConnectRuntimeRevision(input: {
-  gate: RuntimeProviderQuickConnectGate;
-  runtimeStatus: OpenCodeRuntimeStatus | null;
-}): string | null {
+export function resolveOpenCodeQuickConnectRuntimeRevision<
+  T extends Pick<
+    OpenCodeRuntimeStatus,
+    'version' | 'binaryPath' | 'sourceRevision' | 'nativeGeneration'
+  >,
+>(input: { gate: RuntimeProviderQuickConnectGate; runtimeStatus: T | null }): string | null {
   const { gate, runtimeStatus } = input;
   if (!runtimeStatus || gate === 'checking' || gate === 'installing') {
     return null;
@@ -113,7 +141,13 @@ export function resolveOpenCodeQuickConnectRuntimeRevision(input: {
   if (gate !== 'ready') {
     return 'unavailable';
   }
-  return JSON.stringify(['ready', runtimeStatus.version ?? null, runtimeStatus.binaryPath ?? null]);
+  return JSON.stringify([
+    'ready',
+    runtimeStatus.version ?? null,
+    runtimeStatus.binaryPath ?? null,
+    ...(runtimeStatus.sourceRevision ? [runtimeStatus.sourceRevision] : []),
+    ...(runtimeStatus.nativeGeneration ? [runtimeStatus.nativeGeneration] : []),
+  ]);
 }
 
 export function isOAuthCredentialHint(authHint: string | null | undefined): boolean {

@@ -10,6 +10,7 @@ import { stopTeamWithVerifiedEscalation } from '../lifecycle/stopTeamWithVerifie
 
 import { TeamBudgetStopObserver } from './TeamBudgetStopObserver';
 
+import type { TeamBudgetStopPorts } from './TeamBudgetStopObserver';
 import type {
   TokenUsageBudgetSettingsDto,
   TokenUsageBudgetStatusDto,
@@ -157,11 +158,13 @@ export function createTeamBudgetControls(
   getReader: () => TeamBudgetReader | null,
   runtime: TeamBudgetRuntime,
   getNotificationFlags: () => TeamBudgetNotificationFlags,
-  warn: (message: string, error: unknown) => void
+  warn: (message: string, error: unknown) => void,
+  captureRuntime?: TeamBudgetStopPorts['captureRuntime']
 ) {
   const { read, resolveBudgetAliases, projectContexts } = createBudgetAccess(getReader);
   const observer = new TeamBudgetStopObserver({
     readCurrentStatus: async () => read().getBudgetStatus(),
+    captureRuntime,
     aliveTeams: () => runtime.getAliveTeams(),
     resolveRuntimeNames: async (logicalTeam) => {
       const { candidates, refused } = await projectContexts().listOwnedStopCandidates(logicalTeam);

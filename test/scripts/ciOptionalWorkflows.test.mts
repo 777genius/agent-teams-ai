@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { matchesGlob } from 'node:path';
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, matchesGlob } from 'node:path';
 import { test } from 'node:test';
+import { compileFunction, runInNewContext } from 'node:vm';
 
 import {
+  evaluateWorkflowValue,
+  HOST_EMULATED_SUPERSESSION_GROUP,
   RUN_SUPERSESSION_POLICY,
   SUPERSESSION_CANCEL,
   SUPERSESSION_GROUP,
 } from '../workflows/runSupersession.mts';
+import type { ExpressionContext } from '../workflows/runSupersession.mts';
+import { supplementalNativeJobs, withoutProvenNativeJobs } from '../../scripts/ci/ci-feedback-native-jobs.mts';
+import type { NativeProofMode } from '../../scripts/ci/ci-feedback-native-jobs.mts';
+import { nativeProofFixture } from './ciNativeProofFixture.mts';
 
 const deferredJobs = {
   codeql: 'analyze',
@@ -33,10 +41,10 @@ for (const [name, job] of Object.entries(deferredJobs)) {
     const trigger = source.split('\njobs:')[0];
     assert.match(
       trigger,
-      /pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/
+      /pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/
     );
     assert.match(trigger, /workflow_dispatch:/);
-    const body = source.split(`\n  ${job}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0];
+    const body = source.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
     assert.ok(body, `Missing ${job}`);
     assert.match(
       body,
@@ -51,7 +59,7 @@ test('Windows console Electron GUI stages pinned prerequisites before boot', () 
   const lines = workflow('windows-teammate-console-native').split('\n');
   const start = lines.indexOf('  windows-electron-console:');
   assert.ok(start >= 0, 'Windows Electron E2E job missing');
-  const nextJob = lines.findIndex((line, i) => i > start && /^  [\w-]+:\s*$/.test(line));
+  const nextJob = lines.findIndex((line, i) => i > start && /^ {2}[\w-]+:\s*$/.test(line));
   const job = lines.slice(start, nextJob < 0 ? lines.length : nextJob);
   const env = job.indexOf('    env:');
   const steps = job.indexOf('    steps:');
@@ -59,7 +67,7 @@ test('Windows console Electron GUI stages pinned prerequisites before boot', () 
   assert.ok(job.slice(env + 1, steps).includes('      AGENT_TEAMS_INSTALL_PROFILE: node-ci'),
     'The installer must inherit the node-ci profile');
   const commands = job.flatMap((line) => {
-    const match = /^        run: (.+)$/.exec(line);
+    const match = /^ {8}run: (.+)$/.exec(line);
     return match && match[1] !== '|' ? [match[1]] : [];
   });
   let previous = -1;
@@ -92,9 +100,9 @@ test('native packaged dispatch guards remain intact', () => {
 });
 
 test('security schedules and main push triggers remain available', () => {
-  assert.match(workflow('codeql'), /schedule:\n    - cron:/);
+  assert.match(workflow('codeql'), /schedule:\n {4}- cron:/);
   for (const name of ['codeql', 'codex-runtime-smoke', 'runtime-bootstrap-smoke', 'windows-teammate-console-native']) {
-    assert.match(workflow(name), /push:\n    branches: \[main\]/);
+    assert.match(workflow(name), /push:\n {4}branches: \[main\]/);
   }
 });
 
@@ -109,6 +117,97 @@ test('automatic checks use the canonical run supersession policy verbatim', () =
   }
 });
 
+test('only Host Desktop retains its exact isolated v2 namespace and canonical cancellation', () => {
+  assert.deepEqual(RUN_SUPERSESSION_POLICY.isolatedV2, ['host-emulated-acceptance']);
+  const trigger = workflow('host-emulated-acceptance').split('\njobs:')[0]
+    .replace(/^ {2}#[^\n]*\n/gm, '');
+  const isolatedConcurrency = `\nconcurrency:\n  group: ${HOST_EMULATED_SUPERSESSION_GROUP}\n  cancel-in-progress: ${SUPERSESSION_CANCEL}\n`;
+  assert.ok(trigger.includes(isolatedConcurrency), 'Host Desktop must retain the one exact migrated namespace');
+  assert.ok(!trigger.includes(canonicalConcurrency), 'the obsolete v1 group must not be restored');
+});
+
+test('Host Review verifies the complete real sentinel journal even with no provider invocation', () => {
+  const source = workflow('host-emulated-acceptance');
+  const start = source.indexOf('            // Provider-free original UI proofs');
+  const end = source.indexOf('            const proof =', start);
+  assert.ok(start >= 0 && end > start, 'original census qualification branch missing');
+  const branch = source.slice(start, end);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-review-census-')));
+  const log = join(root, 'sentinel-invocations.ndjson');
+  const receipt = (rows: Record<string, unknown>[], preQuitCount = rows.length) => ({
+    sentinel: rows.slice(0, preQuitCount), preQuitSentinelCount: preQuitCount,
+    finalSentinelCensus: {
+      invocations: rows, legacyForkInvocations: 0, preQuitCount,
+      postQuitOrCleanupInvocations: rows.slice(preQuitCount),
+      refusedInvocations: rows.filter(row => row.allowed !== true),
+    },
+  });
+  const verify = (mode: string, value: ReturnType<typeof receipt>) => compileFunction(branch,
+    ['mode', 'receipt', 'root', 'assert', 'join', 'lstatSync', 'realpathSync', 'readFileSync']
+  )(mode, value, root, assert, join, lstatSync, realpathSync, readFileSync);
+  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui'];
+  try {
+    writeFileSync(log, '');
+    for (const mode of providerFree) verify(mode, receipt([]));
+    for (const mode of ['team-ui', 'emulated-management-ui', 'native-review-ui']) {
+      assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
+    }
+    const rows = [{ executable: 'opencode', allowed: true }, { executable: 'shell-env', allowed: true }];
+    writeFileSync(log, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    for (const mode of providerFree) {
+      verify(mode, receipt(rows, 1));
+      assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
+      const mismatch = receipt(rows, 1);
+      mismatch.finalSentinelCensus.postQuitOrCleanupInvocations = [];
+      assert.throws(() => verify(mode, mismatch), { code: 'ERR_ASSERTION' });
+    }
+    for (const row of [{ executable: 'claude-multimodel', allowed: true }, { executable: 'opencode', allowed: false }]) {
+      writeFileSync(log, JSON.stringify(row) + '\n');
+      for (const mode of providerFree) assert.throws(() => verify(mode, receipt([row])), { code: 'ERR_ASSERTION' });
+    }
+    rmSync(log);
+    for (const mode of providerFree) assert.throws(() => verify(mode, receipt([])), { code: 'ENOENT' });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('existing Darwin V2 UI lanes declare an exact TEST candidate without product admission', () => {
+  const source = workflow('host-emulated-acceptance');
+  const matrix = source.slice(source.indexOf('      matrix:'), source.indexOf('    defaults:'));
+  const rows = matrix.split(/\n {10}- lane: /).slice(1);
+  const lanes = ['opencode-v2-review', 'opencode-v2-quit-active', 'opencode-v2-quit-pending-open',
+    'opencode-v2-resume', 'opencode-v2-chat-attachments'];
+  const candidates = rows.filter(row => row.includes('candidate-build:'));
+  assert.deepEqual(candidates.map(row => row.split('\n')[0]), lanes);
+  for (const row of candidates) assert.match(row,
+    /\n {12}runner: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: 24H241\n/);
+  const prepare = source.split('      - name: Prepare exact OpenCode V2 Bun and engine graph\n')[1]?.split('\n      - name:')[0];
+  assert.ok(prepare);
+  assert.match(prepare, /OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: \$\{\{ matrix\.candidate-build \}\}/);
+  const staging = readFileSync(new URL('../../scripts/legacy-agent-host/prepare-opencode-v2-native.ts', import.meta.url), 'utf8');
+  const start = staging.indexOf('      const productAdmitted = isQualifiedDarwinBuild(osBuild);');
+  const end = staging.indexOf("      evidence.stage = 'native-artifact';", start);
+  assert.ok(start >= 0 && end > start);
+  const qualify = (candidate: string | undefined) => {
+    const env = { OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED: '1' }, evidence: Record<string, unknown> = {};
+    runInNewContext(staging.slice(start, end), { assert, env, evidence, osBuild: '24H241',
+      isQualifiedDarwinBuild: () => false,
+      process: { arch: 'arm64', env: { OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: candidate } } });
+    return { env, evidence };
+  };
+  const nativeWorkflow = workflow('opencode-v2-stage1-preflight');
+  const nativeJob = nativeWorkflow.split('\n  embedded-v2-native-host:\n')[1]?.split('\n    env:\n')[0];
+  assert.ok(nativeJob);
+  const nativeCandidate = nativeJob.match(
+    /\n {10}- os: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: (\S+)\n/
+  )?.[1];
+  assert.equal(qualify(nativeCandidate).env.OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED, '0');
+  for (const candidate of [undefined, '24H232']) assert.throws(() => qualify(candidate), { code: 'ERR_ASSERTION' });
+  assert.deepEqual(qualify('24H241'), { env: {
+    OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED: '0', OPENCODE_V2_EMBEDDED_DARWIN_CANDIDATE_BUILD: '24H241',
+    OPENCODE_V2_EMBEDDED_DARWIN_CANDIDATE_ARCH: 'arm64',
+  }, evidence: { productTupleAdmitted: false } });
+});
+
 test('policy tests run before main CI planning, without dependency installation', () => {
   const source = workflow('ci').split('\n  feedback:')[0];
   assert.match(source, /node --test test\/scripts\/ciOptionalWorkflows.test.mts/);
@@ -118,15 +217,197 @@ test('policy tests run before main CI planning, without dependency installation'
   assert.doesNotMatch(source, /Install dependencies/);
 });
 
+for (const [name, dispatchInput] of [
+  ['stage1-desktop', 'stage1_desktop'],
+  ['stage1-process-qualification', 'stage1_process_qualification'],
+] as const) {
+  test(`${name}: native qualification follows the authenticated CI plan`, () => {
+    const body = workflow('ci').split(`\n  ${name}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+    const condition = body?.match(/\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/)?.[1];
+    assert.ok(body && condition, `Missing original ${name} selection`);
+    const repository = '777genius/agent-teams-ai';
+    const pull = {
+      draft: false,
+      base: { ref: 'feat/provider-migration-stage-1' },
+      head: { ref: 'fix/stage1-proof', repo: { full_name: repository } },
+    };
+    const github = {
+      repository,
+      event_name: 'pull_request',
+      event: { action: 'synchronize', pull_request: pull },
+    };
+    const full = { full: 'true', metadata: 'false' };
+    const selected = (
+      outputs: Record<string, string> = full,
+      context: ExpressionContext = {}
+    ) => evaluateWorkflowValue(`\${{ ${condition} }}`, {
+      github, inputs: {}, needs: { plan: { result: 'success', outputs } }, ...context,
+    });
+    const edit = (changes: ExpressionContext) => ({
+      github: { ...github, event: { ...github.event, action: 'edited', changes } },
+    });
+    assert.equal(selected({ full: 'false', metadata: 'true' }, edit({ body: { from: 'Old body' } })),
+      false, 'authenticated metadata must not duplicate original native qualification');
+    assert.equal(selected({ full: 'true', metadata: 'true' }), false);
+    assert.equal(selected({ full: 'false', metadata: 'false' }), false);
+    assert.equal(selected({}), false, 'missing planning output cannot admit native work');
+    assert.match(body, /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
+    for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']) {
+      assert.equal(selected(full, {
+        github: { ...github, event: { ...github.event, action } },
+      }), true, `ready ${action} retains original native selection`);
+    }
+    for (const changes of [
+      { base: { ref: { from: 'main' } } },
+      { body: { from: 'Old body' }, unknown: {} },
+      { body: { from: 'Old body' } },
+    ]) {
+      assert.equal(selected(full, edit(changes)), true,
+        'retarget, unknown edit and rejected-producer full fallback still qualify code');
+    }
+    const withPull = (value: typeof pull) => ({
+      github: { ...github, event: { ...github.event, pull_request: value } },
+    });
+    assert.equal(selected(full, withPull({ ...pull, draft: true })), false);
+    assert.equal(selected(full, withPull({ ...pull, base: { ref: 'main' } })), false);
+    const integration = { ...pull, base: { ref: 'main' },
+      head: { ...pull.head, ref: 'feat/provider-migration-stage-1' } };
+    assert.equal(selected(full, withPull(integration)), true);
+    assert.equal(selected(full, withPull({ ...integration,
+      head: { ...integration.head, repo: { full_name: 'contributor/agent-teams-ai' } } })), false);
+    const dispatch = { github: { ...github, event_name: 'workflow_dispatch' } };
+    assert.equal(selected(full, dispatch), false);
+    assert.equal(selected(full, { ...dispatch, inputs: { [dispatchInput]: false } }), false);
+    assert.equal(selected(full, { ...dispatch, inputs: { [dispatchInput]: true } }), true);
+  });
+}
+
+test('native proof roster matches actual PR selectors and original receipt steps', () => {
+  const repository = '777genius/agent-teams-ai';
+  const stage1 = 'feat/provider-migration-stage-1';
+  const frontend = 'feat/provider-host-frontend-parity-20261112';
+  const cases: [string, string, string, number, boolean][] = [
+    ['ordinary', 'main', 'fix/ci', 12, true],
+    ['integration child', stage1, 'fix/ci', 1310, true],
+    ['integration fork', stage1, 'fix/ci', 1310, false],
+    ['integration to main', 'main', stage1, 982, true],
+    ['integration fork to main', 'main', stage1, 982, false],
+    ['frontend base', frontend, 'fix/ci', 1220, true],
+    ['frontend head', 'feature/other', frontend, 1186, true],
+    ['explicit primary Codex route', 'feature/other', stage1, 982, true],
+    ['retained draft exception', frontend, 'fix/frontend-parity-completion-20261113', 1192, true],
+    ['retained draft wrong number', frontend, 'fix/frontend-parity-completion-20261113', 1193, true],
+    ['retained draft wrong base', 'feature/other', 'fix/frontend-parity-completion-20261113', 1192, true],
+    ['retained draft wrong head', frontend, 'fix/other', 1192, true],
+    ['retained draft fork', frontend, 'fix/frontend-parity-completion-20261113', 1192, false],
+  ];
+  const run = { id: 100, run_attempt: 1, head_sha: 'a'.repeat(40), updated_at: '2026-11-26T02:00:00Z' };
+  for (const mode of ['full', 'draft', 'metadata'] as NativeProofMode[]) {
+    for (const [label, base, head, number, sameRepository] of cases) {
+      const pr = { number, draft: mode === 'draft', base: { ref: base },
+        head: { ref: head, repo: { full_name: sameRepository ? repository : 'contributor/agent-teams-ai' } } };
+      const actual = nativeProofFixture(pr, run, mode);
+      const expected = supplementalNativeJobs(pr, repository, mode);
+      assert.deepEqual(actual.jobs.map(({ name, conclusion }) => ({ name, conclusion })),
+        expected.map(({ name, conclusion }) => ({ name, conclusion })), `${mode}: ${label}`);
+      for (const selected of expected) {
+        const actualJob = actual.jobs.find((job) => job.name === selected.name)!;
+        const steps = actualJob.steps as { name: string }[];
+        for (const name of selected.requiredSteps) {
+          assert.equal(steps.filter((step) => step.name === name).length, 1,
+            `${selected.name}: mandatory original step must be unconditional or always(): ${name}`);
+        }
+      }
+      const gate = { name: 'Full qualification', conclusion: mode === 'draft' ? 'failure' : 'success',
+        steps: [...actual.gateSteps, { name: 'Require complete current-code qualification',
+          status: 'completed', conclusion: mode === 'draft' ? 'failure' : mode === 'metadata' ? 'skipped' : 'success' }] };
+      assert.deepEqual(withoutProvenNativeJobs([...actual.jobs, gate], run, pr, repository, mode, true),
+        [gate], `${mode}: ${label}: native normalization preserves the original core gate outcome`);
+    }
+  }
+});
+
+test('selected native Desktop acceptance is required by the existing Full qualification', () => {
+  const source = workflow('ci');
+  const job = source.split('\n  retained-opencode-coexistence:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
+  const gate = source.split('\n  full-qualification:\n')[1];
+  assert.ok(job && gate);
+  const selectedJob = job.match(/\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/)?.[1].trim();
+  const selectedGate = gate.match(/Require selected retained V1 and Host V2 native Desktop qualification\n {8}if: >-\n([\s\S]*?)\n {8}env:/)?.[1].trim();
+  assert.ok(selectedJob && selectedGate);
+  assert.equal(selectedJob.replace(/\s+/g, ' '), selectedGate.replace(/\s+/g, ' '),
+    'job selection and required-outcome selection cannot diverge');
+  assert.match(selectedJob, /needs\.plan\.outputs\.full == 'true'/);
+  assert.match(selectedJob, /needs\.plan\.outputs\.reuse == 'false'/);
+  assert.match(selectedJob, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(gate, /needs:\s*\[[\s\S]*?retained-opencode-coexistence[\s\S]*?\]/);
+  assert.match(gate, /RETAINED_COEXISTENCE_RESULT: \$\{\{ needs\.retained-opencode-coexistence\.result \}\}/);
+  assert.match(gate, /run: test "\$RETAINED_COEXISTENCE_RESULT" = success/);
+  assert.doesNotMatch(job.split('\n    steps:\n')[0], /\$\{\{\s*runner\./,
+    'runner context is unavailable before a job is allocated');
+  assert.match(job, /printf 'TMPDIR=%s\\n' "\$RUNNER_TEMP" >> "\$GITHUB_ENV"/);
+  assert.doesNotMatch(job, /continue-on-error:/);
+  assert.match(job, /OPENCODE_V1_V2_COEXISTENCE_GO: '1'/);
+  assert.match(job, /dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --retained-opencode-coexistence/);
+  const retainedSession = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
+  assert.match(retainedSession, /const retainedOpenCode = process\.argv\.includes\('--retained-opencode-coexistence'\);/);
+  assert.match(retainedSession,
+    /if \(retainedOpenCode\) \{\s*assert\.equal\(process\.env\.OPENCODE_V1_V2_COEXISTENCE_GO, '1'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--retained-opencode-coexistence'\]\);/);
+  assert.match(retainedSession,
+    /const harness = start\(process\.execPath, hostSkills \? \[\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-backend-smoke\.ts', import\.meta\.url\)\),\s*\] : retainedOpenCode \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
+  assert.match(retainedSession,
+    /const exitCode = await new Promise<number>\(\(resolve\) => \{\s*harness\.once\('error', \(\) => resolve\(1\)\);\s*harness\.once\('exit', \(code\) => resolve\(code \?\? 1\)\);\s*\}\);\s*process\.exitCode = exitCode;/);
+  assert.match(job, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);
+  assert.match(job, /path: \.runtime-download\/TEST-retained-runtime-source/);
+  assert.match(job, /repository: 777genius\/agent_teams_orchestrator\n {10}ref: f5c69c2e9024ffc36a5db5eafe30f53539b52f62/);
+  assert.match(job, /assert\.equal\(commit, 'f5c69c2e9024ffc36a5db5eafe30f53539b52f62'\)/);
+  assert.match(job, /assert\.equal\(commit, lock\.opencodeV2Delivery\['linux-x64'\]\.sourceCommit\)/);
+  assert.doesNotMatch(job, /steps\.retained-source\.outputs\./,
+    'the stock helper checkout must never accept a source-derived repository or ref');
+  const sqlite = job.split('      - name: Rebuild original SQLite for the pinned Electron ABI\n')[1]?.split('\n      - name:')[0];
+  assert.ok(sqlite);
+  assert.match(sqlite, /require\('electron\/package\.json'\)\.version, '44\.10\.1'/);
+  assert.match(sqlite, /pnpm exec electron-rebuild --module-dir \. --force --only better-sqlite3 --version 44\.10\.1/);
+  assert.doesNotMatch(sqlite, /--input-type/, 'node-gyp file children cannot inherit a stdin-only Node input type');
+  const account = source.split('\n  codex-login-desktop:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
+  const selectedAccount = account?.match(/\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/)?.[1].trim();
+  const requiredAccount = gate.match(/Require selected Codex login and protocol-peer schedule qualification\n {8}if: >-\n([\s\S]*?)\n {8}env:/)?.[1].trim();
+  assert.ok(selectedAccount && requiredAccount);
+  assert.equal(selectedAccount.replace(/\s+/g, ' '), requiredAccount.replace(/\s+/g, ' '),
+    'every selected Codex login/protocol-peer schedule run must succeed for the aggregate gate');
+  assert.match(selectedAccount, /github\.event_name == 'workflow_dispatch' && inputs\.stage1_desktop/);
+  assert.match(selectedAccount, /github\.event\.pull_request\.number == 982/);
+  assert.match(selectedAccount, /github\.event\.pull_request\.head\.ref == 'feat\/provider-migration-stage-1'/);
+  assert.match(selectedAccount, /github\.event\.pull_request\.draft == false/);
+  assert.match(selectedAccount, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(gate, /needs:\s*\[[\s\S]*?codex-login-desktop[\s\S]*?\]/);
+  assert.match(gate, /CODEX_LOGIN_RESULT: \$\{\{ needs\.codex-login-desktop\.result \}\}/);
+  assert.match(gate, /run: test "\$CODEX_LOGIN_RESULT" = success/);
+  assert.doesNotMatch(account!, /continue-on-error:/);
+  assert.match(account!, /uses: \.\/\.github\/actions\/prepare-host-emulated-inputs/);
+  assert.match(account!, /emulated-codex-login-ui emulated-claude-runtime-ui emulated-codex-runtime-ui/);
+  assert.doesNotMatch(account!, /LEGACY_DESKTOP_CODEX_PATH|LEGACY_DESKTOP_PROOF_MODE: ['"]codex-login-ui['"]|codex-account-auth/,
+    'native schedule qualification must not enable native Desktop vendor authentication');
+  const schedules = account!.split('      - name: Verify finite native Claude and Codex scheduled runs\n')[1]?.split('\n      - name:')[0];
+  assert.ok(schedules, 'the original P04/P10 native schedule proof remains mandatory when this job is selected');
+  assert.match(schedules, /spawnSync\(process\.execPath, \['--test', 'packages\/legacy-agent-host\/tests\/scheduled-run-host\.native\.ts'\]/);
+  assert.match(schedules, /LEGACY_SCHEDULE_NATIVE_GO: '1', LEGACY_SCHEDULE_SOURCE_HEAD: process\.env\.CODEX_LOGIN_SOURCE_HEAD/);
+  assert.match(schedules, /assert\.equal\(run\.error, undefined\); assert\.equal\(run\.status, 0\)/);
+  assert.match(schedules, /for \(const provider of \['claude', 'codex'\]\)/);
+  assert.match(schedules, /assert\.equal\(receipt\.status, 'PASS'\); assert\.equal\(receipt\.provider, provider\)/);
+  assert.match(schedules, /assert\.equal\(receipt\.sourceHead, process\.env\.CODEX_LOGIN_SOURCE_HEAD\)/);
+  assert.match(schedules, /assert\.equal\(receipt\.cleanup, true\); assert\.equal\(receipt\.frozen, true\)/);
+});
+
 test('GitHub Pages: production deployment requires the main branch', () => {
   const source = workflow('landing');
   const mainOnly = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'";
-  assert.match(source, /  workflow_dispatch:\n/);
+  assert.match(source, / {2}workflow_dispatch:\n/);
   for (const location of [
     /- uses: actions\/configure-pages@v6\n\s+if: ([^\n]+)/,
     /- uses: actions\/upload-pages-artifact@v5\n\s+if: ([^\n]+)/,
-    /\n  deploy:\n[\s\S]*?\n    if: ([^\n]+)/,
-    /\n  smoke:\n[\s\S]*?\n    if: ([^\n]+)/,
+    /\n {2}deploy:\n[\s\S]*?\n {4}if: ([^\n]+)/,
+    /\n {2}smoke:\n[\s\S]*?\n {4}if: ([^\n]+)/,
   ]) {
     assert.equal(source.match(location)?.[1], mainOnly);
   }
@@ -142,14 +423,14 @@ function pathsForTrigger(name: string, event: 'pull_request' | 'push'): string[]
   const lines = workflow(name).split('\n');
   const start = lines.indexOf('  ' + event + ':');
   assert.ok(start >= 0, name + ': missing ' + event);
-  const end = lines.findIndex((line, i) => i > start && /^  [\w-]+:\s*$/.test(line));
+  const end = lines.findIndex((line, i) => i > start && /^ {2}[\w-]+:\s*$/.test(line));
   const block = lines.slice(start, end >= 0 ? end : lines.length);
   const paths = block.indexOf('    paths:');
   assert.ok(paths >= 0, name + ': missing path filter');
   const patterns: string[] = [];
   for (const line of block.slice(paths + 1)) {
     if (/^\s*(?:#.*)?$/.test(line)) continue;
-    const entry = /^      - (.+)$/.exec(line);
+    const entry = /^ {6}- (.+)$/.exec(line);
     if (!entry) break;
     const value = entry[1].trim();
     patterns.push(value.replace(/^(['"])(.*)\1$/, '$2'));
@@ -208,13 +489,13 @@ test('heavy team-history and template E2E defer Draft but run on Ready/main/manu
     const text = workflow(name);
     const trigger = text.split('\njobs:')[0];
     assert.match(trigger, /ready_for_review/);
-    const body = text.split('\n  ' + job + ':\n')[1]?.split(/\n  [\w-]+:\n/)[0];
+    const body = text.split('\n  ' + job + ':\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
     assert.ok(body, name + ': missing native E2E job');
     assert.ok(body.includes(gate), name + ': must defer Draft');
     assert.doesNotMatch(body, /continue-on-error:\s*true/);
   }
   assert.match(workflow('custom-team-templates-desktop-e2e'), /workflow_dispatch:/);
-  assert.match(workflow('project-scoped-team-history-desktop-e2e'), /  push:\n    branches: \[main\]/);
+  assert.match(workflow('project-scoped-team-history-desktop-e2e'), / {2}push:\n {4}branches: \[main\]/);
   assert.match(workflow('project-scoped-team-history-desktop-e2e'), /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
 });
 
@@ -225,18 +506,18 @@ test('packaged policy selection and result gate free native Linux runner capacit
     const start = source.indexOf('\n  ' + name + ':\n');
     assert.ok(start >= 0, name + ': missing job');
     const after = source.slice(start + name.length + 5);
-    const end = after.search(/\n  [a-z][\w-]*:\n/);
+    const end = after.search(/\n {2}[a-z][\w-]*:\n/);
     return end < 0 ? after : after.slice(0, end);
   };
   const scope = job('packaged-scope');
   const smoke = job('packaged-smoke');
   const gate = job('packaged-full-gate');
-  assert.match(scope, /^    runs-on: ubuntu-latest$/m);
-  assert.match(gate, /^    runs-on: ubuntu-latest$/m);
+  assert.match(scope, /^ {4}runs-on: ubuntu-latest$/m);
+  assert.match(gate, /^ {4}runs-on: ubuntu-latest$/m);
   assert.doesNotMatch(scope + gate, /vars\.CI_LINUX_RUNNER/);
   assert.match(scope, /node --test scripts\/ci\/packaged-ci-policy\.test\.mts/);
   assert.match(scope, /node scripts\/ci\/packaged-ci-cli\.mts classify/);
-  assert.match(smoke, /^    runs-on: \$\{\{ matrix\.runner \}\}$/m);
+  assert.match(smoke, /^ {4}runs-on: \$\{\{ matrix\.runner \}\}$/m);
   assert.match(smoke, /needs: packaged-scope/);
   assert.match(gate, /needs: \[packaged-scope, packaged-smoke\]/);
   assert.match(gate, /node scripts\/ci\/packaged-ci-cli\.mts gate/);
@@ -257,10 +538,10 @@ test('updater contract-only PR jobs do not reserve native Linux E2E runners', ()
     const start = source.indexOf(anchor);
     assert.ok(start >= 0, name + ': missing original PR contract check');
     const after = source.slice(start + anchor.length);
-    const next = after.search(/\n  [a-z][\w-]*:\n/);
+    const next = after.search(/\n {2}[a-z][\w-]*:\n/);
     const body = next < 0 ? after : after.slice(0, next);
-    assert.match(body, /^    if: github\.event_name == 'pull_request'$/m);
-    assert.match(body, /^    runs-on: ubuntu-latest$/m);
+    assert.match(body, /^ {4}if: github\.event_name == 'pull_request'$/m);
+    assert.match(body, /^ {4}runs-on: ubuntu-latest$/m);
     assert.doesNotMatch(body, /vars\.CI_LINUX_RUNNER/);
     assert.match(body, /pnpm typecheck/);
     assert.match(body, /pnpm lint:ci:files/);
@@ -268,10 +549,10 @@ test('updater contract-only PR jobs do not reserve native Linux E2E runners', ()
     assert.doesNotMatch(body, /continue-on-error:\s*true/);
   }
   for (const name of ['updater-windows', 'updater-windows-ota']) {
-    assert.match(workflow(name), /  windows-predecessor:/);
+    assert.match(workflow(name), / {2}windows-predecessor:/);
   }
-  assert.match(workflow('updater-windows-ota'), /  windows-ota:/);
-  assert.match(workflow('updater-linux-packages'), /  native:/);
+  assert.match(workflow('updater-windows-ota'), / {2}windows-ota:/);
+  assert.match(workflow('updater-linux-packages'), / {2}native:/);
 });
 
 test('updater E2E launch environments disable MCP HTTP for current and legacy builds', () => {
@@ -301,9 +582,9 @@ test('announcements content check uses hosted runner and retains immutable publi
   const source = workflow('announcements-content');
   const block = source.split('\njobs:')[1];
   assert.ok(block, 'Announcement job graph missing');
-  assert.match(block, /^  content-check:$/m);
-  assert.match(block, /^    name: announcements-content-check$/m);
-  assert.match(block, /^    runs-on: ubuntu-latest$/m);
+  assert.match(block, /^ {2}content-check:$/m);
+  assert.match(block, /^ {4}name: announcements-content-check$/m);
+  assert.match(block, /^ {4}runs-on: ubuntu-latest$/m);
   assert.doesNotMatch(block, /vars\.CI_LINUX_RUNNER/);
   assert.match(block, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   for (const command of [
@@ -314,9 +595,9 @@ test('announcements content check uses hosted runner and retains immutable publi
     assert.ok(block.includes(command), 'Required publication proof missing: ' + command);
   }
   const header = source.split('\njobs:')[0];
-  assert.match(header, /\n  pull_request:\n/);
-  assert.match(header, /\n  push:\n    branches: \[main\]/);
-  assert.match(header, /\n  workflow_dispatch:\n/);
+  assert.match(header, /\n {2}pull_request:\n/);
+  assert.match(header, /\n {2}push:\n {4}branches: \[main\]/);
+  assert.match(header, /\n {2}workflow_dispatch:\n/);
   assert.ok(header.includes(canonicalConcurrency),
     'Announcements must retain exact PR and push supersession policy');
 });
@@ -331,22 +612,22 @@ test('Windows console and Electron profile E2E defer Draft, retain Ready and exa
   for (const [name, jobs, manual] of files) {
     const source = workflow(name);
     const header = source.split('\njobs:')[0];
-    assert.match(header, /  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review\]/);
-    assert.match(header, /  push:\n    branches: \[main\]/);
+    assert.match(header, / {2}pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review\]/);
+    assert.match(header, / {2}push:\n {4}branches: \[main\]/);
     assert.equal(header.includes('\n  workflow_dispatch:\n'), manual);
     assert.ok(header.includes(canonicalConcurrency), name + ': existing per-source CI proof changed');
     for (const job of jobs) {
       const anchor = '\n  ' + job + ':\n';
       assert.equal(source.split(anchor).length, 2, name + ': missing exact job');
-      const section = source.split(anchor)[1].split(/\n  [a-z][\w-]*:\n/)[0];
+      const section = source.split(anchor)[1].split(/\n {2}[a-z][\w-]*:\n/)[0];
       assert.ok(section.includes(requiredGate), name + ': Draft must not start ' + job);
       assert.doesNotMatch(section, /continue-on-error:\s*true/);
-      assert.match(section, /    timeout-minutes: /);
+      assert.match(section, / {4}timeout-minutes: /);
     }
   }
   const win = workflow('windows-teammate-console-native');
-  assert.match(win, /  windows-electron-console:\n    if: [^\n]+\n    needs: windows-native\n/);
-  assert.equal((win.match(/    runs-on: windows-latest/g) || []).length, 2);
+  assert.match(win, / {2}windows-electron-console:\n {4}if: [^\n]+\n {4}needs: windows-native\n/);
+  assert.equal((win.match(/ {4}runs-on: windows-latest/g) || []).length, 2);
   assert.match(win, /node scripts\/e2e\/windows-product-teammate-console\.mjs/);
   const profile = workflow('electron-dev-profile-cross-platform');
   assert.match(profile, /os: \[ubuntu-latest, windows-latest, macos-latest\]/);

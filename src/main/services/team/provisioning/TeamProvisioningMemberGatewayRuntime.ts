@@ -1,3 +1,4 @@
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import {
   applyGatewayMemberEnvPatch,
   buildClaudeGatewayMemberEnvPatch,
@@ -10,6 +11,7 @@ import {
   type OpenCodeGatewayArtifactTarget,
   type ResolvedMemberGatewayConnection,
   type ResolveMemberGatewayConnectionOptions,
+  toOpenCodeGatewayProviderId,
 } from '@features/gateway-provider/main';
 import {
   buildCodexCustomProviderConfigOverrides,
@@ -24,6 +26,7 @@ import {
   normalizeTeamMemberProviderId,
 } from './TeamProvisioningMemberSpecs';
 
+import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
 import type { ProviderModelLaunchIdentity, TeamCreateRequest, TeamProviderId } from '@shared/types';
 
 /**
@@ -51,6 +54,17 @@ export interface MemberGatewayRuntimeOpenCodeConfigured {
 }
 
 export interface MemberGatewayRuntimeSeams {
+  /** Funding identity only; route classification must not probe the credential vault. */
+  listMemberBindings(
+    teamName: string
+  ): Promise<
+    Pick<
+      GatewayMemberBindingDto,
+      'teamName' | 'memberName' | 'gatewayUsageRef' | 'managed' | 'managedModelRoute'
+    >[]
+  >;
+  /** Retained source ownership, not a provider-name heuristic. */
+  hasOpenCodeGatewayProvider?(providerId: string): Promise<boolean>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -109,15 +123,48 @@ export async function resolveMemberGatewayRuntimeArgs(
   const teamName = input.teamName?.trim();
   if (!input.seams || !teamName) return null;
   const model = input.model?.trim();
-  const inheritableModel =
-    input.providerId === 'opencode' && model ? getInheritableGatewayModel(model) : model;
-  const savedGatewayRoute = model !== inheritableModel ? model : undefined;
+  const providerEntry = model?.split('/')[0];
+  const savedGatewayRoute =
+    input.providerId === 'opencode' &&
+    providerEntry &&
+    isManagedOpenCodeGatewayProviderId(providerEntry) &&
+    (input.seams.hasOpenCodeGatewayProvider
+      ? await input.seams.hasOpenCodeGatewayProvider(providerEntry)
+      : true)
+      ? model
+      : undefined;
+  if (input.providerId === 'opencode' && model?.includes('/') && !savedGatewayRoute) {
+    // A raw catalog model can contain slashes. Only the selected member's exact
+    // managed model may reuse its retained funding; an explicit ordinary route
+    // must not read credentials or publish a managed runtime artifact.
+    const bindings = await input.seams.listMemberBindings(teamName);
+    const retained = bindings.find((binding) => binding.memberName === input.memberName);
+    if (retained?.managed?.kind === 'gettok' && retained.managed.modelId !== model) return null;
+  }
+  let submittedManagedRoute = input.connectionOptions?.managedOnly ? savedGatewayRoute : undefined;
+  if (savedGatewayRoute && input.seams.hasOpenCodeGatewayProvider) {
+    const bindings = await input.seams.listMemberBindings(teamName);
+    const binding = bindings.find(
+      (binding) =>
+        binding.memberName === input.memberName &&
+        toOpenCodeGatewayProviderId(binding) === providerEntry &&
+        (!binding.managed || binding.managedModelRoute === savedGatewayRoute)
+    );
+    if (!binding)
+      throw new Error(
+        'This participant no longer owns the saved gateway route. Select its model again.'
+      );
+    if (binding.managed) submittedManagedRoute = savedGatewayRoute;
+  }
+  const inheritableModel = savedGatewayRoute
+    ? getInheritableGatewayModel(savedGatewayRoute, savedGatewayRoute)
+    : model;
   const connection = await input.seams.resolveMemberConnection(
     teamName,
     input.memberName,
     inheritableModel?.trim() || undefined,
-    input.connectionOptions?.managedOnly && savedGatewayRoute
-      ? { ...input.connectionOptions, submittedManagedRoute: savedGatewayRoute }
+    submittedManagedRoute
+      ? { ...input.connectionOptions, submittedManagedRoute }
       : input.connectionOptions
   );
   let launchSnapshotId: string | void;
@@ -354,6 +401,9 @@ export function assertMemberGatewaySpawnCompatibility(input: {
 }
 
 export interface MemberGatewayRuntimeSeamsAdapterDeps {
+  listMemberBindings: MemberGatewayRuntimeSeams['listMemberBindings'];
+  /** Retained source ownership, not a provider-name heuristic. */
+  hasOpenCodeGatewayProvider?(providerId: string): Promise<boolean>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -388,6 +438,8 @@ export function createMemberGatewayRuntimeSeams(
   deps: MemberGatewayRuntimeSeamsAdapterDeps
 ): MemberGatewayRuntimeSeams {
   return {
+    listMemberBindings: (teamName) => deps.listMemberBindings(teamName),
+    hasOpenCodeGatewayProvider: deps.hasOpenCodeGatewayProvider,
     resolveMemberConnection: (...args) => deps.resolveMemberConnection(...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.configureOpenCodeLocalProvider(input, target),
@@ -436,12 +488,33 @@ export async function resolveOpenCodeGatewayLeadModel(
   seams: MemberGatewayRuntimeSeams | null
 ): Promise<string | undefined> {
   if (request.providerId !== 'opencode' || !seams) return undefined;
+  const selectedModel = request.model?.trim();
+  if (selectedModel?.includes('/')) {
+    // A slash can belong to a raw catalog model ID or an explicit provider
+    // route. Only the current lead's exact binding may select managed funding.
+    const bindings = await seams.listMemberBindings(request.teamName);
+    if (
+      !bindings.some(
+        (binding) =>
+          binding.memberName === 'team-lead' &&
+          binding.managed?.kind === 'gettok' &&
+          (binding.managedModelRoute === selectedModel || binding.managed.modelId === selectedModel)
+      )
+    ) {
+      const providerEntry = selectedModel.split('/')[0];
+      if (await seams.hasOpenCodeGatewayProvider?.(providerEntry))
+        throw new Error(
+          'This participant no longer owns the saved gateway route. Select its model again.'
+        );
+      return undefined;
+    }
+  }
   const gateway = await resolveMemberGatewayRuntimeArgs({
     seams,
     teamName: request.teamName,
     memberName: 'team-lead',
     providerId: 'opencode',
-    model: request.model,
+    model: selectedModel,
     snapshotLaunch: false,
     connectionOptions: { managedOnly: true },
   });

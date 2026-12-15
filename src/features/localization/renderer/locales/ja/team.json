@@ -124,7 +124,8 @@
       "finishSetup": "チームのセットアップを完了",
       "creating": "作成...",
       "openExisting": "既存のチームを開く",
-      "skipPreflightAndCreate": "プレフライトをスキップし、作成する"
+      "skipPreflightAndCreate": "プレフライトをスキップし、作成する",
+      "queued": "チェックに通過したら作成します..."
     },
     "conflict": {
       "description": "同じディレクトリで2つのチームを実行することは危険です - 彼らは同じファイルを編集する可能性があります。 別のディレクトリや、分離のための git のワークツリーの使用を検討してください。",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} を表示しても GetTok による費用負担は解除されません。プロバイダーの切り替えを確認してください。",
+    "getTokOrdinaryActivate": "{{provider}} を使用",
     "codexCatalogFallbackMessage": "代替のモデル一覧を表示しています。アカウント固有のモデルや新しくリリースされたモデルが含まれていない可能性があります。",
     "codexCatalogFallbackTitle": "Codex のライブモデルを利用できません",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "リリース",
       "saveChanges": "変更を保存",
       "saving": "保存...",
-      "skipPreflightAndLaunch": "事前チェックをスキップして起動"
+      "skipPreflightAndLaunch": "事前チェックをスキップして起動",
+      "queuedLaunch": "チェックに通過したら起動します...",
+      "queuedRelaunch": "チェックに通過したら再起動します..."
     },
     "workspaceTrust": {
       "description": "チームの開始時に、プロジェクトのコマンドやMCPサーバーが実行される場合があります。"
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "例:毎日コードレビュー、夜テスト...",
       "maxBudgetUsd": "最高の予算(USD)",
       "maxTurns": "最高の回転",
+      "executionLimitsNote": "これらの上限は単独の一回限りの実行にのみ適用されます。実行中のチームに割り当てたタスクには適用されません。",
       "noLimit": "制限なし",
       "noMatches": "チームが検索にマッチしません。",
       "noTeams": "チームなし チームを最初に作成します。",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "アクティブ",
       "paused": "パユース",
-      "disabled": "バリアフリー"
+      "disabled": "バリアフリー",
+      "hostUnsupported": "Host のスケジュール機能は利用できません",
+      "saved": "保存済み"
     },
     "runStatus": {
       "pending": "ペンディング",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "起動を再試行",
     "recoveryProject": "このチームを編集する前に、プロジェクト「{{project}}」の未完了の起動を確認してください。",
     "openProject": "プロジェクトを開く"
+  },
+  "queuedSubmit": {
+    "draftChanged": "フォームが変更されたため、待機中の操作を取り消しました。続行するにはもう一度クリックしてください。",
+    "timeout": "チェックに時間がかかりすぎたため、待機中の操作を取り消しました。再試行するにはもう一度クリックしてください。"
   }
 }

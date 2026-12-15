@@ -1,3 +1,5 @@
+import { isHostTeamRunId } from '@features/agent-backend/contracts';
+import { registerCapturedMcpBoardHttp } from '@features/agent-backend/main';
 import { readNativeWorkSyncCurrentRuntimeInstanceId } from '@features/member-work-sync/main';
 import { projectPublicProvisioningProgress } from '@features/team-project-context/main';
 import { validateMemberName, validateTeamName } from '@main/services/team/TeamIdentifierValidation';
@@ -9,6 +11,7 @@ import { constants as fsConstants } from 'fs';
 import { access } from 'fs/promises';
 import { join } from 'path';
 
+import { createHostTeamHttp, hostTeamHttpFailure } from './teams/createHostTeamHttp';
 import { registerProjectBoardRoute } from './teams/projectBoardRoute';
 import { createProjectContextHttp } from './teams/projectContextHttp';
 import { registerTeamLaunchRoute } from './teams/teamLaunchRoute';
@@ -79,6 +82,8 @@ function getTeamDataApi(services: HttpServices): NonNullable<HttpServices['teamD
 }
 
 function getStatusCode(error: unknown, fallback: number = 500): number {
+  const hostFailure = hostTeamHttpFailure(error);
+  if (hostFailure) return hostFailure.statusCode;
   if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number')
     return error.statusCode;
   if (error instanceof Error && error.message.startsWith('TEAM_TRASHED:')) return 409;
@@ -222,6 +227,13 @@ async function getTeamDataWithRuntimeOverlay(
 }
 
 export function registerTeamRoutes(app: FastifyInstance, services: HttpServices): void {
+  const host = createHostTeamHttp(app, services.agentBackend);
+  if (host && services.externalAgentConnection && services.agentBackend)
+    registerCapturedMcpBoardHttp(app, {
+      scope: services.agentBackend,
+      authority: services.externalAgentConnection,
+      resolveBoard: host.board,
+    });
   const managementFeature =
     services.teamPromptManagement ?? services.externalAgentConnection?.teamPromptManagement;
   registerTeamManagementRoutes(app, services);
@@ -249,15 +261,17 @@ export function registerTeamRoutes(app: FastifyInstance, services: HttpServices)
     getDraftSavedRequest: (teamName) => getDraftSavedRequest(services, teamName),
     getTeamDataApi: () => getTeamDataApi(services),
     management: managementFeature,
+    host,
   });
-  registerProjectBoardRoute(app, services);
+  registerProjectBoardRoute(app, services, host);
 
   app.get('/api/teams', async (_request, reply) => {
     try {
       // Project copies are folded into their logical team, like the in-app list.
       const projectContext = createProjectContextHttp(services.projectContext);
       const teams = await getTeamDataApi(services).listTeams();
-      return reply.send(await projectContext.projectTeams(teams));
+      const projected = await projectContext.projectTeams(teams);
+      return reply.send(host ? await host.list(projected) : projected);
     } catch (error) {
       if (shouldLogError(error)) {
         logger.error('Error in GET /api/teams:', getErrorMessage(error));
@@ -271,6 +285,25 @@ export function registerTeamRoutes(app: FastifyInstance, services: HttpServices)
       // No silent default until board tools and trash support per-project teams over HTTP/MCP.
       requireExplicitProjectContextMode(request.body);
       const createRequest = parseCreateTeamRequest(request.body);
+      if (host) {
+        const expected = (
+          request.body as CreateTeamBody & { expectedContext?: AppConnectionContext }
+        ).expectedContext;
+        const create = () => host.create(createRequest);
+        if (expected && !services.externalAgentConnection)
+          throw new HttpFeatureUnavailableError(
+            'Expected app context cannot be verified in this mode'
+          );
+        const created = expected
+          ? await services.externalAgentConnection!.withExpectedContext(expected, create)
+          : await create();
+        return reply.status(201).send({
+          ...created,
+          draft: true,
+          projectContextMode: createRequest.projectContextMode,
+          runtimeSelectionVersion: createRequest.runtimeSelectionVersion,
+        });
+      }
       const management = managementFeature
         ? await managementFeature.create(
             createRequest,
@@ -295,9 +328,12 @@ export function registerTeamRoutes(app: FastifyInstance, services: HttpServices)
             : 'selected',
       });
     } catch (error) {
-      if (shouldLogError(error)) {
-        logger.error('Error in POST /api/teams:', getErrorMessage(error));
+      const hostFailure = hostTeamHttpFailure(error);
+      if (hostFailure) {
+        const { statusCode, ...body } = hostFailure;
+        return reply.status(statusCode).send(body);
       }
+      if (shouldLogError(error)) logger.error('Error in POST /api/teams:', getErrorMessage(error));
       return reply.status(getStatusCode(error)).send({
         error: getResponseErrorMessage(error),
         ...(error instanceof TeamRuntimeSelectionError ? { code: error.code } : {}),
@@ -310,6 +346,13 @@ export function registerTeamRoutes(app: FastifyInstance, services: HttpServices)
     '/api/teams/:teamName',
     async (request, reply) => {
       try {
+        if (host) {
+          const value = await host.detail(
+            request.params.teamName,
+            parseTeamConfigurationReadQuery(request.query)
+          );
+          if (value !== undefined) return reply.send(value);
+        }
         const validatedTeamName = validateTeamName(request.params.teamName);
         if (!validatedTeamName.valid) {
           return reply.status(400).send({ error: validatedTeamName.error });
@@ -357,6 +400,7 @@ export function registerTeamRoutes(app: FastifyInstance, services: HttpServices)
         if (!runId) {
           return reply.status(400).send({ error: 'runId is required' });
         }
+        if (host && isHostTeamRunId(runId)) return reply.send(await host.provisioning(runId));
 
         // A run of a project copy reports its team, like the progress the app shows.
         return reply.send(

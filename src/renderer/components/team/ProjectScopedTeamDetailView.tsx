@@ -335,6 +335,9 @@ export const ProjectScopedTeamDetailView = ({
     context?.state === 'pending' && context.runId !== null && context.runId === provisioningRunId;
   const incomplete = context?.state === 'pending' && context.reason === 'incomplete';
   const unresolved = context?.state === 'pending' && context.reason === 'unknown';
+
+  // Do not mount the logical draft while a physical execution identity is unresolved.
+
   const canStart =
     Boolean(selectedProjectPath) &&
     launchingKey === null &&

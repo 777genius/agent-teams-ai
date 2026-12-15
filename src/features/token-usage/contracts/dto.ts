@@ -223,6 +223,8 @@ export interface TokenUsageGatewaySourceStateDto {
   degraded: boolean;
   degradedReason?: TokenUsageGatewayDegradedReason;
   lastSuccessfulAt?: string;
+  /** Binding receipt covered by the last fully successful usage import. */
+  lastSuccessfulBindingReceipt?: string;
 }
 
 export interface TokenUsageSummaryDto {

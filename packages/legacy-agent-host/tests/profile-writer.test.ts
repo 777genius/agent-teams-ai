@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs, {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import {
+  acquireProfileWriterLease,
+  assertAcquiredProfileWriterLease,
+  ProfileWriterUnavailable,
+} from '../dist/adapters/profile/ProfileWriterLease.js';
+
+function acquiredFixture(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-acquired-writer-')));
+  const lease = acquireProfileWriterLease(root),
+    release = lease.release;
+  t.after(() => {
+    release();
+    rmSync(root, { recursive: true, force: true });
+  });
+  return { root, lease };
+}
+
+test('acquired writer proof uses the exact root without changing lock or namespace state', (t) => {
+  const { root, lease } = acquiredFixture(t),
+    before = readdirSync(root).sort();
+  assert.deepEqual(Object.keys(lease), ['assertCurrent', 'release']);
+  assert.equal(Object.hasOwn(lease, 'assertCurrent'), true);
+  assert.equal(Object.hasOwn(lease, 'release'), true);
+  assert.equal(assertAcquiredProfileWriterLease(lease, root), undefined);
+  assert.equal(assertAcquiredProfileWriterLease(lease, root), undefined);
+  assert.deepEqual(readdirSync(root).sort(), before);
+  assert.throws(() => acquireProfileWriterLease(root), ProfileWriterUnavailable);
+  writeFileSync(join(root, 'TEST-neighbor'), 'TEST ordinary sibling');
+  assertAcquiredProfileWriterLease(lease, root);
+});
+
+for (const boundary of ['acquired-check', 'current', 'release'] as const) {
+  for (const loss of ['changed', 'unavailable'] as const) {
+    test(`writer ${boundary} rechecks the canonical path after ${loss} observation`, (t) => {
+      const { root, lease } = acquiredFixture(t);
+      const lock = join(root, '.legacy-agent-host-writer.lock');
+      const before = readFileSync(lock);
+      const original = fs.realpathSync;
+      const originalNative = fs.realpathSync.native;
+      let observation: 'current' | typeof loss = 'current';
+      const observed =
+        (resolve: (path: string) => string) =>
+        (...args: Parameters<typeof original>) => {
+          if (args[0] !== root || observation === 'current') return resolve(args[0] as string);
+          if (observation === 'unavailable')
+            throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
+          return root + '-TEST-other';
+        };
+      // Current fences preserve the Windows JS path; other platforms resolve natively.
+      // Mock the native resolver first: mocking realpathSync wraps the same function object.
+      t.mock.method(
+        fs.realpathSync,
+        'native',
+        observed((path) => originalNative(path))
+      );
+      t.mock.method(
+        fs,
+        'realpathSync',
+        observed((path) => original(path))
+      );
+      t.mock.method(process.hrtime, 'bigint', () => 1_000_000_000n);
+      syncBuiltinESMExports();
+      try {
+        assertAcquiredProfileWriterLease(lease, root);
+        observation = loss;
+        assert.throws(
+          () =>
+            boundary === 'acquired-check'
+              ? assertAcquiredProfileWriterLease(lease, root)
+              : boundary === 'current'
+                ? lease.assertCurrent()
+                : lease.release(),
+          ProfileWriterUnavailable
+        );
+        assert.deepEqual(readFileSync(lock), before);
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+      assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+      lease.assertCurrent();
+      lease.release();
+    });
+  }
+}
+
+test('structural, copied, forged and proxied leases cannot issue acquired authority', (t) => {
+  const { root, lease } = acquiredFixture(t);
+  let callbacks = 0;
+  const callbacksOnly = {
+    assertCurrent: () => {
+      callbacks++;
+    },
+    release: () => {
+      callbacks++;
+    },
+  };
+  const copy = { ...lease, ...callbacksOnly };
+  const forged = Object.assign(
+    Object.create(Object.getPrototypeOf(lease)),
+    callbacksOnly
+  ) as typeof lease;
+  const proxy = new Proxy(lease, {
+    get() {
+      callbacks++;
+      throw new Error('TEST public property must not be read');
+    },
+    getPrototypeOf() {
+      callbacks++;
+      throw new Error('TEST prototype must not be read');
+    },
+  });
+  for (const invalid of [callbacksOnly, copy, forged, proxy])
+    assert.throws(() => assertAcquiredProfileWriterLease(invalid, root), ProfileWriterUnavailable);
+  const constructor = Object.getPrototypeOf(lease).constructor as new (
+    ...args: unknown[]
+  ) => object;
+  assert.throws(
+    () =>
+      Reflect.construct(constructor, [
+        Symbol('TEST foreign issuer'),
+        root,
+        callbacksOnly.assertCurrent,
+        callbacksOnly.release,
+      ]),
+    ProfileWriterUnavailable
+  );
+  assert.equal(callbacks, 0);
+  assertAcquiredProfileWriterLease(lease, root);
+});
+
+test('wrong-root and foreign-lease requests cannot poison either acquired original', (t) => {
+  const first = acquiredFixture(t),
+    second = acquiredFixture(t);
+  for (const root of [second.root, first.root + '/.', first.root + '/..'])
+    assert.throws(
+      () => assertAcquiredProfileWriterLease(first.lease, root),
+      ProfileWriterUnavailable
+    );
+  assert.throws(
+    () => assertAcquiredProfileWriterLease(second.lease, first.root),
+    ProfileWriterUnavailable
+  );
+  assertAcquiredProfileWriterLease(first.lease, first.root);
+  assertAcquiredProfileWriterLease(second.lease, second.root);
+});
+
+test('acquired proof calls its retained original instead of a replaced public callback', (t) => {
+  const { root, lease } = acquiredFixture(t),
+    moved = root + '-TEST-moved';
+  const current = lease.assertCurrent;
+  let callbacks = 0;
+  lease.assertCurrent = () => {
+    callbacks++;
+  };
+  renameSync(root, moved);
+  try {
+    assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  } finally {
+    renameSync(moved, root);
+    lease.assertCurrent = current;
+  }
+  assert.equal(callbacks, 0);
+  assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  current();
+});
+
+test('detached methods preserve cleanup and a later acquisition cannot revive a released lease', (t) => {
+  const { root, lease } = acquiredFixture(t);
+  const current = lease.assertCurrent,
+    release = lease.release;
+  current();
+  release();
+  release();
+  assert.throws(current, ProfileWriterUnavailable);
+  assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  const next = acquireProfileWriterLease(root);
+  try {
+    assertAcquiredProfileWriterLease(next, root);
+    assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  } finally {
+    next.release();
+  }
+});
+
+for (const boundary of ['acquired-check', 'current', 'release'] as const) {
+  test(
+    'observed lease loss stays ineligible after original restoration through ' + boundary,
+    (t) => {
+      const { root, lease } = acquiredFixture(t),
+        moved = root + '-TEST-original';
+      assertAcquiredProfileWriterLease(lease, root);
+      renameSync(root, moved);
+      try {
+        assert.throws(
+          () =>
+            boundary === 'acquired-check'
+              ? assertAcquiredProfileWriterLease(lease, root)
+              : boundary === 'current'
+                ? lease.assertCurrent()
+                : lease.release(),
+          ProfileWriterUnavailable
+        );
+      } finally {
+        renameSync(moved, root);
+      }
+      assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+      lease.assertCurrent();
+      lease.release();
+      lease.release();
+      const next = acquireProfileWriterLease(root);
+      try {
+        assertAcquiredProfileWriterLease(next, root);
+        assert.throws(
+          () => assertAcquiredProfileWriterLease(lease, root),
+          ProfileWriterUnavailable
+        );
+      } finally {
+        next.release();
+      }
+    }
+  );
+}
+
+test('failed release cannot touch a replacement root and still cleans its restored original', (t) => {
+  const { root, lease } = acquiredFixture(t),
+    moved = root + '-TEST-original';
+  const lock = join(root, '.legacy-agent-host-writer.lock'),
+    foreign = 'TEST foreign lock bytes';
+  renameSync(root, moved);
+  try {
+    mkdirSync(root);
+    writeFileSync(lock, foreign);
+    assert.throws(() => lease.release(), ProfileWriterUnavailable);
+    assert.equal(readFileSync(lock, 'utf8'), foreign);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    renameSync(moved, root);
+  }
+  assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  lease.assertCurrent();
+  lease.release();
+  const next = acquireProfileWriterLease(root);
+  try {
+    assertAcquiredProfileWriterLease(next, root);
+  } finally {
+    next.release();
+  }
+});
+
+test(
+  'one captured writer per store; crash permits store recovery without adopting providers',
+  { timeout: 10000 },
+  async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-writer-')));
+    const otherRoot = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-other-writer-')));
+    const moduleUrl = new URL('../dist/adapters/profile/ProfileWriterLease.js', import.meta.url);
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import { acquireProfileWriterLease } from ${JSON.stringify(moduleUrl.href)};
+      const lease = acquireProfileWriterLease(process.argv[1]);
+      process.stdout.write('owned\\n');
+      process.stdin.resume();
+      process.once('SIGTERM', () => { lease.release(); process.exit(0); });
+    `,
+        root,
+      ],
+      { stdio: ['pipe', 'pipe', 'pipe'] }
+    );
+    const childExit = once(child, 'exit');
+    let other: ReturnType<typeof acquireProfileWriterLease> | undefined;
+    try {
+      const readiness = await Promise.race([
+        once(child.stdout, 'data').then(([data]) => String(data)),
+        childExit.then(() => {
+          throw new Error('Writer exited before readiness');
+        }),
+      ]);
+      assert.equal(readiness, 'owned\n');
+      assert.throws(() => acquireProfileWriterLease(root), ProfileWriterUnavailable);
+      other = acquireProfileWriterLease(otherRoot);
+      other.assertCurrent();
+      child.kill('SIGKILL');
+      const [, signal] = await childExit;
+      assert.equal(signal, 'SIGKILL');
+      const recovered = acquireProfileWriterLease(root);
+      recovered.assertCurrent();
+      other.assertCurrent();
+      recovered.release();
+      recovered.release();
+      assert.throws(() => recovered.assertCurrent(), ProfileWriterUnavailable);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await childExit;
+      other?.release();
+      rmSync(root, { recursive: true, force: true });
+      rmSync(otherRoot, { recursive: true, force: true });
+    }
+  }
+);
+
+test('store aliases cannot create a second writer and malformed lock is held', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-writer-alias-')));
+  const alias = `${root}-alias`;
+  let lease: ReturnType<typeof acquireProfileWriterLease> | undefined;
+  try {
+    symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    lease = acquireProfileWriterLease(root);
+    assert.throws(() => acquireProfileWriterLease(alias), ProfileWriterUnavailable);
+    assert.throws(() => acquireProfileWriterLease(`${root}/..`), ProfileWriterUnavailable);
+    lease.assertCurrent();
+    lease.release();
+    writeFileSync(join(root, '.legacy-agent-host-writer.lock'), 'incomplete-unknown-owner');
+    assert.throws(() => acquireProfileWriterLease(root), ProfileWriterUnavailable);
+  } finally {
+    lease?.release();
+    rmSync(alias, { force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1436,6 +1436,12 @@ describe('TeamProvisioningService', () => {
         .mockRejectedValue(new Error('sandbox launch stopped'));
       const applyContext = vi.fn();
       const connection = createDesktopExternalAgentConnection({
+        captureBackendOwner: () => ({ selected: false, isCurrent: () => true }),
+        mcpCredentials: {
+          read: async () => 'a'.repeat(43),
+          rotate: async () => 'b'.repeat(43),
+        },
+        isTrustedRenderer: () => false,
         appInstanceId: 'sandbox-launch-admission',
         userDataPath: tempClaudeRoot,
         getRoot: () => tempClaudeRoot,
@@ -1455,6 +1461,8 @@ describe('TeamProvisioningService', () => {
           read: async () => ({ cdp: { status: 'disabled' }, reason: null }),
         } as unknown as NativeRendererCdp,
         mcp: {
+          // This fixture checks launch admission without starting an external MCP child.
+          configurePrivateChild: () => () => undefined,
           getCurrentHandle: () => null,
           ensureStarted: async () => undefined,
           stop: async () => undefined,

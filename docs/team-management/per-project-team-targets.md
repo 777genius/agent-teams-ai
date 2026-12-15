@@ -109,7 +109,27 @@ This is **not additive**: before, HTTP always created `shared` (and refused an e
 
 ### Launch
 
-`POST /api/teams/:team/launch` and MCP `team_launch` of a logical team launch it **in the project `cwd`**, through the use case the app uses for its launch dialog, `launchInProjectContext` (`src/features/team-project-context/main/projectContextLaunch.ts`; the desktop IPC calls it through `withPreparedContextLaunch`, HTTP through the `projectTeamLaunch` port of the HTTP services):
+#### Captured Host clients
+
+When the desktop has selected the captured Host, these same HTTP URLs and MCP management tools use that owner. Create returns an opaque `host-team:` value in `teamName`; retain that value for subsequent writes instead of reconstructing a filesystem name or using its display label. Legacy records remain on their original owner.
+
+Each Host Create or Launch supplies `command: { commandId, idempotencyKey }`, with the two values equal and stable for that intent. After an uncertain response, repeat the original body and command; a changed intent requires a fresh, explicitly chosen command after checking the original result.
+
+Before launching a saved Host team, read `GET /api/teams/:team?configuration=1`. The response includes the authored `savedRequest`, its `savedSettingsFingerprint`, and the existing roster replacement DTO `roster: { expectedRevision, members, savedSettings }`:
+
+- A `per_project` launch sends the original `savedSettingsFingerprint`, its selected absolute `cwd`, and the stable command. The existing project-context owner prepares and retains the source and physical roster receipt. The launch does not copy newly read defaults on retry.
+- A first `shared` launch sends the original `roster` object in the same launch request. Ordinary launch overrides are applied against that supplied snapshot. The server derives only the deterministic roster command `<launch-command>:roster`, submits through the existing roster CAS/receipt protocol, and starts using that exact receipt. No extra launch endpoint is required.
+- A client that already holds a confirmed roster receipt may send `savedRosterCommandId` instead of `roster`.
+
+GET remains read-only. Missing or conflicting original inputs refuse before the corresponding mutation. `runId` is opaque and retains the physical execution handle and roster revision; provisioning status reports the logical team. Native readiness still comes from the original runtime, independently of registry or configuration availability. A selected but unavailable Host does not fall back to a legacy launch.
+
+An uncertain Create or Launch response carries HTTP 503, `outcome: "unknown"` and its original `commandId`; it does not establish that the effect was rejected. Keep the original intent for result inspection or explicit retry. Provider-specific effort overrides are validated against the original captured configuration before the project owner writes its first launch selection.
+
+A published project copy can exist before its first complete native launch. Board lookup keeps returning `PROJECT_LAUNCH_INCOMPLETE` until the original launch owner has recorded aggregate readiness, or the existing stopped import has published an already qualified history. Individual members becoming ready at different times do not qualify the group. Stop, a failed later restart, or a later member addition does not erase a previously qualified original history.
+
+#### Legacy owner clients
+
+`POST /api/teams/:team/launch` and MCP `team_launch` of a legacy logical team launch it **in the project `cwd`**, through the use case the app uses for its launch dialog, `launchInProjectContext` (`src/features/team-project-context/main/projectContextLaunch.ts`; the desktop IPC calls it through `withPreparedContextLaunch`, HTTP through the `projectTeamLaunch` port of the HTTP services):
 
 1. under the configuration lock of the team (the same lock as the app, held by the management feature),
 2. the explicit effort and fast mode are checked against the provider the team has saved,

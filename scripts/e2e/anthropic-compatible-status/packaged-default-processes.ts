@@ -96,10 +96,21 @@ export class DefaultProcessLedger {
       }
     }, 1000);
   }
-  async runtimeQuiet(appExecutable: string) {
+  async runtimeQuiet(appExecutable: string, originalHost?: ProcessIdentity) {
     const current = this.sample();
+    if (originalHost) {
+      const host = current.find((entry) => entry.pid === originalHost.pid);
+      assert(host && originalHost.executable && host.birth === originalHost.birth &&
+        host.parent === originalHost.parent && host.executable === originalHost.executable &&
+        this.roots.some((root) => root.pid === originalHost.parent &&
+          current.some((entry) => this.key(entry) === this.key(root))),
+      'The original packaged Host must remain in its original app tree');
+    }
     const active = [];
     for (const identity of current) {
+      // The persistent Host is an observed owner, not an unfinished provider turn.
+      // Its descendants remain work, and final Quit below still requires its retirement.
+      if (originalHost && identity.pid === originalHost.pid) continue;
       let executable = identity.executable;
       if (!executable && process.platform === 'linux') {
         executable = await readlink(`/proc/${identity.pid}/exe`).catch(() => undefined);
@@ -168,6 +179,57 @@ export class DefaultProcessLedger {
     assert.equal(entry.exitCode, 0, `Bounded bundled command failed: ${stderr}`);
     assert.equal(entry.signal, null);
     return { stdout, stderr, pid: child.pid };
+  }
+  async quitNaturally<T>(child: ChildProcess, requestQuit: () => Promise<T>, timeoutMs = 45_000) {
+    assert(
+      Number.isSafeInteger(timeoutMs) && timeoutMs > 0,
+      'Positive native quit budget required'
+    );
+    const deadline = Date.now() + timeoutMs;
+    const before = this.sample();
+    assert(
+      this.roots.some(
+        (root) =>
+          root.pid === child.pid && before.some((entry) => this.key(entry) === this.key(root))
+      ),
+      'Native quit requires the original live owned app root'
+    );
+    assert.equal(child.exitCode, null, 'Native app exited before the quit request');
+    assert.equal(child.signalCode, null, 'Native app was signalled before the quit request');
+    assert(Date.now() < deadline, 'Native app quit observation exceeded its deadline');
+    let requestTimer: NodeJS.Timeout | undefined;
+    const requestDeadline = new Promise<never>((_resolve, reject) => {
+      requestTimer = setTimeout(
+        () => reject(new Error('Native app quit request exceeded its deadline')),
+        Math.max(0, deadline - Date.now())
+      );
+    });
+    let request: T;
+    try {
+      request = await Promise.race([
+        Promise.resolve().then(() => {
+          assert(Date.now() < deadline, 'Native app quit request exceeded its deadline');
+          return requestQuit();
+        }),
+        requestDeadline,
+      ]);
+    } finally {
+      clearTimeout(requestTimer);
+    }
+    for (;;) {
+      assert(Date.now() < deadline, 'Native app did not retire naturally before its deadline');
+      const current = this.sample();
+      assert(Date.now() < deadline, 'Native app quit census exceeded its deadline');
+      if (current.length === 0 && (child.exitCode !== null || child.signalCode !== null)) {
+        assert.equal(child.exitCode, 0, 'Native app root did not exit successfully');
+        assert.equal(child.signalCode, null, 'Native app root exited through a signal');
+        // Qualification only observes retirement. Failure cleanup remains the caller's job.
+        const quiet = await this.stop({ requireQuiet: true });
+        assert(Date.now() < deadline, 'Native app final quiet census exceeded its deadline');
+        return { ...quiet, request, exitCode: child.exitCode, signal: child.signalCode };
+      }
+      await pause(Math.max(1, Math.min(100, deadline - Date.now())));
+    }
   }
   async stop({ requireQuiet = false }: { requireQuiet?: boolean } = {}) {
     if (this.timer) clearInterval(this.timer);

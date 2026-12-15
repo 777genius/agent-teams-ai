@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Real packaged app -> bundled released status -> inherited UI -> native save ->
-// saved-model inference. No team is launched; every provider request is localhost.
+// Real packaged app -> normal Host -> inherited Default UI -> saved Team ->
+// original Launch/Composer/Stop. Every provider request is localhost.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,14 +16,16 @@ import {
   probePrompt,
   startDefaultModelGateway,
 } from './default-model-gateway.ts';
-import { defaultArtifact, qualifyDefaultArtifact } from './packaged-default-artifact.ts';
-import { proveWindowsProductTeam } from './product-team-packaged.ts';
+import { capturedPackagedClaude, defaultArtifact, qualifyDefaultArtifact } from './packaged-default-artifact.ts';
+import { capturePackagedHostTeam, chooseSharedPackagedCreate, launchSavedPackagedHostTeam,
+  observePackagedSdkActors, proveWindowsProductTeam, readPackagedHostValue,
+  sendPackagedHostMessage, stopPackagedHostTeam } from './product-team-packaged.ts';
 import { PackagedDefaultCdp, pause } from './packaged-default-cdp.ts';
 import {
-  nativeDiagnosticProgress,
+  hostDiagnosticProgress,
   type DiagnosticRequirement,
-  type PreflightEvent,
 } from './packaged-default-preflight.ts';
+import type { BackendLaunchModelConfigurationView } from '../../../src/features/agent-backend/contracts/launch.ts';
 import {
   DefaultProcessLedger,
   stopUnregisteredApp,
@@ -38,7 +41,7 @@ const {
   packagedTarget,
   prepareExistingProject,
   preparePackagedProfile,
-  runtimeProvenance,
+  packagedHostProvenance,
 } = packaged;
 const { assertPortAvailable, isolatedEnvironment, listeners, ownedTree, processes } = platform;
 
@@ -58,12 +61,6 @@ interface ProviderStatus {
     defaultLaunchModel?: string;
     models: { launchModel: string }[];
   };
-}
-interface SavedRequest {
-  model?: string;
-  providerId?: string;
-  limitContext?: boolean;
-  cwd?: string;
 }
 interface ConnectionPreference {
   authMode: string;
@@ -89,7 +86,7 @@ const data = {
 const evidence: Record<string, unknown> = {
   passed: false,
   boundary:
-    'real packaged app and released bundled runtime; config-only save and saved-model inference; no team lifecycle',
+    'real packaged app and normal captured Host; config-only save, original Launch/Composer/Stop and localhost SDK PONG',
   appSourceCommit: execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repoRoot,
     encoding: 'utf8',
@@ -101,6 +98,8 @@ const ledger = new DefaultProcessLedger();
 const log: string[] = [];
 let app: ChildProcess | undefined;
 let appIdentity: ProcessIdentity | undefined;
+let originalHost: ProcessIdentity | undefined;
+let nativeSelection: Awaited<ReturnType<typeof capturedPackagedClaude>> | undefined;
 let cdp: PackagedDefaultCdp | undefined;
 let gateway: Awaited<ReturnType<typeof startDefaultModelGateway>> | undefined;
 let scenarioComplete = false;
@@ -109,24 +108,9 @@ const record = (step: string, detail: Record<string, unknown> = {}) =>
 const redact = (value: unknown) => String(value).replaceAll(gateway?.token ?? '\0', '[REDACTED]');
 const dialog = 'document.querySelector("[data-testid=create-team-page]")';
 const leadTrigger = `${dialog}.querySelector('[data-role="lead-row"] button[aria-label^="Anthropic provider,"]')`;
-const preflightPath = path.join(data.temp, 'claude-team-preflight-debug.log');
-
-async function preflightEvents(): Promise<PreflightEvent[]> {
-  try {
-    return (await readFile(preflightPath, 'utf8'))
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as PreflightEvent);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-}
 async function scopedPreflightCount() {
-  return (await preflightEvents()).filter(
-    (e) => e.providerId === 'anthropic' && e.cwd === data.project
-  ).length;
+  assert(gateway);
+  return gateway.requests.length;
 }
 async function assertEnvironmentOnlyConnection(label: string) {
   assert(cdp);
@@ -155,50 +139,48 @@ async function waitSettled(
   requirement: DiagnosticRequirement,
   requireReadyUi = true
 ) {
-  assert(cdp && gateway);
+  assert(cdp && gateway && originalHost);
   const deadline = Date.now() + 90_000;
   let quietSince = 0;
   let previousEventCount = -1;
   while (Date.now() < deadline) {
-    const events = (await preflightEvents()).filter(
-      (e) => e.providerId === 'anthropic' && e.cwd === data.project
-    );
-    const progress = nativeDiagnosticProgress(events, priorCount, requirement);
+    const progress = hostDiagnosticProgress(gateway.requests, priorCount, requirement, configuredDefault);
     assert(progress.allSucceeded, 'A real native diagnostic failed');
-    if (events.length !== previousEventCount) quietSince = 0;
-    previousEventCount = events.length;
+    if (gateway.requests.length !== previousEventCount) quietSince = 0;
+    previousEventCount = gateway.requests.length;
     const ready =
       !requireReadyUi ||
       (await cdp.evaluate<boolean>(`(() => {
       const d=${dialog}; return !!d && /All selected providers are ready|Selected providers ready/.test(d.innerText)
         && !/Checking selected providers|Checking provider readiness/.test(d.innerText);
     })()`));
-    const children = await ledger.runtimeQuiet(data.artifact.app.path);
-    if (ready && progress.ready && gateway.inFlight() === 0 && children.length === 0) {
+    const children = await ledger.runtimeQuiet(data.artifact.app.path, originalHost);
+    const httpInFlight = gateway.inFlight();
+    if (ready && progress.ready && httpInFlight === 0 && children.length === 0) {
       if (!quietSince) quietSince = Date.now();
       if (Date.now() - quietSince >= 1000) {
-        record(label, {
+        const observation = {
           requirement,
           ...progress,
-          noNewNativeEvents: events.length === priorCount,
+          noNewModelRequests: progress.freshSelectedCount === 0,
           requireReadyUi,
           quietDurationMs: Date.now() - quietSince,
           activeNativeChildren: children,
-          httpInFlight: gateway.inFlight(),
-        });
-        return;
+          httpInFlight,
+        };
+        record(label, observation);
+        return { requests: [...gateway.requests], ...observation };
       }
     } else quietSince = 0;
     await pause(300);
   }
-  evidence.unsettledPreflight = await preflightEvents();
-  evidence.unsettledChildren = await ledger.runtimeQuiet(data.artifact.app.path);
+  evidence.unsettledPreflight = gateway.requests;
+  evidence.unsettledChildren = await ledger.runtimeQuiet(data.artifact.app.path, originalHost);
   throw new Error(`Native revalidation did not settle: ${label}`);
 }
 
 try {
   evidence.runtimeDelivery = await qualifyDefaultArtifact(data.artifact, args[3]!, root, repoRoot);
-  const delivery = evidence.runtimeDelivery as Awaited<ReturnType<typeof qualifyDefaultArtifact>>;
   let env: NodeJS.ProcessEnv;
   if (process.platform === 'win32') env = (await preparePackagedProfile(data)) as NodeJS.ProcessEnv;
   else {
@@ -309,29 +291,7 @@ try {
   };
   await assertPortAvailable();
   ledger.start();
-  // The public executable and its bundled Bun must both be runnable identities.
-  evidence.cliVersion = await ledger.command(
-    data.artifact.orchestrator.path,
-    ['--version'],
-    env,
-    data.project,
-    10_000
-  );
-  assert.equal(
-    (evidence.cliVersion as { stdout: string }).stdout.trim().split(/\s/)[0],
-    delivery.lock.cliVersion
-  );
-  evidence.bunVersion = await ledger.command(
-    delivery.bun.path,
-    ['--version'],
-    env,
-    data.project,
-    10_000
-  );
-  assert.equal(
-    (evidence.bunVersion as { stdout: string }).stdout.trim(),
-    process.platform === 'win32' ? '1.4.3' : process.platform === 'darwin' ? '1.4.4' : '1.3.11'
-  );
+  // The retained release payload is inventoried above; no fork executable is run.
   app = spawn(
     data.artifact.app.path,
     [
@@ -396,11 +356,13 @@ try {
     'The isolated app must load its explicit English UI locale'
   );
   await cdp.wait('document.documentElement.lang === "en"', 'English renderer locale');
-  const discovery = await cdp.evaluate<{ installed: boolean; launchError?: string }>(
-    'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
-  );
-  evidence.resolvedRuntime = await runtimeProvenance(discovery, data, 'orchestrator');
-  assert(discovery.installed && !discovery.launchError);
+  const provenance = await packagedHostProvenance({ ...data, platform: process.platform },
+    () => cdp!.evaluate('window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'),
+    { main: appIdentity }) as { host: ProcessIdentity };
+  evidence.resolvedRuntime = provenance;
+  originalHost = Object.freeze({ ...provenance.host });
+  nativeSelection = await capturedPackagedClaude(data.userData, data.artifact);
+  evidence.nativeSelection = nativeSelection;
   // ENV-only is essential here: saving the same endpoint in Settings would
   // mask a broken inherited route. The separate issue-684 test covers Settings.
   await assertEnvironmentOnlyConnection('nativeConnectionBeforeStatus');
@@ -413,7 +375,7 @@ try {
   evidence.nativeProviderStatus = provider;
   assert(
     Object.hasOwn(provider, 'effectiveDefaultModel'),
-    'RUNTIME_DEFAULT_CONTRACT_MISSING: released bundled status omits effectiveDefaultModel'
+    'RUNTIME_DEFAULT_CONTRACT_MISSING: captured Host status omits effectiveDefaultModel'
   );
   assert.equal(provider.effectiveDefaultModel, configuredDefault);
   assert(provider.supported && provider.authenticated);
@@ -422,11 +384,9 @@ try {
   assert.equal(provider.backend?.kind, 'anthropic-compatible');
   assert.equal(provider.modelCatalog?.status, 'ready');
   assert.equal(provider.modelCatalogRefreshState, 'ready');
-  assert.equal(
-    provider.modelCatalog?.defaultLaunchModel,
-    firstCatalogModel,
-    'Catalog recommendation must deliberately differ from configured default'
-  );
+  assert.equal(provider.modelCatalog?.defaultLaunchModel, null,
+    'Catalog inventory must not invent a default selection');
+  assert(provider.modelCatalog.models.some((m) => m.launchModel === firstCatalogModel));
   assert(provider.modelCatalog.models.some((m) => m.launchModel === configuredDefault));
   record('environment-only-native-status-confirmed-without-frontend-credentials');
   const beforeDialog = await scopedPreflightCount();
@@ -436,6 +396,7 @@ try {
   await cdp.clickText('Custom path', dialog);
   await cdp.fill('[data-testid=create-team-page] input[aria-label="Custom working directory"]', data.project);
   await cdp.fill('#team-name', 'packaged-default-model-test');
+  await chooseSharedPackagedCreate(cdp);
   if (
     !(await cdp.evaluate<boolean>(
       'document.querySelector("#solo-team")?.getAttribute("aria-checked") === "true"'
@@ -534,107 +495,56 @@ try {
   );
   await cdp.clickText('Create', dialog);
   await cdp.wait(`!${dialog}`, 'native config-only creation');
-  const saved = await cdp.wait<SavedRequest>(
-    'window.electronAPI.teams.getSavedRequest("packaged-default-model-test")',
-    'native saved request'
-  );
-  const metadataText = await readFile(
-    path.join(data.home, '.claude/teams/packaged-default-model-test/team.meta.json'),
-    'utf8'
-  );
-  const metadata = JSON.parse(metadataText) as SavedRequest;
-  for (const value of [saved, metadata]) {
-    assert.equal(value.model, configuredDefault);
-    assert.equal(value.providerId, 'anthropic');
-    assert.equal(await realpath(value.cwd!), await realpath(data.project));
-    assert.equal(value.limitContext, true);
-  }
-  evidence.nativeSavedRequest = saved;
+  const captured = await capturePackagedHostTeam(cdp, 'packaged-default-model-test', data.project);
+  const saved = captured.roster.savedSettings!;
+  assert.equal(captured.snapshot.runtimeNeverLaunched, true, 'Config-only Create must not allocate a native member');
+  assert.equal(saved.limitContext, true);
+  const configured = await readPackagedHostValue<BackendLaunchModelConfigurationView>(
+    cdp, captured.team, 'team.launch.model.configuration.read');
+  assert.equal(configured.members.length, 1);
+  assert.equal(configured.members[0]!.selected?.model, configuredDefault);
+  assert.equal(configured.members[0]!.selected?.context, 'model-default');
+  evidence.nativeSavedRequest = { source: 'captured-host-roster', ...saved };
   await assertEnvironmentOnlyConnection('nativeConnectionAfterConfigOnlySave');
-  await writeFile(path.join(evidenceRoot, 'team.meta.json'), metadataText);
+  await writeFile(path.join(evidenceRoot, 'team.meta.json'),
+    JSON.stringify({ source: 'team.roster.read', handle: captured.team.handle, roster: captured.roster }, null, 2) + '\n');
+
+  // The same saved definition is launched through the existing dialog. No direct
+  // executable invocation or raw launch IPC can replace the user's persisted choice.
+  const launch = await launchSavedPackagedHostTeam(cdp, captured.team);
+  assert.equal(launch.expected, 1);
+  const lead = captured.roster.members.find((member) => member.role === 'lead'); assert(lead);
+  const live = launch.members.find((member) => member.memberId === lead.memberId); assert(live?.generation);
+  assert(nativeSelection);
+  const actors = await observePackagedSdkActors(ledger, nativeSelection.executable, 1);
   const requestFloor = gateway.requests.length;
-  // Deliberately separate from generic native fast diagnostics: argv uses the
-  // exact concrete model recovered from the actual native saved configuration.
-  const inference = await ledger.command(
-    data.artifact.orchestrator.path,
-    [
-      '-p',
-      probePrompt,
-      '--output-format',
-      'text',
-      '--model',
-      metadata.model!,
-      '--max-turns',
-      '1',
-      '--tools',
-      '',
-      '--no-session-persistence',
-    ],
-    env,
-    metadata.cwd!,
-    45_000
-  );
-  assert.equal(inference.stdout.trim(), 'PONG');
-  const selectedRequests = gateway.requests
-    .slice(requestFloor)
-    .filter((r) => r.path === '/v1/messages');
-  assert.equal(
-    selectedRequests.length,
-    1,
-    'Exactly one bounded saved-model Messages request is expected'
-  );
-  assert(
-    selectedRequests.every(
-      (r) => r.model === metadata.model && r.authorized && r.allowed && r.completed
-    )
-  );
+  const inference = await sendPackagedHostMessage(cdp, captured.team,
+    { memberId: lead.memberId, name: lead.name, generation: live.generation },
+    probePrompt, gateway.requests);
+  const selectedRequests = gateway.requests.slice(requestFloor).filter((r) => r.path === '/v1/messages');
+  assert.equal(selectedRequests.length, 1, 'Exactly one saved-model Composer request is expected');
+  assert(selectedRequests.every((r) => r.model === saved.model && r.authorized && r.allowed && r.completed));
   evidence.savedModelInference = {
-    ...inference,
-    modelFromNativeMetadata: metadata.model,
-    requests: selectedRequests,
-    scope:
-      'native saved model -> exact bundled released executable -> local Messages PONG; fixture launch endpoint credentials supplied directly',
+    ...inference, handle: captured.team.handle, launch, actors,
+    modelFromNativeMetadata: saved.model, requests: selectedRequests,
+    scope: 'actual Host saved configuration -> original Launch and Composer -> official SDK -> local PONG',
   };
-  // The direct command's close event does not settle app-owned native children.
-  // Await their natural completion before the final success snapshots.
-  await waitSettled(
-    'after-saved-model-inference-native-work-drained',
-    await scopedPreflightCount(),
-    'quiet-drain',
-    false
-  );
-  const finalEvents = await preflightEvents();
-  const starts = finalEvents.filter(
-    (e) => e.event === 'provider_one_shot_diagnostic_start' && e.cwd === data.project
-  );
-  const complete = finalEvents.filter(
-    (e) => e.event === 'provider_one_shot_diagnostic_complete' && e.cwd === data.project
-  );
-  assert(starts.length > 0 && starts.length === complete.length && complete.every((e) => e.ok));
-  assert(
-    starts.every((e) => e.args?.[e.args.indexOf('--model') + 1] === diagnosticModel),
-    'Native compatible diagnostic must use the supplied legacy fast model'
-  );
-  assert(
-    gateway.requests.some(
-      (r) => r.kind === 'generic-fast-diagnostic' && r.model === diagnosticModel && r.completed
-    )
-  );
+  await stopPackagedHostTeam(cdp, captured.team, launch, actors);
+  const finalObservation = await waitSettled(
+    'after-saved-model-inference-native-work-drained', await scopedPreflightCount(), 'quiet-drain', false);
   assert(gateway.requests.every((r) => r.allowed && r.completed));
-  assert.equal(gateway.inFlight(), 0);
-  assert.deepEqual(
-    await ledger.runtimeQuiet(data.artifact.app.path),
-    [],
-    'No unfinished native runtime child is permitted at success'
-  );
-  assert.equal(await readFile(sentinel, 'utf8'), 'preserve-existing-project\n');
+  assert.equal(finalObservation.httpInFlight, 0);
+  assert.deepEqual(finalObservation.activeNativeChildren, [],
+    'No unfinished native provider child is permitted at success');
+  assert.equal(readFileSync(sentinel, 'utf8'), 'preserve-existing-project\n');
   record('saved-model-inference-and-native-children-complete', {
-    diagnosticCount: complete.length,
+    selectedModelRequests: finalObservation.selectedCount,
   });
   if (productProbe) {
     assert(cdp && appIdentity && gateway && productMarker);
     evidence.productTeam = await proveWindowsProductTeam({
       cdp, ledger, appIdentity, gatewayRequests: gateway.requests,
+      nativeExecutable: nativeSelection.executable,
       project: data.project, evidenceRoot, marker: productMarker,
     });
     // Stop proves the original worker's PID+birth retired. Separately require
@@ -645,7 +555,7 @@ try {
     const productStopDrainDeadline = Date.now() + 45_000;
     let quietSince: number | null = null;
     let drainConfirmed = false;
-    let activeAfterStop = await ledger.runtimeQuiet(data.artifact.app.path);
+    let activeAfterStop = await ledger.runtimeQuiet(data.artifact.app.path, originalHost);
     while (Date.now() < productStopDrainDeadline) {
       if (activeAfterStop.length === 0 && gateway.inFlight() === 0) {
         quietSince ??= Date.now();
@@ -657,7 +567,7 @@ try {
         quietSince = null;
       }
       await pause(300);
-      activeAfterStop = await ledger.runtimeQuiet(data.artifact.app.path);
+      activeAfterStop = await ledger.runtimeQuiet(data.artifact.app.path, originalHost);
     }
     evidence.productStopNativeDrain = {
       confirmed: drainConfirmed,
@@ -708,33 +618,14 @@ try {
         throw error;
       }
     }
-    const events = await preflightEvents();
+    const requests = gateway?.requests ?? [];
     await writeFile(
       path.join(evidenceRoot, 'preflight.ndjson'),
-      events.map((e) => JSON.stringify(e)).join('\n') + '\n'
-    );
-    const starts = events.filter(
-      (e) =>
-        e.event === 'provider_one_shot_diagnostic_start' &&
-        e.providerId === 'anthropic' &&
-        e.cwd === data.project
-    );
-    const completions = events.filter(
-      (e) =>
-        e.event === 'provider_one_shot_diagnostic_complete' &&
-        e.providerId === 'anthropic' &&
-        e.cwd === data.project
+      requests.map((entry) => JSON.stringify(entry)).join('\n') + '\n'
     );
     if (scenarioComplete) {
-      assert.equal(
-        starts.length,
-        completions.length,
-        'Shutdown interrupted a new native revalidation'
-      );
-      assert(
-        completions.every((e) => e.ok === true),
-        'Shutdown must not convert an interrupted diagnostic into a counted success'
-      );
+      assert(hostDiagnosticProgress(requests, requests.length, 'quiet-drain', configuredDefault).ready,
+        'Shutdown must not convert unfinished native work into success');
     }
     if (gateway) {
       evidence.requests = gateway.requests;

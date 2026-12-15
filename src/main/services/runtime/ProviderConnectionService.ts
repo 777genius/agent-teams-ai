@@ -8,6 +8,7 @@ import {
 import { CodexBinaryResolver } from '@main/services/infrastructure/codexAppServer';
 import {
   ANTHROPIC_DEFAULT_API_BASE_URL,
+  normalizeAnthropicApiKeyVerificationMessage,
   verifyAnthropicApiKeyWithApi,
 } from '@main/utils/anthropicApiKeyVerification';
 import { execCli } from '@main/utils/childProcess';
@@ -29,15 +30,23 @@ import {
   isAnthropicCompatibleBaseUrl,
   isUsableAnthropicCompatibleEndpoint,
 } from './anthropicCompatibleEndpoint';
+import { captureClaudeConnection } from './captureClaudeConnection';
 import { readClaudeUserAnthropicSettingsAuthEnv } from './claudeUserSettingsEnv';
 import { type CodexLaunchDialect, isCodexExecBinary } from './codexCliBinary';
+import { originalRuntimeProviderConnectionPort } from './OriginalRuntimeScope';
 import { mergeProviderCatalogDisplayAuthority } from './providerCatalogDisplayAuthority';
+import { getExternalRuntimeEnvValue } from './providerRuntimeEnv';
 import { resolveCodexDisplayCatalog } from './resolveCodexDisplayCatalog';
 
 import type {
   AnthropicCompatibleEndpointConfig,
   CodexCustomProviderConfig,
 } from '../infrastructure/ConfigManager';
+import type {
+  CodexLaunchSnapshotRefreshOptions,
+  ExternalCredential,
+  StoredApiKeyAccessOptions,
+} from './providerConnectionTypes';
 import type {
   CodexAccountAuthMode,
   CodexAccountSnapshotDto,
@@ -59,22 +68,6 @@ import type {
   CliProviderReasoningEffort,
   CliProviderStatus,
 } from '@shared/types';
-
-type ExternalCredential = {
-  label: string;
-  value: string;
-} | null;
-
-interface StoredApiKeyAccessOptions {
-  allowStoredApiKeyDecryption?: boolean;
-  allowedStoredApiKeyEnvVarNames?: readonly string[];
-  allowClaudeUserSettingsAuthEnv?: boolean;
-}
-
-interface CodexLaunchSnapshotRefreshOptions {
-  refreshRuntimeMissing?: boolean;
-  refreshBlockedLaunch?: boolean;
-}
 
 const PROVIDER_CAPABILITIES: Record<
   CliProviderId,
@@ -144,26 +137,12 @@ interface ProviderStatusEnrichmentOptions {
   hydrateModelCatalog?: boolean;
 }
 
+// Cache identity is process-local: a fresh random HMAC key prevents a persisted
+// or diagnostic digest from becoming an offline oracle for provider credentials.
+const credentialCacheHmacKey = crypto.randomBytes(32);
+
 function hashCredentialForCache(value: string): string {
-  return crypto.createHash('sha256').update(value).digest('hex');
-}
-
-function normalizeAnthropicApiKeyVerificationMessage(
-  result: AnthropicApiKeyVerificationResult
-): string {
-  if (result.errorMessage?.trim()) {
-    return result.errorMessage.trim();
-  }
-
-  if (result.errorType?.trim()) {
-    return result.errorType.trim();
-  }
-
-  if (typeof result.status === 'number') {
-    return `HTTP ${result.status}`;
-  }
-
-  return 'unknown verification error';
+  return crypto.createHmac('sha256', credentialCacheHmacKey).update(value).digest('hex');
 }
 
 function hasAnthropicCompatibleAuthEnv(env: NodeJS.ProcessEnv): boolean {
@@ -430,7 +409,9 @@ export class ProviderConnectionService {
   ) {}
 
   static getInstance(): ProviderConnectionService {
-    ProviderConnectionService.instance ??= new ProviderConnectionService();
+    ProviderConnectionService.instance ??= originalRuntimeProviderConnectionPort(
+      new ProviderConnectionService()
+    );
     return ProviderConnectionService.instance;
   }
 
@@ -460,6 +441,19 @@ export class ProviderConnectionService {
 
   setApiKeyService(apiKeyService: ApiKeyService): void {
     this.apiKeyService = apiKeyService;
+  }
+
+  captureClaudeConnection(
+    projectPath: string | null,
+    original?: import('@agent-teams/legacy-agent-host/runtime-sources').ClaudeConnectionReference
+  ) {
+    return captureClaudeConnection({
+      keys: this.apiKeyService,
+      config: this.configManager,
+      projectPath,
+      original,
+      externalEnv: (name) => this.getExternalEnvValue(name) ?? undefined,
+    });
   }
 
   getConfiguredAuthMode(providerId: CliProviderId): CliProviderAuthMode | null {
@@ -1747,14 +1741,7 @@ export class ProviderConnectionService {
   }
 
   private getExternalEnvValue(envVarName: string): string | null {
-    const shellEnv = getCachedShellEnv() ?? {};
-    for (const source of [shellEnv, process.env]) {
-      const value = source[envVarName];
-      if (typeof value === 'string' && value.trim().length > 0) {
-        return value;
-      }
-    }
-    return null;
+    return getExternalRuntimeEnvValue(envVarName);
   }
 }
 

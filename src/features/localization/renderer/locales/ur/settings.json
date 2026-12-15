@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} باقی",
+    "unlimitedAllowance": "لامحدود {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "طاقت ور اختیارات : برآمد کرنا/ایمپورٹ انفلیشن، ری سیٹ ڈیس اور اسکیٹ کی تدوین۔",

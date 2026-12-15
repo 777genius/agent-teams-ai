@@ -1,3 +1,4 @@
+import { isHostTeamChangeInvalidation } from '@features/agent-backend/contracts';
 import { api } from '@renderer/api';
 import { subscribeTeamMessageReadStore } from '@renderer/utils/teamMessageReadStorage';
 
@@ -35,6 +36,12 @@ const queuedTeams = new Set<string>();
 // Undefined is the full-workspace request, recoverable only by a full refresh.
 const failedRefreshes = new Set<string | undefined>();
 const LOAD_ERROR = 'Unable to load attention status';
+/** A busy Host team refreshes its attention at most this often, always with a trailing pass. */
+export const HOST_ATTENTION_REFRESH_INTERVAL_MS = 5_000;
+const hostRefreshes = new Map<
+  string,
+  { queuedAt: number; timer: ReturnType<typeof setTimeout> | null }
+>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let stopEvents: (() => void) | null = null;
 let stopReadState: (() => void) | null = null;
@@ -61,6 +68,33 @@ function queue(teamName?: string): void {
   scheduleFlush();
 }
 
+/** Host product changes name one team: refresh only it, leading and then trailing per interval. */
+function queueHostTeam(teamName: string): void {
+  let pacing = hostRefreshes.get(teamName);
+  if (!pacing) {
+    pacing = { queuedAt: -Infinity, timer: null };
+    hostRefreshes.set(teamName, pacing);
+  }
+  if (pacing.timer) return;
+  const wait = pacing.queuedAt + HOST_ATTENTION_REFRESH_INTERVAL_MS - Date.now();
+  if (wait <= 0) {
+    pacing.queuedAt = Date.now();
+    queue(teamName);
+    return;
+  }
+  const paced = pacing;
+  paced.timer = setTimeout(() => {
+    paced.timer = null;
+    paced.queuedAt = Date.now();
+    queue(teamName);
+  }, wait);
+}
+
+function clearHostRefreshes(): void {
+  for (const pacing of hostRefreshes.values()) if (pacing.timer) clearTimeout(pacing.timer);
+  hostRefreshes.clear();
+}
+
 async function fetchSnapshot(teamName?: string): Promise<void> {
   if (!currentContextId) return;
   const requestContext = currentContextId;
@@ -83,10 +117,11 @@ async function fetchSnapshot(teamName?: string): Promise<void> {
       }
       // A logical team refresh replaces its verified project aliases too.
       const receivedNames = new Set(response.teams.map((team) => team.teamName));
-      const teams = before.teams.filter((team) =>
-        team.teamName !== teamName &&
-        team.logicalTeamName !== teamName &&
-        !receivedNames.has(team.teamName)
+      const teams = before.teams.filter(
+        (team) =>
+          team.teamName !== teamName &&
+          team.logicalTeamName !== teamName &&
+          !receivedNames.has(team.teamName)
       );
       teams.push(...response.teams);
       failedRefreshes.delete(teamName);
@@ -158,9 +193,14 @@ async function flush(): Promise<void> {
 }
 
 function onTeamChange(_event: unknown, event: TeamChangeEvent): void {
-  if (event.type === 'task' || event.type === 'inbox' ||
-      event.type === 'lead-message' || event.type === 'config') {
-    queue(event.type === 'config' ? undefined : event.teamName);
+  if (
+    event.type === 'task' ||
+    event.type === 'inbox' ||
+    event.type === 'lead-message' ||
+    event.type === 'config'
+  ) {
+    if (isHostTeamChangeInvalidation(event)) queueHostTeam(event.teamName);
+    else queue(event.type === 'config' ? undefined : event.teamName);
   }
 }
 
@@ -195,6 +235,7 @@ function disconnect(): void {
   reconcileTimer = null;
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = null;
+  clearHostRefreshes();
   queuedFull = false;
   queuedTeams.clear();
 }
@@ -218,6 +259,7 @@ export function setAttentionContext(contextId: string, contextEpoch: number): vo
   currentContextEpoch = contextEpoch;
   epoch += 1;
   fullLoading = false;
+  clearHostRefreshes();
   queuedFull = false;
   queuedTeams.clear();
   failedRefreshes.clear();

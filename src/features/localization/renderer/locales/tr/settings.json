@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} kaldı",
+    "unlimitedAllowance": "Sınırsız {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "İleri düzey kullanıcı seçenekleri: yapılandırmayı dışa/içe aktarma, varsayılanlara sıfırlama ve ham yapılandırma düzenleme.",

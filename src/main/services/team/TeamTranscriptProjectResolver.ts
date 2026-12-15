@@ -16,8 +16,17 @@ import { StringDecoder } from 'string_decoder';
 
 import { JsonTeamTranscriptAffinityIndexStore } from './cache/JsonTeamTranscriptAffinityIndexStore';
 import { TeamConfigReader } from './TeamConfigReader';
-import { mayWriteTeamFiles, type TeamFileWritePolicy } from './teamFileWritePolicy';
+import {
+  captureTeamFilePublication,
+  type TeamFilePublication,
+  type TeamFileWritePolicy,
+} from './teamFileWritePolicy';
 import { normalizeLogSourceSessionId } from './teamLogSourceWatchScope';
+import {
+  buildRepairedProjectPathHistory,
+  normalizeProjectPathCandidate,
+  trimTrailingSlashes,
+} from './teamTranscriptProjectPath';
 
 import type {
   PersistedTeamTranscriptAffinityEntry,
@@ -87,19 +96,6 @@ type ScannedSessionProjectMatch = Omit<SessionProjectMatch, 'projectPath'> & {
   projectPath?: string;
 };
 
-function trimTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0) {
-    const ch = value.charCodeAt(end - 1);
-    if (ch === 47 || ch === 92) {
-      end -= 1;
-      continue;
-    }
-    break;
-  }
-  return end === value.length ? value : value.slice(0, end);
-}
-
 function isSessionDirectoryName(name: string): boolean {
   return name !== 'memory' && !name.startsWith('.');
 }
@@ -141,17 +137,6 @@ function teamLifecycleMtimeCutoffMs(config: TeamConfig): number | null {
     return null;
   }
   return Math.max(0, Math.min(...timestamps) - FAST_CONTEXT_ROOT_DISCOVERY_MTIME_GRACE_MS);
-}
-
-function normalizeProjectPathCandidate(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-  return trimTrailingSlashes(trimmed);
 }
 
 function extractTextContent(entry: Record<string, unknown>): string | null {
@@ -421,12 +406,13 @@ export class TeamTranscriptProjectResolver {
       return cached.value;
     }
 
+    const publish = captureTeamFilePublication(this.canWriteTeamFiles, teamName);
     const config = await this.readConfigForObservation(teamName);
     if (!config) {
       return null;
     }
 
-    const resolution = await this.resolveProjectDirectory(teamName, config);
+    const resolution = await this.resolveProjectDirectory(teamName, config, publish);
     if (!resolution) {
       return null;
     }
@@ -438,7 +424,7 @@ export class TeamTranscriptProjectResolver {
         ? {
             ...config,
             projectPath: resolution.effectiveProjectPath,
-            projectPathHistory: this.buildRepairedProjectPathHistory(
+            projectPathHistory: buildRepairedProjectPathHistory(
               config.projectPath,
               config.projectPathHistory,
               resolution.effectiveProjectPath
@@ -450,6 +436,7 @@ export class TeamTranscriptProjectResolver {
       resolution.projectDir,
       resolution.projectId,
       resolvedConfig,
+      publish,
       options
     );
     const value = {
@@ -467,13 +454,14 @@ export class TeamTranscriptProjectResolver {
 
   private async resolveProjectDirectory(
     teamName: string,
-    config: TeamConfig
+    config: TeamConfig,
+    publish: TeamFilePublication
   ): Promise<{ projectDir: string; projectId: string; effectiveProjectPath?: string } | null> {
     const sessionIds = collectKnownSessionIds(config);
     const pathCandidates = this.collectProjectPathCandidates(config);
     const currentCandidate = pathCandidates[0] ?? null;
     if (sessionIds.length === 0) {
-      return this.buildFallbackResolution(teamName, pathCandidates);
+      return this.buildFallbackResolution(teamName, pathCandidates, publish);
     }
 
     const rankBySessionId = new Map(sessionIds.map((sessionId, index) => [sessionId, index]));
@@ -547,7 +535,7 @@ export class TeamTranscriptProjectResolver {
       if (bestAlternates.length === 1) {
         const winner = bestAlternates[0];
         if (winner.projectPath) {
-          await this.persistResolvedProjectPath(teamName, config, winner.projectPath);
+          await this.persistResolvedProjectPath(teamName, config, winner.projectPath, publish);
         }
         return toResolution(winner);
       }
@@ -556,19 +544,20 @@ export class TeamTranscriptProjectResolver {
       );
       return currentMatch
         ? toResolution(currentMatch)
-        : this.buildFallbackResolution(teamName, pathCandidates);
+        : this.buildFallbackResolution(teamName, pathCandidates, publish);
     }
 
     if (currentMatch) {
       return toResolution(currentMatch);
     }
 
-    return this.buildFallbackResolution(teamName, pathCandidates);
+    return this.buildFallbackResolution(teamName, pathCandidates, publish);
   }
 
   private async buildFallbackResolution(
     teamName: string,
-    candidates: readonly ProjectPathCandidate[]
+    candidates: readonly ProjectPathCandidate[],
+    publish: TeamFilePublication
   ): Promise<{ projectDir: string; projectId: string; effectiveProjectPath?: string } | null> {
     let firstResolution: {
       projectDir: string;
@@ -600,7 +589,8 @@ export class TeamTranscriptProjectResolver {
         const teamRootSessionIds = await this.listTeamRootSessionIds(
           dirCandidate.projectDir,
           dirCandidate.projectId,
-          teamName
+          teamName,
+          publish
         );
         if (teamRootSessionIds.length > 0) {
           return resolution;
@@ -867,36 +857,35 @@ export class TeamTranscriptProjectResolver {
   private async persistResolvedProjectPath(
     teamName: string,
     config: TeamConfig,
-    nextProjectPath: string
+    nextProjectPath: string,
+    publish: TeamFilePublication
   ): Promise<void> {
     const normalizedNextPath = normalizeProjectPathCandidate(nextProjectPath);
     const currentProjectPath = normalizeProjectPathCandidate(config.projectPath);
     if (!normalizedNextPath || currentProjectPath === normalizedNextPath) {
       return;
     }
-    if (!(await mayWriteTeamFiles(this.canWriteTeamFiles, teamName))) {
-      return;
-    }
-
-    const configPath = path.join(getTeamsBasePath(), teamName, 'config.json');
     try {
-      const raw = await fs.readFile(configPath, 'utf8');
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const rawProjectPath =
-        normalizeProjectPathCandidate(parsed.projectPath) ?? currentProjectPath ?? null;
+      await publish(async () => {
+        const configPath = path.join(getTeamsBasePath(), teamName, 'config.json');
+        const raw = await fs.readFile(configPath, 'utf8');
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        const rawProjectPath =
+          normalizeProjectPathCandidate(parsed.projectPath) ?? currentProjectPath ?? null;
 
-      parsed.projectPath = normalizedNextPath;
+        parsed.projectPath = normalizedNextPath;
 
-      parsed.projectPathHistory = this.buildRepairedProjectPathHistory(
-        rawProjectPath,
-        parsed.projectPathHistory,
-        normalizedNextPath
-      );
-      await atomicWriteAsync(configPath, JSON.stringify(parsed, null, 2));
-      TeamConfigReader.invalidateTeam(teamName);
-      logger.info(
-        `[${teamName}] Repaired transcript projectPath via exact session match: ${normalizedNextPath}`
-      );
+        parsed.projectPathHistory = buildRepairedProjectPathHistory(
+          rawProjectPath,
+          parsed.projectPathHistory,
+          normalizedNextPath
+        );
+        await atomicWriteAsync(configPath, JSON.stringify(parsed, null, 2));
+        TeamConfigReader.invalidateTeam(teamName);
+        logger.info(
+          `[${teamName}] Repaired transcript projectPath via exact session match: ${normalizedNextPath}`
+        );
+      });
     } catch (error) {
       logger.warn(
         `[${teamName}] Failed to persist repaired transcript projectPath: ${
@@ -911,6 +900,7 @@ export class TeamTranscriptProjectResolver {
     projectDir: string,
     projectId: string,
     config: TeamConfig,
+    publish: TeamFilePublication,
     options?: TeamTranscriptProjectContextOptions
   ): Promise<string[]> {
     const knownSessionIds = collectKnownSessionIds(config);
@@ -920,7 +910,7 @@ export class TeamTranscriptProjectResolver {
       ? null
       : teamLifecycleMtimeCutoffMs(config);
     const [teamRootSessionIds, teamSubagentSessionIds] = await Promise.all([
-      this.listTeamRootSessionIds(projectDir, projectId, teamName, rootMtimeSinceMs),
+      this.listTeamRootSessionIds(projectDir, projectId, teamName, publish, rootMtimeSinceMs),
       includeTeamSubagentSessionDiscovery
         ? this.listTeamSubagentSessionIds(projectDir, teamName)
         : Promise.resolve([]),
@@ -947,33 +937,6 @@ export class TeamTranscriptProjectResolver {
     }
 
     return orderedSessionIds;
-  }
-
-  private buildRepairedProjectPathHistory(
-    currentProjectPath: unknown,
-    rawProjectPathHistory: unknown,
-    nextProjectPath: string
-  ): string[] {
-    const normalizedNextPath = normalizeProjectPathCandidate(nextProjectPath);
-    const history: string[] = [];
-    const seen = new Set<string>();
-    const pushHistory = (value: unknown): void => {
-      const normalized = normalizeProjectPathCandidate(value);
-      if (!normalized || normalized === normalizedNextPath || seen.has(normalized)) {
-        return;
-      }
-      seen.add(normalized);
-      history.push(normalized);
-    };
-
-    if (Array.isArray(rawProjectPathHistory)) {
-      for (const value of rawProjectPathHistory) {
-        pushHistory(value);
-      }
-    }
-    pushHistory(currentProjectPath);
-
-    return history.slice(-500);
   }
 
   private async projectDirExists(projectDir: string): Promise<boolean> {
@@ -1057,6 +1020,7 @@ export class TeamTranscriptProjectResolver {
     projectDir: string,
     projectId: string,
     teamName: string,
+    publish: TeamFilePublication,
     mtimeSinceMs?: number | null
   ): Promise<string[]> {
     const discovered = new Set<string>();
@@ -1116,18 +1080,18 @@ export class TeamTranscriptProjectResolver {
     );
 
     const writeIndex = indexEnabled && (pendingIndexEntries.length > 0 || shouldPruneAffinityIndex);
-    if (writeIndex && (await mayWriteTeamFiles(this.canWriteTeamFiles, teamName))) {
-      await this.affinityIndexStore
-        .upsertProjectEntries({
+    if (writeIndex) {
+      await publish(() =>
+        this.affinityIndexStore.upsertProjectEntries({
           teamName,
           projectId,
           projectDir,
           rootFileNames,
           entries: pendingIndexEntries,
         })
-        .catch((error) => {
-          logger.debug(`Failed to write transcript affinity index: ${String(error)}`);
-        });
+      ).catch((error) => {
+        logger.debug(`Failed to write transcript affinity index: ${String(error)}`);
+      });
     }
 
     return [...discovered];
@@ -1137,6 +1101,7 @@ export class TeamTranscriptProjectResolver {
     projectDir: string,
     projectId: string,
     teamName: string,
+    publish: TeamFilePublication,
     mtimeSinceMs?: number | null
   ): Promise<string[]> {
     const dirEntries = await this.readProjectDirEntries(projectDir);
@@ -1152,6 +1117,7 @@ export class TeamTranscriptProjectResolver {
       projectDir,
       projectId,
       teamName,
+      publish,
       mtimeSinceMs
     );
   }

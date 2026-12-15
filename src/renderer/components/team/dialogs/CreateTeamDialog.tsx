@@ -17,6 +17,10 @@ import {
 } from '@features/codex-runtime-profile/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import {
+  RuntimeProviderAccountSelectionNotice,
+  useRuntimeProviderAccounts,
+} from '@features/runtime-provider-management/renderer';
+import {
   useWorkspaceTrustStatus,
   WorkspaceTrustLaunchNotice,
 } from '@features/workspace-trust/renderer';
@@ -36,14 +40,6 @@ import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
 import { Label } from '@renderer/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@renderer/components/ui/select';
-import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useChipDraftPersistence } from '@renderer/hooks/useChipDraftPersistence';
 import { useCreateTeamDraft } from '@renderer/hooks/useCreateTeamDraft';
 import { useDraftPersistence } from '@renderer/hooks/useDraftPersistence';
@@ -77,6 +73,10 @@ import {
 import { resetCreateTeamDraft } from '@renderer/services/resetCreateTeamDraft';
 import { useStore } from '@renderer/store';
 import { createLoadingMultimodelCliStatus } from '@renderer/store/slices/cliInstallerSlice';
+import {
+  captureContextScopedRequestEpoch,
+  isContextScopedRequestEpochCurrent,
+} from '@renderer/store/utils/contextScopedRequestEpoch';
 import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthropicRuntimeSelection';
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
@@ -84,30 +84,37 @@ import { normalizePath } from '@renderer/utils/pathNormalize';
 import { resolveUiOwnedProviderBackendId } from '@renderer/utils/providerBackendIdentity';
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
-import { getTeamProviderLabel as getCatalogTeamProviderLabel } from '@renderer/utils/teamModelCatalog';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
+import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 import { isEphemeralProjectPath } from '@shared/utils/ephemeralProjectPath';
 import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDefaultModel';
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
 import { isTeamProviderId } from '@shared/utils/teamProvider';
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { bindTeamProvisioningContext } from '@shared/utils/teamProvisioningContext';
+import { Info, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
 import { AnthropicFastModeSelector } from './AnthropicFastModeSelector';
 import { createTeamSetupCompletion } from './assignCreatedTeamToOrganization';
 import { CodexFastModeSelector } from './CodexFastModeSelector';
-import { CodexReconnectPrompt, shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
+import { shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
+import { captureCreatedTeamHandoff } from './createdTeamHandoff';
+import { CreateTeamColorField } from './CreateTeamColorField';
 import { consumeTeamCopySeedOnce } from './createTeamCopySeed';
 import { CreateTeamHeaderActions } from './CreateTeamHeaderActions';
 import { buildInitialRosterMemberDrafts } from './createTeamInitialRoster';
 import { buildLaunchOptionalSummary } from './createTeamOptionalSummary';
 import {
-  getOrganizationPlacementUnitKindKey,
   getOrganizationPlacementUnitOptions,
   getOrganizationUnitLabel,
 } from './createTeamOrganizationPlacement';
+import { CreateTeamOrganizationPlacementFields } from './CreateTeamOrganizationPlacementFields';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
+import {
+  CREATE_LAUNCH_AUTHORITY_BLOCKER_ID,
+  CreateTeamPreparationStatus,
+} from './CreateTeamPreparationStatus';
 import { CreateTeamPromptField } from './CreateTeamPromptField';
 import {
   sanitizeTeamName,
@@ -125,9 +132,9 @@ import {
   type ScheduledIdleHandle,
   scheduleIdle,
 } from './dialogIdleScheduling';
-import { ExperimentalLocalModelOverrideCheckbox } from './ExperimentalLocalModelOverride';
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
 import { LaunchAfterCreateControl } from './LaunchAfterCreateControl';
+import { getProviderLabel } from './launchTeamDialogHelpers';
 import {
   clearInheritedMemberModelsUnavailableForProvider,
   getDialogMemberModelIssues,
@@ -151,23 +158,14 @@ import {
   createLaunchGuard,
   useAuthorityGatedCliStatus,
 } from './providerLaunchAuthority';
-import { ProviderLaunchAuthorityNotice } from './ProviderLaunchAuthorityNotice';
 import { isSameProviderPrepareAttempt } from './providerPrepareAttemptIdentity';
-import {
-  appendProviderPrepareInvalidationEpoch,
-  buildProviderPrepareModelCacheKey,
-} from './providerPrepareCacheKey';
 import {
   mergeReusableProviderPrepareModelResults,
   type ProviderPrepareDiagnosticsModelResult,
 } from './providerPrepareDiagnostics';
 import { buildProviderPreparePlans, type ProviderPreparePlan } from './providerPreparePlans';
+import { buildProviderPrepareModelChecksSignature } from './providerPrepareRequestSignature';
 import {
-  buildProviderPrepareModelChecksSignature,
-  buildProviderPrepareRuntimeStatusSignature,
-} from './providerPrepareRequestSignature';
-import {
-  getShortLivedProviderPrepareModelIssueReasons,
   invalidateShortLivedProviderPrepareModelResults,
   storeShortLivedProviderPrepareModelResults,
 } from './providerPrepareShortLivedCache';
@@ -177,33 +175,37 @@ import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProvide
 import {
   deriveEffectiveProvisioningPrepareState,
   getPrimaryProvisioningFailureDetail,
-  getProvisioningFailureHint,
   getProvisioningProviderBackendSummary,
   getProvisioningProviderProgressMessage,
   getProvisioningProviderReadyById,
   type ProvisioningProviderCheck,
-  ProvisioningProviderStatusList,
-  shouldHideProvisioningProviderStatusList,
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
+import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
 import { resolveConfigOnlyCwd, toConfigOnlyTeamRequest } from './resolveConfigOnlyCwd';
 import { CreateTeamProviderStatusStrip } from './RetryOpenCodeStatus';
 import { SkipPermissionsCheckbox } from './SkipPermissionsCheckbox';
 import { TeamHistoryModeField } from './TeamHistoryModeField';
+import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
 import {
   analyzeTeammateRuntimeCompatibility,
   useTmuxRuntimeReadiness,
 } from './teammateRuntimeCompatibility';
 import { TeammateRuntimeCompatibilityNotice } from './TeammateRuntimeCompatibilityNotice';
-import { computeEffectiveTeamModel } from './TeamModelSelector';
 import { getNextSuggestedTeamName } from './teamNameSets';
+import { useCreateConfigSubmission } from './useCreateConfigSubmission';
+import { useCreatedTeamLaunchReadiness } from './useCreatedTeamLaunchReadiness';
+import { useCreateTeamLaunchModel } from './useCreateTeamLaunchModel';
+import { useCreateTeamSubmission } from './useCreateTeamSubmission';
 import { useCreateTeamTemplateSelection } from './useCreateTeamTemplateSelection';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
 import { useDialogMemberModelScope } from './useDialogMemberModelScope';
+import { useHostBackendSelected } from './useHostBackendSelected';
 import { useMemberWorkspaceInfo } from './useMemberWorkspaceInfo';
 import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProviderScopedModelAuthority';
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
+import { scopedQueuedSubmitKey, useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -212,6 +214,7 @@ import {
 } from './WorktreeGitReadinessBanner';
 
 import type { CreateTeamDialogProps } from './CreateTeamDialog.types';
+import type { QueuedSubmitState } from './useQueuedSubmit';
 import type {
   OrganizationPlacementSelection,
   OrganizationStructurePayload,
@@ -225,21 +228,8 @@ import type {
   TeamProviderId,
 } from '@shared/types';
 export type { ActiveTeamRef, TeamCopyData } from './CreateTeamDialog.types';
-const TEAM_COLOR_NAMES = [
-  'blue',
-  'green',
-  'red',
-  'yellow',
-  'purple',
-  'cyan',
-  'orange',
-  'pink',
-] as const;
+
 const APP_TEAM_RUNTIME_DISALLOWED_TOOLS = 'TeamDelete,TodoWrite,TaskCreate,TaskUpdate';
-const CREATE_LAUNCH_AUTHORITY_BLOCKER_ID = 'create-team-launch-authority-blocker';
-function getProviderLabel(providerId: TeamProviderId): string {
-  return getCatalogTeamProviderLabel(providerId) ?? 'Anthropic';
-}
 export const CreateTeamDialog = ({
   open,
   presentation = 'dialog',
@@ -327,7 +317,7 @@ export const CreateTeamDialog = ({
     setProjectContextMode,
     members,
     setMembers,
-    syncModelsWithLead,
+    syncModelsWithLead: storedSyncModelsWithLead,
     setSyncModelsWithLead,
     teammateWorktreeDefault,
     setTeammateWorktreeDefault,
@@ -362,10 +352,14 @@ export const CreateTeamDialog = ({
     clearDraft,
   } = createTeamDraft;
   const runtimeSelectionUnresolved = runtimeSelectionVersion === 1 && !runtimeProviderId;
-  const descriptionDraft = useDraftPersistence({ key: 'createTeam:description' });
+  const descriptionDraft = useDraftPersistence({
+    key: 'createTeam:description',
+  });
   const promptDraft = useDraftPersistence({ key: 'createTeam:prompt' });
   const promptChipDraft = useChipDraftPersistence('createTeam:prompt:chips');
-  const templateSelection = useCreateTeamTemplateSelection({ initialData: Boolean(initialData) });
+  const templateSelection = useCreateTeamTemplateSelection({
+    initialData: Boolean(initialData),
+  });
   const templateSelectionReady = templateSelection.templateSelectionDraft.isLoaded;
   const [projects, setProjects] = useState<ProjectPathProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
@@ -404,8 +398,13 @@ export const CreateTeamDialog = ({
     cwd?: string;
   }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [finishConfig, setFinishConfig] = useState<(() => Promise<void>) | null>(null);
+  const [finishConfig, setFinishConfig] = useState<
+    ((() => Promise<void>) & { dispose(): void }) | null
+  >(null);
+  useEffect(() => () => finishConfig?.dispose(), [finishConfig]);
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
+  const createConfig = useCreateConfigSubmission(open);
+  const submitCreate = useCreateTeamSubmission();
   const submittedTeamNameRef = useRef<string | null>(null);
   const [organizationStructure, setOrganizationStructure] =
     useState<OrganizationStructurePayload | null>(null);
@@ -559,6 +558,7 @@ export const CreateTeamDialog = ({
     setPrepareState('idle');
     setPrepareMessage(null);
     setPrepareWarnings([]);
+    prepareChecksRef.current = [];
     setPrepareChecks([]);
     setAllowExperimentalLocalModels(false);
     setConflictDismissed(false);
@@ -573,12 +573,6 @@ export const CreateTeamDialog = ({
     resetUIState();
     if (presentation === 'page') await resetCreateTeamDraft();
   };
-  const persistCurrentMemberRuntimePreferences = useCallback(
-    (nextMembers: readonly MemberDraft[] = members): void => {
-      setStoredCreateTeamMemberRuntimePreferences(nextMembers);
-    },
-    [members]
-  );
   const selectedProjectPathDeleted = useMemo(
     () =>
       cwdMode === 'project' &&
@@ -591,7 +585,7 @@ export const CreateTeamDialog = ({
       ? ''
       : selectedProjectPath.trim();
   const effectiveCwd = cwdMode === 'project' ? selectedProjectCwd : customCwd.trim();
-  const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
+  const projectSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded,
     effectiveCwd,
     cwdMode,
@@ -611,6 +605,24 @@ export const CreateTeamDialog = ({
     selectedProviderId,
     members,
   });
+  const persistCurrentMemberRuntimePreferences = useCallback(
+    (nextMembers: readonly MemberDraft[] = members): void => {
+      if (gatewayBindings.pending) return;
+      // The preference setter merges by member name, so omitting a managed
+      // choice preserves that member's previous ordinary preference.
+      setStoredCreateTeamMemberRuntimePreferences(
+        nextMembers.filter((member) => !gatewayBindings.isManagedModelRoute?.(member.model ?? ''))
+      );
+    },
+    [gatewayBindings, members]
+  );
+  // A managed GetTok lead owns a participant-specific route; it cannot be
+  // inherited by teammates through the ordinary lead-sync shortcut.
+  const hasManagedLeadBinding =
+    gatewayBindings.bindings?.some(
+      (binding) => binding.memberName === 'team-lead' && !gatewayBindings.isDetachStaged?.(binding)
+    ) ?? gatewayBindings.boundMemberNames.has('team-lead');
+  const syncModelsWithLead = storedSyncModelsWithLead && !hasManagedLeadBinding;
   const memberModelNormalizationDeferredProviderIds = useMemo<ReadonlySet<TeamProviderId>>(
     () => (codexSnapshotPending ? new Set<TeamProviderId>(['codex']) : new Set()),
     [codexSnapshotPending]
@@ -632,7 +644,9 @@ export const CreateTeamDialog = ({
         : collectDialogMemberProviderIds(
             multimodelEnabled,
             selectedProviderId,
-            soloTeam || syncModelsWithLead || gatewayBindings.pending ? [] : members,
+            soloTeam || syncModelsWithLead || (gatewayBindings.pending && !isSubmitting)
+              ? []
+              : members,
             gatewayBindings.boundMemberNames
           ),
     [
@@ -643,20 +657,29 @@ export const CreateTeamDialog = ({
       soloTeam,
       syncModelsWithLead,
       gatewayBindings,
+      isSubmitting,
     ]
   );
+  const openCodeAccounts = useRuntimeProviderAccounts({
+    refreshKey: prepareProviderInvalidationEpochById.opencode,
+    enabled:
+      open && launchTeam && projectSelectionReady && selectedMemberProviders.includes('opencode'),
+    projectPath: effectiveCwd,
+  });
+  const launchPreflightSelectionReady =
+    projectSelectionReady &&
+    !openCodeAccounts.loading &&
+    !openCodeAccounts.requiresSelection &&
+    !openCodeAccounts.error;
   const { projectScopedCliStatus, projectScopedOpenCodeStatus, runtimeProviderStatusById } =
     useProjectScopedRuntimeProviderStatuses(
       globalRuntimeProviderStatusById,
       effectiveCwd,
       open && launchPreflightSelectionReady && selectedMemberProviders.includes('anthropic')
     );
-  const openCodeCatalogEnabled = shouldLoadOpenCodeDialogCatalog(
-    open,
-    launchTeam,
-    multimodelEnabled,
-    selectedMemberProviders
-  );
+  const openCodeCatalogEnabled =
+    launchPreflightSelectionReady &&
+    shouldLoadOpenCodeDialogCatalog(open, launchTeam, multimodelEnabled, selectedMemberProviders);
   useEffect(() => {
     if (open && dialogTeamNameKey) {
       clearProvisioningError?.(dialogTeamNameKey);
@@ -672,6 +695,8 @@ export const CreateTeamDialog = ({
     openCodeProviderScopedStatusBySourceId,
   } = useOpenCodeProviderScopedDialogModelState({
     projectPath: effectiveCwd,
+    connectionContextToken: openCodeAccounts.connectionContextToken,
+    accountDefaultModel: openCodeAccounts.view?.defaultModel,
     catalogEnabled: openCodeCatalogEnabled,
     passiveStatusPrefetchEnabled:
       openCodeCatalogEnabled && launchPreflightSelectionReady && Boolean(effectiveCwd),
@@ -706,15 +731,6 @@ export const CreateTeamDialog = ({
   );
   const worktreeGitBlocksSubmission = Boolean(worktreeGitBlockingMessage);
   const tmuxRuntime = useTmuxRuntimeReadiness(open && canCreate);
-  const launchGuard = createLaunchGuard(
-    selectedMemberProviders,
-    runtimeProviderStatusById,
-    openCodePreparationEvidence
-  );
-  const launchAuthorityBlockers = launchGuard.blockers(launchTeam);
-  const launchAuthorityBlocked = launchAuthorityBlockers.length > 0;
-  const launchPreflightCanResolveBlockers =
-    canResolveOpenCodeLaunchBlockers(launchAuthorityBlockers);
   const workspaceTrustStatus = useWorkspaceTrustStatus({
     enabled: open && canCreate && launchTeam,
     projectPath: effectiveCwd || null,
@@ -760,13 +776,15 @@ export const CreateTeamDialog = ({
       setSelectedModelRaw(nextModel);
       if (runtimeSelectionVersion === 1 && (explicitProvider || !runtimeSelectionUnresolved))
         setRuntimeSelection(1, nextProvider, model === undefined ? undefined : nextModel);
-      if (model !== undefined) setStoredCreateTeamModel(nextProvider, nextModel);
+      if (model !== undefined && !gatewayBindings.isManagedModelRoute?.(nextModel))
+        setStoredCreateTeamModel(nextProvider, nextModel);
       if (nextEffort !== selectedEffort) {
         setSelectedEffortRaw(nextEffort);
         setStoredCreateTeamEffort(nextEffort);
       }
     },
     [
+      gatewayBindings,
       multimodelEnabled,
       limitContext,
       runtimeProviderStatusById,
@@ -852,28 +870,28 @@ export const CreateTeamDialog = ({
     setMembers,
   ]);
   useEffect(() => {
-    prepareChecksRef.current = prepareChecks;
-  }, [prepareChecks]);
-  useEffect(() => {
     prepareMessageRef.current = prepareMessage;
   }, [prepareMessage]);
-  const invalidatePrepareProvider = useCallback((providerId: CliProviderId): void => {
-    if (!isTeamProviderId(providerId)) {
-      return;
-    }
-    lastPrepareProviderSignatureByIdRef.current.delete(providerId);
-    pendingPrepareProviderSignatureByIdRef.current.delete(providerId);
-    prepareProviderRequestSeqByIdRef.current.set(
-      providerId,
-      (prepareProviderRequestSeqByIdRef.current.get(providerId) ?? 0) + 1
-    );
-    prepareWarningsByProviderIdRef.current.delete(providerId);
-    invalidateShortLivedProviderPrepareModelResults(providerId);
-    setPrepareProviderInvalidationEpochById((current) => ({
-      ...current,
-      [providerId]: (current[providerId] ?? 0) + 1,
-    }));
-  }, []);
+
+  const invalidatePrepareProvider = useCallback(
+    (providerId: CliProviderId): void => {
+      if (!isTeamProviderId(providerId)) {
+        return;
+      }
+
+      submissionFence.refreshPreparation();
+      lastPrepareProviderSignatureByIdRef.current.delete(providerId);
+      pendingPrepareProviderSignatureByIdRef.current.delete(providerId);
+      optionalPreflight.advanceRequest(prepareProviderRequestSeqByIdRef.current, providerId);
+      prepareWarningsByProviderIdRef.current.delete(providerId);
+      invalidateShortLivedProviderPrepareModelResults(providerId);
+      setPrepareProviderInvalidationEpochById((current) => ({
+        ...current,
+        [providerId]: (current[providerId] ?? 0) + 1,
+      }));
+    },
+    [submissionFence]
+  );
   const customProjectFolder = useCustomProjectFolder({
     enabled: open && cwdMode === 'custom',
     path: customCwd,
@@ -933,15 +951,17 @@ export const CreateTeamDialog = ({
       selectedProviderId,
     ]
   );
+
+  const effectiveModel = useCreateTeamLaunchModel({
+    open,
+    selectedModel: effectiveSelectedModel,
+    limitContext: effectiveAnthropicRuntimeLimitContext,
+    providerId: selectedProviderId,
+    providerStatus: runtimeProviderStatusById.get(selectedProviderId),
+  });
   const selectedModelChecksByProvider = useMemo(() => {
     const leadEffort = (selectedEffortForCurrentSelection as EffortLevel | '') || undefined;
-    const leadModel = effectiveSelectedModel.trim()
-      ? (computeEffectiveTeamModel(
-          effectiveSelectedModel,
-          effectiveAnthropicRuntimeLimitContext,
-          selectedProviderId
-        ) ?? '')
-      : '';
+    const leadModel = effectiveSelectedModel.trim() ? (effectiveModel ?? '') : '';
     return buildProviderModelChecksMap({
       leadProviderId: selectedProviderId,
       leadModel,
@@ -954,7 +974,7 @@ export const CreateTeamDialog = ({
       },
     });
   }, [
-    effectiveAnthropicRuntimeLimitContext,
+    effectiveModel,
     effectiveMemberDrafts,
     effectiveSelectedModel,
     openCodeLocalModelScope,
@@ -970,66 +990,6 @@ export const CreateTeamDialog = ({
   useEffect(() => {
     setAllowExperimentalLocalModels(false);
   }, [effectiveCwd, selectedModelChecksByProviderSignature]);
-  const shortLivedModelIssueReasons = useMemo(() => {
-    void prepareChecks;
-    void selectedModelChecksByProviderSignature;
-    const modelAdvisoryReasonByProvider: Partial<Record<TeamProviderId, Record<string, string>>> =
-      {};
-    const modelIssueReasonByProvider: Partial<Record<TeamProviderId, Record<string, string>>> = {};
-    const modelUnavailableReasonByProvider: Partial<
-      Record<TeamProviderId, Record<string, string>>
-    > = {};
-    for (const providerId of selectedMemberProviders) {
-      const backendSummary = runtimeBackendSummaryByProvider.get(providerId) ?? null;
-      const providerRuntimeStatusSignature = buildProviderPrepareRuntimeStatusSignature(
-        [providerId],
-        runtimeProviderStatusById
-      );
-      const providerModelChecksSignature = buildProviderPrepareModelChecksSignature(
-        new Map([[providerId, selectedModelChecksByProvider.get(providerId) ?? []]])
-      );
-      const cacheKey = appendProviderPrepareInvalidationEpoch(
-        buildProviderPrepareModelCacheKey({
-          cwd: effectiveCwd,
-          providerId,
-          backendSummary,
-          limitContext: effectiveAnthropicRuntimeLimitContext,
-          runtimeStatusSignature: providerRuntimeStatusSignature,
-          modelChecksSignature: providerModelChecksSignature,
-        }),
-        prepareProviderInvalidationEpochById[providerId]
-      );
-      const issueReasons = getShortLivedProviderPrepareModelIssueReasons({
-        providerId,
-        cacheKey,
-      });
-      if (Object.keys(issueReasons.modelAdvisoryReasonByValue).length > 0) {
-        modelAdvisoryReasonByProvider[providerId] = issueReasons.modelAdvisoryReasonByValue;
-      }
-      if (Object.keys(issueReasons.modelIssueReasonByValue).length > 0) {
-        modelIssueReasonByProvider[providerId] = issueReasons.modelIssueReasonByValue;
-      }
-      if (Object.keys(issueReasons.modelUnavailableReasonByValue).length > 0) {
-        modelUnavailableReasonByProvider[providerId] = issueReasons.modelUnavailableReasonByValue;
-      }
-    }
-    return {
-      modelAdvisoryReasonByProvider,
-      modelIssueReasonByProvider,
-      modelUnavailableReasonByProvider,
-    };
-  }, [
-    effectiveAnthropicRuntimeLimitContext,
-    effectiveCwd,
-    prepareChecks,
-    prepareProviderInvalidationEpochById,
-    runtimeBackendSummaryByProvider,
-    runtimeProviderStatusById,
-    selectedModelChecksByProvider,
-    selectedModelChecksByProviderSignature,
-    selectedMemberProviders,
-  ]);
-
   useEffect(() => {
     if (multimodelEnabled) {
       return;
@@ -1080,294 +1040,24 @@ export const CreateTeamDialog = ({
   ]);
 
   useEffect(() => {
-    if (submissionFence.busy || (open && !active)) return;
-    if (
-      !open ||
-      !canCreate ||
-      !launchTeam ||
-      prepareState === 'idle' ||
-      !launchPreflightSelectionReady
-    ) {
-      cancelScheduledIdleSet(prepareIdleHandlesRef.current);
-      prepareRequestSeqRef.current += 1;
-      lastPrepareProviderSignatureByIdRef.current.clear();
-      pendingPrepareProviderSignatureByIdRef.current.clear();
-      prepareProviderRequestSeqByIdRef.current.clear();
-      prepareWarningsByProviderIdRef.current.clear();
-      if ((!launchTeam || !launchPreflightSelectionReady) && prepareState !== 'idle') {
-        setPrepareState('idle');
-        setPrepareMessage(null);
-        setPrepareWarnings([]);
-        setPrepareChecks([]);
-        setAllowExperimentalLocalModels(false);
-      }
-      return;
-    }
-    if (typeof api.teams.prepareProvisioning !== 'function') {
-      cancelScheduledIdleSet(prepareIdleHandlesRef.current);
-      prepareRequestSeqRef.current += 1;
-      lastPrepareProviderSignatureByIdRef.current.clear();
-      pendingPrepareProviderSignatureByIdRef.current.clear();
-      prepareProviderRequestSeqByIdRef.current.clear();
-      prepareWarningsByProviderIdRef.current.clear();
-      setPrepareState('failed');
-      setPrepareWarnings([]);
-      setPrepareChecks([]);
-      setPrepareMessage(t('create.prepare.unsupportedPreload'));
-      return;
-    }
-    const selectedProviderIdSet = new Set(selectedMemberProviders);
-    for (const providerId of Array.from(lastPrepareProviderSignatureByIdRef.current.keys())) {
-      if (!selectedProviderIdSet.has(providerId)) {
-        lastPrepareProviderSignatureByIdRef.current.delete(providerId);
-        pendingPrepareProviderSignatureByIdRef.current.delete(providerId);
-        prepareProviderRequestSeqByIdRef.current.delete(providerId);
-        prepareWarningsByProviderIdRef.current.delete(providerId);
-      }
-    }
-    const loadingProviderIds = selectedMemberProviders.filter((providerId) =>
-      runtimeProviderLoadingById.get(providerId)
-    );
-    const providerPlans = buildProviderPreparePlans({
-      cwd: effectiveCwd,
-      providerIds: selectedMemberProviders,
-      selectedModelChecksByProvider,
-      backendSummaryByProvider: runtimeBackendSummaryByProviderRef.current,
-      limitContext: effectiveAnthropicRuntimeLimitContext,
-      runtimeProviderStatusById,
-      cachedModelResultsByCacheKey: prepareModelResultsCacheRef.current,
-      invalidationEpochByProviderId: prepareProviderInvalidationEpochById,
-    });
-    const changedPlans = providerPlans.filter((plan) => {
-      if (runtimeProviderLoadingById.get(plan.providerId)) return false;
-      const lastSignature = lastPrepareProviderSignatureByIdRef.current.get(plan.providerId);
-      const pendingSignature = pendingPrepareProviderSignatureByIdRef.current.get(plan.providerId);
-      return lastSignature !== plan.requestSignature && pendingSignature !== plan.requestSignature;
-    });
-    const loadingMessage = getProvisioningProviderProgressMessage(
-      [...loadingProviderIds, ...changedPlans.map((plan) => plan.providerId)],
-      selectedMemberProviders.length,
-      t
-    );
-    const getSelectedWarnings = (): string[] =>
-      selectedMemberProviders.flatMap(
-        (providerId) => prepareWarningsByProviderIdRef.current.get(providerId) ?? []
-      );
-    const commitChecks = (nextChecks: ProvisioningProviderCheck[]): void => {
-      prepareChecksRef.current = nextChecks;
-      setPrepareChecks(nextChecks);
-    };
-    const applyPrepareOutcome = (
-      nextChecks: ProvisioningProviderCheck[],
-      pendingMessage: string | null
-    ): void => {
-      const selectedWarnings = getSelectedWarnings();
-      setPrepareWarnings(selectedWarnings);
-      if (nextChecks.some((check) => check.status === 'pending' || check.status === 'checking')) {
-        setPrepareState('loading');
-        setPrepareMessage(pendingMessage);
-        return;
-      }
-      const anyFailure = nextChecks.some((check) => check.status === 'failed');
-      const anyNotes =
-        selectedWarnings.length > 0 || nextChecks.some((check) => check.status === 'notes');
-      const failureMessage =
-        getPrimaryProvisioningFailureDetail(nextChecks) ??
-        t('create.prepare.someProvidersNeedAttention');
-      setPrepareState(anyFailure ? 'failed' : 'ready');
-      setPrepareMessage(
-        anyFailure
-          ? failureMessage
-          : anyNotes
-            ? t('create.prepare.readyWithNotes')
-            : t('create.prepare.ready')
-      );
-    };
-    let checks = alignProvisioningChecks(prepareChecksRef.current, selectedMemberProviders);
-    for (const providerId of loadingProviderIds) {
-      const current = providerPlans.find(
-        (plan) => plan.providerId === providerId
-      )?.requestSignature;
-      const previous = lastPrepareProviderSignatureByIdRef.current.get(providerId);
-      if (isSameProviderPrepareAttempt(previous, current)) continue;
-      lastPrepareProviderSignatureByIdRef.current.delete(providerId);
-      pendingPrepareProviderSignatureByIdRef.current.delete(providerId);
-      prepareProviderRequestSeqByIdRef.current.delete(providerId);
-      prepareWarningsByProviderIdRef.current.delete(providerId);
-      checks = updateProviderCheck(checks, providerId, {
-        status: 'checking',
-        backendSummary: runtimeBackendSummaryByProviderRef.current.get(providerId) ?? null,
-        details: [
-          t('create.prepare.providerStatusLoading', { provider: getProviderLabel(providerId) }),
-        ],
-        supportDiagnostics: undefined,
-      });
-    }
-    for (const plan of changedPlans) {
-      checks = updateProviderCheck(checks, plan.providerId, {
-        status: plan.selectedModelIds.length > 0 ? plan.cachedSnapshot.status : 'checking',
-        backendSummary: plan.backendSummary,
-        details: plan.cachedSnapshot.details,
-        supportDiagnostics: undefined,
-      });
-      prepareWarningsByProviderIdRef.current.delete(plan.providerId);
-    }
-    commitChecks(checks);
-    applyPrepareOutcome(
-      checks,
-      changedPlans.length > 0
-        ? loadingMessage
-        : (prepareMessageRef.current ??
-            getProvisioningProviderProgressMessage([], selectedMemberProviders.length, t))
-    );
-    if (changedPlans.length === 0) {
-      return;
-    }
-    for (const plan of changedPlans) {
-      pendingPrepareProviderSignatureByIdRef.current.set(plan.providerId, plan.requestSignature);
-    }
-    const idleHandle = scheduleIdle(() => {
-      prepareIdleHandlesRef.current.delete(idleHandle);
-      const generation = prepareRequestSeqRef.current;
-      const runningPlans = changedPlans.flatMap((plan) => {
-        if (
-          pendingPrepareProviderSignatureByIdRef.current.get(plan.providerId) !==
-          plan.requestSignature
-        ) {
-          return [];
-        }
-        pendingPrepareProviderSignatureByIdRef.current.delete(plan.providerId);
-        const requestSeq = (prepareProviderRequestSeqByIdRef.current.get(plan.providerId) ?? 0) + 1;
-        prepareProviderRequestSeqByIdRef.current.set(plan.providerId, requestSeq);
-        lastPrepareProviderSignatureByIdRef.current.set(plan.providerId, plan.requestSignature);
-        return [{ ...plan, requestSeq }];
-      });
-      if (runningPlans.length === 0) {
-        return;
-      }
-      const isPlanCurrent = (plan: ProviderPreparePlan & { requestSeq: number }): boolean =>
-        prepareRequestSeqRef.current === generation &&
-        lastPrepareProviderSignatureByIdRef.current.get(plan.providerId) ===
-          plan.requestSignature &&
-        prepareProviderRequestSeqByIdRef.current.get(plan.providerId) === plan.requestSeq &&
-        !pendingPrepareProviderSignatureByIdRef.current.has(plan.providerId);
-      void (async () => {
-        await Promise.all(
-          runningPlans.map(async (plan) => {
-            try {
-              const prepResult = await submissionFence.runPreflight(plan, {
-                cwd: effectiveCwd,
-                providerId: plan.providerId,
-                selectedModelIds: plan.selectedModelIds,
-                selectedModelChecks: plan.selectedModelChecks,
-                prepareProvisioning: api.teams.prepareProvisioning,
-                limitContext: effectiveAnthropicRuntimeLimitContext,
-                cachedModelResultsById: plan.cachedModelResultsById,
-                onModelProgress: ({ status, details }) => {
-                  if (!isPlanCurrent(plan)) {
-                    return;
-                  }
-                  const nextChecks = updateProviderCheck(
-                    prepareChecksRef.current,
-                    plan.providerId,
-                    {
-                      status,
-                      backendSummary: plan.backendSummary,
-                      details,
-                      supportDiagnostics: undefined,
-                    }
-                  );
-                  commitChecks(nextChecks);
-                  applyPrepareOutcome(nextChecks, loadingMessage);
-                },
-              });
-              if (!isPlanCurrent(plan)) {
-                return;
-              }
-              prepareWarningsByProviderIdRef.current.set(
-                plan.providerId,
-                prepResult.warnings.map(
-                  (warning) => `${getProviderLabel(plan.providerId)}: ${warning}`
-                )
-              );
-              prepareModelResultsCacheRef.current.set(
-                plan.cacheKey,
-                mergeReusableProviderPrepareModelResults(
-                  prepareModelResultsCacheRef.current.get(plan.cacheKey),
-                  prepResult.modelResultsById
-                )
-              );
-              storeShortLivedProviderPrepareModelResults({
-                providerId: plan.providerId,
-                cacheKey: plan.cacheKey,
-                modelResultsById: prepResult.modelResultsById,
-              });
-              const nextChecks = updateProviderCheck(prepareChecksRef.current, plan.providerId, {
-                status: prepResult.status,
-                backendSummary: plan.backendSummary,
-                details: prepResult.details,
-                experimentalOverrideAvailable: prepResult.experimentalOverrideAvailable === true,
-                supportDiagnostics: prepResult.supportDiagnostics,
-              });
-              commitChecks(nextChecks);
-              applyPrepareOutcome(nextChecks, loadingMessage);
-            } catch (error) {
-              if (!isPlanCurrent(plan)) {
-                return;
-              }
-              const failureMessage =
-                error instanceof Error ? error.message : t('create.prepare.failed');
-              const nextChecks = updateProviderCheck(prepareChecksRef.current, plan.providerId, {
-                status: 'failed',
-                backendSummary: plan.backendSummary,
-                details: [failureMessage],
-                supportDiagnostics: undefined,
-              });
-              prepareWarningsByProviderIdRef.current.delete(plan.providerId);
-              commitChecks(nextChecks);
-              applyPrepareOutcome(nextChecks, failureMessage);
-            }
-          })
-        );
-      })();
-    });
-    prepareIdleHandlesRef.current.add(idleHandle);
-  }, [
-    open,
-    active,
-    canCreate,
-    launchTeam,
-    prepareState,
-    launchPreflightSelectionReady,
-    isSubmitting,
-    submissionFence,
-    effectiveCwd,
-    effectiveMemberDrafts,
-    effectiveAnthropicRuntimeLimitContext,
-    prepareProviderInvalidationEpochById,
-    runtimeProviderStatusById,
-    runtimeProviderLoadingById,
-    selectedModel,
-    selectedModelChecksByProvider,
-    selectedModelChecksByProviderSignature,
-    selectedProviderId,
-    selectedMemberProviders,
-    t,
-  ]);
-  useEffect(() => {
     if (!open) {
       setWorkflowMentionSuggestionsEnabled(false);
       return;
     }
+
     setProjectsLoading(true);
     setProjectsError(null);
+
     let cancelled = false;
     void (async () => {
       try {
-        const nextProjects = await loadProjectPathProjects({ defaultProjectPath });
+        const nextProjects = await loadProjectPathProjects({
+          defaultProjectPath,
+        });
         if (cancelled) {
           return;
         }
+
         setProjects(nextProjects);
       } catch (error) {
         if (cancelled) {
@@ -1458,14 +1148,18 @@ export const CreateTeamDialog = ({
         initialData.members.length > 0 &&
           initialData.members.every((member) => member.isolation === 'worktree')
       );
-      setSyncModelsWithLead(nextSyncModelsWithLead, { persistStoredPreference: false });
+      setSyncModelsWithLead(nextSyncModelsWithLead, {
+        persistStoredPreference: false,
+      });
       setCopySeedReady(true);
       return;
     }
     if (members.length > 0) {
       return;
     }
-    const initialRosterDrafts = buildInitialRosterMemberDrafts({ multimodelEnabled });
+    const initialRosterDrafts = buildInitialRosterMemberDrafts({
+      multimodelEnabled,
+    });
     if (initialRosterDrafts.length === 0) {
       return;
     }
@@ -1597,21 +1291,7 @@ export const CreateTeamDialog = ({
         : buildMemberDraftSuggestions(members, memberColorMap),
     [memberColorMap, members, soloTeam, t]
   );
-  const effectiveModel = useMemo(
-    () =>
-      computeEffectiveTeamModel(
-        effectiveSelectedModel,
-        effectiveAnthropicRuntimeLimitContext,
-        selectedProviderId,
-        runtimeProviderStatusById.get(selectedProviderId)
-      ),
-    [
-      effectiveAnthropicRuntimeLimitContext,
-      effectiveSelectedModel,
-      runtimeProviderStatusById,
-      selectedProviderId,
-    ]
-  );
+
   const teammateRuntimeCompatibility = useMemo(
     () =>
       analyzeTeammateRuntimeCompatibility({
@@ -1858,6 +1538,340 @@ export const CreateTeamDialog = ({
       customArgs,
     ]
   );
+  const createdReadiness = useCreatedTeamLaunchReadiness({
+    connectionContextToken: openCodeAccounts.connectionContextToken,
+    open: open && launchTeam,
+    request,
+    checks: prepareChecks,
+    fence: submissionFence,
+  });
+  const createContext = createdReadiness.context;
+  const qualifyCreatePlan = createdReadiness.qualifyPlan;
+  const runCreatePreflight = createdReadiness.runPreflight;
+  const shortLivedModelIssueReasons = useMemo(() => {
+    void prepareChecks;
+    void selectedModelChecksByProviderSignature;
+    return readLaunchPrepareModelIssues({
+      context: createContext,
+      isLaunchMode: true,
+      selectedMemberProviders,
+      runtimeBackendSummaryByProvider,
+      runtimeProviderStatusById,
+      selectedModelChecksByProvider,
+      cwd: effectiveCwd,
+      limitContext: effectiveAnthropicRuntimeLimitContext,
+      invalidationEpochByProviderId: prepareProviderInvalidationEpochById,
+    });
+  }, [
+    createContext,
+    effectiveAnthropicRuntimeLimitContext,
+    effectiveCwd,
+    prepareChecks,
+    prepareProviderInvalidationEpochById,
+    runtimeBackendSummaryByProvider,
+    runtimeProviderStatusById,
+    selectedModelChecksByProvider,
+    selectedModelChecksByProviderSignature,
+    selectedMemberProviders,
+  ]);
+  const launchGuard = createLaunchGuard(
+    selectedMemberProviders,
+    runtimeProviderStatusById,
+    openCodePreparationEvidence,
+    createdReadiness
+  );
+  const launchAuthorityBlockers = launchGuard.blockers(launchTeam);
+  const launchAuthorityBlocked = launchAuthorityBlockers.length > 0;
+  const launchPreflightCanResolveBlockers =
+    canResolveOpenCodeLaunchBlockers(launchAuthorityBlockers);
+  useEffect(() => {
+    if (submissionFence.busy || (open && !active)) return;
+    if (
+      !open ||
+      !canCreate ||
+      !launchTeam ||
+      prepareState === 'idle' ||
+      !launchPreflightSelectionReady
+    ) {
+      cancelScheduledIdleSet(prepareIdleHandlesRef.current);
+      prepareRequestSeqRef.current += 1;
+      lastPrepareProviderSignatureByIdRef.current.clear();
+      pendingPrepareProviderSignatureByIdRef.current.clear();
+      prepareProviderRequestSeqByIdRef.current.clear();
+      prepareWarningsByProviderIdRef.current.clear();
+      if ((!launchTeam || !launchPreflightSelectionReady) && prepareState !== 'idle') {
+        setPrepareState('idle');
+        setPrepareMessage(null);
+        setPrepareWarnings([]);
+        prepareChecksRef.current = [];
+        setPrepareChecks([]);
+        setAllowExperimentalLocalModels(false);
+      }
+      return;
+    }
+    if (typeof api.teams.prepareProvisioning !== 'function') {
+      cancelScheduledIdleSet(prepareIdleHandlesRef.current);
+      prepareRequestSeqRef.current += 1;
+      lastPrepareProviderSignatureByIdRef.current.clear();
+      pendingPrepareProviderSignatureByIdRef.current.clear();
+      prepareProviderRequestSeqByIdRef.current.clear();
+      prepareWarningsByProviderIdRef.current.clear();
+      setPrepareState('failed');
+      setPrepareWarnings([]);
+      prepareChecksRef.current = [];
+      setPrepareChecks([]);
+      setPrepareMessage(t('create.prepare.unsupportedPreload'));
+      return;
+    }
+    const selectedProviderIdSet = new Set(selectedMemberProviders);
+    for (const providerId of Array.from(lastPrepareProviderSignatureByIdRef.current.keys())) {
+      if (!selectedProviderIdSet.has(providerId)) {
+        lastPrepareProviderSignatureByIdRef.current.delete(providerId);
+        pendingPrepareProviderSignatureByIdRef.current.delete(providerId);
+        prepareProviderRequestSeqByIdRef.current.delete(providerId);
+        prepareWarningsByProviderIdRef.current.delete(providerId);
+      }
+    }
+    const loadingProviderIds = selectedMemberProviders.filter((providerId) =>
+      runtimeProviderLoadingById.get(providerId)
+    );
+    const providerPlans = buildProviderPreparePlans({
+      context: createContext,
+      cwd: effectiveCwd,
+      providerIds: selectedMemberProviders,
+      selectedModelChecksByProvider,
+      backendSummaryByProvider: runtimeBackendSummaryByProviderRef.current,
+      limitContext: effectiveAnthropicRuntimeLimitContext,
+      runtimeProviderStatusById,
+      cachedModelResultsByCacheKey: prepareModelResultsCacheRef.current,
+      invalidationEpochByProviderId: prepareProviderInvalidationEpochById,
+    }).map(qualifyCreatePlan);
+    const changedPlans = providerPlans.filter((plan) => {
+      if (runtimeProviderLoadingById.get(plan.providerId)) return false;
+      const lastSignature = lastPrepareProviderSignatureByIdRef.current.get(plan.providerId);
+      const pendingSignature = pendingPrepareProviderSignatureByIdRef.current.get(plan.providerId);
+      return lastSignature !== plan.requestSignature && pendingSignature !== plan.requestSignature;
+    });
+    const loadingMessage = getProvisioningProviderProgressMessage(
+      [...loadingProviderIds, ...changedPlans.map((plan) => plan.providerId)],
+      selectedMemberProviders.length,
+      t
+    );
+    const getSelectedWarnings = (): string[] =>
+      selectedMemberProviders.flatMap(
+        (providerId) => prepareWarningsByProviderIdRef.current.get(providerId) ?? []
+      );
+    const commitChecks = (nextChecks: ProvisioningProviderCheck[]): void => {
+      prepareChecksRef.current = nextChecks;
+      setPrepareChecks(nextChecks);
+    };
+    const applyPrepareOutcome = (
+      nextChecks: ProvisioningProviderCheck[],
+      pendingMessage: string | null
+    ): void => {
+      const selectedWarnings = getSelectedWarnings();
+      setPrepareWarnings(selectedWarnings);
+      if (nextChecks.some((check) => check.status === 'pending' || check.status === 'checking')) {
+        setPrepareState('loading');
+        setPrepareMessage(pendingMessage);
+        return;
+      }
+      const anyFailure = nextChecks.some((check) => check.status === 'failed');
+      const anyNotes =
+        selectedWarnings.length > 0 || nextChecks.some((check) => check.status === 'notes');
+      const failureMessage =
+        getPrimaryProvisioningFailureDetail(nextChecks) ??
+        t('create.prepare.someProvidersNeedAttention');
+      setPrepareState(anyFailure ? 'failed' : 'ready');
+      setPrepareMessage(
+        anyFailure
+          ? failureMessage
+          : anyNotes
+            ? t('create.prepare.readyWithNotes')
+            : t('create.prepare.ready')
+      );
+    };
+    let checks = alignProvisioningChecks(prepareChecksRef.current, selectedMemberProviders);
+    for (const providerId of loadingProviderIds) {
+      const current = providerPlans.find(
+        (plan) => plan.providerId === providerId
+      )?.requestSignature;
+      const previous = lastPrepareProviderSignatureByIdRef.current.get(providerId);
+      if (isSameProviderPrepareAttempt(previous, current)) continue;
+      lastPrepareProviderSignatureByIdRef.current.delete(providerId);
+      pendingPrepareProviderSignatureByIdRef.current.delete(providerId);
+      prepareProviderRequestSeqByIdRef.current.delete(providerId);
+      prepareWarningsByProviderIdRef.current.delete(providerId);
+      checks = updateProviderCheck(checks, providerId, {
+        status: 'checking',
+        backendSummary: runtimeBackendSummaryByProviderRef.current.get(providerId) ?? null,
+        details: [
+          t('create.prepare.providerStatusLoading', {
+            provider: getProviderLabel(providerId),
+          }),
+        ],
+        supportDiagnostics: undefined,
+      });
+    }
+    for (const plan of changedPlans) {
+      checks = updateProviderCheck(checks, plan.providerId, {
+        status: plan.selectedModelIds.length > 0 ? plan.cachedSnapshot.status : 'checking',
+        backendSummary: plan.backendSummary,
+        details: plan.cachedSnapshot.details,
+        supportDiagnostics: undefined,
+      });
+      prepareWarningsByProviderIdRef.current.delete(plan.providerId);
+    }
+    commitChecks(checks);
+    applyPrepareOutcome(
+      checks,
+      changedPlans.length > 0
+        ? loadingMessage
+        : (prepareMessageRef.current ??
+            getProvisioningProviderProgressMessage([], selectedMemberProviders.length, t))
+    );
+    if (changedPlans.length === 0) {
+      return;
+    }
+    for (const plan of changedPlans) {
+      pendingPrepareProviderSignatureByIdRef.current.set(plan.providerId, plan.requestSignature);
+    }
+    const idleHandle = scheduleIdle(() => {
+      prepareIdleHandlesRef.current.delete(idleHandle);
+      const generation = prepareRequestSeqRef.current;
+      const runningPlans = changedPlans.flatMap((plan) => {
+        if (
+          pendingPrepareProviderSignatureByIdRef.current.get(plan.providerId) !==
+          plan.requestSignature
+        ) {
+          return [];
+        }
+        pendingPrepareProviderSignatureByIdRef.current.delete(plan.providerId);
+        const requestSeq = (prepareProviderRequestSeqByIdRef.current.get(plan.providerId) ?? 0) + 1;
+        prepareProviderRequestSeqByIdRef.current.set(plan.providerId, requestSeq);
+        lastPrepareProviderSignatureByIdRef.current.set(plan.providerId, plan.requestSignature);
+        return [{ ...plan, requestSeq }];
+      });
+      if (runningPlans.length === 0) {
+        return;
+      }
+      const isPlanCurrent = (plan: ProviderPreparePlan & { requestSeq: number }): boolean =>
+        prepareRequestSeqRef.current === generation &&
+        lastPrepareProviderSignatureByIdRef.current.get(plan.providerId) ===
+          plan.requestSignature &&
+        prepareProviderRequestSeqByIdRef.current.get(plan.providerId) === plan.requestSeq &&
+        !pendingPrepareProviderSignatureByIdRef.current.has(plan.providerId);
+      void (async () => {
+        await Promise.all(
+          runningPlans.map(async (plan) => {
+            try {
+              const prepResult = await runCreatePreflight(plan, {
+                cwd: effectiveCwd,
+                providerId: plan.providerId,
+                selectedModelIds: plan.selectedModelIds,
+                selectedModelChecks: plan.selectedModelChecks,
+                prepareProvisioning: bindTeamProvisioningContext(
+                  api.teams.prepareProvisioning,
+                  createContext
+                ),
+                limitContext: effectiveAnthropicRuntimeLimitContext,
+                cachedModelResultsById: plan.cachedModelResultsById,
+                onModelProgress: ({ status, details }) => {
+                  if (!isPlanCurrent(plan)) {
+                    return;
+                  }
+                  const nextChecks = updateProviderCheck(
+                    prepareChecksRef.current,
+                    plan.providerId,
+                    {
+                      status,
+                      backendSummary: plan.backendSummary,
+                      details,
+                      supportDiagnostics: undefined,
+                    }
+                  );
+                  commitChecks(nextChecks);
+                  applyPrepareOutcome(nextChecks, loadingMessage);
+                },
+              });
+              if (!isPlanCurrent(plan)) {
+                return;
+              }
+              prepareWarningsByProviderIdRef.current.set(
+                plan.providerId,
+                prepResult.warnings.map(
+                  (warning) => `${getProviderLabel(plan.providerId)}: ${warning}`
+                )
+              );
+              prepareModelResultsCacheRef.current.set(
+                plan.cacheKey,
+                mergeReusableProviderPrepareModelResults(
+                  prepareModelResultsCacheRef.current.get(plan.cacheKey),
+                  prepResult.modelResultsById
+                )
+              );
+              storeShortLivedProviderPrepareModelResults({
+                providerId: plan.providerId,
+                cacheKey: plan.cacheKey,
+                modelResultsById: prepResult.modelResultsById,
+              });
+              const nextChecks = updateProviderCheck(prepareChecksRef.current, plan.providerId, {
+                status: prepResult.status,
+                createdTeamReadiness: prepResult.createdTeamReadiness,
+                createdTeamDraftSignature: prepResult.createdTeamDraftSignature,
+                backendSummary: plan.backendSummary,
+                details: prepResult.details,
+                experimentalOverrideAvailable: prepResult.experimentalOverrideAvailable === true,
+                supportDiagnostics: prepResult.supportDiagnostics,
+              });
+              commitChecks(nextChecks);
+              applyPrepareOutcome(nextChecks, loadingMessage);
+            } catch (error) {
+              if (!isPlanCurrent(plan)) {
+                return;
+              }
+              const failureMessage =
+                error instanceof Error ? error.message : t('create.prepare.failed');
+              const nextChecks = updateProviderCheck(prepareChecksRef.current, plan.providerId, {
+                status: 'failed',
+                backendSummary: plan.backendSummary,
+                details: [failureMessage],
+                supportDiagnostics: undefined,
+              });
+              prepareWarningsByProviderIdRef.current.delete(plan.providerId);
+              commitChecks(nextChecks);
+              applyPrepareOutcome(nextChecks, failureMessage);
+            }
+          })
+        );
+      })();
+    });
+    prepareIdleHandlesRef.current.add(idleHandle);
+  }, [
+    createContext,
+    qualifyCreatePlan,
+    runCreatePreflight,
+    open,
+    active,
+    canCreate,
+    launchTeam,
+    prepareState,
+    launchPreflightSelectionReady,
+    isSubmitting,
+    submissionFence,
+    effectiveCwd,
+    effectiveMemberDrafts,
+    effectiveAnthropicRuntimeLimitContext,
+    prepareProviderInvalidationEpochById,
+    runtimeProviderStatusById,
+    runtimeProviderLoadingById,
+    selectedModel,
+    selectedModelChecksByProvider,
+    selectedModelChecksByProviderSignature,
+    selectedProviderId,
+    selectedMemberProviders,
+    t,
+  ]);
   const requestValidation = useMemo(
     () => validateRequest(request, t, { requireCwd: launchTeam }),
     [request, launchTeam, t]
@@ -1906,6 +1920,7 @@ export const CreateTeamDialog = ({
   });
   const canSkipPreflight = () =>
     launchTeam &&
+    !createdReadiness.blocksSubmission &&
     optionalPreflight.canSkipProviderPreflight(
       prepareState,
       selectedMemberProviders,
@@ -1915,17 +1930,26 @@ export const CreateTeamDialog = ({
       Date.now(),
       loadingCliStatus?.providers
     );
+  // On the Host path the captured Host checks every selected model itself (pending or proven), and the
+  // launch guard stays blocked until that proof exists. The status-based availability check cannot know
+  // model availability there, so it must not be shown or enforced.
+  const hostBackendSelected = useHostBackendSelected(open);
+  const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
-    gatewayBindings.pending ||
+    (launchTeam && createdReadiness.blocksSubmission) ||
+    (launchTeam && gatewayBindings.pending) ||
     !!teamNameInlineError ||
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError) ||
+    (launchTeam &&
+      !runtimeSelectionUnresolved &&
+      !!modelValidationError &&
+      !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
-    teammateRuntimeCompatibility.blocksSubmission ||
-    worktreeGitBlocksSubmission ||
+    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit);
   const internalArgs = useMemo(() => {
     const args: string[] = [];
@@ -1998,6 +2022,7 @@ export const CreateTeamDialog = ({
   }, [description, t, teamColor]);
   const handleSyncModelsWithLeadChange = useCallback(
     (checked: boolean): void => {
+      if (checked && hasManagedLeadBinding) return;
       setSyncModelsWithLead(checked);
       if (checked) {
         persistCurrentMemberRuntimePreferences(members);
@@ -2020,10 +2045,26 @@ export const CreateTeamDialog = ({
         setMembers(nextMembers);
       }
     },
-    [members, persistCurrentMemberRuntimePreferences, setMembers, setSyncModelsWithLead]
+    [
+      hasManagedLeadBinding,
+      members,
+      persistCurrentMemberRuntimePreferences,
+      setMembers,
+      setSyncModelsWithLead,
+    ]
   );
+  useEffect(() => {
+    if (hasManagedLeadBinding && storedSyncModelsWithLead) {
+      // Hydrating funding must preserve authored teammate routes. Only a
+      // manual sync toggle restores their ordinary runtime preferences.
+      setSyncModelsWithLead(false, { persistStoredPreference: false });
+    }
+  }, [hasManagedLeadBinding, setSyncModelsWithLead, storedSyncModelsWithLead]);
   const activeError =
-    localError ?? modelValidationError ?? provisioningErrorsByTeam[request.teamName] ?? null;
+    localError ??
+    (launchTeam && !hostVerifiedSelection ? modelValidationError : null) ??
+    provisioningErrorsByTeam[request.teamName] ??
+    null;
   const effectivePrepare = useMemo(
     () =>
       deriveEffectiveProvisioningPrepareState({
@@ -2088,35 +2129,14 @@ export const CreateTeamDialog = ({
     const norm = normalizePath(effectiveCwd);
     return activeTeams.find((t) => normalizePath(t.projectPath) === norm) ?? null;
   }, [activeTeams, effectiveCwd, launchTeam]);
+
   useEffect(() => {
     setConflictDismissed(false);
   }, [conflictingTeam?.teamName, effectiveCwd]);
-  /** Complete accepted work without stealing focus or deleting a remounted editor's edits. */
-  const finishAcceptedCreation = async (name: string, cwd?: string): Promise<void> => {
-    const generation = createGenerationRef.current;
-    if (presentation === 'page' && !isCreateTeamDraftGenerationCurrent(generation)) return;
-    if (!stillOwnsCreatePage(generation)) {
-      // With no open editor, there is no newer in-progress form to retire.
-      if (
-        !useStore
-          .getState()
-          .getAllPaneTabs()
-          .some((tab) => tab.type === 'teams' && tab.teamsCreationPage)
-      )
-        await resetCreateTeamDraft();
-      return;
-    }
-    await resetFormState();
-    if (!stillOwnsCreatePage(generation + 1)) return;
-    const tab = presentation === 'page' ? useStore.getState().getActiveTab() : null;
-    if (presentation !== 'page' || (tab?.type === 'teams' && tab.teamsCreationPage)) {
-      onOpenTeam(name, cwd);
-    }
-    onClose();
-  };
+
   const handleSubmit = (): void => {
     if (finishConfig) {
-      if (isSubmitting) return;
+      if (isSubmitting || submissionFence.busy) return;
       setIsSubmitting(true);
       setLocalError(null);
       void finishConfig()
@@ -2124,7 +2144,7 @@ export const CreateTeamDialog = ({
         .finally(() => setIsSubmitting(false));
       return;
     }
-    if (gatewayBindings.pending) return;
+    if (launchTeam && gatewayBindings.pending) return;
     if (!canCreate || !draftLoaded) return;
     if (organizationPlacementEnabled && !selectedOrganizationPlacement) {
       setLocalError(t('create.organizationPlacement.invalidSelection'));
@@ -2132,7 +2152,7 @@ export const CreateTeamDialog = ({
     }
     if (launchTeam && !launchPreflightSelectionReady) return;
     if (submissionFence.busy || isSubmitting) return;
-    if (prepareState === 'loading' && !canSkipPreflight()) return;
+    if (launchTeam && prepareState === 'loading' && !canSkipPreflight()) return;
     if (allTakenTeamNames.includes(sanitizedTeamName)) {
       const msg = isNameProvisioning
         ? t('create.validation.teamLaunching')
@@ -2149,8 +2169,17 @@ export const CreateTeamDialog = ({
       setLocalError(messages.join(' · ') || t('create.validation.checkFormFields'));
       return;
     }
-    if (modelValidationError && !runtimeSelectionUnresolved) {
+    if (
+      launchTeam &&
+      modelValidationError &&
+      !runtimeSelectionUnresolved &&
+      !hostVerifiedSelection
+    ) {
       setLocalError(modelValidationError);
+      return;
+    }
+    if (launchTeam && createdReadiness.blocksSubmission) {
+      setLocalError(t('launch.prepare.failed'));
       return;
     }
     if (launchTeam && prepareState === 'idle') {
@@ -2170,11 +2199,11 @@ export const CreateTeamDialog = ({
       setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
       return;
     }
-    if (teammateRuntimeCompatibility.blocksSubmission) {
+    if (launchTeam && teammateRuntimeCompatibility.blocksSubmission) {
       setLocalError(teammateRuntimeCompatibility.message);
       return;
     }
-    if (worktreeGitBlockingMessage) {
+    if (launchTeam && worktreeGitBlockingMessage) {
       setLocalError(worktreeGitBlockingMessage);
       return;
     }
@@ -2185,9 +2214,26 @@ export const CreateTeamDialog = ({
     setLocalError(null);
     submittedTeamNameRef.current = request.teamName;
     setIsSubmitting(true);
+    const finishAcceptedCreation = captureCreatedTeamHandoff({
+      presentation,
+      projectContextMode: request.projectContextMode,
+      getGeneration: () => createGenerationRef.current,
+      isGenerationCurrent: isCreateTeamDraftGenerationCurrent,
+      ownsPage: stillOwnsCreatePage,
+      getState: useStore.getState,
+      subscribe: useStore.subscribe,
+      resetDraft: resetCreateTeamDraft,
+      resetForm: resetFormState,
+      onClose,
+      onOpenTeam,
+    });
     if (!launchTeam) {
       void (async () => {
+        let retainedCompletion = false;
         try {
+          const epoch = captureContextScopedRequestEpoch();
+          if (useStore.getState().isContextSwitching)
+            throw new Error('Team context changed before Create.');
           if (!syncModelsWithLead) {
             persistCurrentMemberRuntimePreferences(members);
           }
@@ -2196,15 +2242,17 @@ export const CreateTeamDialog = ({
             cwd: effectiveCwd,
             projectFolder: api.projectFolder,
           });
-          const complete = createTeamSetupCompletion({
-            placement: selectedOrganizationPlacement,
-            request,
-            cwd: configOnlyCwd,
-            t,
-            onComplete: finishAcceptedCreation,
-          });
+          if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
+            throw new Error('Team context changed before Create.');
+          const assertCompletionCurrent = (): void => {
+            if (
+              !isContextScopedRequestEpochCurrent(epoch) ||
+              useStore.getState().isContextSwitching
+            )
+              throw new Error('Team context changed before finishing Create.');
+          };
           await gatewayBindings.run(async () => {
-            await api.teams.createConfig(
+            const created = await createConfig(
               toConfigOnlyTeamRequest(
                 request,
                 configOnlyCwd,
@@ -2221,18 +2269,49 @@ export const CreateTeamDialog = ({
                 })
               )
             );
-            // The team exists now. A failed funding read retries completion, never creation.
-            setFinishConfig(() => async () => {
+            let handingOff = false;
+            const complete = createTeamSetupCompletion({
+              placement: selectedOrganizationPlacement,
+              request: {
+                teamName: created?.teamName ?? request.teamName,
+                displayName: request.displayName || request.teamName,
+              },
+              cwd: configOnlyCwd,
+              t,
+              onComplete: async (name, cwd) => {
+                handingOff = true;
+                try {
+                  await finishAcceptedCreation(name, cwd);
+                } finally {
+                  handingOff = false;
+                }
+              },
+              assertCurrent: assertCompletionCurrent,
+            });
+            const finish = async (): Promise<void> => {
+              assertCompletionCurrent();
               await gatewayBindings.markSaved(
                 request.members.map((member) => member.name),
                 {
                   teamName: request.teamName,
+                  savedSelection: created?.teamName,
                 }
               );
               await complete();
-            });
-          });
-          await complete();
+            };
+            // The team exists now. A failed funding read retries completion, never creation.
+            setFinishConfig(() =>
+              Object.assign(() => gatewayBindings.run(finish, []), {
+                // The handoff clears this retained UI state during its own reset.
+                // It keeps its owner fence until reset, close and navigation settle.
+                dispose: () => {
+                  if (!handingOff) finishAcceptedCreation.dispose();
+                },
+              })
+            );
+            retainedCompletion = true;
+            await finish();
+          }, []);
         } catch (error) {
           optionalPreflight.resumeInterruptedProviderPreflight(
             prepareChecksRef.current,
@@ -2242,6 +2321,7 @@ export const CreateTeamDialog = ({
             error instanceof Error ? error.message : t('create.errors.createConfigFailed')
           );
         } finally {
+          if (!retainedCompletion) finishAcceptedCreation.dispose();
           submissionFence.release();
           submittedTeamNameRef.current = null;
           setIsSubmitting(false);
@@ -2254,10 +2334,16 @@ export const CreateTeamDialog = ({
         if (!syncModelsWithLead) {
           persistCurrentMemberRuntimePreferences(members);
         }
-        await gatewayBindings.run(() =>
-          onCreate(request, selectedOrganizationPlacement ?? undefined)
+        const createdName = await gatewayBindings.run(() =>
+          submitCreate(
+            { ...request, createdTeamReadiness: createdReadiness.readiness },
+            (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined),
+            selectedMemberProviders.includes('opencode')
+              ? (openCodeAccounts.connectionContextToken ?? 'opencode-account-unselected')
+              : undefined
+          )
         );
-        await finishAcceptedCreation(request.teamName, effectiveCwd || undefined);
+        await finishAcceptedCreation(createdName ?? request.teamName, effectiveCwd || undefined);
       } catch (error) {
         optionalPreflight.resumeInterruptedProviderPreflight(
           prepareChecksRef.current,
@@ -2267,6 +2353,7 @@ export const CreateTeamDialog = ({
           setLocalError(error.message);
         }
       } finally {
+        finishAcceptedCreation.dispose();
         submissionFence.release();
         submittedTeamNameRef.current = null;
         setIsSubmitting(false);
@@ -2346,15 +2433,94 @@ export const CreateTeamDialog = ({
       worktreeGitReadiness,
     ]
   );
+  // The button is the same disabled condition as before, split into "still waiting for checks" (a click
+  // queues the submit for this exact draft) and a definitive block (a click is not possible).
+  const organizationPlacementReady =
+    !organizationPlacementEnabled ||
+    (!organizationStructureLoading && selectedOrganizationPlacement !== null);
+  const createSubmitDisabled =
+    !canCreate ||
+    !draftLoaded ||
+    (!launchTeam && !organizationPlacementReady) ||
+    (launchTeam && gatewayBindings.pending) ||
+    isSubmitting ||
+    (launchTeam && !launchPreflightSelectionReady) ||
+    (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
+    hasCreateFormErrors ||
+    prepareBlocksCreate;
+  const createSubmitDefinitelyBlocked =
+    !canCreate ||
+    !draftLoaded ||
+    isSubmitting ||
+    (launchTeam && openCodeAccounts.loading && !openCodeAccounts.connectionContextToken) ||
+    !!teamNameInlineError ||
+    isNameTakenByExistingTeam ||
+    isNameProvisioning ||
+    !requestValidation.valid ||
+    (launchTeam &&
+      !runtimeSelectionUnresolved &&
+      !!modelValidationError &&
+      !hostVerifiedSelection) ||
+    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    (launchTeam && worktreeGitBlocksSubmission) ||
+    (launchTeam && customProjectFolder.blocksSubmit) ||
+    prepareBlocksCreate;
+  const createSubmitState: QueuedSubmitState =
+    launchTeam && !createSubmitDisabled && prepareState !== 'idle'
+      ? 'ready'
+      : !launchTeam
+        ? createSubmitDisabled
+          ? 'blocked'
+          : 'ready'
+        : createSubmitDefinitelyBlocked
+          ? 'blocked'
+          : 'pending';
+  const queuedCreate = useQueuedSubmit({
+    enabled: open && launchTeam && !finishConfig,
+    draftKey: scopedQueuedSubmitKey(
+      createdTeamSelectionSignature(request),
+      openCodeAccounts.connectionContextToken
+    ),
+    state: createSubmitState,
+    submit: handleSubmit,
+    onCancel: (reason) =>
+      setLocalError(
+        reason === 'blocked'
+          ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+          : reason === 'timeout'
+            ? t('queuedSubmit.timeout')
+            : t('queuedSubmit.draftChanged')
+      ),
+  });
+  const handleSubmitClick = (): void => {
+    if (finishConfig) {
+      handleSubmit();
+      return;
+    }
+    if (queuedCreate.queued) {
+      queuedCreate.cancel();
+      return;
+    }
+    if (createSubmitState !== 'pending') {
+      handleSubmit();
+      return;
+    }
+    if (prepareState === 'idle' && launchPreflightSelectionReady) {
+      setPrepareState('loading');
+      setPrepareMessage(t('create.prepare.checkingProviders'));
+    }
+    setLocalError(null);
+    queuedCreate.request();
+  };
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
     : finishConfig
       ? t('create.actions.finishSetup')
-      : launchTeam && (presentedPrepareState === 'loading' || canSkipPreflight())
-        ? canSkipPreflight()
+      : queuedCreate.queued
+        ? t('create.actions.queued')
+        : launchTeam && canSkipPreflight()
           ? t('create.actions.skipPreflightAndCreate')
-          : t('create.prepare.checkingProviders')
-        : t('create.actions.create');
+          : t('create.actions.create');
   const providerSettingsOverlay = (
     <ProvisioningProviderRuntimeSettingsDialog
       openProviderId={active ? providerSettingsProviderId : null}
@@ -2368,8 +2534,15 @@ export const CreateTeamDialog = ({
   return (
     <CreateTeamPageActivityContext.Provider value={active}>
       <OpenCodeSourceDirectoryProvider
-        enabled={open && multimodelEnabled}
+        enabled={
+          open &&
+          multimodelEnabled &&
+          !openCodeAccounts.loading &&
+          !openCodeAccounts.requiresSelection &&
+          !openCodeAccounts.error
+        }
         projectPath={effectiveCwd}
+        connectionContextToken={openCodeAccounts.connectionContextToken}
       >
         <CreateTeamSurface
           presentation={presentation}
@@ -2384,6 +2557,10 @@ export const CreateTeamDialog = ({
           footer={
             <>
               <div className="min-w-0">
+                <RuntimeProviderAccountSelectionNotice
+                  accounts={openCodeAccounts}
+                  disabled={isSubmitting}
+                />
                 {canCreate && launchTeam ? (
                   <CreateTeamProviderStatusStrip
                     projectPath={effectiveCwd}
@@ -2395,6 +2572,7 @@ export const CreateTeamDialog = ({
                     cliProviderStatusLoading={cliProviderStatusLoading}
                     multimodelEnabled={multimodelEnabled}
                     codexSnapshotPending={codexSnapshotPending}
+                    hasCapturedTeamReadiness={createdReadiness.permits}
                     openCodePreparationEvidence={openCodePreparationEvidence}
                     providerIds={selectedMemberProviders}
                     className="mb-2"
@@ -2409,157 +2587,26 @@ export const CreateTeamDialog = ({
                     showReadyProviders
                   />
                 ) : null}
-                {canCreate && launchTeam && presentedPrepareState === 'loading' ? (
-                  <>
-                    <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
-                      <span className="inline-block size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      <div>
-                        <span>
-                          {effectivePrepare.message ?? t('create.prepare.preparingEnvironment')}
-                        </span>
-                        <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)] opacity-70">
-                          {t('launch.prepare.preflight', {
-                            action: t('launch.prepare.action.launch'),
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                    <ProvisioningProviderStatusList
-                      checks={prepareChecks}
-                      className="mt-2"
-                      onOpenProviderSettings={(providerId) =>
-                        setProviderSettingsProviderId(providerId)
-                      }
-                    />
-                  </>
-                ) : null}
-                {canCreate && launchTeam ? (
-                  <TeammateRuntimeCompatibilityNotice
-                    analysis={teammateRuntimeCompatibility}
-                    showMemberErrors
-                  />
-                ) : null}
-                {canCreate &&
-                launchTeam &&
-                presentedPrepareState === 'ready' &&
-                !teammateRuntimeCompatibility.blocksSubmission &&
-                !launchAuthorityBlocked ? (
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="size-3.5 shrink-0" />
-                      <span>
-                        {prepareChecks.some((check) => check.status === 'notes') ||
-                        prepareWarnings.length > 0
-                          ? t('create.prepare.selectedProvidersReadyWithNotes')
-                          : t('create.prepare.selectedProvidersReady')}
-                      </span>
-                    </div>
-                    {effectivePrepare.message ? (
-                      <p className="mt-0.5 pl-5 text-[11px] text-[var(--color-text-muted)]">
-                        {effectivePrepare.message}
-                      </p>
-                    ) : null}
-                    <ProvisioningProviderStatusList
-                      checks={prepareChecks}
-                      className="mt-1"
-                      onOpenProviderSettings={(providerId) =>
-                        setProviderSettingsProviderId(providerId)
-                      }
-                    />
-                    {prepareWarnings.length > 0 && prepareChecks.length === 0 ? (
-                      <div className="mt-0.5 space-y-0.5 pl-5">
-                        {prepareWarnings.map((warning, index) => (
-                          <p
-                            key={`${index}:${warning}`}
-                            className="text-[11px] text-sky-700 dark:text-sky-300"
-                          >
-                            {warning}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {canCreate &&
-                launchTeam &&
-                presentedPrepareState !== 'idle' &&
-                presentedPrepareState !== 'loading' &&
-                launchAuthorityBlocked ? (
-                  <ProviderLaunchAuthorityNotice
-                    id={CREATE_LAUNCH_AUTHORITY_BLOCKER_ID}
-                    action={t('launch.prepare.action.launch')}
-                    blockers={launchAuthorityBlockers}
-                    onOpenProviderSettings={setProviderSettingsProviderId}
-                  />
-                ) : null}
-                {canCreate && launchTeam && presentedPrepareState === 'failed' ? (
-                  <div className="text-xs">
-                    <div className="flex items-start gap-2 text-red-700 dark:text-red-300">
-                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                      <div className="min-w-0">
-                        <p className="font-medium">
-                          {t('launch.prepare.blocked', {
-                            action: t('launch.prepare.action.launch'),
-                          })}
-                        </p>
-                        <p className="mt-0.5 text-red-700/80 dark:text-red-300/80">
-                          {effectivePrepare.message ?? t('launch.prepare.failed')}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)] opacity-70">
-                          {t('launch.prepare.preflight', {
-                            action: t('launch.prepare.action.launch'),
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                    {!shouldHideProvisioningProviderStatusList(prepareChecks, prepareMessage) ? (
-                      <ProvisioningProviderStatusList
-                        checks={prepareChecks}
-                        className="mt-2"
-                        suppressDetailsMatching={prepareMessage}
-                        onOpenProviderSettings={(providerId) =>
-                          setProviderSettingsProviderId(providerId)
-                        }
-                      />
-                    ) : null}
-                    {prepareWarnings.length > 0 && prepareChecks.length === 0 ? (
-                      <div className="mt-1 space-y-0.5 pl-6">
-                        {prepareWarnings.map((warning, index) => (
-                          <p
-                            key={`${index}:${warning}`}
-                            className="text-[11px]"
-                            style={{ color: 'var(--warning-text)' }}
-                          >
-                            {warning}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null}
-                    <p className="mt-1 pl-6 text-[11px] text-[var(--color-text-muted)]">
-                      {getProvisioningFailureHint(effectivePrepare.message, prepareChecks, t)}
-                    </p>
-                    {experimentalLocalModelOverrideAvailable ? (
-                      <ExperimentalLocalModelOverrideCheckbox
-                        id="create-experimental-local-model"
-                        checked={allowExperimentalLocalModels}
-                        onCheckedChange={setAllowExperimentalLocalModels}
-                        label={t('launch.prepare.experimentalLocalModelOverride')}
-                        hint={t('launch.prepare.experimentalLocalModelOverrideHint')}
-                      />
-                    ) : null}
-                    {showCodexReconnectPrompt ? (
-                      <div className="pl-6">
-                        <CodexReconnectPrompt
-                          authUrl={codexAccount.snapshot?.login.authUrl ?? null}
-                          userCode={codexAccount.snapshot?.login.userCode ?? null}
-                          reconnectBusy={codexAccount.loading}
-                          onReconnect={() => handleCodexReconnect('browser')}
-                          onDeviceCodeReconnect={() => handleCodexReconnect('device_code')}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
+                <CreateTeamPreparationStatus
+                  canCreate={canCreate}
+                  launchTeam={launchTeam}
+                  presentedPrepareState={presentedPrepareState}
+                  effectivePrepare={effectivePrepare}
+                  prepareChecks={prepareChecks}
+                  prepareWarnings={prepareWarnings}
+                  prepareMessage={prepareMessage}
+                  teammateRuntimeCompatibility={teammateRuntimeCompatibility}
+                  launchAuthorityBlocked={launchAuthorityBlocked}
+                  launchAuthorityBlockers={launchAuthorityBlockers}
+                  setProviderSettingsProviderId={setProviderSettingsProviderId}
+                  experimentalLocalModelOverrideAvailable={experimentalLocalModelOverrideAvailable}
+                  allowExperimentalLocalModels={allowExperimentalLocalModels}
+                  setAllowExperimentalLocalModels={setAllowExperimentalLocalModels}
+                  showCodexReconnectPrompt={showCodexReconnectPrompt}
+                  codexAccount={codexAccount}
+                  handleCodexReconnect={handleCodexReconnect}
+                  t={t}
+                />
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2">
                 <WorkspaceTrustLaunchNotice status={workspaceTrustStatus} />
@@ -2589,17 +2636,15 @@ export const CreateTeamDialog = ({
                     disabled={
                       isSubmitting ||
                       (!finishConfig &&
-                        (!canCreate ||
-                          !draftLoaded ||
-                          gatewayBindings.pending ||
-                          (launchTeam && !launchPreflightSelectionReady) ||
-                          (prepareState === 'loading' && !canSkipPreflight()) ||
-                          hasCreateFormErrors ||
-                          prepareBlocksCreate))
+                        (createSubmitState === 'ready' || createSubmitState === 'pending'
+                          ? false
+                          : createSubmitDisabled))
                     }
-                    onClick={handleSubmit}
+                    onClick={handleSubmitClick}
                   >
-                    {isSubmitting ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
+                    {isSubmitting || queuedCreate.queued ? (
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    ) : null}
                     {createActionLabel}
                   </Button>
                 </div>
@@ -2629,35 +2674,15 @@ export const CreateTeamDialog = ({
         >
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           {conflictingTeam && !conflictDismissed ? (
-            <div
-              className="rounded-md border p-3 text-xs"
-              style={{
-                backgroundColor: 'var(--warning-bg)',
-                borderColor: 'var(--warning-border)',
-                color: 'var(--warning-text)',
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-medium">
-                    {t('create.conflict.title', { team: conflictingTeam.displayName })}
-                  </p>
-                  <p className="opacity-80">{t('create.conflict.description')}</p>
-                  <p className="text-[11px] opacity-70">
-                    {t('create.conflict.workingDirectory')}{' '}
-                    <span className="font-mono">{effectiveCwd}</span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded p-0.5 opacity-60 transition-colors hover:opacity-100"
-                  onClick={() => setConflictDismissed(true)}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            </div>
+            <TeamLaunchConflictNotice
+              title={t('create.conflict.title', {
+                team: conflictingTeam.displayName,
+              })}
+              description={t('create.conflict.description')}
+              workingDirectoryLabel={t('create.conflict.workingDirectory')}
+              workingDirectory={effectiveCwd}
+              onDismiss={() => setConflictDismissed(true)}
+            />
           ) : null}
           {!canCreate ? (
             <p
@@ -2919,126 +2944,24 @@ export const CreateTeamDialog = ({
                 summary={[...teamDetailsSummary, ...organizationPlacementSummary]}
               >
                 <div className="space-y-4">
-                  <div className="space-y-3 border-b border-[var(--color-border)] pb-4">
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold">
-                        {t('create.organizationPlacement.title')}
-                      </p>
-                      <p className="text-xs text-[var(--color-text-muted)]">
-                        {t('create.organizationPlacement.description')}
-                      </p>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <Checkbox
-                        id="organization-placement-enabled"
-                        className="mt-1 shrink-0"
-                        checked={organizationPlacementEnabled}
-                        disabled={
-                          organizationStructureLoading ||
-                          (!organizationPlacementEnabled &&
-                            organizationPlacementOrganizations.length === 0)
-                        }
-                        onCheckedChange={(checked) =>
-                          setOrganizationPlacementEnabled(checked === true)
-                        }
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <Label
-                          htmlFor="organization-placement-enabled"
-                          className="cursor-pointer text-sm font-semibold"
-                        >
-                          {t('create.organizationPlacement.addToOrganization')}
-                        </Label>
-                        {organizationPlacementError ? (
-                          <p className="text-[11px]" style={{ color: 'var(--field-error-text)' }}>
-                            {organizationPlacementError}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <div className="space-y-0.5">
-                          <Label className="text-xs">
-                            {t('create.organizationPlacement.organizationLabel')}
-                          </Label>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {t('create.organizationPlacement.organizationHelp')}
-                          </p>
-                        </div>
-                        <Select
-                          value={activePlacementOrganization?.id ?? ''}
-                          disabled={
-                            !organizationPlacementEnabled ||
-                            organizationPlacementOrganizations.length === 0
-                          }
-                          onValueChange={(value) => {
-                            setOrganizationPlacementOrganizationId(value);
-                            const organization = organizationPlacementOrganizations.find(
-                              (candidate) => candidate.id === value
-                            );
-                            setOrganizationPlacementParentId(organization?.rootNodeId ?? '');
-                          }}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue
-                              placeholder={t(
-                                'create.organizationPlacement.organizationPlaceholder'
-                              )}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {organizationPlacementOrganizations.map((organization) => (
-                              <SelectItem key={organization.id} value={organization.id}>
-                                {organization.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="space-y-0.5">
-                          <Label className="text-xs">
-                            {t('create.organizationPlacement.groupOrRootLabel')}
-                          </Label>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {t('create.organizationPlacement.groupOrRootHelp')}
-                          </p>
-                        </div>
-                        <Select
-                          value={activePlacementParent?.id ?? ''}
-                          disabled={
-                            !organizationPlacementEnabled ||
-                            organizationPlacementParentOptions.length === 0
-                          }
-                          onValueChange={setOrganizationPlacementParentId}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue
-                              placeholder={t('create.organizationPlacement.groupOrRootPlaceholder')}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {organizationPlacementParentOptions.map((option) => (
-                              <SelectItem key={option.unit.id} value={option.unit.id}>
-                                <span
-                                  className="flex min-w-0 items-center gap-2"
-                                  style={{ paddingLeft: `${Math.min(option.depth, 6) * 12}px` }}
-                                >
-                                  <span className="truncate">
-                                    {getOrganizationUnitLabel(option.unit)}
-                                  </span>
-                                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">
-                                    {t(getOrganizationPlacementUnitKindKey(option.unit))}
-                                  </span>
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
+                  <CreateTeamOrganizationPlacementFields
+                    organizationPlacementEnabled={organizationPlacementEnabled}
+                    organizationStructureLoading={organizationStructureLoading}
+                    organizationPlacementError={organizationPlacementError}
+                    organizationPlacementOrganizations={organizationPlacementOrganizations}
+                    organizationPlacementParentOptions={organizationPlacementParentOptions}
+                    selectedOrganizationId={activePlacementOrganization?.id ?? ''}
+                    selectedParentId={activePlacementParent?.id ?? ''}
+                    setOrganizationPlacementEnabled={setOrganizationPlacementEnabled}
+                    onOrganizationChange={(value) => {
+                      setOrganizationPlacementOrganizationId(value);
+                      const organization = organizationPlacementOrganizations.find(
+                        (candidate) => candidate.id === value
+                      );
+                      setOrganizationPlacementParentId(organization?.rootNodeId ?? '');
+                    }}
+                    setOrganizationPlacementParentId={setOrganizationPlacementParentId}
+                  />
                   <div className="space-y-1.5">
                     <Label htmlFor="team-description">{t('create.fields.description')}</Label>
                     <AutoResizeTextarea
@@ -3056,36 +2979,11 @@ export const CreateTeamDialog = ({
                       </span>
                     ) : null}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>{t('create.fields.color')}</Label>
-                    <div className="flex flex-wrap gap-2">
-                      {TEAM_COLOR_NAMES.map((colorName) => {
-                        const colorSet = getTeamColorSet(colorName);
-                        const isSelected = teamColor === colorName;
-                        return (
-                          <button
-                            key={colorName}
-                            type="button"
-                            className={cn(
-                              'flex size-7 items-center justify-center rounded-full border-2 transition-all',
-                              isSelected ? 'scale-110' : 'opacity-70 hover:opacity-100'
-                            )}
-                            style={{
-                              backgroundColor: getThemedBadge(colorSet, isLight),
-                              borderColor: isSelected ? colorSet.border : 'transparent',
-                            }}
-                            title={colorName}
-                            onClick={() => setTeamColor(isSelected ? '' : colorName)}
-                          >
-                            <span
-                              className="size-3.5 rounded-full"
-                              style={{ backgroundColor: colorSet.border }}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <CreateTeamColorField
+                    value={teamColor}
+                    onChange={setTeamColor}
+                    isLight={isLight}
+                  />
                 </div>
               </OptionalSettingsSection>
             </div>

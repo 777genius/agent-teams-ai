@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
@@ -7,7 +8,7 @@ import { LoaderCircle, RefreshCw } from 'lucide-react';
 import { useGetTokConnection } from '../hooks/useGetTokConnection';
 import { getTokSubscriptionView } from '../view-models/getTokSubscriptionView';
 
-import type { GetTokSnapshot } from '../../contracts';
+import type { GetTokAllowanceWindow, GetTokSnapshot } from '../../contracts';
 
 type Props = Readonly<{
   snapshot: GetTokSnapshot;
@@ -21,7 +22,15 @@ type Props = Readonly<{
 }>;
 
 export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...actions }: Props) {
-  const view = getTokSubscriptionView(snapshot);
+  const { t, resolvedLanguage } = useAppTranslation('settings');
+  const formatAllowance = (window: GetTokAllowanceWindow) =>
+    window.unlimited
+      ? t('getTok.unlimitedAllowance', { unit: window.unit })
+      : t('getTok.remainingAllowance', {
+          remaining: window.remaining ?? 'unknown',
+          unit: window.unit,
+        });
+  const view = getTokSubscriptionView(snapshot, resolvedLanguage, formatAllowance);
   const [error, setError] = useState<string | null>(null);
   const perform = (action: () => Promise<void> | void) => {
     setError(null);
@@ -34,6 +43,9 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
     const circumference = 2 * Math.PI * 10;
     return (
       <Tooltip>
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {view.tooltip}
+        </span>
         <TooltipTrigger asChild>
           <button
             type="button"
@@ -110,6 +122,14 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
                 snapshot.status?.subscription?.status}
             </p>
           )}
+          {connected &&
+            snapshot.status?.windows
+              .filter((window) => window.kind !== 'paid_period')
+              .map((window) => (
+                <p key={window.kind} className="mt-2 text-xs text-text-muted">
+                  {window.kind === 'daily' ? 'Daily' : 'Weekly'}: {formatAllowance(window)}
+                </p>
+              ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {snapshot.phase === 'authorizing' ? (
@@ -161,17 +181,6 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
           )}
         </div>
       </div>
-      {connected &&
-        snapshot.status?.windows
-          .filter((window) => window.kind !== 'paid_period')
-          .map((window) => (
-            <p key={window.kind} className="mt-2 text-xs text-text-muted">
-              {window.kind === 'daily' ? 'Daily' : 'Weekly'}:{' '}
-              {window.unlimited
-                ? 'unlimited'
-                : `${window.remaining ?? 'unknown'} ${window.unit} remaining`}
-            </p>
-          ))}
       {(snapshot.stale || snapshot.status?.freshness === 'partial') && snapshot.status && (
         <p className="mt-2 text-xs text-text-muted">
           Last known status · updated {new Date(snapshot.status.observedAt).toLocaleString()}

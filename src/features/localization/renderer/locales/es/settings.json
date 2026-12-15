@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Quedan {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} sin límite"
+  },
   "tabs": {
     "advanced": {
       "description": "Opciones de usuario de energía: configuración de exportación/import, reiniciar defectos y edición de configuración cruda.",

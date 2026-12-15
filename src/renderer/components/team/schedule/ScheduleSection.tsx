@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
@@ -21,6 +21,10 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 
 import { LaunchTeamDialogLoadingFallback } from '../dialogs/LaunchTeamDialogLoadingFallback';
+import {
+  showStoppedTeamLaunchHold,
+  stoppedTeamScheduleSelection,
+} from '../dialogs/stoppedTeamLaunch';
 
 import { ScheduleAssignmentSummary } from './ScheduleAssignmentSummary';
 import { ScheduleEmptyState } from './ScheduleEmptyState';
@@ -40,7 +44,10 @@ import type { Schedule, ScheduleRun } from '@shared/types';
 // =============================================================================
 
 const projectFolderName = (path: string): string =>
-  path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+  path
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop() || path;
 
 interface ScheduleSectionProps {
   teamName: string;
@@ -99,7 +106,9 @@ const ScheduleRow = ({
           className="shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
           onClick={handleExpand}
           aria-expanded={expanded}
-          aria-label={schedule.label || getCronDescription(schedule.cronExpression, resolvedLanguage)}
+          aria-label={
+            schedule.label || getCronDescription(schedule.cronExpression, resolvedLanguage)
+          }
         >
           {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         </button>
@@ -113,11 +122,15 @@ const ScheduleRow = ({
             <ScheduleStatusBadge status={schedule.status} />
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-muted)]">
-            {schedule.label ? <span>{getCronDescription(schedule.cronExpression, resolvedLanguage)}</span> : null}
+            {schedule.label ? (
+              <span>{getCronDescription(schedule.cronExpression, resolvedLanguage)}</span>
+            ) : null}
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="cursor-default">
-                  {t('schedule.nextRun', { next: formatNextRun(schedule.nextRunAt, resolvedLanguage) })}
+                  {t('schedule.nextRun', {
+                    next: formatNextRun(schedule.nextRunAt, resolvedLanguage),
+                  })}
                 </span>
               </TooltipTrigger>
               {schedule.nextRunAt ? (
@@ -157,15 +170,23 @@ const ScheduleRow = ({
 
           <Popover open={menuOpen} onOpenChange={setMenuOpen}>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="sm" className="size-7 p-0" aria-label={tCommon('actions.moreActions')}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="size-7 p-0"
+                aria-label={tCommon('actions.moreActions')}
+              >
                 <MoreHorizontal className="size-3.5" />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-40 p-1">
               <button
                 type="button"
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
-                onClick={() => { setMenuOpen(false); onEdit(schedule); }}
+                className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)] disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEdit(schedule);
+                }}
               >
                 <Pencil className="mr-2 size-3.5" />
                 {t('schedule.actions.edit')}
@@ -174,7 +195,10 @@ const ScheduleRow = ({
                 <button
                   type="button"
                   className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
-                  onClick={() => { setMenuOpen(false); onPause(schedule.id); }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onPause(schedule.id);
+                  }}
                 >
                   <Pause className="mr-2 size-3.5" />
                   {t('schedule.actions.pause')}
@@ -182,8 +206,11 @@ const ScheduleRow = ({
               ) : (
                 <button
                   type="button"
-                  className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
-                  onClick={() => { setMenuOpen(false); onResume(schedule.id); }}
+                  className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-raised)] disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onResume(schedule.id);
+                  }}
                 >
                   <Play className="mr-2 size-3.5" />
                   {t('schedule.actions.resume')}
@@ -192,7 +219,10 @@ const ScheduleRow = ({
               <button
                 type="button"
                 className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-red-400 hover:bg-[var(--color-surface-raised)]"
-                onClick={() => { setMenuOpen(false); onDelete(schedule.id); }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(schedule.id);
+                }}
               >
                 <Trash2 className="mr-2 size-3.5" />
                 {t('schedule.actions.delete')}
@@ -243,10 +273,18 @@ export const ScheduleSection = ({
   projectScope,
 }: ScheduleSectionProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
-  const { schedules, fetchSchedules } = useStore(useShallow((s) => ({
-    schedules: s.schedules.filter((sch) => sch.teamName === teamName),
-    fetchSchedules: s.fetchSchedules,
-  })));
+  const [imported, setImported] = useState<{ source: string; selection: string }>();
+  const selectedTeam = imported?.source === teamName ? imported.selection : teamName;
+  const pendingSelection = useRef<AbortController | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const { schedules, fetchSchedules } = useStore(
+    useShallow((s) => ({
+      schedules: s.schedules.filter(
+        (sch) => sch.teamName === teamName || sch.teamName === selectedTeam
+      ),
+      fetchSchedules: s.fetchSchedules,
+    }))
+  );
   const { feedback, act: actOnSchedule } = useScheduleActions();
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -256,18 +294,55 @@ export const ScheduleSection = ({
   useEffect(() => {
     void fetchSchedules();
   }, [fetchSchedules]);
+  useEffect(() => {
+    pendingSelection.current?.abort();
+    pendingSelection.current = null;
+    setSelecting(false);
+    const controller = new AbortController();
+    void stoppedTeamScheduleSelection(teamName, 'lookup', controller.signal)
+      .then((selection) => {
+        if (selection && !controller.signal.aborted) setImported({ source: teamName, selection });
+      })
+      .catch(() => {
+        /* A read never starts or retries an import. Create displays its actual refusal. */
+      });
+    return () => {
+      controller.abort();
+      pendingSelection.current?.abort();
+    };
+  }, [teamName]);
 
   const handleEdit = useCallback((schedule: Schedule) => {
+    pendingSelection.current?.abort();
+    pendingSelection.current = null;
+    setSelecting(false);
     setEditingSchedule(schedule);
     setDialogOpen(true);
   }, []);
 
-  const handleCreate = useCallback(() => {
-    setEditingSchedule(null);
-    setDialogOpen(true);
-  }, []);
+  const handleCreate = useCallback(async () => {
+    if (pendingSelection.current) return;
+    const controller = new AbortController();
+    pendingSelection.current = controller;
+    setSelecting(true);
+    try {
+      const selection = await stoppedTeamScheduleSelection(teamName, 'prepare', controller.signal);
+      if (!selection || controller.signal.aborted) return;
+      setImported({ source: teamName, selection });
+      setEditingSchedule(null);
+      setDialogOpen(true);
+    } catch (error) {
+      if (!controller.signal.aborted) showStoppedTeamLaunchHold(error);
+    } finally {
+      if (pendingSelection.current === controller) pendingSelection.current = null;
+      if (!controller.signal.aborted) setSelecting(false);
+    }
+  }, [teamName]);
 
   const handleClose = useCallback(() => {
+    pendingSelection.current?.abort();
+    pendingSelection.current = null;
+    setSelecting(false);
     setDialogOpen(false);
     setEditingSchedule(null);
   }, []);
@@ -283,7 +358,8 @@ export const ScheduleSection = ({
           variant="outline"
           size="sm"
           className="h-6 gap-1 px-2 text-[11px]"
-          onClick={handleCreate}
+          onClick={() => void handleCreate()}
+          disabled={selecting}
         >
           <Plus className="size-3" />
           {t('schedule.actions.addSchedule')}
@@ -291,7 +367,10 @@ export const ScheduleSection = ({
       </div>
 
       {feedback ? (
-        <p role={feedback.kind === 'error' ? 'alert' : 'status'} className={`rounded border px-2 py-1.5 text-xs ${feedback.kind === 'error' ? 'border-red-500/30 text-red-400' : 'border-[var(--color-border)] text-[var(--color-text-secondary)]'}`}>
+        <p
+          role={feedback.kind === 'error' ? 'alert' : 'status'}
+          className={`rounded border px-2 py-1.5 text-xs ${feedback.kind === 'error' ? 'border-red-500/30 text-red-400' : 'border-[var(--color-border)] text-[var(--color-text-secondary)]'}`}
+        >
           {feedback.message}
         </p>
       ) : null}
@@ -322,7 +401,7 @@ export const ScheduleSection = ({
           fallback={
             <LaunchTeamDialogLoadingFallback
               mode="schedule"
-              teamName={teamName}
+              teamName={editingSchedule?.teamName ?? selectedTeam}
               isEditingSchedule={Boolean(editingSchedule)}
               onClose={handleClose}
             />
@@ -331,7 +410,7 @@ export const ScheduleSection = ({
           <LaunchTeamDialog
             mode="schedule"
             open={dialogOpen}
-            teamName={teamName}
+            teamName={editingSchedule?.teamName ?? selectedTeam}
             schedule={editingSchedule}
             projectScope={projectScope}
             onClose={handleClose}

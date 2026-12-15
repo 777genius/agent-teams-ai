@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 
 import {
   assertRoundTrip,
+  command,
+  download,
   PACKAGE_NAMES,
   PREVIOUS_DESKTOP,
   PREVIOUS_SOURCE,
   pruneConsumerLock,
+  qualifyCohortRollback,
   sha256,
   validateCohort,
   verifyArchive,
@@ -231,4 +236,113 @@ test('additive APIs preserve rollback compatibility while removed or renamed exp
   stages[0].probe.publicExports = { core: ['projectSnapshot', 'newHistoryParser'] };
   stages[2].probe.publicExports = { core: ['projectSnapshot'] };
   assert.throws(() => assertRoundTrip(stages, current), /exact current public API/);
+});
+
+test('qualification downloads confine tokens and fail closed without retries', async () => {
+  const originalFetch = globalThis.fetch;
+  const previousToken = process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+  const token = 'TEST-workflow-token';
+  const url = 'https://api.github.com/repos/777genius/pr-monitor/actions/runs/46787009526';
+  const calls: { input: unknown; init?: Parameters<typeof fetch>[1] }[] = [];
+  let status = 200;
+  try {
+    process.env.PR_MONITOR_COHORT_GITHUB_TOKEN = 'TEST-ambient-token';
+    globalThis.fetch = async (input, init) => {
+      calls.push({ input, init });
+      return new Response('TEST pinned input', { status });
+    };
+    assert.deepEqual(await download(url, token), Buffer.from('TEST pinned input'));
+    assert.equal(calls[0]!.input, url);
+    assert.equal(calls[0]!.init?.redirect, 'error');
+    assert(calls[0]!.init?.signal instanceof AbortSignal);
+    const headers = new Headers(calls[0]!.init?.headers);
+    assert.equal(headers.get('Accept'), 'application/vnd.github.raw+json');
+    assert.equal(headers.get('Authorization'), 'Bearer TEST-workflow-token');
+    for (const invalid of [
+      'http://api.github.com/repos/777genius/pr-monitor/actions/runs/1',
+      'https://api.github.com.example.invalid/repos/777genius/pr-monitor/actions/runs/1',
+      'https://api.github.com/repos/777genius/pr-monitor-other/actions/runs/1',
+      'https://api.github.com/repos/777genius/pr-monitor/../other/actions/runs/1',
+      'https://user:password@api.github.com/repos/777genius/pr-monitor/actions/runs/1',
+    ]) await assert.rejects(download(invalid, token), /Unexpected qualification input origin/);
+    assert.equal(calls.length, 1);
+    await download(url);
+    assert.equal(new Headers(calls[1]!.init?.headers).has('Authorization'), false);
+    for (status of [302, 403]) {
+      const before: number = calls.length;
+      await assert.rejects(download(url, token), (error: unknown) => {
+        assert(error instanceof Error);
+        assert.equal(error.message, `Cannot fetch pinned qualification input (${status})`);
+        assert(!error.message.includes('TEST-workflow-token'));
+        return true;
+      });
+      assert.equal(calls.length, before + 1);
+    }
+    const originalError = new Error('TEST transport unavailable');
+    globalThis.fetch = async () => { throw originalError; };
+    await assert.rejects(download(url, token), (error: unknown) => error === originalError);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousToken === undefined) delete process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+    else process.env.PR_MONITOR_COHORT_GITHUB_TOKEN = previousToken;
+  }
+});
+
+test('qualification scopes token removal across setup and raw children', async (t) => {
+  const previousToken = process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+  const previousSentinel = process.env.PR_MONITOR_COHORT_TEST_SENTINEL;
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-token-TEST-'));
+  const blocked = path.join(root, 'not-a-directory');
+  const temporary = t.mock.method(os, 'tmpdir', () => blocked);
+  const exec = promisify(execFile);
+  let pending: Promise<void> | undefined;
+  try {
+    await writeFile(blocked, 'TEST owned non-directory');
+    process.env.PR_MONITOR_COHORT_TEST_SENTINEL = 'TEST-kept';
+    const script = 'process.stdout.write(JSON.stringify({' +
+      'tokenPresent:Object.hasOwn(process.env,"PR_MONITOR_COHORT_GITHUB_TOKEN"),' +
+      'sentinel:process.env.PR_MONITOR_COHORT_TEST_SENTINEL,ci:process.env.CI??null}))';
+    for (const token of ['TEST-scoped-token', undefined]) {
+      if (token === undefined) delete process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+      else process.env.PR_MONITOR_COHORT_GITHUB_TOKEN = token;
+      pending = qualifyCohortRollback(root, path.join(root, 'evidence'));
+      const refused = assert.rejects(pending);
+      assert.equal(Object.hasOwn(process.env, 'PR_MONITOR_COHORT_GITHUB_TOKEN'), false);
+      const concurrent = assert.rejects(
+        qualifyCohortRollback(root, path.join(root, 'evidence')),
+        /A cohort qualification is already active/
+      );
+      if (token === undefined) {
+        await Promise.all([refused, concurrent]);
+      } else {
+        const ci = process.env.CI ?? null;
+        const [ordinary, raw] = await Promise.all([
+          command(process.execPath, ['-e', script], root),
+          exec(process.execPath, ['-e', script], { cwd: root, encoding: 'buffer' }),
+          refused,
+          concurrent,
+        ]);
+        assert.deepEqual(JSON.parse(ordinary), {
+          tokenPresent: false, sentinel: 'TEST-kept', ci: 'true',
+        });
+        assert.deepEqual(JSON.parse(raw.stdout.toString('utf8')), {
+          tokenPresent: false, sentinel: 'TEST-kept', ci,
+        });
+      }
+      assert.equal(process.env.PR_MONITOR_COHORT_GITHUB_TOKEN, token);
+      assert.equal(
+        Object.hasOwn(process.env, 'PR_MONITOR_COHORT_GITHUB_TOKEN'),
+        token !== undefined
+      );
+      assert.equal(process.env.PR_MONITOR_COHORT_TEST_SENTINEL, 'TEST-kept');
+    }
+  } finally {
+    await pending?.catch(() => {});
+    temporary.mock.restore();
+    if (previousToken === undefined) delete process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+    else process.env.PR_MONITOR_COHORT_GITHUB_TOKEN = previousToken;
+    if (previousSentinel === undefined) delete process.env.PR_MONITOR_COHORT_TEST_SENTINEL;
+    else process.env.PR_MONITOR_COHORT_TEST_SENTINEL = previousSentinel;
+    await rm(root, { recursive: true, force: true });
+  }
 });

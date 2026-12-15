@@ -1,8 +1,11 @@
+import { readOriginalRuntimeScope } from '@main/services/runtime/OriginalRuntimeScope';
 import { buildMergedCliPath } from '@main/utils/cliPathMerge';
 import { getClaudeBasePath } from '@main/utils/pathDecoder';
 import { getShellPreferredHome, resolveInteractiveShellEnvBestEffort } from '@main/utils/shellEnv';
 import * as fs from 'fs';
 import * as path from 'path';
+
+import { resolveBuiltinClaudeBinary } from '../infrastructure/builtinClaudeBinary';
 
 import { getDoctorInvokedCandidates } from './ClaudeDoctorProbe';
 import { getConfiguredCliFlavor } from './cliFlavor';
@@ -245,6 +248,8 @@ let cacheGeneration = 0;
 export class ClaudeBinaryResolver {
   /** Native provider discovery must not reuse the configured orchestrator or its cache. */
   static async resolveNative(): Promise<string | null> {
+    const original = readOriginalRuntimeScope();
+    if (original) return original.nativeClaudeBinaryPath;
     const override = getConfiguredRuntimeOverrideRaw('claude');
     const pathEnv = buildMergedCliPath(null);
     if (override) {
@@ -260,10 +265,12 @@ export class ClaudeBinaryResolver {
       path.join(getShellPreferredHome(), '.local', 'bin'),
       path.join(getClaudeBasePath(), 'local', 'node_modules', '.bin'),
     ];
-    return resolveFromCandidateList([
+    const standalone = await resolveFromCandidateList([
       ...dirs.flatMap((dir) => names.map((name) => path.join(dir, name))),
       ...(await collectNvmCandidates()),
     ]);
+    if (standalone) return standalone;
+    return (await resolveBuiltinClaudeBinary())?.path ?? null;
   }
 
   /**
@@ -277,7 +284,13 @@ export class ClaudeBinaryResolver {
     cacheVerifiedAt = 0;
   }
 
+  static getCacheGeneration(): number {
+    return cacheGeneration;
+  }
+
   static async resolve(options: ClaudeBinaryResolveOptions = {}): Promise<string | null> {
+    const original = readOriginalRuntimeScope();
+    if (original) return original.binaryPath;
     const generation = cacheGeneration;
     if (cachedPath !== undefined) {
       const now = Date.now();

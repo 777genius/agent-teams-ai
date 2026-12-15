@@ -175,6 +175,57 @@ describe('TeamProvisioningOpenCodeStoppedLaneStopTargets', () => {
       })
     );
   });
+  it.each(['manifest', 'attribution', 'foreign-snapshot'] as const)(
+    'preserves independent cleanup evidence despite retired snapshot id: %s',
+    async (source) => {
+      const stop = vi.fn(async () => ({
+        runId: 'run-old',
+        teamName: 'team-a',
+        stopped: true,
+        members: {},
+        warnings: [],
+        diagnostics: [],
+      }));
+      await stopLeftoverOpenCodeSecondaryLaneRuns({
+        adapter: { stop },
+        teamName: 'team-a',
+        laneId: 'secondary:opencode:bob',
+        nextRunId: 'run-new',
+        previousLaunchState: {
+          teamName: source === 'foreign-snapshot' ? 'other-team' : 'team-a',
+          members: {
+            Bob: { laneId: 'secondary:opencode:bob', runtimeRunId: 'run-old' },
+          },
+        } as never,
+        retiredSnapshotRunId: 'run-old',
+        ...(source === 'manifest' ? { manifestRunId: 'run-old' } : {}),
+        ...(source === 'attribution'
+          ? {
+              attributed: [
+                {
+                  record: {} as never,
+                  host: null,
+                  owners: [
+                    {
+                      teamId: 'team-a',
+                      teamName: 'team-a',
+                      laneId: 'secondary:opencode:bob',
+                      memberName: 'bob',
+                      runId: 'run-old',
+                      sessionId: 'ses_1',
+                      createdAt: null,
+                      updatedAt: null,
+                    },
+                  ],
+                },
+              ],
+            }
+          : {}),
+      });
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run-old' }));
+    }
+  );
 });
 
 /* eslint-enable sonarjs/publicly-writable-directories -- Re-enable after temp-path fixtures. */

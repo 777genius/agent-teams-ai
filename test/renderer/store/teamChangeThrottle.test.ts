@@ -1,3 +1,4 @@
+import { HOST_TEAM_CHANGE_DETAILS, hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { getContextScopedTeamResetState } from '@renderer/store/utils/stateResetHelpers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -102,9 +103,11 @@ vi.mock('@renderer/api', () => ({
 
 import { api } from '@renderer/api';
 
+import { hostTeamFeedHealth } from '../../../src/features/agent-backend/renderer/hostTeamFeedHealth';
 import { initializeNotificationListeners, useStore } from '../../../src/renderer/store';
 import { createLoadingMultimodelCliStatus } from '../../../src/renderer/store/slices/cliInstallerSlice';
 import { __resetTeamSliceModuleStateForTests } from '../../../src/renderer/store/slices/teamSlice';
+import { GLOBAL_TASKS_REFRESH_THROTTLE_MS } from '../../../src/renderer/store/team/teamChangeAggregateRefresh';
 import {
   __resetTeamRefreshFanoutDiagnosticsForTests,
   getTeamRefreshFanoutSnapshotForTests,
@@ -146,6 +149,7 @@ describe('team change throttling', () => {
       selectedTeamName: null,
       selectedTeamData: null,
       teamDataCacheByName: {},
+      globalTasks: [],
       provisioningRuns: {},
       currentProvisioningRunIdByTeam: {},
       currentRuntimeRunIdByTeam: {},
@@ -1284,7 +1288,7 @@ describe('team change throttling', () => {
 
     await vi.advanceTimersByTimeAsync(500);
 
-    expect(fetchAllTasksSpy).toHaveBeenCalledTimes(1);
+    expect(fetchAllTasksSpy).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
 
     const snapshot = getTeamRefreshFanoutSnapshotForTests(
       'my-team'
@@ -1293,6 +1297,332 @@ describe('team change throttling', () => {
     expect(snapshot?.counts['team-change-listener:event:config:fetchAllTasks:coalesced']).toBe(2);
     expect(snapshot?.counts['team-change-listener:event:task:fetchAllTasks:executed']).toBe(1);
     expect(snapshot?.counts['team-change-listener:event:config:fetchAllTasks:executed']).toBe(1);
+  });
+
+  describe('Host message fallback poll', () => {
+    const hostTeam = hostTeamSelectionKey('TEST-host-fallback');
+    let feedCurrent: { mockRestore(): void } | null = null;
+    const head = () => vi.mocked(useStore.getState().refreshTeamMessagesHead);
+    const showTeam = (teamName: string): void => {
+      useStore.setState({
+        paneLayout: {
+          focusedPaneId: 'p1',
+          panes: [
+            {
+              id: 'p1',
+              widthFraction: 1,
+              tabs: [{ id: 't1', type: 'team', teamName, label: 'Team' }],
+              activeTabId: 't1',
+            },
+          ],
+        },
+      } as never);
+    };
+    // Waits for one fallback poll so each case starts right after a poll tick.
+    const alignToFallbackPoll = async (): Promise<void> => {
+      head().mockClear();
+      for (let step = 0; step < 10 && head().mock.calls.length === 0; step += 1)
+        await vi.advanceTimersByTimeAsync(1_000);
+      expect(head()).toHaveBeenCalled();
+      head().mockClear();
+    };
+    // A conversation change refreshes the message head through the ordinary event path.
+    const refreshFromFeed = async (teamName: string): Promise<void> => {
+      hoisted.onTeamChangeCb?.(
+        {},
+        { type: 'inbox', teamName, detail: HOST_TEAM_CHANGE_DETAILS.conversation }
+      );
+      await vi.advanceTimersByTimeAsync(800);
+      expect(head()).toHaveBeenCalledWith(teamName);
+      head().mockClear();
+    };
+    afterEach(() => {
+      feedCurrent?.mockRestore();
+      feedCurrent = null;
+    });
+
+    it('skips only while the Host feed is healthy and has just refreshed the messages', async () => {
+      showTeam(hostTeam);
+      await alignToFallbackPoll();
+      feedCurrent = vi.spyOn(hostTeamFeedHealth, 'isCurrent').mockReturnValue(true);
+      await refreshFromFeed(hostTeam);
+      await vi.advanceTimersByTimeAsync(9_200);
+      expect(head()).not.toHaveBeenCalled();
+      const counts = (getTeamRefreshFanoutSnapshotForTests(hostTeam) as TeamRefreshFanoutSnapshot)
+        .counts;
+      expect(
+        counts[
+          'pending-reply-fallback:pending-reply:fallback-poll:host-feed-current:fetchTeamMessageHead:coalesced'
+        ]
+      ).toBe(1);
+
+      // Without a newer change-driven refresh the poll runs as before.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(head()).toHaveBeenCalledWith(hostTeam);
+    });
+
+    it('keeps polling while the Host feed is unhealthy or stale, even after a fresh refresh', async () => {
+      showTeam(hostTeam);
+      await alignToFallbackPoll();
+      feedCurrent = vi.spyOn(hostTeamFeedHealth, 'isCurrent').mockReturnValue(false);
+      await refreshFromFeed(hostTeam);
+      await vi.advanceTimersByTimeAsync(9_200);
+      expect(head()).toHaveBeenCalledWith(hostTeam);
+      expect(feedCurrent).toHaveBeenCalledWith(hostTeam, 10_000, expect.any(Number));
+    });
+
+    it('keeps polling when the change-driven refresh applied no message page', async () => {
+      showTeam(hostTeam);
+      await alignToFallbackPoll();
+      feedCurrent = vi.spyOn(hostTeamFeedHealth, 'isCurrent').mockReturnValue(true);
+      // A stale or superseded head read resolves without applying a page.
+      head().mockResolvedValueOnce({ feedChanged: false, headChanged: false, feedRevision: null });
+      await refreshFromFeed(hostTeam);
+      await vi.advanceTimersByTimeAsync(9_200);
+      expect(head()).toHaveBeenCalledWith(hostTeam);
+    });
+
+    it('keeps polling a local Team exactly as before', async () => {
+      showTeam('local-team');
+      await alignToFallbackPoll();
+      feedCurrent = vi.spyOn(hostTeamFeedHealth, 'isCurrent').mockReturnValue(true);
+      await refreshFromFeed('local-team');
+      await vi.advanceTimersByTimeAsync(9_200);
+      expect(head()).toHaveBeenCalledWith('local-team');
+    });
+  });
+
+  describe('visible Host Team invalidations', () => {
+    const hostTeam = hostTeamSelectionKey('TEST-host-A');
+    const hostInvalidation = {
+      type: 'config',
+      teamName: hostTeam,
+      detail: HOST_TEAM_CHANGE_DETAILS.product,
+    };
+    beforeEach(() => {
+      // Initialization reads the list once; these cases count only change-driven reads.
+      vi.mocked(useStore.getState().fetchTeams).mockClear();
+    });
+    const showHostTeam = (): void => {
+      useStore.setState({
+        paneLayout: {
+          focusedPaneId: 'p1',
+          panes: [
+            {
+              id: 'p1',
+              widthFraction: 1,
+              tabs: [{ id: 'h1', type: 'team', teamName: hostTeam, label: 'Host' }],
+              activeTabId: 'h1',
+            },
+          ],
+        },
+      } as never);
+    };
+
+    it('keeps only the detail refresh and defers list and global task reconciliation', async () => {
+      showHostTeam();
+      const fetchAllTasks = vi.fn(async () => undefined);
+      useStore.setState({ fetchAllTasks } as never);
+      const { fetchTeams, refreshTeamData } = useStore.getState();
+
+      for (let i = 0; i < 5; i++) {
+        hoisted.onTeamChangeCb?.({}, hostInvalidation);
+        await vi.advanceTimersByTimeAsync(2_000);
+      }
+      expect(refreshTeamData).toHaveBeenCalledWith(hostTeam, { withDedup: true });
+      expect(fetchTeams).not.toHaveBeenCalled();
+      expect(fetchAllTasks).not.toHaveBeenCalled();
+
+      // Reconciliation is delayed, never dropped: one trailing read covers every queued change.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetchTeams).toHaveBeenCalledTimes(1);
+      expect(fetchAllTasks).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
+      const counts = (getTeamRefreshFanoutSnapshotForTests(hostTeam) as TeamRefreshFanoutSnapshot)
+        .counts;
+      const reason = 'event:config:host-reconcile';
+      expect(counts[`team-change-listener:${reason}:fetchTeams:deferred`]).toBe(1);
+      expect(counts[`team-change-listener:${reason}:fetchTeams:coalesced`]).toBe(4);
+      expect(counts[`team-change-listener:${reason}:fetchTeams:executed`]).toBe(1);
+      expect(counts[`team-change-listener:${reason}:fetchAllTasks:executed`]).toBe(1);
+      expect(counts['team-change-listener:event:config:fetchTeams:scheduled']).toBeUndefined();
+    });
+
+    it('lets an ordinary change pull a deferred reconciliation forward', async () => {
+      showHostTeam();
+      const { fetchTeams } = useStore.getState();
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(1_000);
+      hoisted.onTeamChangeCb?.({}, { type: 'config', teamName: 'legacy-team' });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetchTeams).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(fetchTeams).toHaveBeenCalledTimes(1);
+    });
+
+    it('pulls the global task read forward when the board has a task the list lacks', async () => {
+      showHostTeam();
+      const fetchAllTasks = vi.fn(async () => undefined);
+      let boardTaskIds = ['1'];
+      const refreshTeamData = vi.fn(async () => {
+        useStore.setState({
+          teamDataCacheByName: {
+            [hostTeam]: {
+              teamName: hostTeam,
+              config: { name: 'Host', members: [] },
+              tasks: boardTaskIds.map((id) => ({ id, status: 'pending' })),
+              members: [],
+              kanbanState: { teamName: hostTeam, reviewers: [], tasks: {} },
+              processes: [],
+            },
+          },
+        } as never);
+      });
+      useStore.setState({
+        fetchAllTasks,
+        refreshTeamData,
+        // Task ids are per Team: another Team's task 2 does not list this board's task 2.
+        globalTasks: [
+          { id: '1', teamName: hostTeam, status: 'pending' },
+          { id: '2', teamName: 'other-team', status: 'pending' },
+        ],
+      } as never);
+
+      // Known tasks are projected by the detail refresh; the task read stays deferred.
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(refreshTeamData).toHaveBeenCalledTimes(1);
+      expect(fetchAllTasks).not.toHaveBeenCalled();
+
+      // A new task notifies at the ordinary cadence, not after the deferred reconciliation.
+      boardTaskIds = ['1', '2'];
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(800 + GLOBAL_TASKS_REFRESH_THROTTLE_MS);
+      expect(fetchAllTasks).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
+    });
+
+    it('pulls the task read forward when a queued full read publishes after the listener returns', async () => {
+      showHostTeam();
+      const fetchAllTasks = vi.fn(async () => undefined);
+      const board = {
+        teamName: hostTeam,
+        config: { name: 'Host', members: [] },
+        tasks: [],
+        members: [],
+        kanbanState: { teamName: hostTeam, reviewers: [], tasks: {} },
+        processes: [],
+      };
+      useStore.setState({
+        fetchAllTasks,
+        refreshTeamData: vi.fn(async () => undefined),
+        teamDataCacheByName: { [hostTeam]: board },
+      } as never);
+
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(800);
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(fetchAllTasks).not.toHaveBeenCalled();
+
+      // Both listeners have returned; the trailing full read now publishes its fresh task.
+      useStore.setState({
+        teamDataCacheByName: { [hostTeam]: { ...board, tasks: [{ id: '2', status: 'pending' }] } },
+      } as never);
+      await vi.advanceTimersByTimeAsync(GLOBAL_TASKS_REFRESH_THROTTLE_MS - 1);
+      expect(fetchAllTasks).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchAllTasks).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
+    });
+
+    it('keeps the ordinary list refresh for a hidden Host Team', async () => {
+      const { fetchTeams } = useStore.getState();
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetchTeams).toHaveBeenCalledTimes(1);
+    });
+
+    it('projects the completed detail read onto the listed summary', async () => {
+      showHostTeam();
+      const summary = {
+        teamName: hostTeam,
+        displayName: 'Before',
+        description: '',
+        memberCount: 1,
+        taskCount: 0,
+        lastActivity: null,
+      };
+      const refreshTeamData = vi.fn(async () => {
+        useStore.setState({
+          teamDataCacheByName: {
+            [hostTeam]: {
+              teamName: hostTeam,
+              config: { name: 'After', description: 'Saved', color: 'blue', members: [] },
+              tasks: [
+                { id: '1', status: 'pending' },
+                { id: '2', status: 'deleted' },
+                { id: '3', status: 'completed' },
+              ],
+              members: [],
+              kanbanState: { teamName: hostTeam, reviewers: [], tasks: {} },
+              processes: [],
+            },
+          },
+        } as never);
+      });
+      useStore.setState({
+        refreshTeamData,
+        teams: [summary],
+        teamByName: { [hostTeam]: summary },
+        teamBySessionId: { 'TEST-session': summary },
+      } as never);
+
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(800);
+
+      const state = useStore.getState();
+      expect(state.teams[0]).toMatchObject({
+        displayName: 'After',
+        description: 'Saved',
+        color: 'blue',
+        taskCount: 2,
+        memberCount: 1,
+      });
+      expect(state.teamByName[hostTeam]).toBe(state.teams[0]);
+      expect(state.teamBySessionId['TEST-session']).toBe(state.teams[0]);
+      expect(state.fetchTeams).not.toHaveBeenCalled();
+    });
+
+    it('keeps the listed summary when the refresh accepts no new snapshot', async () => {
+      showHostTeam();
+      const summary = {
+        teamName: hostTeam,
+        displayName: 'Listed',
+        description: '',
+        memberCount: 1,
+        taskCount: 0,
+        lastActivity: null,
+      };
+      useStore.setState({
+        // Queued behind a thin read, failed or stale: the refresh resolves without a snapshot.
+        refreshTeamData: vi.fn(async () => undefined),
+        teams: [summary],
+        teamByName: { [hostTeam]: summary },
+        teamBySessionId: {},
+        teamDataCacheByName: {
+          [hostTeam]: {
+            teamName: hostTeam,
+            config: { name: 'Older', members: [] },
+            tasks: [],
+            members: [],
+            kanbanState: { teamName: hostTeam, reviewers: [], tasks: {} },
+            processes: [],
+          },
+        },
+      } as never);
+
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(useStore.getState().teams[0]).toBe(summary);
+    });
   });
 
   it('slows global task refreshes during active provisioning', async () => {

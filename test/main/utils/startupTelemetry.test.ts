@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   captureStartupMemorySnapshot,
+  finishCurrentStartupStep,
   formatCurrentProcessMemorySnapshot,
   formatProcessMemorySnapshot,
   formatStartupMemorySnapshot,
+  updateStartupTimeline,
 } from '../../../src/main/utils/startupTelemetry';
 
 describe('startupTelemetry', () => {
@@ -66,5 +68,80 @@ describe('startupTelemetry', () => {
         4321
       )
     ).toBe('pid=4321 rss=256.0MiB heap=48.0MiB/96.0MiB external=12.0MiB arrayBuffers=6.0MiB');
+  });
+});
+
+describe('startup timeline', () => {
+  const memory = {
+    rssBytes: 1,
+    heapUsedBytes: 2,
+    heapTotalBytes: 3,
+    externalBytes: 4,
+    arrayBuffersBytes: 0,
+  };
+  const status = { phase: 'boot' as const, message: 'Starting' };
+  const initial = () => ({
+    ...status,
+    startedAt: 10,
+    updatedAt: 10,
+    memoryAtStart: memory,
+  });
+
+  it('preserves the original array on a non-timeline update', () => {
+    const steps = [initial()];
+    expect(updateStartupTimeline(steps, status, { ready: true }, 20, memory)).toBe(steps);
+    expect(steps).toEqual([initial()]);
+  });
+
+  it('updates the existing step and closes it only when the next phase begins', () => {
+    const steps = [initial()];
+    expect(updateStartupTimeline(steps, status, { message: 'Loading' }, 15, memory)).toBe(steps);
+    expect(steps[0]).toEqual({ ...initial(), message: 'Loading', updatedAt: 15 });
+    expect(
+      updateStartupTimeline(steps, status, { phase: 'services', message: 'Services' }, 20, memory)
+    ).toBe(steps);
+    expect(steps).toEqual([
+      {
+        ...initial(),
+        message: 'Loading',
+        updatedAt: 20,
+        finishedAt: 20,
+        durationMs: 10,
+        memoryAtEnd: memory,
+      },
+      {
+        phase: 'services',
+        message: 'Services',
+        startedAt: 20,
+        updatedAt: 20,
+        memoryAtStart: memory,
+      },
+    ]);
+  });
+
+  it('keeps the last 32 original steps after the existing bound is reached', () => {
+    const steps = Array.from({ length: 32 }, (_, index) => ({
+      ...initial(),
+      message: String(index),
+    }));
+    const next = updateStartupTimeline(steps, status, { phase: 'services' }, 20, memory);
+    expect(next).not.toBe(steps);
+    expect(next).toHaveLength(32);
+    expect(next[0]).toBe(steps[1]);
+    expect(next[31]?.phase).toBe('services');
+  });
+
+  it('keeps the first terminal timestamp and tolerates an empty timeline', () => {
+    const steps = [initial()];
+    finishCurrentStartupStep([], 20, memory);
+    finishCurrentStartupStep(steps, 20, memory);
+    finishCurrentStartupStep(steps, 30, { ...memory, rssBytes: 5 });
+    expect(steps[0]).toEqual({
+      ...initial(),
+      updatedAt: 20,
+      finishedAt: 20,
+      durationMs: 10,
+      memoryAtEnd: memory,
+    });
   });
 });

@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} మిగిలి ఉంది",
+    "unlimitedAllowance": "అపరిమిత {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "పవర్-యూజర్ ఎంపికలు: కాన్ఫిగ్ ఎగుమతి/దిగుమతి, డిఫాల్ట్‌లను రీసెట్ చేయడం మరియు రా కాన్ఫిగరేషన్ సవరణ.",

@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "เหลือ {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} ไม่จำกัด"
+  },
   "tabs": {
     "advanced": {
       "description": "ตัวเลือกสำหรับผู้ใช้ขั้นสูง: ส่งออก/นำเข้าการตั้งค่า, รีเซ็ตค่าเริ่มต้น และแก้ไขการกำหนดค่าดิบ",

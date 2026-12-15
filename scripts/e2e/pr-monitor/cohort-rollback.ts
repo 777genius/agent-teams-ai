@@ -184,13 +184,15 @@ export function pruneConsumerLock(lock: ObjectValue): Set<string> {
   return packages;
 }
 
-async function command(commandName: string, args: string[], cwd: string, timeout = 240_000) {
+export async function command(commandName: string, args: string[], cwd: string, timeout = 240_000) {
+  const env: NodeJS.ProcessEnv = { ...process.env, CI: 'true' };
+  delete env.PR_MONITOR_COHORT_GITHUB_TOKEN;
   try {
     const result = await exec(commandName, args, {
       cwd,
       timeout,
       maxBuffer: 4 * 1024 * 1024,
-      env: { ...process.env, CI: 'true' },
+      env,
     });
     return result.stdout.trim();
   } catch (error) {
@@ -207,10 +209,22 @@ async function command(commandName: string, args: string[], cwd: string, timeout
   }
 }
 
-async function download(url: string): Promise<Buffer> {
+export async function download(url: string, token?: string): Promise<Buffer> {
+  const target = new URL(url);
+  assert(
+    target.origin === 'https://api.github.com' &&
+      target.pathname.startsWith('/repos/777genius/pr-monitor/') &&
+      !target.username &&
+      !target.password,
+    'Unexpected qualification input origin'
+  );
   const result = await fetch(url, {
     signal: AbortSignal.timeout(60_000),
-    headers: { Accept: 'application/vnd.github.raw+json' },
+    redirect: 'error',
+    headers: {
+      Accept: 'application/vnd.github.raw+json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
   assert(result.ok, `Cannot fetch pinned qualification input (${result.status})`);
   const bytes = Buffer.from(await result.arrayBuffer());
@@ -363,7 +377,26 @@ export function assertRoundTrip(stages: readonly Stage[], current: Cohort): void
   );
 }
 
+let qualificationActive = false;
 export async function qualifyCohortRollback(repo: string, output: string): Promise<void> {
+  assert(!qualificationActive, 'A cohort qualification is already active');
+  const token = process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+  qualificationActive = true;
+  try {
+    delete process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+    await qualifyCohortRollbackInner(repo, output, token);
+  } finally {
+    if (token === undefined) delete process.env.PR_MONITOR_COHORT_GITHUB_TOKEN;
+    else process.env.PR_MONITOR_COHORT_GITHUB_TOKEN = token;
+    qualificationActive = false;
+  }
+}
+
+async function qualifyCohortRollbackInner(
+  repo: string,
+  output: string,
+  token: string | undefined
+): Promise<void> {
   const temporary = await realpath(
     await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-cohort-TEST-'))
   );
@@ -437,7 +470,8 @@ export async function qualifyCohortRollback(repo: string, output: string): Promi
     const publisher = parse(
       (
         await download(
-          `https://api.github.com/repos/777genius/pr-monitor/actions/runs/${previousPublisher}`
+          `https://api.github.com/repos/777genius/pr-monitor/actions/runs/${previousPublisher}`,
+          token
         )
       ).toString()
     );
@@ -450,14 +484,14 @@ export async function qualifyCohortRollback(repo: string, output: string): Promi
     };
     const artifactUrl = `https://api.github.com/repos/777genius/pr-monitor/contents/packages`;
     const artifactQuery = `?ref=${encodeURIComponent('consumer-artifacts/' + PREVIOUS_SOURCE)}`;
-    const priorManifest = await download(artifactUrl + '/manifest.json' + artifactQuery);
+    const priorManifest = await download(artifactUrl + '/manifest.json' + artifactQuery, token);
     const prior = validateCohort(parse(priorManifest.toString()), PREVIOUS_SOURCE);
     receipt.previousManifestSha256 = sha256(priorManifest);
     const priorDir = path.join(temporary, 'previous');
     await mkdir(priorDir);
     for (const pin of prior.packages) {
       const file = path.join(priorDir, pin.file);
-      await writeFile(file, await download(artifactUrl + '/' + pin.file + artifactQuery));
+      await writeFile(file, await download(artifactUrl + '/' + pin.file + artifactQuery, token));
       await verifyArchive(file, pin);
     }
     await mkdir(path.join(consumer, 'vendor/pr-monitor'), { recursive: true });

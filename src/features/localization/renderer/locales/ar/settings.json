@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "متبقٍ {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} بلا حدود"
+  },
   "tabs": {
     "advanced": {
       "description": "خيارات مستعملي الطاقة: قيود التصدير/الواردات، والتخلف عن السداد، وتحرير التشكيلات الخام.",

@@ -137,8 +137,9 @@ export class CrossTeamService {
     const callerMessageId = request.messageId?.trim() || undefined;
     const messageId = callerMessageId || randomUUID();
     const timestamp = request.timestamp ?? new Date().toISOString();
+    const requireRuntimeDelivery = Boolean(request.requireRuntimeDelivery);
     const stableDedupeIdentity = Boolean(
-      request.requireRuntimeDelivery && (callerMessageId || request.conversationId?.trim())
+      requireRuntimeDelivery && (callerMessageId || request.conversationId?.trim())
     );
 
     // 1. Validate
@@ -196,7 +197,7 @@ export class CrossTeamService {
       conversationId,
       replyToConversationId,
     });
-    const outboxMessage: CrossTeamMessage = {
+    const outboxMessage: CrossTeamOutboxMessage = {
       messageId,
       fromTeam,
       fromMember,
@@ -209,6 +210,7 @@ export class CrossTeamService {
       summary,
       chainDepth,
       timestamp,
+      ...(requireRuntimeDelivery ? { runtimeDeliveryRequired: true } : {}),
     };
 
     let duplicate: CrossTeamOutboxMessage | null = null;
@@ -227,7 +229,7 @@ export class CrossTeamService {
           );
 
           // 5. Inbox write to TARGET team (TeamInboxWriter handles file lock + in-process lock internally)
-          await this.inboxWriter.sendMessage(toTeam, {
+          const delivery = await this.inboxWriter.sendMessage(toTeam, {
             member: targetMemberName,
             text: formattedText,
             from,
@@ -239,6 +241,9 @@ export class CrossTeamService {
             replyToConversationId,
             taskRefs,
           });
+          // Only this new row's accepted inbox write can establish the negative fact.
+          if (!requireRuntimeDelivery && delivery?.deliveredToInbox === true)
+            outboxMessage.runtimeDeliveryRequired = false;
         },
         undefined,
         {
@@ -278,8 +283,13 @@ export class CrossTeamService {
         toTeam: duplicate.toTeam,
         toMember: duplicateTargetMemberName,
       };
-      if (request.requireRuntimeDelivery) {
+      if (requireRuntimeDelivery) {
         if (!duplicate.runtimeDeliveryAcceptedAt) {
+          await this.outbox.markRuntimeDeliveryRequired(fromTeam, {
+            messageId: result.messageId,
+            toTeam,
+            toMember: duplicateTargetMemberName,
+          });
           await this.requireCrossTeamRuntimeDelivery({
             teamName: toTeam,
             memberName: duplicateTargetMemberName,
@@ -309,7 +319,7 @@ export class CrossTeamService {
       return result;
     }
 
-    if (request.requireRuntimeDelivery) {
+    if (requireRuntimeDelivery) {
       await this.requireCrossTeamRuntimeDelivery({
         teamName: toTeam,
         memberName: targetMemberName,

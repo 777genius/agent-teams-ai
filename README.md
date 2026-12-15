@@ -221,7 +221,7 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 <p>
   <a href="https://fluxionai.world/register?source=github&campaign=github-agent-teams&promo=AGENTTEAMS"><img src="docs/assets/sponsor-fluxion.png" alt="Sponsor: Fluxion AI - one gateway to the world's leading AI models. $3 signup credit" /></a>
 
-  
+
   <a href="#partnerships"><img src="docs/assets/sponsor-become.png" alt="Become a sponsor - partner with or sponsor Agent Teams" width="26%" /></a>
 </p>
 
@@ -486,11 +486,17 @@ pnpm dev
 
 `pnpm dev` starts the desktop Electron app. Do not start a browser/web dev server for normal development; that path is limited and is not the supported way to run agent teams locally.
 
-To run the desktop app against a local orchestrator checkout during development, point it at the
-source launcher:
+Normal desktop development prepares the Host and its pinned Node without bootstrapping the legacy
+orchestrator. Claude uses the user's installed CLI when available, otherwise the native CLI included
+with the Agent SDK; no separate Claude installation is required. Missing app components leave team
+launch unavailable with recovery instructions instead of silently selecting Legacy.
+
+To explicitly diagnose the retained legacy path against a local orchestrator checkout, select that
+path and point it at the source launcher:
 
 ```bash
-CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH=/absolute/path/to/agent_teams_orchestrator/cli-source \
+AGENT_TEAMS_BACKEND=legacy \
+  CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH=/absolute/path/to/agent_teams_orchestrator/cli-source \
   pnpm dev
 ```
 

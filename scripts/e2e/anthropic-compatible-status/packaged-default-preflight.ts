@@ -1,3 +1,5 @@
+import type { GatewayRequest } from './default-model-gateway.ts';
+
 export interface PreflightEvent {
   at: string;
   event: string;
@@ -10,6 +12,30 @@ export interface PreflightEvent {
 }
 
 export type DiagnosticRequirement = 'fresh-diagnostic' | 'quiet-drain';
+
+/** Original SDK requests at the owned loopback boundary; catalog reads cannot prove a model probe. */
+export function hostDiagnosticProgress(
+  requests: readonly GatewayRequest[],
+  priorCount: number,
+  requirement: DiagnosticRequirement,
+  model: string
+) {
+  const messages = requests.filter((entry) => entry.method === 'POST' && entry.path === '/v1/messages');
+  const selected = messages.filter((entry) => entry.model === model);
+  const fresh = requests.slice(priorCount).filter((entry) =>
+    entry.method === 'POST' && entry.path === '/v1/messages' && entry.model === model);
+  const allSucceeded = messages.every((entry) => !entry.completed || (entry.authorized && entry.allowed));
+  return {
+    requestCount: messages.length,
+    completedCount: messages.filter((entry) => entry.completed).length,
+    selectedCount: selected.length,
+    freshSelectedCount: fresh.length,
+    allSucceeded,
+    ready: Number.isSafeInteger(priorCount) && priorCount >= 0 && priorCount <= requests.length &&
+      allSucceeded && selected.length > 0 && messages.every((entry) => entry.completed === true) &&
+      (requirement === 'quiet-drain' || fresh.length > 0),
+  };
+}
 
 /** A drain can reuse settled evidence; a claimed revalidation needs a new pair. */
 export function nativeDiagnosticProgress(

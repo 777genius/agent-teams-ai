@@ -1,0 +1,133 @@
+// @vitest-environment node
+import assert from 'node:assert/strict';
+
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import {
+  matchesWindowsSourceOriginObserved,
+  observeWindowsSourceSelection,
+} from './capturedWindowsSourceAssociation';
+
+// windowsSourceSelectionDiagnostics.test.ts protects the failure-only observation
+// boundary around Main's original source checks. Every fixture is a refusal or
+// an inert callback; these tests allocate no native process and never substitute
+// a diagnostic record for an authority or cleanup result.
+const state = vi.hoisted(() => ({ rows: [] as unknown[], fail: false }));
+vi.mock('@shared/utils/logger', () => ({
+  createLogger: () => ({
+    diagnostic: (_message: string, row: unknown) => {
+      if (state.fail) throw new Error('TEST observer unavailable');
+      state.rows.push(row);
+    },
+  }),
+}));
+beforeEach(() => {
+  state.rows.length = 0;
+  state.fail = false;
+});
+
+// A refused source guard has a private message and one known source function.
+// Its exact exception survives while only the closed function category and bounded count are retained.
+it('retains a closed source refusal without private stack or message data', () => {
+  const error = Object.assign(new Error('TEST-private-credential-value'), { code: 'held' });
+  error.stack = 'Error: TEST-private-credential-value\n at materialCurrent (TEST-private-path:1:2)';
+  let calls = 0;
+  assert.throws(
+    () =>
+      observeWindowsSourceSelection(() => {
+        calls++;
+        throw error;
+      }, 2),
+    (value) => value === error
+  );
+  expect(calls).toBe(1);
+  expect(state.rows).toEqual([
+    { stage: 'guard', checkSite: 'source-material', code: 'held', recipeCount: 2 },
+  ]);
+  expect(JSON.stringify(state.rows)).not.toContain('TEST-private');
+});
+
+// An unavailable diagnostic sink cannot mask source loss or retry its callback.
+// The caller observes the original object even when log retention itself fails.
+it('preserves the original refusal when its diagnostic sink fails', () => {
+  const error = new Error('TEST-original');
+  state.fail = true;
+  let calls = 0;
+  assert.throws(
+    () =>
+      observeWindowsSourceSelection(() => {
+        calls++;
+        throw error;
+      }, 1),
+    (value) => value === error
+  );
+  expect(calls).toBe(1);
+});
+
+// Invalid relation input can refuse before its optional diagnostic projection is available.
+// The wrapper must retain the original false result instead of throwing while formatting evidence.
+it('preserves a false association when diagnostic projection cannot read a candidate', () => {
+  const input = [{}, {}, { provider: 'claude' }, {}] as unknown as Parameters<
+    typeof matchesWindowsSourceOriginObserved
+  >;
+  expect(matchesWindowsSourceOriginObserved(...input)).toBe(false);
+});
+
+// Formatting an exception stack may itself be unavailable on an embedded runtime.
+// That failure cannot replace the original source refusal or leak a raw error object.
+it('rethrows the original source refusal when stack formatting throws', () => {
+  const error = new Error('TEST-original');
+  Object.defineProperty(error, 'stack', {
+    get() {
+      throw new Error('TEST-private formatter');
+    },
+  });
+  assert.throws(
+    () =>
+      observeWindowsSourceSelection(() => {
+        throw error;
+      }, 1),
+    (value) => value === error
+  );
+  expect(state.rows).toEqual([]);
+});
+
+// A refused association can contain private source material in its input objects.
+// Only comparison booleans and finite provider/origin categories may reach the diagnostic sink.
+it('excludes private material while retaining failed association relations', () => {
+  const input = [
+    {},
+    { record: { candidate: { claudeConnection: { secret: 'TEST-private-A' } } }, seed: {} },
+    { provider: 'claude' },
+    { origin: { kind: 'management' }, claudeConnection: { secret: 'TEST-private-B' } },
+  ] as unknown as Parameters<typeof matchesWindowsSourceOriginObserved>;
+  expect(matchesWindowsSourceOriginObserved(...input)).toBe(false);
+  expect(state.rows).toEqual([
+    {
+      stage: 'association',
+      provider: 'claude',
+      originKind: 'management',
+      associationPresent: false,
+      connectionMatches: false,
+      transportMatches: true,
+      inheritedTransportMatches: true,
+    },
+  ]);
+  expect(JSON.stringify(state.rows)).not.toContain('TEST-private');
+});
+
+// Repeated source refusals must not create an unbounded diagnostic stream.
+// The retained rows stay finite while every original refusal still reaches its caller.
+it('bounds retained refusal diagnostics without swallowing any original error', () => {
+  const error = new Error('TEST original refusal');
+  for (let index = 0; index < 20; index++)
+    assert.throws(
+      () =>
+        observeWindowsSourceSelection(() => {
+          throw error;
+        }, 1),
+      (value) => value === error
+    );
+  expect(state.rows.length).toBeGreaterThan(0);
+  expect(state.rows.length).toBeLessThanOrEqual(8);
+});

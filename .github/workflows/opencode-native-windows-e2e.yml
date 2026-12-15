@@ -393,6 +393,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Terminal staging failed' }
           pnpm build
           if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
+          $env:AGENT_TEAMS_BUILD_CMAKE_EXECUTABLE = (Get-Command cmake.exe -ErrorAction Stop).Source
           pnpm "pack:win:$($env:NATIVE_ARCH)" --dir --publish never
           if ($LASTEXITCODE -ne 0) { throw 'Desktop package failed' }
           node scripts/electron-builder/verifyBundle.cjs $env:NATIVE_APP_DIRECTORY win32 $env:NATIVE_ARCH

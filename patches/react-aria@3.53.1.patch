@@ -1,0 +1,123 @@
+diff --git a/dist/private/overlays/calculatePosition.mjs b/dist/private/overlays/calculatePosition.mjs
+--- a/dist/private/overlays/calculatePosition.mjs
++++ b/dist/private/overlays/calculatePosition.mjs
+@@ -342,6 +342,37 @@
+     else // This returns the boundary's coordinate with respect to the container. This case captures cases such as when you provide a custom boundary
+     // like in ScrollingBoundaryContainerExample in Popover.stories.
+     containerOffsetWithBoundary = $954926fb6168ae2a$var$getPosition(boundaryElement, container, false);
++    // A custom boundary and its positioned portal use different origins. Run
++    // the existing placement algorithm in boundary-local coordinates, then map
++    // its CSS edges back to the actual containing block.
++    if (!isViewportContainer && boundaryElement.tagName !== 'BODY' && boundaryElement.tagName !== 'HTML') {
++        const boundaryBox = boundaryElement.getBoundingClientRect();
++        const targetBox = targetRect || targetNode.getBoundingClientRect();
++        const containerBox = container.getBoundingClientRect();
++        const localBoundary = {
++            ...boundaryDimensions,
++            top: 0,
++            left: 0,
++            scroll: { top: 0, left: 0 }
++        };
++        const localTarget = {
++            ...childOffset,
++            top: targetBox.top - boundaryBox.top,
++            left: targetBox.left - boundaryBox.left
++        };
++        const localViewport = visualViewport ? {
++            offsetTop: visualViewport.offsetTop - boundaryBox.top,
++            height: visualViewport.height
++        } : undefined;
++        const result = $954926fb6168ae2a$export$6839422d1f33cee9(placement, localTarget, overlaySize, scrollSize, margins, padding, shouldFlip, localBoundary, localBoundary, { top: 0, left: 0, width: 0, height: 0 }, offset, crossOffset, true, maxHeight, arrowSize, arrowBoundaryOffset, true, localViewport);
++        const top = boundaryBox.top - containerBox.top - container.clientTop + container.scrollTop;
++        const left = boundaryBox.left - containerBox.left - container.clientLeft + container.scrollLeft;
++        if (result.position.top != null) result.position.top += top;
++        if (result.position.left != null) result.position.left += left;
++        if (result.position.bottom != null) result.position.bottom += container.clientHeight - top - boundaryDimensions.height;
++        if (result.position.right != null) result.position.right += container.clientWidth - left - boundaryDimensions.width;
++        return result;
++    }
+     let isContainerDescendentOfBoundary = (0, $23f2114a1b82827e$export$4282f70798064fe0)(boundaryElement, container);
+     return $954926fb6168ae2a$export$6839422d1f33cee9(placement, childOffset, overlaySize, scrollSize, margins, padding, shouldFlip, boundaryDimensions, containerDimensions, containerOffsetWithBoundary, offset, crossOffset, isContainerPositioned, maxHeight, arrowSize, arrowBoundaryOffset, isContainerDescendentOfBoundary, visualViewport);
+ }
+diff --git a/dist/private/overlays/calculatePosition.js b/dist/private/overlays/calculatePosition.js
+--- a/dist/private/overlays/calculatePosition.js
++++ b/dist/private/overlays/calculatePosition.js
+@@ -360,6 +360,37 @@
+     else // This returns the boundary's coordinate with respect to the container. This case captures cases such as when you provide a custom boundary
+     // like in ScrollingBoundaryContainerExample in Popover.stories.
+     containerOffsetWithBoundary = $ba2991ee81d3897a$var$getPosition(boundaryElement, container, false);
++    // A custom boundary and its positioned portal use different origins. Run
++    // the existing placement algorithm in boundary-local coordinates, then map
++    // its CSS edges back to the actual containing block.
++    if (!isViewportContainer && boundaryElement.tagName !== 'BODY' && boundaryElement.tagName !== 'HTML') {
++        const boundaryBox = boundaryElement.getBoundingClientRect();
++        const targetBox = targetRect || targetNode.getBoundingClientRect();
++        const containerBox = container.getBoundingClientRect();
++        const localBoundary = {
++            ...boundaryDimensions,
++            top: 0,
++            left: 0,
++            scroll: { top: 0, left: 0 }
++        };
++        const localTarget = {
++            ...childOffset,
++            top: targetBox.top - boundaryBox.top,
++            left: targetBox.left - boundaryBox.left
++        };
++        const localViewport = visualViewport ? {
++            offsetTop: visualViewport.offsetTop - boundaryBox.top,
++            height: visualViewport.height
++        } : undefined;
++        const result = $ba2991ee81d3897a$export$6839422d1f33cee9(placement, localTarget, overlaySize, scrollSize, margins, padding, shouldFlip, localBoundary, localBoundary, { top: 0, left: 0, width: 0, height: 0 }, offset, crossOffset, true, maxHeight, arrowSize, arrowBoundaryOffset, true, localViewport);
++        const top = boundaryBox.top - containerBox.top - container.clientTop + container.scrollTop;
++        const left = boundaryBox.left - containerBox.left - container.clientLeft + container.scrollLeft;
++        if (result.position.top != null) result.position.top += top;
++        if (result.position.left != null) result.position.left += left;
++        if (result.position.bottom != null) result.position.bottom += container.clientHeight - top - boundaryDimensions.height;
++        if (result.position.right != null) result.position.right += container.clientWidth - left - boundaryDimensions.width;
++        return result;
++    }
+     let isContainerDescendentOfBoundary = (0, $d8ac7ed472840322$export$4282f70798064fe0)(boundaryElement, container);
+     return $ba2991ee81d3897a$export$6839422d1f33cee9(placement, childOffset, overlaySize, scrollSize, margins, padding, shouldFlip, boundaryDimensions, containerDimensions, containerOffsetWithBoundary, offset, crossOffset, isContainerPositioned, maxHeight, arrowSize, arrowBoundaryOffset, isContainerDescendentOfBoundary, visualViewport);
+ }
+diff --git a/dist/private/overlays/calculatePosition.cjs b/dist/private/overlays/calculatePosition.cjs
+--- a/dist/private/overlays/calculatePosition.cjs
++++ b/dist/private/overlays/calculatePosition.cjs
+@@ -349,6 +349,37 @@
+     else // This returns the boundary's coordinate with respect to the container. This case captures cases such as when you provide a custom boundary
+     // like in ScrollingBoundaryContainerExample in Popover.stories.
+     containerOffsetWithBoundary = $43b053bcc899501d$var$getPosition(boundaryElement, container, false);
++    // A custom boundary and its positioned portal use different origins. Run
++    // the existing placement algorithm in boundary-local coordinates, then map
++    // its CSS edges back to the actual containing block.
++    if (!isViewportContainer && boundaryElement.tagName !== 'BODY' && boundaryElement.tagName !== 'HTML') {
++        const boundaryBox = boundaryElement.getBoundingClientRect();
++        const targetBox = targetRect || targetNode.getBoundingClientRect();
++        const containerBox = container.getBoundingClientRect();
++        const localBoundary = {
++            ...boundaryDimensions,
++            top: 0,
++            left: 0,
++            scroll: { top: 0, left: 0 }
++        };
++        const localTarget = {
++            ...childOffset,
++            top: targetBox.top - boundaryBox.top,
++            left: targetBox.left - boundaryBox.left
++        };
++        const localViewport = visualViewport ? {
++            offsetTop: visualViewport.offsetTop - boundaryBox.top,
++            height: visualViewport.height
++        } : undefined;
++        const result = $43b053bcc899501d$export$6839422d1f33cee9(placement, localTarget, overlaySize, scrollSize, margins, padding, shouldFlip, localBoundary, localBoundary, { top: 0, left: 0, width: 0, height: 0 }, offset, crossOffset, true, maxHeight, arrowSize, arrowBoundaryOffset, true, localViewport);
++        const top = boundaryBox.top - containerBox.top - container.clientTop + container.scrollTop;
++        const left = boundaryBox.left - containerBox.left - container.clientLeft + container.scrollLeft;
++        if (result.position.top != null) result.position.top += top;
++        if (result.position.left != null) result.position.left += left;
++        if (result.position.bottom != null) result.position.bottom += container.clientHeight - top - boundaryDimensions.height;
++        if (result.position.right != null) result.position.right += container.clientWidth - left - boundaryDimensions.width;
++        return result;
++    }
+     let isContainerDescendentOfBoundary = (0, $da02ee888921bc9e$exports.nodeContains)(boundaryElement, container);
+     return $43b053bcc899501d$export$6839422d1f33cee9(placement, childOffset, overlaySize, scrollSize, margins, padding, shouldFlip, boundaryDimensions, containerDimensions, containerOffsetWithBoundary, offset, crossOffset, isContainerPositioned, maxHeight, arrowSize, arrowBoundaryOffset, isContainerDescendentOfBoundary, visualViewport);
+ }

@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} باقی مانده",
+    "unlimitedAllowance": "{{unit}} نامحدود"
+  },
   "tabs": {
     "advanced": {
       "description": "گزینه‌های کاربران حرفه‌ای: خروجی/ورودی پیکربندی، بازنشانی پیش‌فرض‌ها و ویرایش پیکربندی خام.",

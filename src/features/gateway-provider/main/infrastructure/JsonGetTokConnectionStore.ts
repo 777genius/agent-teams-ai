@@ -28,10 +28,11 @@ export interface GetTokLocalState {
   resource?: string;
   currentGrantId?: string;
   enrollment?: {
-    operationId?: string;
     previousGrantId?: string;
-    previousAccountId?: string;
     previousRevision?: number;
+    attemptId?: string;
+    /** Issued custody awaiting withdrawal; its exact grant receipt is already reserved. */
+    issuedGrantId?: string;
     phase: 'exchanging' | 'unknown';
   };
   connections: Record<
@@ -40,8 +41,11 @@ export interface GetTokLocalState {
       accountId: string;
       revision: number;
       revocationPending?: boolean;
+      /** Only automatic switch cleanup that has not dispatched can be canceled. */
+      revocationQueuedForSwitch?: boolean;
       revoked?: boolean;
       refreshUnknown?: boolean;
+      /** Identity of the durable one-use refresh intent (legacy receipts may omit it). */
       refreshAttemptId?: string;
     }
   >;
@@ -67,10 +71,54 @@ const text = (value: unknown, limit: number): value is string =>
 /** Only non-secret receipts live here. Mutation identity is durable before a network mutation. */
 const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
+const REFRESH_INTENT_RESERVE_BYTES = 128;
 
-/** Reserve the largest valid completion before any recipient can be dispatched. */
-function pendingCompletionReserve(state: GetTokLocalState): number {
-  let reserve = 0;
+/** Reserve every admitted enrollment outcome before its one-use exchange is dispatched. */
+function enrollmentCompletionBytes(state: GetTokLocalState): number {
+  if (!state.enrollment) return 0;
+  const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+  const longestGrantId = 'g'.repeat(128);
+  let bytes = state.currentGrantId
+    ? Math.max(0, size(longestGrantId) - size(state.currentGrantId))
+    : size({ currentGrantId: longestGrantId }) - 1;
+  if (!state.enrollment.issuedGrantId) {
+    // The vault-failure path records this pointer together with the pending grant.
+    // It consumes this reservation instead of reserving an unrelated second grant.
+    bytes += size({ issuedGrantId: longestGrantId }) - 1;
+    bytes +=
+      size({
+        [longestGrantId]: {
+          accountId: '9'.repeat(64),
+          revision: Number.MAX_SAFE_INTEGER,
+          revocationPending: false,
+          revoked: true,
+        },
+      }) - 1;
+  }
+  for (const [grantId, connection] of Object.entries(state.connections)) {
+    // Unknown exchange publication retains enrollment. Reserve its prior-grant
+    // refusal together with completion flags so that intermediate write also fits.
+    const candidate =
+      grantId === state.enrollment.previousGrantId
+        ? { ...connection, refreshUnknown: true }
+        : connection;
+    const revoked = { ...candidate, revoked: true, revocationPending: false };
+    delete revoked.revocationQueuedForSwitch;
+    const queued =
+      candidate.revoked || candidate.revocationPending
+        ? candidate
+        : { ...candidate, revocationPending: true, revocationQueuedForSwitch: true };
+    bytes += Math.max(0, size(revoked) - size(connection), size(queued) - size(connection));
+  }
+  // Same-account supersession retires old recipients; their receipts remain until pruning.
+  for (const receipt of Object.values(state.recipients))
+    bytes += Math.max(0, size('revoked') - size(receipt.phase));
+  return bytes;
+}
+
+/** Admission reserves the largest valid server completion receipt and usage reference. */
+function requiredStateBytes(state: GetTokLocalState, body: string): number {
+  let bytes = Buffer.byteLength(body) + enrollmentCompletionBytes(state);
   for (const receipt of Object.values(state.recipients)) {
     if (receipt.phase !== 'pending') continue;
     const completed = {
@@ -78,15 +126,15 @@ function pendingCompletionReserve(state: GetTokLocalState): number {
       dispatchState: 'may_have_dispatched',
       keyId: '9'.repeat(64),
       revision: Number.MAX_SAFE_INTEGER,
-      // JSON can escape a UTF-16 code unit to six bytes. The validated ref limit is 256.
+      // Reserve every valid 256-code-unit ref, including worst-case JSON escaping.
       gatewayUsageRef: 'x'.repeat(6 * 256),
     };
-    reserve += Math.max(
+    bytes += Math.max(
       0,
       Buffer.byteLength(JSON.stringify(completed)) - Buffer.byteLength(JSON.stringify(receipt))
     );
   }
-  return reserve;
+  return bytes;
 }
 
 export class JsonGetTokConnectionStore {
@@ -111,7 +159,11 @@ export class JsonGetTokConnectionStore {
   }
   mutate<T>(
     change: (state: GetTokLocalState) => T | Promise<T>,
-    options?: { terminal?: true; assertCurrent?: () => void }
+    options?: (
+      | { terminal: true; refreshIntent?: never }
+      | { refreshIntent: true; terminal?: never }
+      | { terminal?: never; refreshIntent?: never }
+    ) & { assertCurrent?: () => void }
   ): Promise<T> {
     const work = this.queue.then(() =>
       withFileLock(
@@ -119,8 +171,15 @@ export class JsonGetTokConnectionStore {
         async () => {
           const loaded = await this.load();
           const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+          const previouslyReserved = requiredStateBytes(state, JSON.stringify(state));
           const result = await change(state);
-          await this.persist(state, options?.terminal === true, options?.assertCurrent);
+          await this.persist(
+            state,
+            options?.terminal === true,
+            previouslyReserved,
+            options?.refreshIntent === true,
+            options?.assertCurrent
+          );
           return result;
         },
         { preventLiveOwnerTakeover: true }
@@ -132,22 +191,32 @@ export class JsonGetTokConnectionStore {
   private async persist(
     state: GetTokLocalState,
     terminal: boolean,
+    previouslyReserved: number,
+    refreshIntent: boolean,
     assertCurrent?: () => void
   ): Promise<void> {
     let body = JSON.stringify(state);
-    // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
-    // Confirmed cleanup may use the reserve, never pending allocations.
-    const cap = terminal ? MAX_STATE_BYTES : MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES;
-    const admittedBytes = () =>
-      Buffer.byteLength(body) + (terminal ? 0 : pendingCompletionReserve(state));
-    if (admittedBytes() > cap) {
+    // Cleanup may spend the withdrawal reserve but must retain pending completion space.
+    // After cleanup, a previously admitted completion may consume its reservation,
+    // without allowing new growth above the ordinary admission cap.
+    const ordinaryCap = Math.max(
+      MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES,
+      Math.min(MAX_STATE_BYTES, previouslyReserved)
+    );
+    // Refresh intent is written before the one-use token is dispatched. It may
+    // spend a small, explicit part of the withdrawal reserve that admission
+    // never consumes, so an admitted grant can always record refreshUnknown.
+    const cap = terminal
+      ? MAX_STATE_BYTES
+      : Math.min(MAX_STATE_BYTES, ordinaryCap + (refreshIntent ? REFRESH_INTENT_RESERVE_BYTES : 0));
+    if (requiredStateBytes(state, body) > cap) {
       // A confirmed remote withdrawal is terminal: only these receipts need
       // no further replay or remote cleanup. Never prune pending/bound/revoking.
       for (const [id, receipt] of Object.entries(state.recipients))
         if (receipt.phase === 'revoked') delete state.recipients[id];
       body = JSON.stringify(state);
     }
-    if (admittedBytes() > cap) throw new Error('GetTok state exceeds its limit.');
+    if (requiredStateBytes(state, body) > cap) throw new Error('GetTok state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;
@@ -156,7 +225,7 @@ export class JsonGetTokConnectionStore {
       directoryMode: 0o700,
       durability: 'strict',
       syncDirectory: true,
-      ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
+      beforeCommitSync: assertCurrent,
     });
     await syncDirectoryDurably(dirname(dirname(this.file)));
     this.confirmationRequired = false;
@@ -168,7 +237,12 @@ export class JsonGetTokConnectionStore {
       await stat(this.file);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+      const stateDirectory = dirname(this.file);
+      await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
+      // Persist the new state-directory entry itself before relying on receipts
+      // inside it. Syncing stateDirectory later only persists children, not the
+      // parent directory entry that makes this directory reachable after a crash.
+      await syncDirectoryDurably(dirname(stateDirectory));
       try {
         await atomicCreateAsync(this.file, JSON.stringify(initial), { mode: 0o600 });
       } catch (createError) {
@@ -182,8 +256,6 @@ export class JsonGetTokConnectionStore {
       const current = await this.load();
       await syncFile(this.file, true);
       await syncDirectoryDurably(dirname(this.file));
-      // Acquiring the lock may have created the receipt directory. Confirm its
-      // entry in the application-data directory before authorizing remote work.
       await syncDirectoryDurably(dirname(dirname(this.file)));
       const confirmed = await this.load();
       if (JSON.stringify(confirmed) === JSON.stringify(current)) {
@@ -217,10 +289,12 @@ export class JsonGetTokConnectionStore {
           !record(connection) ||
           !decimalId(connection.accountId) ||
           !revision(connection.revision) ||
-          (['revoked', 'revocationPending', 'refreshUnknown'] as const).some(
-            (key) => connection[key] !== undefined && typeof connection[key] !== 'boolean'
-          ) ||
-          (connection.refreshAttemptId !== undefined && !opaque(connection.refreshAttemptId))
+          (connection.refreshAttemptId !== undefined && !opaque(connection.refreshAttemptId)) ||
+          (connection.revocationQueuedForSwitch === true &&
+            (!connection.revocationPending || connection.revoked)) ||
+          (
+            ['revoked', 'revocationPending', 'revocationQueuedForSwitch', 'refreshUnknown'] as const
+          ).some((key) => connection[key] !== undefined && typeof connection[key] !== 'boolean')
         )
           throw new Error('Invalid GetTok connection receipt.');
       }
@@ -233,13 +307,14 @@ export class JsonGetTokConnectionStore {
         state.enrollment !== undefined &&
         (!record(state.enrollment) ||
           !['exchanging', 'unknown'].includes(state.enrollment.phase) ||
-          (state.enrollment.operationId !== undefined && !opaque(state.enrollment.operationId)) ||
           (state.enrollment.previousGrantId !== undefined &&
             !opaque(state.enrollment.previousGrantId)) ||
-          (state.enrollment.previousAccountId !== undefined &&
-            !decimalId(state.enrollment.previousAccountId)) ||
           (state.enrollment.previousRevision !== undefined &&
-            !revision(state.enrollment.previousRevision)))
+            !revision(state.enrollment.previousRevision)) ||
+          (state.enrollment.attemptId !== undefined && !opaque(state.enrollment.attemptId)) ||
+          (state.enrollment.issuedGrantId !== undefined &&
+            (!opaque(state.enrollment.issuedGrantId) ||
+              !Object.hasOwn(state.connections, state.enrollment.issuedGrantId))))
       )
         throw new Error('Invalid GetTok enrollment receipt.');
       for (const [bindingId, operation] of Object.entries(state.recipients)) {

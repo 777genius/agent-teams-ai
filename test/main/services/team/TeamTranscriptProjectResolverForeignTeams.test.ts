@@ -13,7 +13,10 @@ import { TeamTranscriptProjectResolver } from '../../../../src/main/services/tea
 import { encodePath, setClaudeBasePathOverride } from '../../../../src/main/utils/pathDecoder';
 import { snapshotDirectoryTree } from '../../../helpers/directorySnapshot';
 
+import { restrictTeamFileWritePolicy } from '../../../../src/main/services/team/teamFileWritePolicy';
+
 import type { TeamFileWritePolicy } from '../../../../src/main/services/team/teamFileWritePolicy';
+import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
 import type { TeamConfig } from '../../../../src/shared/types/team';
 
 // The teams directory is shared with other app profiles and native sessions. A resolver
@@ -132,6 +135,50 @@ describe('TeamTranscriptProjectResolver for teams it may not write', () => {
 
     expect(context?.sessionIds).toEqual(expect.arrayContaining(['indexed-session', 'new-session']));
     expect(canWriteTeamFiles).toHaveBeenCalledWith(teamName);
+    expect(await snapshotDirectoryTree(root)).toEqual(before);
+  });
+
+  function readOnlySource(teamName: string): LegacySourceWriteAdmissionPolicy {
+    return {
+      capture: () => ({
+        kind: 'read-only',
+        sourceKey: teamName,
+        assertOwnerCurrent: () => undefined,
+      }),
+      current: () => {
+        throw new Error('read only');
+      },
+      bindExecution: () => {
+        throw new Error('read only');
+      },
+    };
+  }
+
+  it('reads an owned stopped source without writing its stale index', async () => {
+    const root = await setupClaudeRoot();
+    const teamName = 'owned-stopped-source';
+    const projectPath = '/Users/test/stopped-source';
+    await setupTeamWithStaleIndex(teamName, projectPath);
+    const before = await snapshotDirectoryTree(root);
+    const source = readOnlySource(teamName);
+    const policy = restrictTeamFileWritePolicy(() => Promise.resolve(true), () => source);
+    const context = await new TeamTranscriptProjectResolver(policy).getContext(teamName);
+    expect(context?.sessionIds).toEqual(expect.arrayContaining(['indexed-session', 'new-session']));
+    expect(await snapshotDirectoryTree(root)).toEqual(before);
+  });
+
+  it('keeps the source read only when its admission changes during profile verification', async () => {
+    const root = await setupClaudeRoot();
+    const teamName = 'source-owner-changed';
+    await setupTeamWithStaleIndex(teamName, '/Users/test/owner-change');
+    const before = await snapshotDirectoryTree(root);
+    let source: LegacySourceWriteAdmissionPolicy | undefined;
+    const policy = restrictTeamFileWritePolicy(async () => {
+      source = readOnlySource(teamName);
+      return true;
+    }, () => source);
+    const context = await new TeamTranscriptProjectResolver(policy).getContext(teamName);
+    expect(context?.sessionIds).toEqual(expect.arrayContaining(['indexed-session', 'new-session']));
     expect(await snapshotDirectoryTree(root)).toEqual(before);
   });
 
@@ -274,6 +321,18 @@ describe('TeamTranscriptProjectResolver for teams it may not write', () => {
       expect(context?.config.projectPath).toBe(repairedProjectPath);
       expect(context?.sessionIds).toContain(leadSessionId);
       expect((await fs.readFile(configPath(teamName))).equals(configBefore)).toBe(true);
+      expect(await snapshotDirectoryTree(root)).toEqual(before);
+    });
+
+    it('resolves an owned stopped source without repairing its config.json', async () => {
+      const { root, repairedProjectDir } = await setupRenamedProject();
+      const before = await snapshotDirectoryTree(root);
+      const source = readOnlySource(teamName);
+      const policy = restrictTeamFileWritePolicy(() => Promise.resolve(true), () => source);
+      const context = await new TeamTranscriptProjectResolver(policy).getContext(teamName);
+      expect(context?.projectDir).toBe(repairedProjectDir);
+      expect(context?.config.projectPath).toBe(repairedProjectPath);
+      expect(context?.sessionIds).toContain(leadSessionId);
       expect(await snapshotDirectoryTree(root)).toEqual(before);
     });
 

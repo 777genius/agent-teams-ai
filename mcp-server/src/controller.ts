@@ -7,6 +7,7 @@ type ControllerModule = typeof import('agent-teams-controller') & {
 const controllerModule =
   (agentTeamsControllerModule as ControllerModule).default ?? agentTeamsControllerModule;
 const { createController } = controllerModule;
+export const getDesktopMcpBackendOwner = controllerModule.getDesktopMcpBackendOwner;
 
 const FORCED_CLAUDE_DIR_ENV = 'AGENT_TEAMS_MCP_CLAUDE_DIR';
 
@@ -23,7 +24,7 @@ export const agentBlocks = controllerModule.agentBlocks;
 /** Re-export context-free text classifiers (completion-claim shape). */
 export const taskTextSignals = controllerModule.taskTextSignals;
 
-export function getController(teamName: string, claudeDir?: string): WorkSyncCapableController {
+function controllerOptions(teamName: string, claudeDir?: string) {
   const forcedClaudeDir = process.env[FORCED_CLAUDE_DIR_ENV]?.trim();
   let resolvedClaudeDir = claudeDir;
   if (
@@ -34,9 +35,17 @@ export function getController(teamName: string, claudeDir?: string): WorkSyncCap
     resolvedClaudeDir = forcedClaudeDir;
   }
 
-  return createController({
+  return {
     teamName,
     ...(resolvedClaudeDir ? { claudeDir: resolvedClaudeDir } : {}),
     allowUserMessageSender: false,
-  }) as WorkSyncCapableController;
+  };
+}
+
+export function getController(teamName: string, claudeDir?: string): WorkSyncCapableController {
+  return createController(controllerOptions(teamName, claudeDir)) as WorkSyncCapableController;
+}
+
+export function getAppRouting(teamName: string, claudeDir?: string) {
+  return controllerModule.createAppRoutingClient(controllerOptions(teamName, claudeDir));
 }

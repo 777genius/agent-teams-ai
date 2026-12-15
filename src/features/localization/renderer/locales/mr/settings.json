@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} शिल्लक",
+    "unlimitedAllowance": "अमर्यादित {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "पॉवर-यूजर पर्याय: कॉन्फिग एक्सपोर्ट/इंपोर्ट, डीफॉल्ट रीसेट आणि कच्चे कॉन्फिगरेशन संपादन.",

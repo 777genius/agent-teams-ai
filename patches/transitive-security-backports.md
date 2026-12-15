@@ -29,7 +29,10 @@ Its separate compatibility manifest pins original and patched bytes for
 adaptation was reviewed against upstream
 [tar 8 support #1032](https://github.com/mapbox/node-pre-gyp/pull/1032), head
 `1531bad827a4a74ff4c16ade48b383ba903dda09`. It retains the stable npm package
-version and license. A fresh-process probe checks local, loopback HTTP,
+version and license. The tar 8.1 `onEntry` adaptation retains the original
+transport's completion and error handling by draining it after the archive
+terminator, and completes each install/package callback once. The node-gyp
+adapter likewise hashes all downloaded bytes through transport EOF. A fresh-process probe checks local, loopback HTTP,
 synthetic S3, archive creation, and package validation without loading native
 binaries or contacting a provider. Remove this compatibility patch after
 adopting a stable upstream release with these APIs.

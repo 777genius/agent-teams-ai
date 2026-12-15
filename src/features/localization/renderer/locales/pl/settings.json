@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Pozostało {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} bez limitu"
+  },
   "tabs": {
     "advanced": {
       "description": "Opcje dla zaawansowanych użytkowników: eksport/import konfiguracji, przywracanie domyślnych i edycja surowej konfiguracji.",

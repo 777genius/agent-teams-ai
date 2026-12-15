@@ -124,7 +124,8 @@
       "finishSetup": "Completa la configurazione del team",
       "creating": "Creazione in corso...",
       "openExisting": "Apri team esistente",
-      "skipPreflightAndCreate": "Salta il controllo preliminare e crea"
+      "skipPreflightAndCreate": "Salta il controllo preliminare e crea",
+      "queued": "Creazione al termine dei controlli..."
     },
     "conflict": {
       "description": "Eseguire due team nella stessa directory è rischioso - potrebbero entrare in conflitto modificando gli stessi file. Valuta l'uso di una directory diversa o di un worktree git per l'isolamento.",
@@ -903,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Consultare {{provider}} non rimuove il finanziamento GetTok. Conferma il cambio di fornitore.",
+    "getTokOrdinaryActivate": "Usa {{provider}}",
     "codexCatalogFallbackMessage": "Viene mostrato un elenco di modelli di riserva. Potrebbero mancare i modelli specifici dell'account e quelli appena rilasciati.",
     "codexCatalogFallbackTitle": "I modelli Codex in tempo reale non sono disponibili",
     "badges": {
@@ -1455,7 +1458,9 @@
       "relaunching": "Riavvio in corso...",
       "saveChanges": "Salva modifiche",
       "saving": "Salvataggio in corso...",
-      "skipPreflightAndLaunch": "Salta la verifica e avvia"
+      "skipPreflightAndLaunch": "Salta la verifica e avvia",
+      "queuedLaunch": "Avvio al termine dei controlli...",
+      "queuedRelaunch": "Riavvio al termine dei controlli..."
     },
     "workspaceTrust": {
       "description": "All'avvio del team potrebbero essere eseguiti comandi del progetto e server MCP."
@@ -1515,6 +1520,7 @@
       "labelPlaceholder": "es. Revisione del codice quotidiana, Test notturni...",
       "maxBudgetUsd": "Budget massimo (USD)",
       "maxTurns": "Turni massimi",
+      "executionLimitsNote": "Questi limiti si applicano solo alle esecuzioni autonome una tantum. Non si applicano alle attività assegnate a un team già in esecuzione.",
       "noLimit": "Nessun limite",
       "noMatches": "Nessun team corrisponde alla tua ricerca.",
       "noTeams": "Nessun team disponibile. Crea prima un team.",
@@ -2150,7 +2156,9 @@
     "status": {
       "active": "Attiva",
       "paused": "Sospesa",
-      "disabled": "Disabilitata"
+      "disabled": "Disabilitata",
+      "hostUnsupported": "Pianificazione Host non disponibile",
+      "saved": "Salvato"
     },
     "runStatus": {
       "pending": "In attesa",
@@ -3320,5 +3328,9 @@
     "retryLaunch": "Riprova avvio",
     "recoveryProject": "Controlla l’avvio incompleto nel progetto «{{project}}» prima di modificare questo team.",
     "openProject": "Apri progetto"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Il modulo è cambiato, quindi l'azione in attesa è stata annullata. Fai clic di nuovo per continuare.",
+    "timeout": "I controlli hanno impiegato troppo tempo, quindi l'azione in attesa è stata annullata. Fai clic di nuovo per riprovare."
   }
 }

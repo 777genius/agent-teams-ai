@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Tersisa {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} tanpa batas"
+  },
   "tabs": {
     "advanced": {
       "description": "Opsi Power- user: ekspor / impor konfigurasi, reset baku, dan pengubahan konfigurasi mentah.",

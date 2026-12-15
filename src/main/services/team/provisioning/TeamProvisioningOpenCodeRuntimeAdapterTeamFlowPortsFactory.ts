@@ -77,8 +77,8 @@ export function createOpenCodeRuntimeAdapterTeamFlowPortsFromService(
     writeTeamMeta: (teamName, data) => service.teamMetaStore.writeMeta(teamName, data),
     writeMembersMeta: (teamName, members, options) =>
       service.membersMetaStore.writeMembers(teamName, members, options),
-    writeOpenCodeTeamConfig: (launchRequest, members) =>
-      service.writeOpenCodeTeamConfig(launchRequest, members),
+    writeOpenCodeTeamConfig: (launchRequest, members, createdAt) =>
+      service.writeOpenCodeTeamConfig(launchRequest, members, createdAt),
     prepareOpenCodeRuntimeAdapterLaunch: (params) =>
       service.prepareFacade.prepareOpenCodeRuntimeAdapterLaunch(params),
     readTeamConfigRaw: (teamName) =>

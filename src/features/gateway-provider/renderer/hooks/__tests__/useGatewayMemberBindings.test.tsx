@@ -81,6 +81,41 @@ describe('useGatewayMemberBindings', () => {
     expect(latest.boundMemberNames.has('old-member')).toBe(false);
   });
 
+  it('requires fresh binding facts after leaving and re-entering the same team', async () => {
+    list.mockResolvedValueOnce([binding('old-member')]);
+    await render('team-a');
+    expect(latest.pending).toBe(false);
+    expect(latest.boundMemberNames.has('old-member')).toBe(true);
+
+    let finishOther!: (value: Awaited<ReturnType<typeof listGatewayBindings>>) => void;
+    let finishCurrent!: (value: Awaited<ReturnType<typeof listGatewayBindings>>) => void;
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOther = resolve;
+        })
+    );
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCurrent = resolve;
+        })
+    );
+    await render('team-b');
+    expect(latest.pending).toBe(true);
+    await render('team-a');
+    expect(latest.pending).toBe(true);
+    expect(latest.boundMemberNames.size).toBe(0);
+    expect(latest.bindings).toEqual([]);
+
+    await act(async () => finishOther([binding('other-member')]));
+    expect(latest.pending).toBe(true);
+    await act(async () => finishCurrent([binding('new-member')]));
+    expect(latest.pending).toBe(false);
+    expect(latest.boundMemberNames.has('new-member')).toBe(true);
+    expect(latest.boundMemberNames.has('old-member')).toBe(false);
+  });
+
   it('can reconcile saved teammates without prematurely reconciling the lead selection', async () => {
     list.mockResolvedValue([]);
     await act(async () => {
@@ -97,6 +132,29 @@ describe('useGatewayMemberBindings', () => {
     await render('team-a');
     expect(latest.error).toBe('Binding lookup failed');
     expect(latest.pending).toBe(true);
+    expect(latest.refreshing).toBe(false);
+
+    let finish!: (value: Awaited<ReturnType<typeof listGatewayBindings>>) => void;
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    let retry!: ReturnType<typeof latest.refresh>;
+    await act(async () => {
+      retry = latest.refresh();
+    });
+    expect(latest.refreshing).toBe(true);
+    expect(latest.pending).toBe(true);
+    await act(async () => {
+      finish([binding('builder')]);
+      await retry;
+    });
+    expect(latest.refreshing).toBe(false);
+    expect(latest.pending).toBe(false);
+    expect(latest.error).toBeNull();
+    expect(latest.boundMemberNames.has('builder')).toBe(true);
   });
   it('keeps forms pending until all binding UI operations, including model refresh, have finished', async () => {
     list.mockResolvedValue([]);
