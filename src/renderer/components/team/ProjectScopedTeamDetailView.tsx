@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { openProjectOverviewForPath, openTeamProfile } from '@features/project-workspace/renderer';
 import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { useStore } from '@renderer/store';
@@ -27,6 +28,7 @@ import type { TeamLaunchRequest } from '@shared/types';
 
 interface Props {
   teamName: string;
+  projectPath?: string;
   isActive?: boolean;
   isPaneFocused?: boolean;
 }
@@ -48,11 +50,13 @@ const LaunchTeamDialog = lazy(() =>
  */
 export const ProjectScopedTeamDetailView = ({
   teamName,
+  projectPath,
   isActive = true,
   isPaneFocused = true,
 }: Readonly<Props>): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const { t: translateCommon } = useAppTranslation('common');
+  const { t: dashboardT } = useAppTranslation('dashboard');
   const {
     repositoryGroups,
     projects,
@@ -108,7 +112,7 @@ export const ProjectScopedTeamDetailView = ({
     teamTabProjectNavigationIntent && teamTabProjectNavigationIntent.teamName === teamName
       ? teamTabProjectNavigationIntent.projectPath.trim() || null
       : null;
-  const selectedProjectPath = pendingNavigationPath ?? resolvedSelectionPath;
+  const selectedProjectPath = projectPath ?? pendingNavigationPath ?? resolvedSelectionPath;
   const otherLaunchingProject =
     provisioningActive && provisioningProjectPath && selectedProjectPath &&
     normalizePathForMatching(provisioningProjectPath) !== normalizePathForMatching(selectedProjectPath)
@@ -294,6 +298,19 @@ export const ProjectScopedTeamDetailView = ({
     [launchingKey, refresh, teamName]
   );
 
+  const projectHeader = projectPath && (
+    <nav aria-label={logicalDisplayName} className="flex flex-wrap items-center gap-x-1 border-b border-border px-3 py-1">
+      <Button size="sm" variant="ghost" onClick={() => openProjectOverviewForPath(projectPath)}>
+        {getBaseName(projectPath) || projectPath}
+      </Button>
+      <span className="text-xs text-text-muted" aria-hidden="true">/</span>
+      <span className="min-w-0 break-words text-xs text-text-secondary" aria-current="page">{logicalDisplayName}</span>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openTeamProfile(teamName)}>
+        {dashboardT('projectWorkspace.profile')}
+      </Button>
+    </nav>
+  );
+
   if (context?.state === 'redirect' && !redirectProjectListed) {
     // The verified physical alias remains readable even when the worktree
     // disappeared from project discovery. Do not dispatch new work to a
@@ -331,6 +348,7 @@ export const ProjectScopedTeamDetailView = ({
     }
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-team-name={teamName}>
+        {projectHeader}
         <div className="flex min-h-0 min-w-0 flex-1" data-team-name={context.executionTeamName}>
           <TeamDetailView
             key={context.workContextId}
@@ -391,6 +409,7 @@ export const ProjectScopedTeamDetailView = ({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {projectHeader}
       {showPendingBanner && (
         <div className="px-4 pt-3">
           <TeamProvisioningBanner teamName={teamName} />

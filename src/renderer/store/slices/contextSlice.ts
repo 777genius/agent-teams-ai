@@ -106,6 +106,19 @@ function stripTransientTeamsCreation(tab: Tab): Tab {
 
 function normalizeRestoredTab(tab: Tab, contextId: string): Tab | null {
   if (tab.type === 'teams') return stripTransientTeamsCreation(tab);
+  if (tab.type === 'project-overview') {
+    const project = tab.projectOverview;
+    if (!project || typeof project.primaryPath !== 'string' || !project.primaryPath.trim() ||
+      typeof project.name !== 'string' || !Array.isArray(project.associatedPaths)) return null;
+    return {
+      ...tab,
+      projectOverview: {
+        ...project,
+        associatedPaths: project.associatedPaths.filter((path) => typeof path === 'string'),
+      },
+    };
+  }
+  if (tab.type === 'team-profile' && (typeof tab.teamName !== 'string' || !tab.teamName.trim())) return null;
   if ((tab as { type?: string }).type !== 'usage') {
     if (!isTaskDetailTab(tab)) return tab;
     if (

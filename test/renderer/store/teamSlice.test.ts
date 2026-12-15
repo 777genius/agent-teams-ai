@@ -498,12 +498,13 @@ function createRuntimeSnapshot(
 }
 
 describe('teamSlice actions', () => {
-  it('reuses the existing team tab instead of opening a second one', () => {
+  it('reuses the same project team tab and opens a separate tab for another project', () => {
     const store = createSliceStore();
     const existing = createTestTab({
       id: 'team-tab',
       type: 'team',
       teamName: 'builders',
+      teamProjectPath: '/TEST/current-project',
       label: 'Builders',
     });
     store.setState({
@@ -523,6 +524,10 @@ describe('teamSlice actions', () => {
     store.getState().openTeamTab('builders', '/TEST/current-project');
     expect(store.getState().setActiveTab).toHaveBeenCalledWith('team-tab');
     expect(store.getState().openTab).not.toHaveBeenCalled();
+    store.getState().openTeamTab('builders', '/TEST/second-project');
+    expect(store.getState().openTab).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'team', teamName: 'builders', teamProjectPath: '/TEST/second-project',
+    }));
   });
 
   it('selects a grouped worktree before opening the logical project team tab', () => {

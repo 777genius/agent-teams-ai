@@ -1530,6 +1530,7 @@ export interface GlobalTask extends TeamTaskWithKanban {
   teamName: string;
   teamDisplayName: string;
   projectPath?: string;
+  projectPathInferred?: true; // Display fallback from the team, without a recorded task path.
   /** True when the parent team has been soft-deleted. */
   teamDeleted?: boolean;
 }

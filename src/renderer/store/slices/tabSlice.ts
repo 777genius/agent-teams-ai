@@ -11,12 +11,11 @@ import {
   createSearchNavigationRequest,
   findTabBySession,
   findTabBySessionAndProject,
-  isOrdinaryTeamTab,
   truncateLabel,
 } from '@renderer/types/tabs';
 import { deferTabMutationForActiveChangeReview } from '@renderer/utils/changeReviewLifecycleCoordinator';
-import { normalizePath } from '@renderer/utils/pathNormalize';
 
+import { syncActiveTeamTab } from '../team/teamTabNavigation';
 import {
   findPane,
   findPaneByTabId,
@@ -28,7 +27,6 @@ import {
 import {
   getFullResetState,
   getSessionResetState,
-  getWorktreeNavigationState,
 } from '../utils/stateResetHelpers';
 import {
   leaveTeamsCreation,
@@ -38,7 +36,7 @@ import {
 
 import type { AppState, SearchNavigationContext } from '../types';
 import type { PaneLayout } from '@renderer/types/panes';
-import type { OpenTabOptions, Tab, TabInput, TabNavigationRequest, TeamsCreationSeed } from '@renderer/types/tabs';
+import type { OpenTabOptions, ProjectOverviewTarget, Tab, TabInput, TabNavigationRequest, TeamsCreationSeed } from '@renderer/types/tabs';
 import type { StateCreator } from 'zustand';
 
 // =============================================================================
@@ -61,6 +59,7 @@ export interface TabSlice {
   closeTab: (tabId: string) => void;
   setActiveTab: (tabId: string) => void;
   openDashboard: () => void;
+  updateProjectOverview: (tabId: string, project: ProjectOverviewTarget) => void;
   openSessionReport: (sourceTabId: string) => void;
   getActiveTab: () => Tab | null;
   isSessionOpen: (sessionId: string) => boolean;
@@ -197,6 +196,11 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
 
   openTeamsCreationPage: (seed, replaceExisting) =>
     navigateToTeamsCreation(get(), (layout) => set(syncFromLayout(layout)), seed, replaceExisting),
+
+  updateProjectOverview: (tabId, project) =>
+    set(syncFromLayout(updateTabInLayout(get().paneLayout, tabId, (tab) =>
+      tab.type === 'project-overview' ? { ...tab, label: truncateLabel(project.name), projectOverview: project } : tab
+    ))),
 
   closeTeamsCreationPage: (tabId) =>
     leaveTeamsCreation(get(), (layout) => set(syncFromLayout(layout)), tabId),
@@ -380,42 +384,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
       }
     }
 
-    // For team and graph tabs, re-select the team so global selectedTeamData matches this tab.
-    // Without this, switching between team A and team B tabs leaves stale data
-    // because each TeamDetailView is kept mounted (CSS display-toggle) and its
-    // useEffect(teamName) only fires once on mount.
-    if ((isOrdinaryTeamTab(tab) || tab.type === 'graph') && tab.teamName) {
-      if (state.selectedTeamName !== tab.teamName) {
-        // Different team -- full reload (also auto-selects project via selectTeam)
-        void state.selectTeam(tab.teamName);
-      } else {
-        // Same team already loaded -- just sync sidebar project if team has a projectPath.
-        // This covers the case where the user switched to a session tab (changing the
-        // sidebar project) and then switches back to the team tab.
-        const teamData = state.selectedTeamData;
-        const projectPath = teamData?.config.projectPath;
-        if (projectPath) {
-          const normalizedTeamPath = normalizePath(projectPath);
-          const matchingProject = state.projects.find(
-            (p) => normalizePath(p.path) === normalizedTeamPath
-          );
-          if (matchingProject && state.selectedProjectId !== matchingProject.id) {
-            state.selectProject(matchingProject.id);
-          } else if (!matchingProject) {
-            for (const repo of state.repositoryGroups) {
-              const matchingWorktree = repo.worktrees.find(
-                (wt) => normalizePath(wt.path) === normalizedTeamPath
-              );
-              if (matchingWorktree && state.selectedWorktreeId !== matchingWorktree.id) {
-                set(getWorktreeNavigationState(repo.id, matchingWorktree.id));
-                void get().fetchSessionsInitial(matchingWorktree.id);
-                break;
-              }
-            }
-          }
-        }
-      }
-    }
+    syncActiveTeamTab(tab, set, get);
   },
 
   // Open a dashboard tab — reuse existing one if found, otherwise create new

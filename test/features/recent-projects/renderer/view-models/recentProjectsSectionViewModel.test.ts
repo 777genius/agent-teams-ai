@@ -36,12 +36,12 @@ describe('buildRecentProjectsSectionViewModel', () => {
     const cards = buildRecentProjectsSectionViewModel({
       projects: [project],
       taskCountsByProject: new Map([
-        ['/users/test/alpha', { pending: 1, inProgress: 2, completed: 3 }],
-        ['/users/test/alpha-worktree', { pending: 4, inProgress: 5, completed: 6 }],
+        ['/Users/test/alpha', { pending: 1, inProgress: 2, completed: 3 }],
+        ['/Users/test/alpha-worktree', { pending: 4, inProgress: 5, completed: 6 }],
       ]),
       activeTeamsByProject: new Map([
-        ['/users/test/alpha', [activeTeam]],
-        ['/users/test/alpha-worktree', [activeTeam]],
+        ['/Users/test/alpha', [activeTeam]],
+        ['/Users/test/alpha-worktree', [activeTeam]],
       ]),
       tasksLoading: false,
     });

@@ -42,7 +42,7 @@ function isRecentReadyProgress(
 export function resolveTeamStatus(
   team: TeamSummary,
   teamName: string,
-  aliveTeams: string[],
+  aliveTeams: readonly string[],
   currentProgress: TeamProvisioningProgress | null,
   leadActivityByTeam: Partial<Record<string, LeadActivityState>>,
   nowMs: number = Date.now()
