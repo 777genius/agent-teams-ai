@@ -48,14 +48,14 @@ export async function withCurrentRuntimeConfiguration<T>(
   for (const [index, queue] of queues.entries()) {
     queue.tail = pending;
     queue.pending++;
-    preparations.set(originals[index]!, queue);
+    preparations.set(originals[index], queue);
   }
   try {
     return await pending;
   } finally {
     for (const [index, queue] of queues.entries()) {
-      if (--queue.pending === 0 && preparations.get(originals[index]!) === queue)
-        preparations.delete(originals[index]!);
+      if (--queue.pending === 0 && preparations.get(originals[index]) === queue)
+        preparations.delete(originals[index]);
     }
   }
 }

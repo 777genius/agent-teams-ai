@@ -11,6 +11,7 @@ import {
 } from './real-runtime-diagnostics.mjs';
 
 import {
+  prepareRealRuntimeFixture,
   closeProviderManageDialog,
   hasOneVisibleOpenCodeConnection,
   hasExactVisibleOpenCodeCount,
@@ -1244,5 +1245,38 @@ test('history budget failure admits only its exact TEST profile and projects pri
     assert(!JSON.stringify(receipt).includes(claudeStage.namespaceHash));
     assert(!JSON.stringify(receipt).includes(userData));
     assert.equal(await readFile(path.join(logs, 'app-errors.ndjson'), 'utf8'), bytes);
+  }
+});
+
+
+// The real metadata workflow installs native V1 1.19.5.
+// Its generated manifest must advertise that version so Host discovery can compare the same executable.
+test('real native workflow fixture advertises the currently installed qualified V1 version', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opencode-diagnostics-e2e-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repository = path.join(root, 'repository');
+  const runtime = path.join(repository, 'resources', 'runtime');
+  await mkdir(runtime, { recursive: true });
+  const binaryName = process.platform === 'win32' ? 'runtime.exe' : 'runtime';
+  await writeFile(path.join(repository, 'runtime.lock.json'), JSON.stringify({
+    version: 'TEST-runtime-pin', assets: { [process.platform + '-' + process.arch]: { binaryName } },
+  }));
+  await writeFile(path.join(runtime, 'VERSION'), 'TEST-runtime-pin');
+  await writeFile(path.join(runtime, binaryName), 'TEST-runtime-file');
+  const opencode = path.join(root, process.platform === 'win32' ? 'opencode.exe' : 'opencode');
+  await writeFile(opencode, 'TEST-native-file');
+  const before = process.env.REAL_OPENCODE_TEST_BINARY;
+  process.env.REAL_OPENCODE_TEST_BINARY = opencode;
+  try {
+    const data = { root, userData: path.join(root, 'user-data'), bin: path.join(root, 'bin'),
+      temp: path.join(root, 'tmp') };
+    await prepareRealRuntimeFixture(data, repository);
+    const installed = JSON.parse(await readFile(data.openCodeManifest, 'utf8'));
+    assert.equal(installed.version, '1.19.5');
+    assert.equal(installed.binaryPath, opencode);
+    assert.equal(data.realRuntime, true);
+  } finally {
+    if (before === undefined) delete process.env.REAL_OPENCODE_TEST_BINARY;
+    else process.env.REAL_OPENCODE_TEST_BINARY = before;
   }
 });
