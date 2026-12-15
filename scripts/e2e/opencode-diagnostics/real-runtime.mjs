@@ -1,13 +1,21 @@
-// Genuine pinned runtime + controlled synthetic auth only. No live providers or inference.
+// real-runtime.mjs prepares disposable native metadata profiles and validates
+// their Desktop connection displays. Only controlled synthetic credentials are
+// used; retained counts come from the original native CLI and ordinary Desktop IPC.
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 
 
 const SYNTHETIC_KEY = 'TEST-nonsecret-local-catalog-only';
 const PROVIDER = 'deepinfra';
 
+/**
+ * prepareRealRuntimeFixture writes a disposable profile for the genuine native CLI.
+ * Its manifest uses the qualified V1 install version so ordinary Host discovery
+ * observes the version installed by the pinned metadata workflow.
+ */
 export async function prepareRealRuntimeFixture(data, repositoryRoot) {
   assert(data.root && path.basename(data.root).startsWith('opencode-diagnostics-e2e-'));
   const lock = JSON.parse(await readFile(path.join(repositoryRoot, 'runtime.lock.json'), 'utf8'));
@@ -58,7 +66,7 @@ export async function prepareRealRuntimeFixture(data, repositoryRoot) {
   await mkdir(path.dirname(data.openCodeManifest), { recursive: true });
   await writeFile(data.openCodeManifest, JSON.stringify({
     schemaVersion: 1,
-    version: '1.19.4',
+    version: DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
     platformPackage: 'native-v1-test',
     binaryPath: opencode,
     integrity: 'disposable-fixture',

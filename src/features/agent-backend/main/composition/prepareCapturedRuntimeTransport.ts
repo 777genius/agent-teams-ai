@@ -403,7 +403,7 @@ export async function requestWithCurrentClaudeConfiguration(
   const exact = rows.filter((row) => row.projectPath === cwd);
   const matches = exact.length ? exact : rows.filter((row) => row.projectPath === null);
   if (matches.length !== 1) return held();
-  const selected = matches[0]!;
+  const selected = matches[0];
   const sources = await captureDesktopRuntimeSources(context, selected, bound.guard, cwd, () =>
     readinessRemaining(budget)
   );
