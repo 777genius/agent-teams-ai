@@ -13,6 +13,6 @@ export default defineNuxtPlugin({
       initLocale();
     };
 
-    nuxtApp.hook("app:mounted", initializeBrowserState);
+    nuxtApp.hook("app:suspense:resolve", initializeBrowserState);
   }
 });
