@@ -8694,3 +8694,94 @@ Actual direct-I386 native qualification, P08, strict P09/Plan40, Windows 15s, Li
            node node_modules/@typescript/native/bin/tsc --noEmit -p test/features/agent-backend/tsconfig.json
            pnpm lint:ci:files src/main src/preload src/shared src/types --cache-location .eslintcache-main
 ```
+
+
+## 2026-12-15 PRE: original packaged ARM64 cold-Host failure evidence
+
+The actual `1370afcff8f9983339d7a3b6ee849e60cc383f25` packaged Windows ARM64
+[run 49485390709, job 152346753508](https://github.com/777genius/agent-teams-ai/actions/runs/49485390709/job/152346753508)
+failed before the same-Main Retry step. The original native receipt records the
+first Host checkpoint/Stop/cleanup at 320653 ms, the second Host exit code 1,
+`cancelled: true`, and `cleanup: false`. Its last completed second-Host RPC is
+`runtime.read` id 22; the next original source operation is cold `runtime.restore`.
+The wrapper records its unchanged 480-second cancellation bound and an original
+scenario exit, but cannot order the cancellation against the second Host exit.
+Its 586 stderr bytes were counted and discarded; no producer cause is established.
+The original log SHA-256 is
+`5934d063b903d8139ab23bbb827bd5d6754a92f273ab2a82b5635458f5d4d371`.
+
+The source checkout and intact legacy payload remain intentionally hidden because
+native cleanup was not attested. `firstRestorationFailure: null` means restoration
+was not attempted. The following upload and post actions cannot start because
+GitHub Actions uses the now-absent workspace as its working directory. This is
+separate from the native failure and does not permit restoring unconfirmed inputs.
+
+The narrow TEST change will retain the existing bounded, closed stderr projection
+and an ordered monotonic lifecycle record for the original cold restore,
+cancellation, input completion, Host exit/close/error, and cleanup. It adds no
+provider calls, retries, instrumentation imports in Host, CPU profiling, raw
+stderr/stack/private data, or changes to the original outcome or deadlines.
+The existing failure receipt remains the durable fallback when upload is blocked.
+
+The packaged matrix will check out the exact source in the fixed `packaged-source`
+child of the neutral Actions workspace. Shell work and source-relative setup/cache
+paths follow that checkout; upload/post actions retain the existing neutral parent.
+Existing shared callers may use only the canonical workspace itself or that exact
+fixed child. The runner still hides the entire actual checkout and requires its
+absence; unconfirmed cleanup still forbids restoration. No new job, gate, platform,
+selection rule, timeout or successful-evidence substitution is introduced.
+
+Owned source: packaged lifecycle TEST helper/test and native scenario integration;
+`electron-packaged-ci.yml`; the three existing workspace guards in candidate
+staging, packaged native execution and packaged relaunch; the owning packaged
+relocation fixture; any directly required source-freeze entry. Validation will use
+only the owning deterministic lifecycle/decoder/relocation cases, existing packaged
+CI policy, strict owning compiler graphs and lint. A fresh actual platform run is
+still necessary; local fixture checks cannot qualify native cleanup.
+
+
+### POST: bounded evidence and neutral Actions working directory
+
+The TEST-only helper now records at most 128 lifecycle events with an explicit
+overflow count and keeps original Host epochs/order. It observes only original
+process events and the existing closed runtime-open stderr projection. Diagnostic
+clock failures yield unavailable timing; they do not alter original callbacks.
+The original cancellation still only ends the retained Host input, and original
+errors, restore intent, cleanup assertions and deadlines remain unchanged. The
+helper is bundled into the captured harness; its source is also included in the
+existing Desktop source-freeze closure. Importing its decoder in the parent does
+not activate the Host instrumentation guarded by explicit `--import`.
+
+The five packaged platforms now use one fixed `packaged-source` checkout below
+the neutral Actions workspace. All shell steps, pnpm package selection, Node
+version/cache inputs and the two source-relative absolute paths follow it. The
+pre-checkout Windows configuration step and source-hiding native step keep their
+existing temporary-directory execution. Other jobs and their checkout layout
+remain unchanged. The three shared guards retain exact canonical root-layout
+callers and admit only that fixed canonical child; staging explicitly rejects a
+noncanonical source path. No source, legacy payload or bundle is restored after
+unconfirmed native cleanup.
+
+Local validation used Node 24.24.0 for observer/decoder/compiler checks and the
+existing staged Node 24.21.0 for original packaged relocation tests:
+
+- Seven lifecycle tests pass, including event order on either side of cancellation,
+  unchanged original error identity/listeners, closed privacy projection, byte/row
+  limits, failing clocks, idempotent cleanup and isolated returned records.
+- Fourteen unchanged passive decoder cases and four selected original Host
+  close/relocated-contract controls pass.
+- Packaged capture plus existing CI policy: 35 pass, one pre-existing Windows-only
+  ia32 check skips on Linux. All six actual root/nested cleanup/cancellation
+  subcases pass. Nested unknown cleanup keeps source absent and the neutral Actions
+  directory available; neither layout fabricates restoration or native cleanup.
+- Both unchanged strict compiler graphs pass: Host tests and legacy Host scripts.
+  Resource bounds are `GOMAXPROCS=1`, `GOMEMLIMIT=2GiB`, `GOGC=50`; no compiler
+  option or included source graph was reduced.
+- The existing fast lint passes for all eight changed code paths; source-size and
+  diff checks pass. Parsed workflow comparison preserves all three jobs, five
+  platforms, 45 existing steps, original conditions/gates and the 90-minute ceiling.
+
+These local facts validate evidence collection and working-context isolation only.
+They do not explain the original second Host's exit code 1 or qualify a successful
+packaged native run. The original 586 omitted stderr bytes cannot be reconstructed.
+No new native run, GUI launch, GitHub mutation or deadline extension was performed.

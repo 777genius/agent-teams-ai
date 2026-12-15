@@ -1626,3 +1626,95 @@ non-overlapping history-budget diagnostic files and the earlier 5a9cab06 Windows
 diagnostics. The incoming history collector has independent source approval and
 34/34 existing diagnostic tests passed, with unchanged original failure and
 closed privacy fields. The final complete native harness and CI remain pending.
+
+
+### Continuation PRE — retain the Main legacy bridge's existing local MCP recipe
+
+The original retained V1 coexistence run on Desktop `1370afcf` / base `2272c821`,
+job `152345951624`, completed the actual legacy bootstrap, message and Stop before
+restarting with Host selected. Its one original-owner relaunch then refused
+before bootstrap: the retained 0.0.158 producer recorded a real MCP tools/list
+HTTP 401 and `agent-teams did not report connected after connect`. The later
+180-second readiness timeout and missing source-selection receipts are secondary.
+The exact producer `f5c69c2e` supports both HTTP Bearer headers and the existing
+COMMAND/ARGS/ENV local recipe; URL takes precedence. Its send path re-derives the
+recipe from the current command environment, so a launch-only override is unsafe.
+
+The existing Main OpenCode bridge belongs only to legacy TeamProvisioningService,
+readiness, messages, history and lifecycle; captured Host owners use separate
+CapturedHostClient processes. When Host is selected, preserve the prepared local
+recipe for this Main bridge's lifetime. Refresh the current root/context on each
+command, then remove only the HTTP URL/hash from that command-local projection.
+Leave the legacy-only application's current HTTP behavior and private Host HTTP
+authentication intact. No process environment mutation, grant/token export,
+owner fallback, deadline change or new lifetime registry is introduced.
+
+Scope: `src/main/index.ts` and the existing `ShutdownMcpTransport.test.ts` owner.
+Verify the actual source envProvider for readiness, launch, send and Stop in both
+modes, current-root refresh and revoked-context refusal. Retain the existing
+transport/Stop suite, source-size and provisioning guards, scoped lint and the
+canonical typecheck gate. The original retained V1 + Host V2 native journey must
+still pass on the published common source; a focused test is not native proof.
+
+### Continuation qualification — retained Main MCP recipe
+
+Before the correction, the actual source envProvider failed both Host-selected
+cases because the remote URL survived, while the legacy-only HTTP case passed
+(2 FAIL / 1 PASS). With the seven added Main lines, the complete existing
+`ShutdownMcpTransport.test.ts` owner passes 15/15 with zero skips, including all
+four lifecycle commands, current-root refresh, revoked-context refusal and
+existing shutdown/transport tests. The base bridge environment stays unchanged
+in Host mode, and neither top-level nor local-child projections gain private
+registration or bridge tokens. Independent review also confirms that Host board
+writes still enter the unchanged private `withMcpBridge` authority first.
+
+Source-size and provisioning architecture guards, scoped fast lint, Prettier and
+diff checks pass. Main remains below its existing frozen size cap. One scoped
+type-aware lint attempt at the explicit 4 GiB heap cap exited 134 with V8 OOM
+before any lint diagnostic; it is INCOMPLETE, not PASS. No local full compiler
+retry was started. The combined canonical CI typecheck/lint and original real
+retained V1 + Host V2 coexistence remain required on the published source.
+
+### Continuation PRE — preserve one scheduled template configuration identity
+
+The original Claude finite UI job `152345951664` on `1370afcf` reaches one failed
+standalone history row classified `cleanup-unconfirmed`, with no standalone peer
+launch/input. A compact TEST-only comparison using the existing actual Host,
+pinned SDK and finite Claude peer reproduces this without Electron: the explicit
+member completes, while the identical recipe supplied as a provider template
+becomes held before launch. The original caught D error is
+`claude.driver.invalid-config`; the scheduled provider's existing catch hides it
+behind its public unavailable error.
+
+The new capture literal places `templateIdentity` after `authorityRevision`, but
+the existing capture schema reads it before `teamScope`. The prepared recipe
+hashes the former JSON order, while the runtime request hashes the latter; the
+same deeply equal capture therefore produces two configuration revisions. The
+original TEST files prove raw digest `28832736` versus parsed digest `38cebe3d`,
+with the runtime request carrying the parsed value. Explicit-member captures
+lack that optional field and pass.
+
+Normalize only a newly constructed capture through its existing schema before
+compiling/persisting it. Keep the prior-capture path, digest algorithm, historical
+files and all source/currentness/custody checks. Extend the existing actual SDK
+owner to cover the identical template and explicit-member recipes, retaining
+one-shot completion, limits, cancellation, no replay, cold outcome and cleanup.
+Do not change deadlines, credentials, native capabilities or the UI assertions.
+The original full UI journey remains required after publication.
+
+### Continuation qualification — scheduled template identity
+
+The existing actual pinned SDK owner reproduces the original failure before the
+source correction: the explicit-member case passes, while the provider-template
+case becomes held before completion (1 PASS / 1 FAIL). After the fresh-capture
+schema normalization and the existing Host package build, the complete owner
+passes 27/27 with zero skips. Both actual SDK variants complete, cancel and read
+their original outcomes after a cold restart without replay or roster changes.
+The explicit-member baseline retains its rich Composer, MCP and Stop assertions;
+source-loss, private transport, currentness and custody cases remain green.
+
+The Host package build, scoped fast lint, source-size and provisioning guards and
+diff checks pass. No deadlines, native limits, credentials, stored captures or
+digest algorithm changed. Independent source/test review approves the narrow
+correction. This resolves the compact original-SDK reproduction; the published
+canonical CI and original complete Claude UI journey are still required.

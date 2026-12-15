@@ -35,7 +35,9 @@ const repo = await realpath(resolve(import.meta.dirname, '../..'));
 const [bundleArgument, requestedPlatform, ...extra] = process.argv.slice(2);
 assert.ok(bundleArgument && requestedPlatform && extra.length === 0);
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'relocation is confined to the disposable CI checkout');
-assert.equal(await realpath(process.env.GITHUB_WORKSPACE!), repo);
+const actionsWorkspace = await realpath(process.env.GITHUB_WORKSPACE!);
+assert.ok(repo === actionsWorkspace || repo === join(actionsWorkspace, 'packaged-source'),
+  'Only the original workspace or its fixed packaged source checkout is admitted');
 assert.equal(requestedPlatform, `${process.platform}-${process.arch}`);
 const sourceHead = process.env.OPENCODE_V2_TEST_SOURCE_HEAD!;
 assertNativeV1Source(repo, sourceHead);

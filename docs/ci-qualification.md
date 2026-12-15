@@ -99,3 +99,56 @@ static name and runs only `if: always() && !cancelled()`: a cancelled run report
 it as cancelled, never skipped or successful, and the PR waits for a newer run.
 Job-level `always()` conditions in cancellable workflows must include
 `!cancelled()`, so a cancelled run does not start further jobs.
+
+### 2026-12-15 current-candidate resource and routing fixtures
+
+PRE: canonical run49485390727 on consumer1370afcf/current target2272c821
+failed typed lint(main) at the existing8192 MiB V8 heap limit (exit134;
+last GC approximately8113→8046 MiB). No ESLint rule violation preceded the
+resource failure. Preserve the same four source roots, typed rules, heap
+limit and MCP package check; run each root in a separate sequential ESLint
+process with its own cache file so completed project state is released.
+This is a proposed resource correction until the original gate completes.
+
+The same run's test(2/4) passed9022 cases but failed the three original Host
+HTTP routing cases because their production server had no renderer build
+and correctly warned that it was serving API only. The fixture now owns a
+minimal temporary renderer directory through the existing RENDERER_PATH
+option and removes it after stopping the real server. The console guard,
+production warning, real router and all200/414/reader-identity assertions
+remain unchanged. Validate the exact owning file and changed-file lint.
+
+The test(3/4) captured-management case reached its original60000ms total
+budget after23 successful IPC calls and two real Host lifetimes. The24th
+OAuth-cancel call was only22ms old; this is not evidence of a hung request.
+The root command ran two Vitest workers, and timestamps establish overlap
+with the existing82075ms Host lifecycle fixture and other real fixtures.
+Use the existing `test:ci` one-worker policy in each of the same four shards.
+The case inventory, original budgets, cleanup and assertions stay intact.
+This is a resource-isolation correction requiring the actual CI result,
+not a claim that CPU contention has been measured as the cause.
+
+POST, local: all three real HTTP routing cases pass; typed lint has zero
+errors and one filesystem-path warning. Existing CI selection/reuse tests
+pass83/83; parsed workflow checks preserve every original lint source root
+and selector, and the changed shell passes syntax validation. Independent
+review approved renderer fixture ownership/teardown and separate lint cache
+layout. The local isolated `src/main` lint process was killed with exit137
+before completion; no local full-main lint PASS is claimed. The actual
+runner must still qualify the resource correction under its unchanged heap.
+
+The isolated local captured-management fixture also reached the original60s
+budget with one worker (19 fulfilled calls and the20th pending). This does
+not establish that worker isolation alone fixes the CI failure; the local
+outer Node24 runtime also differs from the CI outer Node26 runtime. Retain
+the actual original timings and require the new full runner result.
+
+PRE, original Codex-login Desktop job152345951664: browser/device login
+passed, but the later finite Claude UI standalone schedule retained a
+held/unconfirmed cleanup result before any standalone peer input. The job
+uploaded the wrapper receipt but omitted the original app logs and retained
+Runtime records. Preserve those same narrowly selected TEST-only artifacts
+already used by Host Emulated Acceptance: app stdout/stderr, the two durable
+log rotations and Runtime session JSON. No new read, RPC, replay or product
+behavior is introduced. Their later capture cannot prove atomic cleanup
+at the original failure; the real scenario remains unqualified.

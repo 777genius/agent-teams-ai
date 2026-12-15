@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 import { describe, it } from 'vitest';
@@ -8,6 +10,7 @@ import { describe, it } from 'vitest';
 import { encodeFrame, FrameDecoder, Op } from '../../src/main/utils/ownedProcess/codec';
 import { createNativeGateEvents } from './nativeGateEvents';
 import { createFixtureOutputCollector } from './nativeGateOutput';
+import { collectNativeWindowsAppDiagnostics } from './nativeWindowsAppDiagnostics';
 
 describe('native gate asynchronous callback failures', () => {
   // Regression: an actual streaming parse/decoder exception must reject the scenario and
@@ -157,4 +160,133 @@ describe('finite I386 child observation decoding', () => {
     ];
     for (const refuse of rootRefusals) assert.throws(() => readRoot(refuse(Buffer.from(rootBytes))));
   });
+});
+
+function diagnosticFixture(work: (userData: string, logs: string) => void): void {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'TEST-Windows-diagnostics-')));
+  const userData = join(root, 'app-user-data'), logs = join(userData, 'logs');
+  mkdirSync(logs, { recursive: true });
+  try { work(userData, logs); }
+  finally { rmSync(root, { recursive: true, force: true }); }
+}
+function diagnosticLine(namespace: string, prefix: string, value: unknown): string {
+  return JSON.stringify({ v: 1, t: '2026-12-15T08:06:47.000Z', level: 'diagnostic',
+    process: 'main', namespace, appVersion: 'TEST', platform: 'win32',
+    message: prefix + JSON.stringify(value) }) + '\n';
+}
+const runtimeOpen = { profileHash: 'a'.repeat(64), configurationHash: 'b'.repeat(64),
+  source: 'factory', phase: 'driver-open', category: 'held', observedAtMs: 1797322007000,
+  hostPid: 2512 };
+const preparation = { ordinal: 1, stage: 'entry', edge: 'enter', atMs: 10, elapsedMs: 0,
+  authorityCount: 0, authorityTotalMs: 0, authorityMaxMs: 0, hostPid: 2512 };
+const windowsRefusal = { phase: 'prepare', reason: 'current-threw', dispatched: false,
+  staged: false, rootCaptured: false, deadlineExpired: null, checkSite: 'before-owner' };
+const runtimeLine = (value: unknown) => diagnosticLine('Host:RuntimeOpen', 'Runtime open refusal ', value);
+const windowsLine = (value: unknown) => diagnosticLine('Host:WindowsLaunch', 'Windows preallocation timing ', value);
+
+describe('original packaged Windows durable failure diagnostics', () => {
+  it('reads rotation and current log through the actual closed Host decoders', () => diagnosticFixture((userData, logs) => {
+    writeFileSync(join(logs, 'app-errors.1.ndjson'), runtimeLine(runtimeOpen) +
+      diagnosticLine('Host:Preparation', 'Host preparation timing ', preparation));
+    writeFileSync(join(logs, 'app-errors.ndjson'), diagnosticLine('Host:WindowsLaunch',
+      'Windows launch refusal ', windowsRefusal) + windowsLine({ phase: 'admitted', elapsedMs: 7 }));
+    const result = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(result.status, 'observed'); assert.equal(result.truncated, false);
+    assert.deepEqual(result.files.map(file => [file.source, file.status, file.rows]),
+      [['rotated', 'observed', 2], ['current', 'observed', 2]]);
+    assert.deepEqual(result.records.map(row => [row.source, row.kind]),
+      [['rotated', 'runtime-open'], ['rotated', 'preparation'], ['current', 'windows-launch'], ['current', 'windows-launch']]);
+    assert.deepEqual(result.records[0], { source: 'rotated', kind: 'runtime-open',
+      loggedAtMs: 1797322007000, value: { source: 'factory', phase: 'driver-open', category: 'held', observedAtMs: 1797322007000 } });
+    assert.deepEqual(result.records[2]?.value, windowsRefusal);
+    const encoded = JSON.stringify(result);
+    for (const forbidden of ['profileHash', 'configurationHash', 'hostPid', '2512', userData])
+      assert.equal(encoded.includes(forbidden), false);
+  }));
+
+  it('omits unrelated messages, unknown fields, invalid categories and private payloads', () => diagnosticFixture((userData, logs) => {
+    const secret = 'TEST-PRIVATE-PAYLOAD';
+    const rows = [
+      diagnosticLine('App', 'Error ', { message: secret }),
+      runtimeLine({ ...runtimeOpen, path: secret }),
+      runtimeLine({ ...runtimeOpen, category: secret }),
+      runtimeLine({ ...runtimeOpen, hostPid: secret }),
+      diagnosticLine('Host:Preparation', 'Host preparation timing ', { ...preparation, secret }),
+      diagnosticLine('Host:WindowsLaunch', 'Windows launch refusal ', { ...windowsRefusal, secret }),
+      diagnosticLine('Host:RuntimeOpen', 'Another message ', runtimeOpen),
+      windowsLine({ phase: secret, elapsedMs: 7 }),
+      '{malformed}\n', runtimeLine(runtimeOpen),
+    ];
+    writeFileSync(join(logs, 'app-errors.ndjson'), rows.join(''));
+    writeFileSync(join(logs, 'unrelated.log'), secret);
+    const result = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(result.records.length, 1);
+    assert.equal(result.records[0]?.kind, 'runtime-open');
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }));
+
+  it('keeps only the last 128 closed observations across the two original files', () => diagnosticFixture((userData, logs) => {
+    writeFileSync(join(logs, 'app-errors.1.ndjson'), Array.from({ length: 10 }, (_, i) =>
+      windowsLine({ phase: 'admitted', elapsedMs: i })).join(''));
+    writeFileSync(join(logs, 'app-errors.ndjson'), Array.from({ length: 140 }, (_, i) =>
+      windowsLine({ phase: 'admitted', elapsedMs: i + 10 })).join(''));
+    const result = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(result.records.length, 128); assert.equal(result.overflow, 22);
+    assert.equal(result.status, 'incomplete'); assert.equal(result.truncated, true);
+    assert.deepEqual(result.records[0]?.value, { phase: 'admitted', elapsedMs: 22 });
+    assert.deepEqual(result.records.at(-1)?.value, { phase: 'admitted', elapsedMs: 149 });
+  }));
+
+  it('bounds file bytes and scanned rows while retaining the latest complete rows', () => diagnosticFixture((userData, logs) => {
+    const rotated = join(logs, 'app-errors.1.ndjson'); writeFileSync(rotated, '');
+    truncateSync(rotated, 2 * 1024 * 1024 + 1);
+    writeFileSync(join(logs, 'app-errors.ndjson'), '{}\n'.repeat(4100) + runtimeLine(runtimeOpen));
+    const result = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.deepEqual(result.files[0], { source: 'rotated', status: 'limit', bytes: 0, rows: 0 });
+    assert.equal(result.files[1]?.rows, 4096); assert.equal(result.records.length, 1);
+    assert.equal(result.status, 'incomplete');
+  }));
+
+  it('discards incomplete and oversized rows without losing an earlier valid refusal', () => diagnosticFixture((userData, logs) => {
+    writeFileSync(join(logs, 'app-errors.ndjson'), runtimeLine(runtimeOpen) +
+      'x'.repeat(16385) + '\n' + windowsLine({ phase: 'admitted', elapsedMs: 7 }).trimEnd());
+    const result = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(result.records.length, 1); assert.equal(result.records[0]?.kind, 'runtime-open');
+    assert.equal(result.status, 'incomplete');
+  }));
+
+  it('leaves missing or nonregular logs as diagnostic unavailability', () => diagnosticFixture((userData, logs) => {
+    const missing = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(missing.status, 'unavailable');
+    assert.deepEqual(missing.files.map(file => file.status), ['missing', 'missing']);
+    mkdirSync(join(logs, 'app-errors.ndjson'));
+    const refused = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(refused.records.length, 0); assert.equal(refused.files[1]?.status, 'unavailable');
+  }));
+
+  it('stops within the original deadline and contains clock failure without raw errors', () => diagnosticFixture((userData, logs) => {
+    writeFileSync(join(logs, 'app-errors.ndjson'), '{}\n'.repeat(40000));
+    let reads = 0;
+    const expired = collectNativeWindowsAppDiagnostics(userData, 1000, () => ++reads < 7 ? 0 : 1000);
+    assert.equal(expired.status, 'incomplete'); assert.equal(expired.files[1]?.status, 'deadline');
+    assert.equal(expired.records.length, 0); assert.equal(reads, 7);
+    const original = new Error('TEST-PRIVATE-clock');
+    const failed = collectNativeWindowsAppDiagnostics(userData, 1000, () => { throw original; });
+    assert.equal(failed.status, 'unavailable'); assert.equal(failed.records.length, 0);
+    assert.equal(JSON.stringify(failed).includes(original.message), false);
+    assert.equal(collectNativeWindowsAppDiagnostics(userData, 0, () => 0).records.length, 0);
+  }));
+
+  it.skipIf(process.platform === 'win32')('refuses log and directory symlinks outside the original profile', () => diagnosticFixture((userData, logs) => {
+    const other = join(userData, 'TEST-private.ndjson'); writeFileSync(other, runtimeLine(runtimeOpen));
+    symlinkSync(other, join(logs, 'app-errors.ndjson'));
+    const linked = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(linked.records.length, 0); assert.equal(linked.files[1]?.status, 'unavailable');
+    rmSync(logs, { recursive: true });
+    const outside = join(userData, 'TEST-other-logs'); mkdirSync(outside);
+    writeFileSync(join(outside, 'app-errors.ndjson'), runtimeLine(runtimeOpen));
+    symlinkSync(outside, logs);
+    const directory = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.equal(directory.status, 'unavailable'); assert.equal(directory.records.length, 0);
+  }));
 });

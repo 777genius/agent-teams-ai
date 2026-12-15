@@ -18,7 +18,10 @@ import type { PackagedOpenCodeV2Manifest } from './packaged-opencode-v2-inputs.t
 const repo = resolve(import.meta.dirname, '../..');
 assert.equal(process.version, 'v24.21.0');
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'candidate staging is confined to the disposable CI checkout');
-assert.equal(await realpath(process.env.GITHUB_WORKSPACE!), repo);
+const actionsWorkspace = await realpath(process.env.GITHUB_WORKSPACE!);
+assert.equal(await realpath(repo), repo, 'The original candidate source checkout must be canonical');
+assert.ok(repo === actionsWorkspace || repo === join(actionsWorkspace, 'packaged-source'),
+  'Only the original workspace or its fixed packaged source checkout is admitted');
 const sourceHead = process.env.OPENCODE_V2_TEST_SOURCE_HEAD!;
 assertNativeV1Source(repo, sourceHead);
 const platform = `${process.platform}-${process.arch}`;

@@ -286,7 +286,9 @@ jobs:
         run: pnpm --filter @agent-teams/legacy-agent-host build
 
       - name: Test root shard
-        run: pnpm exec vitest run --maxWorkers=2 --shard=${{ matrix.shard }}/4
+        # Keep each real captured-Host fixture isolated from another file's worker.
+        # This matches test:ci while preserving the same four shards and test deadlines.
+        run: pnpm exec vitest run --maxWorkers=1 --shard=${{ matrix.shard }}/4
 
       - name: Test feedback policy
         if: matrix.shard == 1
@@ -352,10 +354,20 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .eslintcache-${{ matrix.scope }}
-          key: eslint-v3-${{ runner.os }}-${{ matrix.scope }}-${{ hashFiles('.node-version', 'pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'eslint.config.*', 'tsconfig*.json', 'scripts/tsconfig/*.json', 'electron.vite.config.ts', 'src/**', 'test/**', 'packages/agent-graph/src/**', 'scripts/team-changes-real-data-smoke.ts', 'scripts/smoke/codex-runtime-install.ts', 'resources/pricing.json') }}
+          key: eslint-v4-${{ runner.os }}-${{ matrix.scope }}-${{ hashFiles('.node-version', 'pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'eslint.config.*', 'tsconfig*.json', 'scripts/tsconfig/*.json', 'electron.vite.config.ts', 'src/**', 'test/**', 'packages/agent-graph/src/**', 'scripts/team-changes-real-data-smoke.ts', 'scripts/smoke/codex-runtime-install.ts', 'resources/pricing.json') }}
 
       - name: Lint source shard
-        run: pnpm lint:ci:files ${{ matrix.paths }} --cache-location .eslintcache-${{ matrix.scope }}
+        env:
+          LINT_SOURCE_PATHS: ${{ matrix.paths }}
+          LINT_CACHE_ROOT: .eslintcache-${{ matrix.scope }}
+        run: |
+          mkdir -p "$LINT_CACHE_ROOT"
+          # Release each source root's TypeScript project state before checking the next root.
+          # The main shard exceeded its existing 8 GiB heap when all four roots shared one process.
+          for lint_path in $LINT_SOURCE_PATHS; do
+            lint_cache_name="${lint_path//\//-}"
+            pnpm lint:ci:files "$lint_path" --cache-location "$LINT_CACHE_ROOT/$lint_cache_name"
+          done
 
       - name: Lint MCP package
         if: matrix.scope == 'main'
@@ -1387,6 +1399,11 @@ jobs:
             ${{ runner.temp }}/host-account-*.log
             ${{ runner.temp }}/TEST-scheduled-native-evidence-*/*
             ${{ runner.temp }}/TEST-desktop-backend-*/desktop-backend-receipt.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/desktop-app.log
+            ${{ runner.temp }}/TEST-desktop-backend-*/desktop-backend-app.log
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/logs/app-errors.ndjson
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/logs/app-errors.1.ndjson
+            ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/runtime-sessions/*.json
 
   stage1-desktop:
     name: Stage 1 source Desktop (${{ matrix.label }})

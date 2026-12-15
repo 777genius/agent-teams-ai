@@ -47,6 +47,10 @@ jobs:
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && 'metadata packaged smoke' || 'packaged smoke' }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    # Keep the Actions workspace available while the exact source checkout is hidden.
+    defaults:
+      run:
+        working-directory: packaged-source
     strategy:
       fail-fast: false
       matrix:
@@ -91,10 +95,12 @@ jobs:
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
         shell: pwsh
+        working-directory: ${{ runner.temp }}
         run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: packaged-source
           persist-credentials: false
           fetch-depth: 0
       - name: Select packaged PR Monitor scenario from the exact PR diff
@@ -111,10 +117,13 @@ jobs:
             echo 'run=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: packaged-source/package.json
       - uses: actions/setup-node@v6
         with:
-          node-version-file: .node-version
+          node-version-file: packaged-source/.node-version
           cache: pnpm
+          cache-dependency-path: packaged-source/pnpm-lock.yaml
       - uses: actions/setup-python@v6
         if: matrix.os != 'darwin'
         with:
@@ -238,13 +247,13 @@ jobs:
         if: matrix.os == 'linux'
         run: xvfb-run -a node ./scripts/electron-builder/smokePackagedApp.cjs "${{ matrix.bundle }}" linux
       - name: Qualify actual packaged V2 Host tools, MCP, Stop and cold Resume
-        # The runner restores its disposable checkout and the intact legacy payload
-        # in finally. No parent shell may keep the Windows checkout as its cwd.
+        # The runner restores source and legacy payload only after original cleanup.
+        # No parent shell may keep the Windows checkout as its cwd.
         shell: bash
         working-directory: ${{ runner.temp }}
         env:
           OPENCODE_V2_PACKAGED_RECEIPT: ${{ runner.temp }}/opencode-v2-packaged.json
-        run: node "${{ github.workspace }}/scripts/legacy-agent-host/run-packaged-opencode-v2.ts" "${{ matrix.bundle }}" "${{ matrix.platform }}"
+        run: node "${{ github.workspace }}/packaged-source/scripts/legacy-agent-host/run-packaged-opencode-v2.ts" "${{ matrix.bundle }}" "${{ matrix.platform }}"
       - name: Qualify packaged Windows same-Main Retry and original Processes UI Kill with finite peers
         if: matrix.os == 'win32'
         shell: pwsh
@@ -301,7 +310,7 @@ jobs:
             ${{ runner.temp }}/opencode-v2-packaged-inputs.json
             ${{ runner.temp }}/opencode-v2-packaged.json
             ${{ runner.temp }}/opencode-v2-packaged-native.json
-            ${{ github.workspace }}/resources/legacy-agent-host/opencode-v2-candidate.json
+            ${{ github.workspace }}/packaged-source/resources/legacy-agent-host/opencode-v2-candidate.json
             ${{ runner.temp }}/windows-same-main-process-ui.json
             ${{ runner.temp }}/windows-same-main-process-ui.app.log
             ${{ runner.temp }}/windows-same-main-process-ui.controller.log

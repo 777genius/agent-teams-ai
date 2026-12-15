@@ -21,3 +21,52 @@ Estimated change: 51 net lines in one existing file, resulting in 648 physical l
 Syntax and forward/inverse patch checks passed. Independent supplemental checks extracted the actual pure formatter with only assert/Buffer dependencies under Node 24.22.1: 8 PASS, 0 FAIL. They cover same-phase accounting and noninterference, pre-Retry state, malformed optional data, census validation, numeric overflow, UTF-8 size fallback, exclusion of unselected identity/text, and preservation of the original record when projection throws. This is not a project, native, packaged or original pinned-run qualification.
 
 The unchanged packaged Windows scenario still owes actual same-Main Retry, retained process identity, original Stop/neighbor behavior and product Quit on the resulting source, with its original deadlines and cleanup requirements. This change preserves evidence for that verification; it does not fix or declare the Retry scenario successful.
+
+## PRE — original Windows runtime-open refusal, 2026-12-15
+
+P08 baseline `1370afcff8f9983339d7a3b6ee849e60cc383f25`: packaged x64
+[job 152346753449](https://github.com/777genius/agent-teams-ai/actions/runs/49485390709/job/152346753449)
+returned `{ok:false,code:"hold",outcome:"unknown"}` at its first public
+`runtime.open`, before peer connection or Retry. Artifact `16855789878`
+(SHA-256 `3e6254dca1fd97a06524716d27723d25fe561385f86bdb8df204bae5fcb029bb`)
+retains only console output and the gate receipt. Existing Host runtime-open,
+Windows-launch and preparation records go to the original isolated profile's
+durable `app-errors.ndjson` sink, which the gate did not retain.
+
+Nearest fix: after original cleanup, read only that TEST profile's current and
+rotated durable logs with finite byte, row, record and existing-deadline bounds;
+reuse the existing closed Host decoders and add their safe projection to the
+existing JSON receipt. Preserve the original failure, cleanup assertions,
+actions, pins and deadlines. No provider/runtime behavior changes. Add the
+helper to the existing source-freeze list. Focused existing broker Vitest tests
+will verify both original log sources, rejection of unrelated/private fields,
+bounded/malformed/unavailable input and diagnostic failure neutrality; run the
+owning compiler, scoped lint and source-size guard. Actual packaged Windows
+qualification remains required and is not replaced by these fixture checks.
+
+The existing broker compiler's `noUncheckedIndexedAccess` additionally exposed
+three existing array-index types in `decodeHostPreparationTiming.ts`. After its
+unchanged array/length-three/numeric guard, narrow only those erased casts to a
+three-number tuple. No decoder validation or emitted behavior changes. Include
+the helper's directly executed decoder dependencies in the source-freeze list.
+
+### POST — local diagnostic collector verification
+
+Node 24.24.0: the existing broker test file passed **12/12** (8 added collector
+cases and 4 unchanged controls); the existing preparation-decoder file passed
+**12/12**. The unchanged broker compiler graph passed with
+`noUncheckedIndexedAccess` still enabled. Scoped CI fast lint passed; full typed
+lint of the helper and narrowed decoder passed with 0 errors (two dynamic TEST
+file-path warnings and one existing decoder shadow warning). Syntax, diff check
+and the source-size guard passed. The first local typed-lint attempt exhausted
+the default 2 GiB heap; the bounded 4 GiB attempt completed. No lint rules,
+compiler configuration, product assertions or scenario timeouts were changed.
+
+The collector reads at most 2 MiB from each of the two fixed regular files,
+checks the existing deadline and its one-second observation allowance between
+bounded reads and rows, scans at most 4096 final complete rows per file, and
+retains the last 128 validated observations. Truncation, missing files and
+unavailability remain explicit; malformed or unrelated content and raw errors
+are omitted. Existing file descriptors are closed before returning. These
+checks qualify only evidence retention, not the unresolved original Windows
+`runtime.open` or the subsequent Retry/Stop/Quit journey.
