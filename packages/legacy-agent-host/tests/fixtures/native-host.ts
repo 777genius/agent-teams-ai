@@ -441,6 +441,8 @@ export function startHost(options: {
   profile: string;
   profileHash: string;
   onDiagnostic?(chunk: Buffer): void;
+  /** Existing bounded Host startup diagnostics; never added to native profiles. */
+  testPreparationTiming?: true;
   testImports?: readonly string[];
   /** Source-only observation of the original TEST Host; never propagated to native children. */
   testCpuProfile?: true;
@@ -455,6 +457,8 @@ export function startHost(options: {
     requireFromHost(
       './attachments/contracts.js'
     ) as typeof import('../../dist/attachments/contracts.js');
+  assert.ok(options.testPreparationTiming === undefined || options.testPreparationTiming === true,
+    'closed TEST preparation timing opt-in');
   assert.ok(options.testCpuProfileEpoch === undefined ||
     options.testCpuProfile === true && options.testCpuProfileEpoch === 2, 'closed TEST CPU epoch');
   const testCpuProfileName = options.testCpuProfileEpoch === 2
@@ -489,6 +493,7 @@ export function startHost(options: {
         LEGACY_AGENT_HOST_PROFILE_PATH: options.profile,
         LEGACY_AGENT_HOST_PROFILE_SHA256: options.profileHash,
         LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND: 'host-profile',
+        ...(options.testPreparationTiming === true ? { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' } : {}),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     }

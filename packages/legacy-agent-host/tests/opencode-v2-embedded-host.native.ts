@@ -325,7 +325,8 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
       const cpuEpoch = epoch === 1 ? 1 : epoch === 2 && process.platform === 'win32' ? 2 : undefined;
       const child = startHost({ node, entry, root, profile: profilePath,
         profileHash: createHash('sha256').update(bytes).digest('hex'),
-        ...(packagedLifecycle ? { onDiagnostic: (chunk: Buffer) => packagedLifecycle.accept(chunk, epoch) } : {}),
+        ...(packagedLifecycle ? { testPreparationTiming: true as const,
+          onDiagnostic: (chunk: Buffer) => packagedLifecycle.accept(chunk, epoch) } : {}),
         ...(passive ? { testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch),
           ...(cpuEpoch !== undefined ? { testCpuProfile: true as const,

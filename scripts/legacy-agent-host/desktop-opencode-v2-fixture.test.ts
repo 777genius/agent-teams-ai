@@ -15,8 +15,31 @@ const engineDirectory = process.env.OPENCODE_V2_EMBEDDED_GRAPH;
 const repo = resolve(import.meta.dirname, '../..');
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-test(
-  'Desktop captures embedded delivery and native management in its original private Host descriptor',
+test('Desktop rejects unqualified model paths before native delivery reads or fixture writes', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'TEST-desktop-backend-model-route-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const modelPath of ['', '/', '/legacy', '/host/', '/host?query=1', 'http://127.0.0.1:41790/host', null]) {
+    const selection = {
+      bunPath: join(root, 'unqualified-bun'),
+      bunSha256: '0'.repeat(64),
+      engineDirectory: join(root, 'unqualified-engine'),
+      endpoint: 'http://127.0.0.1:41789',
+      managementEndpoint: 'http://127.0.0.1:41791',
+      modelUrl: 'http://127.0.0.1:41790',
+    };
+    Object.defineProperty(selection, 'modelPath', { value: modelPath });
+    await assert.rejects(prepareDesktopOpenCodeV2Recipe({
+      repo, root, node: process.execPath, selection,
+      identity: { teamId: 'TEST-route-team', memberId: 'TEST-route-member',
+        principalId: 'TEST-route-principal', sessionId: 'TEST-route-session',
+        generation: 1, configRevision: 'TEST-route-config' },
+    }), /only the captured Host model path is accepted/);
+  }
+  assert.deepEqual(await readdir(root), [], 'invalid paths create no fixture state');
+});
+
+for (const modelPath of [undefined, '/host'] as const) test(
+  `Desktop captures embedded delivery and native management in its original private Host descriptor (${modelPath ?? 'default'} model route)`,
   {
     skip: !bunPath || !bunSha256 || !engineDirectory,
     timeout: 60_000,
@@ -55,6 +78,7 @@ test(
       managementEndpoint: 'http://127.0.0.1:41791',
       modelUrl: 'http://127.0.0.1:41790',
       imageInput: true,
+      ...(modelPath === undefined ? {} : { modelPath }),
     };
     const fixture = await prepareDesktopBackendFixture(repo, {
       pnpmEntry: join(root, 'dist/pnpm.js'),
@@ -80,6 +104,10 @@ test(
     assert.equal(member.environment.OPENCODE_CONFIG_CONTENT, undefined);
     assert.equal(member.environment.OPENCODE_CLI_PATH, undefined);
     assert.equal(member.environment.OPENCODE_SERVER_PASSWORD, undefined);
+    assert.deepEqual(member.embedded?.providerConfiguration?.settings, {
+      baseURL: `${selection.modelUrl}${modelPath ?? ''}/v1`,
+      apiKey: 'TEST-LOCALHOST-ONLY',
+    });
     assert.deepEqual(profile.runtime!.providerTemplates, [member]);
     assert.equal(profile.management?.length, 1);
     const management = profile.management![0]!;
@@ -154,6 +182,7 @@ test(
     if (setupMember.provider !== 'opencode' || setupManagement.provider !== 'opencode')
       throw new Error('Missing exact configured V2 setup');
     assert.equal(setupMember.nativeGeneration, 'v2');
+    assert.deepEqual(setupMember.embedded, member.embedded);
     assert.deepEqual(setupMember.executable, member.executable);
     assert.deepEqual(setupManagement.executable, setupMember.executable);
     assert.deepEqual(setupManagement.embedded, setupMember.embedded);

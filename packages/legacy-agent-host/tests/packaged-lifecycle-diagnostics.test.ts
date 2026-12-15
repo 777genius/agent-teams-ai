@@ -130,3 +130,112 @@ await test('stop removes only owned listeners, is idempotent and returns isolate
   first.events[0]!.ordinal = 999;
   assert.equal(capture.stop().events[0]?.ordinal, 1);
 });
+
+const preparationLine = (changes: Record<string, unknown> = {}) => Buffer.from(
+  'legacy-agent-host: preparation-timing ' + JSON.stringify({
+    ordinal: 1, stage: 'account', edge: 'return', atMs: 100, elapsedMs: 90,
+    authorityCount: 2, authorityTotalMs: 20, authorityMaxMs: 15, partsMs: [5, 10, 5],
+    ...changes,
+  }) + '\n'
+);
+
+await test('preparation timing retains separate original Host epochs and complete split records', () => {
+  const capture = createPackagedLifecycleDiagnostics(() => 10);
+  const warm = preparationLine(), cold = preparationLine({ stage: 'file-key', atMs: 200 });
+  capture.accept(warm.subarray(0, 30), 1);
+  capture.accept(cold.subarray(0, 45), 2);
+  capture.accept(warm.subarray(30), 1);
+  capture.accept(cold.subarray(45), 2);
+  capture.accept(Buffer.from('legacy-agent-host: preparation-timing {"stage":"truncated","reason":"clock"}\n'), 2);
+  const observed = capture.stop();
+  assert.equal(observed.preparation.limited, false);
+  assert.deepEqual(observed.preparation.entries, [
+    { epoch: 1, ordinal: 1, stage: 'account', edge: 'return', atMs: 100, elapsedMs: 90,
+      authorityCount: 2, authorityTotalMs: 20, authorityMaxMs: 15, partsMs: [5, 10, 5] },
+    { epoch: 2, ordinal: 1, stage: 'file-key', edge: 'return', atMs: 200, elapsedMs: 90,
+      authorityCount: 2, authorityTotalMs: 20, authorityMaxMs: 15, partsMs: [5, 10, 5] },
+    { epoch: 2, stage: 'truncated', reason: 'clock' },
+  ]);
+});
+
+await test('preparation timing keeps the existing closed decoder privacy and numeric guards', () => {
+  const capture = createPackagedLifecycleDiagnostics(() => 10);
+  for (const invalid of [
+    { secret: 'TEST-private' }, { stage: 'TEST-private' }, { edge: 'TEST-private' },
+    { ordinal: 0 }, { ordinal: 33 }, { atMs: -1 }, { elapsedMs: 101 },
+    { authorityCount: 0 }, { authorityTotalMs: 91 }, { authorityMaxMs: 21 },
+    { partsMs: [1, 2] }, { partsMs: [1, 2, 21] }, { partsMs: [1, 2, 'TEST-private'] },
+  ]) capture.accept(preparationLine(invalid), 2);
+  capture.accept(preparationLine(), 0);
+  capture.accept(preparationLine(), 3);
+  capture.accept(Buffer.from('legacy-agent-host: preparation-timing {"stage":"truncated","reason":"TEST-private"}\n'), 2);
+  capture.accept(preparationLine(), 2);
+  const observed = capture.stop();
+  assert.equal(observed.preparation.entries.length, 1);
+  assert.equal(observed.preparation.entries[0]?.epoch, 2);
+  assert.equal(JSON.stringify(observed).includes('TEST-private'), false);
+});
+
+await test('preparation timing has one finite record budget across both Host epochs', () => {
+  const capture = createPackagedLifecycleDiagnostics(() => 10);
+  for (let index = 0; index < 300; index++) capture.accept(preparationLine(), index % 2 + 1);
+  const observed = capture.stop();
+  assert.equal(observed.preparation.entries.length, 256);
+  assert.equal(observed.preparation.limited, true);
+  assert.deepEqual(observed.preparation.entries.slice(0, 4).map(row => row.epoch), [1, 2, 1, 2]);
+});
+
+await test('preparation timing reserves the original cold Host after warm-first saturation', () => {
+  const capture = createPackagedLifecycleDiagnostics(() => 10);
+  for (let index = 0; index < 300; index++) capture.accept(preparationLine(), 1);
+  capture.accept(preparationLine({ stage: 'entry', edge: 'enter' }), 2);
+  capture.accept(preparationLine({ stage: 'prepared' }), 2);
+  const observed = capture.stop();
+  assert.equal(observed.preparation.limited, true);
+  assert.equal(observed.preparation.entries.filter(row => row.epoch === 1).length, 128);
+  assert.deepEqual(observed.preparation.entries.filter(row => row.epoch === 2).map(row => row.stage),
+    ['entry', 'prepared']);
+});
+
+await test('preparation timing bounds unfinished bytes without suppressing a later original refusal', () => {
+  const capture = createPackagedLifecycleDiagnostics(() => 10);
+  capture.accept(Buffer.alloc(64 * 1024 + 1, 0x61), 1);
+  capture.accept(Buffer.from('\n'), 1);
+  capture.accept(Buffer.from('a'.repeat(255)), 2);
+  capture.accept(Buffer.from('b\n'), 2);
+  capture.accept(preparationLine(), 1);
+  capture.accept(preparationLine(), 2);
+  capture.accept(Buffer.from('legacy-agent-host: runtime-open ' + JSON.stringify({
+    source: 'factory', phase: 'driver-open', category: 'unknown', observedAtMs: 1234,
+  }) + '\n'), 2);
+  const observed = capture.stop();
+  assert.equal(observed.preparation.limited, true);
+  assert.deepEqual(observed.preparation.entries.map(row => row.epoch), [1, 2]);
+  assert.equal(observed.stderr.entries[0]?.category, 'unknown');
+  assert.equal(observed.events[0]?.event, 'runtime-open-refused');
+});
+
+await test('preparation timing failures and stop preserve the original Host outcome and detached records', () => {
+  const capture = createPackagedLifecycleDiagnostics(() => 10), host = new MemoryHost();
+  const original = new Error('TEST-original'), malformed = Buffer.from('TEST-private');
+  Object.defineProperty(malformed, 'toString', { value: () => { throw new Error('TEST-diagnostic'); } });
+  let actual: unknown;
+  host.once('error', error => { actual = error; });
+  capture.observe(host, 2);
+  assert.doesNotThrow(() => capture.accept(malformed, 2));
+  capture.accept(preparationLine(), 2);
+  host.emit('error', original);
+  assert.equal(actual, original);
+  const first = capture.stop();
+  assert.equal(first.preparation.entries.length, 1);
+  capture.accept(preparationLine(), 2);
+  assert.deepEqual(capture.stop(), first);
+  Reflect.set(first.preparation.entries[0]!, 'ordinal', 999);
+  const parts: unknown = Reflect.get(first.preparation.entries[0]!, 'partsMs');
+  assert.ok(Array.isArray(parts));
+  Reflect.set(parts, '0', 999);
+  const retained = capture.stop().preparation.entries[0]!;
+  assert.equal(Reflect.get(retained, 'ordinal'), 1);
+  assert.deepEqual(Reflect.get(retained, 'partsMs'), [5, 10, 5]);
+  assert.equal(JSON.stringify(capture.stop()).includes('TEST-'), false);
+});

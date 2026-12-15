@@ -1,5 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import { createPassiveNativeDiagnosticCapture } from './passive-diagnostics.ts';
+import { createHostPreparationTimingDecoder } from '../../../../../src/features/agent-backend/main/infrastructure/decodeHostPreparationTiming.ts';
+import type { HostPreparationTiming } from '../../../../../src/features/agent-backend/main/infrastructure/decodeHostPreparationTiming.ts';
 
 type Event = 'host-started' | 'host-error' | 'host-exit' | 'host-close' | 'host-input-ended' |
   'cold-recover-started' | 'cold-recover-settled' | 'cold-restore-started' | 'cold-restore-settled' |
@@ -13,6 +15,46 @@ type Entry = { ordinal: number; event: Event; epoch: number; elapsedMs: number |
 export function createPackagedLifecycleDiagnostics(now: () => number = () => performance.now()) {
   const stderr = createPassiveNativeDiagnosticCapture();
   const entries: Entry[] = [];
+  const preparation: (HostPreparationTiming & { epoch: 1 | 2 })[] = [];
+  const preparationStreams = new Map<1 | 2, {
+    pending: string; dropping: boolean; decode: (line: string) => boolean;
+  }>();
+  let preparationLimited = false;
+  const acceptPreparation = (chunk: Buffer, epoch: number) => {
+    if (epoch !== 1 && epoch !== 2) return;
+    let stream = preparationStreams.get(epoch);
+    if (!stream) {
+      let records = 0;
+      stream = { pending: '', dropping: false, decode: createHostPreparationTimingDecoder(value => {
+        // Reserve half of the shared budget for the original cold Host.
+        if (records >= 128 || preparation.length >= 256) { preparationLimited = true; return; }
+        records++;
+        preparation.push({ epoch, ...value });
+      }) };
+      preparationStreams.set(epoch, stream);
+    }
+    if (chunk.length > 64 * 1024) {
+      preparationLimited = true;
+      stream.pending = '';
+      stream.dropping = chunk[chunk.length - 1] !== 10;
+      return;
+    }
+    const text = chunk.toString('utf8');
+    for (let offset = 0; offset < text.length;) {
+      const newline = text.indexOf('\n', offset);
+      const part = text.slice(offset, newline === -1 ? undefined : newline);
+      if (!stream.dropping) {
+        // The existing decoder admits at most 256 bytes including the newline.
+        if (Buffer.byteLength(stream.pending) + Buffer.byteLength(part) < 256)
+          stream.pending += part;
+        else { preparationLimited = true; stream.pending = ''; stream.dropping = true; }
+      }
+      if (newline === -1) break;
+      if (!stream.dropping) stream.decode(stream.pending);
+      stream.pending = ''; stream.dropping = false;
+      offset = newline + 1;
+    }
+  };
   const remove: (() => void)[] = [];
   let stopped = false, ordinal = 0, overflow = 0, clockFailures = 0, runtimeOpenCount = 0;
   const clock = (minimum = 0) => {
@@ -60,6 +102,8 @@ export function createPackagedLifecycleDiagnostics(now: () => number = () => per
     },
     accept(chunk: Buffer, epoch: number) {
       if (stopped) return;
+      try { acceptPreparation(chunk, epoch); }
+      catch { preparationLimited = true; /* Preserve the original stderr observation below. */ }
       try {
         stderr.accept(chunk, epoch);
         const count = stderr.entries.filter(entry => entry.event === 'runtime-open-failed').length;
@@ -68,10 +112,12 @@ export function createPackagedLifecycleDiagnostics(now: () => number = () => per
     },
     stop() {
       stopped = true;
+      preparationStreams.clear();
       for (const unsubscribe of remove.splice(0)) {
         try { unsubscribe(); } catch { /* Only this observer's listeners are removed. */ }
       }
       return { events: entries.map(entry => ({ ...entry })), overflow, clockFailures,
+        preparation: { limited: preparationLimited, entries: preparation.map(entry => structuredClone(entry)) },
         stderr: { limited: stderr.limited,
           // Existing runtime-open projection removes configuration/profile hashes and raw errors.
           entries: stderr.entries.filter(entry => entry.event === 'runtime-open-failed')
