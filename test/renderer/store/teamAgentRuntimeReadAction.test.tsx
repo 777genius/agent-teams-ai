@@ -279,7 +279,7 @@ describe('Host runtime reads through an ordinary watcher transition', () => {
                 label: index === 0 ? 'team-lead' : 'worker-' + index,
                 role: index === 0 ? 'lead' : 'member',
                 selected: {
-                  provider: 'codex',
+                  provider: 'codex' as const,
                   workspace: '/TEST/runtime-overlap',
                   model: 'TEST-model',
                   capabilities: [],
