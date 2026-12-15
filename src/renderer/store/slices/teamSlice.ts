@@ -202,6 +202,7 @@ import {
   structurallyShareTeamSnapshot,
 } from '../team/teamSnapshotStructuralSharing';
 import { buildTeamSummaryIndexes } from '../team/teamSummaryIndexes';
+import { createTeamTabNavigationActions } from '../team/teamTabNavigation';
 import {
   collectTaskChangeInvalidationState,
   preserveKnownTaskChangePresence,
@@ -1405,6 +1406,17 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
     projectId: string;
     projectPath: string;
   } | null;
+  /**
+   * Pending project target for a logical team tab whose projectPath could not be
+   * resolved yet (cold projects/repositoryGroups catalog or a not-yet-registered
+   * worktree). Keeps the detail view bound to the intended physical path instead
+   * of silently inheriting the previously selected project, and is resolved once
+   * the catalog loads via resolveTeamTabProjectNavigationIntent.
+   */
+  teamTabProjectNavigationIntent: {
+    teamName: string;
+    projectPath: string;
+  } | null;
   /** Team-scoped detailed cache used by multi-pane views like agent graph. */
   teamDataCacheByName: Record<string, TeamViewSnapshot>;
   slotLayoutVersion: string;
@@ -1479,6 +1491,12 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   fetchAllTasks: () => Promise<void>;
   openTeamsTab: (projectPath?: string) => void;
   openTeamTab: (teamName: string, projectPath?: string) => void;
+  /**
+   * Re-check a pending teamTabProjectNavigationIntent against the current
+   * projects/repositoryGroups and select the intended project when it becomes
+   * resolvable. Called after the catalog (re)loads.
+   */
+  resolveTeamTabProjectNavigationIntent: () => void;
   clearKanbanFilter: () => void;
   ensureTeamGraphSlotAssignments: (
     teamName: string,
@@ -1778,6 +1796,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   selectedTeamName: null,
   selectedTeamData: null,
   teamsProjectNavigationIntent: null,
+  teamTabProjectNavigationIntent: null,
   teamDataCacheByName: {},
   slotLayoutVersion: GRAPH_STABLE_SLOT_LAYOUT_VERSION,
   graphLayoutModeByTeam: {},
@@ -2302,59 +2321,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     });
   },
 
-  openTeamTab: (teamName: string, projectPath?: string) => {
-    if (!teamName.trim()) {
-      return;
-    }
-    // If projectPath is provided, immediately select the matching project in the sidebar.
-    // This avoids a race condition where config.json hasn't been updated with projectPath yet.
-    if (projectPath) {
-      const stateForProject = get();
-      const normalizedPath = normalizePath(projectPath);
-      const matchingProject = (stateForProject.projects ?? []).find(
-        (p) => normalizePath(p.path) === normalizedPath
-      );
-      if (matchingProject && stateForProject.selectedProjectId !== matchingProject.id) {
-        stateForProject.selectProject(matchingProject.id);
-      } else if (!matchingProject) {
-        // Grouped worktrees are stored separately from the flat projects list.
-        // The path must select the matching worktree before opening a logical tab.
-        for (const group of stateForProject.repositoryGroups ?? []) {
-          const worktree = group.worktrees.find(
-            (candidate) => normalizePath(candidate.path) === normalizedPath
-          );
-          if (!worktree) continue;
-          if (stateForProject.selectedRepositoryId !== group.id ||
-              stateForProject.selectedWorktreeId !== worktree.id ||
-              stateForProject.selectedProjectId !== worktree.id) {
-            set(getWorktreeNavigationState(group.id, worktree.id));
-            void get().fetchSessionsInitial(worktree.id);
-          }
-          break;
-        }
-      }
-    }
-    const state = get();
-    // Use display name from teams list or selected team data if available
-    const teamSummary = state.teamByName[teamName];
-    const selectedTeamDisplayName =
-      state.selectedTeamName === teamName ? state.selectedTeamData?.config.name : undefined;
-    const displayName = teamSummary?.displayName || selectedTeamDisplayName || teamName;
-    const allTabs = state.getAllPaneTabs();
-    const existing = allTabs.find(
-      (tab) => isOrdinaryTeamTab(tab) && tab.teamName === teamName
-    );
-    if (existing) {
-      state.setActiveTab(existing.id);
-      if (existing.label !== displayName) state.updateTabLabel(existing.id, displayName);
-    } else {
-      state.openTab({
-        type: 'team',
-        label: displayName,
-        teamName,
-      });
-    }
-  },
+  ...createTeamTabNavigationActions(set, get),
 
   clearKanbanFilter: () => {
     set({ kanbanFilterQuery: null });
@@ -2900,11 +2867,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     try {
       // A throw after the loading write must still reach settlement, not leave the latch.
       scheduleToolApprovalSettingsSync(teamName, selectedSettings);
+      // The detail dialog can start a full read just before its team tab mounts.
+      // Join it so a later thin read cannot supersede that metadata.
+      const joinFullSnapshot =
+        !opts?.forceFreshSnapshot && teamDataReadWork.hasRead(teamName, 'full', requestScope);
       snapshotRead = (opts?.forceFreshSnapshot ? fetchTeamDataFresh : fetchTeamDataDeduped)(
         teamName,
         requestScope,
         () => isTeamRequestScopeCurrent(get, teamName, requestScope),
-        { includeMemberBranches: false }
+        joinFullSnapshot ? undefined : { includeMemberBranches: false }
       );
       recordSnapshotEligibility(toTaskDetailScope(teamName, requestScope), snapshotRead.token);
       const dataResult = await snapshotRead.result;

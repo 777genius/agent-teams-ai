@@ -598,6 +598,177 @@ describe('teamSlice actions', () => {
     expect(store.getState().groupTaskNavigation).toBeNull();
   });
 
+  it('records a pending project navigation intent when openTeamTab hits a cold catalog', () => {
+    const store = createSliceStore();
+    store.setState({
+      projects: [],
+      repositoryGroups: [],
+      selectedProjectId: 'previous-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+    });
+
+    store.getState().openTeamTab('builders', '/TEST/not-loaded-yet');
+
+    // Never silently keep the previously selected project: capture the intent.
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/not-loaded-yet',
+    });
+    expect(store.getState().selectedProjectId).toBe('previous-project');
+    expect(store.getState().openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'team', teamName: 'builders' })
+    );
+  });
+
+  it('clears the pending navigation intent when openTeamTab resolves a grouped worktree', () => {
+    const store = createSliceStore();
+    const fetchSessionsInitial = vi.fn().mockResolvedValue(undefined);
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/stale' },
+      projects: [],
+      repositoryGroups: [
+        {
+          id: 'repo-b',
+          identity: null,
+          name: 'B',
+          mostRecentSession: 0,
+          totalSessions: 0,
+          worktrees: [
+            {
+              id: 'worktree-b',
+              path: '/TEST/project-b',
+              name: 'project-b',
+              isMainWorktree: false,
+              source: 'git',
+              sessions: [],
+              totalSessions: 0,
+              createdAt: 1,
+            },
+          ],
+        },
+      ] as AppState['repositoryGroups'],
+      selectedProjectId: 'unrelated-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+      fetchSessionsInitial,
+    });
+
+    store.getState().openTeamTab('builders', '/TEST/project-b');
+
+    expect(store.getState()).toMatchObject({
+      selectedRepositoryId: 'repo-b',
+      selectedWorktreeId: 'worktree-b',
+      activeProjectId: 'worktree-b',
+    });
+    expect(store.getState().teamTabProjectNavigationIntent).toBeNull();
+    expect(fetchSessionsInitial).toHaveBeenCalledWith('worktree-b');
+  });
+
+  it('resolves a pending navigation intent to the intended worktree once the catalog loads', () => {
+    const store = createSliceStore();
+    const fetchSessionsInitial = vi.fn().mockResolvedValue(undefined);
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/TEST/project-b' },
+      projects: [],
+      repositoryGroups: [],
+      selectedProjectId: 'previous-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+      fetchSessionsInitial,
+    });
+
+    // Catalog still cold: the intent must survive untouched.
+    store.getState().resolveTeamTabProjectNavigationIntent();
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/project-b',
+    });
+    expect(store.getState().selectedProjectId).toBe('previous-project');
+
+    // Grouped catalog arrives (delayed live snapshot): bind and clear.
+    store.setState({
+      repositoryGroups: [
+        {
+          id: 'repo-b',
+          identity: null,
+          name: 'B',
+          mostRecentSession: 0,
+          totalSessions: 0,
+          worktrees: [
+            {
+              id: 'worktree-b',
+              path: '/TEST/project-b',
+              name: 'project-b',
+              isMainWorktree: false,
+              source: 'git',
+              sessions: [],
+              totalSessions: 0,
+              createdAt: 1,
+            },
+          ],
+        },
+      ] as AppState['repositoryGroups'],
+    });
+    store.getState().resolveTeamTabProjectNavigationIntent();
+
+    expect(store.getState()).toMatchObject({
+      selectedRepositoryId: 'repo-b',
+      selectedWorktreeId: 'worktree-b',
+      activeProjectId: 'worktree-b',
+    });
+    expect(store.getState().teamTabProjectNavigationIntent).toBeNull();
+    expect(fetchSessionsInitial).toHaveBeenCalledWith('worktree-b');
+  });
+
+  it('keeps the navigation intent pending for an unregistered project (counterproof)', () => {
+    const store = createSliceStore();
+    const fetchSessionsInitial = vi.fn().mockResolvedValue(undefined);
+    store.setState({
+      teamTabProjectNavigationIntent: {
+        teamName: 'builders',
+        projectPath: '/TEST/never-registered',
+      },
+      projects: [],
+      repositoryGroups: [
+        {
+          id: 'repo-b',
+          identity: null,
+          name: 'B',
+          mostRecentSession: 0,
+          totalSessions: 0,
+          worktrees: [
+            {
+              id: 'worktree-b',
+              path: '/TEST/project-b',
+              name: 'project-b',
+              isMainWorktree: false,
+              source: 'git',
+              sessions: [],
+              totalSessions: 0,
+              createdAt: 1,
+            },
+          ],
+        },
+      ] as AppState['repositoryGroups'],
+      selectedProjectId: 'previous-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+      fetchSessionsInitial,
+    });
+
+    store.getState().resolveTeamTabProjectNavigationIntent();
+
+    // Unknown project: never bind an unrelated worktree; the intent stays so the
+    // detail view reports the missing context instead of the previous project.
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/never-registered',
+    });
+    expect(store.getState().selectedProjectId).toBe('previous-project');
+    expect(fetchSessionsInitial).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     __resetTeamSliceModuleStateForTests();
