@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1252,7 +1252,8 @@ test('history budget failure admits only its exact TEST profile and projects pri
 // The real metadata workflow installs native V1 1.19.5.
 // Its generated manifest must advertise that version so Host discovery can compare the same executable.
 test('real native workflow fixture advertises the currently installed qualified V1 version', async (t) => {
-  const root = await mkdtemp(path.join(tmpdir(), 'opencode-diagnostics-e2e-'));
+  // Windows TEMP may use an 8.3 alias; establish the same canonical root required by the unchanged private ACL fixture.
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'opencode-diagnostics-e2e-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repository = path.join(root, 'repository');
   const runtime = path.join(repository, 'resources', 'runtime');
