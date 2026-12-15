@@ -7114,6 +7114,20 @@ export default interface Resources {
       "voiceToText": "Voice to text"
     },
     "taskDetail": {
+      "acceptanceCriteria": {
+        "status": {
+          "not_assessed": "Not assessed",
+          "verified": "Verified",
+          "violated": "Violated",
+          "needs_evidence": "Needs more evidence"
+        },
+        "recordedBy": "Recorded by {{recordedBy}}",
+        "provenanceMissing": "Recording source not recorded",
+        "evidence": "Evidence: {{evidenceReference}}",
+        "evidenceMissing": "No evidence reference recorded",
+        "claimNotice": "Recorded claim — not independently verified",
+        "idConflict": "Duplicate criterion id — another recorded criterion uses this id"
+      },
       "actions": {
         "cancel": "Cancel",
         "delete": "Delete",
@@ -7252,6 +7266,7 @@ export default interface Resources {
         "reviewed": "Reviewed"
       },
       "sections": {
+        "acceptanceCriteria": "Acceptance criteria",
         "attachments": "Attachments",
         "changes": "Changes",
         "comments": "Comments",

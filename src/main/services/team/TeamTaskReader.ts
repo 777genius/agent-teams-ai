@@ -9,6 +9,7 @@ import * as path from 'path';
 
 import { estimateCachedValueBytes } from './cacheMemoryEstimate';
 import { getTeamFsWorkerClient } from './TeamFsWorkerClient';
+import { normalizeAcceptanceCriteria } from './teamTaskAcceptanceCriteriaNormalization';
 import { isValidMimeTypeString, unescapeLiteralNewlines } from './teamTaskFieldNormalization';
 import {
   listTaskFileNames,
@@ -29,7 +30,12 @@ import type {
 } from '@shared/types';
 
 const logger = createLogger('Service:TeamTaskReader');
-const MAX_TASK_FILE_BYTES = 2 * 1024 * 1024;
+/**
+ * Hard cap on one persisted task file. Files larger than this are skipped by
+ * every reader path, so writers must enforce the same budget before writing
+ * (see `teamTaskAcceptanceCriteriaUpdate` and `TeamTaskWriter.updateFields`).
+ */
+export const MAX_TASK_FILE_BYTES = 2 * 1024 * 1024;
 const ALL_TASKS_CACHE_TTL_MS = 30_000;
 const TASK_FILE_CACHE_MAX_ENTRIES = 512;
 const TASK_FILE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
@@ -551,7 +557,9 @@ export class TeamTaskReader {
               : undefined,
           clarificationRequestId:
             typeof parsed.clarificationRequestId === 'string' &&
-            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(parsed.clarificationRequestId)
+            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              parsed.clarificationRequestId
+            )
               ? parsed.clarificationRequestId
               : undefined,
           deletedAt: undefined, // deleted tasks are filtered out below
@@ -600,6 +608,7 @@ export class TeamTaskReader {
             typeof (parsed.sourceMessage as Record<string, unknown>).timestamp === 'string'
               ? (parsed.sourceMessage as SourceMessageSnapshot)
               : undefined,
+          acceptanceCriteria: normalizeAcceptanceCriteria(parsed.acceptanceCriteria),
         } satisfies Record<keyof TeamTask, unknown>;
         if (task.status === 'deleted') {
           if (canUseProjectionCache) {

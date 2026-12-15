@@ -1130,7 +1130,8 @@
       "comments": "Bemerkungen",
       "description": "Warenbezeichnung",
       "taskLogs": "Aufgabenprotokolle",
-      "workflowHistory": "Workflow Geschichte"
+      "workflowHistory": "Workflow Geschichte",
+      "acceptanceCriteria": "Akzeptanzkriterien"
     },
     "unassigned": "Nicht zugewiesen",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "genehmigt",
       "needsFix": "Bedarfsbehebung",
       "inReview": "Überprüfung"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Nicht bewertet",
+        "verified": "Verifiziert",
+        "violated": "Verletzt",
+        "needs_evidence": "Weitere Nachweise nötig"
+      },
+      "recordedBy": "Aufgezeichnet von {{recordedBy}}",
+      "provenanceMissing": "Aufzeichnungsquelle nicht erfasst",
+      "evidence": "Nachweis: {{evidenceReference}}",
+      "evidenceMissing": "Kein Nachweisverweis erfasst",
+      "claimNotice": "Aufgezeichnete Aussage — nicht unabhängig verifiziert",
+      "idConflict": "Doppelte Kriteriums-ID — ein anderes aufgezeichnetes Kriterium verwendet diese ID"
     }
   },
   "tasks": {

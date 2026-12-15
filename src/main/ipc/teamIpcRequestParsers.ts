@@ -1,4 +1,10 @@
 import {
+  isTaskCriterionVerificationStatus,
+  TASK_CRITERION_STATUS_VALUES,
+  type TaskAcceptanceCriterion,
+  type TaskCriterionStatusProvenance,
+} from '@shared/types/acceptanceCriteria';
+import {
   formatEffortLevelListForProvider,
   isTeamEffortLevelForProvider,
 } from '@shared/utils/effortLevels';
@@ -152,4 +158,89 @@ export function parseTeamProvisioningBooleanOptions(
     options[fieldName] = parsed.value;
   }
   return { valid: true, value: options };
+}
+
+const MAX_ACCEPTANCE_CRITERIA = 100;
+const MAX_CRITERION_ID_CHARS = 200;
+const MAX_CRITERION_TEXT_CHARS = 4000;
+const MAX_CRITERION_PROVENANCE_CHARS = 1000;
+const CRITERION_PROVENANCE_FIELDS = ['recordedBy', 'recordedAt', 'evidenceReference'] as const;
+
+/**
+ * Validates an untrusted acceptance-criteria payload for task updates.
+ * Character-count limits only; the serialized-record byte budget is enforced
+ * later where the full task is known (see `taskAcceptanceCriteriaUpdate`).
+ */
+export function parseAcceptanceCriteria(value: unknown): ParseResult<TaskAcceptanceCriterion[]> {
+  if (!Array.isArray(value)) {
+    return { valid: false, error: 'acceptanceCriteria must be an array' };
+  }
+  if (value.length > MAX_ACCEPTANCE_CRITERIA) {
+    return { valid: false, error: 'acceptanceCriteria must contain at most 100 entries' };
+  }
+  const seenCriterionIds = new Set<string>();
+  const parsedCriteria: TaskAcceptanceCriterion[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') {
+      return { valid: false, error: 'Each acceptance criterion must be an object' };
+    }
+    const criterion = entry as Record<string, unknown>;
+    const criterionId = typeof criterion.id === 'string' ? criterion.id.trim() : '';
+    if (!criterionId || criterionId.length > MAX_CRITERION_ID_CHARS) {
+      return {
+        valid: false,
+        error: 'Criterion id must be a non-empty string of at most 200 characters',
+      };
+    }
+    if (seenCriterionIds.has(criterionId)) {
+      return { valid: false, error: `Duplicate acceptance criterion id: ${criterionId}` };
+    }
+    seenCriterionIds.add(criterionId);
+    if (typeof criterion.text !== 'string' || !criterion.text.trim()) {
+      return { valid: false, error: 'Criterion text must be a non-empty string' };
+    }
+    if (criterion.text.length > MAX_CRITERION_TEXT_CHARS) {
+      return { valid: false, error: 'Criterion text must be 4000 characters or less' };
+    }
+    if (!isTaskCriterionVerificationStatus(criterion.status)) {
+      return {
+        valid: false,
+        error: `Criterion status must be one of: ${TASK_CRITERION_STATUS_VALUES.join(', ')}`,
+      };
+    }
+    const rawProvenance = criterion.provenance;
+    let provenance: TaskCriterionStatusProvenance | undefined;
+    if (rawProvenance !== undefined && rawProvenance !== null) {
+      if (typeof rawProvenance !== 'object') {
+        return { valid: false, error: 'Criterion provenance must be an object' };
+      }
+      const row = rawProvenance as Record<string, unknown>;
+      const next: TaskCriterionStatusProvenance = {};
+      for (const key of CRITERION_PROVENANCE_FIELDS) {
+        const fieldValue = row[key];
+        if (fieldValue === undefined || fieldValue === null) continue;
+        if (typeof fieldValue !== 'string') {
+          return {
+            valid: false,
+            error: `Criterion provenance field "${key}" must be a string`,
+          };
+        }
+        if (fieldValue.length > MAX_CRITERION_PROVENANCE_CHARS) {
+          return {
+            valid: false,
+            error: `Criterion provenance field "${key}" must be 1000 characters or less`,
+          };
+        }
+        next[key] = fieldValue;
+      }
+      if (Object.keys(next).length > 0) provenance = next;
+    }
+    parsedCriteria.push({
+      id: criterionId,
+      text: criterion.text,
+      status: criterion.status,
+      ...(provenance ? { provenance } : {}),
+    });
+  }
+  return { valid: true, value: parsedCriteria };
 }

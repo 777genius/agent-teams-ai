@@ -1130,7 +1130,8 @@
       "comments": "Bình luận",
       "description": "Mô tả",
       "taskLogs": "Nhật ký tác vụ",
-      "workflowHistory": "Lịch sử quy trình"
+      "workflowHistory": "Lịch sử quy trình",
+      "acceptanceCriteria": "Tiêu chí nghiệm thu"
     },
     "unassigned": "Chưa phân công",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "Đã duyệt",
       "needsFix": "Cần sửa",
       "inReview": "Đang xem xét"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Chưa đánh giá",
+        "verified": "Đã xác minh",
+        "violated": "Đã vi phạm",
+        "needs_evidence": "Cần thêm bằng chứng"
+      },
+      "recordedBy": "Được ghi lại bởi {{recordedBy}}",
+      "provenanceMissing": "Chưa ghi lại nguồn ghi nhận",
+      "evidence": "Bằng chứng: {{evidenceReference}}",
+      "evidenceMissing": "Chưa ghi lại tham chiếu bằng chứng",
+      "claimNotice": "Khẳng định đã ghi lại — chưa được xác minh độc lập",
+      "idConflict": "ID tiêu chí trùng lặp — một tiêu chí đã ghi lại khác cũng dùng ID này"
     }
   },
   "tasks": {
