@@ -298,8 +298,8 @@ export const MemberDetailDialog = ({
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent className="min-w-0 sm:max-w-4xl">
-        <div className="flex items-start gap-4">
-          <DialogHeader className="shrink-0">
+        <div className="grid min-w-0 gap-4">
+          <DialogHeader className="min-w-0 pr-8 text-left">
             <MemberDetailHeader
               member={
                 member.currentTaskId && !displayableCurrentTask

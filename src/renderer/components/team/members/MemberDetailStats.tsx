@@ -14,7 +14,7 @@ interface MemberDetailStatsProps {
 }
 
 const baseClasses =
-  'rounded-md border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2.5 py-1.5';
+  'min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2.5 py-1.5 [overflow-wrap:anywhere]';
 const clickableClasses =
   'cursor-pointer transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-overlay)]';
 
@@ -66,7 +66,7 @@ export const MemberDetailStats = ({
     !statsLoading && statsComputedAt ? `updated ${formatRelativeTime(statsComputedAt)}` : undefined;
 
   return (
-    <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5">
+    <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
       <StatBlock
         label="Tasks"
         value={totalTasks}
