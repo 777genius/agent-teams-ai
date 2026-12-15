@@ -973,6 +973,7 @@ const electronAPI: ElectronAPI = {
     launchTeam: async (request: TeamLaunchRequest) => {
       return invokeIpcWithResult<TeamLaunchResponse>(TEAM_LAUNCH, request);
     },
+    launchTeamResult: (request: TeamLaunchRequest) => ipcRenderer.invoke(TEAM_LAUNCH, request),
     getProvisioningStatus: async (runId: string) => {
       return invokeIpcWithResult<TeamProvisioningProgress>(TEAM_PROVISIONING_STATUS, runId);
     },

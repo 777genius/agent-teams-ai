@@ -1,4 +1,8 @@
-import { isTeamListStatusRunning, resolveTeamStatus } from '@renderer/utils/teamListStatus';
+import {
+  isTeamListStatusRunning,
+  resolveTeamStatus,
+  resolveTeamStatusProjectPath,
+} from '@renderer/utils/teamListStatus';
 import { describe, expect, it } from 'vitest';
 
 import type { TeamProvisioningProgress, TeamSummary } from '@shared/types';
@@ -32,6 +36,29 @@ function progress(
 }
 
 describe('team list status', () => {
+  it('links the running status to project A when the team definition points to project B', () => {
+    const summary = team({
+      projectContextMode: 'per_project',
+      projectPath: 'C:/TEST-B',
+      projectHistoryContexts: [
+        { executionTeamName: 'ptc-a', projectPath: 'C:/TEST-A' },
+        { executionTeamName: 'ptc-b', projectPath: 'C:/TEST-B' },
+      ],
+    });
+    const alive = ['ptc-a', summary.teamName];
+    const status = resolveTeamStatus(summary, summary.teamName, alive, null, {
+      [summary.teamName]: 'offline',
+    });
+    expect(status).toBe('idle');
+    expect(resolveTeamStatusProjectPath(summary, status, alive, null)).toBe('C:/TEST-A');
+    expect(
+      resolveTeamStatusProjectPath(summary, 'provisioning', [], {
+        ...progress('spawning', ''),
+        projectPath: 'C:/TEST-B',
+      })
+    ).toBe('C:/TEST-B');
+  });
+
   const nowMs = Date.parse('2026-04-28T20:00:00.000Z');
 
   it('treats active provisioning as launching even if the previous lead state was offline', () => {

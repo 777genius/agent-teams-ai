@@ -10,6 +10,8 @@ import {
   registerFocusedProjectTeam,
   registerVisiblePhysicalTeam,
 } from '@renderer/store/team/teamViewVisibility';
+import { normalizePathForMatching } from '@renderer/utils/pathNormalize';
+import { getBaseName } from '@renderer/utils/pathUtils';
 import { useShallow } from 'zustand/react/shallow';
 
 import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDialog';
@@ -76,6 +78,9 @@ export const ProjectScopedTeamDetailView = ({
   const provisioningActive = useStore((s) => isTeamProvisioningActive(s, teamName));
   const provisioningError = useStore((s) => s.provisioningErrorByTeam[teamName] ?? null);
   const provisioningRunId = useStore((s) => s.currentProvisioningRunIdByTeam[teamName] ?? null);
+  const provisioningProjectPath = useStore((s) =>
+    provisioningRunId ? s.provisioningRuns?.[provisioningRunId]?.projectPath : undefined
+  );
   const selectedTeamName = useStore((s) => s.selectedTeamName);
   const resolvedSelectionPath = useMemo(
     () =>
@@ -104,6 +109,11 @@ export const ProjectScopedTeamDetailView = ({
       ? teamTabProjectNavigationIntent.projectPath.trim() || null
       : null;
   const selectedProjectPath = pendingNavigationPath ?? resolvedSelectionPath;
+  const otherLaunchingProject =
+    provisioningActive && provisioningProjectPath && selectedProjectPath &&
+    normalizePathForMatching(provisioningProjectPath) !== normalizePathForMatching(selectedProjectPath)
+      ? provisioningProjectPath
+      : null;
   const key = `${teamName}\u0000${selectedProjectPath ?? ''}`;
   const [result, setResult] = useState<ViewResult | null>(null);
   const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
@@ -274,13 +284,7 @@ export const ProjectScopedTeamDetailView = ({
           await refresh(() => activeKeyRef.current === targetKey);
         }
       } catch (reason) {
-        if (activeKeyRef.current === targetKey) {
-          setAwaitingReadyKey((current) => (current === targetKey ? null : current));
-          setResult({
-            key: targetKey,
-            error: reason instanceof Error ? reason.message : String(reason),
-          });
-        }
+        setAwaitingReadyKey((current) => (current === targetKey ? null : current));
         if (launchRef.current?.key === targetKey) launchRef.current = null;
         throw reason;
       } finally {
@@ -366,7 +370,11 @@ export const ProjectScopedTeamDetailView = ({
   let message = t('projectContextView.loading');
   if (error) message = error;
   else if (context?.state === 'needs_project') message = t('projectContextView.selectProject');
-  else if (context?.state === 'empty') {
+  else if (context?.state === 'empty' && otherLaunchingProject) {
+    message = t('projectContextView.launchBlockedTransition', {
+      project: getBaseName(otherLaunchingProject) || otherLaunchingProject,
+    });
+  } else if (context?.state === 'empty') {
     message = showEmptyPrompt
       ? t('projectContextView.empty', { team: logicalDisplayName })
       : t('projectContextView.pending');
@@ -394,6 +402,11 @@ export const ProjectScopedTeamDetailView = ({
         >
           {showEmptyPrompt ? t('projectContextView.emptyTitle') : logicalDisplayName}
         </h2>
+        {selectedProjectPath && (
+          <span className="max-w-full break-all text-xs text-text-muted">
+            {getBaseName(selectedProjectPath) || selectedProjectPath}
+          </span>
+        )}
         {(!(showPendingBanner && provisioningError) || incomplete || unresolved) && (
           <p className="max-w-md text-xs text-text-secondary" role={error ? 'alert' : 'status'}>
             {message}
@@ -408,6 +421,14 @@ export const ProjectScopedTeamDetailView = ({
           >
             {t(incomplete ? 'projectContextView.retryLaunch' : 'detail.actions.launch')}
           </button>
+        )}
+        {context?.state === 'empty' && otherLaunchingProject && (
+          <Button
+            variant="outline"
+            onClick={() => useStore.getState().openTeamTab(teamName, otherLaunchingProject)}
+          >
+            {t('projectContextView.openBlockingProject')}
+          </Button>
         )}
         {(error || unresolved) && (
           <Button

@@ -9415,7 +9415,10 @@ describe('teamSlice actions', () => {
           expect(starting.currentRuntimeRunIdByTeam.builders).toBeUndefined();
           expect(store.getState().currentProvisioningRunIdByTeam.builders).toBe(successor.runId);
           expect(store.getState().currentRuntimeRunIdByTeam.builders).toBe(successor.runId);
-          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(successor);
+          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual({
+            ...successor,
+            projectPath: '/tmp/shared-run-relaunch-fixture',
+          });
           for (const state of [starting, store.getState()]) {
             expect(getCurrentProvisioningProgressForTeam(state, 'ptc-a')).toBe(old);
             expect(state.currentRuntimeRunIdByTeam['ptc-a']).toBe(old.runId);

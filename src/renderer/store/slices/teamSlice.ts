@@ -1711,6 +1711,7 @@ function provisioningProgressPayloadEqual(
   return (
     a.runId === b.runId &&
     a.teamName === b.teamName &&
+    a.projectPath === b.projectPath &&
     a.state === b.state &&
     a.message === b.message &&
     a.messageSeverity === b.messageSeverity &&
@@ -4207,6 +4208,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         [pendingRunId]: {
           runId: pendingRunId,
           teamName: request.teamName,
+          projectPath: request.cwd,
           state: 'spawning',
           message: 'Starting agent runtime process...',
           startedAt: floor,
@@ -4393,6 +4395,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         [pendingRunId]: {
           runId: pendingRunId,
           teamName: request.teamName,
+          projectPath: request.cwd,
           state: 'spawning',
           message: 'Starting agent runtime process...',
           startedAt: floor,
@@ -4440,7 +4443,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (!isContextRequestScopeCurrent(get, requestScope)) {
         throw new Error('The project context changed before the team could launch. Try again.');
       }
-      const response = await unwrapIpc('team:launch', () => api.teams.launchTeam(request));
+      const response = await unwrapIpc('team:launch', async () => {
+        const teams = api.teams;
+        if (!teams.launchTeamResult) return teams.launchTeam(request);
+        const result = await teams.launchTeamResult(request);
+        if (result.success && result.data) return result.data;
+        throw Object.assign(new Error(result.error ?? 'Failed to launch team'), {
+          failure: result.failure,
+        });
+      });
       responseRunId = response.runId;
       if (!isContextRequestScopeCurrent(get, requestScope)) {
         teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
@@ -4568,6 +4579,9 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
     const currentRunId = get().currentProvisioningRunIdByTeam[progress.teamName];
     const existingProgress = get().provisioningRuns[progress.runId];
+    if (!progress.projectPath && existingProgress?.projectPath) {
+      progress = { ...progress, projectPath: existingProgress.projectPath };
+    }
     const becameConfigReady =
       progress.configReady === true && existingProgress?.configReady !== true;
     const isDuplicateProgress =

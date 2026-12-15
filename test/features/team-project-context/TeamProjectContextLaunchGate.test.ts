@@ -147,8 +147,12 @@ describe('TeamProjectContextLaunchGate', () => {
   it('rejects a live or unconfirmed previous project even if current selection is B', async () => {
     const f = fixture();
     f.states.set('ptc-first', { teamName: 'ptc-first', isAlive: true, runId: 'running', progress: null });
-    await expect(f.gate.assertOtherContextsStopped('builders', 'ptc-second'))
-      .rejects.toBeInstanceOf(TeamProjectContextLaunchConflictError);
+    await expect(f.gate.assertOtherContextsStopped('builders', 'ptc-second')).rejects.toMatchObject({
+      code: 'TEAM_PROJECT_CONTEXT_RUNNING',
+      reason: 'running',
+      projectPath: first.projectPath,
+    });
+    await expect(f.gate.assertOtherContextsStopped('builders', 'ptc-first')).resolves.toBeUndefined();
   });
 
   it('refuses unknown and disconnected runtime ownership', async () => {
