@@ -28,6 +28,7 @@ import type { RecentProjectCardModel } from '../view-models/recentProjectsSectio
 
 const INITIAL_RECENT_PROJECTS = 11;
 const LOAD_MORE_STEP = 8;
+const SHOW_DELETED_PROJECTS_KEY = 'dashboard:recentProjects:showDeleted';
 const DEGRADED_RECENT_PROJECTS_FAST_RETRY_DELAY_MS = 30_000;
 const DEGRADED_RECENT_PROJECTS_STEADY_RETRY_DELAY_MS = 120_000;
 const DEGRADED_RECENT_PROJECTS_FAST_RETRY_LIMIT = 3;
@@ -57,6 +58,8 @@ export function useRecentProjectsSection(
   maxProjects = INITIAL_RECENT_PROJECTS
 ): {
   cards: RecentProjectCardModel[];
+  showDeleted: boolean;
+  setShowDeleted: (value: boolean) => void;
   loading: boolean;
   error: string | null;
   canLoadMore: boolean;
@@ -103,6 +106,13 @@ export function useRecentProjectsSection(
   const [loading, setLoading] = useState(initialSnapshot == null);
   const [error, setError] = useState<string | null>(null);
   const [visibleProjects, setVisibleProjects] = useState(maxProjects);
+  const [showDeleted, setShowDeletedState] = useState(() => {
+    try {
+      return window.localStorage.getItem(SHOW_DELETED_PROJECTS_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [aliveTeams, setAliveTeams] = useState<string[]>([]);
   const [openHistoryVersion, setOpenHistoryVersion] = useState(0);
   const recentProjectsRef = useRef<DashboardRecentProject[]>(
@@ -279,8 +289,13 @@ export function useRecentProjectsSection(
   ]);
 
   const filteredCards = useMemo(
-    () => decoratedCards.filter((card) => matchesSearch(card.project, searchQuery)),
-    [decoratedCards, searchQuery]
+    () =>
+      decoratedCards.filter(
+        (card) =>
+          (showDeleted || card.filesystemState !== 'deleted') &&
+          matchesSearch(card.project, searchQuery)
+      ),
+    [decoratedCards, searchQuery, showDeleted]
   );
 
   const cards = useMemo(() => {
@@ -293,6 +308,15 @@ export function useRecentProjectsSection(
 
   return {
     cards,
+    showDeleted,
+    setShowDeleted: (value) => {
+      setShowDeletedState(value);
+      try {
+        window.localStorage.setItem(SHOW_DELETED_PROJECTS_KEY, String(value));
+      } catch {
+        // Keep the filter usable when browser storage is unavailable.
+      }
+    },
     loading,
     error,
     canLoadMore: !searchQuery.trim() && filteredCards.length > visibleProjects,
