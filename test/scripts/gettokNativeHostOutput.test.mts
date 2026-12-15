@@ -21,6 +21,7 @@ import type {
   BackendRuntimeSnapshot,
 } from '../../src/features/agent-backend/contracts/operations.ts';
 import type { TeamAgentRuntimeSnapshot } from '../../src/shared/types/team.ts';
+import type { HostRuntimeReadTimingObserver } from '../../scripts/e2e/gettok-native/runtimeReadDiagnostics.mts';
 
 const handleId = 'original-handle';
 const team = hostTeamSelectionKey(handleId);
@@ -93,6 +94,7 @@ const initial: TeamAgentRuntimeSnapshot = {
 };
 
 interface FixtureOptions {
+  beforeSnapshot?: (snapshot: number) => void | Promise<void>;
   beforeRuntimeRead?: () => void;
   beforeLookup?: (lookup: number) => void | Promise<void>;
   pendingAttempts?: number;
@@ -130,12 +132,24 @@ function runtimeChange(options: FixtureOptions, lookups: number, activities: num
   return lookups > 0 ? options.beforeEvidence : undefined;
 }
 
+function runtimeValue(options: FixtureOptions, reads: number): BackendRuntimeSnapshot {
+  const value = structuredClone(runtime);
+  if (reads <= (options.pendingInputReads ?? 0))
+    value.inputs = [{ inputId: 'original-input', phase: 'consumed' }];
+  if (reads <= (options.notReadyReads ?? 0))
+    Object.assign(value, { nativeReady: false, diagnostic: 'readiness-unavailable' });
+  if (options.changeRuntime && reads > 2)
+    Object.assign(value, { attached: false, custody: 'released', sealed: true });
+  return value;
+}
+
 function fixture(options: FixtureOptions = {}) {
   const evidence: { name: string; value: Record<string, unknown> }[] = [];
   const reads: { read: string; at: number }[] = [];
   let activityReads = 0,
     lookupReads = 0,
-    runtimeReads = 0;
+    runtimeReads = 0,
+    snapshotReads = 0;
   const desktop = {
     page: {
       evaluate: async (
@@ -146,12 +160,13 @@ function fixture(options: FixtureOptions = {}) {
           assert.equal(input.method, 'getTeamAgentRuntime');
           assert.deepEqual(input.args, [team]);
           reads.push({ read: 'snapshot', at: Date.now() });
+          await options.beforeSnapshot?.(++snapshotReads);
           const value = structuredClone(initial);
-          value.members['team-lead']!.providerId = options.provider ?? 'opencode';
+          value.members['team-lead'].providerId = options.provider ?? 'opencode';
           runtimeChange(options, lookupReads, activityReads)?.(value);
           // These are canonical Host snapshots: there is no native session/lane locator.
-          assert(!Object.hasOwn(value.members['team-lead']!, 'runtimeSessionId'));
-          assert(!Object.hasOwn(value.members['team-lead']!, 'laneId'));
+          assert(!Object.hasOwn(value.members['team-lead'], 'runtimeSessionId'));
+          assert(!Object.hasOwn(value.members['team-lead'], 'laneId'));
           return value;
         }
         assert.equal(input.section, 'agentBackend', 'No legacy logs can prove Host output');
@@ -177,35 +192,21 @@ function fixture(options: FixtureOptions = {}) {
           if (request.operation === 'runtime.read') {
             runtimeReads++;
             options.beforeRuntimeRead?.();
-            value = structuredClone(runtime);
-            if (runtimeReads <= (options.pendingInputReads ?? 0))
-              (value as BackendRuntimeSnapshot).inputs = [
-                { inputId: 'original-input', phase: 'consumed' },
-              ];
-            if (runtimeReads <= (options.notReadyReads ?? 0))
-              Object.assign(value as object, {
-                nativeReady: false,
-                diagnostic: 'readiness-unavailable',
-              });
-            if (options.changeRuntime && runtimeReads > 2)
-              Object.assign(value as object, {
-                attached: false,
-                custody: 'released',
-                sealed: true,
-              });
+            value = runtimeValue(options, runtimeReads);
           } else {
             assert.equal(request.operation, 'runtime.activity.snapshot');
             activityReads++;
             value = structuredClone(activity);
             if (activityReads <= (options.pendingAttempts ?? 0))
-              (value as BackendActivitySnapshot).events[0]!.inputId = 'earlier-input';
+              (value as BackendActivitySnapshot).events[0].inputId = 'earlier-input';
           }
         }
         return { ok: true, value };
       },
     },
-    evidence: async (name: string, value: Record<string, unknown>) => {
+    evidence: (name: string, value: Record<string, unknown>) => {
       evidence.push({ name, value });
+      return Promise.resolve();
     },
   } as unknown as DesktopFixture;
   return {
@@ -215,6 +216,48 @@ function fixture(options: FixtureOptions = {}) {
     activityReads: () => activityReads,
     runtimeReads: () => runtimeReads,
   };
+}
+
+/** Opaque browser handles exercise observer lifetime without creating another backend request. */
+function observationHandles(
+  f: ReturnType<typeof fixture>,
+  beforeInstall?: (attempt: number) => void | Promise<void>,
+  failCleanup = false
+) {
+  let attempts = 0, stopped = 0, released = 0, backendCalls = 0;
+  const backend = {
+    getConnections: () => { backendCalls++; return Promise.resolve(null); },
+    invoke: () => { backendCalls++; return Promise.resolve(null); },
+  };
+  const original = { ...backend };
+  Object.assign(f.desktop.page, {
+    evaluateHandle: async () => {
+      attempts++;
+      await beforeInstall?.(attempts);
+      return {
+        evaluateHandle: async (
+          install: (source: unknown) => HostRuntimeReadTimingObserver | Promise<HostRuntimeReadTimingObserver>
+        ) => {
+          const observer = await install(backend);
+          return {
+            evaluate: async <T,>(read: (value: HostRuntimeReadTimingObserver) => T) => {
+              stopped++;
+              const value = await read(observer);
+              if (failCleanup) throw new Error('TEST private diagnostic cleanup failure');
+              return value;
+            },
+            dispose: () => {
+              released++;
+              if (failCleanup) throw new Error('TEST private handle disposal failure');
+              return Promise.resolve();
+            },
+          };
+        },
+        dispose: () => { released++; return Promise.resolve(); },
+      };
+    },
+  });
+  return { backend, original, counts: () => ({ attempts, stopped, released, backendCalls }) };
 }
 // The targeted terminal candidate is not proof; the full original bracket still owns acceptance.
 const provedAttempt = [
@@ -284,6 +327,98 @@ await test('Host output keeps the accepted evidence inside the original whole-ru
   );
 });
 
+for (const [index, phase] of ['initial-snapshot', 'opening-snapshot', 'closing-snapshot'].entries()) {
+  await test(`Host output retains the exact failed ${phase} without replacing its error`, async () => {
+    const original = new Error('TEST private original read failure');
+    const f = fixture({ beforeSnapshot: (snapshot) => {
+      if (snapshot === index + 1) throw original;
+    } });
+    await assert.rejects(
+      expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+      (error: unknown) => error === original
+    );
+    const diagnostic = f.evidence.find((row) => row.name === 'runtime-snapshot-failed-team-lead.json');
+    assert.equal(diagnostic?.value.phase, phase);
+    assert.equal(diagnostic?.value.diagnosticOnly, true);
+    assert.equal(diagnostic?.value.observation, null, 'A missing browser observer is never fabricated');
+    assert.equal(diagnostic?.value.scope, 'backend-calls-during-snapshot-including-ui');
+    assert(!JSON.stringify(f.evidence).includes(original.message));
+    assert(!f.evidence.some((row) => row.value.observed === true));
+    if (index > 0) assert.equal(f.evidence.at(-1)?.value.proofPhase, phase);
+  });
+}
+
+await test('Host output opens and releases passive observation separately for all three snapshots', async () => {
+  const f = fixture();
+  const observed = observationHandles(f);
+  await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
+  assert.deepEqual(observed.counts(), { attempts: 3, stopped: 3, released: 6, backendCalls: 0 });
+  assert.equal(observed.backend.invoke, observed.original.invoke);
+  assert.equal(observed.backend.getConnections, observed.original.getConnections);
+  assert.deepEqual(f.reads().map((row) => row.read), ['snapshot', 'team.roster.read', ...provedAttempt]);
+});
+
+await test('unavailable passive setup cannot replace a successful original output proof', async () => {
+  const f = fixture();
+  observationHandles(f, () => { throw new Error('TEST private observer installation failure'); });
+  await expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId);
+  assert.equal(f.evidence.at(-1)?.value.observed, true);
+  assert.deepEqual(f.reads().map((row) => row.read), ['snapshot', 'team.roster.read', ...provedAttempt]);
+  assert(!JSON.stringify(f.evidence).includes('private observer'));
+});
+
+await test('passive cleanup failures cannot replace the original snapshot refusal', async () => {
+  const original = new Error('TEST original snapshot refusal');
+  const f = fixture({ beforeSnapshot: (snapshot) => { if (snapshot === 2) throw original; } });
+  const observed = observationHandles(f, undefined, true);
+  await assert.rejects(
+    expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId),
+    (error: unknown) => error === original
+  );
+  assert.equal(observed.backend.invoke, observed.original.invoke);
+  assert.equal(observed.backend.getConnections, observed.original.getConnections);
+  assert.equal(f.evidence.at(-1)?.value.proofPhase, 'opening-snapshot');
+  assert(!JSON.stringify(f.evidence).includes('private diagnostic'));
+  assert(!JSON.stringify(f.evidence).includes('private handle'));
+});
+
+await test('a diagnostic installation finishing after the proof deadline cannot start a new snapshot', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  let advanced = false;
+  const f = fixture({ beforeRuntimeRead: () => {
+    if (!advanced) {
+      advanced = true;
+      t.mock.timers.tick(POLL_TIMEOUT_MS - 10);
+    }
+  } });
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const observed = observationHandles(f, async (attempt) => {
+    if (attempt === 2) { entered.resolve(); await gate.promise; }
+  });
+  const pending = expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
+    .then(() => ({ error: undefined }), (error: unknown) => ({ error }));
+  try {
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('The proof finished before opening snapshot observation')),
+    ]);
+    t.mock.timers.tick(10);
+    const outcome = await pending;
+    assert.match(String(outcome.error), /Timed out/);
+    gate.resolve();
+    await flush();
+    assert.deepEqual(f.reads().map((row) => row.read), [
+      'snapshot', 'team.roster.read', 'command.lookup', 'runtime.read',
+    ]);
+    assert.equal(observed.counts().backendCalls, 0);
+    assert.equal(observed.counts().stopped, 2);
+    assert.equal(observed.backend.invoke, observed.original.invoke);
+    assert.equal(observed.backend.getConnections, observed.original.getConnections);
+    assert(!f.evidence.some((row) => row.value.observed === true));
+  } finally { gate.resolve(); }
+});
+
 const runtimeChanges = [
   [
     'run',
@@ -294,19 +429,19 @@ const runtimeChanges = [
   [
     'generation',
     (value: TeamAgentRuntimeSnapshot) => {
-      value.members['team-lead']!.runtimeGeneration = 'successor';
+      value.members['team-lead'].runtimeGeneration = 'successor';
     },
   ],
   [
     'provider',
     (value: TeamAgentRuntimeSnapshot) => {
-      value.members['team-lead']!.providerId = 'anthropic';
+      value.members['team-lead'].providerId = 'anthropic';
     },
   ],
   [
     'model',
     (value: TeamAgentRuntimeSnapshot) => {
-      value.members['team-lead']!.runtimeModel = 'other/model';
+      value.members['team-lead'].runtimeModel = 'other/model';
     },
   ],
   [
@@ -419,12 +554,12 @@ await test('Host output requires a unique terminal native input, complete text a
   for (const changed of [
     { ...activity, gap: { reason: 'retention' as const } },
     { ...activity, events: [] },
-    { ...activity, events: [{ ...activity.events[0]!, inputId: 'earlier-input' }] },
+    { ...activity, events: [{ ...activity.events[0], inputId: 'earlier-input' }] },
     {
       ...activity,
       events: [
         {
-          ...activity.events[0]!,
+          ...activity.events[0],
           data: {
             kind: 'text' as const,
             messageRef: 'native-assistant',
@@ -439,7 +574,7 @@ await test('Host output requires a unique terminal native input, complete text a
       ...activity,
       events: [
         {
-          ...activity.events[0]!,
+          ...activity.events[0],
           data: {
             kind: 'thinking' as const,
             messageRef: 'native-assistant',
@@ -454,7 +589,7 @@ await test('Host output requires a unique terminal native input, complete text a
       ...activity,
       events: [
         {
-          ...activity.events[0]!,
+          ...activity.events[0],
           data: {
             kind: 'text' as const,
             messageRef: 'native-assistant',
@@ -670,7 +805,7 @@ await test('a late response rename retains only an observation, never a qualifie
     gate.resolve();
     await flush();
     assert.equal(responseName, 'runtime-response-observation-team-lead-' + expected.token + '.json');
-    const observation = written.get(responseName!) as { diagnosticOnly: boolean; qualification: string };
+    const observation = written.get(responseName) as { diagnosticOnly: boolean; qualification: string };
     assert.equal(observation.diagnosticOnly, true);
     assert.equal(observation.qualification, 'requires-passed-journey');
     assert(!written.has('runtime-response-team-lead-' + expected.token + '.json'));

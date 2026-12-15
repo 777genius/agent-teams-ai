@@ -5,13 +5,20 @@ import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/c
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import {
   HOST_RUNTIME_POLL_PAUSE_MS,
+  invoke,
   invokeBounded,
   poll,
   POLL_TIMEOUT_MS,
   withDeadline,
   type DesktopFixture,
+  type Page,
 } from './support.mts';
 import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
+import {
+  installHostRuntimeReadTiming,
+  type HostRuntimeReadTimingObserver,
+  type HostRuntimeReadTimingSnapshot,
+} from './runtimeReadDiagnostics.mts';
 
 import type {
   BackendActivitySnapshot,
@@ -19,7 +26,6 @@ import type {
   BackendOperationResult,
   BackendRuntimeSnapshot,
 } from '../../../src/features/agent-backend/contracts/operations.ts';
-import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
 import type { TeamAgentRuntimeSnapshot } from '../../../src/shared/types/team.ts';
 
 export interface HostRuntimeOutput {
@@ -27,6 +33,69 @@ export interface HostRuntimeOutput {
   memberId: string;
   generation: string;
   token: string;
+}
+
+interface ObservationHandle<T> {
+  evaluate<R>(read: (value: T) => R): Promise<R>;
+  evaluateHandle<R>(read: (value: T) => R): Promise<ObservationHandle<R>>;
+  dispose(): Promise<void>;
+}
+
+function releaseObservationHandle(handle: ObservationHandle<unknown>): void {
+  // Handle both a synchronous adapter throw and an asynchronous disposal failure.
+  void Promise.resolve().then(() => handle.dispose()).catch(() => undefined);
+}
+
+/** TEST observation of the same mutable renderer adapter; never makes a backend request. */
+async function observeRuntimeReads(page: Page) {
+  const observedPage = page as Page & {
+    evaluateHandle?: (read: () => Promise<unknown>) => Promise<ObservationHandle<unknown>>;
+  };
+  try {
+    if (typeof observedPage.evaluateHandle !== 'function') return undefined;
+  } catch { return undefined; }
+  let accepting = true;
+  const installing = (async () => {
+    const backend = await observedPage.evaluateHandle!(async () => {
+      const modulePath = '/api/index.ts';
+      const { api } = (await import(modulePath)) as { api: { agentBackend: unknown } };
+      return api.agentBackend;
+    });
+    try {
+      const observer = await backend.evaluateHandle(installHostRuntimeReadTiming);
+      if (accepting) return observer;
+      // A late diagnostic installation cannot leave a wrapper in the next proof.
+      try { await observer.evaluate((value) => value.stop()); }
+      finally { releaseObservationHandle(observer); }
+      return undefined;
+    } finally {
+      releaseObservationHandle(backend);
+    }
+  })();
+  try {
+    return await withDeadline('passive runtime read observation', () => installing, 5_000);
+  } catch {
+    return undefined;
+  } finally {
+    accepting = false;
+  }
+}
+
+async function finishRuntimeReadObservation(
+  observer: ObservationHandle<HostRuntimeReadTimingObserver> | undefined
+): Promise<HostRuntimeReadTimingSnapshot | undefined> {
+  if (!observer) return undefined;
+  try {
+    return await withDeadline(
+      'passive runtime read observation',
+      () => observer.evaluate((value) => value.stop()),
+      5_000
+    );
+  } catch {
+    return undefined;
+  } finally {
+    releaseObservationHandle(observer);
+  }
 }
 
 function originalDelivery(expected: HostRuntimeOutput, receipt: BackendCommandReceipt) {
@@ -116,9 +185,52 @@ export async function expectHostOutput(
 ): Promise<void> {
   const handle = { handleId: parseHostTeamSelectionKey(team) };
   assert(typeof messageId === 'string' && messageId.trim() === messageId && messageId.length > 0);
-  const snapshot = () =>
-    invokeBounded<TeamAgentRuntimeSnapshot>(desktop.page, 'teams', 'getTeamAgentRuntime', team);
-  const initial = await snapshot();
+  let proofPhase = 'initial-snapshot';
+  let snapshotTiming: {
+    phase: string;
+    diagnosticOnly: true;
+    scope: 'backend-calls-during-snapshot-including-ui';
+    observation: HostRuntimeReadTimingSnapshot | null;
+  } | undefined;
+  const snapshot = async (
+    phase: 'initial-snapshot' | 'opening-snapshot' | 'closing-snapshot',
+    checkProof?: () => void
+  ) => {
+    proofPhase = phase;
+    const deadline = Date.now() + 30_000;
+    const elapsedDeadline = performance.now() + 30_000;
+    let active = true;
+    let observer: ObservationHandle<HostRuntimeReadTimingObserver> | undefined;
+    let failed = false;
+    try {
+      // The unchanged API deadline includes passive setup; no observation extends the read.
+      return await withDeadline('teams.getTeamAgentRuntime', async () => {
+        observer = await observeRuntimeReads(desktop.page);
+        checkProof?.();
+        if (!active || Date.now() >= deadline || performance.now() >= elapsedDeadline)
+          throw new Error('Timed out: teams.getTeamAgentRuntime');
+        return invoke<TeamAgentRuntimeSnapshot>(
+          desktop.page, 'teams', 'getTeamAgentRuntime', team
+        );
+      }, 30_000);
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      active = false;
+      snapshotTiming = {
+        phase,
+        diagnosticOnly: true,
+        scope: 'backend-calls-during-snapshot-including-ui',
+        observation: (await finishRuntimeReadObservation(observer)) ?? null,
+      };
+      if (failed)
+        await retainDiagnosticEvidence(
+          desktop, `runtime-snapshot-failed-${member}.json`, () => snapshotTiming
+        );
+    }
+  };
+  const initial = await snapshot('initial-snapshot');
   const selected = initial.members[member];
   let witness: Record<string, unknown> = {
     schemaVersion: 1,
@@ -180,12 +292,13 @@ export async function expectHostOutput(
     | Pick<BackendRuntimeSnapshot, 'attached' | 'nativeReady' | 'custody' | 'sealed' | 'diagnostic'>
     | undefined;
   try {
+    proofPhase = 'roster';
     const value = await read('team.roster.read');
     assert(value && 'members' in value && 'removedMembers' in value);
-    const roster = value as BackendRosterConfiguration;
+    const roster = value;
     const matches = roster.members.filter((entry) => entry.name === member);
     assert.equal(matches.length, 1, 'The original roster must select exactly one participant');
-    const expected = { messageId, memberId: matches[0]!.memberId, generation, token };
+    const expected = { messageId, memberId: matches[0].memberId, generation, token };
     const payload = { memberId: expected.memberId, expectedGeneration: generation };
     const label = `actual ${member} Host response fidelity`;
     const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -228,7 +341,7 @@ export async function expectHostOutput(
       const value = await read('runtime.read', payload);
       requireCurrentPoll();
       assert(value && 'inputs' in value && 'generation' in value);
-      const runtime = value as BackendRuntimeSnapshot;
+      const runtime = value;
       lastRuntime = {
         attached: runtime.attached,
         nativeReady: runtime.nativeReady,
@@ -246,11 +359,13 @@ export async function expectHostOutput(
           attempts++;
           // A delivered receipt can still be executing. Observe only the exact original member
           // until its input succeeds, so pending inference does not compete with full team reads.
+          proofPhase = 'delivery';
           const receipt = await lookup();
           if (!receipt) return false;
           const delivery = originalDelivery(expected, receipt);
           if (!delivery) return false;
           inputId = delivery.inputId;
+          proofPhase = 'terminal-candidate';
           const candidate = await runtimeRead();
           if (!hasTerminalOriginalInput(expected, inputId, candidate)) {
             witness = {
@@ -270,23 +385,27 @@ export async function expectHostOutput(
           }
           // No preliminary read qualifies output. A terminal candidate enters the unchanged
           // fresh whole-run opening/closing bracket and re-reads the original member and receipt.
-          const opening = await snapshot();
+          const opening = await snapshot('opening-snapshot', requireCurrentPoll);
           requireCurrentPoll();
           assertSameRuntime(opening);
+          proofPhase = 'bracket-runtime';
           const runtime = await runtimeRead();
           requireCurrentPoll();
+          proofPhase = 'activity';
           const value = await read('runtime.activity.snapshot', payload);
           requireCurrentPoll();
           assert(value && 'latest' in value && 'events' in value);
-          const activity = value as BackendActivitySnapshot;
+          const activity = value;
           const observed = hasHostRuntimeOutput(expected, receipt, runtime, activity);
+          proofPhase = 'closing-delivery';
           assert.deepEqual(
             await lookup(),
             receipt,
             'The original message receipt must remain unchanged'
           );
+          proofPhase = 'closing-runtime';
           const current = await runtimeRead();
-          const closing = await snapshot();
+          const closing = await snapshot('closing-snapshot', requireCurrentPoll);
           requireCurrentPoll();
           assertSameRuntime(closing);
           const stillObserved = hasHostRuntimeOutput(expected, receipt, current, activity);
@@ -315,6 +434,7 @@ export async function expectHostOutput(
     }
     // A rename submitted on time may finish after expiry. Keep its activity
     // witness separate from the failure receipt, which must remain authoritative.
+    proofPhase = 'evidence';
     await writeProof(`runtime-output-activity-${member}-${token}.json`, {
       stage: 'activity', ...witness,
     });
@@ -342,6 +462,8 @@ export async function expectHostOutput(
       stage: 'failed',
       ...witness,
       attempts,
+      proofPhase,
+      snapshotTiming: snapshotTiming ?? null,
       lastRuntime: lastRuntime ?? null,
       errorClass:
         error instanceof Error && ['Error', 'AssertionError', 'TypeError'].includes(error.name)

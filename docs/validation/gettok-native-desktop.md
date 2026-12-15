@@ -186,3 +186,38 @@ This executor isolates localhost namespaces per command. Therefore PostgreSQL, R
 The earlier local executor rejected AF_UNIX socket creation. A real authenticated nonce-TCP D-Bus session could run, but GNOME Keyring could not bind its required control socket. Real Qt qdbus successfully listed names over authenticated TCP. Official KeePassXC 2.7.10, built with Secret Service support, did not register its service in either an offscreen Qt run or an authenticated TCP Xorg display. Further local workarounds were stopped. The joined gate therefore runs on a normal genuine GNOME Keyring runner; the successful CI pair is recorded above. No mock encryption, forced `basic_text`, patched keyring or claimed OS-keychain pass is permitted.
 
 The joined test must fail clearly if the actual selected backend is unavailable or plaintext. Keep the incomplete gate visible until a runner with genuine supported secure storage executes the chain.
+
+## Current Host read timeout investigation — 2026-12-15
+
+**PRE, M02/M08 native response after a secure cold restart.** The original
+[run 49461701942](https://github.com/777genius/agent-teams-ai/actions/runs/49461701942)
+on Desktop `3c3dad79e83d724e589c52f8cd4543cf2f1dc2d2` and GetTok
+`965155b898ad4001d7426970c56220303b7306b2` failed at
+`teams.getTeamAgentRuntime` after its existing 30-second deadline. The earlier
+Standard USD 3 + 2 settlements and tool roundtrip passed; the final financial
+and SQL qualification did not. The retained artifact `16849634940` has SHA-256
+`2cfc9c0523381cf014403e4526a91a389434100c9c29e13d5701d87ad98f7cc6`.
+
+The original evidence identifies a fresh whole-team snapshot during the detached
+member's output proof, but does not distinguish the opening and closing reads
+or their underlying Host operations. Small actual Host/store fixtures did not
+reproduce the 30-second failure. No product performance fix is established.
+
+The nearest correction is passive harness evidence: label the existing proof
+phases and observe the original renderer backend calls, preserving their exact
+arguments, receiver, Promise, result and refusal. Keep only bounded operation
+names, timings and concurrency counts, without private payloads. Calls in that
+window may also belong to ordinary UI refreshes; they are not independently
+attributed to the proof. Restore only the observer's own wrappers after capture.
+Check transparency, failures, bounds, privacy and cleanup with deferred original
+calls, then run the unchanged native journey on the resulting exact source pair.
+All original 30-second/300-second/parent deadlines, fresh whole-team brackets,
+generation/authority checks and financial assertions remain required.
+
+The reviewed diagnostic change passed all **514/514** existing joined-harness
+tests including 21 added cases, with no failures or skips. Its owning Desktop
+E2E TypeScript graph, changed-file typed lint (zero errors; two existing member-key
+lookup warnings), and source-size guard passed. Independent review also
+required and verified that observer setup completing after the parent deadline
+cannot dispatch another snapshot. These are harness validation results, not a
+native financial PASS; the new exact-pair run remains required.
