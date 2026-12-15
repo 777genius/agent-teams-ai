@@ -567,7 +567,8 @@ export default defineConfig({
   lastUpdated: true,
   sitemap: {
     hostname: docsUrl,
-    lastmodDateOnly: true
+    // Shallow CI checkouts do not preserve each page's actual Git history.
+    transformItems: (items) => items.map((item) => ({ ...item, lastmod: undefined }))
   },
   head: [
     ["link", { rel: "icon", type: "image/png", href: `${base}logo-192.png` }],
