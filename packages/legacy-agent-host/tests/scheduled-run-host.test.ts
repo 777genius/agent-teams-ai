@@ -491,7 +491,7 @@ test('independent schedules run concurrently and cancelling one preserves the or
 });
 
 
-test('actual pinned SDK standalone run completes, cancels and survives cold replay without mutating the Team recipe', {
+for (const template of [false, true]) test(`actual pinned SDK ${template ? 'template' : 'member'} standalone run completes, cancels and survives cold replay without mutating the Team recipe`, {
   skip: process.platform === 'win32' ? 'POSIX TEST shebang; actual Windows custody has its separate native gate' : false,
   timeout: 90_000,
 }, async t => {
@@ -536,6 +536,10 @@ test('actual pinned SDK standalone run completes, cancels and survives cold repl
       nativeOptions: { permissionMode: 'default', settingSources: [], effort: 'low', fastMode: false },
       limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500,
         pendingInteractions: 4, timeoutMs: 20_000 } }] } };
+  if (template) {
+    profile.runtime!.providerTemplates = profile.runtime!.members.map(value => structuredClone(value));
+    profile.runtime!.members = [];
+  }
   const profilePath = join(root, 'profile.json');
   writeFileSync(profilePath, JSON.stringify(profile), { mode: 0o600, flag: 'wx' });
   const profileHash = await fileHash(profilePath);
@@ -599,7 +603,11 @@ test('actual pinned SDK standalone run completes, cancels and survives cold repl
   const read = (runId: string) => rpc<ScheduledRunSnapshot>('schedule.run.read', { runId, scheduleId: 'TEST-legacy-schedule' });
   const done = request('TEST-sdk-done', 'TEST_UI_STANDALONE_DONE');
   await rpc('schedule.run.start', done, done.runId);
-  await wait(async () => (await read(done.runId)).phase === 'completed');
+  await wait(async () => {
+    const observed = await read(done.runId);
+    assert.notEqual(observed.phase, 'held', 'original standalone must not become held before completion');
+    return observed.phase === 'completed';
+  });
   const completed = await read(done.runId);
   assert.equal(completed.cleanup, 'confirmed'); assert.equal(completed.result?.exitCode, 0);
   assert.equal(completed.result?.summary, 'TEST standalone complete');
@@ -626,23 +634,27 @@ test('actual pinned SDK standalone run completes, cancels and survives cold repl
   assert.equal(launches.length, 2); assert.ok(launches.every(row => row.parentPid === host.child.pid));
   await wait(() => launches.every(row => !present(Number(row.pid))));
 
-  // The original Team recipe stays persistent/manual and still accepts original rich Composer input.
-  const opened = await rpc<{ nativeReady: boolean }>('runtime.open', { memberId: 'alice-id' }, 'TEST-open-original-team');
-  assert.equal(opened.nativeReady, true, JSON.stringify(opened));
-  const commandId = 'TEST-rich-composer-input';
-  const sent = await rpc<{ effects: { deliveryId: string } }>('team.execute', {
-    operation: 'message.send', payload: { to: 'alice', text: 'TEST_UI_BOOT', messageId: commandId, actionMode: 'do' },
-  }, commandId);
-  type View = { phase: string; custody: string; inputs: { inputId: string; phase: string; terminal?: string }[] };
-  const teamRead = () => rpc<View>('runtime.read', { memberId: 'alice-id' });
-  await wait(async () => (await teamRead()).inputs.some(row => row.inputId === sent.effects.deliveryId && row.terminal === 'succeeded'));
-  const rich = journal().filter(row => row.event === 'input' && row.marker === 'TEST_UI_BOOT');
-  assert.equal(rich.length, 1); assert.equal(rich[0]!.wrapped, true);
-  assert.equal(journal().filter(row => row.event === 'mcp-connected').length, 1);
-  const stopped = await rpc<View>('runtime.stop', { memberId: 'alice-id' }, 'TEST-stop-original-team');
-  assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+  // The exact-member baseline still proves its original rich Composer input. A template is not
+  // an allocated Team member; both standalone variants must leave the original roster untouched.
+  assert.deepEqual(await rpc('team.roster.read', {}), roster);
+  if (!template) {
+    const opened = await rpc<{ nativeReady: boolean }>('runtime.open', { memberId: 'alice-id' }, 'TEST-open-original-team');
+    assert.equal(opened.nativeReady, true, JSON.stringify(opened));
+    const commandId = 'TEST-rich-composer-input';
+    const sent = await rpc<{ effects: { deliveryId: string } }>('team.execute', {
+      operation: 'message.send', payload: { to: 'alice', text: 'TEST_UI_BOOT', messageId: commandId, actionMode: 'do' },
+    }, commandId);
+    type View = { phase: string; custody: string; inputs: { inputId: string; phase: string; terminal?: string }[] };
+    const teamRead = () => rpc<View>('runtime.read', { memberId: 'alice-id' });
+    await wait(async () => (await teamRead()).inputs.some(row => row.inputId === sent.effects.deliveryId && row.terminal === 'succeeded'));
+    const rich = journal().filter(row => row.event === 'input' && row.marker === 'TEST_UI_BOOT');
+    assert.equal(rich.length, 1); assert.equal(rich[0]!.wrapped, true);
+    assert.equal(journal().filter(row => row.event === 'mcp-connected').length, 1);
+    const stopped = await rpc<View>('runtime.stop', { memberId: 'alice-id' }, 'TEST-stop-original-team');
+    assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+  }
   const counts = () => ['input', 'launch'].map(event => journal().filter(row => row.event === event).length);
-  const beforeCold = counts(); assert.deepEqual(beforeCold, [3, 3]);
+  const beforeCold = counts(); assert.deepEqual(beforeCold, template ? [2, 2] : [3, 3]);
   await host.close();
   host = open(); await host.rpc('host.handshake', { protocolVersion: 1 });
   for (const [input, phase] of [[done, 'completed'], [held, 'interrupted']] as const) {

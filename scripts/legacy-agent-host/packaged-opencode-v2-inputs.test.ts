@@ -328,9 +328,12 @@ test('initial packaged relocation retries only the same directory into its empty
 
 test('packaged cancellation restores inputs only after original native cleanup is attested',
   { skip: process.version !== 'v24.21.0', timeout: 60_000 }, async t => {
-  for (const disposition of ['clean-error', 'timeout-clean', 'unknown'] as const) await t.test(disposition, async t => {
-    const f = await fixture(t), repo = join(f.root, 'TEST-checkout');
-    await mkdir(repo);
+  const cases = [false, true].flatMap(nested =>
+    (['clean-error', 'timeout-clean', 'unknown'] as const).map(disposition => ({ nested, disposition })));
+  for (const { nested, disposition } of cases) await t.test(`${nested ? 'nested' : 'root'}-${disposition}`, async t => {
+    const f = await fixture(t), workspace = join(f.root, 'TEST-workspace');
+    const repo = nested ? join(workspace, 'packaged-source') : workspace;
+    await mkdir(repo, { recursive: true });
     // This tiny tracked TEST checkout contains only the runner's immutable inputs.
     // It never starts Host, Bun, a provider or an Electron application.
     for (const name of ['scripts/legacy-agent-host/run-packaged-opencode-v2.ts',
@@ -388,7 +391,7 @@ throw new Error('TEST-injected-harness-failure');`);
     const receiptPath = join(f.root, 'TEST-restoration.json');
     const result = spawnSync(process.execPath, [join(repo, 'scripts/legacy-agent-host/run-packaged-opencode-v2.ts'),
       'release/TEST-App', f.manifest.platform], { cwd: f.root, encoding: 'utf8', timeout: 25_000,
-      env: { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: repo, RUNNER_TEMP: f.root,
+      env: { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: workspace, RUNNER_TEMP: f.root,
         OPENCODE_V2_TEST_SOURCE_HEAD: f.manifest.sourceHead, OPENCODE_V2_PACKAGED_HARNESS: harness,
         OPENCODE_V2_PACKAGED_MANIFEST_SHA256: f.capture.manifestSha256,
         OPENCODE_V2_PACKAGED_RECEIPT: receiptPath } });
@@ -426,6 +429,8 @@ throw new Error('TEST-injected-harness-failure');`);
       assert.equal(receipt.sourceRestored, false); assert.equal(receipt.bundleRestored, false);
       assert.equal(receipt.legacyRuntimeRestored, false);
       await assert.rejects(realpath(repo), { code: 'ENOENT' });
+      if (nested) assert.equal(await realpath(workspace), workspace,
+        'Actions working directory remains available while original source stays hidden');
       await assert.rejects(realpath(originalBundle), { code: 'ENOENT' });
       assert.equal(await readFile(join(receipt.retainedInputs.root, 'TEST-retained-legacy-runtime/TEST-retained'), 'utf8'), 'TEST-legacy-preserved');
       assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: receipt.retainedInputs.hiddenSource, encoding: 'utf8' }).trim(), f.manifest.sourceHead);

@@ -11,6 +11,7 @@ import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { NativeCoordinationFixture } from './fixtures/native-opencode-team/coordination-probe.ts';
 import { record } from './fixtures/native-claude-team/model.ts';
 import { fileHash, nativeHostEnvironment, startHost, treeHash, writeNativeFailureReceipt } from './fixtures/native-host.ts';
+import { createPackagedLifecycleDiagnostics } from './fixtures/native-opencode-team/packaged-lifecycle-diagnostics.ts';
 import { CONTEXT_MARKER, startOpenCodeModel } from './fixtures/native-opencode-team/model.ts';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
 import { readNativeMessageMedia, uploadNativeMessageMedia } from './fixtures/native-message-media.ts';
@@ -153,8 +154,13 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
   const phaseElapsedMs: Record<string, number> = {};
   const completeStep = (step: string) => { steps.push(step); phaseElapsedMs[step] = elapsedMs(); };
   let host: ReturnType<typeof startHost> | undefined;
+  let hostEpoch = 0;
+  const packagedLifecycle = packaged ? createPackagedLifecycleDiagnostics() : undefined;
   // TEST cancellation retains the original Host's existing cleanup owner.
-  const cancelOriginalHost = () => { host?.child.stdin.end(); };
+  const cancelOriginalHost = () => {
+    packagedLifecycle?.mark('cancellation-observed', hostEpoch);
+    host?.child.stdin.end();
+  };
   signal?.addEventListener('abort', cancelOriginalHost, { once: true });
   let model: Awaited<ReturnType<typeof startOpenCodeModel>> | undefined;
   let coordination: NativeCoordinationFixture | undefined;
@@ -172,7 +178,6 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
   let originalProfiledHost: ReturnType<typeof startHost> | undefined;
   let coldProfiledHost: ReturnType<typeof startHost> | undefined;
   let coldHostClosed = false;
-  let hostEpoch = 0;
   let windowsShellSha256: string | undefined;
   const cleanupErrors: unknown[] = [];
   const digests = {
@@ -320,12 +325,14 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
       const cpuEpoch = epoch === 1 ? 1 : epoch === 2 && process.platform === 'win32' ? 2 : undefined;
       const child = startHost({ node, entry, root, profile: profilePath,
         profileHash: createHash('sha256').update(bytes).digest('hex'),
+        ...(packagedLifecycle ? { onDiagnostic: (chunk: Buffer) => packagedLifecycle.accept(chunk, epoch) } : {}),
         ...(passive ? { testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch),
           ...(cpuEpoch !== undefined ? { testCpuProfile: true as const,
             ...(cpuEpoch === 2 ? { testCpuProfileEpoch: 2 as const } : {}),
             ...(process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)
               ? { testCpuProfileIntervalUs: 50_000 as const } : {}) } : {}) } : {}) });
+      packagedLifecycle?.observe(child.child, epoch);
       if (passive && epoch === 1) originalProfiledHost = child;
       if (passive && cpuEpoch === 2) {
         coldProfiledHost = child;
@@ -445,6 +452,7 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     completeStep('checkpoint_and_original_host_native_cleanup_confirmed');
     await writeFile(projectPath, originalProjectConfig, { mode: 0o600 });
     const callsBefore = model.observations.length;
+    packagedLifecycle?.mark('cold-recover-started', hostEpoch + 1);
     host = start(); await host.rpc('host.handshake', { protocolVersion: 1 });
     for (const [index, command] of commands.entries()) {
       assert.deepEqual(await host.rpc('team.lookup', command), originals[index]);
@@ -457,10 +465,13 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     assert.equal(inputs.length, 2);
     assert.deepEqual(inputs.map(input => input.inputId), inputIds);
     assert.ok(inputs.every(input => input.phase === 'terminal' && input.terminal === 'succeeded'));
+    packagedLifecycle?.mark('cold-recover-settled', hostEpoch);
+    packagedLifecycle?.mark('cold-restore-started', hostEpoch);
     const restored = await host.rpc('runtime.restore', envelope('TEST-restore', {
       memberId: 'carol-id', reference: record(checkpoint.value).reference,
       expectedGeneration: record(opened.value).generation,
     }), 180_000);
+    packagedLifecycle?.mark('cold-restore-settled', hostEpoch);
     assert.equal(restored.ok, true, JSON.stringify(restored));
     assert.equal(record(restored.value).nativeReady, true);
     assert.notEqual(record(restored.value).generation, record(opened.value).generation);
@@ -481,6 +492,7 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     passed = true;
   } catch (error) { originalFailure = error; }
   finally {
+    packagedLifecycle?.mark('cleanup-started', hostEpoch);
     try {
       if (host) { try { await host.close(); } finally { hosts.push(host.facts()); } }
     } catch (error) { cleanupErrors.push(error); }
@@ -489,6 +501,8 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
     if (coordination?.evidence.status === 'INCOMPLETE' && coordination.evidence.cleanup !== true)
       cleanupErrors.push(new Error('Original coordination cleanup unconfirmed'));
     cleanup = cleanupErrors.length === 0;
+    packagedLifecycle?.mark('cleanup-settled', hostEpoch);
+    const packagedLifecycleObservation = packagedLifecycle?.stop();
     const originalHostCpu = await passiveModule?.readOriginalHostCpuProfile(originalProfiledHost?.testCpuProfilePath,
       originalProfiledHost !== undefined &&
       (originalProfiledHost.child.exitCode !== null || originalProfiledHost.child.signalCode !== null),
@@ -511,6 +525,7 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
         steps, cleanup, phaseElapsedMs, elapsedMs: elapsedMs(), cancelled: signal?.aborted === true,
         inputObservation: { windows: inputObservationWindows, reads: inputReadCount, last: lastInputProgress ?? null },
         launchObservation: { openElapsedMs: originalOpenElapsedMs ?? null, afterOpen: originalLaunchProgress ?? null },
+        ...(packagedLifecycleObservation ? { packagedLifecycleObservation } : {}),
         ...(passive ? { passiveNativeDiagnostics: passive.entries,
           originalHostCpu: { epoch: 1, scope: 'original-source-host-including-cleanup', ...originalHostCpu } } : {}),
         ...(coldHostCpu ? { coldHostCpu: { epoch: 2, scope: 'original-cold-host-including-cleanup',

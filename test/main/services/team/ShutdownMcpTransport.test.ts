@@ -126,6 +126,7 @@ function bridgeResolver(env: Record<string, string>, overrides: Record<string, u
     bridgeEnv: env,
     getTeamControlApiBaseUrl: () => 'http://127.0.0.1:41000',
     useHttpMcpBridge: true,
+    legacyMcpStdio: false,
     agentTeamsMcpHttpServer: server,
     ensureOpenCodeRuntimeBinaryEnv: vi.fn().mockResolvedValue(undefined),
     ensureOpenCodeLocalMcpLaunchEnv: vi.fn().mockResolvedValue(undefined),
@@ -140,6 +141,139 @@ function bridgeResolver(env: Record<string, string>, overrides: Record<string, u
 }
 
 describe('shutdown MCP transport authority', () => {
+  it.each([true, false])(
+    'keeps the original Main bridge recipe through readiness/launch/send/Stop (Host=%s)',
+    async (legacyMcpStdio) => {
+      const env = hostEnv();
+      const original = { ...env };
+      const revokeApp = server.appContext.bind(env, true);
+      const live = vi.spyOn(server, 'getCurrentHandle').mockReturnValue(handle);
+      const start = vi.spyOn(server, 'ensureStarted').mockResolvedValue(handle);
+      const bound = {
+        AGENT_TEAMS_BOUND_CONTROL_URL: 'http://127.0.0.1:41000',
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-retained"}',
+      };
+      const revokeEnvironment = configureDesktopMcpEnvironment(() => bound);
+      const resolveEnv = bridgeResolver(env, {
+        legacyMcpStdio,
+        refreshDesktopBridgeEnvironment,
+      }) as NonNullable<
+        ConstructorParameters<typeof OpenCodeBridgeCommandClient>[0]['envProvider']
+      >;
+      try {
+        for (const command of [
+          'opencode.readiness',
+          'opencode.launchTeam',
+          'opencode.sendMessage',
+          'opencode.stopTeam',
+        ] as const) {
+          const actual = await resolveEnv(command);
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_COMMAND).toBe(
+            original.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_COMMAND
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ARGS_JSON).toBe(
+            original.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ARGS_JSON
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENTRY).toBe(
+            original.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENTRY
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL).toBe(
+            legacyMcpStdio
+              ? undefined
+              : buildOpenCodeAppScopedMcpUrl(handle.url, 'review-host', profile)
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL_HASH).toBe(
+            legacyMcpStdio ? undefined : handle.urlHash
+          );
+          expect(actual).toMatchObject(bound);
+          const child: unknown = JSON.parse(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENV_JSON!);
+          expect(child).toMatchObject({
+            ...bound,
+            AGENT_TEAMS_MCP_CLAUDE_DIR: getClaudeBasePath(),
+            CLAUDE_TEAM_APP_INSTANCE_ID: 'review-host',
+            CLAUDE_TEAM_APP_PROFILE_SCOPE: profile,
+          });
+          for (const key of [
+            'AGENT_TEAMS_MCP_REGISTRATION_TOKEN',
+            'AGENT_TEAMS_MCP_BRIDGE_TOKEN',
+          ]) {
+            expect(actual).not.toHaveProperty(key);
+            expect(child).not.toHaveProperty(key);
+          }
+        }
+        expect(start).toHaveBeenCalledTimes(legacyMcpStdio ? 0 : 4);
+        if (legacyMcpStdio) expect(env).toEqual(original);
+      } finally {
+        revokeEnvironment();
+        revokeApp();
+        start.mockRestore();
+        live.mockRestore();
+      }
+    }
+  );
+
+  it('refreshes the retained stdio root and refuses a revoked context before dispatch', async () => {
+    const env = {
+      ...hostEnv(),
+      AGENT_TEAMS_MCP_CLAUDE_DIR: '/sandbox/old',
+      AGENT_TEAMS_RUNTIME_TURN_SETTLED_SPOOL_ROOT: '/sandbox/old/spool',
+    };
+    const original = { ...env };
+    const current = {
+      AGENT_TEAMS_MCP_CLAUDE_DIR: '/sandbox/new',
+      CLAUDE_TEAM_APP_INSTANCE_ID: 'review-host',
+      CLAUDE_TEAM_APP_PROFILE_SCOPE: 'b'.repeat(64),
+    };
+    const root = vi.spyOn(pathDecoder, 'getClaudeBasePath').mockReturnValue('/sandbox/new');
+    const teams = vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue('/sandbox/new/teams');
+    const spool = vi
+      .spyOn(memberWorkSync, 'buildMemberWorkSyncRuntimeTurnSettledEnvironment')
+      .mockResolvedValue({ AGENT_TEAMS_RUNTIME_TURN_SETTLED_SPOOL_ROOT: '/sandbox/new/spool' });
+    const live = vi.spyOn(server, 'getCurrentHandle').mockReturnValue(handle);
+    const start = vi.spyOn(server, 'ensureStarted').mockResolvedValue(handle);
+    const revokeApp = server.appContext.bind(current, true);
+    let available = true;
+    const revokeEnvironment = configureDesktopMcpEnvironment(() => {
+      if (!available) throw new Error('Desktop MCP control context is unavailable');
+      return {
+        AGENT_TEAMS_BOUND_CONTROL_URL: 'http://127.0.0.1:41000',
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-current-root"}',
+      };
+    });
+    const resolveEnv = bridgeResolver(env, {
+      legacyMcpStdio: true,
+      refreshDesktopBridgeEnvironment,
+    }) as NonNullable<ConstructorParameters<typeof OpenCodeBridgeCommandClient>[0]['envProvider']>;
+    try {
+      const actual = await resolveEnv('opencode.readiness');
+      expect(actual).toMatchObject({
+        ...current,
+        AGENT_TEAMS_RUNTIME_TURN_SETTLED_SPOOL_ROOT: '/sandbox/new/spool',
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-current-root"}',
+      });
+      expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL).toBeUndefined();
+      expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL_HASH).toBeUndefined();
+      expect(JSON.parse(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENV_JSON!)).toMatchObject({
+        ...current,
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-current-root"}',
+      });
+      expect(env).toEqual(original);
+      available = false;
+      await expect(resolveEnv('opencode.launchTeam')).rejects.toThrow(
+        'Desktop MCP control context is unavailable'
+      );
+      expect(start).not.toHaveBeenCalled();
+    } finally {
+      revokeEnvironment();
+      revokeApp();
+      start.mockRestore();
+      live.mockRestore();
+      spool.mockRestore();
+      teams.mockRestore();
+      root.mockRestore();
+    }
+  });
+
   it.each([false, true])(
     'dispatches startup retirement without control, but refuses launch (HTTP=%s)',
     async (useHttpMcpBridge) => {

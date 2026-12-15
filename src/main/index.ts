@@ -536,6 +536,8 @@ async function createOpenCodeRuntimeAdapterRegistry(
   });
   bridgeEnv.AGENT_TEAMS_MCP_CLAUDE_DIR = getClaudeBasePath();
   const useHttpMcpBridge = isAgentTeamsMcpHttpEnabled(bridgeEnv);
+  // This Main bridge owns legacy teams; selected Host runtimes have separate clients.
+  const legacyMcpStdio = isDesktopAgentBackendSelected();
   assertStartupActive(isShutdownStarted);
   const explicitLocalMcpLaunchEnv = snapshotOpenCodeLocalMcpLaunchEnv(bridgeEnv);
   delete bridgeEnv.ELECTRON_RUN_AS_NODE;
@@ -635,8 +637,12 @@ async function createOpenCodeRuntimeAdapterRegistry(
     envProvider: async (command) => {
       const nextEnv = { ...bridgeEnv };
       await ensureOpenCodeRuntimeBinaryEnv(nextEnv, { includeShellEnv: true });
-      if (!useHttpMcpBridge || command === 'opencode.cleanupStartupHosts') {
+      if (legacyMcpStdio || !useHttpMcpBridge || command === 'opencode.cleanupStartupHosts') {
         await refreshDesktopBridgeEnvironment(nextEnv, command !== 'opencode.cleanupStartupHosts');
+        if (legacyMcpStdio) {
+          delete nextEnv.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL;
+          delete nextEnv.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL_HASH;
+        }
         return nextEnv;
       }
       if (!getTeamControlApiBaseUrl()) throw new Error('Desktop MCP control server is not ready');

@@ -31,6 +31,7 @@ import { dismissOriginalUpdateNotice } from '../../scripts/legacy-agent-host/des
 import { desktopProcessOwnerExpression, readDesktopProcessData } from '../../scripts/legacy-agent-host/desktop-native-process-ui.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { prepareNativeWindowsAppFixture } from './nativeWindowsAppFixture.ts';
+import { collectNativeWindowsAppDiagnostics } from './nativeWindowsAppDiagnostics.ts';
 
 const { fetch, AbortSignal, structuredClone } = globalThis;
 const object = value => {
@@ -673,6 +674,12 @@ try {
     catch (error) { proof.censusObserverFailure = errorText(error); proof.cleanup = false; }
   }
   if (appLog) await new Promise(resolve => appLog.end(resolve));
+  if (primaryError) {
+    try {
+      proof.hostFailureDiagnostics = collectNativeWindowsAppDiagnostics(
+        profileData.userData, Math.min(outerDeadline, activeDeadline));
+    } catch { proof.hostFailureDiagnostics = { status: 'unavailable' }; }
+  }
   try { proof.peer = fixture.peerEvidence(); }
   catch (error) { proof.peerEvidenceFailure = errorText(error); }
   proof.modelRequests = proof.peer?.modelRequests;

@@ -186,6 +186,7 @@ export async function expectHostOutput(
   const handle = { handleId: parseHostTeamSelectionKey(team) };
   assert(typeof messageId === 'string' && messageId.trim() === messageId && messageId.length > 0);
   let proofPhase = 'initial-snapshot';
+  let failureDiagnostic: Promise<void> | undefined;
   let snapshotTiming: {
     phase: string;
     diagnosticOnly: true;
@@ -218,19 +219,31 @@ export async function expectHostOutput(
       throw error;
     } finally {
       active = false;
-      snapshotTiming = {
-        phase,
-        diagnosticOnly: true,
-        scope: 'backend-calls-during-snapshot-including-ui',
-        observation: (await finishRuntimeReadObservation(observer)) ?? null,
+      const captureDiagnostic = async () => {
+        snapshotTiming = {
+          phase,
+          diagnosticOnly: true,
+          scope: 'backend-calls-during-snapshot-including-ui',
+          observation: (await finishRuntimeReadObservation(observer)) ?? null,
+        };
+        if (failed)
+          await retainDiagnosticEvidence(
+            desktop, `runtime-snapshot-failed-${member}.json`, () => snapshotTiming
+          );
       };
-      if (failed)
-        await retainDiagnosticEvidence(
-          desktop, `runtime-snapshot-failed-${member}.json`, () => snapshotTiming
-        );
+      // Let poll receive an already-observed Host error before its deadline. The outer
+      // owner drains this bounded diagnostic after its catch has captured that error.
+      if (failed) failureDiagnostic = captureDiagnostic().catch(() => undefined);
+      else await captureDiagnostic();
     }
   };
-  const initial = await snapshot('initial-snapshot');
+  let initial: TeamAgentRuntimeSnapshot;
+  try {
+    initial = await snapshot('initial-snapshot');
+  } catch (error) {
+    await failureDiagnostic;
+    throw error;
+  }
   const selected = initial.members[member];
   let witness: Record<string, unknown> = {
     schemaVersion: 1,
@@ -458,6 +471,7 @@ export async function expectHostOutput(
       observed: true,
     });
   } catch (error) {
+    await failureDiagnostic;
     await retainDiagnosticEvidence(desktop, witnessName, () => ({
       stage: 'failed',
       ...witness,

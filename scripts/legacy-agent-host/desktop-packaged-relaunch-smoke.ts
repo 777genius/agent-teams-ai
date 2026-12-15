@@ -40,7 +40,9 @@ async function main() {
   const [bundleArgument, pnpmArgument, receiptPath, ...extra] = process.argv.slice(2);
   assert.ok(bundleArgument && pnpmArgument && receiptPath && extra.length === 0);
   const repo = await realpath(resolve(import.meta.dirname, '../..'));
-  assert.equal(await realpath(process.env.GITHUB_WORKSPACE!), repo);
+  const actionsWorkspace = await realpath(process.env.GITHUB_WORKSPACE!);
+  assert.ok(repo === actionsWorkspace || repo === join(actionsWorkspace, 'packaged-source'),
+    'Only the original workspace or its fixed packaged source checkout is admitted');
   const sourceHead = process.env.OPENCODE_V2_TEST_SOURCE_HEAD!;
   assertNativeV1Source(repo, sourceHead);
   const runnerTemp = await realpath(process.env.RUNNER_TEMP!);

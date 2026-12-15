@@ -407,7 +407,8 @@ export function captureScheduledRun(
           held();
         const templateIdentity = captureRuntimeTemplateIdentity(templates);
         const reference = source?.reference;
-        const capture: ScheduledRunCapture = prior ?? {
+        // Compile the same schema order that readback uses for the configuration revision.
+        const capture: ScheduledRunCapture = prior ?? scheduledRunCaptureSchema.parse({
           schemaVersion: 1,
           input: originalInput,
           teamScope: runtimeDigest(scope),
@@ -419,7 +420,7 @@ export function captureScheduledRun(
           recipeIdentity: structuredClone(identity.identity),
           workspaceIdentity,
           capturedAt: new Date().toISOString(),
-        };
+        });
         const effective = compileScheduledRunProfile(profile, team, capture, selected);
         if (!prior) {
           if (Buffer.byteLength(JSON.stringify(capture, null, 2) + '\n') > 512 * 1024)

@@ -222,7 +222,8 @@ function fixture(options: FixtureOptions = {}) {
 function observationHandles(
   f: ReturnType<typeof fixture>,
   beforeInstall?: (attempt: number) => void | Promise<void>,
-  failCleanup = false
+  failCleanup = false,
+  beforeStop?: (attempt: number) => void | Promise<void>
 ) {
   let attempts = 0, stopped = 0, released = 0, backendCalls = 0;
   const backend = {
@@ -242,6 +243,7 @@ function observationHandles(
           return {
             evaluate: async <T,>(read: (value: HostRuntimeReadTimingObserver) => T) => {
               stopped++;
+              await beforeStop?.(stopped);
               const value = await read(observer);
               if (failCleanup) throw new Error('TEST private diagnostic cleanup failure');
               return value;
@@ -380,6 +382,113 @@ await test('passive cleanup failures cannot replace the original snapshot refusa
   assert.equal(f.evidence.at(-1)?.value.proofPhase, 'opening-snapshot');
   assert(!JSON.stringify(f.evidence).includes('private diagnostic'));
   assert(!JSON.stringify(f.evidence).includes('private handle'));
+});
+
+for (const [phase, snapshotIndex, runtimeIndex, delayed] of [
+  ['opening-snapshot', 2, 1, 'stop'],
+  ['closing-snapshot', 3, 3, 'evidence'],
+] as const) {
+  await test(`an original ${phase} refusal survives ${delayed} crossing the parent deadline`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const original = new Error('TEST private original Host refusal before deadline');
+    let runtimeReads = 0;
+    const f = fixture({
+      beforeRuntimeRead: () => {
+        if (++runtimeReads === runtimeIndex) t.mock.timers.tick(POLL_TIMEOUT_MS - 1000);
+      },
+      beforeSnapshot: (snapshot) => { if (snapshot === snapshotIndex) throw original; },
+    });
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const observed = observationHandles(f, undefined, false, async (stop) => {
+      if (delayed === 'stop' && stop === snapshotIndex) {
+        entered.resolve();
+        await gate.promise;
+      }
+    });
+    const persist = f.desktop.evidence;
+    f.desktop.evidence = async (name, value, deadline, signal, elapsedDeadline) => {
+      if (delayed === 'evidence' && name === 'runtime-snapshot-failed-team-lead.json') {
+        entered.resolve();
+        await gate.promise;
+      }
+      return persist(name, value, deadline, signal, elapsedDeadline);
+    };
+    const pending = expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
+      .then(() => ({ error: undefined }), (error: unknown) => ({ error }));
+    try {
+      await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('The failed-snapshot diagnostic did not start')),
+      ]);
+      // Let the original rejection reach poll before its deadline; only diagnostics remain pending.
+      await flush();
+      const readsBeforeExpiry = [...f.reads()];
+      t.mock.timers.tick(1000);
+      await flush();
+      gate.resolve();
+      const outcome = await pending;
+      await flush();
+      assert.equal(outcome.error, original);
+      assert.deepEqual(f.reads(), readsBeforeExpiry, 'Diagnostics cannot dispatch another proof read');
+      assert.equal(f.evidence.at(-1)?.value.stage, 'failed');
+      assert.equal(f.evidence.at(-1)?.value.proofPhase, phase);
+      assert.equal(f.evidence.find(row => row.name === 'runtime-snapshot-failed-team-lead.json')?.value.phase, phase);
+      assert.equal(observed.backend.invoke, observed.original.invoke);
+      assert.equal(observed.backend.getConnections, observed.original.getConnections);
+      assert.equal(observed.counts().backendCalls, 0);
+      assert(!f.evidence.some(row => row.value.observed === true));
+      assert(!JSON.stringify(f.evidence).includes(original.message));
+    } finally {
+      gate.resolve();
+      await pending;
+    }
+  });
+}
+
+await test('a Host refusal arriving after the parent timeout cannot replace it or start another proof read', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const late = new Error('TEST private late Host refusal');
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  let advanced = false;
+  const f = fixture({
+    beforeRuntimeRead: () => {
+      if (!advanced) { advanced = true; t.mock.timers.tick(POLL_TIMEOUT_MS - 1000); }
+    },
+    beforeSnapshot: async (snapshot) => {
+      if (snapshot === 2) { entered.resolve(); await gate.promise; throw late; }
+    },
+  });
+  const observed = observationHandles(f);
+  const pending = expectHostOutput(f.desktop, team, 'team-lead', expected.token, expected.messageId)
+    .then(() => ({ error: undefined }), (error: unknown) => ({ error }));
+  try {
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('The opening Host read did not start')),
+    ]);
+    await flush();
+    t.mock.timers.tick(1000);
+    const outcome = await pending;
+    assert.match(String(outcome.error), /Timed out: actual team-lead Host response fidelity/);
+    assert.notEqual(outcome.error, late);
+    const readsAtTimeout = [...f.reads()];
+    const failure = f.evidence.find(row => row.name === 'runtime-output-witness-team-lead.json' && row.value.stage === 'failed');
+    assert(failure);
+    const retainedFailure = structuredClone(failure.value);
+    gate.resolve();
+    await flush();
+    assert.deepEqual(f.reads(), readsAtTimeout);
+    assert.deepEqual(failure.value, retainedFailure, 'A late read cannot rewrite the selected failure');
+    assert.equal(observed.backend.invoke, observed.original.invoke);
+    assert.equal(observed.backend.getConnections, observed.original.getConnections);
+    assert(!f.evidence.some(row => row.value.observed === true));
+    assert(!JSON.stringify(f.evidence).includes(late.message));
+  } finally {
+    gate.resolve();
+    await pending;
+  }
 });
 
 await test('a diagnostic installation finishing after the proof deadline cannot start a new snapshot', async (t) => {

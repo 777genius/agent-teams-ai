@@ -221,3 +221,42 @@ lookup warnings), and source-size guard passed. Independent review also
 required and verified that observer setup completing after the parent deadline
 cannot dispatch another snapshot. These are harness validation results, not a
 native financial PASS; the new exact-pair run remains required.
+
+### Preserve an original Host refusal before the proof deadline
+
+PRE, 2026-12-15: review of `1370afcf` found a diagnostic-only regression in
+the M02/M08 failure path relative to `3c3dad79`. A Host snapshot can reject
+before the parent proof deadline, but awaited observer cleanup or failure
+evidence in its `finally` can delay that rejection until the outer poll
+times out. This replaces the original error, without creating a false pass.
+See [the exact review](https://github.com/777genius/agent-teams-ai/pull/1392#discussion_r4925679248).
+
+The owning fix records bounded failed-snapshot diagnostics without delaying
+the rejection into `poll`. The caller drains that diagnostic only after its
+catch owns the original error, then preserves the existing failure witness
+and teardown order. Initial failures drain outside the poll; successful
+snapshots still finish observation before proceeding. A parent timeout that
+wins before a late Host rejection remains the result. Addressed regressions
+must cross the original parent deadline during delayed stop/evidence and
+retain exact error identity, failure phase and no additional proof reads.
+
+POST, local validation: the two original-before-deadline regressions fail on
+`1370afcf` and pass with the correction. The added inverse ordering case keeps
+the parent timeout when it wins first. All **37/37** owning output-proof tests
+and **517/517** joined-harness tests pass, with no skips or failures. The owning
+Desktop E2E TypeScript graph passes; changed-file typed lint has zero errors
+and the same two existing member-key warnings. Independent review approved the
+exact error-identity, cleanup and no-extra-RPC behavior.
+
+Separately, the unchanged `1370afcf` / GetTok
+`965155b898ad4001d7426970c56220303b7306b2` original native
+[run 49485390640](https://github.com/777genius/agent-teams-ai/actions/runs/49485390640)
+completed **PASS** on 2026-12-15. The original Go journey passed in2562.75seconds
+after the real exhausted-upgrade browser and joined SQL assertions. Two paid
+profiles settled USD5 each; wallet100 stayed unchanged, subscription and actual
+usage both reached USD10, operator coverage stayed0, exhaustion returned the
+original402 without another upstream request, and acknowledged disconnect left
+zero active native grants while retaining history. Original artifact16858000989
+has SHA256 `dfedc3827daac761a46ad4dd3f067747025c6c7d94135a4afb9f667ce6fb6331`.
+This is a native PASS for that exact published pair; it does not qualify this
+subsequent failure-path change or the remaining common Full/packaged gates.

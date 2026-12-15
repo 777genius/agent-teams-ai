@@ -82,9 +82,9 @@ export function createHostPreparationTimingDecoder(
           parts === undefined
             ? undefined
             : Object.freeze([
-                (parts as number[])[0],
-                (parts as number[])[1],
-                (parts as number[])[2],
+                (parts as [number, number, number])[0],
+                (parts as [number, number, number])[1],
+                (parts as [number, number, number])[2],
               ] as const);
         record = Object.freeze({
           ordinal: row.ordinal,

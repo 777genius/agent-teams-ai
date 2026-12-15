@@ -95,6 +95,8 @@ const env={...windowsNativeToolchainEnvironment(),...f.env,
 ANTHROPIC_BASE_URL:model.baseUrl,ANTHROPIC_API_KEY:'synthetic-owned-key',
 NODE_BINARY:process.execPath,CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS:'180000',
 CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS:'180000',
+// Enable the existing passive Host diagnostics consumed by the closed failure collector below; retain original launch guards.
+LEGACY_DESKTOP_STARTUP_DIAGNOSTICS:'1',
 AGENT_TEAMS_DISABLE_SOURCEMAPS:'1',pnpm_config_verify_deps_before_run:'false'};
 await writeFile(path.join(env.CLAUDE_CONFIG_DIR,'settings.json'),
 JSON.stringify({env:{ANTHROPIC_BASE_URL:model.baseUrl,ANTHROPIC_API_KEY:'synthetic-owned-key'}}));
