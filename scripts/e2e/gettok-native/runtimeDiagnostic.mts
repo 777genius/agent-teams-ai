@@ -664,7 +664,7 @@ async function failedJourneyPins(temporaryRoot: string) {
   const lock = await readJson(path.join(repo, 'runtime.lock.json'));
   if (
     pins.sourceCommit !== revision ||
-    record(pins.runtimeLock).version !== '0.0.161' ||
+    record(pins.runtimeLock).version !== '0.0.163' ||
     JSON.stringify(pins.runtimeLock) !== JSON.stringify(lock) ||
     engine.version !== '1.19.5' ||
     engine.installed !== true ||
@@ -1004,7 +1004,7 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
           elapsedMs: Date.now() - started,
           interrupted: controller.signal.aborted,
           sourceCommit: pins?.revision ?? null,
-          runtimeVersion: '0.0.161',
+          runtimeVersion: '0.0.163',
           nativeVersion: '1.19.5',
           runtimeSha256: pins?.runtimeSha256 ?? null,
           nativeSha256: pins?.engineSha256 ?? null,
