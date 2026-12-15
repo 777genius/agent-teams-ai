@@ -1,3 +1,4 @@
+// real-runtime-diagnostics.mjs projects failure evidence from existing disposable Desktop profiles into closed diagnostic records. The readers bound file sizes and record counts, omit private joins and free-form output, and leave the original runtime result unchanged.
 import { constants } from 'node:fs';
 import { appendFile, open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -255,7 +256,9 @@ async function readDiagnosticLog(filePath) {
   }
 }
 
-/** Failure-only evidence from this original TEST profile; absence is not an admission result. */
+/** readCreateCheckDiagnostics projects existing error logs from recognized disposable TEST profiles.
+ * Call it after failure and before cleanup; profile-wide records cannot identify
+ * the failing request or establish launch, readiness, or cleanup success. */
 export async function readCreateCheckDiagnostics(userData) {
   const receipt = {
     schemaVersion: 1,
@@ -272,9 +275,11 @@ export async function readCreateCheckDiagnostics(userData) {
         ? path.basename(path.dirname(userData))
         : '';
     const compatible = /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile);
-    const original = compatible || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile);
+    const history = /^project-team-desktop-[A-Za-z0-9]{6}$/.test(profile);
+    const detailed = compatible || history;
+    const original = detailed || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile);
     // Profile-wide observations cannot identify the last selected preflight request.
-    if (compatible) {
+    if (detailed) {
       receipt.claudeStages = [];
       receipt.claudeStagesTruncated = false;
     }
@@ -282,7 +287,7 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.createCheckDetails = [];
       receipt.createCheckDetailsTruncated = false;
     }
-    if (compatible) {
+    if (detailed) {
       receipt.windowsSourceSelectionRefusals = [];
       receipt.windowsSourceSelectionRefusalsTruncated = false;
       receipt.windowsMainAllocationTimings = [];
@@ -306,7 +311,7 @@ export async function readCreateCheckDiagnostics(userData) {
         try {
           const row = JSON.parse(line);
           if (
-            compatible &&
+            detailed &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -360,7 +365,7 @@ export async function readCreateCheckDiagnostics(userData) {
             continue;
           }
           if (
-            compatible &&
+            detailed &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -394,7 +399,7 @@ export async function readCreateCheckDiagnostics(userData) {
             continue;
           }
           if (
-            compatible &&
+            detailed &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -443,7 +448,7 @@ export async function readCreateCheckDiagnostics(userData) {
             continue;
           }
           if (
-            compatible &&
+            detailed &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -487,7 +492,7 @@ export async function readCreateCheckDiagnostics(userData) {
             }
             continue;
           }
-          const claude = compatible ? projectClaudeStage(row) : undefined;
+          const claude = detailed ? projectClaudeStage(row) : undefined;
           if (claude) {
             receipt.claudeStages.push(claude);
             if (receipt.claudeStages.length > 64) {

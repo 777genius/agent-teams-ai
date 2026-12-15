@@ -18,7 +18,7 @@ import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/window
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
 readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
 import {captureWindowsNativeActor, nativeIdentityCommand,
-readDefaultWindowsHostSelection, projectWindowsHostStartupLogs} from './windows-product-native-identity.mjs';
+readDefaultWindowsHostSelection, readWindowsHostStartupFailure} from './windows-product-native-identity.mjs';
 assert.equal(process.platform,'win32','Native Windows runner required');
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const f=await prepareNativeDesktopEnvironment();
@@ -357,7 +357,7 @@ result.connectionReference={sourceId:connectionReference.sourceId,revision:conne
 result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false;
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
- result.hostStartup=projectWindowsHostStartupLogs(logs);
+ result.hostStartup=await readWindowsHostStartupFailure(repo,originalLauncherIdentity?.birth,logs);
  if(result.phase==='create-real-team') result.createChecks=await readCreateCheckDiagnostics(
    env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
  try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}

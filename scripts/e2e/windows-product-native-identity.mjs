@@ -1,8 +1,11 @@
+// windows-product-native-identity.mjs observes the original Windows Host selection and native actor lineage for the product TEST scenario. Its failure observations retain closed metadata from existing output and build files without granting launch authority or exporting private text.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+
+import { readWindowsConfigureDetails } from './opencode-diagnostics/platform.mjs';
 
 export const sameWindowsExecutable = (left, right) =>
   typeof left === 'string' && left.length > 0 && typeof right === 'string' && right.length > 0 &&
@@ -50,6 +53,18 @@ export function projectWindowsHostStartupLogs(log) {
     nativeStagingFailureObserved: stagingAt >= 0,
     nativeStagingError: stagingAt < 0 ? null : stagingReasons.get(stagingError) ?? 'unclassified',
     nativeBrokerBuildFailure };
+}
+
+/** readWindowsHostStartupFailure retains closed configure fields after an observed broker staging failure.
+ * Pass the original launcher birth so prior development builds remain ineligible;
+ * absent or invalid observations preserve the original startup failure without inferring its cause. */
+export async function readWindowsHostStartupFailure(repository, launcherBirth, log) {
+  const startup = projectWindowsHostStartupLogs(log);
+  if (startup.nativeStagingError !== 'broker-build') return startup;
+  // The original launcher birth excludes build outputs retained from an earlier
+  // development session; the existing reader also bounds and validates each file.
+  const buildRoot = path.join(repository, '.legacy-host-download', 'windows-broker-build', process.arch);
+  return { ...startup, nativeBrokerConfigure: await readWindowsConfigureDetails(buildRoot, launcherBirth, log) };
 }
 
 async function digest(file) {

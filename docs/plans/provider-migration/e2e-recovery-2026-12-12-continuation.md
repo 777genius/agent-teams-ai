@@ -1504,3 +1504,125 @@ The two original workflow preflights completed five whole files on parent739d pl
 Incoming03d8541b(parent739d) preserved all4local harness hashes. Its2path POSIX-only Trash permission fix has independent source approval6b393b31325a5813147c2ec7cd7d4862285a242310e183ff94408b89d1663d3d and whole CapturedSkills26/26PASS,scoped lint,Prettier,source capPASS under supported Node24.24.0. Receipt8413ae671f14bd1c4baf8e30c5a07ccd701da5694b9d9a03e4b4959d248f0e92; no native Windows Trash claim.
 
 Publish only4reviewed harness/test paths and ledger over03d. Missing POST cause remains open. Separate context candidate stays scratch/HOLD because common recomputation changes old protected base material; no context product change,record rewrite or digest fallback included. Full/security/native gates,Main60 and resource-incomplete root gates stay open; no merge/release claim.
+
+
+### Continuation PRE — bound ordinary runtime refreshes across UI activity changes
+
+Stage 1 existing runtime status/first and subsequent turn; baseline
+`73c2d11927123a3ebbfaa495b4c01c16d977e39c`. An isolated React regression on
+unchanged code holds the first runtime read pending and changes ordinary lead
+activity from idle to active. The replacement watcher starts a second actual
+Host `runtime.read` before the first settles; two complete five-member getters
+perform ten member reads. The existing legacy same-run in-flight coalescence
+contract passes, so the Host path has lost the downstream bound. This proves
+read fanout, not the cause or resolution of the separate native 30-second
+`teams.getTeamAgentRuntime` failures.
+
+Own the correction in the existing renderer store runtime refresh action. Reuse
+`ScopedReadRequests` exactly as member-status refreshes do: one active read and
+one fresh successor for callers arriving during it, with existing context/team
+scope checks, reset/disposal, projection/adoption and failure behavior. Keep all
+Host currentness/identity checks and UI/scenario deadlines. No completed cache,
+new read framework, direct native action or authority change. The slice has
+4909 lines against its unchanged 4910-line cap, so extract only this existing
+action into an adjacent typed action module before wrapping it. Qualify the
+original activity-transition case through the current Host API, fresh successor
+results, failed predecessor recovery and context/team disposal; run owning
+store tests, typecheck, scoped lint and unchanged source/architecture guards.
+Root and independent review precede any publication. Native E2E remains open.
+
+
+### Continuation qualification — bounded ordinary runtime refreshes
+
+On isolated base `73c2d119`, canonical Host build and all five complete owning
+renderer test files pass: 388/388, zero skips, including eight new controls.
+The real Host API/lifecycle idle-to-active case now retains at most one active
+member read and performs a fresh successor after the pending snapshot settles.
+Fresh-value delivery, failed predecessor recovery, context/team scope changes,
+reset/disposal and independent teams pass. Existing watcher budgets, Host
+identity/currentness fences, adoption/projection and best-effort errors remain.
+
+Scoped fast lint, Prettier, provisioning architecture and the unchanged source
+size guard pass. The slice is 4849 lines against its original 4910-line cap;
+the extracted action is 119 lines. Root and independent source reviews approve
+the final source, including import-only formatting after the test run. Candidate
+dependencies and Host output are independent, installed from the frozen lockfile
+with supported Node 24.24.0, pnpm 11.22.0 and the normal node-ci install profile.
+
+Both canonical full root typecheck attempts remain INCOMPLETE: own Host builds
+passed, then the root checker was killed with exit 137 before any TypeScript
+diagnostic. The single permitted retry retained the full gate and bounded only
+local checker resources (`GOMEMLIMIT=2GiB`, `GOGC=50`, `GOMAXPROCS=2`); it also
+exited 137. No further local compiler or GUI retry was run.
+Full typecheck on the final published source remains required in CI.
+
+This closes the demonstrated overlap between same-team snapshot reads only. It does
+not prove the cause or resolution of either native 30-second runtime getter
+failure, and it is not a native/Desktop/full qualification or merge claim.
+Incoming parent `5a9cab06` has a separately reviewed non-overlapping Windows
+diagnostic delta; final integration and actual E2E qualification remain with
+the parent owner. No publication has occurred from this isolated worktree.
+
+
+### Continuation — retain the original failed standalone schedule classification
+
+The existing standalone schedule completion poll retained one failed row in
+both the PR1392 and parent982 original receipts, without the owner's failure
+classification. Extend only that same passive observation with finite reason
+and exit-code classes. Match known owner messages exactly; preserve unknown
+values as unknown. No raw error, prompt, identifier, path or provider output is
+retained. The copied row result is unchanged, and no extra read, IPC, clock,
+retry, provider action or acceptance assertion is introduced. The final
+projection revalidates the finite fields; old receipts remain compatible.
+
+The focused helper passes 7/7 cases, strict scoped TypeScript 7 and diff checks.
+The new regressions fail against the original helper (3 pass, 4 fail). Root and
+independent review approve the exact patch. The existing non-atomic observation
+labels and 512-character bound remain; this does not establish the producer's
+throw site or repair the unresolved native standalone schedule failure.
+
+
+### Continuation — honor the existing poll pause after an early timer wake
+
+The original PR1392 run 49442611842, job 152195596703, completed Desktop
+workspace types and build on be4fd9f9 / GetTok965155b8, then failed one of
+488 harness cases. The unchanged 300 ms deadline / 5000 ms pause-floor case
+made two reads instead of one. The actual native journey was skipped.
+
+A controlled-clock regression against the actual imported poll reproduces
+starts at 1000 and 1299, followed by the original timeout at 1300. The delay
+resolved with one millisecond left in the same pause. Retain the pause endpoint
+once and wait its remainder after an early wake. The common endpoint stays
+capped at the original absolute deadline; PR1392 additionally retains its
+existing monotonic elapsed deadline on every wait. Read admission, in-flight
+read deadlines, late-result rejection and the timeout message are unchanged.
+
+The original common implementation fails both new deterministic cases; its
+correction passes all 9 selected timing cases. The consumer fails all 3 new
+cases before the correction and passes all 10 afterward, including the
+monotonic deadline expiring before the wall deadline. Original real-clock
+assertions are unchanged. Root and independent source reviews approve both
+variants. This corrects the demonstrated preflight blocker; a fresh complete
+native financial journey and current-head CI remain required before merging.
+
+
+### Continuation — advance the grace-test clocks during an enforced poll pause
+
+The first complete combined harness was stopped INCOMPLETE after identifying
+two pre-existing Launch dialog tests whose fake Date advanced only inside the
+next read. All emitted cases, including the three new pause regressions, had
+passed; the frozen clock could not complete the now-enforced pause.
+
+Replace only those test clocks with monotonic mocked Date and timers. Separate
+exact-boundary and just-before-boundary cases preserve the 60,000 ms failure
+grace and its full reset after an error-free checking observation, while every
+subsequent poll is at least 200 ms later. Keep the original error, no-submit,
+privacy, finite read-count and failure-evidence assertions. Both common and
+consumer targeted runs pass all four cases. Root and independent review retain
+the unchanged production pause and all application deadlines.
+
+The assembled source preserves incoming parent 90879923, including its three
+non-overlapping history-budget diagnostic files and the earlier 5a9cab06 Windows
+diagnostics. The incoming history collector has independent source approval and
+34/34 existing diagnostic tests passed, with unchanged original failure and
+closed privacy fields. The final complete native harness and CI remain pending.

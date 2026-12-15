@@ -314,7 +314,11 @@ export async function poll<T>(
     if (remaining() <= 0) break;
     if (value) return value;
     const pause = Math.max(minPauseMs, pollPauseMs(Date.now() - startedAt));
-    await delay(Math.min(pause, Math.max(0, remaining())));
+    const pauseDeadline = Math.min(deadline, Date.now() + pause);
+    // A timer can wake early; finish this same pause before issuing another read.
+    while (Date.now() < pauseDeadline && remaining() > 0) {
+      await delay(Math.min(pauseDeadline - Date.now(), Math.max(0, remaining())));
+    }
   }
   throw new Error(`Timed out: ${label}`);
 }

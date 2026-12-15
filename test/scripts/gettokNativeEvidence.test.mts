@@ -1415,6 +1415,88 @@ await test(
   }
 );
 
+for (const timeoutFirst of [true, false]) {
+  await test(
+    `an early poll pause timer waits until the ${timeoutFirst ? 'deadline' : 'next read'}`,
+    async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'], now: 1000 });
+      let wall = 1000;
+      t.mock.method(Date, 'now', () => wall);
+      const starts: number[] = [];
+      let settled = false;
+      const outcome = poll(
+        'synthetic Host read',
+        async () => {
+          starts.push(wall);
+          return !timeoutFirst && starts.length === 2 && 'ready';
+        },
+        timeoutFirst ? 300 : 1000,
+        timeoutFirst ? 5000 : 250
+      ).then(
+        (value) => {
+          settled = true;
+          return value;
+        },
+        (error: unknown) => {
+          settled = true;
+          return error;
+        }
+      );
+      await flush();
+      const pause = timeoutFirst ? 300 : 250;
+      // The timer fires with one wall-clock millisecond of this pause still outstanding.
+      wall += pause - 1;
+      t.mock.timers.tick(pause);
+      await flush();
+      assert.deepEqual(starts, [1000]);
+      assert.equal(settled, false, 'An early wake must neither start a read nor finish the poll');
+      wall++;
+      t.mock.timers.tick(1);
+      await flush();
+      if (timeoutFirst) {
+        assert.deepEqual(starts, [1000]);
+        const error = await outcome;
+        assert(error instanceof Error);
+        assert.equal(error.message, 'Timed out: synthetic Host read');
+      } else {
+        assert.deepEqual(starts, [1000, 1250]);
+        assert.equal(await outcome, 'ready');
+      }
+    }
+  );
+}
+
+await test('an early poll pause timer still stops at the monotonic deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'], now: 1000 });
+  let wall = 1000;
+  let elapsed = 1000;
+  t.mock.method(Date, 'now', () => wall);
+  t.mock.method(performance, 'now', () => elapsed);
+  let reads = 0;
+  let settled = false;
+  const outcome = poll('synthetic Host read', async () => {
+    reads++;
+    return false;
+  }, 1000, 5000, 1300).catch((error: unknown) => {
+    settled = true;
+    return error;
+  });
+  await flush();
+  wall = 1100;
+  elapsed = 1299;
+  t.mock.timers.tick(300);
+  await flush();
+  assert.equal(reads, 1);
+  assert.equal(settled, false);
+  elapsed = 1300;
+  t.mock.timers.tick(1);
+  const error = await outcome;
+  assert(error instanceof Error);
+  assert.equal(error.message, 'Timed out: synthetic Host read');
+  assert.equal(reads, 1);
+  assert.equal(wall, 1100, 'The monotonic deadline must stop the poll before the wall deadline');
+});
+
 await test('native request qualification checks the actual single total-completion control', async () => {
   const upstream = await startMockUpstream({ host: '127.0.0.1' });
   try {

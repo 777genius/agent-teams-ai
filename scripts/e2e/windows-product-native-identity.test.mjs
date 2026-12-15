@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import { captureWindowsNativeActor, nativeIdentityCommand,
-  projectWindowsHostStartupLogs, readWindowsClaudeConnectionReference,
+  projectWindowsHostStartupLogs, readWindowsHostStartupFailure, readWindowsClaudeConnectionReference,
   sameWindowsExecutable } from './windows-product-native-identity.mjs';
 
 const nonce = 'a0000000-0000-4000-8000-000000000001';
@@ -51,6 +54,43 @@ test('native broker failure diagnostics retain only the exact closed original sp
     `${staging}\n${prefix}${JSON.stringify(build)}\n`,
     `${prefix}${JSON.stringify(build)}\n${staging}\n${'x'.repeat(28_000)}`,
   ]) assert.equal(projectWindowsHostStartupLogs(text).nativeBrokerBuildFailure, null);
+});
+
+// A failed native broker build leaves generated CMake evidence in its original directory.
+// The receipt preserves fresh closed diagnostics and refuses stale evidence without exporting private text.
+test('broker startup failure joins only fresh closed configure fields from its existing build', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'TEST-product-configure-'));
+  const build = path.join(root, '.legacy-host-download', 'windows-broker-build', process.arch);
+  const cache = path.join(build, 'CMakeCache.txt');
+  const configure = path.join(build, 'CMakeFiles', 'CMakeConfigureLog.yaml');
+  // Keep the launch before every fixture write to exercise the original freshness fence.
+  const birth = new Date(Date.now() - 60000).toISOString();
+  const log = 'HOST_NATIVE_BROKER_BUILD_FAILURE ' +
+    JSON.stringify({ phase: 'configure', status: 1, signal: null, errorCode: null }) +
+    '\nHost native staging could not finish; opening the desktop to report resource availability: Native build failed\n';
+  const privateText = 'TEST-private-build-path-and-secret';
+  try {
+    await mkdir(path.dirname(configure), { recursive: true });
+    const bytes = '---\nevents:\n  -\n    kind: "message-v1"\n    message: |\n' +
+      '      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" failed.\n' +
+      '      error MSB4019: ' + privateText + '\n...\n';
+    await writeFile(configure, bytes);
+    await writeFile(cache, 'CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\n');
+    const result = await readWindowsHostStartupFailure(root, birth, log);
+    assert.equal(result.nativeBrokerConfigure.cacheGenerator, 'vs18-2026');
+    assert.equal(result.nativeBrokerConfigure.compilerIdOutcome, 'failed');
+    assert.deepEqual(result.nativeBrokerConfigure.diagnosticCodes, [{ family: 'msbuild', code: 4019 }]);
+    assert(!JSON.stringify(result).includes(privateText));
+    assert(!JSON.stringify(result).includes(root));
+    assert.equal(await readFile(configure, 'utf8'), bytes);
+    await utimes(configure, new Date(0), new Date(0));
+    assert.equal((await readWindowsHostStartupFailure(root, birth, log))
+      .nativeBrokerConfigure.configureLogObserved, false);
+    const absent = await readWindowsHostStartupFailure(root, undefined, log);
+    assert.equal(absent.nativeBrokerConfigure.cacheObserved, false);
+    assert.equal(absent.nativeBrokerConfigure.configureLogObserved, false);
+    assert.deepEqual(await readWindowsHostStartupFailure(root, birth, ''), projectWindowsHostStartupLogs(''));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 function fixture() {
