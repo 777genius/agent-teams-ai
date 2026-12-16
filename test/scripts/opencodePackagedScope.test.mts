@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { selectPackagedScopes, selectPrDiff } from '../../scripts/ci/opencode-packaged-scope.mjs';
+import { selectPackagedScopes, selectPrDiff } from '../../scripts/ci/opencode-packaged-scope.mts';
 
 const scopes = JSON.parse(
   readFileSync(new URL('../../scripts/ci/opencode-packaged-scopes.json', import.meta.url), 'utf8')
@@ -42,7 +42,7 @@ test('unknown or unavailable diffs require both qualifications', () => {
 });
 
 test('every declared path pattern is selected by its corresponding scope', () => {
-  for (const name of ['v1', 'v2']) {
+  for (const name of ['v1', 'v2'] as const) {
     for (const pattern of scopes[name]) {
       const path = pattern.replaceAll('*', 'fixture');
       assert.equal(selectPackagedScopes([path])[name], true, pattern);
@@ -63,11 +63,17 @@ test('the sole PR trigger covers the union of the original two qualification sco
   assert.deepEqual(new Set(triggerPaths), new Set([...scopes.v1, ...scopes.v2]));
   assert.match(workflow, /foreach \(\$runtimeSetup in \$modes\)/);
   assert.match(workflow, /if \(\$failed\) \{ exit 1 \}/);
+  assert.match(
+    workflow,
+    /\$receipt = Join-Path \$env:RUNNER_TEMP 'selected-identity-diagnostic\.json'/
+  );
+  assert.match(workflow, /Move-Item -LiteralPath \$receipt -Destination/);
 });
 
 test('a real PR diff includes both sides of a rename', () => {
   const root = mkdtempSync(join(tmpdir(), 'TEST-packaged-scope-'));
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   try {
     git('init', '-q');
     git('config', 'user.name', 'iliya');
@@ -96,7 +102,7 @@ test('a real PR diff includes both sides of a rename', () => {
 
 test('manual calls retain the requested single mode', () => {
   const root = mkdtempSync(join(tmpdir(), 'TEST-packaged-manual-'));
-  const cli = new URL('../../scripts/ci/opencode-packaged-scope.mjs', import.meta.url);
+  const cli = new URL('../../scripts/ci/opencode-packaged-scope.mts', import.meta.url);
   try {
     for (const mode of ['false', 'true']) {
       const output = join(root, `output-${mode}`);

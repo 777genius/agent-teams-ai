@@ -9,6 +9,14 @@ const hostPackage = JSON.parse(
   readFileSync(new URL('../../packages/legacy-agent-host/package.json', import.meta.url), 'utf8')
 );
 
+test('the CI script proof runs only after the captured Host is built', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const section = workflow.split('\n  test:\n')[1]?.split('\n  lint:\n')[0] ?? '';
+  const build = section.indexOf('      - name: Build captured Host and ledger prerequisites');
+  const proof = section.indexOf('      - name: Test CI scripts and OpenCode proof runner safety');
+  assert.ok(build >= 0 && proof > build);
+});
+
 test('CI shards preserve the Host suite, timeout and serial file execution', () => {
   const original = hostPackage.scripts.test.split(' && ').at(-1);
   const shard = hostPackage.scripts['test:ci:shard'];

@@ -25,8 +25,8 @@
     "scripts/lib/runtime-windows-zip-extraction.test.mts",
     "scripts/lib/runtime-archive-extraction.mts",
     "scripts/ci/opencode-packaged-scopes.json",
-    "scripts/ci/opencode-packaged-scope.mjs",
-    "test/scripts/opencodePackagedScope.test.mjs"
+    "scripts/ci/opencode-packaged-scope.mts",
+    "test/scripts/opencodePackagedScope.test.mts"
   ],
   "v2": [
     ".github/workflows/opencode-v2-cold-dashboard-e2e.yml",
@@ -54,7 +54,7 @@
     "src/renderer/components/dashboard/DashboardProviderSummary.tsx",
     "src/features/runtime-provider-management/core/domain/runtimeProviderQuickConnect.ts",
     "scripts/ci/opencode-packaged-scopes.json",
-    "scripts/ci/opencode-packaged-scope.mjs",
-    "test/scripts/opencodePackagedScope.test.mjs"
+    "scripts/ci/opencode-packaged-scope.mts",
+    "test/scripts/opencodePackagedScope.test.mts"
   ]
 }

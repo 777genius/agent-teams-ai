@@ -3,21 +3,23 @@ import { spawnSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+type Scopes = { v1: string[]; v2: string[] };
+
 const sha = /^[a-f0-9]{40}$/;
 const defaultScopes = JSON.parse(
   readFileSync(new URL('./opencode-packaged-scopes.json', import.meta.url), 'utf8')
-);
+) as Scopes;
 
 // An unknown diff never suppresses an existing native qualification.
-export function selectPackagedScopes(paths, scopes = defaultScopes) {
+export function selectPackagedScopes(paths: string[] | null, scopes: Scopes = defaultScopes) {
   if (!Array.isArray(paths) || paths.length === 0) return { v1: true, v2: true };
-  const matches = (patterns) =>
+  const matches = (patterns: string[]) =>
     paths.some((path) => patterns.some((pattern) => posix.matchesGlob(path, pattern)));
   const result = { v1: matches(scopes.v1), v2: matches(scopes.v2) };
   return result.v1 || result.v2 ? result : { v1: true, v2: true };
 }
 
-export function selectPrDiff(base, head, cwd) {
+export function selectPrDiff(base: string | undefined, head: string | undefined, cwd?: string) {
   if (!sha.test(base || '') || !sha.test(head || '')) return { v1: true, v2: true };
   const result = spawnSync(
     'git',

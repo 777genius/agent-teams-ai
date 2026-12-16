@@ -80,8 +80,8 @@ on:
       - scripts/lib/runtime-windows-zip-extraction.test.mts
       - scripts/lib/runtime-archive-extraction.mts
       - scripts/ci/opencode-packaged-scopes.json
-      - scripts/ci/opencode-packaged-scope.mjs
-      - test/scripts/opencodePackagedScope.test.mjs
+      - scripts/ci/opencode-packaged-scope.mts
+      - test/scripts/opencodePackagedScope.test.mts
       - .github/workflows/opencode-v2-cold-dashboard-e2e.yml
       - src/renderer/store/index.ts
       - src/renderer/store/slices/cliInstallerSlice.ts
@@ -181,7 +181,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Test packaged scope policy
-        run: node --test test/scripts/opencodePackagedScope.test.mjs
+        run: node --test test/scripts/opencodePackagedScope.test.mts
       - name: Select native packaged qualifications
         id: packaged-scope
         env:
@@ -189,7 +189,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           V2_SUPPORT_REPAIR: ${{ inputs.v2_support_repair }}
-        run: node scripts/ci/opencode-packaged-scope.mjs
+        run: node scripts/ci/opencode-packaged-scope.mts
       - name: Validate native packaged qualification inputs
         shell: pwsh
         env:
@@ -356,9 +356,11 @@ jobs:
           $roots = @(ConvertFrom-Json -InputObject $env:QUALIFICATION_ROOTS)
           if ($roots.Count -eq 0) { $roots = @('') }
           $failed = $false
+          $receipt = Join-Path $env:RUNNER_TEMP 'selected-identity-diagnostic.json'
           for ($index = 0; $index -lt $roots.Count; $index++) {
-            $name = if ($index -eq 0) { 'selected-identity-diagnostic.json' } else { "selected-identity-diagnostic-$index.json" }
-            $receipt = Join-Path $env:RUNNER_TEMP $name
+            if ($index -gt 0) {
+              Move-Item -LiteralPath $receipt -Destination (Join-Path $env:RUNNER_TEMP "selected-identity-diagnostic-$index.json")
+            }
             if (!(Test-Path $bun)) {
               '{"schemaVersion":1,"outcome":"NOT_RUN","phase":"packaged_bun_missing","admissionCalls":0,"physicalRetirement":"unproven"}' | Set-Content $receipt -Encoding utf8
             } else {
