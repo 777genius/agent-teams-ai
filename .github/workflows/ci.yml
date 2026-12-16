@@ -84,7 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_LINUX_RUNNER: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
         run: |
-          node --test test/scripts/ciOptionalWorkflows.test.mts
+          node --test test/scripts/ciOptionalWorkflows.test.mts test/scripts/ciFoundationProfile.test.mjs
           node scripts/ci/ci-feedback.mts plan
 
   feedback:
@@ -116,10 +116,8 @@ jobs:
         run: node ./scripts/ci/check-source-file-size.mjs
       - name: Guard Team Provisioning architecture
         run: node ./scripts/ci/check-team-provisioning-architecture.mjs
-      - name: Typecheck workspace
-        run: pnpm typecheck:workspace
-      - name: Fast lint
-        run: pnpm lint:fast
+      - name: Foundation fast feedback
+        run: pnpm exec agent-teams-foundation gate run ci-feedback
 
   validate:
     name: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && (needs.plan.result != 'success' || needs.plan.outputs.metadata != 'false') && 'Metadata validate' || 'validate' }}

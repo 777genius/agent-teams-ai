@@ -1,0 +1,6 @@
+schemaVersion: 3
+project:
+  id: agent-teams-ai
+capabilities:
+  quality.gate-runner:
+    configPath: architecture/foundation/quality-gates.yaml

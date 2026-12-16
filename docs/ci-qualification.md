@@ -35,6 +35,13 @@ Keep an in-progress PR as a **Draft**. Main CI already runs fast feedback
 `Full qualification` for merge. Mark the PR **Ready for review** when it
 is ready to run full or scope-selected qualification.
 
+Draft feedback runs the existing `typecheck:workspace` and `lint:fast` scripts
+through the Foundation `ci-feedback` profile, concurrently on the same runner.
+The plan tests require both tasks; a failed or missing Foundation step cannot
+support metadata continuity. Native checks, selectors and the full gate remain
+repository-owned. Foundation 4.3.3 is pinned because 4.4.0 is newer than this
+repository's three-day dependency release-age policy; upgrade after it matures.
+
 CodeQL, Codex runtime installation, public runtime bootstrap, OpenCode desktop
 and packaged E2E, Anthropic-compatible packaged E2E and the three-OS Teams
 creation page Electron E2E defer automatic PR jobs while the PR is draft.

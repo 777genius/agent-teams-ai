@@ -636,7 +636,7 @@ function draftFixture(shards: 2 | 4 = 2): Map<string, unknown> {
   const feedback = { ...plan, id: 2, name: 'Fast feedback',
     steps: ['Test feedback policy', 'Install dependencies', 'Guard runtime artifacts',
       'Guard production source file size', 'Guard Team Provisioning architecture',
-      'Typecheck workspace', 'Fast lint'].map((name) => completedStep(name)), conclusion: 'success' };
+      'Foundation fast feedback'].map((name) => completedStep(name)), conclusion: 'success' };
   const gate = { ...plan, id: 3, name: 'Full qualification', conclusion: 'failure',
     steps: [completedStep('Require complete current-code qualification', 'failure')] };
   const skipped = heavySkips.map((name) => name.replace('/2)', `/${shards})`))
@@ -730,6 +730,8 @@ test('draft lifecycle continuity preserves fast feedback without allowing failed
   assert.equal((await plan(input, {}, draftFixture())).metadata, true);
   for (const mutate of [
     (data: Map<string, unknown>) => { job(data, 'Fast feedback').conclusion = 'failure'; },
+    (data: Map<string, unknown>) => { job(data, 'Fast feedback').steps = (job(data, 'Fast feedback').steps as JsonObject[]).filter((step) => step.name !== 'Foundation fast feedback'); },
+    (data: Map<string, unknown>) => { (job(data, 'Fast feedback').steps as JsonObject[]).find((step) => step.name === 'Foundation fast feedback')!.conclusion = 'skipped'; },
     (data: Map<string, unknown>) => { job(data, 'plan').conclusion = 'failure'; },
     (data: Map<string, unknown>) => { jobs(data)[3].conclusion = 'failure'; },
     (data: Map<string, unknown>) => { jobs(data)[3].steps = [completedStep('Unexpected work')]; },
