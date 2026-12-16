@@ -42,6 +42,18 @@ support metadata continuity. Native checks, selectors and the full gate remain
 repository-owned. Foundation 4.3.3 is pinned because 4.4.0 is newer than this
 repository's three-day dependency release-age policy; upgrade after it matures.
 
+The OpenCode Windows packaged workflow selects the original V1 and V2 path
+scopes from the immutable PR diff. When both apply it packages the app once,
+then runs both native scenarios in separate disposable profiles on that runner.
+An unavailable or unclassified diff runs both; manual and reusable calls retain
+their explicit mode. The old V2 wrapper is retired, but its original paths,
+V2 scenario and failure evidence remain. This reduces duplicate packaging and
+runner allocation; sequential scenarios can take longer than parallel runners.
+For example, PR #982 [V1](https://github.com/777genius/agent-teams-ai/actions/runs/49618396979)
+and [V2](https://github.com/777genius/agent-teams-ai/actions/runs/49618395488)
+packaged separately for 6m24s and 8m49s respectively; both runs later failed
+qualification. These are baseline observations, not a measured speedup.
+
 CodeQL, Codex runtime installation, public runtime bootstrap, OpenCode desktop
 and packaged E2E, Anthropic-compatible packaged E2E and the three-OS Teams
 creation page Electron E2E defer automatic PR jobs while the PR is draft.
