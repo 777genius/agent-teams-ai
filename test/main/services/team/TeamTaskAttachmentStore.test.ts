@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { TeamTaskAttachmentStore } from '@main/services/team/TeamTaskAttachmentStore';
-import { getTeamsBasePath, setAppDataBasePath, setClaudeBasePathOverride } from '@main/utils/pathDecoder';
+import { getAppDataPath, getTeamsBasePath, setAppDataBasePath, setClaudeBasePathOverride } from '@main/utils/pathDecoder';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('TeamTaskAttachmentStore historical paths', () => {
@@ -79,29 +79,40 @@ describe('TeamTaskAttachmentStore historical paths', () => {
     }
   });
 
-  it('rejects parent-relative historical paths that escape either store root', async () => {
-    // Raw, unnormalized `..` segments: a stored filePath string is preserved
-    // verbatim, so the lexical layout check can still treat it as in-store.
-    const sep = path.sep;
-    const appRoot = path.join(profile, 'task-attachments');
-    const teamsRoot = getTeamsBasePath();
-    const candidates = [
-      `${appRoot}${sep}..${sep}migrated-task${sep}image--outside.png`,
-      `${teamsRoot}${sep}..${sep}task-attachments${sep}migrated-task${sep}image--outside.png`,
-    ];
+  // Raw, unnormalized `..` segments: a stored filePath string is preserved
+  // verbatim, so the lexical layout check can still treat it as in-store even
+  // though the file lives outside the store root. `getAppDataPath()` appends a
+  // `data` segment, so the app store root is `<profile>/data/task-attachments`.
+  it.each([
+    {
+      layout: 'app data',
+      // path.join(getAppDataPath(), 'task-attachments')
+      root: () => path.join(getAppDataPath(), 'task-attachments'),
+      candidate: (root: string) =>
+        `${root}${path.sep}..${path.sep}migrated-task${path.sep}image--outside.png`,
+    },
+    {
+      layout: 'legacy team data',
+      root: () => getTeamsBasePath(),
+      candidate: (root: string) =>
+        `${root}${path.sep}..${path.sep}task-attachments${path.sep}migrated-task${path.sep}image--outside.png`,
+    },
+  ])('rejects parent-relative historical paths that escape the $layout store root', async ({ root, candidate }) => {
+    const storeRoot = root();
+    const historicalPath = candidate(storeRoot);
 
-    // Materialize the real escape targets so rejection is proven by containment,
-    // not by a missing file (ENOENT would also yield null for the wrong reason).
-    for (const candidate of candidates) {
-      const resolved = path.normalize(candidate);
-      await fs.mkdir(path.dirname(resolved), { recursive: true });
-      await fs.writeFile(resolved, 'outside store');
-    }
+    // The store root must exist so realpath(root) does not throw ENOENT, which
+    // would yield null for the wrong reason and mask a containment regression.
+    await fs.mkdir(storeRoot, { recursive: true });
 
-    for (const candidate of candidates) {
-      await expect(
-        store.getAttachment(projectTeam, taskId, 'image', 'image/png', async () => candidate)
-      ).resolves.toBeNull();
-    }
+    // Materialize the real escape target the `..` traversal resolves to, so a
+    // vulnerable implementation would actually return its contents.
+    const resolved = path.normalize(historicalPath);
+    await fs.mkdir(path.dirname(resolved), { recursive: true });
+    await fs.writeFile(resolved, 'outside store');
+
+    await expect(
+      store.getAttachment(projectTeam, taskId, 'image', 'image/png', async () => historicalPath)
+    ).resolves.toBeNull();
   });
 });
