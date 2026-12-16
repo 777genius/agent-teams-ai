@@ -73,6 +73,8 @@ export function rootTestShards(value: unknown): 2 | 4 {
 
 const FIRST_SHARD_COMMANDS = [
   'Test workspace packages',
+  'Typecheck Host tests',
+  'Test Host shard',
   'Test CI scripts and OpenCode proof runner safety',
   'Test root shard',
   'Test feedback policy',
@@ -263,7 +265,7 @@ export async function provePostmergeReuse(
       ...testNames.map(
         (name, index): readonly [string, readonly string[]] => [
           name,
-          index === 0 ? FIRST_SHARD_COMMANDS : ['Test root shard'],
+          index === 0 ? FIRST_SHARD_COMMANDS : ['Test Host shard', 'Test root shard'],
         ]
       ),
       ...OTHER_ELIGIBLE,
@@ -512,6 +514,7 @@ export async function provePostmergeReuse(
         testNames.slice(1).includes(name)
           ? [
               'Test workspace packages',
+              'Typecheck Host tests',
               'Test CI scripts and OpenCode proof runner safety',
               'Test feedback policy',
             ]
