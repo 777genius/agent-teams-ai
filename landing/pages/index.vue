@@ -22,6 +22,8 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
       <LazyPricingSection :hydrate-on-visible="{ rootMargin: '350px' }" />
       <SectionDivider />
       <LazyFAQSection :hydrate-on-visible="{ rootMargin: '350px' }" />
+      <SectionDivider />
+      <SponsorsSection />
       <!-- <LazyTestimonialsSection /> -->
     </div>
   </div>

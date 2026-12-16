@@ -224,6 +224,8 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
   <a href="#partnerships"><img src="docs/assets/sponsor-become.png" alt="Become a sponsor - partner with or sponsor Agent Teams" width="26%" /></a>
 </p>
 
+Inference supported by [bf16.ai](https://bf16.ai) (1M-context uncensored LLM API · Zero Data Retention)
+
 ## What is this
 
 Agent Teams AI is a free, open-source workspace for building and running AI teams across Codex, Claude Code, OpenCode, Cursor, Grok, GitHub Copilot, Kiro, Z.AI, Xiaomi, MiniMax, Kimi and more (300+ models, 200+ LLM providers through supported runtimes and provider integrations, free models with no auth).
