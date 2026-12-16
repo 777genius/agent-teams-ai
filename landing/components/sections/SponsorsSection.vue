@@ -1,7 +1,11 @@
+<script setup lang="ts">
+const { t } = useI18n();
+</script>
+
 <template>
   <section id="sponsors" class="sponsors section">
     <div class="sponsors__content">
-      <h2>Sponsors and Partners</h2>
+      <h2>{{ t('sponsorsTitle') }}</h2>
       <a href="https://bf16.ai" rel="noopener">Inference supported by bf16.ai</a>
     </div>
   </section>
