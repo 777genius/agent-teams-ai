@@ -45,7 +45,7 @@ repository's three-day dependency release-age policy; upgrade after it matures.
 The OpenCode Windows packaged workflow selects the original V1 and V2 path
 scopes from the immutable PR diff. When both apply it packages the app once,
 then runs both native scenarios in separate disposable profiles on that runner.
-An unavailable or unclassified diff runs both; manual and reusable calls retain
+A diff that cannot be read or matches neither scope runs both; manual and reusable calls retain
 their explicit mode. The old V2 wrapper is retired, but its original paths,
 V2 scenario and failure evidence remain. This reduces duplicate packaging and
 runner allocation; sequential scenarios can take longer than parallel runners.
