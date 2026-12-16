@@ -224,7 +224,7 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
   <a href="#partnerships"><img src="docs/assets/sponsor-become.png" alt="Become a sponsor - partner with or sponsor Agent Teams" width="26%" /></a>
 </p>
 
-Inference supported by [bf16.ai](https://bf16.ai) (1M-context uncensored LLM API · Zero Data Retention)
+Inference supported by [bf16.ai](https://bf16.ai/?ref=q663abn3) (1M-context uncensored LLM API · Zero Data Retention)
 
 ## What is this
 

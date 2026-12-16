@@ -10,7 +10,7 @@ const { t } = useI18n();
         <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener">
           OpenDesign
         </a>
-        <a href="https://bf16.ai" rel="noopener">Inference supported by bf16.ai</a>
+        <a href="https://bf16.ai/?ref=q663abn3" rel="noopener">Inference supported by bf16.ai</a>
       </div>
     </div>
   </section>
