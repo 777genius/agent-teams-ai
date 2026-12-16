@@ -178,21 +178,7 @@ export const DashboardView = ({ isActive = true }: DashboardViewProps): React.JS
 
         <RunningTeamsSection searchQuery={searchQuery} />
 
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-text-muted">
-            {searchQuery.trim() ? t('recentProjects.searchResults') : t('recentProjects.title')}
-          </h2>
-          {searchQuery.trim() && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="text-xs text-text-muted transition-colors hover:text-text-secondary"
-            >
-              {t('actions.clearSearch')}
-            </button>
-          )}
-        </div>
-
-        <RecentProjectsSection searchQuery={searchQuery} />
+        <RecentProjectsSection searchQuery={searchQuery} onClearSearch={() => setSearchQuery('')} />
       </div>
     </div>
   );

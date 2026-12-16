@@ -138,19 +138,47 @@ describe('useRecentProjectsSection', () => {
   let root: Root;
   let latest: ReturnType<typeof useRecentProjectsSection> | null;
 
-  function Harness(): React.JSX.Element | null {
-    latest = useRecentProjectsSection('', 20);
+  function Harness({ searchQuery, maxProjects }: { searchQuery: string; maxProjects: number }): null {
+    latest = useRecentProjectsSection(searchQuery, maxProjects);
     return null;
   }
 
-  async function renderHarness(): Promise<void> {
+  async function renderHarness(searchQuery = '', maxProjects = 20): Promise<void> {
     await act(async () => {
-      root.render(React.createElement(Harness));
+      root.render(React.createElement(Harness, { searchQuery, maxProjects }));
       await flushPromises();
     });
   }
 
+  it('filters deleted cards before pagination and search and restores the setting on remount', async () => {
+    const deleted = { ...project('deleted-project'), filesystemState: 'deleted' as const };
+    const active = { ...project('active-project'), mostRecentActivity: deleted.mostRecentActivity - 1 };
+    apiMock.getDashboardRecentProjects.mockResolvedValue({
+      projects: [deleted, active],
+      degraded: false,
+    });
+
+    await renderHarness('', 1);
+    expect(latest?.showDeleted).toBe(false);
+    expect(latest?.cards.map(({ id }) => id)).toEqual(['active-project']);
+    expect(latest?.canLoadMore).toBe(false);
+
+    await renderHarness('deleted', 1);
+    expect(latest?.cards).toEqual([]);
+
+    act(() => latest?.setShowDeleted(true));
+    expect(latest?.cards.map(({ id }) => id)).toEqual(['deleted-project']);
+    act(() => root.render(null));
+    await renderHarness('deleted', 1);
+    expect(latest?.showDeleted).toBe(true);
+    expect(latest?.cards.map(({ id }) => id)).toEqual(['deleted-project']);
+
+    act(() => latest?.setShowDeleted(false));
+    expect(latest?.cards).toEqual([]);
+  });
+
   beforeEach(() => {
+    localStorage.removeItem('dashboard:recentProjects:showDeleted');
     __resetRecentProjectsClientCacheForTests();
     resetContextScopedRequestEpochForTests();
     vi.clearAllMocks();
@@ -176,10 +204,12 @@ describe('useRecentProjectsSection', () => {
   });
 
   afterEach(() => {
+    localStorage.removeItem('dashboard:recentProjects:showDeleted');
     act(() => {
       root.unmount();
     });
     host.remove();
+    localStorage.removeItem('dashboard:recentProjects:showDeleted');
     __resetRecentProjectsClientCacheForTests();
     resetContextScopedRequestEpochForTests();
   });
