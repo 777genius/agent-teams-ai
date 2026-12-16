@@ -209,12 +209,32 @@ export class TeamTaskAttachmentStore {
 
     const root = inAppStore ? appRoot : teamsRoot;
     const relative = path.relative(root, storedPath);
+    // The layout check collapses `..` segments lexically, so a stored path such
+    // as `<root>/../other/<id>--file` can still look like it lives in the store.
+    // Require a real descendant before and after realpath: reject empty, parent
+    // traversal (`..` or `..<sep>`), and absolute relatives.
+    if (!this.isContainedRelativePath(relative)) return null;
+
     const [realRoot, realFile] = await Promise.all([
       fs.promises.realpath(root),
       fs.promises.realpath(storedPath),
     ]);
     // Keep references under the current profile and reject filesystem redirects.
-    return path.relative(realRoot, realFile) === relative ? realFile : null;
+    const realRelative = path.relative(realRoot, realFile);
+    if (realRelative !== relative || !this.isContainedRelativePath(realRelative)) {
+      return null;
+    }
+    return realFile;
+  }
+
+  /**
+   * True only when `relative` is a proper descendant of its root: a non-empty
+   * path that is not absolute and does not escape via a leading `..` segment.
+   */
+  private isContainedRelativePath(relative: string): boolean {
+    if (relative.length === 0 || path.isAbsolute(relative)) return false;
+    if (relative === '..') return false;
+    return !relative.startsWith(`..${path.sep}`) && !relative.startsWith('../');
   }
 
   /**

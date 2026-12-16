@@ -78,4 +78,30 @@ describe('TeamTaskAttachmentStore historical paths', () => {
       ).resolves.toBeNull();
     }
   });
+
+  it('rejects parent-relative historical paths that escape either store root', async () => {
+    // Raw, unnormalized `..` segments: a stored filePath string is preserved
+    // verbatim, so the lexical layout check can still treat it as in-store.
+    const sep = path.sep;
+    const appRoot = path.join(profile, 'task-attachments');
+    const teamsRoot = getTeamsBasePath();
+    const candidates = [
+      `${appRoot}${sep}..${sep}migrated-task${sep}image--outside.png`,
+      `${teamsRoot}${sep}..${sep}task-attachments${sep}migrated-task${sep}image--outside.png`,
+    ];
+
+    // Materialize the real escape targets so rejection is proven by containment,
+    // not by a missing file (ENOENT would also yield null for the wrong reason).
+    for (const candidate of candidates) {
+      const resolved = path.normalize(candidate);
+      await fs.mkdir(path.dirname(resolved), { recursive: true });
+      await fs.writeFile(resolved, 'outside store');
+    }
+
+    for (const candidate of candidates) {
+      await expect(
+        store.getAttachment(projectTeam, taskId, 'image', 'image/png', async () => candidate)
+      ).resolves.toBeNull();
+    }
+  });
 });
