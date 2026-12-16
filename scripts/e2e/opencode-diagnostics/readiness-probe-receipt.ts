@@ -26,6 +26,7 @@ async function read(
     | 'state.json'
     | 'stop.json'
     | 'manifest.json'
+    | 'launch-state.json'
     | 'control.json'
     | 'tombstone.json'
     | 'owner-failure.json'
@@ -318,25 +319,61 @@ async function canonicalDirectories(directories: string[]): Promise<boolean> {
   }
 }
 
-/** Capture this test's original primary target before cleanup can remove its manifest. */
+/** Capture this test's original target, including a failed launch whose lane was retired. */
 export async function readLocalProviderOwnerTarget(
   teamsBasePath: string,
   teamId: string
 ): Promise<LocalProviderOwnerTarget | null> {
   if (!localTeam.test(teamId)) return null;
   const team = path.join(teamsBasePath, teamId);
+  if (!(await canonicalDirectories([teamsBasePath, team]))) return null;
   const runtime = path.join(team, '.opencode-runtime');
   const lanes = path.join(runtime, 'lanes');
   const primary = path.join(lanes, 'primary');
-  if (!(await canonicalDirectories([teamsBasePath, team, runtime, lanes, primary]))) return null;
-  const manifest = await read(primary, 'manifest.json');
-  const data = row(manifest?.data);
-  return manifest?.schemaVersion === 1 &&
-    data.schemaVersion === 1 &&
-    data.teamName === teamId &&
-    typeof data.activeRunId === 'string' &&
-    uuid.test(data.activeRunId)
-    ? { teamId, runId: data.activeRunId }
+  let primaryMissing = false;
+  for (const directory of [runtime, lanes, primary]) {
+    const stat = await lstat(directory).catch((error: unknown) => {
+      if (row(error).code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!stat) {
+      primaryMissing = true;
+      break;
+    }
+    if (!(await canonicalDirectories([directory]))) return null;
+  }
+  if (!primaryMissing) {
+    const manifest = await read(primary, 'manifest.json');
+    const data = row(manifest?.data);
+    return manifest?.schemaVersion === 1 &&
+      data.schemaVersion === 1 &&
+      data.teamName === teamId &&
+      typeof data.activeRunId === 'string' &&
+      uuid.test(data.activeRunId)
+      ? { teamId, runId: data.activeRunId }
+      : null;
+  }
+  // A failed V2 launch removes its primary lane before afterEach. Read only the
+  // exact failed app publication; this is diagnostic identity, never authority.
+  const publication = await read(team, 'launch-state.json');
+  const members = row(publication?.members);
+  return publication?.version === 2 &&
+    publication.teamName === teamId &&
+    publication.launchPhase === 'finished' &&
+    publication.teamLaunchState === 'partial_failure' &&
+    typeof publication.publicationRunId === 'string' &&
+    uuid.test(publication.publicationRunId) &&
+    ['team-lead', 'bob'].every((name) => {
+      const member = row(members[name]);
+      return (
+        member.name === name &&
+        member.providerId === 'opencode' &&
+        member.laneId === 'primary' &&
+        member.launchState === 'failed_to_start' &&
+        member.hardFailure === true
+      );
+    })
+    ? { teamId, runId: publication.publicationRunId }
     : null;
 }
 

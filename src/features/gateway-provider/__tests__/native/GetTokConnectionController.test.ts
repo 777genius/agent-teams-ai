@@ -748,6 +748,7 @@ describe('GetTok native connection custody', () => {
     'recovers missing secure custody through same-account approval (%s) before finishing disconnect',
     async (returnedGrant) => {
       const f = await setup();
+      const completed = observeCallbackCompletion(f);
       await f.store.mutate((local) => {
         local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
       });
@@ -768,6 +769,9 @@ describe('GetTok native connection custody', () => {
       expect(local.currentGrantId).toBeUndefined();
       expect(f.client.revoke).toHaveBeenCalledWith(`fixture-access-${returnedGrant}`);
       expect(f.secrets.size).toBe(0);
+      // The disconnected view can precede the callback's final recovery refresh.
+      await completed[0];
+      await f.controller.refresh();
     }
   );
 

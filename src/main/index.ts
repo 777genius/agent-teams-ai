@@ -206,6 +206,7 @@ import {
 } from '@main/services/team/TeamMcpConfigBuilder';
 import { TeamTranscriptProjectResolver } from '@main/services/team/TeamTranscriptProjectResolver';
 import { killTrackedCliProcesses } from '@main/utils/childProcess';
+import { flushAndHideWindowsForQuit } from '@main/utils/flushAndHideWindowsForQuit';
 import { extractNotificationContent } from '@main/utils/inboxNotificationContent';
 import { createBudgetNotificationSink } from '@features/token-usage/main';
 import {
@@ -1188,9 +1189,7 @@ async function requestGuardedAppQuit(reason: 'app-quit' | 'relaunch'): Promise<b
 
       if (reason === 'relaunch') app.relaunch();
       notificationManager?.closeActiveNativeNotifications('app-before-quit');
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) window.hide();
-      }
+      flushAndHideWindowsForQuit(BrowserWindow.getAllWindows());
       try {
         await shutdownServices();
       } catch (error) {
