@@ -8,7 +8,7 @@ const { t } = useI18n();
       <h2>{{ t('sponsorsTitle') }}</h2>
       <div class="sponsors__list">
         <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener">
-          <img src="https://i.imgur.com/AJN5mpd.png" alt="OpenDesign" loading="lazy" />
+          OpenDesign
         </a>
         <a href="https://bf16.ai" rel="noopener">Inference supported by bf16.ai</a>
       </div>
@@ -35,13 +35,6 @@ const { t } = useI18n();
   flex-direction: column;
   align-items: center;
   gap: 28px;
-}
-
-.sponsors__list img {
-  display: block;
-  width: min(100%, 480px);
-  height: auto;
-  margin: 0 auto;
 }
 
 .sponsors a {
