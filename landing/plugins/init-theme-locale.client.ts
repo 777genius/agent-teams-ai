@@ -4,20 +4,16 @@ export default defineNuxtPlugin({
   setup(nuxtApp) {
     const { initTheme } = useBrowserTheme();
     const { initLocale } = useLocation();
+    const initialUrlSuffix = window.location.search + window.location.hash;
     let initialized = false;
 
     const initializeBrowserState = () => {
       if (initialized) return;
       initialized = true;
       initTheme();
-      initLocale();
+      initLocale(initialUrlSuffix);
     };
 
-    if (nuxtApp.isHydrating) {
-      nuxtApp.hooks.hookOnce("app:suspense:resolve", initializeBrowserState);
-      return;
-    }
-
-    nuxtApp.hook("app:mounted", initializeBrowserState);
+    nuxtApp.hook("app:suspense:resolve", initializeBrowserState);
   }
 });
