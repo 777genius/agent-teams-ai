@@ -151,13 +151,7 @@ export default defineNuxtConfig({
     bundle: {
       optimizeTranslationDirective: false
     },
-    detectBrowserLanguage: {
-      useCookie: true,
-      cookieKey: "i18n_redirected",
-      redirectOn: "root",
-      alwaysRedirect: false,
-      fallbackLocale: "en"
-    }
+    detectBrowserLanguage: false
   },
   // @ts-expect-error - field provided by nuxt modules
   site: {

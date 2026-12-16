@@ -50,7 +50,8 @@ export const RUNTIME_LOCAL_PROVIDER_PRESETS: readonly RuntimeLocalProviderPreset
     providerId: 'opendesign-go',
     displayName: 'OpenDesign Go',
     defaultBaseUrl: 'https://amr-link.open-design.ai/v1',
-    description: 'Connect to OpenDesign Go (https://go.open-design.ai/) with an API key.',
+    description:
+      'Connect to OpenDesign Go (https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d) with an API key.',
     scannable: false,
   },
   {
@@ -135,9 +136,7 @@ export function normalizeRuntimeLocalProviderTarget(input: {
       : null;
   // Keep the HTTPS diagnostic for the built-in remote host before checking its
   // exact HTTPS origin and canonical API path. Other origins still fail closed.
-  const remotePresetUrl = allowedRemotePresetBaseUrl
-    ? new URL(allowedRemotePresetBaseUrl)
-    : null;
+  const remotePresetUrl = allowedRemotePresetBaseUrl ? new URL(allowedRemotePresetBaseUrl) : null;
   if (
     remotePresetUrl &&
     url.hostname === remotePresetUrl.hostname &&
