@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { join, win32 } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildAndStageBroker } from '../build/buildOwnedProcessBroker.ts';
@@ -36,4 +36,12 @@ export async function stageWindowsBroker(
   // Ordinary development imports this module before its first Host build.
   const { verifyStagedBroker } = await import('@agent-teams/legacy-agent-host/owned-process');
   verifyStagedBroker(join(stage, 'owned-process-broker.exe'), arch, 'service-scopes-v1');
+}
+
+// CI stages the broker before a timed Electron startup, so dev:mcp only reuses the build.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.length > 2) {
+    throw new Error('Usage: node scripts/legacy-agent-host/stage-windows-broker.ts');
+  }
+  await stageWindowsBroker();
 }
