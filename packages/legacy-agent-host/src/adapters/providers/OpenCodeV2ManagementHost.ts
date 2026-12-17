@@ -21,7 +21,7 @@ import type { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfigu
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
 import { createOpenCodeMetadataDiagnostic, metadataFailureReasons } from './createClaudeCloseDiagnostic.js';
-import type { MetadataReadStage } from './createClaudeCloseDiagnostic.js';
+import type { MetadataReadStage, OpenCodeCatalogPhase } from './createClaudeCloseDiagnostic.js';
 
 import type { ProviderManagementCatalog } from '../../management/contracts.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
@@ -222,9 +222,17 @@ export class OpenCodeV2ManagementHost {
     }) };
   }
 
-  private async read(providerId: string | undefined, includeModels: boolean, deadline: number): Promise<ProviderManagementCatalog> {
+  private async read(providerId: string | undefined, includeModels: boolean, deadline: number,
+    observe?: (phase: OpenCodeCatalogPhase) => void): Promise<ProviderManagementCatalog> {
     const started = performance.now();
     let stage: MetadataReadStage = 'admission', signal: AbortSignal | undefined, observed = false;
+    // Each stage is reported once per read, so the activation poll cannot flood the bounded sink.
+    const reported = new Set<MetadataReadStage>();
+    const enter = (next: MetadataReadStage) => {
+      stage = next;
+      if (!reported.has(next)) { reported.add(next); observe?.(`v2-${next}`); }
+    };
+    observe?.('v2-admission');
     const observeFailure = (error: unknown): void => {
       if (observed) return;
       observed = true;
@@ -243,35 +251,35 @@ export class OpenCodeV2ManagementHost {
       const remaining = Math.min(this.profile.timeoutMs, deadline - Date.now());
       if (!Number.isSafeInteger(remaining) || remaining <= 0) return held();
       signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(remaining)]);
-      stage = 'native-client';
+      enter('native-client');
       const { client, config, ready } = await this.nativeClient(signal, deadline);
       const selected = this.profile.nativeModel!;
       let result: ProviderManagementCatalog | undefined, failure: unknown, failed = false;
       const proofGuards: (() => void)[] = [];
       try {
-        stage = 'identity';
+        enter('identity');
         const identity = await client.identity();
         if (identity.pid !== ready.pid || identity.version !== '2.1.4') held();
-        stage = 'plugins';
+        enter('plugins');
         if (!(await client.builtinPluginsOnly())) held();
-        stage = 'permissions';
+        enter('permissions');
         if (!(await client.savedPermissionsEmpty())) held();
-        stage = 'mcp';
+        enter('mcp');
         if ((await client.readMcp()).length !== 0) held();
-        stage = 'credential';
+        enter('credential');
         await this.catalogCredential?.prepare(config, client);
-        stage = 'directory';
+        enter('directory');
         let catalog = await client.readDirectory();
         // Await metadata activation inside the original deadline; never warm it with a prompt.
         while (!catalog.providers.length && !catalog.integrations.length && !signal.aborted) {
-          stage = 'activation-wait';
+          enter('activation-wait');
           await delay(50, undefined, { signal });
-          stage = 'directory';
+          enter('directory');
           catalog = await client.readDirectory();
         }
-        stage = 'current';
+        enter('current');
         this.assertCurrent(signal, deadline);
-        stage = 'projection';
+        enter('projection');
         const providers = new Map(catalog.providers.map(row => [row.id, row]));
         const integrations = new Map(catalog.integrations.map(row => [row.id, row]));
         const ids = new Set([...providers.keys(), ...integrations.keys()]);
@@ -328,13 +336,13 @@ export class OpenCodeV2ManagementHost {
           }),
         };
       } catch (error) { failed = true; failure = error; observeFailure(error); }
-      stage = 'dispose';
+      enter('dispose');
       for (const wire of [client]) {
         try { await wire?.dispose(); }
         catch (error) { this.cleanupUnknown = true; if (!failed) { failed = true; failure = error; observeFailure(error); } }
       }
       if (failed) throw failure;
-      stage = 'result-current';
+      enter('result-current');
       this.assertCurrent(signal, deadline);
       for (const assertCurrent of proofGuards) assertCurrent();
       this.assertCurrent(signal, deadline);
@@ -356,8 +364,9 @@ export class OpenCodeV2ManagementHost {
     return result!;
   }
 
-  catalog(providerId?: string, includeModels = false, deadline = Date.now() + this.profile.timeoutMs): Promise<ProviderManagementCatalog> {
-    return this.tracked(() => this.read(providerId, includeModels, deadline));
+  catalog(providerId?: string, includeModels = false, deadline = Date.now() + this.profile.timeoutMs,
+    observe?: (phase: OpenCodeCatalogPhase) => void): Promise<ProviderManagementCatalog> {
+    return this.tracked(() => this.read(providerId, includeModels, deadline, observe));
   }
 
   /** One retained native credential database under the existing durable command/fence. */

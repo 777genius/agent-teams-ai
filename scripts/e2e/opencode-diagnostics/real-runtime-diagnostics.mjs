@@ -106,7 +106,8 @@ function projectHostStage(row) {
             'v1-read-failed',
             'v1-result-failed',
             'failure-truncated',
-          ].includes(value.phase)))
+          ].includes(value.phase) &&
+            !v2CatalogReadStage.test(value.phase)))
     )
       return;
     return { kind: 'catalog', phase: value.phase, inputKind: value.inputKind };
@@ -366,6 +367,8 @@ const hostStartupPhases = new Set([
   'read-complete',
 ]);
 const hostStartupKinds = new Set(['handshake', 'rpc', 'registry-list', 'retirement-read']);
+const v2CatalogReadStage =
+  /^v2-(?:admission|native-client|identity|plugins|permissions|mcp|credential|directory|activation-wait|current|projection|dispose|result-current)$/;
 const hostPreparationStages = new Set([
   'entry',
   'initial-readiness',
@@ -376,11 +379,11 @@ const hostPreparationStages = new Set([
   'prepared',
   'management-start',
   'management-poll',
+  'launcher-source',
+  'launcher-qualify',
 ]);
 const ms = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 86_400_000;
 
-  'launcher-source',
-  'launcher-qualify',
 /** Closed Host request and preparation timing rows: names and numbers only (see
  * createCapturedHostDiagnostics.ts). A pending model check RPC has no response-accepted row. */
 function projectHostTiming(row) {
@@ -598,11 +601,11 @@ export async function readCreateCheckDiagnostics(userData) {
                 'target-verified',
                 'spec-created',
                 'allocated',
+                'process-prepared',
+                'owner-installed',
               ].includes(v.phase) &&
               Number.isSafeInteger(v.elapsedMs) &&
               v.elapsedMs >= 0 &&
-                'process-prepared',
-                'owner-installed',
               v.elapsedMs <= 86_400_000
             ) {
               receipt.windowsPreallocationTimings.push(v);

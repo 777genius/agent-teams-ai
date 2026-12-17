@@ -25,6 +25,7 @@ import { providerManagementProfileSchema } from '../management/profile.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { ProviderModelProbePreparationPorts } from './ProviderModelProbePreparation.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
+import type { OpenCodeCatalogPhase } from '../adapters/providers/createClaudeCloseDiagnostic.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import type { OpenCodeManagementHost } from '../adapters/providers/OpenCodeManagementHost.js';
 import type { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
@@ -594,7 +595,8 @@ export interface ProviderManagementOperationPorts {
       providerId?: string | undefined;
       includeModels?: boolean | undefined;
     },
-    deadline: number
+    deadline: number,
+    observe?: (phase: OpenCodeCatalogPhase) => void
   ): Promise<ProviderManagementCatalog>;
 }
 
