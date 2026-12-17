@@ -537,10 +537,11 @@ export function installRuntimeTeamLaunchMetadata(
     return;
   }
   const entries: MemberEntry[] = [];
-  // Owner of this launch's shared capture verdicts: one release proof read, or one display read,
-  // checks the retained member captures once, however many of its launch loads bracket them. Every
-  // other read and action, and every later proof or display read, checks them again; the writer
-  // lease is checked on every call.
+  // Owner of this launch's shared capture verdicts: one Team fence body of a release proof read or
+  // of an OpenCode preparation step (originalCheckRegion.ts), or one display read, checks the
+  // retained member captures once, however many of its launch loads bracket them. Every other
+  // fence, read and action, and every later proof, step or display read, checks them again; the
+  // writer lease is checked on every call.
   const originals = {};
   const launch = createLaunch({
     root: options.profile.owner.storageRoot,

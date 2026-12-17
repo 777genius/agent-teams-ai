@@ -36,6 +36,7 @@ import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigi
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { createHostPreparationTiming } from '../diagnostics/preparationTiming.js';
+import { withOriginalCheckRegion } from './originalCheckRegion.js';
 
 export interface PreparedRuntimeMemberLaunch {
   readonly entry: MemberEntry;
@@ -225,21 +226,26 @@ export function prepareRuntimeOpenCodeMember(
   const assertPreparationCurrent = () => {
     const finishTiming = timing?.beginAuthority();
     try {
-      return withVerificationPass(() => {
-        assertCurrent();
-        const finishLaunch = timing?.beginAuthorityPart(2);
-        try {
-          if (
-            preparation.launch !== launchAdmission ||
-            preparation.assertLaunchAttempt !== assertLaunchAttempt ||
-            launchAdmission?.deadlineMs !== originalDeadlineMs
-          )
-            throw new RuntimeOwnerError('hold');
-          if (!assertReadinessOriginal(true)) preparation.assertCurrent();
-        } finally {
-          finishLaunch?.();
-        }
-      });
+      // A retained launch loads its record before, inside and after the body of each Team fence
+      // this step opens. Inside one fence body those loads share one physical capture check;
+      // every other fence, the closing checks and the next step check again.
+      return withVerificationPass(() =>
+        withOriginalCheckRegion(() => {
+          assertCurrent();
+          const finishLaunch = timing?.beginAuthorityPart(2);
+          try {
+            if (
+              preparation.launch !== launchAdmission ||
+              preparation.assertLaunchAttempt !== assertLaunchAttempt ||
+              launchAdmission?.deadlineMs !== originalDeadlineMs
+            )
+              throw new RuntimeOwnerError('hold');
+            if (!assertReadinessOriginal(true)) preparation.assertCurrent();
+          } finally {
+            finishLaunch?.();
+          }
+        })
+      );
     } finally {
       finishTiming?.();
     }

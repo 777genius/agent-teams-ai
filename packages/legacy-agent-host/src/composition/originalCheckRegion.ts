@@ -11,11 +11,14 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
 /**
  * originalCheckRegion.ts scopes the original capture check of a retained launch inside one
  * reviewed synchronous check that loads that launch record several times (see the allow-list
- * test). The release proof is one: its custody-only read validates the actual launch record inside
- * its own Team fence and runs a fresh closing original guard after that fence. Inside a region
- * opened around exactly such a check, the capture check (the verdict) runs physically once per
- * Team fence body and only its success is shared by the remaining guard calls inside that same
- * body. Nothing else is shared:
+ * test). There are two:
+ * - the release proof: its custody-only read validates the actual launch record inside its own
+ *   Team fence and runs a fresh closing original guard after that fence;
+ * - one OpenCode preparation step (assertPreparationCurrent): its readiness, attempt and activity
+ *   reads each open a Team fence whose body loads the record before, inside and after its read.
+ * Inside a region opened around exactly such a check, the capture check (the verdict) runs
+ * physically once per Team fence body and only its success is shared by the remaining guard calls
+ * inside that same body. Nothing else is shared:
  * - the verdict lives in its region only: leaving the region (return or throw) drops it, so every
  *   later check, including each closing check before an irreversible capture step, checks the
  *   captures physically;

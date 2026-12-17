@@ -410,9 +410,10 @@ test('a release proof region must complete synchronously', async () => {
   assert.equal(launch.counts.originals, 3, 'a reentrant success cannot survive the outer refusal');
 });
 
-// Original check memoization belongs to its single reviewed custody reader. An
-// additional caller or reexport would extend that authority boundary and must fail.
-test('only the release proof opens a region, around exactly its retained launch read', () => {
+// Original check memoization belongs to its two reviewed synchronous checks: the release proof
+// and the OpenCode preparation step. An additional caller or reexport would extend that
+// authority boundary and must fail.
+test('only the release proof and the preparation step open a region, each exactly once', () => {
   const root = fileURLToPath(new URL('../src/', import.meta.url));
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.ts'))
@@ -427,7 +428,10 @@ test('only the release proof opens a region, around exactly its retained launch 
       )
       .map(({ file }) => file)
       .sort();
-  assert.deepEqual(importing('withOriginalCheckRegion'), ['composition/runtimeControlAuthority.ts']);
+  assert.deepEqual(importing('withOriginalCheckRegion'), [
+    'composition/prepareRuntimeOpenCodeMember.ts',
+    'composition/runtimeControlAuthority.ts',
+  ]);
   assert.deepEqual(importing('originalCheckGuard'), ['composition/retainedRuntimeCapture.ts']);
   // Every reference to the module is one of these two named imports: no namespace import,
   // re-export, dynamic import() or require reaches it another way.
@@ -438,6 +442,7 @@ test('only the release proof opens a region, around exactly its retained launch 
       .map((line) => `${file}: ${line.trim()}`)
   );
   assert.deepEqual(references.sort(), [
+    "composition/prepareRuntimeOpenCodeMember.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
     "composition/retainedRuntimeCapture.ts: import { originalCheckGuard } from './originalCheckRegion.js';",
     "composition/runtimeControlAuthority.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
   ]);
@@ -452,6 +457,14 @@ test('only the release proof opens a region, around exactly its retained launch 
   assert.deepEqual(releaseProof.match(/withOriginalCheckRegion\([^;]*;/gu), [
     'withOriginalCheckRegion(() => row.launch.assertControlOriginal());',
   ]);
+  // The preparation step opens it once, around its whole synchronous check and nothing else:
+  // the check returned for commit and closing guards stays outside it.
+  const preparation = read('composition/prepareRuntimeOpenCodeMember.ts');
+  assert.equal(preparation.match(/\bwithOriginalCheckRegion\s*\(/gu)?.length, 1);
+  assert.match(
+    preparation,
+    /const assertPreparationCurrent = \(\) => \{\n\s*const finishTiming = timing\?\.beginAuthority\(\);\n\s*try \{\n(?:\s*\/\/.*\n)*\s*return withVerificationPass\(\(\) =>\n\s*withOriginalCheckRegion\(\(\) => \{\n\s*assertCurrent\(\);/u
+  );
   assert.equal(
     read('composition/retainedRuntimeCapture.ts').match(/\boriginalCheckGuard\s*\(/gu)?.length,
     1,
