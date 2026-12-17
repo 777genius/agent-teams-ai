@@ -16,10 +16,11 @@ export const TEAM_LIST_REFRESH_THROTTLE_MS = 2000;
 export const GLOBAL_TASKS_REFRESH_THROTTLE_MS = 500;
 export const GLOBAL_TASKS_REFRESH_DURING_LAUNCH_THROTTLE_MS = 5000;
 /**
- * Reconciliation cadence, not a deadline: a visible Host Team's own detail refresh already
- * projects its board, known global tasks and summary, so its invalidations only queue the aggregate
- * list and global task reads at this trailing interval. Any ordinary change, or a board task the
- * global list lacks, pulls them forward.
+ * Reconciliation cadence, not a deadline: a visible Host Team's accepted detail already updates its
+ * board, the global tasks the list knows and the summary fields it states, so its invalidations
+ * only queue the aggregate list and global task reads at this trailing interval. Any ordinary
+ * change, or a board task the global list lacks, pulls them forward. Until then the list row keeps
+ * its member, lead, last-activity and Trash fields (see `projectTeamSnapshotOntoTeamSummary`).
  */
 export const HOST_AGGREGATE_RECONCILE_MS = 12_000;
 const HOST_RECONCILE_REASON_SUFFIX = ':host-reconcile';
