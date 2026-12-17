@@ -342,6 +342,93 @@ function projectClaudeStage(row) {
   return { stage: value.stage, code: value.code };
 }
 
+const hostStartupPhases = new Set([
+  'profile-validation-start',
+  'profile-validation-complete',
+  'child-captured',
+  'ready',
+  'request-timeout',
+  'request-admitted',
+  'response-accepted',
+  'owner-start',
+  'owner-started',
+  'read-start',
+  'read-complete',
+]);
+const hostStartupKinds = new Set(['handshake', 'rpc', 'registry-list', 'retirement-read']);
+const hostPreparationStages = new Set([
+  'entry',
+  'initial-readiness',
+  'profile',
+  'target',
+  'account',
+  'file-key',
+  'prepared',
+  'management-start',
+  'management-poll',
+]);
+const ms = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 86_400_000;
+
+/** Closed Host request and preparation timing rows: names and numbers only (see
+ * createCapturedHostDiagnostics.ts). A pending model check RPC has no response-accepted row. */
+function projectHostTiming(row) {
+  if (
+    row?.v !== 1 ||
+    row.process !== 'main' ||
+    row.level !== 'diagnostic' ||
+    typeof row.message !== 'string'
+  )
+    return;
+  if (row.namespace === 'TEST:HostStartup' && row.message.startsWith('Host startup observation ')) {
+    const v = JSON.parse(row.message.slice('Host startup observation '.length));
+    const keys =
+      v?.method === undefined
+        ? 'elapsedMs,kind,observation,phase'
+        : 'elapsedMs,kind,method,observation,phase';
+    if (
+      !v ||
+      typeof v !== 'object' ||
+      Object.keys(v).sort().join(',') !== keys ||
+      !hostStartupPhases.has(v.phase) ||
+      !hostStartupKinds.has(v.kind) ||
+      !(
+        v.method === undefined ||
+        /^team\.launch\.(?:probe\.(?:read|start|cancel)|model\.configuration\.read)$/.test(v.method)
+      ) ||
+      !ms(v.observation) ||
+      !ms(v.elapsedMs)
+    )
+      return;
+    return {
+      phase: v.phase,
+      kind: v.kind,
+      ...(v.method ? { method: v.method } : {}),
+      observation: v.observation,
+      elapsedMs: v.elapsedMs,
+    };
+  }
+  if (row.namespace === 'Host:Preparation' && row.message.startsWith('Host preparation timing ')) {
+    const v = JSON.parse(row.message.slice('Host preparation timing '.length));
+    if (
+      !v ||
+      typeof v !== 'object' ||
+      !hostPreparationStages.has(v.stage) ||
+      !['enter', 'return'].includes(v.edge) ||
+      !ms(v.ordinal) ||
+      !ms(v.atMs) ||
+      !ms(v.elapsedMs)
+    )
+      return;
+    return {
+      stage: v.stage,
+      edge: v.edge,
+      ordinal: v.ordinal,
+      atMs: v.atMs,
+      elapsedMs: v.elapsedMs,
+    };
+  }
+}
+
 async function readDiagnosticLog(filePath) {
   let file;
   try {
@@ -406,6 +493,10 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.windowsLaunchRefusalsTruncated = false;
       receipt.windowsQualificationRefusals = [];
       receipt.windowsQualificationRefusalsTruncated = false;
+      receipt.hostRequests = [];
+      receipt.hostRequestsTruncated = false;
+      receipt.hostPreparation = [];
+      receipt.hostPreparationTruncated = false;
     }
 
     for (const [kind, name] of [
@@ -608,6 +699,19 @@ export async function readCreateCheckDiagnostics(userData) {
                 receipt.windowsMainAllocationTimings.shift();
                 receipt.windowsMainAllocationTimingsTruncated = true;
               }
+            }
+            continue;
+          }
+          const host = detailed ? projectHostTiming(row) : undefined;
+          if (host) {
+            const [list, flag] =
+              'kind' in host
+                ? ['hostRequests', 'hostRequestsTruncated']
+                : ['hostPreparation', 'hostPreparationTruncated'];
+            receipt[list].push(host);
+            if (receipt[list].length > 96) {
+              receipt[list].shift();
+              receipt[flag] = true;
             }
             continue;
           }

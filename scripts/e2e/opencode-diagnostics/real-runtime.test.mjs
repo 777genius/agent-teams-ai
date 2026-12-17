@@ -1314,6 +1314,26 @@ test('Create detail refuses unrelated profiles', async (t) => {
   ]);
 });
 
+test('history failure keeps closed Host request and preparation timing rows', async (t) => {
+  const { userData, logs } = await createCheckFixture(t, 'project-team-desktop-');
+  const host = (value) => createCheckLog(value, { namespace: 'TEST:HostStartup',
+    message: 'Host startup observation ' + JSON.stringify(value) });
+  const startup = { phase: 'ready', kind: 'handshake', observation: 3, elapsedMs: 900 };
+  const admitted = { phase: 'request-admitted', kind: 'rpc', method: 'team.launch.probe.start',
+    observation: 1, elapsedMs: 300000 };
+  const prepared = { ordinal: 1, stage: 'prepared', edge: 'return', atMs: 40, elapsedMs: 30 };
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    host(startup) + host(admitted) +
+      host({ ...admitted, method: 'TEST-private.method' }) +
+      host({ ...startup, path: 'TEST-private' }) +
+      createCheckLog({}, { namespace: 'Host:Preparation', message: 'Host preparation timing ' +
+        JSON.stringify({ ...prepared, authorityCount: 0, hostPid: 7 }) }));
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.hostRequests, [startup, admitted]);
+  assert.deepEqual(receipt.hostPreparation, [prepared]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
 // The history budget failure can stall before its original model checks return.
 // Only its exact disposable profile retains the existing closed stages and omits private join hashes.
 test('history budget failure admits only its exact TEST profile and projects private preflight logs', async (t) => {

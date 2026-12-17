@@ -284,25 +284,17 @@ export class CapturedHostClient {
     if (!this.canWrite(frame.length, control)) {
       return Promise.reject(new HostClientError('capacity-exceeded', 'not-dispatched'));
     }
+    const kind = method === 'host.handshake' ? 'handshake' : 'rpc';
     return new Promise<JsonValue>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        observeCapturedHostStartup(
-          'request-timeout',
-          method === 'host.handshake' ? 'handshake' : 'rpc'
-        );
+        observeCapturedHostStartup('request-timeout', kind, method);
         reject(new HostClientError('request-timeout', 'unknown'));
       }, timeoutMs);
-      observeCapturedHostStartup(
-        'request-admitted',
-        method === 'host.handshake' ? 'handshake' : 'rpc'
-      );
+      observeCapturedHostStartup('request-admitted', kind, method);
       this.pending.set(id, {
         resolve: (value) => {
-          observeCapturedHostStartup(
-            'response-accepted',
-            method === 'host.handshake' ? 'handshake' : 'rpc'
-          );
+          observeCapturedHostStartup('response-accepted', kind, method);
           resolve(value);
         },
         reject,
