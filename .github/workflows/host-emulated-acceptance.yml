@@ -1622,7 +1622,9 @@ jobs:
                   const compiled = namespace.fenced(() => compileLiveRosterMember(
                     profile, originalTeam, originals[index].capture, undefined, true, templates, proofs));
                   assert.equal(runtimeDigest(compiled.expected), runtimeDigest(originals[index].selected));
-                  assert.equal(runtimeDigest(compiled.profile), value.captured.configurationDigest);
+                  // Restored members carry the keyed profile digest of the compiled proof, not a plain runtimeDigest.
+                  assert.equal(proofs.compiled.digest(compiled.profile), value.captured.configurationDigest);
+                  assert.deepEqual(compiled.selection.configurationIdentity, value.captured.configurationIdentity);
                   assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
                   assert.equal(compiled.selection.principalId, value.selection.principalId);
                   assert.deepEqual(compiled.selection.delivery, value.selection.delivery);
