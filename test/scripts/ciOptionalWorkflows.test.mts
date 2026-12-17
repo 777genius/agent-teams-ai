@@ -541,6 +541,34 @@ test('heavy team-history and template E2E defer Draft but run on Ready/main/manu
 });
 
 
+test('PR packaged smoke uses fast installer compression while release keeps defaults', () => {
+  const source = workflow('electron-packaged-ci');
+  const trigger = source.split('\njobs:')[0];
+  assert.match(trigger, /^ {2}pull_request:$/m);
+  assert.doesNotMatch(trigger, /^ {2}(push|workflow_dispatch|workflow_call|release|schedule|merge_group):/m,
+    'fast compression must stay limited to pull_request runs');
+  const pack = source.split('      - name: Package unsigned test bundle\n')[1]?.split('\n      - name:')[0] ?? '';
+  assert.match(pack, /run: pnpm \$\{\{ matrix\.pack \}\} .*\$\{\{ matrix\.installer-compression \}\}/);
+  assert.match(pack, /needs\.packaged-scope\.outputs\.scope == 'app' && '--dir'/, 'installers still built in full scope');
+  const rows = source.split(/\n {10}- platform: /).slice(1);
+  const option = (platform: string) => rows.find((row) => row.startsWith(platform + '\n'))
+    ?.match(/^ {12}installer-compression: (.+)$/m)?.[1];
+  assert.equal(option('linux-x64'),
+    '--config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd');
+  assert.equal(option('darwin-x64'), '--config.compression=store');
+  assert.equal(option('darwin-arm64'), '--config.compression=store');
+  assert.equal(option('win32-x64'), undefined);
+  assert.equal(option('win32-arm64'), undefined);
+  assert.match(source, /- name: Verify Linux deb installer contents\n {8}if: matrix\.os == 'linux'\n {8}run: node \.\/scripts\/electron-builder\/verifyLinuxInstallers\.cjs release\n/);
+  const build = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).build;
+  for (const section of [build, build.mac, build.dmg, build.linux, build.deb, build.rpm, build.pacman, build.appImage]) {
+    assert.equal(section?.compression, undefined, 'release packaging keeps electron-builder default compression');
+  }
+  for (const name of ['release', 'build-linux-windows-draft', 'publish-carried-release']) {
+    assert.doesNotMatch(workflow(name), /compression/, name + ': release path must keep default compression');
+  }
+});
+
 test('packaged policy selection and result gate free native Linux runner capacity', () => {
   const source = workflow('electron-packaged-ci');
   const job = (name: string): string => {
