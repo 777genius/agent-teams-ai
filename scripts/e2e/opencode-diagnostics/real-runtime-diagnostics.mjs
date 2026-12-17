@@ -359,6 +359,20 @@ async function readDiagnosticLog(filePath) {
   }
 }
 
+/** Only recognized disposable TEST profiles may be read; `detailed` ones retain more closed rows. */
+function recognizedProfile(userData) {
+  const profile =
+    typeof userData === 'string' &&
+    path.isAbsolute(userData) &&
+    path.basename(userData) === 'user-data'
+      ? path.basename(path.dirname(userData))
+      : '';
+  const detailed =
+    /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile) ||
+    /^project-team-desktop-[A-Za-z0-9]{6}$/.test(profile);
+  return { detailed, original: detailed || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile) };
+}
+
 /** readCreateCheckDiagnostics projects existing error logs from recognized disposable TEST profiles.
  * Call it after failure and before cleanup; profile-wide records cannot identify
  * the failing request or establish launch, readiness, or cleanup success. */
@@ -371,16 +385,7 @@ export async function readCreateCheckDiagnostics(userData) {
     truncated: false,
   };
   try {
-    const profile =
-      typeof userData === 'string' &&
-      path.isAbsolute(userData) &&
-      path.basename(userData) === 'user-data'
-        ? path.basename(path.dirname(userData))
-        : '';
-    const compatible = /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile);
-    const history = /^project-team-desktop-[A-Za-z0-9]{6}$/.test(profile);
-    const detailed = compatible || history;
-    const original = detailed || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile);
+    const { detailed, original } = recognizedProfile(userData);
     // Profile-wide observations cannot identify the last selected preflight request.
     if (detailed) {
       receipt.claudeStages = [];
@@ -680,6 +685,74 @@ export async function readCreateCheckDiagnostics(userData) {
         }
       }
     }
+  } catch {
+    /* Observation must not replace the original failure or cleanup. */
+  }
+  return receipt;
+}
+
+/** readAppLogCensus counts the original app log rows of a recognized TEST profile without their text.
+ * A row keeps its process, level, a name-shaped namespace and at most six leading plain words of
+ * its message; paths, numbers, quotes, punctuation and everything after them are never retained. */
+export async function readAppLogCensus(userData) {
+  const receipt = {
+    schemaVersion: 1,
+    observationOnly: true,
+    files: [],
+    rows: [],
+    truncated: false,
+  };
+  try {
+    const { original } = recognizedProfile(userData);
+    const rows = new Map();
+    let first;
+    for (const [kind, name] of [
+      ['rotated', 'app-errors.1.ndjson'],
+      ['current', 'app-errors.ndjson'],
+    ]) {
+      const read = original
+        ? await readDiagnosticLog(path.join(userData, 'logs', name))
+        : { state: 'refused', lines: [] };
+      receipt.files.push({ kind, state: read.state });
+      for (const line of read.lines) {
+        let row;
+        try {
+          row = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (
+          row?.v !== 1 ||
+          !['main', 'renderer'].includes(row.process) ||
+          !['diagnostic', 'warn', 'error'].includes(row.level) ||
+          typeof row.message !== 'string'
+        )
+          continue;
+        const namespace =
+          typeof row.namespace === 'string' && /^[A-Za-z][A-Za-z0-9:._-]{0,63}$/.test(row.namespace)
+            ? row.namespace
+            : '<other>';
+        const words = [];
+        for (const word of row.message.split(' ')) {
+          if (words.length === 6 || !/^[A-Za-z][A-Za-z-]{0,23}$/.test(word)) break;
+          words.push(word);
+        }
+        const label = words.join(' ') || '<other>';
+        const at = Date.parse(row.t);
+        if (Number.isFinite(at)) first ??= at;
+        const offsetS = Number.isFinite(at) ? Math.round((at - first) / 1000) : null;
+        const key = JSON.stringify([row.process, row.level, namespace, label]);
+        const current = rows.get(key);
+        if (current) {
+          current.count++;
+          current.lastS = offsetS ?? current.lastS;
+        } else if (rows.size < 96) {
+          const value = { process: row.process, level: row.level, namespace, label, count: 1 };
+          rows.set(key, { ...value, firstS: offsetS, lastS: offsetS });
+        } else receipt.truncated = true;
+      }
+    }
+    receipt.rows = [...rows.values()];
   } catch {
     /* Observation must not replace the original failure or cleanup. */
   }

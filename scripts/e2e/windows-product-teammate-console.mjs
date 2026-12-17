@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CdpClient } from './comment-notification/cdp.mjs';
+import { readAppLogCensus, readCreateCheckDiagnostics } from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
@@ -676,6 +677,10 @@ try {
     stopFailurePidEvidence,
     modelErrors: model?.errors ?? [],
     logTail: log.slice(-3500),
+    // Closed Create refusal codes and app log counts, read before cleanup removes the profile.
+    createChecks: phase === 'real-product-team-create'
+      ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR) : undefined,
+    appLog: await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR),
   }, null, 2) + '\n');
   console.error('TEST_WINDOWS_CONSOLE_FAILURE', JSON.stringify({
     phase, realProductTeammateLaunch: Boolean(originalMember || initialMember),

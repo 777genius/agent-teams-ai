@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {prepareNativeDesktopEnvironment} from './opencode-native-desktop-environment.ts';
 import {startGroupChatModelServer} from './group-chat-model-server.ts';
 import {CdpClient} from './comment-notification/cdp.mjs';
-import {readCreateCheckDiagnostics} from './opencode-diagnostics/real-runtime-diagnostics.mjs';
+import {readAppLogCensus,readCreateCheckDiagnostics} from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
 import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
@@ -362,6 +362,8 @@ result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qua
  result.hostStartup=await readWindowsHostStartupFailure(repo,originalLauncherIdentity?.birth,logs);
  if(result.phase==='create-real-team') result.createChecks=await readCreateCheckDiagnostics(
    env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
+ // Closed counts of the app log (no message text), read before cleanup removes the profile.
+ result.appLog=await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR);
  try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}
  catch{/* Preserve the original product failure. */}
  // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.
