@@ -304,17 +304,19 @@ unknown outcomes are never replayed. An operation counts as a read only if
 `BACKEND_READ_OPERATIONS` lists it, meaning its own request changes nothing on
 Desktop Main or the Host; the contract names the exceptions, such as recovery
 an Owner read finishes first. Lookups and reads that can finish, settle or
-prepare work are effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few effects that end
-connection reads but keep Team read ordering. The classification test keeps the
-reviewed effect list and fails typechecking for an unclassified operation. Merged list/task responses check their original
-observations again before returning. Subscribers deduplicate source events, preserve
-current-context/unsubscribe fences and rehydrate a new listener without discarding
-the existing source cursor. Independent handles keep working through a read outage.
-Rehydration is per subscriber: a new `onTeamChange` listener receives its own
-`resync` invalidation for every handle, and a new `onProvisioningProgress`
-listener its own current projection on the next cycle, without the idle wait of
-unlaunched handles, even if it joined during their configuration read. The running cycle continues, and existing
-subscribers are neither re-notified nor forced to resynchronize.
+prepare work are effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few
+effects that end connection reads but keep Team read ordering. The
+classification test keeps the reviewed effect list and fails typechecking for an
+unclassified operation. Merged list/task responses check their original
+observations again before returning. Subscribers deduplicate source events,
+preserve current-context/unsubscribe fences and rehydrate a new listener without
+discarding the existing source cursor. Independent handles keep working through
+a read outage. Rehydration is per subscriber: a new `onTeamChange` listener
+receives its own `resync` invalidation for every handle, and a new
+`onProvisioningProgress` listener its own current projection on the next cycle,
+without the idle wait of unlaunched handles, even if it joined during their
+configuration read. The running cycle continues, and existing subscribers are
+neither re-notified nor forced to resynchronize.
 
 [Native v3 proof](../../../docs/plans/provider-migration/evidence/p5-team-read-feed-handoff.json)
 qualifies this Team product conversation and the ordinary Claude Composer/Task/
