@@ -30,10 +30,10 @@ import {
 import {
   matchesWindowsSourceAssociation,
   matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
-  matchesWindowsSourceSelection,
   observeWindowsSourceSelection,
   projectWindowsSourcePrivateReferences,
   sameWindowsSourceCoordinates as sameSourceCoordinates,
+  selectWindowsSourceOriginal,
 } from './capturedWindowsSourceAssociation';
 import {
   applyWindowsEnvironmentSource,
@@ -516,15 +516,13 @@ export class CapturedWindowsRuntimeSources {
         this.assertOriginal
       );
       const authority = this.originalGrant(captured.record.grant);
-      const matches = this.profiles.filter(
-        (profile) =>
-          profile.provider === captured.seed.provider &&
-          profile.executable.sha256 === captured.seed.executable.sha256 &&
-          matchesWindowsSourceSelection(this.context, captured, profile, selection)
+      const original = selectWindowsSourceOriginal(
+        this.profiles,
+        this.context,
+        captured,
+        selection
       );
-      if (matches.length !== 1) unavailable();
-      const original = matches[0],
-        originalSnapshot = structuredClone(original);
+      const originalSnapshot = structuredClone(original);
       const result = Promise.withResolvers<void>(),
         settlement = Promise.withResolvers<HostCustodySettlement>();
       let lost = false;

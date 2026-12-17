@@ -77,6 +77,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
   constructor(
     private readonly options: {
       observeAllocation?(phase: WindowsAllocationPhase, elapsedMs: number): void;
+      observeQualification?(stage: string, startedAt: number, deadline?: number): void;
       profileId: string;
       originalLauncherSource: unknown;
       fingerprintOwner: Readonly<Pick<HostFingerprintIdentity, 'ownerId' | 'profileId'>>;
@@ -280,6 +281,8 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     let material: LauncherMaterial | undefined,
       selected: HostLauncherSelectionPreparation | undefined;
     let prepared = false;
+    const startedAt = performance.now();
+    let stage = 'admission';
     const current = () => {
       this.input(attached);
       if (!context || !Number.isFinite(context.deadline) || performance.now() >= context.deadline)
@@ -292,6 +295,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     };
     try {
       current();
+      stage = 'header';
       if (
         call.header.ownerId !== this.options.fingerprintOwner.ownerId ||
         call.header.profileId !== this.options.fingerprintOwner.profileId ||
@@ -303,7 +307,9 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       if (!isDeepStrictEqual(call.header, identity.value)) unavailable();
       this.assertLauncherOriginal(identity);
       current();
+      stage = 'material';
       material = this.material(identity);
+      stage = 'selection';
       if (call.selection)
         selected = this.options.prepareLauncherSelection!(call.selection, identity, context!);
       const results = await Promise.allSettled([
@@ -311,6 +317,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         ...(selected ? [selected.result] : []),
       ]);
       prepared = results.every((result) => result.status === 'fulfilled');
+      stage = 'settled:' + results.map((result) => result.status).join(',');
     } catch {
       /* A closed unavailable result is emitted only after any admitted work settles. */
     }
@@ -321,6 +328,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     }
     if (prepared && material?.value) {
       try {
+        stage = 'final';
         current();
         this.assertLauncher(material.value);
         const result: unknown = selected?.assertCurrent();
@@ -337,6 +345,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         /* Retirement denies adoption without disguising actual callback settlement. */
       }
     }
+    this.options.observeQualification?.(stage, startedAt, context?.deadline);
     return { operation: call.operation, outcome: { state: 'unavailable' } };
   }
 

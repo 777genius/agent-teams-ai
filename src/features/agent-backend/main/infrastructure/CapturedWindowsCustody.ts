@@ -62,6 +62,26 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : unavailable();
 const assertPhysicalOriginal = CapturedProfileOriginal.prototype.assertCurrent;
+/** Process-local budget for refused launcher qualification rows. */
+let qualificationObservations = 0;
+/**
+ * A refused qualify-launcher reports the guard that was running, elapsed time and
+ * whether its request deadline had passed. The sink never changes the refusal.
+ */
+function observeQualification(stage: string, startedAt: number, deadline?: number): void {
+  try {
+    if (qualificationObservations++ >= 16) return;
+    const now = performance.now();
+    createLogger('Host:WindowsAllocation').diagnostic('Windows launcher qualification refusal', {
+      stage,
+      elapsedMs: Math.round(now - startedAt),
+      deadlineExpired:
+        typeof deadline === 'number' && Number.isFinite(deadline) ? now >= deadline : null,
+    });
+  } catch {
+    // A failed diagnostic sink cannot replace the original unavailable qualification.
+  }
+}
 
 /** Composition-only opt-in read from the very file/hash passed to the original Host. */
 export function readMainWindowsCustodySource(
@@ -245,6 +265,7 @@ export function captureMainWindowsCustody(
     })
   );
   const owner = new RetainedWindowsCustody({
+    observeQualification,
     observeAllocation: (phase, elapsedMs) =>
       createLogger('Host:WindowsAllocation').diagnostic('Windows Main allocation timing', {
         phase,
