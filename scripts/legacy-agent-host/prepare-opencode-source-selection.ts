@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { assertNativeV1Source } from '../../packages/legacy-agent-host/tests/opencode-v1-version-source.ts';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 
 const repo = resolve(import.meta.dirname, '../..');
 assert.equal(process.platform, 'linux'); assert.equal(process.arch, 'x64');
@@ -140,11 +141,13 @@ try {
     assert.match(rootIntegrity ?? '', /^sha512-[A-Za-z0-9+/]+={0,2}$/);
     const selector = await loadNativeV1InstallSelector(repo, sourceHead);
     const requests: { name: string; version: string | null; sha256: string }[] = [];
-    const selected = await selector.select('v1', null, [{ packageName: 'opencode-linux-x64' }], async (name, version = 'latest') => {
+    // Desktop Install/Update resolves the exact bootstrap pin, never the moving npm latest tag.
+    assert.equal(DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION, '1.19.5', 'qualified Desktop V1 bootstrap pin');
+    const selected = await selector.select('v1', null, [{ packageName: 'opencode-linux-x64' }], async (name, version) => {
       assert.ok(['opencode-ai', 'opencode-linux-x64'].includes(name));
+      assert.equal(version, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION, 'only exact pinned V1 metadata reads');
       assert.ok(requests.length < 8, 'finite original package-selector metadata reads');
-      const url = 'https://registry.npmjs.org/' + encodeURIComponent(name) +
-        (version === null ? '' : '/' + encodeURIComponent(version));
+      const url = 'https://registry.npmjs.org/' + encodeURIComponent(name) + '/' + encodeURIComponent(version);
       const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw Object.assign(new Error('Original npm metadata lookup failed'), { status: response.status });
       assert.ok(response.body);
@@ -157,7 +160,7 @@ try {
       const bytes = Buffer.concat(chunks);
       requests.push({ name, version, sha256: createHash('sha256').update(bytes).digest('hex') });
       return JSON.parse(bytes.toString('utf8'));
-    });
+    }, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION);
     assert.equal(selected.generation, 'v1');
     assert.equal(selected.packageName, 'opencode-linux-x64');
     assert.equal(selected.metadata.version, '1.19.5', 'only the qualified A1.19.4 to B1.19.5 transition');
