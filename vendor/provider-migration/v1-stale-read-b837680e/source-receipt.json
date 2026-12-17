@@ -26,42 +26,42 @@
     {
       "file": "provider-v1-observation-read-timeout.patch",
       "sha256": "bd9ebaa3f940c723850cf205531896f83d260d380f0318ee650843e75f986f0c"
+    },
+    {
+      "file": "provider-v1-stale-socket-read.patch",
+      "sha256": "833f04abae92a1fcb0bbcff0d8b87c2c859c98bdcfee88c7c2c14792f5ac61e0"
     }
   ],
-  "artifactSha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5",
-  "qualification": "pnpm check passed on Node24.21.0/pnpm11.18.0: both builds/typechecks,637 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive; a separate normal pack is byte-identical. The six observation-timeout cases and the V1 driver,wire-recovery and close suites also pass on Node26.12.1. Mutants that remove the tolerance, raise its cap, skip the count reset or tolerate any error fail those cases. Real OpenCode and full joined Desktop qualification are separate.",
+  "artifactSha256": "b837680eed2fcdf586da0075b001c15a5a30f9cf8512c04a5644485274943072",
+  "qualification": "pnpm check passed on Node24.21.0/pnpm11.18.0: both builds/typechecks,648 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive",
   "normalPack": true,
   "packedJsPatched": false,
   "toolchain": {
     "node": "24.21.0",
     "pnpm": "11.18.0"
   },
-  "sourceManifestSha256": "f1a9d96fde4f81dbe6e4c245afc5ea2d4e17dfc703ac4d17f2acd70d87d3f482",
+  "sourceManifestSha256": "e669456af4dff2043357e1f4e14a67868a87f037ab5891103d2c3141891a9c71",
   "packages": {
     "provider-implementations": {
       "file": "agent-teams-provider-implementations-0.0.0.tgz",
-      "sha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5",
-      "bytes": 198054
+      "sha256": "b837680eed2fcdf586da0075b001c15a5a30f9cf8512c04a5644485274943072",
+      "bytes": 198428
     }
   },
   "payloadDelta": [
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/driver-session.d.ts",
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/driver-session.js",
     "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.d.ts",
     "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.js",
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-backend.js",
-    "package/dist/features/provider-session-implementation/internal.d.ts",
-    "package/dist/features/provider-session-implementation/internal.js",
-    "package/dist/opencode.d.ts",
-    "package/dist/opencode.js"
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.js"
   ],
   "supersedes": {
-    "directory": "v1-close-proof-e7341af2",
-    "artifactSha256": "e7341af295ab55008ac8d16a8dfbfd09697f1e1d6dd11a81af71b2bf844afe77"
+    "directory": "v1-read-timeout-bd7483eb",
+    "artifactSha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5"
   },
   "sourceReplay": {
-    "matchedTrackedFiles": 278,
+    "matchedTrackedFiles": 279,
     "mismatches": []
   },
-  "observedAt": "2026-12-17T14:18:38+00:00"
+  "observedAt": "2026-12-17T21:00:00+00:00"
 }
