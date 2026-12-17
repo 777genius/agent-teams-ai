@@ -16,7 +16,10 @@ import {
   withVerificationPass,
 } from '../dist/adapters/fs/verificationPass.js';
 import { withDisplayRead } from '../dist/composition/displayReadCache.js';
-import { withOriginalCheckRegion } from '../dist/composition/originalCheckRegion.js';
+import {
+  withOriginalCheckRegion,
+  withPhysicalOriginalChecks,
+} from '../dist/composition/originalCheckRegion.js';
 import { installRuntimeTeamLaunchMetadata } from '../dist/composition/retainedRuntimeCapture.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 
@@ -358,6 +361,24 @@ test('a nested region keeps its own verdicts and never ends the outer one', () =
   assert.equal(launch.counts.originals, 4);
 });
 
+// The closing checks before claim and allocation declare a physical scope, so a region opened by
+// anything they call, such as a step a prepared source retained, never shares there.
+test('a physical scope checks every load, whatever region is open or opened inside it', () => {
+  const launch = retainedLaunch();
+  proof(() => {
+    launch.guard();
+    withPhysicalOriginalChecks(() => launch.read());
+    assert.equal(launch.counts.originals, 7, 'a closing check inside a region checks every load');
+    withPhysicalOriginalChecks(() => withOriginalCheckRegion(() => launch.read()));
+    assert.equal(launch.counts.originals, 13, 'no region opens inside a physical scope');
+    launch.read();
+    assert.equal(launch.counts.originals, 13, 'leaving the scope restores the region and its verdict');
+  });
+  withPhysicalOriginalChecks(() => withDisplayRead(() => launch.read()));
+  assert.equal(launch.counts.originals, 19, 'no display verdict serves a physical scope');
+  assert.equal(launch.counts.writer, 25, 'the writer lease is checked on every call');
+});
+
 test('a release proof region must complete synchronously', async () => {
   const launch = retainedLaunch();
   const runs: (() => unknown)[] = [
@@ -433,7 +454,10 @@ test('only the release proof and the preparation step open a region, each exactl
     'composition/runtimeControlAuthority.ts',
   ]);
   assert.deepEqual(importing('originalCheckGuard'), ['composition/retainedRuntimeCapture.ts']);
-  // Every reference to the module is one of these two named imports: no namespace import,
+  assert.deepEqual(importing('withPhysicalOriginalChecks'), [
+    'composition/prepareRuntimeOpenCodeMember.ts',
+  ]);
+  // Every reference to the module is one of these named imports: no namespace import,
   // re-export, dynamic import() or require reaches it another way.
   const references = files.flatMap(({ file, text }) =>
     text
@@ -442,28 +466,47 @@ test('only the release proof and the preparation step open a region, each exactl
       .map((line) => `${file}: ${line.trim()}`)
   );
   assert.deepEqual(references.sort(), [
-    "composition/prepareRuntimeOpenCodeMember.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
+    "composition/prepareRuntimeOpenCodeMember.ts: import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';",
     "composition/retainedRuntimeCapture.ts: import { originalCheckGuard } from './originalCheckRegion.js';",
     "composition/runtimeControlAuthority.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
   ]);
   const reexports = files
     .filter(({ text }) =>
-      /\bexport\s*\{[^}]*\b(?:withOriginalCheckRegion|originalCheckGuard)\b/u.test(text)
+      /\bexport\s*\{[^}]*\b(?:withOriginalCheckRegion|withPhysicalOriginalChecks|originalCheckGuard)\b/u.test(
+        text
+      )
     )
     .map(({ file }) => file);
-  assert.deepEqual(reexports, [], 'no module passes either function on');
+  assert.deepEqual(reexports, [], 'no module passes any of them on');
   const read = (name: string) => files.find(({ file }) => file === name)!.text;
   const releaseProof = read('composition/runtimeControlAuthority.ts');
   assert.deepEqual(releaseProof.match(/withOriginalCheckRegion\([^;]*;/gu), [
     'withOriginalCheckRegion(() => row.launch.assertControlOriginal());',
   ]);
-  // The preparation step opens it once, around its whole synchronous check and nothing else:
-  // the check returned for commit and closing guards stays outside it.
+  // The OpenCode preparation step opens it once, around its whole synchronous check; the same
+  // check for a non-OpenCode member runs physically.
   const preparation = read('composition/prepareRuntimeOpenCodeMember.ts');
   assert.equal(preparation.match(/\bwithOriginalCheckRegion\s*\(/gu)?.length, 1);
   assert.match(
     preparation,
-    /const assertPreparationCurrent = \(\) => \{\n\s*const finishTiming = timing\?\.beginAuthority\(\);\n\s*try \{\n(?:\s*\/\/.*\n)*\s*return withVerificationPass\(\(\) =>\n\s*withOriginalCheckRegion\(\(\) => \{\n\s*assertCurrent\(\);/u
+    /const shared = originalProfile\.provider === 'opencode';\n\s*const assertPreparationCurrent = \(\) => \{\n\s*const finishTiming = timing\?\.beginAuthority\(\);\n\s*try \{\n(?:\s*\/\/.*\n)*\s*return withVerificationPass\(\(\) =>\n\s*shared\n\s*\? withOriginalCheckRegion\(checkPreparation\)\n\s*: withPhysicalOriginalChecks\(checkPreparation\)\n/u
+  );
+  // The Windows launcher path hands the step on only in a physical scope.
+  const launcher = preparation.slice(
+    preparation.indexOf('const prepareLauncher = async'),
+    preparation.indexOf('return (async () => {')
+  );
+  assert.ok(launcher.includes('assertPreparing: assertLauncherPreparationCurrent'));
+  assert.doesNotMatch(launcher, /\bassertPreparationCurrent\b/u);
+  assert.match(
+    preparation,
+    /const assertLauncherPreparationCurrent = \(\) =>\n\s*withPhysicalOriginalChecks\(assertPreparationCurrent\);/u
+  );
+  // Both returned closing checks and allocations run in a physical scope.
+  assert.equal(preparation.match(/\bassertCurrent: \(\) =>\s*withPhysicalOriginalChecks\(/gu)?.length, 2);
+  assert.equal(
+    preparation.match(/\bopen: \(next: OpenConfig, assertAllocation\?: \(\) => void\) =>\s*withPhysicalOriginalChecks\(/gu)?.length,
+    2
   );
   assert.equal(
     read('composition/retainedRuntimeCapture.ts').match(/\boriginalCheckGuard\s*\(/gu)?.length,

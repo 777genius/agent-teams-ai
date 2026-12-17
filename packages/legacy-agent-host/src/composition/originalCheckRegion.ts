@@ -14,8 +14,10 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
  * test). There are two:
  * - the release proof: its custody-only read validates the actual launch record inside its own
  *   Team fence and runs a fresh closing original guard after that fence;
- * - one OpenCode preparation step (assertPreparationCurrent): its readiness, attempt and activity
- *   reads each open a Team fence whose body loads the record before, inside and after its read.
+ * - one OpenCode preparation step (assertPreparationCurrent in prepareRuntimeOpenCodeMember.ts):
+ *   its readiness, attempt and activity reads each open a Team fence whose body loads the record
+ *   before, inside and after its read. The same check run for a non-OpenCode member, or handed to
+ *   the retained Windows launcher and its source, runs in a physical scope instead.
  * Inside a region opened around exactly such a check, the capture check (the verdict) runs
  * physically once per Team fence body and only its success is shared by the remaining guard calls
  * inside that same body. Nothing else is shared:
@@ -35,7 +37,9 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
  *   nothing;
  * - the per-call part of a guard (the writer lease) runs on every call;
  * - no region starts inside a display read, and inside one nothing is shared or published;
- * - a nested region has its own storage; leaving it restores the outer region.
+ * - a nested region has its own storage; leaving it restores the outer region;
+ * - inside a physical scope (withPhysicalOriginalChecks), which the closing checks before claim and
+ *   allocation declare, no region opens or serves and every guard call checks physically.
  * As with passGuard, a change made by another process between two guard calls of one Team fence
  * body is seen by the next physical check.
  */
@@ -48,6 +52,8 @@ interface Region {
 }
 
 let current: Region | undefined;
+/** Physical scopes running on the current synchronous call. */
+let physical = 0;
 /** Owners whose verdict is still being computed: a reentrant call is never served or published. */
 const computing = new Set<object>();
 
@@ -63,12 +69,13 @@ function synchronous(value: unknown): void {
 
 /**
  * Open the region for one reviewed synchronous check of a retained launch. Only the checks in the
- * allow-list test declare it; inside a display read `run` executes without one.
+ * allow-list test declare it; inside a display read or a physical scope `run` executes without one.
  */
 export function withOriginalCheckRegion<T>(run: () => T): T {
-  const region: Region | undefined = inDisplayRead()
-    ? undefined
-    : { outer: current, depth: verificationFrameDepth(), verdicts: new Map() };
+  const region: Region | undefined =
+    physical > 0 || inDisplayRead()
+      ? undefined
+      : { outer: current, depth: verificationFrameDepth(), verdicts: new Map() };
   if (region) current = region;
   try {
     const result = run();
@@ -79,6 +86,23 @@ export function withOriginalCheckRegion<T>(run: () => T): T {
     throw error;
   } finally {
     if (region) current = region.outer;
+  }
+}
+
+/**
+ * Run a closing check with every retained capture check physical, whatever it calls: an open region
+ * is hidden, no region opens inside it and no display verdict serves it. Only the synchronous part
+ * of `run` is covered.
+ */
+export function withPhysicalOriginalChecks<T>(run: () => T): T {
+  const outer = current;
+  current = undefined;
+  physical++;
+  try {
+    return run();
+  } finally {
+    physical--;
+    current = outer;
   }
 }
 
@@ -104,7 +128,7 @@ export function originalCheckGuard(owner: object, always: () => void, verdict: (
       synchronous(verdict());
       return;
     }
-    if (inDisplayRead()) {
+    if (physical === 0 && inDisplayRead()) {
       // Validate the physical result inside the cache computation. An unfinished capture must
       // refuse this read and leave the next caller free to check the originals again.
       displayVerdict(owner, 'launch-originals', () => checkOriginals(owner, verdict));
