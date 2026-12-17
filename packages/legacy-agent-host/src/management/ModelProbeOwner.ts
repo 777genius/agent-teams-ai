@@ -12,6 +12,7 @@ import {
   readModelProbeCancellation,
   retainModelProbeCancellation,
   createProbeReader,
+  createRunningProbeObserver,
   ManagementCommandError,
   modelProbeIdentitySchema as identity,
   modelProbeCoordinationIdentitySchema as coordinationIdentity,
@@ -77,6 +78,12 @@ export class ModelProbeOwner {
   private sealed = false;
   private readonly reads: ReturnType<typeof createModelProbeReads>;
   readonly captureReadCurrent = createProbeReader(
+    this.active,
+    this.assertAdmission.bind(this),
+    (id) => this.debt.has(id)
+  );
+  /** Waiting observation only; an outcome always comes from the complete current read. */
+  readonly isRunningOriginal = createRunningProbeObserver(
     this.active,
     this.assertAdmission.bind(this),
     (id) => this.debt.has(id)

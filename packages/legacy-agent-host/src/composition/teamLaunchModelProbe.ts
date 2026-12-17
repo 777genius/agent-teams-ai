@@ -397,6 +397,26 @@ export async function captureTeamModelProbe(
   };
 }
 
+/** The cleanup locator's markerless-original reader. The locator resolves no private recipe. */
+export function teamModelProbeLegacyIdentity(
+  owner: TeamProbeManagement['probes'],
+  commandId: string,
+  cleanup: Awaited<ReturnType<RuntimeTeamCoordinator['captureLaunchModelProbe']>>
+) {
+  const legacy =
+    'legacyIdentity' in cleanup && typeof cleanup.legacyIdentity === 'function'
+      ? cleanup.legacyIdentity
+      : undefined;
+  return legacy
+    ? () => {
+        const identity = legacy();
+        const value = owner.read({ commandId, ...identity });
+        if (!value?.context) throw new TeamLaunchError('conflict', 'probe-selection');
+        return { ...identity, context: value.context };
+      }
+    : undefined;
+}
+
 /** Uses the existing model-probe journal/fence; this is not another lifecycle owner. */
 export async function executeTeamModelProbe(options: {
   runtime: Pick<RuntimeTeamCoordinator, 'captureLaunchModelProbe'>;
@@ -418,18 +438,7 @@ export async function executeTeamModelProbe(options: {
   // This descriptor does not resolve private recipes or read the fingerprint header.
   const cleanup = await options.runtime.captureLaunchModelProbe(options.teamId, input, 'cancel');
   if (cleanup.profile !== null) throw new TeamLaunchError('invalid', 'probe-cleanup');
-  const legacy =
-    'legacyIdentity' in cleanup && typeof cleanup.legacyIdentity === 'function'
-      ? cleanup.legacyIdentity
-      : undefined;
-  const legacyIdentity = legacy
-    ? () => {
-        const identity = legacy();
-        const value = owner.read({ commandId: options.commandId, ...identity });
-        if (!value?.context) throw new TeamLaunchError('conflict', 'probe-selection');
-        return { ...identity, context: value.context };
-      }
-    : undefined;
+  const legacyIdentity = teamModelProbeLegacyIdentity(owner, options.commandId, cleanup);
   const project = (
     value: ProviderModelProbeSnapshot | Readonly<StoredModelProbe>,
     historical = false

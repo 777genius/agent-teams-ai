@@ -5202,6 +5202,97 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   assert.throws(() => admission.admitProbeProfile(expected), { code: 'held' });
 });
 
+test('a waiting probe status reports only the running original and never an outcome', async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
+  let finish: ((ok: boolean) => void) | undefined;
+  t.mock.method(ClaudeManagementCoordinator.prototype, 'prepareProbe', () => ({
+    timeoutMs: 10000,
+    run: () => new Promise<boolean>((resolve) => { finish = resolve; }),
+    close: async () => true,
+  }));
+  const f = await fixture(t, {
+    changeProfile(profile) {
+      profile.teams[0]!.members = profile.teams[0]!.members.slice(0, 1);
+      profile.teams[0]!.members[0]!.role = 'lead';
+    },
+  });
+  const roster = (await f.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+  assert.equal((await f.rpc('team.roster.replace', {
+    expectedRevision: roster.value.revision,
+    members: [],
+    savedSettings: { cwd: f.root, providerId: 'anthropic', model: 'TEST-fresh-model', effort: 'medium', limitContext: true },
+  }, { commandId: 'TEST-status-source' }) as { ok: boolean }).ok, true);
+  const captured = (await f.rpc('team.launch.capture', { rosterCommandId: 'TEST-status-source' }, {
+    commandId: 'TEST-status-capture',
+  })) as { ok: boolean; value: { launch: { launchId: string; rosterRevision: string } } };
+  assert.equal(captured.ok, true);
+  assert.equal((await f.rpc('team.launch.start', {
+    launchId: captured.value.launch.launchId, rosterRevision: captured.value.launch.rosterRevision,
+  }, { commandId: 'TEST-status-launch' }) as { ok: boolean }).ok, true);
+  await settleLaunch();
+  await eventually(() => f.opens() === 1 && f.contexts[0]!.isCurrent(), 'fresh captured runtime opens');
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { value: { custody: string } }).value.custody, 'released');
+  const selection = {
+    launchId: captured.value.launch.launchId,
+    rosterRevision: captured.value.launch.rosterRevision,
+    memberId: 'alice-id', model: 'TEST-fresh-model', effort: 'medium', context: 'model-default',
+  };
+  const original = { commandId: 'TEST-status-original' };
+  const status = (overrides: Record<string, unknown> = {}, command = original) =>
+    f.rpc('team.launch.probe.status', { ...selection, ...overrides }, command);
+  const running = { ok: true, value: { commandId: original.commandId, running: true } };
+  const waiting = { ok: true, value: { commandId: original.commandId, running: false } };
+  assert.deepEqual(await status(), waiting, 'an absent original is never running');
+  const probeNow = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: probeNow });
+  assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
+  assert.ok(finish);
+  // The waiting read captures only the cleanup locator; it never prepares a profile or provider target.
+  const captures: string[] = [];
+  const capture = RuntimeTeamCoordinator.prototype.captureLaunchModelProbe;
+  t.mock.method(RuntimeTeamCoordinator.prototype, 'captureLaunchModelProbe', function (
+    this: RuntimeTeamCoordinator, ...args: Parameters<typeof capture>
+  ) {
+    captures.push(args[2]);
+    return capture.apply(this, args);
+  });
+  const prepareTarget = t.mock.method(ProviderManagementCoordinator.prototype, 'prepareProfileTarget');
+  assert.deepEqual(await status(), running);
+  assert.deepEqual(captures, ['cancel']);
+  assert.equal(prepareTarget.mock.callCount(), 0);
+  assert.deepEqual(await status({ model: 'TEST-other-model' }), { ok: false, code: 'conflict', outcome: 'rejected' },
+    'another selection cannot observe this original');
+  assert.deepEqual(await status({}, { commandId: 'TEST-status-other' }),
+    { ok: true, value: { commandId: 'TEST-status-other', running: false } });
+  // Past its own lease the original needs the full read, without changing the running check.
+  t.mock.timers.setTime(probeNow + 10000);
+  assert.deepEqual(await status(), waiting);
+  t.mock.timers.setTime(probeNow + 1);
+  assert.deepEqual(await status(), running);
+  finish!(true);
+  // The owner finishing its original ends the wait; only the full read then projects the outcome.
+  let settled: unknown;
+  for (let count = 0; count < 200 && (settled = await status(), isDeepStrictEqual(settled, running)); count++)
+    await tick();
+  assert.deepEqual(settled, waiting);
+  const completed = await f.rpc('team.launch.probe.read', selection, original) as {
+    ok: boolean; value: { phase: string; ok: boolean };
+  };
+  assert.equal(completed.value.phase, 'completed', JSON.stringify(completed));
+  assert.equal(completed.value.ok, true);
+  assert.deepEqual(await status(), waiting, 'a finished original stays a full-read outcome');
+  // The waiting read keeps the full read's operator read authority.
+  const store = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName);
+  store.fenced(() => {
+    const state = store.read<OwnerState>('state.json')!;
+    const row = state.grants.find((value) => value.principalId === f.selected.principalId)!;
+    row.revoked = true;
+    row.revision = (row.revision ?? 1) + 1;
+    store.write('state.json', state);
+  });
+  assert.deepEqual(await status(), { ok: false, code: 'forbidden', outcome: 'rejected' });
+});
+
 test('Team model preflight requires current control authority and exact launch selection before any provider allocation', async (t) => {
   const empty = await fixture(t);
   await prepareInitialLaunch(empty);

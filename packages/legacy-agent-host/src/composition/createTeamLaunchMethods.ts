@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parsePreparationEnvelope, selectBoundHostTeam, json } from './teamHostEnvelope.js';
 import { executeTeamModelProbe } from './teamLaunchModelProbe.js';
+import { readTeamModelProbeStatus } from './teamLaunchModelProbeStatus.js';
 import { ActionModelReadinessHeld } from './captureActionModelReadiness.js';
 import { withDisplayRead } from './displayReadCache.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
@@ -149,7 +150,7 @@ export function createTeamLaunchMethods(options: {
   }
 
   if (runtime && management)
-    for (const action of ['start', 'read', 'cancel'] as const) {
+    for (const action of ['start', 'read', 'cancel', 'status'] as const) {
       launchMethods[`team.launch.probe.${action}`] = {
         lane: action === 'start' ? 'work' : 'control',
         async handle(raw): Promise<JsonValue> {
@@ -158,16 +159,21 @@ export function createTeamLaunchMethods(options: {
             const input = parsePreparationEnvelope(raw, `team.launch.probe.${action}`),
               selected = selectBoundHostTeam(input, profile.owner, teams);
             if (!selected) throw new TeamLaunchError('forbidden', 'binding');
+            const request = {
+              runtime: runtime!,
+              management: management!,
+              teamId: selected.definition.binding.teamId,
+              commandId: input.commandId,
+              payload: input.payload,
+            };
+            // A waiting status carries no outcome; the full read alone projects one.
+            if (action === 'status') return { ok: true, value: await readTeamModelProbeStatus(request) };
             return {
               ok: true,
               value: json(
                 await executeTeamModelProbe({
-                  runtime: runtime!,
-                  management: management!,
+                  ...request,
                   action,
-                  teamId: selected.definition.binding.teamId,
-                  commandId: input.commandId,
-                  payload: input.payload,
                   ...(input.localModelReadinessOrigin ? { readiness: {
                     preparation: input.localModelReadinessOrigin, owner: profile.owner,
                     handleId: input.binding.handleId, scope: input.binding.scope,
