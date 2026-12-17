@@ -155,14 +155,15 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
       memberId: 'TEST-member', recipeIdentity: runtimeSourceRecipeIdentity(member(name)) } });
   // Each cold Main has its own read-only reader of the actual existing TEST Header.
   const identities = new WeakMap<CapturedWindowsRuntimeSources, () => CapturedHostFingerprintIdentity>();
-  const createMain = (profiles: SelectedWindowsProcessProfile[], source: unknown = context) => {
+  const createMain = (profiles: SelectedWindowsProcessProfile[], source: unknown = context,
+    grants: ConstructorParameters<typeof CapturedWindowsRuntimeSources>[1] = [input.grant]) => {
     const reader = captureExistingHostFingerprintIdentityReader(root, expected, () => {});
     const readIdentity = () => {
       const identity = reader.readExisting();
       if (!identity) throw new Error('TEST original Header missing');
       return identity;
     };
-    const main = new CapturedWindowsRuntimeSources(source, [input.grant], profiles, () => {}, undefined, readIdentity);
+    const main = new CapturedWindowsRuntimeSources(source, grants, profiles, () => {}, undefined, readIdentity);
     identities.set(main, readIdentity);
     return main;
   };
@@ -206,6 +207,16 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
   const admit = (name: 'A' | 'B') => ({ capability: `TEST-${name}`, phase: 'prepare' as const, runtimeSourceOrigin: origin(name) });
   return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed, createMain, prepare, transport };
 }
+
+it('a launcher selection stays current when its grant is found without the unmarked legacy branch', async () => {
+  const f = await fixture();
+  // Main answers an actual original only for an unmarked legacy row; marked grants come from the plain read.
+  const main = f.createMain([f.profile('A'), f.profile('B')], f.context, (actualOriginal) => {
+    if (actualOriginal !== undefined) throw new Error('TEST unmarked legacy branch');
+    return [f.input.grant];
+  });
+  await f.prepare(main, f.origin('A'));
+});
 
 it('same original image cannot transfer A source authority to B account and Team', async () => {
   const f = await fixture();

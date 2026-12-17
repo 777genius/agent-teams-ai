@@ -536,9 +536,8 @@ export class CapturedWindowsRuntimeSources {
           if (
             this.readFingerprintIdentity?.().value !== identity.value ||
             !isDeepStrictEqual(original, originalSnapshot) ||
-            !this.readGrants(captured.record.grant).some((value) =>
-              sameRuntimeSourceGrantAuthority(value, authority)
-            )
+            // Same lookup as capture: a marked grant never enters the unmarked legacy branch.
+            !sameRuntimeSourceGrantAuthority(this.originalGrant(captured.record.grant), authority)
           )
             unavailable();
           this.assertOriginal();
