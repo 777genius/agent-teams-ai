@@ -5,7 +5,10 @@ import type {
 
 export type CapturedTeamModelPreparation = BackendLaunchModelPreparation;
 
-/** A current dialog observation; allocation still requires the original Host evidence. */
+/**
+ * A current dialog observation; allocation still requires the original Host evidence.
+ * Main attaches it only to a `ready: true` result that covers every model the call requested.
+ */
 export interface CapturedTeamReadiness {
   handleId: string;
   preparationId: string;

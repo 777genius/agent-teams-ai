@@ -2,6 +2,18 @@ import type { ProviderPrepareDiagnosticsResult } from './providerPrepareDiagnost
 import type { TeamProvisioningPrepareResult } from '@shared/types';
 
 type Prepare = (...args: never[]) => Promise<TeamProvisioningPrepareResult>;
+/**
+ * A ready captured result with a proof covers every model the call asked about. A line
+ * scoped to the model, such as a warning, still decides how that model is shown.
+ */
+export function hasFinalCapturedProof(
+  result: TeamProvisioningPrepareResult,
+  modelScopedEntries: readonly string[]
+): boolean {
+  return (
+    result.ready && result.capturedTeamReadiness !== undefined && modelScopedEntries.length === 0
+  );
+}
 /** Keep scope separate from reusable model presentation caches. Every last source read must agree. */
 export function withCapturedTeamReadiness<T extends { prepareProvisioning: Prepare }>(
   run: (input: T) => Promise<ProviderPrepareDiagnosticsResult>

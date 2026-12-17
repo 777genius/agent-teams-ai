@@ -19,7 +19,7 @@ import {
   stripSelectedModelPrefix,
 } from './providerPrepareModelReasons';
 import { resolveScopedModelReason } from './providerPrepareReasonCodes';
-import { withCapturedTeamReadiness } from './withCapturedTeamReadiness';
+import { hasFinalCapturedProof, withCapturedTeamReadiness } from './withCapturedTeamReadiness';
 
 import type {
   ProviderPrepareCheckStatus,
@@ -669,7 +669,7 @@ function resolveModelResultFromCompatibilityBatch(
       result: buildModelSuccessResult(providerId, modelId, true),
     };
   }
-  if (hasVerifiedLine || (result.ready && result.capturedTeamReadiness !== undefined)) {
+  if (hasVerifiedLine || hasFinalCapturedProof(result, modelScopedEntries)) {
     return {
       kind: 'terminal',
       result: buildModelSuccessResult(providerId, modelId),
