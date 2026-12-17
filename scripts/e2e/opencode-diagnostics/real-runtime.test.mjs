@@ -1247,6 +1247,31 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
   });
 }
 
+test('Create action refusals before and after submit keep only closed codes', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const detail = (value) =>
+    createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) });
+  const create = { stage: 'create', reason: 'invalid-binding', site: 'create-request', elapsedMs: null };
+  const submit = { stage: 'submit', reason: 'request-timeout', site: 'unknown', elapsedMs: null };
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    createCheckLog({ stage: 'create', reason: 'unavailable' }) +
+      detail(create) +
+      createCheckLog({ stage: 'submit', reason: 'unavailable' }) +
+      detail(submit) +
+      detail({ ...create, site: 'TEST-private-site' }) +
+      detail({ ...submit, reason: 'TEST-private-reason' }) +
+      createCheckLog({ stage: 'TEST-private-stage', reason: 'unavailable' })
+  );
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.checks, [
+    { stage: 'create', reason: 'unavailable' },
+    { stage: 'submit', reason: 'unavailable' },
+  ]);
+  assert.deepEqual(receipt.createCheckDetails, [create, submit]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
 test('Create detail refuses unrelated profiles', async (t) => {
   const { userData, logs } = await createCheckFixture(t, 'other-TEST-oc-');
   const value = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
