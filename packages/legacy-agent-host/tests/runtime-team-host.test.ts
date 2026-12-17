@@ -1590,21 +1590,24 @@ async function retainedOpenCodeRestore(t: TestContext) {
       reference: checkpoint.value.reference }, { commandId: 'TEST-retained-step-restore' }) as Promise<{ ok: boolean }> };
 }
 
-type RetainedFence = { checks: number; step: boolean; commit: boolean; readiness: boolean };
+type RetainedFence = { loads: number; checks: number; step: boolean; commit: boolean; readiness: boolean };
 /**
- * Count the physical capture checks of one retained launch per outermost Team fence (its launch
- * authority), noting whether a preparation step or the Runtime claim commit opened that fence.
- * Steps are counted by their single pending Runtime check, `attempt` when joined to the launch.
+ * Count the guarded record loads and physical capture checks of one retained launch per outermost
+ * Team fence (its launch authority), noting whether a preparation step or the Runtime claim commit
+ * opened that fence. Steps are counted by their single pending Runtime check, `attempt` when joined
+ * to the launch; a step run inside the claim commit is a closing check, not a preparation step.
  */
 function observeRetainedChecks(t: TestContext, retained: string,
   afterCheck?: (fence: RetainedFence | undefined, index: number) => void, lost?: () => boolean) {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = Infinity;
   t.after(() => { Error.stackTraceLimit = limit; });
-  // Only the step of prepareRuntimeOpenCodeMember; a source calling it through its options object
-  // names the frame `Object.assertPreparationCurrent`.
+  // Only the step of prepareRuntimeOpenCodeMember, however a source names it: V8 writes a call
+  // through an options object as `Object.assertPreparationCurrent [as assertOperationOriginal]`.
   const inStep = (stack: string) =>
-    /\bat (?:Object\.)?assertPreparationCurrent \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u.test(stack);
+    /\bat (?:\S+\.)?assertPreparationCurrent(?: \[as [^\]\n]+\])? \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u
+      .test(stack);
+  const inCommit = (stack: string) => /\bat RuntimeOpenPreparation\.commit \(/u.test(stack);
   const fences: RetainedFence[] = [], steps: { attempt: boolean }[] = [];
   const refusals: { fence: RetainedFence | undefined; index: number; step: boolean }[] = [];
   let fence: RetainedFence | undefined, checking = 0;
@@ -1614,15 +1617,25 @@ function observeRetainedChecks(t: TestContext, retained: string,
   ) {
     if (fence) return withLaunchAuthority.apply(this, args);
     const stack = new Error().stack ?? '';
-    const opened: RetainedFence = fence = { checks: 0, step: inStep(stack),
-      commit: /\bat RuntimeOpenPreparation\.commit \(/u.test(stack),
+    const opened: RetainedFence = fence = { loads: 0, checks: 0, step: inStep(stack), commit: inCommit(stack),
       readiness: /\bat TeamLaunchOwner\.readModelReadiness \(/u.test(stack) };
     try {
       return withLaunchAuthority.apply(this, args);
     } finally {
       fence = undefined;
-      if (opened.checks) fences.push(opened);
+      // A fence that loads the record without any physical check stays observed.
+      if (opened.loads || opened.checks) fences.push(opened);
     }
+  });
+  const path = 'launches/' + runtimeDigest(retained) + '.json';
+  const launchPrototype = TeamLaunchOwner.prototype as unknown as { load(...args: unknown[]): unknown };
+  const load = launchPrototype.load;
+  t.mock.method(launchPrototype, 'load', function (
+    this: { originalGuard?: unknown; path?: unknown }, ...args: unknown[]
+  ) {
+    // Every guarded load calls the capture guard before and after reading the record.
+    if (fence && this.originalGuard !== undefined && this.path === path) fence.loads++;
+    return load.apply(this, args);
   });
   const assertOriginals = RuntimeTeamCaptures.prototype.assertOriginals;
   t.mock.method(RuntimeTeamCaptures.prototype, 'assertOriginals', function (
@@ -1648,7 +1661,8 @@ function observeRetainedChecks(t: TestContext, retained: string,
   const prototype = RuntimeOpenPreparation.prototype as unknown as { assertPending(...args: unknown[]): unknown };
   const assertPending = prototype.assertPending;
   t.mock.method(prototype, 'assertPending', function (this: unknown, ...args: unknown[]) {
-    if (inStep(new Error().stack ?? '')) steps.push({ attempt: args[1] !== undefined });
+    const stack = new Error().stack ?? '';
+    if (inStep(stack) && !inCommit(stack)) steps.push({ attempt: args[1] !== undefined });
     return assertPending.apply(this, args);
   });
   return { fences, steps, refusals, current: () => fence, checking: () => checking > 0 };
@@ -1659,14 +1673,38 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
   { timeout: 120000 }, async t => {
     const r = await retainedOpenCodeRestore(t);
     const observed = observeRetainedChecks(t, r.retained);
+    // A prepared source that retained the step rechecks it in the closing check of the claim commit,
+    // where a provider may recheck its preclaim context: that check must still check every load.
+    // After the claim, as in allocation, the step itself holds.
+    let retainedStep: (() => void) | undefined, rechecked = 0;
+    const prepareBinding = PreparedOpenCodeV2MemberBinding.prepare;
+    t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
+      this: typeof PreparedOpenCodeV2MemberBinding, ...args: Parameters<typeof prepareBinding>
+    ) {
+      retainedStep = args[0].assertPreparationCurrent;
+      return prepareBinding.apply(this, args);
+    });
+    const accountCurrent = PreparedOpenCodeAccount.prototype.assertCurrent;
+    t.mock.method(PreparedOpenCodeAccount.prototype, 'assertCurrent', function (this: PreparedOpenCodeAccount) {
+      const stack = new Error().stack ?? '';
+      if (retainedStep && rechecked === 0 && /\bat RuntimeOpenPreparation\.commit \(/u.test(stack) &&
+          !/\bat RuntimeOwner\.allocate \(/u.test(stack)) {
+        rechecked++;
+        retainedStep();
+      }
+      return accountCurrent.call(this);
+    });
     const resumed = await r.restore();
     assert.equal(resumed.ok, true, JSON.stringify(resumed));
     assert.equal(r.f.opens(), 2);
+    assert.equal(rechecked, 1, 'the claim commit rechecked the retained step');
     const { fences, steps } = observed;
-    const stepFences = fences.filter(row => row.step), closing = fences.filter(row => row.commit);
+    const stepFences = fences.filter(row => row.step && !row.commit), closing = fences.filter(row => row.commit);
     const joined = steps.filter(row => row.attempt).length;
     t.diagnostic('retained restore: ' + JSON.stringify({ steps: steps.length, joined, stepFences: stepFences.length,
       closing: closing.map(row => row.checks), other: fences.filter(row => !row.step && !row.commit).length }));
+    assert.ok(fences.every(row => row.loads === 0 || row.checks > 0),
+      'every Team fence that loads the retained record checks its captures physically at least once');
     assert.ok(joined >= 10, 'the cold restore runs its preparation steps against the retained launch');
     assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE],
       'every Team fence body of a step checks the retained captures physically exactly once');
@@ -1674,11 +1712,11 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     assert.equal(stepFences.reduce((sum, row) => sum + row.checks, 0),
       CHECKS_PER_PREPARATION_STEP * joined + (CHECKS_PER_PREPARATION_STEP - 1) * (steps.length - joined),
       'one preparation step checks the retained captures once per Team fence it opens');
-    assert.ok(closing.length > 0, 'the claim commit rechecks the retained launch');
-    assert.ok(closing.every(row => !row.step && row.checks === CHECKS_PER_UNSHARED_FENCE),
+    assert.ok(closing.some(row => row.step), 'the retained step ran inside the claim commit');
+    assert.ok(closing.every(row => row.checks === CHECKS_PER_UNSHARED_FENCE),
       'each closing check before claim checks the captures at every load, unshared');
-    assert.ok(fences.every(row => row.step || row.checks >= CHECKS_PER_UNSHARED_FENCE),
-      'no Team fence outside a step shares a capture check');
+    assert.ok(fences.every(row => (row.step && !row.commit) || row.checks >= CHECKS_PER_UNSHARED_FENCE),
+      'no Team fence outside a preparation step shares a capture check');
   });
 
 test('a retained capture lost inside a preparation step is refused by that step before claim',
