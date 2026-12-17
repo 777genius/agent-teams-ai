@@ -6,7 +6,10 @@ import { LAUNCH_CAPTURE_BUDGET_MS } from '@agent-teams/legacy-agent-host/managem
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectLaunchModelConfiguration } from '../../../src/features/agent-backend/main/adapters/output/projectLaunchConfiguration';
-import { prepareCapturedTeamModels } from '../../../src/features/agent-backend/main/application/prepareCapturedTeamModels';
+import {
+  prepareCapturedTeamModels,
+  STATUS_POLLS_PER_FULL_READ,
+} from '../../../src/features/agent-backend/main/application/prepareCapturedTeamModels';
 import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/main/infrastructure/FileTeamModelProbeIntents';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
 import { runProviderPrepareDiagnostics } from '../../../src/renderer/components/team/dialogs/providerPrepareDiagnostics';
@@ -491,8 +494,10 @@ describe('waiting on a running captured check', () => {
   it('never takes an outcome from the status: only the full read ends the wait', async () => {
     let statuses = 0;
     const { f, log, finish } = running((id) => {
-      // A status that disagrees with the journal, or fails, only returns to the full read.
+      // A status that disagrees with the journal, fails or answers for another command only
+      // returns to the full read.
       if (++statuses === 2) throw new Error('TEST status transport');
+      if (statuses === 3) return answer('TEST-other-command', true);
       return answer(id, false);
     });
     let reads = 0;
@@ -506,6 +511,25 @@ describe('waiting on a running captured check', () => {
       message: 'The captured Team model check did not succeed.',
     });
     expect(log).toEqual(['read', 'status', 'read', 'status', 'read', 'status', 'finish', 'read']);
+  });
+
+  it('returns to the full read every few seconds even while the status says running', async () => {
+    let statuses = 0;
+    // The status says running for three cycles; a wait that never returned to the full read
+    // would log one long run of statuses instead.
+    const { f, log, finish } = running((id) =>
+      answer(id, ++statuses <= 3 * STATUS_POLLS_PER_FULL_READ)
+    );
+    let reads = 0;
+    const original = f.backend.invoke;
+    f.backend.invoke = async (request) => {
+      if (request.operation === 'team.launch.probe.read' && ++reads === 3) finish();
+      return original(request);
+    };
+    expect((await prepareCapturedTeamModels(f.options)).ready).toBe(true);
+    const cycle = Array<string>(STATUS_POLLS_PER_FULL_READ - 1).fill('status');
+    // The selection and configuration checks run again in the second full read mid-check.
+    expect(log).toEqual(['read', ...cycle, 'read', ...cycle, 'finish', 'read']);
   });
 
   it('keeps the original deadline while the status still says running', async () => {

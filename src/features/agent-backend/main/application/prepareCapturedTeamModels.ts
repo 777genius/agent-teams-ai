@@ -76,6 +76,11 @@ const unavailable = (message: string): TeamProvisioningPrepareResult => ({
   ready: false,
   message,
 });
+/**
+ * Waits between two full reads of a running check (about 3 s at the 200 ms interval). The status
+ * skips the selection and configuration checks; this full read sees their change mid-check.
+ */
+export const STATUS_POLLS_PER_FULL_READ = 15;
 export function capturedTeamModelProbeRootId(
   handle: BackendHandle,
   selection: BackendLaunchModelSelection
@@ -540,12 +545,17 @@ export async function prepareCapturedTeamModels(options: {
           throw new Error('The original Team model check timed out.');
         }
         // Between full reads only the status is polled, on the same interval. Its end, an
-        // unknown answer or the unchanged deadline returns to the full verified read, which
-        // alone yields a phase, evidence or the timeout above.
+        // unknown answer, every STATUS_POLLS_PER_FULL_READ-th wait or the unchanged deadline
+        // returns to the full verified read, which alone yields a phase, evidence or the timeout.
+        let polls = 0;
         do {
           await wait();
           if (!alive()) throw new Error('Team context changed.');
-        } while (Date.now() < deadline && (await stillRunning(selection, id)));
+        } while (
+          Date.now() < deadline &&
+          ++polls < STATUS_POLLS_PER_FULL_READ &&
+          (await stillRunning(selection, id))
+        );
         result = await invoke('read', selection, id);
       }
     }
