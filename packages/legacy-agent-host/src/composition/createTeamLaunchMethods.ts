@@ -167,7 +167,8 @@ export function createTeamLaunchMethods(options: {
               payload: input.payload,
             };
             // A waiting status carries no outcome; the full read alone projects one.
-            if (action === 'status') return { ok: true, value: await readTeamModelProbeStatus(request) };
+            if (action === 'status')
+              return { ok: true, value: await readTeamModelProbeStatus(request) };
             return {
               ok: true,
               value: json(

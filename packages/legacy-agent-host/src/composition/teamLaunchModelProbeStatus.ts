@@ -25,7 +25,7 @@ export async function readTeamModelProbeStatus(options: {
 }): Promise<{ commandId: string; running: boolean }> {
   const input = teamModelProbeSelectionSchema.parse(options.payload);
   const owner = options.management.probes;
-  const cleanup = await options.runtime.captureLaunchModelProbe(options.teamId, input, 'cancel');
+  const cleanup = await options.runtime.captureLaunchModelProbe(options.teamId, input, 'status');
   if (cleanup.profile !== null) throw new TeamLaunchError('invalid', 'probe-cleanup');
   if (
     !('assertOperationAuthority' in cleanup) ||

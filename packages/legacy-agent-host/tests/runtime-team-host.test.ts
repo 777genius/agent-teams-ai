@@ -22,6 +22,7 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createTeamHost, teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { hasRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
@@ -5202,13 +5203,14 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   assert.throws(() => admission.admitProbeProfile(expected), { code: 'held' });
 });
 
-test('a waiting probe status reports only the running original and never an outcome', async (t) => {
+/** One captured lead whose Team model probe runs until `finish`, then closes through `close`. */
+async function waitingProbeFixture(t: TestContext, close: () => Promise<boolean> = async () => true) {
   const settleLaunch = observeLaunchPreparations(t);
-  let finish: ((ok: boolean) => void) | undefined;
+  let release: ((ok: boolean) => void) | undefined;
   t.mock.method(ClaudeManagementCoordinator.prototype, 'prepareProbe', () => ({
     timeoutMs: 10000,
-    run: () => new Promise<boolean>((resolve) => { finish = resolve; }),
-    close: async () => true,
+    run: () => new Promise<boolean>((resolve) => { release = resolve; }),
+    close,
   }));
   const f = await fixture(t, {
     changeProfile(profile) {
@@ -5242,23 +5244,38 @@ test('a waiting probe status reports only the running original and never an outc
     f.rpc('team.launch.probe.status', { ...selection, ...overrides }, command);
   const running = { ok: true, value: { commandId: original.commandId, running: true } };
   const waiting = { ok: true, value: { commandId: original.commandId, running: false } };
+  const finish = (ok: boolean) => {
+    assert.ok(release, 'the original probe runs');
+    release(ok);
+  };
+  return { f, selection, original, status, running, waiting, finish };
+}
+
+test('a waiting probe status reports only the running original and never an outcome', async (t) => {
+  const { f, selection, original, status, running, waiting, finish } = await waitingProbeFixture(t);
   assert.deepEqual(await status(), waiting, 'an absent original is never running');
   const probeNow = Date.now();
   t.mock.timers.enable({ apis: ['Date'], now: probeNow });
   assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
-  assert.ok(finish);
-  // The waiting read captures only the cleanup locator; it never prepares a profile or provider target.
+  // The waiting read captures only the cleanup locator; it never prepares a profile or provider target,
+  // and its own opening never competes with runtime control of the same Team.
   const captures: string[] = [];
+  const competing: boolean[] = [];
   const capture = RuntimeTeamCoordinator.prototype.captureLaunchModelProbe;
   t.mock.method(RuntimeTeamCoordinator.prototype, 'captureLaunchModelProbe', function (
     this: RuntimeTeamCoordinator, ...args: Parameters<typeof capture>
   ) {
     captures.push(args[2]);
-    return capture.apply(this, args);
+    const pending = capture.apply(this, args);
+    const opening = (this as unknown as { opening: ReadonlySet<Promise<unknown>> }).opening;
+    assert.ok(opening.has(pending));
+    competing.push(hasRuntimeOpening(opening, args[0]));
+    return pending;
   });
   const prepareTarget = t.mock.method(ProviderManagementCoordinator.prototype, 'prepareProfileTarget');
   assert.deepEqual(await status(), running);
-  assert.deepEqual(captures, ['cancel']);
+  assert.deepEqual(captures, ['status']);
+  assert.deepEqual(competing, [false]);
   assert.equal(prepareTarget.mock.callCount(), 0);
   assert.deepEqual(await status({ model: 'TEST-other-model' }), { ok: false, code: 'conflict', outcome: 'rejected' },
     'another selection cannot observe this original');
@@ -5269,7 +5286,7 @@ test('a waiting probe status reports only the running original and never an outc
   assert.deepEqual(await status(), waiting);
   t.mock.timers.setTime(probeNow + 1);
   assert.deepEqual(await status(), running);
-  finish!(true);
+  finish(true);
   // The owner finishing its original ends the wait; only the full read then projects the outcome.
   let settled: unknown;
   for (let count = 0; count < 200 && (settled = await status(), isDeepStrictEqual(settled, running)); count++)
@@ -5291,6 +5308,40 @@ test('a waiting probe status reports only the running original and never an outc
     store.write('state.json', state);
   });
   assert.deepEqual(await status(), { ok: false, code: 'forbidden', outcome: 'rejected' });
+});
+
+test('a waiting probe status never undoes uncertainty its owner observed', async (t) => {
+  const closing = Promise.withResolvers<void>(), closed = Promise.withResolvers<boolean>();
+  const { f, selection, original, status, running, waiting, finish } = await waitingProbeFixture(t, () => {
+    closing.resolve();
+    return closed.promise;
+  });
+  assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
+  assert.deepEqual(await status(), running);
+  const commands = new FileManagementCommandStore(f.root);
+  const row = commands.read(original.commandId);
+  assert.ok(row?.kind === 'model.probe' && row.phase === 'running');
+  commands.write({ ...row, expiresAt: row.expiresAt + 1 });
+  // A replaced durable original is not the row this owner runs; only the full read may judge it.
+  assert.deepEqual(await status(), waiting);
+  const refused = await f.rpc('team.launch.probe.read', selection, original) as { ok: boolean };
+  assert.equal(refused.ok, false, JSON.stringify(refused));
+  // The owner ends its run on the replaced row, keeps the loss and waits for its physical cleanup.
+  finish(true);
+  await closing.promise;
+  // A later identical row cannot undo that uncertainty while the original is still closing.
+  commands.write(row);
+  assert.deepEqual(await status(), waiting);
+  closed.resolve(true);
+  let settled: { ok: boolean; value?: { phase: string; ok: boolean } } | undefined;
+  for (let count = 0; count < 200; count++) {
+    settled = await f.rpc('team.launch.probe.read', selection, original) as typeof settled;
+    if (settled!.ok && settled!.value?.phase !== 'running') break;
+    await tick();
+  }
+  assert.equal(settled!.value?.phase, 'held', JSON.stringify(settled));
+  assert.equal(settled!.value?.ok, false);
+  assert.deepEqual(await status(), waiting);
 });
 
 test('Team model preflight requires current control authority and exact launch selection before any provider allocation', async (t) => {
