@@ -16,8 +16,9 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
  *   Team fence and runs a fresh closing original guard after that fence;
  * - one OpenCode preparation step (assertPreparationCurrent in prepareRuntimeOpenCodeMember.ts):
  *   its readiness, attempt and activity reads each open a Team fence whose body loads the record
- *   before, inside and after its read. The same check run for a non-OpenCode member, or handed to
- *   the retained Windows launcher and its source, runs in a physical scope instead.
+ *   before, inside and after its read. The same check run for a non-OpenCode member, or by the
+ *   retained Windows launcher preparation (prepareRetainedHostLauncher.ts), runs in a physical
+ *   scope instead.
  * Inside a region opened around exactly such a check, the capture check (the verdict) runs
  * physically once per Team fence body and only its success is shared by the remaining guard calls
  * inside that same body. Nothing else is shared:
@@ -38,8 +39,11 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
  * - the per-call part of a guard (the writer lease) runs on every call;
  * - no region starts inside a display read, and inside one nothing is shared or published;
  * - a nested region has its own storage; leaving it restores the outer region;
- * - inside a physical scope (withPhysicalOriginalChecks), which the closing checks before claim and
- *   allocation declare, no region opens or serves and every guard call checks physically.
+ * - inside a physical scope (withPhysicalOriginalChecks) no region opens or serves and every guard
+ *   call checks physically. The synchronous claim declares one: the opening of a prepared member,
+ *   its closing check before claim and the synchronous start of its allocation. A scope never
+ *   outlives an await; once claimed, a later preparation step holds instead, because the Runtime
+ *   check of a claimed pending refuses (RuntimeOpenPreparation.check).
  * As with passGuard, a change made by another process between two guard calls of one Team fence
  * body is seen by the next physical check.
  */
@@ -92,7 +96,7 @@ export function withOriginalCheckRegion<T>(run: () => T): T {
 /**
  * Run a closing check with every retained capture check physical, whatever it calls: an open region
  * is hidden, no region opens inside it and no display verdict serves it. Only the synchronous part
- * of `run` is covered.
+ * of `run` is covered; code after its first await runs unscoped.
  */
 export function withPhysicalOriginalChecks<T>(run: () => T): T {
   const outer = current;

@@ -1,10 +1,8 @@
 import type { TeamMcpGroupPort } from '../mcp/groupChatTools.js';
 import { createMemberAttachmentPort } from './createMemberAttachmentPort.js';
 import { prepareRuntimeOpenCodeMember } from './prepareRuntimeOpenCodeMember.js';
-import type {
-  PreparedRuntimeMemberProvider,
-  PreparedRuntimeMemberLaunch,
-} from './prepareRuntimeOpenCodeMember.js';
+import type { PreparedRuntimeMemberProvider } from './prepareRuntimeOpenCodeMember.js';
+import type { PreparedRuntimeMemberLaunch } from './prepareRetainedHostLauncher.js';
 import { createCapturedPromptSuggestionBinding } from './createCapturedPromptSuggestionBinding.js';
 import type {
   CapturedPromptSuggestionNotice,

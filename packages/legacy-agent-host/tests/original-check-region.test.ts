@@ -20,6 +20,7 @@ import {
   withOriginalCheckRegion,
   withPhysicalOriginalChecks,
 } from '../dist/composition/originalCheckRegion.js';
+import { prepareRetainedHostLauncher } from '../dist/composition/prepareRetainedHostLauncher.js';
 import { installRuntimeTeamLaunchMetadata } from '../dist/composition/retainedRuntimeCapture.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 
@@ -37,6 +38,7 @@ import { TeamLaunchError } from '../dist/team-launch/contracts.js';
  */
 
 type Install = Parameters<typeof installRuntimeTeamLaunchMetadata>;
+type LauncherInput = Parameters<typeof prepareRetainedHostLauncher>[0];
 
 /** A retained launch installed through the actual metadata path; its original guard is captured. */
 function retainedLaunch(launchId = 'TEST-launch') {
@@ -361,8 +363,8 @@ test('a nested region keeps its own verdicts and never ends the outer one', () =
   assert.equal(launch.counts.originals, 4);
 });
 
-// The closing checks before claim and allocation declare a physical scope, so a region opened by
-// anything they call, such as a step a prepared source retained, never shares there.
+// The synchronous claim declares a physical scope, so a region opened by anything it calls, such
+// as a step a prepared source retained, never shares there.
 test('a physical scope checks every load, whatever region is open or opened inside it', () => {
   const launch = retainedLaunch();
   proof(() => {
@@ -377,6 +379,49 @@ test('a physical scope checks every load, whatever region is open or opened insi
   withPhysicalOriginalChecks(() => withDisplayRead(() => launch.read()));
   assert.equal(launch.counts.originals, 19, 'no display verdict serves a physical scope');
   assert.equal(launch.counts.writer, 25, 'the writer lease is checked on every call');
+});
+
+// The retained Windows launcher and its source run the member's preparation step, the launcher
+// before qualify-launcher: each run checks every load, however the step shares elsewhere.
+test('the retained Windows launcher preparation checks every load of each step it runs', async () => {
+  const launch = retainedLaunch();
+  const runs: number[] = [];
+  const step = () => {
+    const before = launch.counts.originals;
+    withOriginalCheckRegion(() => launch.read());
+    runs.push(launch.counts.originals - before);
+  };
+  step();
+  assert.deepEqual(runs.splice(0), [1], 'the step alone shares one check per Team fence body');
+  const handed: string[] = [];
+  const confirmed = Promise.resolve({ confirmed: true as const });
+  const origin = undefined;
+  const prepared = await prepareRetainedHostLauncher({
+    entry: {} as unknown as LauncherInput['entry'],
+    source: {
+      selection: undefined,
+      assertCurrent() {},
+      prepare(_identity: unknown, assertPreparing: () => void) {
+        assertPreparing();
+        handed.push('source');
+        return { result: Promise.resolve({ assertCurrent() {}, readProcessOrigin: () => origin }), settlement: confirmed };
+      },
+    } as unknown as LauncherInput['source'],
+    windowsLaunch: {
+      prepareLauncher(options: { assertPreparing(): void }) {
+        options.assertPreparing();
+        handed.push('launcher');
+        return { result: Promise.resolve({ assertProcessOrigin() {} }), settlement: confirmed, assertOriginal() {} };
+      },
+    } as unknown as LauncherInput['windowsLaunch'],
+    captureIdentity: () => ({ value: {}, assertCurrent() {} }) as unknown as ReturnType<LauncherInput['captureIdentity']>,
+    retainSettlement() {},
+    assertCurrent() {},
+    assertPreparationCurrent: step,
+  });
+  prepared.assertCurrent();
+  assert.deepEqual(handed, ['source', 'launcher']);
+  assert.deepEqual(runs, [6, 6, 6, 6, 6], 'every run of the step, handed on or not, checks every load');
 });
 
 test('a release proof region must complete synchronously', async () => {
@@ -455,6 +500,8 @@ test('only the release proof and the preparation step open a region, each exactl
   ]);
   assert.deepEqual(importing('originalCheckGuard'), ['composition/retainedRuntimeCapture.ts']);
   assert.deepEqual(importing('withPhysicalOriginalChecks'), [
+    'composition/createRuntimeLifecyclePorts.ts',
+    'composition/prepareRetainedHostLauncher.ts',
     'composition/prepareRuntimeOpenCodeMember.ts',
   ]);
   // Every reference to the module is one of these named imports: no namespace import,
@@ -466,6 +513,8 @@ test('only the release proof and the preparation step open a region, each exactl
       .map((line) => `${file}: ${line.trim()}`)
   );
   assert.deepEqual(references.sort(), [
+    "composition/createRuntimeLifecyclePorts.ts: import { withPhysicalOriginalChecks } from './originalCheckRegion.js';",
+    "composition/prepareRetainedHostLauncher.ts: import { withPhysicalOriginalChecks } from './originalCheckRegion.js';",
     "composition/prepareRuntimeOpenCodeMember.ts: import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';",
     "composition/retainedRuntimeCapture.ts: import { originalCheckGuard } from './originalCheckRegion.js';",
     "composition/runtimeControlAuthority.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
@@ -491,18 +540,15 @@ test('only the release proof and the preparation step open a region, each exactl
     preparation,
     /const shared = originalProfile\.provider === 'opencode';\n\s*const assertPreparationCurrent = \(\) => \{\n\s*const finishTiming = timing\?\.beginAuthority\(\);\n\s*try \{\n(?:\s*\/\/.*\n)*\s*return withVerificationPass\(\(\) =>\n\s*shared\n\s*\? withOriginalCheckRegion\(checkPreparation\)\n\s*: withPhysicalOriginalChecks\(checkPreparation\)\n/u
   );
-  // The Windows launcher path hands the step on only in a physical scope.
-  const launcher = preparation.slice(
-    preparation.indexOf('const prepareLauncher = async'),
-    preparation.indexOf('return (async () => {')
-  );
-  assert.ok(launcher.includes('assertPreparing: assertLauncherPreparationCurrent'));
-  assert.doesNotMatch(launcher, /\bassertPreparationCurrent\b/u);
+  // The step reaches the Windows launcher and its source only through prepareRetainedHostLauncher,
+  // which runs it physically (the retained Windows launcher preparation test above).
+  assert.doesNotMatch(preparation, /\.prepareLauncher\(|\bsourceOriginal\.prepare\(/u);
+  // The opening of a prepared member, its claim and the synchronous start of its allocation run in
+  // a physical scope, and so do both returned closing checks and allocations.
   assert.match(
-    preparation,
-    /const assertLauncherPreparationCurrent = \(\) =>\n\s*withPhysicalOriginalChecks\(assertPreparationCurrent\);/u
+    read('composition/createRuntimeLifecyclePorts.ts'),
+    /return withPhysicalOriginalChecks\(\(\) =>\n\s*RuntimeSessionPreparation\.prototype\.open\.call\(/u
   );
-  // Both returned closing checks and allocations run in a physical scope.
   assert.equal(preparation.match(/\bassertCurrent: \(\) =>\s*withPhysicalOriginalChecks\(/gu)?.length, 2);
   assert.equal(
     preparation.match(/\bopen: \(next: OpenConfig, assertAllocation\?: \(\) => void\) =>\s*withPhysicalOriginalChecks\(/gu)?.length,
