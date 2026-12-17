@@ -80,6 +80,11 @@ declare module 'agent-teams-controller' {
   export interface ControllerTaskBoardTaskApi
     extends ControllerTaskReadApi, ControllerTaskWriteApi {
     reconcileTaskCreation(flags: Record<string, unknown>): unknown;
+    setNeedsClarification(taskId: string, value: string | null, questionSet?: Record<string, unknown>): unknown;
+    saveClarificationAnswers?(
+      taskId: string,
+      input: Pick<import('../shared/types/clarification').SaveClarificationAnswersRequest, 'requestId' | 'revision' | 'answers'>
+    ): import('../shared/types/clarification').ClarificationQuestionSet;
   }
 
   export interface ControllerTaskApi extends ControllerTaskBoardTaskApi {

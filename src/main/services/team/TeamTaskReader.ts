@@ -1,6 +1,7 @@
 import { yieldToEventLoop } from '@main/utils/asyncYield';
 import { readFileUtf8WithTimeout } from '@main/utils/fsRead';
 import { getTasksBasePath } from '@main/utils/pathDecoder';
+import { readClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
 import { createLogger } from '@shared/utils/logger';
 import { getReviewStateFromTask } from '@shared/utils/reviewState';
 import { deriveTaskDisplayId, normalizeTaskRefs } from '@shared/utils/taskIdentity';
@@ -554,6 +555,7 @@ export class TeamTaskReader {
             /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(parsed.clarificationRequestId)
               ? parsed.clarificationRequestId
               : undefined,
+          clarificationQuestionSet: readClarificationQuestionSet(parsed.clarificationQuestionSet),
           deletedAt: undefined, // deleted tasks are filtered out below
           attachments: Array.isArray(parsed.attachments)
             ? (parsed.attachments as unknown[])

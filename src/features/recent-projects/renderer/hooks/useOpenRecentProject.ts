@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 
+import { openProjectOverview } from '@features/project-workspace/renderer';
 import {
   type DashboardRecentProject,
   type DashboardRecentProjectOpenTarget,
@@ -7,6 +8,7 @@ import {
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 import { getWorktreeNavigationState } from '@renderer/store/utils/stateResetHelpers';
+import { getBaseName } from '@renderer/utils/pathUtils';
 import { isEphemeralProjectPath } from '@shared/utils/ephemeralProjectPath';
 import { createLogger } from '@shared/utils/logger';
 import { useShallow } from 'zustand/react/shallow';
@@ -19,6 +21,8 @@ import {
 } from '../utils/navigation';
 import { recordRecentProjectOpenPaths } from '../utils/recentProjectOpenHistory';
 
+import type { ProjectOverviewTarget } from '@renderer/types/tabs';
+
 const logger = createLogger('Feature:RecentProjects:open');
 
 export function useOpenRecentProject(): {
@@ -26,26 +30,25 @@ export function useOpenRecentProject(): {
   openProjectPath: (projectPath: string) => Promise<void>;
   selectProjectFolder: () => Promise<void>;
 } {
-  const { repositoryGroups, fetchRepositoryGroups, openTeamsTab } = useStore(
+  const { repositoryGroups, fetchRepositoryGroups } = useStore(
     useShallow((state) => ({
       repositoryGroups: state.repositoryGroups,
       fetchRepositoryGroups: state.fetchRepositoryGroups,
-      openTeamsTab: state.openTeamsTab,
     }))
   );
 
   const navigateToMatch = useCallback(
-    (match: WorktreeMatch, projectPath: string): void => {
+    (match: WorktreeMatch, project: ProjectOverviewTarget): void => {
       useStore.setState(getWorktreeNavigationState(match.repoId, match.worktreeId));
       void useStore.getState().fetchSessionsInitial(match.worktreeId);
-      openTeamsTab(projectPath);
+      openProjectOverview(project);
     },
-    [openTeamsTab]
+    []
   );
 
   const openSyntheticPath = useCallback(
-    async (path: string, associatedPaths: readonly string[]): Promise<void> => {
-      const candidatePaths = associatedPaths.length > 0 ? associatedPaths : [path];
+    async (path: string, project: ProjectOverviewTarget): Promise<void> => {
+      const candidatePaths = [path, ...project.associatedPaths];
       const selectableCandidatePaths = candidatePaths.filter(
         (candidatePath) => !isEphemeralProjectPath(candidatePath)
       );
@@ -57,7 +60,7 @@ export function useOpenRecentProject(): {
 
       const initialMatch = findMatchingWorktree(repositoryGroups, selectableCandidatePaths);
       if (initialMatch) {
-        navigateToMatch(initialMatch, path);
+        navigateToMatch(initialMatch, project);
         return;
       }
 
@@ -65,7 +68,7 @@ export function useOpenRecentProject(): {
       const refreshedGroups = useStore.getState().repositoryGroups;
       const refreshedMatch = findMatchingWorktree(refreshedGroups, selectableCandidatePaths);
       if (refreshedMatch) {
-        navigateToMatch(refreshedMatch, path);
+        navigateToMatch(refreshedMatch, project);
         return;
       }
 
@@ -81,7 +84,7 @@ export function useOpenRecentProject(): {
       }));
 
       const encodedId = encodeProjectPathForNavigation(path);
-      navigateToMatch({ repoId: encodedId, worktreeId: encodedId }, path);
+      navigateToMatch({ repoId: encodedId, worktreeId: encodedId }, project);
     },
     [fetchRepositoryGroups, navigateToMatch, repositoryGroups]
   );
@@ -89,8 +92,7 @@ export function useOpenRecentProject(): {
   const openTarget = useCallback(
     async (
       target: DashboardRecentProjectOpenTarget,
-      associatedPaths: readonly string[],
-      primaryPath: string
+      project: ProjectOverviewTarget
     ): Promise<void> => {
       if (target.type === 'existing-worktree') {
         navigateToMatch(
@@ -98,12 +100,12 @@ export function useOpenRecentProject(): {
             repoId: target.repositoryId,
             worktreeId: target.worktreeId,
           },
-          primaryPath
+          project
         );
         return;
       }
 
-      await openSyntheticPath(target.path, associatedPaths);
+      await openSyntheticPath(target.path, project);
     },
     [navigateToMatch, openSyntheticPath]
   );
@@ -116,7 +118,12 @@ export function useOpenRecentProject(): {
       }
 
       try {
-        await openTarget(project.openTarget, project.associatedPaths, project.primaryPath);
+        await openTarget(project.openTarget, {
+          name: project.name,
+          primaryPath: project.primaryPath,
+          associatedPaths: project.associatedPaths,
+          branch: project.primaryBranch,
+        });
         recordRecentProjectOpenPaths([project.primaryPath, ...project.associatedPaths]);
       } catch (error) {
         logger.error('Failed to open recent project', error);
@@ -141,7 +148,11 @@ export function useOpenRecentProject(): {
         return;
       }
 
-      await openSyntheticPath(selectedPath, [selectedPath]);
+      await openSyntheticPath(selectedPath, {
+        name: getBaseName(selectedPath) || selectedPath,
+        primaryPath: selectedPath,
+        associatedPaths: [selectedPath],
+      });
       recordRecentProjectOpenPaths([selectedPath]);
     } catch (error) {
       logger.error('Failed to select project folder', error);

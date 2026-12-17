@@ -37,6 +37,59 @@ describe('atomic human clarification answers', () => {
         String(item.text).includes('Use PostgreSQL'));
   }
 
+  it('persists partial answers across controllers and completes with one durable handoff', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Scope', owner: 'bob', notifyOwner: false });
+    const input = {
+      from: 'alice', purpose: 'Decide the scope',
+      questions: [{ prompt: 'Region?' }, { prompt: 'Database?' }, { prompt: 'Nice to have?', required: false }],
+    };
+    const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', input);
+    const { requestId } = opened.clarificationQuestionSet;
+    const first = { requestId, revision: 0, answers: [{ questionId: '1', text: 'EU' }] };
+    expect(controller.taskBoard.saveClarificationAnswers(task.id, first)).toMatchObject({ revision: 1 });
+    const persisted = readTask(task.id);
+    expect(persisted.needsClarification).toBe('user');
+    expect(persisted.comments ?? []).toHaveLength(0);
+    expect(persisted.clarificationQuestionSet.questions[0].answer).toBe('EU');
+    const reopened = createController({ teamName: 'test-team', claudeDir });
+    expect(reopened.taskBoard.saveClarificationAnswers(task.id, first)).toMatchObject({ revision: 1 });
+    expect(readTask(task.id)).toEqual(persisted);
+    expect(() => reopened.taskBoard.saveClarificationAnswers(task.id, {
+      ...first, answers: [{ questionId: '1', text: 'US' }],
+    })).toThrow('changed');
+    expect(() => reopened.taskBoard.addTaskComment(task.id, {
+      from: 'user', text: 'A regular reply', answerClarificationRequestId: requestId,
+    })).toThrow('changed');
+
+    const second = { requestId, revision: 1, answers: [{ questionId: '2', text: 'PostgreSQL' }] };
+    expect(reopened.taskBoard.saveClarificationAnswers(task.id, second)).toMatchObject({
+      resolvedAt: expect.any(String), revision: 2,
+    });
+    const resolved = readTask(task.id);
+    expect(resolved.needsClarification).toBeUndefined();
+    expect(resolved.comments).toEqual([expect.objectContaining({
+      id: 'clarification-questions-answer-' + requestId, author: 'user',
+      text: 'Region?\nEU\n\nDatabase?\nPostgreSQL',
+    })]);
+    reopened.taskBoard.saveClarificationAnswers(task.id, second);
+    reopened.taskBoard.setNeedsClarification(task.id, 'user', input);
+    expect(readTask(task.id)).toEqual(resolved);
+    const replacement = reopened.taskBoard.setNeedsClarification(task.id, 'user', { ...input, replaceRequestId: requestId });
+    expect(replacement.clarificationQuestionSet.requestId).not.toBe(requestId);
+    expect(() => reopened.taskBoard.saveClarificationAnswers(task.id, second)).toThrow('changed');
+  });
+
+  it('rejects question sets from teammates and user answers submitted by agent tools', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Scope', owner: 'bob', notifyOwner: false });
+    const agent = createController({ teamName: 'test-team', claudeDir, allowUserMessageSender: false });
+    const input = { from: 'bob', questions: [{ prompt: 'Region?' }] };
+    expect(() => agent.taskBoard.setNeedsClarification(task.id, 'user', input)).toThrow('team lead');
+    const started = agent.taskBoard.setNeedsClarification(task.id, 'user', { ...input, from: 'alice' });
+    expect(() => agent.taskBoard.saveClarificationAnswers(task.id, {
+      requestId: started.clarificationRequestId, revision: 0, answers: [{ questionId: '1', text: 'EU' }],
+    })).toThrow('Only the user');
+  });
+
   it('writes a user comment and clears only the matching request in one task update', () => {
     const task = controller.tasks.createTask({
       subject: 'Choose database', owner: 'bob', status: 'pending', notifyOwner: false,

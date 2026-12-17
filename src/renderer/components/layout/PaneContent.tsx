@@ -54,6 +54,14 @@ const TeamDetailView = lazy(() =>
     default: module.ProjectScopedTeamDetailView,
   }))
 );
+const ProjectOverview = lazy(() =>
+  import('@features/project-workspace/renderer').then((module) => ({
+    default: module.ProjectOverview,
+  }))
+);
+const TeamProfile = lazy(() =>
+  import('@features/project-workspace/renderer').then((module) => ({ default: module.TeamProfile }))
+);
 const TeamListView = lazy(() =>
   import('../team/TeamListView').then((module) => ({
     default: module.TeamListView,
@@ -175,6 +183,12 @@ const PaneTabSlot = ({ tab, isActive, isPaneFocused }: PaneTabSlotProps): React.
       {shouldRenderContent && (
         <Suspense fallback={fallback}>
           {tab.type === 'dashboard' && <DashboardView isActive={isActive} />}
+          {tab.type === 'project-overview' && tab.projectOverview && (
+            <ProjectOverview project={tab.projectOverview} isActive={isActive} />
+          )}
+          {tab.type === 'team-profile' && tab.teamName && (
+            <TeamProfile teamName={tab.teamName} isActive={isActive} />
+          )}
           {tab.type === 'notifications' && <NotificationsView />}
           {tab.type === 'attention' && <AttentionInboxView />}
           {tab.type === 'pr-monitor' && tab.projectId && (
@@ -205,6 +219,7 @@ const PaneTabSlot = ({ tab, isActive, isPaneFocused }: PaneTabSlotProps): React.
             <TabUIProvider tabId={tab.id}>
               <TeamDetailView
                 teamName={tab.teamName ?? ''}
+                projectPath={tab.teamProjectPath}
                 isActive={isActive}
                 isPaneFocused={isPaneFocused}
               />

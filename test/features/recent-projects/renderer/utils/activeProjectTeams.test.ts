@@ -1,6 +1,5 @@
-import { describe, expect, it } from 'vitest';
-
 import { buildActiveTeamsByProject } from '@features/recent-projects/renderer/utils/activeProjectTeams';
+import { describe, expect, it } from 'vitest';
 
 import type { TeamSummary } from '@shared/types';
 
@@ -33,7 +32,7 @@ describe('buildActiveTeamsByProject', () => {
       provisioningSnapshotByTeam: {},
     });
 
-    expect(teamsByProject.get('/users/test/lintai')).toEqual([lintai]);
+    expect(teamsByProject.get('/Users/test/lintai')).toEqual([lintai]);
   });
 
   it('includes synthetic provisioning snapshots for teams not yet present in team summaries', () => {
@@ -52,6 +51,6 @@ describe('buildActiveTeamsByProject', () => {
       },
     });
 
-    expect(teamsByProject.get('/users/test/northstar')).toEqual([provisioningSnapshot]);
+    expect(teamsByProject.get('/Users/test/northstar')).toEqual([provisioningSnapshot]);
   });
 });

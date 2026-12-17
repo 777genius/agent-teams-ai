@@ -1,8 +1,9 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { AttentionInboxPanel } from '../../../../src/features/user-attention/renderer/ui/AttentionInboxPanel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { AttentionInboxPanel } from '../../../../src/features/user-attention/renderer/ui/AttentionInboxPanel';
 
 import type { AttentionModel } from '../../../../src/features/user-attention/core/domain/buildAttention';
 
@@ -75,13 +76,20 @@ describe('AttentionInboxPanel renderer', () => {
     document.body.append(host);
     const root = createRoot(host);
     await act(async () => root.render(
-      <AttentionInboxPanel variant="full" model={{ ...model, tasks: [{ ...tasks[0], owner: 'team-lead' }, tasks[1]], taskCount: 2 }}
+      <AttentionInboxPanel variant="full" model={{ ...model, tasks: [
+        { ...tasks[0], owner: 'team-lead', projectPath: 'C:/TEST-A' },
+        { ...tasks[1], projectPath: 'C:/TEST-B' },
+      ], taskCount: 2 }}
         loading={false} error={null} onOpenTask={onOpenTask} onOpenChat={onOpenChat} onRetry={onRetry} />
     ));
     expect(host.textContent).toContain('lead');
     const rows = host.querySelectorAll('[aria-label^="attention.openTask"]');
     expect(rows[0].getAttribute('aria-label')).toBe('attention.openTask · lead');
     expect(rows[1].getAttribute('aria-label')).toBe('attention.openTask');
+    expect(rows[0].textContent).toContain('TEST-A');
+    expect(rows[1].textContent).toContain('TEST-B');
+    await act(async () => (rows[1] as HTMLButtonElement).click());
+    expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ projectPath: 'C:/TEST-B' }));
     expect(rows[0].querySelector('img')?.getAttribute('alt')).toBe('');
     await act(async () => root.unmount());
   });

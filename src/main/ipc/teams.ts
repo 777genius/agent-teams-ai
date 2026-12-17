@@ -230,6 +230,7 @@ import { TeamPermanentDeletionTransactionCoordinator } from './teams/TeamPermane
 import { createTeamWithProjectContext } from './teams/teamProjectContextCreate';
 import {
   buildTeamProgressReporter,
+  projectContextLaunchFailureResult,
   type ProjectContextProgressMapper,
   withPreparedContextLaunch,
 } from './teams/teamProjectContextLaunch';
@@ -1881,7 +1882,7 @@ async function handleLaunchTeamUnlocked(
           run: getTeamProvisioningRunApi(),
         },
         (selected, mapper) => handleLaunchTeamUnlocked(event, selected, mapper, true)
-      ).catch((error: unknown) => teamReadFailureResult<TeamLaunchResponse>(error));
+      ).catch(projectContextLaunchFailureResult);
   if (rerouted) return rerouted;
   const configPath = path.join(getTeamsBasePath(), tn, 'config.json');
   let isDraft = false;

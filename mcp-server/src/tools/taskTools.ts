@@ -634,20 +634,30 @@ export function registerTaskTools(server: Pick<FastMCP, 'addTool'>) {
 
   server.addTool({
     name: 'task_set_clarification',
-    description: 'Set or clear task clarification state',
+    description: 'Set or clear task clarification state. The team lead can provide a questionSet with value user to display one or more questions in Attention. Use replaceRequestId to explicitly open a new round for the same questions or replace an open round.',
     parameters: z.object({
       ...toolContextSchema,
       taskId: z.string().min(1),
       value: z.enum(['lead', 'user', 'clear']),
+      questionSet: z.object({
+        from: z.string().trim().min(1).max(128),
+        purpose: z.string().trim().max(400).optional(),
+        replaceRequestId: z.uuid().optional(),
+        questions: z.array(z.object({
+          prompt: z.string().trim().min(1).max(400),
+          required: z.boolean().optional(),
+        })).min(1).max(12),
+      }).optional(),
     }),
-    execute: async ({ teamName, claudeDir, taskId, value }) => {
+    execute: async ({ teamName, claudeDir, taskId, value, questionSet }) => {
       assertConfiguredTeam(teamName, claudeDir);
       return await Promise.resolve(
         jsonTextContent(
           slimTask(
             getController(teamName, claudeDir).taskBoard.setNeedsClarification(
               taskId,
-              value === 'clear' ? null : value
+              value === 'clear' ? null : value,
+              questionSet
             ) as Record<string, unknown>
           )
         )
