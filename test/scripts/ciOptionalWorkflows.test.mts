@@ -145,15 +145,26 @@ test('Host Review verifies the complete real sentinel journal even with no provi
   const verify = (mode: string, value: ReturnType<typeof receipt>) => compileFunction(branch,
     ['mode', 'receipt', 'root', 'assert', 'join', 'lstatSync', 'realpathSync', 'readFileSync']
   )(mode, value, root, assert, join, lstatSync, realpathSync, readFileSync);
-  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui'];
+  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui', 'team-ui'];
+  const collaboration = 'emulated-collaboration-ui';
+  const descriptor = join(root, 'desktop-descriptor.json');
+  const managing = (...runtimeIds: string[]) =>
+    writeFileSync(descriptor, JSON.stringify({ management: runtimeIds.flatMap(runtimeId => [{ runtimeId }, { runtimeId }]) }));
   try {
     writeFileSync(log, '');
     for (const mode of providerFree) verify(mode, receipt([]));
-    for (const mode of ['team-ui', 'emulated-management-ui', 'native-review-ui']) {
+    for (const mode of ['emulated-management-ui', 'native-review-ui']) {
       assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
     }
+    assert.throws(() => verify(collaboration, receipt([])), { code: 'ENOENT' });
+    managing('claude', 'codex', 'opencode');
+    verify(collaboration, receipt([]));
+    managing('claude', 'codex');
+    assert.throws(() => verify(collaboration, receipt([])), { code: 'ERR_ASSERTION' });
+    managing('claude', 'codex', 'opencode');
     const rows = [{ executable: 'opencode', allowed: true }, { executable: 'shell-env', allowed: true }];
     writeFileSync(log, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    assert.throws(() => verify(collaboration, receipt(rows, 1)), { code: 'ERR_ASSERTION' });
     for (const mode of providerFree) {
       verify(mode, receipt(rows, 1));
       assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
