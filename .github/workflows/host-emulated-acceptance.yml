@@ -1494,8 +1494,11 @@ jobs:
               const { validateLaunchRecord } = await import('./packages/legacy-agent-host/dist/team-launch/validateLaunchRecord.js');
               const { TeamOwnerStore } = await import('./packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js');
               const { FileHostFingerprintIdentity } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
-              const { PreparedRuntimeRecipeTemplates } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
+              const { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
               const { compileLiveRosterMember, liveRuntimeCaptureSchema } = await import('./packages/legacy-agent-host/dist/composition/captureLiveRosterMember.js');
+              const { liveMemberSeedRecipe, compileLiveProfile } = await import('./packages/legacy-agent-host/dist/composition/nativeMemberRuntimeCapture.js');
+              const { loadCapturedRuntimeMcpRecipe } = await import('./packages/legacy-agent-host/dist/composition/capturedRuntimeMcpRecipes.js');
+              const { resolveRuntimeRecipe } = await import('./packages/legacy-agent-host/dist/composition/runtimeRecipe.js');
               const { runtimeCaptureSourceSchema, runtimeCaptureRegistration } = await import('./packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js');
               const { teamModelProbeProfile } = await import('./packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js');
               const { runtimeDigest } = await import('./packages/legacy-agent-host/dist/runtime/identity.js');
@@ -1581,6 +1584,21 @@ jobs:
                   assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal,
                 });
                 assertOriginal();
+                // Restore compiles only through the same template -> base -> recipe -> compiled proof chain.
+                const restoredProofs = async (capture) => {
+                  const prepared = { identity, assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal };
+                  const derive = (value, previous) => PreparedRuntimeProfileIdentity.prepareDerived({ ...prepared, profile: value, previous });
+                  const template = resolveRuntimeRecipe(profile.runtime, originalTeam.definition.binding.teamId,
+                    capture.member.memberId, capture.member.settings.providerId ?? capture.leadProvider, true, templates);
+                  const templateProof = await PreparedRuntimeProfileIdentity.prepare({ ...prepared, profile: template });
+                  const base = { ...liveMemberSeedRecipe(profile, originalTeam, capture, undefined, true, templates,
+                    { template: templateProof, resolvedTemplate: template }), cwd: capture.workspace };
+                  const baseProof = await derive(base, templateProof);
+                  const recipe = loadCapturedRuntimeMcpRecipe(namespace, capture.commandId, base, capture.mcpRecipeReference, true, baseProof);
+                  const recipeProof = await derive(recipe, baseProof);
+                  const compiledProof = await derive(compileLiveProfile(originalTeam, capture, recipe).profile, recipeProof);
+                  return { template: templateProof, base: baseProof, recipe: recipeProof, compiled: compiledProof, resolvedTemplate: template };
+                };
                 for (const probe of probes) {
                   assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
                   assert.ok(probe.profileId.startsWith('team-probe-v2-' + identity.value.fingerprintKdf.salt + '-'));
@@ -1615,8 +1633,10 @@ jobs:
                   assert.equal(reference.mechanismDigest, scope.mechanismDigest);
                   assertOriginal();
                   identity.assertCurrent();
+                  const proofs = await restoredProofs(originals[index].capture);
+                  assertOriginal();
                   const compiled = namespace.fenced(() => compileLiveRosterMember(
-                    profile, originalTeam, originals[index].capture, undefined, true, templates));
+                    profile, originalTeam, originals[index].capture, undefined, true, templates, proofs));
                   assert.equal(runtimeDigest(compiled.expected), runtimeDigest(originals[index].selected));
                   assert.equal(runtimeDigest(compiled.profile), value.captured.configurationDigest);
                   assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
@@ -2011,7 +2031,7 @@ jobs:
           name: host-emulated-${{ matrix.platform || 'linux-x64' }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.lane }}
           retention-days: 14
           if-no-files-found: warn
-          include-hidden-files: ${{ matrix.lane == 'import-lifecycle' || matrix.lane == 'retained-original' || contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
+          include-hidden-files: ${{ matrix.lane == 'import-lifecycle' || matrix.lane == 'retained-original' || matrix.lane == 'collaboration' || contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
           path: |
             ${{ runner.temp }}/host-emulated-*.json
             ${{ runner.temp }}/host-emulated-*.log
@@ -2094,6 +2114,8 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/desktop-readback-app.log
             ${{ runner.temp }}/TEST-desktop-backend-*/cold-resume-epoch1-bundles/**
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/teams/test-desktop-backend/.host-owner/launches/*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/teams/test-desktop-backend/.host-owner/launches/mcp-recipes/*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/.host-fingerprint-identity.json
             ${{ runner.temp }}/TEST-desktop-backend-*/workspace/native-effect.txt
             ${{ runner.temp }}/TEST-desktop-backend-*/providers/opencode-v2/data/agent-teams-v2-*/opencode.sqlite
             ${{ runner.temp }}/TEST-desktop-backend-*/providers/opencode-v2/data/agent-teams-v2-*/opencode.sqlite-wal
