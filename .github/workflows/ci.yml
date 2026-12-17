@@ -270,20 +270,28 @@ jobs:
           set -euo pipefail
           pnpm --filter agent-teams-controller test
           pnpm --filter agent-teams-mcp test
-          # The portable Host test script requires Node 24; reuse the runtime captured above.
-          PATH="$(dirname "$AGENT_BACKEND_TEST_NODE"):$PATH" pnpm --filter @agent-teams/legacy-agent-host test
+
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
 
       - name: Test CI scripts and OpenCode proof runner safety
         if: matrix.shard == 1
         run: |
           set -o pipefail
-          node --test test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs packages/legacy-agent-host/tests/autonomous-goal-real-runner.test.ts 2>&1 | tail -20
+          node --test test/scripts/ciHostShards.test.mts test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs packages/legacy-agent-host/tests/autonomous-goal-real-runner.test.ts 2>&1 | tail -20
 
       - name: Build MCP server for root integration tests
         run: pnpm --filter agent-teams-mcp build
 
-      - name: Build captured Host and ledger prerequisites
-        run: pnpm --filter @agent-teams/legacy-agent-host build
+      - name: Typecheck Host tests
+        if: matrix.shard == 1
+        # The portable Host test scripts require Node 24; reuse the runtime captured above.
+        run: PATH="$(dirname "$AGENT_BACKEND_TEST_NODE"):$PATH" pnpm --filter @agent-teams/legacy-agent-host typecheck:test
+
+      - name: Test Host shard
+        env:
+          CI_HOST_TEST_SHARD: ${{ matrix.shard }}/4
+        run: PATH="$(dirname "$AGENT_BACKEND_TEST_NODE"):$PATH" pnpm --filter @agent-teams/legacy-agent-host test:ci:shard
 
       - name: Test root shard
         # Keep each real captured-Host fixture isolated from another file's worker.

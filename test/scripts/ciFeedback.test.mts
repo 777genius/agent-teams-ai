@@ -141,6 +141,8 @@ function fixture(shards: 2 | 4 = 2): Map<string, unknown> {
       ? [
           step('Rebuild test SQLite native module for Node'),
           step('Test workspace packages', name === `test (1/${shards})` ? 'success' : 'skipped'),
+          step('Typecheck Host tests', name === `test (1/${shards})` ? 'success' : 'skipped'),
+          step('Test Host shard'),
           step(
             'Test CI scripts and OpenCode proof runner safety',
             name === `test (1/${shards})` ? 'success' : 'skipped'
@@ -762,6 +764,12 @@ test('four-shard reuse denies every missing or unsuccessful shard and skipped ro
     )!;
     rootStep.conclusion = 'skipped';
     assert.equal((await proof(skipped, inputs)).reuse, false, `${name}: skipped root command`);
+    const skippedHost = fixture(4);
+    const hostStep = (job(skippedHost, name).steps as JsonObject[]).find(
+      (step) => step.name === 'Test Host shard'
+    )!;
+    hostStep.conclusion = 'skipped';
+    assert.equal((await proof(skippedHost, inputs)).reuse, false, `${name}: skipped Host shard`);
     const changedImage = fixture(4);
     imageStep(changedImage, name).name = 'CI image proof: ubuntu24.04@20261001.1.0';
     assert.equal((await proof(changedImage, inputs)).reuse, false, `${name}: changed image`);
