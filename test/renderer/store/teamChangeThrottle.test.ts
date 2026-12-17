@@ -1623,6 +1623,55 @@ describe('team change throttling', () => {
       await vi.advanceTimersByTimeAsync(800);
       expect(useStore.getState().teams[0]).toBe(summary);
     });
+
+    it('reconciles a Host change that joins the detail refresh an inbox event scheduled', async () => {
+      showHostTeam();
+      const fetchAllTasks = vi.fn(async () => undefined);
+      const summary = {
+        teamName: hostTeam,
+        displayName: 'Before',
+        description: '',
+        memberCount: 1,
+        taskCount: 0,
+        lastActivity: null,
+      };
+      const refreshTeamData = vi.fn(async () => {
+        useStore.setState({
+          teamDataCacheByName: {
+            [hostTeam]: {
+              teamName: hostTeam,
+              config: { name: 'After', members: [] },
+              tasks: [{ id: 'TEST-new', status: 'pending' }],
+              members: [],
+              kanbanState: { teamName: hostTeam, reviewers: [], tasks: {} },
+              processes: [],
+            },
+          },
+        } as never);
+      });
+      useStore.setState({
+        fetchAllTasks,
+        refreshTeamData,
+        teams: [summary],
+        teamByName: { [hostTeam]: summary },
+        teamBySessionId: {},
+      } as never);
+
+      // A conversation change schedules the structural detail refresh first.
+      hoisted.onTeamChangeCb?.(
+        {},
+        { type: 'inbox', teamName: hostTeam, detail: HOST_TEAM_CHANGE_DETAILS.conversation }
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      // The product change defers the aggregate reads and joins that pending refresh.
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(700);
+      expect(refreshTeamData).toHaveBeenCalledTimes(1);
+      expect(useStore.getState().teams[0]).toMatchObject({ displayName: 'After', taskCount: 1 });
+      await vi.advanceTimersByTimeAsync(GLOBAL_TASKS_REFRESH_THROTTLE_MS);
+      expect(fetchAllTasks).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
+      expect(useStore.getState().fetchTeams).not.toHaveBeenCalled();
+    });
   });
 
   it('slows global task refreshes during active provisioning', async () => {
