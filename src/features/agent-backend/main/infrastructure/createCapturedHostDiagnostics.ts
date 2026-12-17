@@ -126,6 +126,10 @@ export function createCapturedHostDiagnostics(hostPid: () => number | undefined)
 }
 
 let startupProbeCount = 0;
+/** Dialog model check RPCs keep their own bound; startup traffic exhausts the shared one early. */
+let modelCheckRpcCount = 0;
+const MODEL_CHECK_METHOD =
+  /^team\.launch\.(?:probe\.(?:read|start|cancel)|model\.configuration\.read)$/;
 export const observeCapturedHostStartup = (
   phase:
     | 'profile-validation-start'
@@ -139,15 +143,19 @@ export const observeCapturedHostStartup = (
     | 'owner-started'
     | 'read-start'
     | 'read-complete',
-  kind: 'handshake' | 'rpc' | 'registry-list' | 'retirement-read' = 'handshake'
+  kind: 'handshake' | 'rpc' | 'registry-list' | 'retirement-read' = 'handshake',
+  method?: string
 ): void => {
-  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || startupProbeCount >= 128) return;
-  startupProbeCount++;
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1') return;
+  const modelCheck = kind === 'rpc' && MODEL_CHECK_METHOD.test(method ?? '');
+  if (modelCheck ? modelCheckRpcCount >= 192 : startupProbeCount >= 128) return;
+  const observation = modelCheck ? ++modelCheckRpcCount : ++startupProbeCount;
   try {
     createLogger('TEST:HostStartup').diagnostic('Host startup observation', {
       phase,
       kind,
-      observation: startupProbeCount,
+      ...(modelCheck ? { method } : {}),
+      observation,
       elapsedMs: Math.round(performance.now()),
     });
   } catch {
