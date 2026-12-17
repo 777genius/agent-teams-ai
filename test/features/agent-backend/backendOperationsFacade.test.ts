@@ -14,6 +14,7 @@ import {
   registerAgentBackendIpc,
 } from '../../../src/features/agent-backend/main';
 import { parseBackendOperation } from '../../../src/features/agent-backend/main/adapters/input/validateBackendOperation';
+import { addLogSink } from '../../../src/shared/utils/logger';
 
 import type {
   BackendOperationRequest,
@@ -691,6 +692,36 @@ describe('finite captured backend transport facade', () => {
     router.request.mockRejectedValueOnce(new Error('private raw provider token'));
     expect(JSON.stringify(await facade.invoke(create))).not.toContain('private raw provider token');
     expect(router.request).toHaveBeenCalledTimes(3);
+  });
+
+  it('records where a launch hold came from for both Host and Main refusals', async () => {
+    const held: unknown[] = [];
+    const removeSink = addLogSink((entry) => {
+      if (entry.args[0] === 'Launch operation held') held.push(entry.args[1]);
+    });
+    try {
+      const { router, facade } = setup();
+      const start = {
+        ...create,
+        operation: 'team.launch.start',
+        payload: { launchId: 'TEST-launch', rosterRevision: 'TEST-roster' },
+      };
+      router.request.mockResolvedValueOnce({
+        ok: false,
+        code: 'hold',
+        outcome: 'unknown',
+        reason: 'runtime-release-unproven',
+      });
+      expect(await facade.invoke(start)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
+      router.request.mockRejectedValueOnce(new BackendRoutingError('hold', 'unknown'));
+      expect(await facade.invoke(start)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
+      expect(held).toMatchObject([
+        { operation: 'team.launch.start', source: 'host', reason: 'runtime-release-unproven' },
+        { operation: 'team.launch.start', source: 'routing', code: 'hold' },
+      ]);
+    } finally {
+      removeSink();
+    }
   });
 
   it('IPC and HTTP share authorization, strict validation, safe results and teardown', async () => {
