@@ -515,7 +515,11 @@ export async function readCreateCheckDiagnostics(userData) {
               value &&
               typeof value === 'object' &&
               !Array.isArray(value) &&
-              Object.keys(value).sort().join(',') === 'reason,site,stage' &&
+              Object.keys(value).sort().join(',') === 'elapsedMs,reason,site,stage' &&
+              (value.elapsedMs === null ||
+                (Number.isSafeInteger(value.elapsedMs) &&
+                  value.elapsedMs >= 0 &&
+                  value.elapsedMs <= 86_400_000)) &&
               ['capture', 'draft', 'prepare'].includes(value.stage) &&
               [
                 'invalid',
@@ -545,6 +549,7 @@ export async function readCreateCheckDiagnostics(userData) {
                 stage: value.stage,
                 reason: value.reason,
                 site: value.site,
+                elapsedMs: value.elapsedMs,
               });
               if (receipt.createCheckDetails.length > 16) {
                 receipt.createCheckDetails.shift();

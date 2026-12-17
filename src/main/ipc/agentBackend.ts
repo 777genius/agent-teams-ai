@@ -318,6 +318,7 @@ export async function prepareDesktopCreatedTeam(
   cwd?: string
 ): Promise<TeamProvisioningPrepareResult> {
   let stage: 'capture' | 'draft' | 'prepare' = 'capture';
+  const startedAt = performance.now();
   try {
     const scope = captureCreationScope(event);
     stage = 'draft';
@@ -333,7 +334,7 @@ export async function prepareDesktopCreatedTeam(
       context.connectionContextToken
     );
   } catch (error) {
-    reportCreateCheckRefusal(stage, error);
+    reportCreateCheckRefusal(stage, error, performance.now() - startedAt);
     return {
       ready: false,
       message:

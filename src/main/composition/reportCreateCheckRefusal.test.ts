@@ -21,7 +21,7 @@ it('preserves coarse refusal rows and distinguishes a forbidden registry without
   expect(rows.at(-2)?.args).toEqual(['Create check', { stage: 'prepare', reason: 'unavailable' }]);
   expect(rows.at(-1)?.args).toEqual([
     'Create check detail',
-    { stage: 'prepare', reason: 'forbidden', site: 'registry' },
+    { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: null },
   ]);
   expect(JSON.stringify(rows)).not.toContain('TEST-private');
 });
@@ -37,6 +37,7 @@ it('classifies the original native Error stack without a caller-provided formatt
       stage: 'prepare',
       reason: 'forbidden',
       site: 'registry',
+      elapsedMs: null,
     },
   ]);
 });
@@ -51,9 +52,21 @@ it('projects only closed sender and source-refresh sites', () => {
     reportCreateCheckRefusal('prepare', error);
     expect(rows.at(-1)?.args).toEqual([
       'Create check detail',
-      { stage: 'prepare', reason: 'hold', site },
+      { stage: 'prepare', reason: 'hold', site, elapsedMs: null },
     ]);
   }
+});
+
+it('retains preparation elapsed time only as a bounded whole millisecond count', () => {
+  const error = Object.assign(new Error('TEST-private'), { code: 'shutting-down' });
+  error.stack = 'TEST-private\n    at DesktopBackendFeature.refreshLaunchConfiguration (x:1:2)';
+  reportCreateCheckRefusal('prepare', error, 123_456.6);
+  expect(rows.at(-1)?.args).toEqual([
+    'Create check detail',
+    { stage: 'prepare', reason: 'shutting-down', site: 'source-refresh', elapsedMs: 123_457 },
+  ]);
+  reportCreateCheckRefusal('prepare', error, 86_400_001);
+  expect(rows.at(-1)?.args[1]).toMatchObject({ elapsedMs: null });
 });
 
 it('does not invoke a code getter or retain a failed stack formatter', () => {
@@ -77,7 +90,7 @@ it('does not invoke a code getter or retain a failed stack formatter', () => {
   expect(stackGetters).toBe(0);
   expect(rows.at(-1)?.args).toEqual([
     'Create check detail',
-    { stage: 'draft', reason: 'unavailable', site: 'unknown' },
+    { stage: 'draft', reason: 'unavailable', site: 'unknown', elapsedMs: null },
   ]);
 });
 
@@ -93,6 +106,6 @@ it('contains sink failures and bounds details without changing ordinary refusal 
   }
   const details = rows.filter((row) => row.args[0] === 'Create check detail');
   expect(rows.filter((row) => row.args[0] === 'Create check detail')).toHaveLength(8);
-  expect(rows.filter((row) => row.args[0] === 'Create check')).toHaveLength(37);
+  expect(rows.filter((row) => row.args[0] === 'Create check')).toHaveLength(39);
   expect(JSON.stringify(details)).not.toContain('TEST-private');
 });
