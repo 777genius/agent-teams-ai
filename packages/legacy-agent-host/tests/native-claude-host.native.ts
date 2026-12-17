@@ -355,6 +355,7 @@ test('standalone Host applies selected model/effort to actual native requests an
       // the never-started initial Launch, and the genuine old corpus starts exactly that Launch.
       original = record(before.value);
       assert.equal(original.status, 'pending', 'donor metadata Launch is the never-started initial Launch');
+      assert.equal(original.startedAtMs, null, 'donor metadata Launch has never started');
     } else {
       assert.equal(before.value, null, 'initial metadata does not create a Launch');
       const capture = await current.rpc('team.launch.capture', envelope('TEST-initial-capture', { initial: true }));
