@@ -1,6 +1,7 @@
 name: OpenCode V2 cold Dashboard packaged E2E
 
 on:
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
