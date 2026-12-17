@@ -156,6 +156,12 @@ test('a racy runtime source index counts only with the exact bytes of its last c
   assert.equal(index.stateSignature(), undefined);
   assert.throws(() => index.read(), 'a document this owner never published is refused');
   assert.equal(index.stateSignature(), undefined);
+  // A reader that decoded the other document never shares a signature with the first one.
+  const reader = new FileRuntimeSourceIndex(root, () => undefined);
+  reader.read();
+  const otherSignature = reader.stateSignature();
+  assert.ok(otherSignature);
+  assert.notEqual(otherSignature, read, 'equal timestamps, other document');
 });
 
 test('the history memo is never served for receipt content changed inside one timestamp tick', (t) => {
