@@ -6,6 +6,7 @@ import {
 import { HostClientError } from '../../infrastructure/selectedHostProfile';
 import { projectBackendResult } from '../output/projectBackendResult';
 
+import { observeHostLaunchHold, observeMainLaunchHold } from './observeLaunchHold';
 import { isBackendReviewOperation } from './reviewValues';
 import { parseBackendOperation } from './validateBackendOperation';
 
@@ -95,7 +96,7 @@ export class BackendOperationsFacade {
       }
       return await this.dispatch(request, guard, readiness, target);
     } catch (error) {
-      return this.failure(error);
+      return this.failure(error, request.operation);
     }
   }
 
@@ -267,13 +268,23 @@ export class BackendOperationsFacade {
         raw = await this.router.request(request.handle, command);
       }
       assertBackendRequestGuard(guard, 'unknown');
+      observeHostLaunchHold(request.operation, raw);
       return projectBackendResult(request, raw);
     } catch (error) {
-      return this.failure(error);
+      return this.failure(error, request.operation);
     }
   }
 
-  private failure(error: unknown): Extract<BackendOperationResult, { ok: false }> {
+  private failure(
+    error: unknown,
+    operation: string
+  ): Extract<BackendOperationResult, { ok: false }> {
+    const result = this.refusal(error);
+    if (result.code === 'hold') observeMainLaunchHold(operation, error);
+    return result;
+  }
+
+  private refusal(error: unknown): Extract<BackendOperationResult, { ok: false }> {
     if (error instanceof BackendRoutingError)
       return {
         ok: false,
