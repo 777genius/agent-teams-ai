@@ -12,6 +12,7 @@ import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/cr
 import { currentCreatedTeamReadiness } from '../../../src/renderer/components/team/dialogs/createdTeamLaunchReadiness';
 import { createProviderSubmissionFence } from '../../../src/renderer/components/team/dialogs/optionalProviderPreflight';
 import { runProviderPrepareDiagnostics } from '../../../src/renderer/components/team/dialogs/providerPrepareDiagnostics';
+import { LOCAL_TEAM_TOOLS_UNCONFIRMED } from '../../../src/renderer/components/team/dialogs/providerPrepareDiagnosticsModels';
 import { updateProviderCheck } from '../../../src/renderer/components/team/dialogs/provisioningProviderChecks';
 import { useCapturedTeamLaunchReadiness } from '../../../src/renderer/components/team/dialogs/useCapturedTeamLaunchReadiness';
 import { keepsCapturedProof } from '../../../src/renderer/components/team/dialogs/withCapturedTeamReadiness';
@@ -364,10 +365,37 @@ describe('a local model note keeps only the Host proof it came with', () => {
     expect(result.capturedTeamReadiness).toBeUndefined();
   });
 
+  it('drops it next to a pending deep check that has no warning line', async () => {
+    const result = await run({
+      ready: true,
+      message: 'OK',
+      capturedTeamReadiness: launchProof,
+      details: [`Selected model ${models[1]} is compatible. Deep verification pending.`],
+    });
+    const [local, pending] = Object.values(result.modelResultsById);
+    expect(local?.noteCode).toBe(LOCAL_TEAM_TOOLS_UNCONFIRMED);
+    expect(pending?.status).toBe('notes');
+    expect(pending?.warningLine).toBeNull();
+    expect(result.warnings).toEqual([local?.warningLine]);
+    expect(result.status).toBe('notes');
+    expect(result.capturedTeamReadiness).toBeUndefined();
+  });
+
   it('never keeps it for notes without a local model note', () => {
     const notes = { status: 'notes' as const, details: [], warnings: [], modelResultsById: {} };
     expect(keepsCapturedProof(notes)).toBe(false);
     expect(keepsCapturedProof({ ...notes, status: 'failed' })).toBe(false);
+    const line = 'A - response verified; team tools not tested';
+    expect(
+      keepsCapturedProof({
+        ...notes,
+        warnings: [line],
+        modelResultsById: {
+          a: { status: 'notes', line, warningLine: line, noteCode: LOCAL_TEAM_TOOLS_UNCONFIRMED },
+          b: { status: 'notes', line: 'B - compatible, deep verification pending...' },
+        },
+      })
+    ).toBe(false);
   });
 
   it('lets a Create check keep its Host proof with the same note', async () => {

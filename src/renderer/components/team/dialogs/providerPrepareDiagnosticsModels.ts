@@ -7,8 +7,11 @@ import type {
 
 export type ProviderPrepareCheckStatus = 'ready' | 'notes' | 'failed';
 
-/** The local model answered its check, but that check did not run its team tools. */
-export const LOCAL_TEAM_TOOLS_UNVERIFIED = 'local_team_tools_unverified';
+/**
+ * The local model answered its check, but the dialog has no evidence that team tools were
+ * verified. A renderer note only; distinct from the Main issue code `local_team_tools_unverified`.
+ */
+export const LOCAL_TEAM_TOOLS_UNCONFIRMED = 'local-team-tools-unconfirmed';
 
 export interface ProviderPrepareDiagnosticsModelResult {
   status: ProviderPrepareCheckStatus;
@@ -16,7 +19,7 @@ export interface ProviderPrepareDiagnosticsModelResult {
   warningLine?: string | null;
   experimentalOverrideAvailable?: boolean;
   /** Why a model has notes. Only the local-model success path sets it. */
-  noteCode?: typeof LOCAL_TEAM_TOOLS_UNVERIFIED;
+  noteCode?: typeof LOCAL_TEAM_TOOLS_UNCONFIRMED;
 }
 
 export interface ProviderPrepareDiagnosticsCachedSnapshot {

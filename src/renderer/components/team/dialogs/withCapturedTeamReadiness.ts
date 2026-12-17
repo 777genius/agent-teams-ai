@@ -1,4 +1,4 @@
-import { LOCAL_TEAM_TOOLS_UNVERIFIED } from './providerPrepareDiagnosticsModels';
+import { LOCAL_TEAM_TOOLS_UNCONFIRMED } from './providerPrepareDiagnosticsModels';
 
 import type {
   ProviderPrepareDiagnosticsModelResult,
@@ -20,12 +20,12 @@ export function hasFinalCapturedProof(
   );
 }
 const isLocalTeamToolsNote = (model: ProviderPrepareDiagnosticsModelResult): boolean =>
-  model.status === 'notes' && model.noteCode === LOCAL_TEAM_TOOLS_UNVERIFIED;
+  model.status === 'notes' && model.noteCode === LOCAL_TEAM_TOOLS_UNCONFIRMED;
 /**
  * A Host proof stays with a ready result. It also stays with notes when every note is a local
- * model whose team tools the check did not run: that note never blocked Launch before Host
+ * model the dialog has no team-tool evidence for: that note never blocked Launch before Host
  * checks existed, and the Host still admits Launch only from its own proof. Any other note,
- * failure or warning drops the proof.
+ * including one without a warning line, failure or warning drops the proof.
  */
 export function keepsCapturedProof(result: ProviderPrepareDiagnosticsResult): boolean {
   if (result.status === 'ready') return true;

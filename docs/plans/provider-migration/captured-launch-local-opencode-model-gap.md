@@ -1,6 +1,6 @@
 # Captured Launch: локальная OpenCode-модель не проходит Launch-диалог
 
-Статус: исправлено в b848c56167 (ветка `fix/captured-launch-local-opencode-model-982` поверх 3df86d2b46). Воспроизведено интеграционным тестом через настоящий путь кода. Живого прогона в Desktop/Electron не было, причина ниже.
+Статус: исправлено в b848c56167 (ветка `fix/captured-launch-local-opencode-model-982` поверх 3df86d2b46), правки по ревью следующим коммитом поверх 79fd160c50. Воспроизведено интеграционным тестом через настоящий путь кода от IPC handler до `captureForSubmit`. Живого прогона в Desktop/Electron не было, причина ниже.
 
 ## Наблюдение
 
@@ -19,7 +19,14 @@ Host при этом proof выдавал: Main (`prepareCapturedTeamModels.ts`)
 
 ## Воспроизведение
 
-`test/features/agent-backend/capturedLaunchLocalOpenCodeModel.test.tsx`: IPC handler `createPrepareProvisioningHandler`, затем `prepareCapturedTeamModels` с настоящим `FileTeamModelProbeIntents`, затем `runProviderPrepareDiagnostics` через настоящий `useCapturedTeamLaunchReadiness` (с `createProviderSubmissionFence`), запись проверки через `updateProviderCheck`, как в `LaunchTeamDialog`, и `captureForSubmit`. Host подменён на границе `backend.invoke` и возвращает то же, что Host отдаёт для решения `allow`: `phase: 'completed', ok: true`.
+`test/features/agent-backend/capturedLaunchLocalOpenCodeModel.test.tsx` проходит такую цепочку:
+
+- IPC handler `createPrepareProvisioningHandler`. Его параметр `host` подменён своей функцией: вместо `prepareDesktopCapturedTeam` она сразу вызывает `prepareCapturedTeamModels` с настоящим `FileTeamModelProbeIntents`.
+- `runProviderPrepareDiagnostics` через настоящий `useCapturedTeamLaunchReadiness` с `createProviderSubmissionFence`.
+- Запись результата в проверку провайдера. `LaunchTeamDialog` в тесте не рендерится, его вызов `updateProviderCheck` повторён вручную с теми же полями.
+- `captureForSubmit`.
+
+Host подменён на границе `backend.invoke` и возвращает то же, что Host отдаёт для решения `allow`: `phase: 'completed', ok: true`.
 
 На базе 3df86d2b46 тест красный для `lmstudio` и `ollama` с точным сообщением «The selected model check changed. Check the current selection before launching.». С исправлением зелёный.
 
@@ -39,15 +46,17 @@ Host при этом proof выдавал: Main (`prepareCapturedTeamModels.ts`)
 
 ## Исправление (вариант B)
 
-- `ProviderPrepareDiagnosticsModelResult.noteCode = 'local_team_tools_unverified'` ставится только в ветке успеха локальной модели без проверки team tools.
-- `keepsCapturedProof` (`withCapturedTeamReadiness.ts`) оставляет Host-proof при `ready`, а при `notes` только если каждая заметка несёт этот код и других предупреждений нет. Любая другая заметка, ошибка или runtime-предупреждение proof сбрасывают.
+- `ProviderPrepareDiagnosticsModelResult.noteCode = 'local-team-tools-unconfirmed'` (`LOCAL_TEAM_TOOLS_UNCONFIRMED`) ставится только в ветке успеха локальной модели, когда у диалога нет данных о проверке team tools. Это код заметки renderer. Он намеренно отличается от кода issue Main `local_team_tools_unverified`: тот значит «проба Main не проверила tools», а в captured-пути Host мог их проверить, только диалог этого не видит.
+- `keepsCapturedProof` (`withCapturedTeamReadiness.ts`) оставляет Host-proof при `ready`, а при `notes` только если каждая заметка несёт этот код и других предупреждений нет. Любая другая заметка (в том числе без строки предупреждения, например «deep verification pending»), ошибка или runtime-предупреждение proof сбрасывают.
 - `hasCapturedTeamLaunchReadiness` и `currentCreatedTeamReadiness` принимают `ready` или `notes`, но только с proof. Проверки команды, подготовки, подписи выбора, черновика и срока не менялись.
 - Host, Main и допуск запуска по proof на Host не менялись. Текст «team tools verified» без Host не появляется.
 
-Отрицательные тесты: Host-проверка не прошла; Host не выдал proof (локальная и облачная модель); proof истёк, от другой команды, от другой подготовки; проверка `failed` с proof; заметка вместе с runtime-предупреждением или с предупреждением модели; `notes` без локальной заметки. Все 13 мутантов ключевых условий убиты.
+Отрицательные тесты: Host-проверка не прошла; Host не выдал proof (локальная и облачная модель); proof истёк, от другой команды, от другой подготовки; проверка `failed` с proof; заметка вместе с runtime-предупреждением, с предупреждением модели или с отложенной deep-проверкой без строки предупреждения; `notes` без локальной заметки.
+
+Мутанты: в первом наборе 13 из 13 были убиты. Но в нём не было мутанта, удаляющего условие `models.every(...)` в `keepsCapturedProof`. Такой мутант выживал, это нашёл критик. Добавлены тесты с отложенной deep-проверкой без строки предупреждения: один через настоящий `runProviderPrepareDiagnostics`, второй прямо через `keepsCapturedProof`. После них убиты все 14 мутантов, включая этот.
 
 ## Остаток
 
 - Вариант A пока не сделан: Host мог бы отдавать структурный признак `coordination: compatible` в проекции пробы, тогда диалог показывал бы «response and team tools verified» и статус `ready`. Сейчас captured-путь всегда пишет «team tools not tested», даже если Host координацию проверил. Это консервативная формулировка, Launch не блокирует. Для варианта A нужно менять wire-контракт Host и Main.
-- Семантика блокировки совпадает с main: там проваленная проба координации (`local_coordination_probe_failed`) блокирует, а недоступная (`local_coordination_probe_unavailable`) даёт только предупреждение (`OpenCodeLocalModelRuntimeInspector.ts` на 7e6a60ebc3). На Host так же: `incompatible` блокирует, `unavailable` нет.
+- Семантика блокировки сверена с main только для применимых локальных маршрутов, где Host запускает пробу координации. На main проваленная проба (`local_coordination_probe_failed`) блокирует, недоступная (`local_coordination_probe_unavailable`) даёт предупреждение (`OpenCodeLocalModelRuntimeInspector.ts` на 7e6a60ebc3). На Host так же: `incompatible` блокирует, `unavailable` нет. Не сверено: неприменимые маршруты, например V2 с выбранным файлом ключа (`selectedFile` в `OpenCodeLocalModelReadiness.ts`). Там Host координацию не проверяет, ставит `not-applicable` и даёт `allow`, если обычная проба подтвердила ответ и других блокирующих признаков нет (строки 373-378 и 398). Совпадает ли это с main, не проверял.
 - Сохранение результата с `notes` в `optionalProviderPreflight` при прерванном запуске работает как раньше: повторная отправка перечитывает те же Host-записи этой подготовки.

@@ -9,7 +9,7 @@ import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSele
 
 import {
   hasExperimentalLocalModelOverride,
-  LOCAL_TEAM_TOOLS_UNVERIFIED,
+  LOCAL_TEAM_TOOLS_UNCONFIRMED,
 } from './providerPrepareDiagnosticsModels';
 import {
   getModelScopedEntries,
@@ -169,7 +169,7 @@ function buildModelSuccessResult(
 ): ProviderPrepareDiagnosticsModelResult {
   const line = buildModelSuccessLine(providerId, modelId, localCoordinationVerified);
   return isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified
-    ? { status: 'notes', line, warningLine: line, noteCode: LOCAL_TEAM_TOOLS_UNVERIFIED }
+    ? { status: 'notes', line, warningLine: line, noteCode: LOCAL_TEAM_TOOLS_UNCONFIRMED }
     : { status: 'ready', line, warningLine: null };
 }
 
