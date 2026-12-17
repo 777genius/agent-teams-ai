@@ -43,10 +43,11 @@ function fixture() {
     kanbanState: { teamName: 'TEST-team', tasks: {}, reviewers: [] },
   };
   let current = true;
+  let discoveryGate: Promise<void> | undefined;
   const source: AgentBackendApi = {
-    getConnections: async () => ({
-      state: 'ready',
-      bindings: [{ handle, label: 'TEST-team', members: [] }],
+    getConnections: vi.fn<AgentBackendApi['getConnections']>(async () => {
+      await discoveryGate;
+      return { state: 'ready', bindings: [{ handle, label: 'TEST-team', members: [] }] };
     }),
     invoke: vi.fn<AgentBackendApi['invoke']>(async (request) => {
       if (request.operation === 'runtime.approval.settings.update') {
@@ -103,6 +104,15 @@ function fixture() {
     revoke: () => {
       current = false;
     },
+    /** Holds every connection discovery started from now on until the returned release. */
+    holdDiscovery: () => {
+      const gate = deferred<void>();
+      discoveryGate = gate.promise;
+      return () => {
+        discoveryGate = undefined;
+        gate.resolve();
+      };
+    },
   };
 }
 describe('original Team selection while approval settings synchronize', () => {
@@ -136,13 +146,23 @@ describe('original Team selection while approval settings synchronize', () => {
       operation: 'review.recovery.read',
       payload: { scope: {} as never },
     },
+    // Team reads call the roster read inside their own read fence.
+    { handle, commandId: 'TEST-roster-read', operation: 'team.roster.read', payload: {} },
   ])(
-    'keeps a pending product read valid across the Team-read-preserving $operation',
+    'keeps a pending product read valid but ends open discovery across the Team-read-preserving $operation',
     async (request) => {
       const f = fixture(),
         pending = f.api.teams.getData(key);
       await f.reading.promise;
+      const release = f.holdDiscovery();
+      const discoveries = vi.mocked(f.source.getConnections).mock.calls.length;
+      const open = f.api.backend.observeConnections!();
       await f.api.backend.invoke(request);
+      // The effect may change bindings, so a later observer never joins the open discovery.
+      const after = f.api.backend.observeConnections!();
+      expect(f.source.getConnections).toHaveBeenCalledTimes(discoveries + 2);
+      release();
+      await Promise.all([open, after]);
       f.releaseRead.resolve();
       await expect(pending).resolves.toMatchObject({ teamName: key, tasks: [] });
     }
