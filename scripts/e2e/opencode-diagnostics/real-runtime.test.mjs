@@ -1167,8 +1167,8 @@ test('compatible profile projects bounded source refusal relations without priva
 for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
   test(`Create details preserve authorization category and bound both log files: ${prefix}`, async (t) => {
     const { userData, logs } = await createCheckFixture(t, prefix);
-    const first = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
-    const last = { ...first, site: 'source-refresh' };
+    const first = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: null };
+    const last = { ...first, site: 'source-refresh', elapsedMs: 123_457 };
     const line = (value) =>
       createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) });
     await writeFile(path.join(logs, 'app-errors.1.ndjson'), line(first).repeat(8));
@@ -1181,7 +1181,7 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
 
   test(`Create detail rejects private fields and foreign rows: ${prefix}`, async (t) => {
     const { userData, logs } = await createCheckFixture(t, prefix);
-    const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+    const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
     const row = (value, overrides = {}) =>
       createCheckLog(value, {
         message: 'Create check detail ' + JSON.stringify(value),
@@ -1191,6 +1191,8 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
       row({ ...valid, stage: 'TEST-private' }),
       row({ ...valid, reason: 'TEST-private' }),
       row({ ...valid, site: 'TEST-private-path' }),
+      row({ ...valid, elapsedMs: 'TEST-private' }),
+      row({ ...valid, elapsedMs: -1 }),
       row({ ...valid, source: 'TEST-private' }),
       row(valid, { namespace: 'TEST-private' }),
       row(valid, { process: 'renderer' }),
@@ -1207,7 +1209,7 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
 
 test('Create detail refuses unrelated profiles', async (t) => {
   const { userData, logs } = await createCheckFixture(t, 'other-TEST-oc-');
-  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
   await writeFile(
     path.join(logs, 'app-errors.ndjson'),
     createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) })
@@ -1230,7 +1232,7 @@ test('history budget failure admits only its exact TEST profile and projects pri
       createCheckLog({ stage: 'prepare', reason: 'held' }) +
       createCheckLog({ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' },
         { message: 'Create check detail ' + JSON.stringify({
-          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation',
+          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation', elapsedMs: 9,
         }) });
     await writeFile(path.join(logs, 'app-errors.ndjson'), bytes);
     const receipt = await readCreateCheckDiagnostics(userData);
@@ -1239,7 +1241,8 @@ test('history budget failure admits only its exact TEST profile and projects pri
       ? [{ stage: 'host-probe-entry', code: 'claude.probe.started' }] : undefined);
     assert.deepEqual(receipt.checks, valid ? [{ stage: 'prepare', reason: 'held' }] : []);
     assert.deepEqual(receipt.createCheckDetails, valid
-      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' }] : undefined);
+      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation', elapsedMs: 9 }]
+      : undefined);
     assert.equal(receipt.observationOnly, true);
     assert(!JSON.stringify(receipt).includes(claudeStage.profileHash));
     assert(!JSON.stringify(receipt).includes(claudeStage.namespaceHash));

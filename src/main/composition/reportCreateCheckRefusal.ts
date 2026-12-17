@@ -56,8 +56,23 @@ function refusalSite(error: unknown): CreateCheckSite {
   return 'unknown';
 }
 
-/** Report a refused check without invoking code getters or replacing the caller's result. */
-export function reportCreateCheckRefusal(stage: CreateCheckStage, error: unknown): void {
+/** Whole milliseconds since the refused preparation started; unmeasured or out-of-range is null. */
+function boundedElapsedMs(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  return rounded >= 0 && rounded <= 86_400_000 ? rounded : null;
+}
+
+/**
+ * Report a refused check without invoking code getters or replacing the caller's result.
+ * `elapsedMs` separates a refusal at the start of preparation from one observed only
+ * when a stalled preparation was later torn down.
+ */
+export function reportCreateCheckRefusal(
+  stage: CreateCheckStage,
+  error: unknown,
+  elapsedMs?: number
+): void {
   let code: unknown;
   let logger: ReturnType<typeof createLogger>;
   try {
@@ -77,6 +92,7 @@ export function reportCreateCheckRefusal(stage: CreateCheckStage, error: unknown
       stage,
       reason: typeof code === 'string' && detailReasons.has(code) ? code : 'unavailable',
       site: refusalSite(error),
+      elapsedMs: boundedElapsedMs(elapsedMs),
     });
   } catch {
     // A failed diagnostic sink cannot change the original denied result or authorize a retry.
