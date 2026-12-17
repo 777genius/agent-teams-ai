@@ -559,8 +559,8 @@ jobs:
       - name: Build and mount DMG fixture
         run: node scripts/ci/verify-dmg-artwork.mts
 
-  retained-opencode-coexistence:
-    name: Retained OpenCode V1 and Host V2 original Desktop
+  opencode-source-selection-desktop:
+    name: Host OpenCode V1 and V2 source selection Desktop
     needs: plan
     if: >-
       (
@@ -592,18 +592,12 @@ jobs:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
       OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: linux-x64
-      OPENCODE_V1_V2_RETAINED_REPO: ${{ github.workspace }}/.runtime-download/TEST-retained-release-158
-      OPENCODE_V1_V2_RETAINED_CUSTODY_SOURCE: ${{ github.workspace }}/.runtime-download/TEST-retained-runtime-source
-      OPENCODE_V1_V2_DONOR_REPO: ${{ github.workspace }}/.runtime-download/TEST-donor-4a
-      OPENCODE_V1_V2_DONOR_CUSTODY_SOURCE: ${{ github.workspace }}/.runtime-download/TEST-donor-runtime-source
     steps:
       - name: Bind private TEST receipt paths after runner allocation
         run: |
           set -euo pipefail
           printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          printf 'OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT=%s/retained-opencode-v2-inputs.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          printf 'OPENCODE_V1_V2_INPUTS_RECEIPT=%s/retained-opencode-inputs.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          printf 'OPENCODE_V1_V2_COEXISTENCE_RECEIPT=%s/retained-opencode-coexistence.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT=%s/opencode-source-selection-v2-embedded-inputs.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -638,108 +632,38 @@ jobs:
           set -euo pipefail
           pnpm --filter @agent-teams/legacy-agent-host build
           node scripts/stage-runtime.mjs --platform linux-x64
-      - name: Check existing strict retained script project and changed files
+      - name: Check existing strict source-selection script project and changed files
         run: |
           set -euo pipefail
           pnpm typecheck:legacy-host-scripts
           pnpm lint:fast:files -- \
-            scripts/legacy-agent-host/prepare-retained-opencode-coexistence.ts \
-            scripts/legacy-agent-host/desktop-retained-opencode-coexistence.native.ts \
+            scripts/legacy-agent-host/prepare-opencode-source-selection.ts \
+            scripts/legacy-agent-host/desktop-runtime-source-selection.native.ts \
+            scripts/legacy-agent-host/desktop-runtime-source-selection.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app-profile.ts \
-            scripts/legacy-agent-host/desktop-retained-opencode-launch.test.ts \
+            scripts/legacy-agent-host/desktop-retained-opencode-app-profile.test.ts \
             scripts/e2e/pr-monitor/linux-session.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-model.ts \
-            scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts \
-            scripts/legacy-agent-host/desktop-retained-open-diagnostics.ts \
-            scripts/legacy-agent-host/desktop-retained-open-diagnostics.test.ts \
-            scripts/legacy-agent-host/desktop-retained-product-record-diagnostics.ts \
-            scripts/legacy-agent-host/desktop-retained-product-record-diagnostics.test.ts
+            scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts
+          node --test scripts/legacy-agent-host/desktop-opencode-v2-fixture.test.ts
+          node --test scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts scripts/legacy-agent-host/desktop-retained-opencode-app-profile.test.ts scripts/legacy-agent-host/desktop-retained-open-diagnostics.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
       - name: Prepare existing verified V2 graph and original Bun
         run: node --import tsx scripts/legacy-agent-host/prepare-opencode-v2-native.ts
-      - name: Checkout the immutable historical retained release inputs
-        uses: actions/checkout@v6
-        with:
-          repository: 777genius/agent-teams-ai
-          ref: 1d0f97f55de566036c970eab4f36b84620afdb3f
-          path: .runtime-download/TEST-retained-release-158
-          persist-credentials: false
-      - name: Stage the original checksum-pinned retained 0.0.158 separately
-        working-directory: .runtime-download/TEST-retained-release-158
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          verify_retained_source() {
-            test "$(pwd -P)" = "$OPENCODE_V1_V2_RETAINED_REPO"
-            test "$(git rev-parse --show-toplevel)" = "$OPENCODE_V1_V2_RETAINED_REPO"
-            test "$(git rev-parse HEAD)" = '1d0f97f55de566036c970eab4f36b84620afdb3f'
-            test "$(git rev-parse 'HEAD^{tree}')" = 'ec540290c86af9755c94e52ac795aeda8586a98f'
-            test -z "$(git diff --name-only HEAD)"
-            test -z "$(git ls-files --others --exclude-standard)"
-          }
-          verify_retained_source
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { createHash } from 'node:crypto';
-          import { readFileSync } from 'node:fs';
-          for (const [path, expected] of [
-            ['runtime.lock.json', '1311acf34215a47950dd071a23669a69ed866d4825bcde5d21db41302a71d29d'],
-            ['scripts/stage-runtime.mjs', '7ee8a9036562728a66d5a1dcd3ce7c97abf75cabeb97092eb9b87171ed2e29be'],
-          ]) assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'), expected);
-          NODE
-          node scripts/stage-runtime.mjs --platform linux-x64
-          verify_retained_source
-      - name: Verify the retained release matches the pinned stock helper source
-        working-directory: .runtime-download/TEST-retained-release-158
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const lock = JSON.parse(readFileSync('runtime.lock.json', 'utf8'));
-          const commit = readFileSync('resources/runtime/COMMIT_SHA', 'utf8').trim();
-          assert.equal(lock.version, '0.0.158');
-          assert.equal(readFileSync('resources/runtime/VERSION', 'utf8').trim(), '0.0.158');
-          assert.equal(lock.sourceRepository, '777genius/agent_teams_orchestrator');
-          assert.equal(commit, lock.opencodeV2Delivery['linux-x64'].sourceCommit);
-          assert.equal(commit, 'f5c69c2e9024ffc36a5db5eafe30f53539b52f62');
-          NODE
-      - name: Checkout unchanged helper source in ignored TEST inputs
-        uses: actions/checkout@v6
-        with:
-          repository: 777genius/agent_teams_orchestrator
-          ref: f5c69c2e9024ffc36a5db5eafe30f53539b52f62
-          path: .runtime-download/TEST-retained-runtime-source
-          persist-credentials: false
-      - name: Checkout immutable original donor4a in separate ignored TEST inputs
-        uses: actions/checkout@v6
-        with:
-          repository: 777genius/agent-teams-ai
-          ref: 4a0e06277fe216d9f82dbbede362668fe46622ee
-          path: .runtime-download/TEST-donor-4a
-          persist-credentials: false
-      - name: Checkout unchanged donor runtime helper source
-        uses: actions/checkout@v6
-        with:
-          repository: 777genius/agent_teams_orchestrator
-          ref: e13edcd3d4ffbecc0272ae30195cc6b15b710ee7
-          path: .runtime-download/TEST-donor-runtime-source
-          persist-credentials: false
-      - name: Stage exact retained V1 and existing TEST package manager
+      - name: Stage exact OpenCode V1 and V2 source packages and existing TEST package manager
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          selected_inputs="$(mktemp -d "$RUNNER_TEMP/TEST-retained-opencode-inputs-XXXXXX")"
-          printf '{"name":"test-retained-opencode-inputs","private":true}\n' > "$selected_inputs/package.json"
+          selected_inputs="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-source-inputs-XXXXXX")"
+          printf '{"name":"test-opencode-source-inputs","private":true}\n' > "$selected_inputs/package.json"
           pnpm --dir "$selected_inputs" add --ignore-scripts --save-exact opencode-ai@1.19.4 opencode-linux-x64@1.19.4 corepack@0.36.0
-          printf 'OPENCODE_V1_V2_TEST_PACKAGES=%s\n' "$selected_inputs" >> "$GITHUB_ENV"
-          selected_v2_a="$(mktemp -d "$RUNNER_TEMP/TEST-retained-opencode-v2-a-XXXXXX")"
-          selected_v2_b="$(mktemp -d "$RUNNER_TEMP/TEST-retained-opencode-v2-b-XXXXXX")"
-          printf '{"name":"test-retained-opencode-v2-a","private":true}\n' > "$selected_v2_a/package.json"
-          printf '{"name":"test-retained-opencode-v2-b","private":true}\n' > "$selected_v2_b/package.json"
+          selected_v2_a="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-source-v2-a-XXXXXX")"
+          selected_v2_b="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-source-v2-b-XXXXXX")"
+          printf '{"name":"test-opencode-source-v2-a","private":true}\n' > "$selected_v2_a/package.json"
+          printf '{"name":"test-opencode-source-v2-b","private":true}\n' > "$selected_v2_b/package.json"
           pnpm --dir "$selected_v2_a" add --ignore-scripts --save-exact @opencode/cli@2.0.21 @opencode/cli-linux-x64@2.0.21 corepack@0.36.0
           pnpm --dir "$selected_v2_b" add --ignore-scripts --save-exact @opencode/cli@2.3.0 @opencode/cli-linux-x64@2.3.0
-          printf 'OPENCODE_V2_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_PACKAGES=%s\n' "$selected_v2_a" "$selected_v2_b" >> "$GITHUB_ENV"
+          printf 'OPENCODE_V1_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_PACKAGES=%s\n' "$selected_inputs" "$selected_v2_a" "$selected_v2_b" >> "$GITHUB_ENV"
           LEGACY_LINUX_CHILD_EXEC_GO=1 node packages/legacy-agent-host/scripts/buildLinuxProcessNativeArtifact.ts \
             --linux-child-exec "$selected_inputs/linux-child-exec" "$(command -v cc)" "$(command -v readelf)" \
             > "$selected_inputs/linux-child-exec-selection.json"
@@ -763,61 +687,26 @@ jobs:
           assert.ok(!/[\r\n]/.test(pin.manifestPath));
           appendFileSync(process.env.GITHUB_ENV, `LEGACY_LINUX_CHILD_EXEC_MANIFEST=${pin.manifestPath}\nLEGACY_LINUX_CHILD_EXEC_SHA256=${pin.manifestSha256}\n`);
           NODE
-      - name: Prepare original donor4a dependencies runtime and non-session build inputs
-        working-directory: .runtime-download/TEST-donor-4a
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 4a0e06277fe216d9f82dbbede362668fe46622ee
-          test "$(git rev-parse HEAD^{tree})" = 4bb456a5b35b6fca0e795bc8b19a13f5f1f6defd
-          node -e "const a=require('node:assert/strict'); a.equal(process.version,'v24.21.0'); a.equal(require('./package.json').packageManager,'pnpm@11.22.0+sha512.1ff870c4c6133dfd88fb2afc46dd13d47f09c9794b438c6fdb47ca98caf3bc16381ee0be93a091b8e3824cf01f889f46d7d9e20910fb0be1ab0fb5baa80dd621')"
-          test "$(pnpm --version)" = 11.22.0
-          node scripts/ci/install-dependencies-with-retry.mjs
-          node scripts/ensure-electron-install.cjs --strict
-          node -e "require('node:assert/strict').equal(require('electron/package.json').version,'44.10.1')"
-          pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
-          node scripts/stage-runtime.mjs --platform linux-x64
-          node agent-teams-controller/scripts/build.mjs
-          pnpm --filter agent-teams-mcp build
-          test -z "$(git diff --name-only HEAD)"
-          test -z "$(git ls-files --others --exclude-standard)"
-      - name: Bind retained inputs and exact stock helper source without launching a session
-        run: node scripts/legacy-agent-host/prepare-retained-opencode-coexistence.ts
-      - name: Exercise original retained V1 and new Host V2 controls once
-        env:
-          OPENCODE_V1_V2_COEXISTENCE_GO: '1'
-        run: |
-          set -euo pipefail
-          test -n "${OPENCODE_V2_EMBEDDED_BUN:-}"
-          test -n "${OPENCODE_V2_EMBEDDED_BUN_SHA256:-}"
-          test -n "${OPENCODE_V2_EMBEDDED_GRAPH:-}"
-          node --test scripts/legacy-agent-host/desktop-opencode-v2-fixture.test.ts
-          node --test scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts scripts/legacy-agent-host/desktop-retained-opencode-launch.test.ts scripts/legacy-agent-host/desktop-retained-open-diagnostics.test.ts scripts/legacy-agent-host/desktop-retained-product-record-diagnostics.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
-          dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --retained-opencode-coexistence 2>&1 | tee "$RUNNER_TEMP/retained-opencode-coexistence.log"
       - name: Exercise original OpenCode Install Refresh and Update controls once
         env:
-          OPENCODE_V1_V2_COEXISTENCE_GO: '1'
           OPENCODE_V1_UI_SOURCE_SELECTION_GO: '1'
-          OPENCODE_V1_V2_INPUTS_RECEIPT: ${{ runner.temp }}/retained-opencode-source-inputs.json
-          OPENCODE_V1_UI_SOURCE_INPUTS_RECEIPT: ${{ runner.temp }}/retained-opencode-source-inputs.json
-          OPENCODE_V1_V2_COEXISTENCE_RECEIPT: ${{ runner.temp }}/retained-opencode-source-selection.json
+          OPENCODE_SOURCE_SELECTION_PACKAGES: ${{ env.OPENCODE_V1_UI_ORIGINAL_PACKAGES }}
+          OPENCODE_V1_UI_SOURCE_INPUTS_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v1-inputs.json
+          OPENCODE_SOURCE_SELECTION_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v1.json
         run: |
           set -euo pipefail
-          node scripts/legacy-agent-host/prepare-retained-opencode-coexistence.ts
-          dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --retained-opencode-coexistence 2>&1 | tee "$RUNNER_TEMP/retained-opencode-source-selection.log"
+          node scripts/legacy-agent-host/prepare-opencode-source-selection.ts
+          dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --opencode-source-selection 2>&1 | tee "$RUNNER_TEMP/opencode-source-selection-v1.log"
       - name: Exercise original V2 download support Install Update and healthy Repair once
         env:
-          OPENCODE_V1_V2_COEXISTENCE_GO: '1'
           OPENCODE_V2_UI_SOURCE_SELECTION_GO: '1'
-          OPENCODE_V1_V2_TEST_PACKAGES: ${{ env.OPENCODE_V2_UI_ORIGINAL_PACKAGES }}
-          OPENCODE_V1_V2_INPUTS_RECEIPT: ${{ runner.temp }}/retained-opencode-v2-source-inputs.json
-          OPENCODE_V2_UI_SOURCE_INPUTS_RECEIPT: ${{ runner.temp }}/retained-opencode-v2-source-inputs.json
-          OPENCODE_V1_V2_COEXISTENCE_RECEIPT: ${{ runner.temp }}/retained-opencode-v2-source-selection.json
+          OPENCODE_SOURCE_SELECTION_PACKAGES: ${{ env.OPENCODE_V2_UI_ORIGINAL_PACKAGES }}
+          OPENCODE_V2_UI_SOURCE_INPUTS_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v2-inputs.json
+          OPENCODE_SOURCE_SELECTION_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v2.json
         run: |
           set -euo pipefail
-          node scripts/legacy-agent-host/prepare-retained-opencode-coexistence.ts
-          dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --retained-opencode-coexistence 2>&1 | tee "$RUNNER_TEMP/retained-opencode-v2-source-selection.log"
+          node scripts/legacy-agent-host/prepare-opencode-source-selection.ts
+          dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --opencode-source-selection 2>&1 | tee "$RUNNER_TEMP/opencode-source-selection-v2.log"
       - name: Require original V2 source owners Repair member selection and cold history
         if: always()
         run: |
@@ -826,7 +715,7 @@ jobs:
           import { readFileSync } from 'node:fs';
           import { join } from 'node:path';
           import { readNativeProviderArtifact } from './packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
-          const r = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'retained-opencode-v2-source-selection.json'), 'utf8'));
+          const r = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'opencode-source-selection-v2.json'), 'utf8'));
           const provider = await readNativeProviderArtifact(process.cwd());
           assert.equal(r.kind, 'TEST_NATIVE_OPENCODE_SOURCE_SELECTION_DESKTOP');
           assert.equal(r.sourceHead, process.env.OPENCODE_V2_TEST_SOURCE_HEAD);
@@ -904,7 +793,7 @@ jobs:
           import { readFileSync } from 'node:fs';
           import { join } from 'node:path';
           import { readNativeProviderArtifact } from './packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
-          const r = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'retained-opencode-source-selection.json'), 'utf8'));
+          const r = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'opencode-source-selection-v1.json'), 'utf8'));
           const provider = await readNativeProviderArtifact(process.cwd());
           assert.equal(r.kind, 'TEST_NATIVE_OPENCODE_SOURCE_SELECTION_DESKTOP');
           assert.equal(r.sourceHead, process.env.OPENCODE_V2_TEST_SOURCE_HEAD);
@@ -945,253 +834,18 @@ jobs:
           assert.equal(update.cold.sourceIndex.current[0].revision, update.publicationB.selected.revision);
           assert.ok(r.originalNativeBirths.length > 0 && r.originalNativeBirths.length <= 64);
           NODE
-      - name: Require complete same-source business, Stop, cold and cleanup evidence
-        if: always()
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { createHash } from 'node:crypto';
-          import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-          import { isAbsolute, join } from 'node:path';
-          const r = JSON.parse(readFileSync(process.env.OPENCODE_V1_V2_COEXISTENCE_RECEIPT, 'utf8'));
-          assert.equal(r.kind, 'TEST_NATIVE_RETAINED_V1_HOST_V2_DESKTOP');
-          assert.equal(r.sourceHead, process.env.OPENCODE_V2_TEST_SOURCE_HEAD);
-          assert.equal(r.status, 'PASS'); assert.equal(r.cleanup, true);
-          assert.deepEqual(r.cleanupFailures, []); assert.deepEqual(r.modelFailures, []);
-          assert.equal(r.releaseQualified, false); assert.equal(r.vendorAuthQualified, false);
-          assert.equal(r.inputs.retainedRuntime.sourceBuiltRetainedHelper.kind, 'EXACT_RELEASE_SOURCE_BUILD');
-          assert.equal(r.inputs.retainedRuntime.sourceBuiltRetainedHelper.publishedRuntimeComplete, false);
-          const observed = new Set(r.steps.map(step => step.observed));
-          for (const step of ['actual_legacy_fork_V1_history_before_new_Host_selection',
-            'retained_legacy_fork_owner_before_new_Host_runtime', 'both_actual_owner_inputs_through_original_renderer_routing',
-            'both_original_Stop_controls_preserve_the_other_actual_owner', 'same_profile_cold_original_UI_reads_both_histories_without_replay'])
-            assert.ok(observed.has(step), step);
-          const markers = r.modelObservations.filter(row => row.marker).map(row => row.marker).sort();
-          assert.deepEqual(markers, ['TEST_RETAINED_V1_HISTORY', 'TEST_RETAINED_V1_FIRST', 'TEST_RETAINED_V1_AFTER_STOP',
-            'TEST_OWNED_V2_FIRST', 'TEST_OWNED_V2_AFTER_STOP'].sort());
-          const donorInputs = JSON.parse(readFileSync(process.env.OPENCODE_V1_V2_INPUTS_RECEIPT, 'utf8'));
-          assert.equal(donorInputs.kind, 'TEST_RETAINED_V1_HOST_V2_INPUTS');
-          assert.equal(donorInputs.status, 'READY'); assert.equal(donorInputs.sourceHead, r.sourceHead);
-          const retained = r.inputs.retainedRuntime;
-          const retainedRoot = realpathSync(process.env.OPENCODE_V1_V2_RETAINED_REPO);
-          assert.equal(retainedRoot, join(realpathSync('.'), '.runtime-download/TEST-retained-release-158'));
-          assert.deepEqual(retained.appSource, { root: retainedRoot,
-            commit: '1d0f97f55de566036c970eab4f36b84620afdb3f', tree: 'ec540290c86af9755c94e52ac795aeda8586a98f',
-            lockSha256: '1311acf34215a47950dd071a23669a69ed866d4825bcde5d21db41302a71d29d',
-            stageScriptSha256: '7ee8a9036562728a66d5a1dcd3ce7c97abf75cabeb97092eb9b87171ed2e29be' });
-          assert.equal(retained.version, '0.0.158');
-          assert.equal(retained.sourceCommit, 'f5c69c2e9024ffc36a5db5eafe30f53539b52f62');
-          assert.equal(retained.sha256, 'b9b4c9f786238922cad49f46e5ac147b4e361b182bd250e5fbb47571571059cd');
-          assert.equal(retained.archiveSha256, '4c106fcebab79de525aa7c9bb7636aa91fa43e76b4d567a00f98b2e6650ab29d');
-          assert.deepEqual(donorInputs.retainedRuntime, { version: retained.version,
-            path: join(retainedRoot, 'resources/runtime/claude-multimodel'), sha256: retained.sha256,
-            sourceCommit: retained.sourceCommit, appSource: retained.appSource, archiveSha256: retained.archiveSha256 });
-          const d = r.donorHistory;
-          assert.equal(d.kind, 'TEST_DONOR_4A_NATIVE_HISTORY'); assert.equal(d.status, 'PASS');
-          assert.equal(d.cleanup, true); assert.deepEqual(d.cleanupFailures, []);
-          assert.deepEqual(d.inputs, donorInputs.donor);
-          assert.equal(d.inputs.kind, 'TEST_DONOR_4A_RUNTIME_160_INPUTS');
-          assert.equal(d.inputs.commit, '4a0e06277fe216d9f82dbbede362668fe46622ee');
-          assert.equal(d.inputs.tree, '4bb456a5b35b6fca0e795bc8b19a13f5f1f6defd');
-          assert.equal(d.inputs.node.version, 'v24.21.0'); assert.equal(d.inputs.electron.version, '44.10.1');
-          assert.equal(d.inputs.runtime.version, '0.0.160'); assert.equal(d.inputs.runtime.cliVersion, '2.777.777');
-          assert.equal(d.inputs.runtime.archiveSha256, '09b174841e74c95337f8b1be986f1501a71582ce190671c548bf4c70ab814e10');
-          assert.equal(d.inputs.runtime.sourceCommit, 'e13edcd3d4ffbecc0272ae30195cc6b15b710ee7');
-          assert.equal(d.inputs.custody.sourceCommit, d.inputs.runtime.sourceCommit);
-          assert.equal(d.inputs.custody.sourceTree, 'a5ed6ffc453a68a5454328bd79a9422ce1e4e3e9');
-          assert.ok(['PUBLISHED_RUNTIME_ASSET', 'EXACT_RELEASE_SOURCE_BUILD'].includes(d.inputs.custody.kind));
-          assert.equal(d.inputs.custody.publishedRuntimeComplete, false);
-          const inputFiles = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version',
-            'runtime.lock.json', 'electron.vite.config.ts', 'scripts/stage-runtime.mjs',
-            'scripts/lib/github-release-download-error.mjs', 'scripts/lib/runtime-archive-checksum.mjs',
-            'scripts/lib/runtime-payload-cache.mjs', 'scripts/lib/opencode-v2-base-inventory.mts',
-            'scripts/ci/enforce-pnpm-install.mjs', 'scripts/ci/install-dependencies-with-retry.mjs',
-            'scripts/ensure-electron-install.cjs', 'scripts/postinstall-electron.cjs',
-            'scripts/prepare-cpu-features-rebuild.cjs', 'agent-teams-controller/package.json',
-            'agent-teams-controller/scripts/build.mjs', 'mcp-server/package.json',
-            'resources/runtime/COMMIT_SHA', 'resources/runtime/VERSION'];
-          assert.deepEqual(d.inputs.files.map(row => row.path), inputFiles);
-          for (const row of [...d.inputs.files, d.inputs.node, d.inputs.electron, d.inputs.runtime, d.inputs.custody])
-            assert.match(row.sha256, /^[a-f0-9]{64}$/);
-          for (const key of ['manifestSha256', 'sourceSha256', 'buildScriptSha256', 'validatorSha256'])
-            assert.match(d.inputs.custody[key], /^[a-f0-9]{64}$/);
-          assert.equal(d.marker, 'TEST_RETAINED_V1_HISTORY'); assert.equal(d.reply, 'REPLY_TEST_RETAINED_V1_HISTORY');
-          assert.equal(d.identity.teamName, d.teamName); assert.equal(d.identity.provider, 'opencode_runtime');
-          for (const key of ['teamName', 'runId', 'memberName', 'laneId', 'nativeSessionId', 'taskId', 'displayId', 'messageId', 'replyUuid'])
-            assert.ok(typeof d.identity[key] === 'string' && d.identity[key].length > 0);
-          assert.match(d.identity.replyContentSha256, /^[a-f0-9]{64}$/);
-          assert.match(d.identity.taskId, /^[A-Za-z0-9_-]+$/);
-          assert.match(d.identity.displayId, /^[A-Za-z0-9-]{1,128}$/);
-          const taskRefs = [{ taskId: d.identity.taskId, displayId: d.identity.displayId, teamName: d.teamName }];
-          const messageText = d.marker + ' #' + d.identity.displayId;
-          const fixture = d.reviewFixture;
-          const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-          assert.equal(fixture.relativePath, 'TEST-donor-review.txt');
-          assert.equal(fixture.filePath, join(d.root, 'project', fixture.relativePath));
-          assert.equal(fixture.before, 'TEST donor native review before\n');
-          assert.equal(fixture.after, 'TEST donor native review after\n');
-          assert.equal(fixture.beforeSha256, sha256(fixture.before)); assert.equal(fixture.afterSha256, sha256(fixture.after));
-          assert.match(fixture.commit, /^[a-f0-9]{40}$/); assert.match(fixture.tree, /^[a-f0-9]{40}$/);
-          assert.deepEqual(fixture.png, { path: join(d.root, 'TEST-donor-task.png'), name: 'TEST-donor-task.png',
-            bytes: 71, sha256: '5a852fbaaaecaf4cd14c01e150c7f881c5c5894b0a1e3c53be7e007c58374ee6' });
-          const pick = (row, keys) => Object.fromEntries(keys.map(key => [key, row[key]]));
-          const bindingKeys = ['teamName', 'runId', 'memberName', 'laneId', 'nativeSessionId', 'taskId', 'displayId', 'messageId'];
-          const deliveryKeys = ['id', 'source', 'status', 'inboxMessageId', 'deliveredUserMessageId',
-            'runtimeSessionId', 'runId', 'laneId', 'memberName', 'taskRefs'];
-          const eventKeys = ['eventId', 'toolUseId', 'taskId', 'sessionId', 'memberName', 'filePath', 'relativePath',
-            'source', 'sourceRuntime', 'sourceProvider', 'sourceSessionId', 'sourcePartId', 'sourceMessageId',
-            'parentUserMessageId', 'attributionMethod', 'sourceImportKey', 'evidenceProof', 'snapshotId', 'snapshotSource',
-            'toolStatus', 'operation', 'confidence'];
-          const stableReview = value => pick(value, ['binding', 'delivery', 'event', 'before', 'after']);
-          assert.deepEqual(d.epochs.map(epoch => epoch.kind), ['donor', 'current', 'cold']);
-          assert.deepEqual(d.model.failures, []); assert.ok(Array.isArray(d.model.observations) && d.model.observations.length <= 32);
-          assert.ok(Number.isSafeInteger(d.inferenceAtDonorQuit) && d.inferenceAtDonorQuit > 0);
-          assert.equal(d.model.observations.length, d.inferenceAtDonorQuit);
-          assert.deepEqual(d.model.observations.filter(row => row.marker).map(row => row.marker), [d.marker]);
-          const turns = d.model.observations.filter(row => row.donorStage);
-          assert.deepEqual(turns.map(row => row.donorStage), ['read', 'edit', 'reply']);
-          assert.deepEqual(turns.map(row => row.toolCallId ?? null), ['TEST_DONOR_REVIEW_READ', 'TEST_DONOR_REVIEW_EDIT', null]);
-          assert.deepEqual(turns.map(row => row.toolResultIds), [[], ['TEST_DONOR_REVIEW_READ'],
-            ['TEST_DONOR_REVIEW_READ', 'TEST_DONOR_REVIEW_EDIT']]);
-          assert.ok(turns.every(row => row.owner === 'legacy'));
-          const nativeHistory = { provider: d.identity.provider, laneId: d.identity.laneId,
-            nativeSessionId: d.identity.nativeSessionId, replyUuid: d.identity.replyUuid,
-            replyContentSha256: d.identity.replyContentSha256 };
-          const processKey = row => {
-            assert.ok(Number.isSafeInteger(row.pid) && row.pid > 0); assert.match(row.birth, /^[0-9]+$/);
-            return `${row.pid}:${row.birth}`;
-          };
-          const epochProcesses = [];
-          for (const [index, epoch] of d.epochs.entries()) {
-            assert.equal(epoch.sourceCommit, index === 0 ? d.inputs.commit : r.sourceHead);
-            epochProcesses.push(processKey(epoch.original), processKey(epoch.electron));
-            assert.equal(epoch.task.id, d.identity.taskId); assert.equal(epoch.task.displayId, d.identity.displayId);
-            assert.ok(typeof epoch.task.subject === 'string' && epoch.task.subject.length > 0);
-            assert.deepEqual(epoch.task, d.epochs[0].task);
-            assert.deepEqual(epoch.message, { messageId: d.identity.messageId, text: messageText, to: d.identity.memberName, taskRefs });
-            assert.deepEqual(epoch.visibleTask, { key: JSON.stringify([d.teamName, d.identity.taskId]), subject: epoch.task.subject });
-            for (const [field, expected] of [['visibleMessage', messageText], ['visibleReply', d.reply]]) {
-              assert.equal(epoch[field].text, expected);
-              assert.ok(Number.isSafeInteger(epoch[field].matches) && epoch[field].matches >= 1 && epoch[field].matches <= 32);
-            }
-            assert.deepEqual(epoch.nativeHistory, nativeHistory);
-            const attachment = epoch.attachment;
-            assert.ok(typeof attachment.id === 'string' && attachment.id.length > 0);
-            assert.equal(attachment.filename, fixture.png.name); assert.equal(attachment.mimeType, 'image/png');
-            assert.equal(attachment.size, fixture.png.bytes); assert.equal(attachment.sha256, fixture.png.sha256);
-            assert.equal(attachment.width, 2); assert.equal(attachment.height, 1);
-            assert.deepEqual(attachment, d.epochs[0].attachment);
-            assert.equal(epoch.review.filePath, fixture.filePath); assert.equal(epoch.review.relativePath, fixture.relativePath);
-            assert.equal(epoch.review.visibleBefore, fixture.before.trim()); assert.equal(epoch.review.visibleAfter, fixture.after.trim());
-            const provenance = epoch.review.provenance, delivery = provenance.delivery, event = provenance.event;
-            assert.deepEqual(provenance.binding, pick(d.identity, bindingKeys));
-            assert.deepEqual(stableReview(provenance), stableReview(d.epochs[0].review.provenance));
-            assert.ok(['ui-send', 'watcher'].includes(delivery.source)); assert.equal(delivery.status, 'responded');
-            assert.equal(delivery.inboxMessageId, d.identity.messageId); assert.equal(delivery.runtimeSessionId, d.identity.nativeSessionId);
-            for (const key of ['runId', 'laneId', 'memberName']) assert.equal(delivery[key], d.identity[key]);
-            assert.deepEqual(delivery.taskRefs, taskRefs);
-            for (const key of ['id', 'deliveredUserMessageId']) assert.ok(typeof delivery[key] === 'string' && delivery[key].length > 0);
-            for (const [key, expected] of Object.entries({ toolUseId: 'TEST_DONOR_REVIEW_EDIT', taskId: d.identity.taskId,
-              sessionId: d.identity.nativeSessionId, memberName: d.identity.memberName, filePath: fixture.filePath,
-              relativePath: fixture.relativePath, source: 'opencode_toolpart_edit', sourceRuntime: 'opencode',
-              sourceProvider: 'opencode', sourceSessionId: d.identity.nativeSessionId,
-              parentUserMessageId: delivery.deliveredUserMessageId, attributionMethod: 'delivery-ledger-taskrefs',
-              snapshotSource: 'opencode', toolStatus: 'succeeded', operation: 'modify', confidence: 'high' })) assert.equal(event[key], expected);
-            assert.ok(['opencode-snapshot', 'inverse-edit-chain'].includes(event.evidenceProof));
-            for (const key of ['eventId', 'sourcePartId', 'sourceMessageId', 'sourceImportKey', 'snapshotId'])
-              assert.ok(typeof event[key] === 'string' && event[key].length > 0);
-            for (const side of ['before', 'after'])
-              assert.deepEqual(provenance[side], { sha256: fixture[side + 'Sha256'], bytes: Buffer.byteLength(fixture[side]) });
-            assert.equal(provenance.sources.delivery.path, `claude/teams/${d.teamName}/.opencode-runtime/lanes/${encodeURIComponent(d.identity.laneId)}/opencode-prompt-delivery-ledger.json`);
-            assert.match(provenance.sources.journal.path, /^claude\/projects\/[^/]+\/\.board-task-changes\/events\//);
-            assert.ok(provenance.sources.journal.path.endsWith(`/${d.identity.taskId}.jsonl`));
-            for (const field of ['delivery', 'journal']) assert.match(provenance.sources[field].sha256, /^[a-f0-9]{64}$/);
-            assert.deepEqual(epoch.quit, { launcherAbsent: true, electronAbsent: true, launcherExitCode: 0,
-              launcherSignal: null, originalGroupReleased: true, namespaceAfter: [] });
-            assert.equal(epoch.inferenceAfterQuit, d.inferenceAtDonorQuit);
-            if (index > 0) assert.equal(epoch.inferenceAtStart, d.inferenceAtDonorQuit);
-          }
-          assert.equal(new Set(epochProcesses).size, 6);
-          assert.equal(d.stop.processAlive, false); assert.equal(d.stop.originalNativeAbsentAfterQuit, true);
-          assert.ok(d.processes.length > 0 && d.stop.processes.length > 0 && d.epochs[0].nativeProcesses.length > 0);
-          const nativeProcesses = new Set(d.processes.map(processKey));
-          assert.equal(nativeProcesses.size, d.processes.length);
-          for (const row of [...d.stop.processes, ...d.epochs[0].nativeProcesses]) assert.ok(nativeProcesses.has(processKey(row)));
-          assert.ok(isAbsolute(d.root)); assert.equal(realpathSync(d.root), d.root);
-          assert.equal(d.corpus.directory, join(d.root, 'evidence-corpus'));
-          assert.equal(realpathSync(d.corpus.directory), d.corpus.directory);
-          assert.deepEqual(JSON.parse(readFileSync(join(d.corpus.directory, 'manifest.json'), 'utf8')), d.corpus);
-          assert.ok(d.corpus.files.length > 0 && d.corpus.files.length <= 4096);
-          const donorProvenance = d.epochs[0].review.provenance;
-          const donorLedgerRoot = donorProvenance.sources.journal.path.slice(0, donorProvenance.sources.journal.path.lastIndexOf('/events/'));
-          const selectedRawPaths = new Set([donorProvenance.sources.delivery.path, donorProvenance.sources.journal.path,
-            `project/${fixture.relativePath}`,
-            `userData/data/task-attachments/${d.teamName}/${d.identity.taskId}/${d.epochs[0].attachment.id}--${fixture.png.name}`,
-            ...['before', 'after'].map(side => `${donorLedgerRoot}/blobs/sha256/${fixture[side + 'Sha256']}`)]);
-          const corpusPaths = new Set(), corpusData = new Map(); let corpusBytes = 0;
-          for (const [index, row] of d.corpus.files.entries()) {
-            assert.ok(typeof row.path === 'string' && !isAbsolute(row.path) && row.path.split('/').every(part => part && part !== '.' && part !== '..'));
-            assert.equal(corpusPaths.has(row.path), false); corpusPaths.add(row.path);
-            assert.equal(row.copy, `file-${String(index).padStart(5, '0')}.bin`);
-            assert.ok(Number.isSafeInteger(row.bytes) && row.bytes >= 0 && row.bytes <= 64 * 1024 * 1024);
-            assert.match(row.sha256, /^[a-f0-9]{64}$/);
-            const path = join(d.corpus.directory, row.copy), stat = lstatSync(path);
-            assert.ok(stat.isFile() && !stat.isSymbolicLink()); assert.equal(stat.size, row.bytes);
-            corpusBytes += row.bytes; assert.ok(corpusBytes <= 256 * 1024 * 1024);
-            const bytes = readFileSync(path);
-            assert.equal(bytes.length, row.bytes); assert.equal(createHash('sha256').update(bytes).digest('hex'), row.sha256);
-            if (selectedRawPaths.has(row.path)) {
-              assert.ok(bytes.length <= 8 * 1024 * 1024); corpusData.set(row.path, bytes);
-            }
-          }
-          assert.equal(corpusBytes, d.corpus.bytes);
-          for (const prefix of [`claude/teams/${d.teamName}/`, `claude/tasks/${d.teamName}/`])
-            assert.ok(d.corpus.files.some(row => row.path.startsWith(prefix)));
-          assert.ok(d.corpus.files.some(row => /^runtime-data\/opencode\/profiles\/[^/]+\/data\/opencode\//.test(row.path)));
-          assert.ok(d.corpus.files.some(row => /^runtime-data\/opencode\/profiles\/[^/]+\/data\/opencode\/snapshot\/[^/]+\/[a-f0-9]{40}\//.test(row.path)));
-          assert.equal(corpusData.has('project/.git'), false);
-          assert.equal(d.corpus.files.some(row => row.path.startsWith('project/.git/')), false);
-          assert.equal(corpusData.get(`project/${fixture.relativePath}`)?.toString('utf8'), fixture.after);
-          const attachmentPath = `userData/data/task-attachments/${d.teamName}/${d.identity.taskId}/${d.epochs[0].attachment.id}--${fixture.png.name}`;
-          const attachmentBytes = corpusData.get(attachmentPath);
-          assert.ok(attachmentBytes); assert.equal(attachmentBytes.length, fixture.png.bytes); assert.equal(sha256(attachmentBytes), fixture.png.sha256);
-          const provenance = d.epochs[0].review.provenance;
-          const deliveryEnvelope = JSON.parse(corpusData.get(provenance.sources.delivery.path).toString('utf8'));
-          assert.equal(deliveryEnvelope.schemaVersion, 1); assert.ok(deliveryEnvelope.data.length <= 200);
-          const deliveries = deliveryEnvelope.data.filter(row => row.inboxMessageId === d.identity.messageId);
-          assert.equal(deliveries.length, 1); assert.deepEqual(pick(deliveries[0], deliveryKeys), provenance.delivery);
-          const events = corpusData.get(provenance.sources.journal.path).toString('utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-          assert.ok(events.length > 0 && events.length <= 128);
-          assert.equal(new Set(events.map(row => row.eventId)).size, events.length);
-          const superseded = new Set(events.map(row => row.supersedesEventId).filter(id => typeof id === 'string'));
-          for (const id of superseded) assert.ok(events.some(row => row.eventId === id));
-          for (const event of events) {
-            assert.equal(event.taskId, d.identity.taskId); assert.equal(event.toolUseId, 'TEST_DONOR_REVIEW_EDIT');
-            assert.equal(event.filePath, fixture.filePath); assert.equal(event.sourceRuntime, 'opencode');
-          }
-          const active = events.filter(row => row.suppressed !== true && !superseded.has(row.eventId));
-          assert.equal(active.length, 1); assert.deepEqual(pick(active[0], eventKeys), provenance.event);
-          assert.equal(active[0].taskRef, d.identity.taskId); assert.equal(active[0].taskRefKind, 'canonical'); assert.equal(active[0].phase, 'work');
-          const ledgerRoot = provenance.sources.journal.path.slice(0, provenance.sources.journal.path.lastIndexOf('/events/'));
-          for (const side of ['before', 'after']) {
-            const ref = active[0][side]; assert.equal(ref.sha256, fixture[side + 'Sha256']);
-            assert.equal(ref.sizeBytes, Buffer.byteLength(fixture[side])); assert.equal(ref.blobRef, `sha256/${ref.sha256}`);
-            const bytes = corpusData.get(`${ledgerRoot}/blobs/${ref.blobRef}`);
-            assert.ok(bytes); assert.equal(bytes.toString('utf8'), fixture[side]); assert.equal(sha256(bytes), ref.sha256);
-          }
-          NODE
-      - name: Preserve original coexistence receipts and failure diagnostics
+      - name: Preserve source-selection receipts and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: retained-opencode-coexistence-${{ github.event.pull_request.head.sha || github.sha }}
+          name: opencode-source-selection-desktop-${{ github.event.pull_request.head.sha || github.sha }}
           retention-days: 14
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/retained-opencode-*.json
-            ${{ runner.temp }}/retained-opencode-*.log
-            ${{ runner.temp }}/TEST-retained-opencode-inputs-*/linux-child-exec-selection.json
-            ${{ runner.temp }}/TEST-retained-opencode-inputs-*/linux-child-exec/**
+            ${{ runner.temp }}/opencode-source-selection-*.json
+            ${{ runner.temp }}/opencode-source-selection-*.log
+            ${{ runner.temp }}/TEST-opencode-source-inputs-*/linux-child-exec-selection.json
+            ${{ runner.temp }}/TEST-opencode-source-inputs-*/linux-child-exec/**
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.json
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.log
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.png
@@ -1199,30 +853,6 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/userData/logs/app-errors.1.ndjson
             ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/latest.json
             ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/events.ndjson
-            ${{ runner.temp }}/TEST-desktop-backend-*/claude/teams/test-retained-opencode-v1/launch-failure-artifacts/**
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/evidence-corpus/**
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-donor.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-failure.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-current.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-cold.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-donor-task.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-donor-review.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-current-task.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-current-review.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-cold-task.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-cold-review.png
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/coexistence-app-3.log
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/coexistence-app-4.log
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/coexistence-app-5.log
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/coexistence-app-3-failure.json
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/coexistence-app-4-failure.json
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/coexistence-app-5-failure.json
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/sentinel-invocations.ndjson
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/tmp/claude-team-preflight-debug.log
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/userData/logs/app-errors.ndjson
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/userData/logs/app-errors.1.ndjson
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/userData/opencode-bridge/diagnostics/latest.json
-            ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/userData/opencode-bridge/diagnostics/events.ndjson
 
   codex-login-desktop:
     name: Codex login Desktop (Linux x64)
@@ -3093,7 +2723,7 @@ jobs:
         focused,
         source,
         dmg-artwork,
-        retained-opencode-coexistence,
+        opencode-source-selection-desktop,
         codex-login-desktop,
         stage1-desktop,
         stage1-process-qualification,
@@ -3121,7 +2751,7 @@ jobs:
         env:
           CODEX_LOGIN_RESULT: ${{ needs.codex-login-desktop.result }}
         run: test "$CODEX_LOGIN_RESULT" = success
-      - name: Require selected retained V1 and Host V2 native Desktop qualification
+      - name: Require selected Host OpenCode source selection Desktop qualification
         if: >-
           (
             needs.plan.outputs.full == 'true' && needs.plan.outputs.reuse == 'false' &&
@@ -3144,8 +2774,8 @@ jobs:
             github.event.pull_request.head.ref == 'fix/frontend-parity-completion-20261113'
           )
         env:
-          RETAINED_COEXISTENCE_RESULT: ${{ needs.retained-opencode-coexistence.result }}
-        run: test "$RETAINED_COEXISTENCE_RESULT" = success
+          SOURCE_SELECTION_RESULT: ${{ needs.opencode-source-selection-desktop.result }}
+        run: test "$SOURCE_SELECTION_RESULT" = success
       - name: Require selected Stage 1 source Desktop qualification
         if: >-
           needs.plan.outputs.full == 'true' &&

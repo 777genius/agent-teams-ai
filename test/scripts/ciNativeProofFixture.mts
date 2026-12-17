@@ -7,7 +7,7 @@ import type { JsonObject } from '../../scripts/ci/ci-feedback-reuse.mts';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const jobKeys = [
-  'retained-opencode-coexistence',
+  'opencode-source-selection-desktop',
   'codex-login-desktop',
   'stage1-desktop',
   'stage1-process-qualification',

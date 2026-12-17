@@ -210,7 +210,7 @@ test('metadata retains a completed original Stage1 producer with its exact nativ
 test('native producer jobs and receipt steps refuse incomplete, substituted or skipped proof', async () => {
   const desktop = 'Stage 1 source Desktop (mixed Create and Launch)';
   const receipt = 'Require the original retained receipt to report PASS';
-  const nativeGate = 'Require selected retained V1 and Host V2 native Desktop qualification';
+  const nativeGate = 'Require selected Host OpenCode source selection Desktop qualification';
   const steps = (data: Map<string, unknown>, name: string) => job(data, name).steps as JsonObject[];
   const mutations: [string, (data: Map<string, unknown>) => void][] = [
     ['missing matrix row', (data) => { jobs(data).splice(jobs(data).findIndex((item) => item.name === desktop), 1); }],
