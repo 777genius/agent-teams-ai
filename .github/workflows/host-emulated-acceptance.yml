@@ -145,6 +145,8 @@ jobs:
           if [[ "$HOST_EMULATED_LANE" == skills ]]; then
             node --test scripts/e2e/pr-monitor/keyring-readiness.test.ts
           fi
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        run: node scripts/ci/prebundle-renderer-dependencies.mts
       - name: Verify finite legacy bootstrap ownership and refusal boundaries
         if: matrix.lane == 'import-lifecycle'
         run: node --test scripts/legacy-agent-host/desktop-finite-stopped-import.test.ts

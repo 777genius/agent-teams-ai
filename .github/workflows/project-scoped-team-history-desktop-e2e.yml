@@ -133,6 +133,9 @@ jobs:
       # Workspace exports and native modules must match the actual Electron process.
       - name: Build isolated Host before Electron startup
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # A cold Vite dependency cache otherwise holds the renderer inside the startup budget.
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        run: node ./scripts/ci/prebundle-renderer-dependencies.mts
       - name: Verify Electron binary
         run: node ./scripts/ensure-electron-install.cjs --strict
       - name: Stage pinned terminal runtime on Windows
