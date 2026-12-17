@@ -265,6 +265,8 @@ export async function prepareEmulatedProfile(
     cwd: root,
     env: {
       ...environment,
+      // The in-process gate Host emits closed preparation timings for a failed gate report.
+      ...(packaged ? {} : { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' }),
       LEGACY_AGENT_HOST_PROFILE_PATH: source,
       LEGACY_AGENT_HOST_PROFILE_SHA256: fileHash(source),
     },

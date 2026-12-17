@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { FileRuntimeStore } from '../../packages/legacy-agent-host/dist/adapters/runtime/FileRuntimeStore.js';
 import { CapturedHostClient } from '../../src/features/agent-backend/main/infrastructure/CapturedHostClient';
 import { captureMainWindowsCustody } from '../../src/features/agent-backend/main/infrastructure/CapturedWindowsCustody';
+import { addLogSink } from '../../src/shared/utils/logger';
 import { capturedGateSentinel, capturedQueryableWitness, timeout } from './nativeGateContext';
 import { createNativeGateEvents } from './nativeGateEvents';
 import { fileHash, prepareEmulatedProfile } from './nativeEmulatedProfile';
@@ -382,6 +383,16 @@ async function main() {
     { scenario: 'completed-effects-before-runtime-completion', status: 'INCOMPLETE', stage: 'not-started', cleanup: false },
   ];
   let complete = false, cleanup = false, failure: unknown;
+  // On failure, print Main's closed records of the private Host stderr (stages, counts, times),
+  // never raw stderr, so a timed-out Host request shows where Host spent its time.
+  process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
+  const hostRecords: unknown[] = [], started = performance.now();
+  const mark = (scenario: string) => hostRecords.push({ atMs: Math.round(performance.now() - started), scenario });
+  const stopHostRecords = addLogSink(({ level, namespace, args }) => {
+    if (level !== 'diagnostic' || !/^(TEST:HostStartup|Host:(Preparation|RuntimeOpen|WindowsLaunch))$/.test(namespace)) return;
+    hostRecords.push({ atMs: Math.round(performance.now() - started), namespace, fields: args[1] });
+    if (hostRecords.length > 160) hostRecords.shift();
+  });
   try {
     await timeout(sentinelOwner.ready);
     if (sourceProvider === undefined) {
@@ -389,10 +400,13 @@ async function main() {
       for (const provider of ['codex', 'opencode'] as const) {
         const evidence: Record<string, unknown> = { provider, status: 'INCOMPLETE', stage: 'not-started', cleanup: false };
         providers.push(evidence);
+        mark(`provider-${provider}`);
         await providerScenario(realpathSync(sandbox), paths[2]!, paths[1]!, provider, sentinel, evidence);
       }
+      mark('owner-loss-before-resume');
       await nativeEmulatedOwnerLossScenario(realpathSync(sandbox), paths[2]!, paths[1]!, sentinel,
         'owner-loss-before-resume', ownerLoss[0]!);
+      mark('owner-loss-after-effect');
       await nativeEmulatedOwnerLossScenario(realpathSync(sandbox), paths[2]!, paths[1]!, sentinel,
         'owner-loss-after-effect', ownerLoss[1]!);
       assert.deepEqual(ownerLoss.map(value => [value.status, value.stage, value.cleanup]),
@@ -400,6 +414,7 @@ async function main() {
     } else {
       const evidence: Record<string, unknown> = {};
       sourceScenarios.push(evidence);
+      mark(`source-${sourceProvider}`);
       await nativeEmulatedSourceScenario(realpathSync(sandbox), paths[2]!, paths[1]!, sourceProvider, sentinel, evidence);
       assert.deepEqual(sourceScenarios.map(value => [value.provider, value.status, value.cleanup]),
         [[sourceProvider, 'PASS', true]]);
@@ -407,8 +422,12 @@ async function main() {
     assert.equal(sentinel.exitCode, null);
     for (const pin of pins) assert.equal(fileHash(pin.path), pin.sha256);
     complete = true;
-  } catch (error) { failure = error; }
+  } catch (error) {
+    failure = error;
+    try { console.error('TEST_HOST_DIAGNOSTICS ' + JSON.stringify(hostRecords)); } catch { /* Never replaces the failure. */ }
+  }
   finally {
+    stopHostRecords();
     try { await sentinelOwner.close(); cleanup = true; }
     catch (error) {
       failure ??= error;
