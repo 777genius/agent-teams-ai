@@ -18,6 +18,7 @@ import { captureDesktopNativeExecutable, selectedDesktopRuntime } from './deskto
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { replace } from './desktop-mixed-dialog-settings.ts';
 import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { OPENCODE_SETTINGS_MODELS_TAB, waitOpenCodeProjectScopeReady, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { StoredModelProbe } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -257,9 +258,8 @@ export async function createMixedProviderSettingsProof(options: {
       modelId: receipt.modelId, phase: receipt.phase, resourceHeld: receipt.resourceHeld });
   };
   const modelsTab = async (ui: Controls) => {
-    const selector = '[role="dialog"] [role="tab"][id$="-trigger-models"]';
-    await ui.scrollTo(selector, 'original Models tab');
-    await ui.click(selector, 'original Models tab');
+    await ui.scrollTo(OPENCODE_SETTINGS_MODELS_TAB, 'original Models tab');
+    await ui.click(OPENCODE_SETTINGS_MODELS_TAB, 'original Models tab');
     await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] [data-testid="opencode-default-inheritance"]'))`,
       'original default inheritance card');
   };
@@ -270,6 +270,7 @@ export async function createMixedProviderSettingsProof(options: {
     await ui.click('[role="option"]', 'select original TEST project', name);
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(selector)})?.textContent.trim()===${desktopJsLiteral(name)}`,
       'original project context retained');
+    await waitOpenCodeProjectScopeReady(ui, name);
   };
   const defaultId = (ui: Controls, type: 'base' | 'project', model: string) => ui.waitRead(
     `(document.querySelector('[role="dialog"] [data-testid="opencode-default-${type}-model-id"]') ??
@@ -305,6 +306,7 @@ export async function createMixedProviderSettingsProof(options: {
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage');
     await ui.click(manage, 'original OpenCode Manage');
+    await waitOpenCodeSettingsReady(ui, OPENCODE_SETTINGS_MODELS_TAB, 'original OpenCode settings ready');
     await modelsTab(ui);
     await selectProject(ui, 'workspace');
     await choose(cdp, ui, 'global');

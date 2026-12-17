@@ -41,6 +41,7 @@ import {
   readDesktopV2ManagementPublication,
   readDesktopV2ManagementProbePrefix,
 } from './desktop-opencode-v2-management-records.ts';
+import { waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import {
   captureDesktopSourceMetadataLineage,
@@ -2821,7 +2822,7 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     },
   };
   const openSettings = runInNewContext(block + '\nopenSettings', {
-    ui, dialog: '[role="dialog"]',
+    ui, dialog: '[role="dialog"]', waitOpenCodeSettingsReady,
   }) as () => Promise<void>;
   await openSettings();
   assert.deepEqual(observations, [false, false, false, true, true]);
