@@ -5,7 +5,8 @@ import { copyFile, lstat, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
-import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
 import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
@@ -105,21 +106,9 @@ function sourceIndex(root: string, allowMissing = false) {
     if (allowMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return { records: [], current: [] };
     throw error;
   }
-  const { digest: expected, ...body } = value;
-  assert.equal(expected, runtimeDigest(body));
-  assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']); assert.equal(body.schemaVersion, 1);
-  const records = rows(body.records).map(row => runtimeSourceRecordSchema.parse(row)), current = rows(body.current);
-  assert.ok(records.length <= 1024 && current.length <= 256);
-  assert.equal(new Set(records.map(row => row.revision)).size, records.length);
-  assert.equal(new Set(records.map(row => row.commandId)).size, records.length);
-  assert.equal(new Set(current.map(row => row.sourceId)).size, current.length);
-  for (const { revision, ...selection } of records) assert.equal(revision, runtimeDigest(selection));
-  for (const pointer of current) {
-    assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
-    const selected = records.filter(row => row.revision === hash(pointer.revision));
-    assert.equal(selected.length, 1); assert.equal(selected[0]!.commandId, pointer.commandId);
-    assert.equal(selected[0]!.grant.targetId, hash(pointer.sourceId));
-  }
+  // The Host decoder owns digest, row schemas, the revision graph and current pointers for both
+  // index generations, including the mixed version 2 graph once a protected source exists.
+  const { records, current }: { records: RuntimeSourceRecord[]; current: Row[] } = decodeRuntimeSourceIndex(value).value;
   return { records, current };
 }
 

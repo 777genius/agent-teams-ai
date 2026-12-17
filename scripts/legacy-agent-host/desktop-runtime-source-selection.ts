@@ -6,7 +6,8 @@ import { lstat, open, readdir, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
 import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
@@ -28,7 +29,7 @@ import type { snapshotLinuxProcesses } from './desktop-retained-opencode-app.ts'
 import type { RuntimeBinding, RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
 type Row = Record<string, unknown>;
-type Source = ReturnType<typeof runtimeSourceRecordSchema.parse>;
+type Source = RuntimeSourceRecord;
 type Fixture = Awaited<ReturnType<typeof prepareDesktopBackendFixture>>;
 type App = Awaited<ReturnType<typeof startRetainedOpenCodeApp>>;
 type Birth = ReturnType<typeof linuxProcessIdentity>;
@@ -102,23 +103,9 @@ async function sourceIndex(root: string, allowMissing = false, observed?: () => 
       return { records: [] as Source[], current: [] as Row[] };
     throw error;
   }
-  const { digest, ...body } = await readJson(path);
-  assert.equal(digest, runtimeDigest(body));
-  assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']);
-  assert.equal(body.schemaVersion, 1);
-  const records = rows(body.records).map(value => runtimeSourceRecordSchema.parse(value));
-  const current = rows(body.current);
-  assert.ok(records.length <= 1024 && current.length <= 256);
-  assert.equal(new Set(records.map(value => value.revision)).size, records.length);
-  assert.equal(new Set(records.map(value => value.commandId)).size, records.length);
-  assert.equal(new Set(current.map(value => value.sourceId)).size, current.length);
-  for (const { revision, ...selection } of records) assert.equal(revision, runtimeDigest(selection));
-  for (const pointer of current) {
-    assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
-    const selected = records.find(value => value.revision === hash(pointer.revision));
-    assert.ok(selected); assert.equal(selected.commandId, pointer.commandId);
-    assert.equal(selected.grant.targetId, hash(pointer.sourceId));
-  }
+  // The Host decoder owns digest, row schemas, the revision graph and current pointers for both
+  // index generations, including the mixed version 2 graph once a protected source exists.
+  const { records, current }: { records: Source[]; current: Row[] } = decodeRuntimeSourceIndex(await readJson(path)).value;
   observed?.();
   return { records, current };
 }
