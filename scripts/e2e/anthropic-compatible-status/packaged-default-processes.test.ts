@@ -300,6 +300,32 @@ test('a lingering descendant cannot qualify through a late quiet census', async 
   assert.deepEqual(f.signals, []);
 });
 
+test('a missed natural quit names the lingering census without paths', async (t) => {
+  const f = naturalQuitFixture();
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const lingering = { ...child, executable: 'C:\\private\\profile\\tool.exe' };
+  await assert.rejects(
+    f.ledger.quitNaturally(
+      f.ownedChild,
+      async () => {
+        f.handle.exitCode = 0;
+        f.rows([lingering, other]);
+        f.onRead(() => {
+          now = 1001;
+        });
+      },
+      1000
+    ),
+    (error: Error) =>
+      error.message.startsWith('Native app quit census exceeded its deadline ') &&
+      error.message.includes('"census":[{"pid":43,"parent":42,"executable":"tool.exe"}]') &&
+      error.message.includes('"rootExitCode":0') &&
+      !error.message.includes('private')
+  );
+  assert.deepEqual(f.signals, []);
+});
+
 for (const termination of [
   { exitCode: 1, signalCode: null },
   { exitCode: null, signalCode: 'SIGTERM' as const },
