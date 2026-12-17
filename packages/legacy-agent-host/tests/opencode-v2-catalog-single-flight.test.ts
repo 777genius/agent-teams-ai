@@ -190,7 +190,7 @@ test('a read with no admitted participant never runs and the lane continues', as
   assert.deepEqual(f.owner.settled(), [], 'settled lanes are released');
 });
 
-for (const change of ['none', 'owner', 'target', 'proof'] as const)
+for (const change of ['none', 'queued-target', 'owner', 'target', 'proof'] as const)
 test(`joined catalog participants re-prove their delivery checks [${change}]`, async () => {
   const lanes = new OpenCodeCatalogReadLanes<OpenCodeManagementProfile, ProviderManagementCatalog>();
   const state = { owner: true, selection: 'TEST-selection-1', proof: true };
@@ -220,9 +220,16 @@ test(`joined catalog participants re-prove their delivery checks [${change}]`, a
   const deadline = Date.now() + 1000;
   const first = readOpenCodeV2CatalogLane(ports, input, profile, deadline);
   const second = readOpenCodeV2CatalogLane(ports, input, profile, deadline);
+  if (change === 'queued-target') state.selection = 'TEST-selection-2';
   blocker.resolve();
   await blocking.result;
   for (let i = 0; i < 10 && reads === 0; i++) await Promise.resolve();
+  if (change === 'queued-target') {
+    const refused = await Promise.allSettled([first, second]);
+    assert.deepEqual(refused.map(row => row.status), ['rejected', 'rejected'], 'each participant checks its own target at start');
+    assert.equal(reads, 0, 'no native read starts for a changed target');
+    return;
+  }
   assert.equal(reads, 1);
   if (change === 'owner') state.owner = false;
   if (change === 'target') state.selection = 'TEST-selection-2';
@@ -235,6 +242,7 @@ test(`joined catalog participants re-prove their delivery checks [${change}]`, a
     return;
   }
   const expected = { owner: /TEST owner/, target: /./, proof: /TEST proof/ }[change];
+  assert.ok(expected);
   for (const row of settled) {
     assert.equal(row.status, 'rejected', 'every participant re-runs the ' + change + ' check');
     assert.match(String((row as PromiseRejectedResult).reason?.message ?? row), expected);
