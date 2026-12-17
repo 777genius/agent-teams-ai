@@ -1301,7 +1301,7 @@ it('actual existing provider diagnostics/context/IPC normalization reaches each 
 });
 
 describe('existing dialog OpenCode verification passes', () => {
-  function openCodeTeam() {
+  function openCodeTeam(source = 'TEST-provider') {
     const f = fixture();
     for (const name of ['first', 'second'])
       f.view.members.push({
@@ -1318,15 +1318,19 @@ describe('existing dialog OpenCode verification passes', () => {
       });
     const choices: TeamProvisioningModelCheckRequest[] = ['first', 'second'].map((name) => ({
       providerId: 'opencode' as const,
-      model: `TEST-provider/${name}-model`,
+      model: `${source}/${name}-model`,
       effort: 'high' as const,
       targets: [{ kind: 'member' as const, name }],
     }));
     return { ...f, choices };
   }
 
-  async function runDialog(options: { preparationId?: string; cachedSecond?: boolean }) {
-    const f = openCodeTeam();
+  async function runDialog(options: {
+    preparationId?: string;
+    cachedSecond?: boolean;
+    source?: string;
+  }) {
+    const f = openCodeTeam(options.source);
     const directory = await mkdtemp(join(tmpdir(), 'TEST-opencode-dialog-passes-'));
     const modes: unknown[] = [];
     try {
@@ -1405,6 +1409,20 @@ describe('existing dialog OpenCode verification passes', () => {
       expect(result.details.filter((line) => /^Selected model/i.test(line))).toEqual([]);
     }
   );
+
+  it('keeps local OpenCode models without a Launch proof while their team tools are untested', async () => {
+    const { modes, result, choices } = await runDialog({
+      preparationId: 'TEST-ui-preparation',
+      source: 'lmstudio',
+    });
+    expect(modes).toEqual(['compatibility']);
+    expect(result.modelResultsById[choices[0].model]).toMatchObject({
+      status: 'notes',
+      line: expect.stringMatching(/team tools not tested$/),
+    });
+    expect(result.status).toBe('notes');
+    expect(result.capturedTeamReadiness).toBeUndefined();
+  });
 
   it('keeps the second pass when the Host result carries no Launch proof', async () => {
     const { modes, result, starts } = await runDialog({});

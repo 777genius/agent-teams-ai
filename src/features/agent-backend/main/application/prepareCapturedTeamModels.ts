@@ -559,8 +559,10 @@ export async function prepareCapturedTeamModels(options: {
       ...(readiness ? { capturedTeamReadiness: readiness } : {}),
       message: 'Captured Team model checks passed.',
       details: [
-        // Every requested model is final once its Launch proof is complete. The dialog's
-        // verification mode is not an input here, so another pass would reread these probes.
+        // A complete Launch proof makes each requested model final, so the dialog stops here.
+        // Later changes are not rechecked by the dialog: the Host refuses a probe whose
+        // roster revision, selection or cutoff no longer matches at Launch, and the dialog
+        // drops the proof once it expires.
         ...(readiness
           ? [...new Set(supplied.map((check) => check.model))].map(
               (model) => `Selected model ${model} verified for launch.`
