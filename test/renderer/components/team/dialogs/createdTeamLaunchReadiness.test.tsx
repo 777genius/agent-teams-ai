@@ -140,6 +140,16 @@ describe('original Create launch flow scoped evidence', () => {
         .createdTeamReadiness
     ).toBeUndefined();
   });
+  it('blocks a Host Create without a current proof before the first Host check returns', async () => {
+    const f = mount();
+    // Without the Host the original path still allows an unproven (skipped) preflight.
+    expect(f.output().blocksSubmission).toBe(false);
+    f.input.hostSelected = true;
+    f.render();
+    expect(f.output().blocksSubmission).toBe(true);
+    await f.settle();
+    expect(f.output().blocksSubmission).toBe(false);
+  });
   it.each(['codex', 'opencode'] as const)(
     'accepts only the exact current %s Create proof for its selected provider',
     async (providerId) => {

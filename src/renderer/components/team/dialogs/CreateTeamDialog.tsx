@@ -1538,12 +1538,14 @@ export const CreateTeamDialog = ({
       customArgs,
     ]
   );
+  const hostBackendSelected = useHostBackendSelected(open);
   const createdReadiness = useCreatedTeamLaunchReadiness({
     connectionContextToken: openCodeAccounts.connectionContextToken,
     open: open && launchTeam,
     request,
     checks: prepareChecks,
     fence: submissionFence,
+    hostSelected: hostBackendSelected,
   });
   const createContext = createdReadiness.context;
   const qualifyCreatePlan = createdReadiness.qualifyPlan;
@@ -1933,7 +1935,6 @@ export const CreateTeamDialog = ({
   // On the Host path the captured Host checks every selected model itself (pending or proven), and the
   // launch guard stays blocked until that proof exists. The status-based availability check cannot know
   // model availability there, so it must not be shown or enforced.
-  const hostBackendSelected = useHostBackendSelected(open);
   const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||

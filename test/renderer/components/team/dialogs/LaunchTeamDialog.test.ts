@@ -918,6 +918,14 @@ async function flush(): Promise<void> {
   await Promise.resolve();
 }
 
+/** The Host refuses a Create without its current proof; unproven Create cases use the original path. */
+function selectOriginalCreatePath(): void {
+  vi.mocked(api.agentBackend.getConnections).mockResolvedValue({
+    state: 'unconfigured',
+    bindings: [],
+  });
+}
+
 async function flushCustomFolderProbe(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -3091,6 +3099,7 @@ describe('LaunchTeamDialog', () => {
     'sends the confirmed Anthropic gateway default in the %s request while the draft stays Default',
     async (mode) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (mode === 'create') selectOriginalCreatePath();
       vi.mocked(computeModelMock).mockImplementation(computeEffectiveTeamModel);
       localStorage.setItem('team:lastSelectedProvider', 'anthropic');
       localStorage.setItem('team:lastSelectedModel:anthropic', '');
@@ -3224,6 +3233,7 @@ describe('LaunchTeamDialog', () => {
     'enables %s skip during %s without repeating completed deep checks',
     async (mode, scenario) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (mode === 'create') selectOriginalCreatePath();
       const modelAvailability = await vi.importActual<
         typeof import('@renderer/utils/teamModelAvailability')
       >('@renderer/utils/teamModelAvailability');
@@ -3570,6 +3580,7 @@ describe('LaunchTeamDialog', () => {
     'optional skip %s with %s %s completion fences duplicates and resumes after rejection without repeating successful diagnostics',
     async (mode, completion, selectedProvider) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (mode === 'create') selectOriginalCreatePath();
       localStorage.setItem('team:lastSelectedProvider', selectedProvider);
       localStorage.setItem(
         `team:lastSelectedModel:${selectedProvider}`,
@@ -9777,8 +9788,10 @@ describe('LaunchTeamDialog', () => {
     await act(async () => root.unmount());
   });
 
-  it('permits saving a draft after opting out of a pending launch preflight and ignores its late failure', async () => {
+  // The Host path offers no unproven Create while its check is pending; a save-only draft stays free.
+  async function saveDraftAfterPendingPreflight(path: 'original' | 'Host', pendingLabel: string) {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    if (path === 'original') selectOriginalCreatePath();
     vi.useFakeTimers();
     let finishPreflight!: (
       result: Awaited<ReturnType<typeof runProviderPrepareDiagnostics>>
@@ -9824,7 +9837,7 @@ describe('LaunchTeamDialog', () => {
       });
       await settle();
       expect(runProviderPrepareDiagnostics).toHaveBeenCalled();
-      expect(submit().textContent).toBe('Skip preflight and create');
+      expect(submit().textContent).toBe(pendingLabel);
       expect(host.textContent).not.toContain('All selected providers are ready.');
       createTeamDraftMock.state.launchTeam = false;
       await act(async () => {
@@ -9855,7 +9868,11 @@ describe('LaunchTeamDialog', () => {
     } finally {
       await act(async () => root.unmount());
     }
-  });
+  }
+  it('permits saving a draft after opting out of a pending launch preflight and ignores its late failure', () =>
+    saveDraftAfterPendingPreflight('original', 'Skip preflight and create'));
+  it('offers no unproven Host Create during a pending preflight and still saves a draft', () =>
+    saveDraftAfterPendingPreflight('Host', 'Create'));
 
   it('clears completed create preflight while selection is unresolved but permits create without launch', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -10086,6 +10103,7 @@ describe('LaunchTeamDialog', () => {
 
   it('does not report the submitted team name as a duplicate while creation is in flight', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    selectOriginalCreatePath();
     storeState.cliProviderStatusByScope[getCliProviderStatusScopeKey('opencode', '/tmp/project')] =
       storeState.cliStatus.providers.find((provider) => provider.providerId === 'opencode');
 

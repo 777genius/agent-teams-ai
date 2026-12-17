@@ -21,6 +21,8 @@ export function useCreatedTeamLaunchReadiness(input: {
   connectionContextToken?: string;
   checks: readonly ProvisioningProviderCheck[];
   fence: ReturnType<typeof createProviderSubmissionFence>;
+  /** The Host refuses a Create without its current proof, so none may be submitted before it. */
+  hostSelected?: boolean;
 }) {
   const sourceContext = useStore((state) =>
     JSON.stringify([
@@ -150,7 +152,7 @@ export function useCreatedTeamLaunchReadiness(input: {
       return (
         input.open &&
         (latest.current !== draftSignature ||
-          (observedHost.current.required &&
+          ((observedHost.current.required || input.hostSelected === true) &&
             !currentCreatedTeamReadiness(scope, input.checks, Date.now())))
       );
     },
