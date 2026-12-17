@@ -3,11 +3,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
-  RetainedLegacyLaunchScope,
-  useRetainedLegacyLaunch,
-  useRetainedLegacyRuntimeStatus,
-} from '@features/agent-backend/renderer';
-import {
   reconcileAnthropicRuntimeSelections,
   resolveAnthropicFastMode,
   resolveAnthropicRuntimeSelection,
@@ -223,35 +218,17 @@ function isManagedOpenCodeRoute(model: string | undefined): boolean {
   return Boolean(route && isManagedOpenCodeGatewayProviderId(route.sourceId));
 }
 
-export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Element => (
-  <RetainedLegacyLaunchScope
-    choice={props.mode === 'schedule' ? undefined : props.retainedLegacyLaunch}
-  >
-    <LaunchTeamDialogContent {...props} />
-  </RetainedLegacyLaunchScope>
-);
-const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Element => {
+export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Element => {
   const { open, onClose } = props;
-  const retained = useRetainedLegacyLaunch();
-  const originalStatus = useRetainedLegacyRuntimeStatus(
-    retained?.choice.projectPath ?? (props.mode === 'schedule' ? null : props.defaultProjectPath),
-    open
-  );
   const { isLight } = useTheme();
   const { t } = useAppTranslation('team');
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
   const anthropicProviderFastModeDefault = useStore(
     (s) => s.appConfig?.providerConnections?.anthropic.fastModeDefault ?? false
   );
-  const storedCliStatus = useStore((s) => s.cliStatus);
-  const cliStatus = retained ? originalStatus.status : storedCliStatus;
-  const storedCliStatusLoading = useStore((s) => s.cliStatusLoading);
-  const cliStatusLoading = retained ? originalStatus.loading : storedCliStatusLoading;
-  const storedProviderLoading = useStore((s) => s.cliProviderStatusLoading);
-  const cliProviderStatusLoading = useMemo(
-    () => (retained ? {} : storedProviderLoading),
-    [retained, storedProviderLoading]
-  );
+  const cliStatus = useStore((s) => s.cliStatus);
+  const cliStatusLoading = useStore((s) => s.cliStatusLoading);
+  const cliProviderStatusLoading = useStore((s) => s.cliProviderStatusLoading);
   const isLaunchMode = props.mode === 'launch' || props.mode === 'relaunch';
   const isRelaunch = props.mode === 'relaunch';
   const loadingCliStatus = useMemo(
@@ -489,7 +466,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     defaultProjectPath,
     appliedDefaultProjectPath: appliedDefaultProjectPathRef.current,
   });
-  const providerControlsReady = !retained || (open && launchPreflightSelectionReady);
   const { scope: openCodeLocalModelScope, gatewayBindings } = useDialogMemberModelScope({
     enabled: open,
     teamName: isLaunchMode ? effectiveTeamName : undefined,
@@ -509,7 +485,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const codexAccount = useCodexAccountSnapshot({
     enabled:
       multimodelEnabled &&
-      (!retained || (providerControlsReady && requestedMemberProviders.includes('codex'))) &&
       loadingCliStatus?.flavor === 'agent_teams_orchestrator' &&
       Boolean(loadingCliStatus?.providers.some((provider) => provider.providerId === 'codex')),
   });
@@ -1508,7 +1483,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       return;
     }
 
-    if (typeof (retained?.prepareProvisioning ?? api.teams.prepareProvisioning) !== 'function') {
+    if (typeof api.teams.prepareProvisioning !== 'function') {
       prepareRequestSeqRef.current += 1;
       lastPrepareProviderSignatureByIdRef.current.clear();
       prepareProviderRequestSeqByIdRef.current.clear();
@@ -1656,15 +1631,12 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
               providerId: plan.providerId,
               selectedModelIds: plan.selectedModelIds,
               selectedModelChecks: plan.selectedModelChecks,
-              prepareProvisioning: bindTeamProvisioningContext(
-                retained?.prepareProvisioning ?? api.teams.prepareProvisioning,
-                {
-                  kind: 'team',
-                  teamName: effectiveTeamName,
-                  selectedModelChecks: plan.selectedModelChecks,
-                  preparationId: plan.preparationId,
-                }
-              ),
+              prepareProvisioning: bindTeamProvisioningContext(api.teams.prepareProvisioning, {
+                kind: 'team',
+                teamName: effectiveTeamName,
+                selectedModelChecks: plan.selectedModelChecks,
+                preparationId: plan.preparationId,
+              }),
               limitContext: effectiveAnthropicRuntimeLimitContext,
               cachedModelResultsById: plan.cachedModelResultsById,
               onModelProgress: ({ status, details }) => {
@@ -1735,7 +1707,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       );
     })();
   }, [
-    retained,
     open,
     isLaunchMode,
     continuationMode,
@@ -2695,7 +2666,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 summary={launchOptionalSummary}
               >
                 <div className="space-y-4">
-                  {providerControlsReady && selectedProviderId === 'anthropic' ? (
+                  {selectedProviderId === 'anthropic' ? (
                     <div className="space-y-2">
                       <AnthropicFastModeSelector
                         value={selectedFastMode}
@@ -2714,7 +2685,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                       ) : null}
                     </div>
                   ) : null}
-                  {providerControlsReady && selectedProviderId === 'codex' ? (
+                  {selectedProviderId === 'codex' ? (
                     <div className="space-y-2">
                       <CodexFastModeSelector
                         value={selectedFastMode}
@@ -2740,7 +2711,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                       {t('launch.projectScopedRosterReadOnly')}
                     </p>
                   )}
-                  {providerControlsReady && !props.rosterReadOnly ? (
+                  {!props.rosterReadOnly ? (
                     <TeamRosterEditorSection
                       runtimeSelectionUnresolved={runtimeSelectionUnresolved}
                       members={membersDrafts}
@@ -3145,7 +3116,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
         </DialogContent>
       </OpenCodeSourceDirectoryProvider>
       <ProvisioningProviderRuntimeSettingsDialog
-        openProviderId={retained ? null : providerSettingsProviderId}
+        openProviderId={providerSettingsProviderId}
         onOpenProviderIdChange={(providerId) => setProviderSettingsProviderId(providerId)}
         providers={effectiveCliStatus?.providers ?? []}
         projectPath={effectiveCwd || null}

@@ -549,7 +549,7 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
       matches.add('import:' + reason);
   }
   for (const [text, message] of [
-    ['Legacy native ownership is not proven released. This Team cannot be imported yet.', 'import:native-custody-unverified'],
+    ["This team's legacy processes are not confirmed stopped, so it can't be moved to Host yet.", 'import:native-custody-unverified'],
     ['Retry the original detached import? The legacy Team will remain unchanged.', 'retry-original-import'],
     ['Team context changed. Reopen Schedule.', 'context-changed'],
     ['Team context changed. Reopen Launch.', 'context-changed'],
@@ -559,7 +559,8 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
     ['Stopped Team import is unavailable in this context.', 'import-unavailable'],
     ['Import outcome unknown. Reopen Launch to query the original import; no launch was sent.', 'import-outcome-unknown'],
     ['Imported Team selection is unavailable.', 'selection-unavailable'],
-    ['Team is already running. Reopen its Relaunch action.', 'owner-already-running'],
+    ['This team is still running in the legacy runtime.', 'owner-already-running'],
+    ["Member settings of a legacy team can't be changed before it is moved to Host.", 'legacy-member-settings'],
   ] as const) if (body.includes(text)) matches.add(message);
   return { ...result, message: matches.size === 1 ? [...matches][0] : 'unknown' };
 }

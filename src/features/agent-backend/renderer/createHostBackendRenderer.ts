@@ -30,43 +30,7 @@ export function createHostBackendRenderer(
       connections.invalidate();
     }
   };
-  const retainedLegacyLaunch = source.retainedLegacyLaunch?.bind(source);
   const backend: AgentBackendApi = {
-    ...(retainedLegacyLaunch
-      ? {
-          retainedLegacyLaunch: async (request) => {
-            // Cleanup only targets the captured choice and its private work after context changes.
-            if (
-              request.action === 'close' ||
-              request.action === 'closeIntent' ||
-              request.action === 'cancelModels'
-            )
-              return retainedLegacyLaunch(request);
-            const current = captureScope();
-            if (!current())
-              return {
-                ok: false as const,
-                reason: 'source-changed' as const,
-                outcome: 'not-dispatched' as const,
-              };
-            const result = await retainedLegacyLaunch(request);
-            if (current()) return result;
-            if (result.ok && (result.action === 'open' || result.action === 'rebind')) {
-              // A late choice must not lose its cleanup owner when the result is refused.
-              try {
-                await retainedLegacyLaunch({ action: 'close', scopeId: result.value.scopeId });
-              } catch {
-                /* Main retains the choice if cleanup cannot be confirmed. */
-              }
-            }
-            return {
-              ok: false as const,
-              reason: 'source-changed' as const,
-              outcome: 'unknown' as const,
-            };
-          },
-        }
-      : {}),
     ...(source.stoppedImport
       ? {
           stoppedImport: async (request) => {
@@ -135,8 +99,6 @@ export function createHostBackendRenderer(
       }
     },
   };
-  const launchChoice = backend.retainedLegacyLaunch?.bind(backend);
-  if (launchChoice) backend.retainedLegacyLaunch = (request) => write(() => launchChoice(request));
   const importStopped = backend.stoppedImport?.bind(backend);
   if (importStopped) backend.stoppedImport = (request) => write(() => importStopped(request));
   const teams = createHostTeamsApi(legacy, backend, captureScope, readOrder);

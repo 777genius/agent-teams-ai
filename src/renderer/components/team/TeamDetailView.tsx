@@ -3654,7 +3654,6 @@ export const TeamDetailView = memo(function TeamDetailView({
             onLaunch={handleLaunchDialogSubmit}
             onRelaunch={handleRelaunchDialogSubmit}
             memberSettingsDraft={launchDialogState.memberSettingsDraft}
-            retainedLegacyLaunch={launchDialogState.retainedLegacyLaunch}
             validateMemberSettings={validateMemberSettingsRelaunch}
           />
         </Suspense>

@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { buildMemberSettingsRelaunchIntent } from '@features/team-provisioning/renderer';
-import { useStore } from '@renderer/store';
 
 import { isHostSavedRequest } from './launchDialogPrefill';
 
@@ -27,7 +25,6 @@ export function useLaunchDialogRosterSubmission(
   open: boolean,
   preparationId: string
 ) {
-  const retained = useRetainedLegacyLaunch();
   const source = useRef<TeamCreateRequest | null>(null);
   const submitted = useRef<{
     commandId: string;
@@ -75,15 +72,6 @@ export function useLaunchDialogRosterSubmission(
           members
         );
     if (props.rosterReadOnly) {
-      if (retained) {
-        await props.validateMemberSettings?.();
-        const original = await retained.read();
-        if (original.teamName !== teamName || original.projectContextMode !== 'per_project')
-          throw new Error('Saved Team configuration unavailable. Close and reopen Launch.');
-        await retained.replaceMembers(teamName, { members: original.members });
-        await useStore.getState().launchTeam(request, retained.launch);
-        return;
-      }
       let launchRequest = request;
       let continuation: Metadata | undefined;
       if (isHostTeamSelectionKey(request.teamName)) {
@@ -131,14 +119,6 @@ export function useLaunchDialogRosterSubmission(
       if (props.mode === 'relaunch')
         await props.onRelaunch(launchRequest, members, intent, continuation, onMembersSaved);
       else await props.onLaunch(launchRequest);
-      await onMembersSaved?.();
-      return;
-    }
-    if (retained) {
-      await props.validateMemberSettings?.();
-      await retained.replaceMembers(teamName, { members, memberSettingsRelaunch: intent });
-      await onMembersSaved?.({ includeTeamLead: intent?.targetKind === 'lead' });
-      await useStore.getState().launchTeam(request, retained.launch);
       await onMembersSaved?.();
       return;
     }

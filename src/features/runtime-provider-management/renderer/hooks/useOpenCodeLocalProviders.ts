@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
 
 import type {
@@ -136,10 +135,8 @@ export function useOpenCodeLocalProviders({
   /** Bump to re-read after the project scope changed, e.g. its folder was just created. */
   refreshRevision?: number;
 }): UseOpenCodeLocalProvidersResult {
-  const retained = useRetainedLegacyLaunch();
-  const management = retained?.management;
   const path = projectPath?.trim() ?? '';
-  const scopeKey = retained ? JSON.stringify([retained.choice.scopeId, path]) : path;
+  const scopeKey = path;
   const apiAvailable = Boolean(window.electronAPI) || typeof EventSource !== 'undefined';
   const requestIdRef = useRef(0);
   const [snapshot, setSnapshot] = useState<OpenCodeLocalProviderSnapshot | null>(null);
@@ -159,14 +156,14 @@ export function useOpenCodeLocalProviders({
     const loadProviders = async (): Promise<void> => {
       try {
         const requests = [
-          (management ?? api.runtimeProviderManagement).listLocalProviders({
+          api.runtimeProviderManagement.listLocalProviders({
             runtimeId: 'opencode',
             scope: 'global',
             projectPath: null,
           }),
           ...(path
             ? [
-                (management ?? api.runtimeProviderManagement).listLocalProviders({
+                api.runtimeProviderManagement.listLocalProviders({
                   runtimeId: 'opencode' as const,
                   scope: 'project' as const,
                   projectPath: path,
@@ -177,9 +174,9 @@ export function useOpenCodeLocalProviders({
 
         const [responses, scanResponse] = await Promise.all([
           Promise.allSettled(requests),
-          typeof (management ?? api.runtimeProviderManagement).scanLocalProviders === 'function'
+          typeof api.runtimeProviderManagement.scanLocalProviders === 'function'
             ? Promise.allSettled([
-                (management ?? api.runtimeProviderManagement).scanLocalProviders({
+                api.runtimeProviderManagement.scanLocalProviders({
                   runtimeId: 'opencode',
                 }),
               ]).then((results) => results[0] ?? null)
@@ -208,7 +205,7 @@ export function useOpenCodeLocalProviders({
     };
 
     void loadProviders();
-  }, [management, apiAvailable, enabled, path, refreshKey, refreshRevision, scopeKey]);
+  }, [apiAvailable, enabled, path, refreshKey, refreshRevision, scopeKey]);
 
   return useMemo(() => {
     if (!enabled || !apiAvailable) {

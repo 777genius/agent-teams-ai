@@ -821,7 +821,6 @@ export const TeamListView = memo(function TeamListView({
     launchDialogMembers,
     launchDialogDefaultPath,
     launchDialogProjectPermissionTeamName,
-    retainedLegacyLaunch,
     handleLaunchTeam,
   } = useExistingTeamLaunchDialog(fetchTeams);
 
@@ -1052,7 +1051,6 @@ export const TeamListView = memo(function TeamListView({
           mode="relaunch"
           open={launchDialogOpen}
           teamName={launchDialogTeamName}
-          retainedLegacyLaunch={retainedLegacyLaunch}
           projectPermissionTeamName={launchDialogProjectPermissionTeamName}
           rosterReadOnly={launchDialogProjectPermissionTeamName !== undefined}
           members={launchDialogMembers}
@@ -1068,7 +1066,6 @@ export const TeamListView = memo(function TeamListView({
           mode="launch"
           open={launchDialogOpen}
           teamName={launchDialogTeamName}
-          retainedLegacyLaunch={retainedLegacyLaunch}
           projectPermissionTeamName={launchDialogProjectPermissionTeamName}
           rosterReadOnly={launchDialogProjectPermissionTeamName !== undefined}
           members={launchDialogMembers}

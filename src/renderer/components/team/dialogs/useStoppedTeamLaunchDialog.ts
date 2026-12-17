@@ -1,21 +1,15 @@
 import { useCallback, useState } from 'react';
 
-import {
-  closeRetainedLegacyLaunch,
-  type RetainedLegacyLaunchChoice,
-} from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 
 import { showStoppedTeamLaunchHold, stoppedTeamLaunchSelection } from './stoppedTeamLaunch';
-import { useRetainedLaunchOwner } from './useRetainedLaunchOwner';
+import { useLaunchIntentOwner } from './useLaunchIntentOwner';
 
 import type { TeamLaunchDialogState } from '../definitionEdit/changeRuntimeLaunch';
 import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
 import type { ResolvedTeamMember } from '@shared/types';
-type State = TeamLaunchDialogState & {
-  retainedLegacyLaunch?: RetainedLegacyLaunchChoice;
-};
+type State = TeamLaunchDialogState;
 
 export function useStoppedTeamLaunchDialog(
   teamName: string,
@@ -30,7 +24,7 @@ export function useStoppedTeamLaunchDialog(
     members: ResolvedTeamMember[];
     cwd?: string;
   }>();
-  const owner = useRetainedLaunchOwner(teamName);
+  const owner = useLaunchIntentOwner(teamName);
   const openLaunchDialog = useCallback(
     (
       mode: TeamLaunchDialogMode,
@@ -49,43 +43,25 @@ export function useStoppedTeamLaunchDialog(
         return;
       }
       const intent = owner.begin();
-      let choice: RetainedLegacyLaunchChoice | undefined;
       void (async () => {
         try {
           const state = useStore.getState();
           const selected = state.selectedTeamData;
           const draft =
             state.selectedTeamName === teamName && state.selectedTeamError === 'TEAM_DRAFT';
-          let original: Awaited<ReturnType<typeof api.teams.getData>> | undefined;
           const requestedTeam = project.logicalTeamName ?? teamName;
           const target = await stoppedTeamLaunchSelection(
             requestedTeam,
             selected?.teamName === teamName ? selected.isAlive : draft ? false : undefined,
-            (selectedChoice) => {
-              choice = selectedChoice;
-            },
             intent.signal,
-            {
-              mode: project.logicalTeamName ? 'relaunch' : mode,
-              ...settings,
-              onOriginalData: (data) => {
-                original = data;
-              },
-            }
+            { mode: project.logicalTeamName ? 'relaunch' : mode, ...settings }
           );
-          if (!owner.current(intent)) {
-            void closeRetainedLegacyLaunch(choice);
-            return;
-          }
+          if (!owner.current(intent)) return;
           if (target !== requestedTeam) {
             const data = await api.teams.getData(target, {
               includeMemberBranches: false,
             });
-            if (!owner.current(intent)) {
-              void closeRetainedLegacyLaunch(choice);
-              return;
-            }
-            owner.adopt(choice);
+            if (!owner.current(intent)) return;
             setLaunchTarget({
               teamName: target,
               members: data.members.map((member) => ({
@@ -99,30 +75,14 @@ export function useStoppedTeamLaunchDialog(
             void useStore.getState().fetchTeams();
             setLaunchDialogState({ open: true, mode: 'launch', ...settings });
           } else {
-            owner.adopt(choice);
-            setLaunchTarget(
-              original
-                ? {
-                    teamName: requestedTeam,
-                    cwd: original.config.projectPath,
-                    members: original.members.map((member) => ({
-                      ...member,
-                      status: member.currentTaskId ? 'active' : 'idle',
-                      messageCount: 0,
-                      lastActiveAt: null,
-                    })),
-                  }
-                : undefined
-            );
+            setLaunchTarget(undefined);
             setLaunchDialogState({
               open: true,
-              mode: choice ? 'launch' : project.logicalTeamName ? 'relaunch' : mode,
+              mode: project.logicalTeamName ? 'relaunch' : mode,
               ...settings,
-              retainedLegacyLaunch: choice,
             });
           }
         } catch (error) {
-          void closeRetainedLegacyLaunch(choice);
           if (owner.current(intent)) showStoppedTeamLaunchHold(error);
         }
       })();
@@ -131,11 +91,7 @@ export function useStoppedTeamLaunchDialog(
   );
   const closeLaunchDialog = useCallback(() => {
     owner.close();
-    setLaunchDialogState((prev) => ({
-      ...prev,
-      open: false,
-      retainedLegacyLaunch: undefined,
-    }));
+    setLaunchDialogState((prev) => ({ ...prev, open: false }));
     setLaunchTarget(undefined);
   }, [owner]);
   const handleRestartTeam = useCallback(() => openLaunchDialog('relaunch'), [openLaunchDialog]);

@@ -1,7 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
-
 import type { RuntimeProviderDirectoryEntryDto } from '../contracts';
 
 export interface RuntimeProviderDirectoryCacheSnapshot {
@@ -472,7 +470,6 @@ export function useRuntimeProviderDirectoryCache(
 export function useRuntimeProviderDirectoryCacheWithGlobalFallback(
   projectPath?: string | null
 ): RuntimeProviderDirectoryCacheSnapshot | null {
-  const retained = useRetainedLegacyLaunch();
   const scopeKey = getScopeKey(projectPath);
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -488,8 +485,7 @@ export function useRuntimeProviderDirectoryCacheWithGlobalFallback(
   );
   const getSnapshot = useCallback(() => getSnapshotWithGlobalFallback(scopeKey), [scopeKey]);
 
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  return retained ? null : snapshot;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /** The last settled revision survives hook unmounts; changes invalidate every scope. */

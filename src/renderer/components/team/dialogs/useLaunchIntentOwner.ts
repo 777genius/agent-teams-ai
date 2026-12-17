@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { closeRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
-
-import type { RetainedLegacyLaunchChoice } from '@features/agent-backend/renderer';
 
 interface Intent {
   generation: number;
@@ -18,17 +15,14 @@ const createOwner = (key: string) => ({
   mounted: false,
   generation: 0,
   key,
-  choice: undefined as RetainedLegacyLaunchChoice | undefined,
   abort: new AbortController(),
 });
 const closeOwner = (owner: ReturnType<typeof createOwner>) => {
   owner.generation += 1;
   owner.abort.abort();
-  void closeRetainedLegacyLaunch(owner.choice);
-  owner.choice = undefined;
 };
-/** Close owns pending opens as well as the currently visible dialog. */
-export function useRetainedLaunchOwner(key = '') {
+/** Close owns pending Launch dialog opens as well as the currently visible dialog. */
+export function useLaunchIntentOwner(key = '') {
   const currentOwner = useRef(createOwner(key));
   if (currentOwner.current.key !== key) currentOwner.current = createOwner(key);
   const owner = currentOwner.current;
@@ -59,12 +53,5 @@ export function useRetainedLaunchOwner(key = '') {
       isContextScopedRequestEpochCurrent(intent.epoch),
     [owner]
   );
-  const adopt = useCallback(
-    (choice: RetainedLegacyLaunchChoice | undefined) => {
-      if (owner.choice?.scopeId !== choice?.scopeId) void closeRetainedLegacyLaunch(owner.choice);
-      owner.choice = choice;
-    },
-    [owner]
-  );
-  return useMemo(() => ({ close, begin, current, adopt }), [close, begin, current, adopt]);
+  return useMemo(() => ({ close, begin, current }), [close, begin, current]);
 }
