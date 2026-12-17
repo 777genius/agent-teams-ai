@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readlink } from 'node:fs/promises';
+import path from 'node:path';
 import { pause } from './packaged-default-cdp.ts';
 // @ts-expect-error Existing shared JavaScript process-identity helpers have no declarations.
 import { ownedTree, processes, sameIdentity } from '../opencode-diagnostics/platform.mjs';
@@ -10,6 +11,27 @@ export interface ProcessIdentity {
   parent: number;
   birth: string;
   executable?: string;
+}
+/**
+ * A missed natural quit names what still blocks retirement: the root exit state and the
+ * last owned census as pid, parent and executable basename. Paths and arguments stay out.
+ */
+function retirementFailure(
+  message: string,
+  child: ChildProcess,
+  remaining: ProcessIdentity[] | undefined
+) {
+  const census = remaining?.slice(0, 16).map(({ pid, parent, executable }) => ({
+    pid,
+    parent,
+    executable: executable ? path.win32.basename(executable) : null,
+  }));
+  return `${message} ${JSON.stringify({
+    rootExitCode: child.exitCode,
+    rootSignal: child.signalCode,
+    remaining: remaining?.length ?? null,
+    census: census ?? null,
+  })}`;
 }
 /** Inventory failure grants fallback authority only over our own spawned handle. */
 export async function stopUnregisteredApp(child: ChildProcess) {
@@ -216,10 +238,22 @@ export class DefaultProcessLedger {
     } finally {
       clearTimeout(requestTimer);
     }
+    let remaining: ProcessIdentity[] | undefined;
     for (;;) {
-      assert(Date.now() < deadline, 'Native app did not retire naturally before its deadline');
+      if (Date.now() >= deadline)
+        assert.fail(
+          retirementFailure(
+            'Native app did not retire naturally before its deadline',
+            child,
+            remaining
+          )
+        );
       const current = this.sample();
-      assert(Date.now() < deadline, 'Native app quit census exceeded its deadline');
+      remaining = current;
+      if (Date.now() >= deadline)
+        assert.fail(
+          retirementFailure('Native app quit census exceeded its deadline', child, current)
+        );
       if (current.length === 0 && (child.exitCode !== null || child.signalCode !== null)) {
         assert.equal(child.exitCode, 0, 'Native app root did not exit successfully');
         assert.equal(child.signalCode, null, 'Native app root exited through a signal');
