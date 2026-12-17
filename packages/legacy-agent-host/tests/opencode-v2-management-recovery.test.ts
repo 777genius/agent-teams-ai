@@ -323,7 +323,10 @@ test('credential-absent catalog triplet keeps one owner and three fresh read res
     const results = await Promise.all([status, directory, explicit]);
     assert.equal(calls.length, 3, 'each original request invokes catalog separately');
     assert.equal(new Set(results).size, 3, 'no result coalescing or cross-read cache');
-    results.forEach((result, index) => assert.equal(result, calls[index]!.result));
+    results.forEach((result, index) => {
+      assert.deepEqual(result, calls[index]!.result);
+      assert.notEqual(result, calls[index]!.result, 'callers receive a copy, never the read owner result');
+    });
     assert.deepEqual(calls.map(call => [call.providerId, call.includeModels]),
       [[undefined, true], [undefined, undefined], [profile.nativeModel!.providerId, undefined]]);
     assert.deepEqual(calls.map(call => call.deadline), [0, 11, 18].map(offset => admittedAt + offset + profile.timeoutMs));

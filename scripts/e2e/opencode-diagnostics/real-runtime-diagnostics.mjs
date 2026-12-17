@@ -85,6 +85,7 @@ function projectHostStage(row) {
         (!hostPid ||
           (![
             'queued',
+            'joined',
             'started',
             'returned',
             'capture-failed',

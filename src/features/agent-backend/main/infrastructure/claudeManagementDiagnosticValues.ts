@@ -16,6 +16,7 @@ const openCodeV2ReadStages = [
 ];
 const openCodeCatalogPhases = new Set([
   'queued',
+  'joined',
   'started',
   'returned',
   ...openCodeV2ReadStages.map((stage) => `v2-${stage}`),

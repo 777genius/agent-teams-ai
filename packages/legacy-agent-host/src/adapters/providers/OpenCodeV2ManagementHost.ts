@@ -64,6 +64,13 @@ export function openCodeV2KeyNamespace(profile: OpenCodeManagementProfile, comma
   return managementDigest({ kind: 'opencode-key-namespace-v2', selectionDigest: target.target.selectionDigest, commandId });
 }
 
+const catalogResultGuards = new WeakMap<ProviderManagementCatalog, () => void>();
+
+/** Re-runs the owner and credential-proof checks of the read that produced this exact result. */
+export function assertOpenCodeV2CatalogResultCurrent(result: ProviderManagementCatalog): void {
+  catalogResultGuards.get(result)?.();
+}
+
 /** One captured, read-only metadata child. Catalog reads never create a session or submit a prompt. */
 export class OpenCodeV2ManagementHost {
   private readonly profile: OpenCodeManagementProfile;
@@ -349,6 +356,10 @@ export class OpenCodeV2ManagementHost {
       this.assertCurrent(signal, deadline);
       for (const assertCurrent of proofGuards) assertCurrent();
       this.assertCurrent(signal, deadline);
+      catalogResultGuards.set(result!, () => {
+        if (!this.current()) held();
+        for (const assertCurrent of proofGuards) assertCurrent();
+      });
       return result!;
     } catch (error) { observeFailure(error); throw error; }
   }

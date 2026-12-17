@@ -14,6 +14,7 @@ import {
 import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { readOpenCodeCatalog, readOpenCodeRuntimeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
 import { createOpenCodeCatalogDiagnostic } from '../adapters/providers/createClaudeCloseDiagnostic.js';
+import { readOpenCodeV2CatalogLane } from './readOpenCodeV2CatalogLane.js';
 import { createCatalogFailureDiagnostic, type CatalogFailurePhase } from '../diagnostics/catalogFailure.js';
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
@@ -476,30 +477,7 @@ export async function readProviderCatalog(
     if (Date.now() >= deadline) throw new ManagementCommandError('held');
     if (profile.nativeGeneration === 'v2') {
       failurePhase = undefined;
-      const target = ports.credentialTarget(profile);
-      const observe = createOpenCodeCatalogDiagnostic(requestId, input);
-      // Status, directory and provider reads share this original metadata owner.
-      // Complete the whole previous read before another mode can close its child.
-      const previous = ports.v2CatalogReads.get(profile.profileId) ?? Promise.resolve();
-      const pending = previous
-        .catch(() => {})
-        .then(async () => {
-          observe('started');
-          const current = ports.select(input.profileId, input.configRevision);
-          assertManagementTarget(target, ports.credentialTarget(current));
-          if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-          return ports.readV2Catalog(current, input, deadline, observe);
-        });
-      ports.v2CatalogReads.set(profile.profileId, pending);
-      observe('queued');
-      try {
-        const result = await pending;
-        observe('returned');
-        return result;
-      } finally {
-        if (ports.v2CatalogReads.get(profile.profileId) === pending)
-          ports.v2CatalogReads.delete(profile.profileId);
-      }
+      return await readOpenCodeV2CatalogLane(ports, input, profile, deadline, requestId);
     }
     failurePhase = 'v1-read-failed';
     const result = await ports.withV1Host(

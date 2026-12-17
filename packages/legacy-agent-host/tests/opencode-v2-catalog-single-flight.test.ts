@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
+import { OpenCodeCatalogReadLanes } from '../dist/composition/OpenCodeCatalogReadLanes.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { openCodeV2CatalogRequestKey } from '../dist/composition/readOpenCodeV2CatalogLane.js';
+import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
+
+type Result = { read: number; nested: { values: string[] } };
+type Gate = ReturnType<typeof Promise.withResolvers<void>>;
+
+function lanes() {
+  const owner = new OpenCodeCatalogReadLanes<string, Result>();
+  type Read = { profile: string; deadline: number; gate: Gate; fail?: Error };
+  const reads: Read[] = [];
+  const events: string[] = [];
+  const physical = (profile: string, deadline: number) => {
+    const row: Read = { profile, deadline, gate: Promise.withResolvers<void>() };
+    reads.push(row);
+    const read = reads.length;
+    return row.gate.promise.then(() => {
+      if (row.fail) throw row.fail;
+      return { read, nested: { values: ['TEST-' + read] } };
+    });
+  };
+  const participant = (name: string, deadline: number, options: { refuseStart?: Error; refuseFinish?: Error } = {}) => ({
+    start: () => {
+      events.push(name + ':start');
+      if (options.refuseStart) throw options.refuseStart;
+      return { profile: 'TEST-profile:' + name, deadline };
+    },
+    finish: (result: Result) => {
+      events.push(name + ':finish:' + result.read);
+      if (options.refuseFinish) throw options.refuseFinish;
+    },
+  });
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  return { owner, reads, events, physical, participant, flush };
+}
+
+test('identical requests waiting in a lane share one physical read and receive separate copies', async () => {
+  const f = lanes();
+  const blocker = f.owner.read('lane', 'mode-a', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const first = f.owner.read('lane', 'mode-b', f.participant('first', 300), f.physical);
+  const second = f.owner.read('lane', 'mode-b', f.participant('second', 200), f.physical);
+  assert.deepEqual([blocker.joined, first.joined, second.joined], [false, false, true]);
+  f.reads[0]!.gate.resolve();
+  await blocker.result;
+  await f.flush();
+  assert.equal(f.reads.length, 2, 'the identical waiting request joins instead of reading again');
+  assert.equal(f.reads[1]!.deadline, 200, 'the shared read never outlives the earliest participant deadline');
+  assert.equal(f.reads[1]!.profile, 'TEST-profile:first');
+  f.reads[1]!.gate.resolve();
+  const [a, b] = await Promise.all([first.result, second.result]);
+  assert.deepEqual(a, { read: 2, nested: { values: ['TEST-2'] } });
+  assert.deepEqual(b, a);
+  assert.notEqual(a, b, 'participants never share one result object');
+  assert.notEqual(a.nested, b.nested, 'the copy is deep');
+  assert.deepEqual(f.events.filter(event => event.includes(':finish:')), ['blocker:finish:1', 'first:finish:2', 'second:finish:2']);
+});
+
+test('a started read and a completed read are never handed to a later identical request', async () => {
+  const f = lanes();
+  const running = f.owner.read('lane', 'mode', f.participant('running', 100), f.physical);
+  await f.flush();
+  assert.equal(f.reads.length, 1);
+  const late = f.owner.read('lane', 'mode', f.participant('late', 100), f.physical);
+  assert.equal(late.joined, false, 'a read that already started is older than this admission');
+  f.reads[0]!.gate.resolve();
+  assert.equal((await running.result).read, 1);
+  await f.flush();
+  assert.equal(f.reads.length, 2, 'the late request waits for the lane and reads again');
+  f.reads[1]!.gate.resolve();
+  assert.equal((await late.result).read, 2);
+  const after = f.owner.read('lane', 'mode', f.participant('after', 100), f.physical);
+  assert.equal(after.joined, false);
+  await f.flush();
+  f.reads[2]!.gate.resolve();
+  assert.equal((await after.result).read, 3, 'no result cache and no freshness window');
+  assert.equal(f.reads.length, 3);
+});
+
+test('a failed read reaches only its own participants and the next request reads again', async () => {
+  const f = lanes();
+  const blocker = f.owner.read('lane', 'other', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const first = f.owner.read('lane', 'mode', f.participant('first', 100), f.physical);
+  const second = f.owner.read('lane', 'mode', f.participant('second', 100), f.physical);
+  const failure = new Error('TEST read failed');
+  f.reads[0]!.gate.resolve();
+  await blocker.result;
+  await f.flush();
+  f.reads[1]!.fail = failure;
+  f.reads[1]!.gate.resolve();
+  await assert.rejects(first.result, error => error === failure);
+  await assert.rejects(second.result, error => error === failure);
+  const retry = f.owner.read('lane', 'mode', f.participant('retry', 100), f.physical);
+  assert.equal(retry.joined, false, 'the error is not cached');
+  await f.flush();
+  assert.equal(f.reads.length, 3);
+  f.reads[2]!.gate.resolve();
+  assert.equal((await retry.result).read, 3);
+});
+
+test('different modes and different lanes never join', async () => {
+  const f = lanes();
+  const blocker = f.owner.read('lane-a', 'blocker', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const directory = f.owner.read('lane-a', 'directory', f.participant('directory', 100), f.physical);
+  const models = f.owner.read('lane-a', 'include-models', f.participant('models', 100), f.physical);
+  const otherLane = f.owner.read('lane-b', 'directory', f.participant('other-lane', 100), f.physical);
+  assert.deepEqual([directory.joined, models.joined, otherLane.joined], [false, false, false]);
+  await f.flush();
+  assert.deepEqual(f.reads.map(read => read.profile), ['TEST-profile:blocker', 'TEST-profile:other-lane'],
+    'another lane is not serialized behind this one');
+  f.reads[1]!.gate.resolve();
+  f.reads[0]!.gate.resolve();
+  await Promise.all([blocker.result, otherLane.result]);
+  await f.flush();
+  f.reads[2]!.gate.resolve();
+  await f.flush();
+  f.reads[3]!.gate.resolve();
+  assert.deepEqual((await Promise.all([directory.result, models.result])).map(row => row.read), [3, 4]);
+  assert.deepEqual(openCodeV2CatalogRequestKey({ profileId: 'p', configRevision: 'c' }),
+    openCodeV2CatalogRequestKey({ profileId: 'p', configRevision: 'c', providerId: undefined }));
+  const keys = [
+    { profileId: 'p', configRevision: 'c' },
+    { profileId: 'p', configRevision: 'c', includeModels: false },
+    { profileId: 'p', configRevision: 'c', includeModels: true },
+    { profileId: 'p', configRevision: 'c', providerId: 'x' },
+    { profileId: 'p', configRevision: 'c', providerId: 'x', includeModels: true },
+    { profileId: 'p', configRevision: 'd' },
+    { profileId: 'q', configRevision: 'c' },
+  ].map(openCodeV2CatalogRequestKey);
+  assert.equal(new Set(keys).size, keys.length, 'only byte-identical requests share a key');
+});
+
+test('one participant refusing at start or delivery does not cancel the read for the others', async () => {
+  const f = lanes();
+  const blocker = f.owner.read('lane', 'blocker', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const expired = new Error('TEST expired'), stale = new Error('TEST stale');
+  const leader = f.owner.read('lane', 'mode', f.participant('leader', 50, { refuseStart: expired }), f.physical);
+  const joiner = f.owner.read('lane', 'mode', f.participant('joiner', 400), f.physical);
+  const refused = f.owner.read('lane', 'mode', f.participant('refused', 300, { refuseFinish: stale }), f.physical);
+  f.reads[0]!.gate.resolve();
+  await blocker.result;
+  await f.flush();
+  assert.equal(f.reads.length, 2, 'the remaining participants still read');
+  assert.equal(f.reads[1]!.profile, 'TEST-profile:joiner', 'a refused leader does not choose the read');
+  assert.equal(f.reads[1]!.deadline, 300, 'a refused participant deadline does not bound the read');
+  f.reads[1]!.gate.resolve();
+  await assert.rejects(leader.result, error => error === expired);
+  await assert.rejects(refused.result, error => error === stale);
+  assert.equal((await joiner.result).read, 2);
+});
+
+test('a read with no admitted participant never runs and the lane continues', async () => {
+  const f = lanes();
+  const blocker = f.owner.read('lane', 'blocker', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const first = new Error('TEST first'), second = new Error('TEST second');
+  const a = f.owner.read('lane', 'mode', f.participant('a', 100, { refuseStart: first }), f.physical);
+  const b = f.owner.read('lane', 'mode', f.participant('b', 100, { refuseStart: second }), f.physical);
+  f.reads[0]!.gate.resolve();
+  await blocker.result;
+  await assert.rejects(a.result, error => error === first);
+  await assert.rejects(b.result, error => error === second);
+  assert.equal(f.reads.length, 1, 'nothing physical runs when every participant refused');
+  const next = f.owner.read('lane', 'mode', f.participant('next', 100), f.physical);
+  await f.flush();
+  f.reads[1]!.gate.resolve();
+  assert.equal((await next.result).read, 2);
+  await Promise.all(f.owner.settled());
+  assert.deepEqual(f.owner.settled(), [], 'settled lanes are released');
+});
+
+function testProfile(root: string, profileId = 'TEST-profile') {
+  return openCodeManagementProfileSchema.parse({
+    provider: 'opencode', nativeGeneration: 'v2', protocolRevision: '2.1.4',
+    profileId, configRevision: 'TEST-config', accountBinding: 'TEST-account',
+    cwd: root, executable: { path: join(root, 'TEST-bun'), sha256: 'a'.repeat(64) },
+    environment: Object.fromEntries(['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']
+      .map(key => [key, root])),
+    endpoint: 'http://127.0.0.1:19332', timeoutMs: 1000,
+    nativeModel: { providerId: 'TEST-provider', modelId: 'TEST-model' },
+    embedded: { version: '2.1.4', platform: process.platform, arch: process.arch,
+      directory: join(root, 'engine'), manifestSha256: 'b'.repeat(64), externalDirectory: 'deny' },
+  });
+}
+
+test('the Host coordinator joins identical queued catalog requests per profile only', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-catalog-single-flight-')));
+  const profiles = ['TEST-profile', 'TEST-other'].map(profileId => {
+    const cwd = join(root, profileId);
+    mkdirSync(join(cwd, 'opencode'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(cwd, 'opencode/auth.json'), JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-key' } }), { mode: 0o600 });
+    return testProfile(cwd, profileId);
+  });
+  const [profile, other] = profiles as [typeof profiles[number], typeof profiles[number]];
+  const calls: { profileId: string; includeModels: boolean | undefined; deadline: number | undefined; gate: Gate }[] = [];
+  const phases = new Map<string, string[]>();
+  const hashId = (id: string) => createHash('sha256').update(id, 'utf8').digest('hex');
+  const phasesFor = (id: string) => phases.get(hashId(id)) ?? [];
+  t.mock.method(process.stderr, 'write', (chunk: unknown) => {
+    const prefix = 'legacy-agent-host: opencode-catalog ';
+    if (typeof chunk === 'string' && chunk.startsWith(prefix)) {
+      const row: { requestIdHash: string; phase: string } = JSON.parse(chunk.slice(prefix.length));
+      phases.set(row.requestIdHash, [...(phases.get(row.requestIdHash) ?? []), row.phase]);
+    }
+    return true;
+  });
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(OpenCodeV2ManagementHost.prototype, 'catalog', async function (
+    this: OpenCodeV2ManagementHost, _providerId?: string, includeModels?: boolean, deadline?: number
+  ) {
+    const gate = Promise.withResolvers<void>();
+    const profileId = (this as unknown as { profile: { profileId: string } }).profile.profileId;
+    calls.push({ profileId, includeModels, deadline, gate });
+    await gate.promise;
+    return { profileId, configRevision: 'TEST-config', configuredDefaultModelId: 'TEST-' + calls.length, providers: [] };
+  });
+  t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async () => true);
+  const owner = new ProviderManagementCoordinator(profiles, () => {}, root);
+  const request = { profileId: profile.profileId, configRevision: profile.configRevision };
+  const until = async (condition: () => boolean) => {
+    for (let i = 0; i < 500 && !condition(); i++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(condition());
+  };
+  try {
+    const admittedAt = clock;
+    const status = owner.catalog({ ...request, includeModels: true }, 'TEST-status');
+    await until(() => calls.length === 1);
+    const expiring = owner.catalog(request, 'TEST-expiring');
+    const expiry = assert.rejects(expiring, /held/);
+    await until(() => phasesFor('TEST-expiring').length === 1);
+    clock += 10;
+    const directory = owner.catalog(request, 'TEST-directory');
+    const otherDirectory = owner.catalog({ profileId: other.profileId, configRevision: other.configRevision }, 'TEST-other');
+    await until(() => phasesFor('TEST-directory').length === 1 && calls.length === 2);
+    assert.deepEqual(phasesFor('TEST-expiring'), ['queued']);
+    assert.deepEqual(phasesFor('TEST-directory'), ['joined']);
+    assert.deepEqual(phasesFor('TEST-other'), ['queued', 'started'], 'another profile is neither joined nor queued here');
+    assert.equal(calls[1]!.profileId, other.profileId);
+    clock = admittedAt + profile.timeoutMs + 5;
+    calls[0]!.gate.resolve();
+    await status;
+    await until(() => calls.length === 3);
+    await expiry;
+    assert.deepEqual(phasesFor('TEST-expiring'), ['queued', 'started']);
+    assert.deepEqual([calls[2]!.profileId, calls[2]!.includeModels], [profile.profileId, undefined]);
+    assert.equal(calls[2]!.deadline, admittedAt + 10 + profile.timeoutMs,
+      'the expired participant leaves; the joined read keeps the remaining caller deadline');
+    calls[2]!.gate.resolve(); calls[1]!.gate.resolve();
+    assert.equal((await directory).profileId, profile.profileId);
+    assert.equal((await otherDirectory).profileId, other.profileId);
+    assert.deepEqual(phasesFor('TEST-directory'), ['joined', 'started', 'returned']);
+    assert.equal(calls.length, 3, 'two identical queued directory requests made one physical read');
+  } finally {
+    for (const call of calls) call.gate.resolve();
+    await owner.close().catch(() => {});
+    rmSync(root, { recursive: true, force: true });
+  }
+});
