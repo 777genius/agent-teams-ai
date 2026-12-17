@@ -312,7 +312,8 @@ current-context/unsubscribe fences and rehydrate a new listener without discardi
 the existing source cursor. Independent handles keep working through a read outage.
 Rehydration is per subscriber: a new `onTeamChange` listener receives its own
 `resync` invalidation for every handle, and a new `onProvisioningProgress`
-listener its own current projection. The running cycle continues, and existing
+listener its own current projection on the next cycle, without the idle wait of
+unlaunched handles, even if it joined during their configuration read. The running cycle continues, and existing
 subscribers are neither re-notified nor forced to resynchronize.
 
 [Native v3 proof](../../../docs/plans/provider-migration/evidence/p5-team-read-feed-handoff.json)
