@@ -105,9 +105,15 @@ export function decodeWindowsPreallocationTiming(
     const v: unknown = JSON.parse(text.slice(prefix.length));
     if (
       !exact(v, ['phase', 'elapsedMs']) ||
-      !['admitted', 'broker-verified', 'target-verified', 'spec-created', 'allocated'].includes(
-        v.phase as string
-      ) ||
+      ![
+        'admitted',
+        'broker-verified',
+        'target-verified',
+        'spec-created',
+        'allocated',
+        'process-prepared',
+        'owner-installed',
+      ].includes(v.phase as string) ||
       !Number.isSafeInteger(v.elapsedMs) ||
       (v.elapsedMs as number) < 0 ||
       (v.elapsedMs as number) > 86_400_000

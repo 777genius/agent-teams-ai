@@ -9,6 +9,8 @@ const stages = [
   'prepared',
   'management-start',
   'management-poll',
+  'launcher-source',
+  'launcher-qualify',
 ] as const;
 const numbers = ['atMs', 'elapsedMs', 'authorityTotalMs', 'authorityMaxMs'] as const;
 export type HostPreparationTiming =

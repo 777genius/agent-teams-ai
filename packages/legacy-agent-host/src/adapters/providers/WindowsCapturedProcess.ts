@@ -166,6 +166,7 @@ export class WindowsCapturedProcess {
         this.verifyBroker();
         this.verifySelection();
         const preparation = await this.port.prepare(allocation.pending, spec);
+        observe('process-prepared');
         if (preparation.kind === 'prepared') allocation.prepared = preparation.process;
         return preparation;
       },
@@ -178,6 +179,7 @@ export class WindowsCapturedProcess {
         // The original capability and its observers are installed while the root is
         // suspended. No numeric PID is adopted and the legacy Darwin source is not called.
         allocation.installed = true;
+        observe('owner-installed');
       },
       requestStop: () => {
         void this.stop(allocation);

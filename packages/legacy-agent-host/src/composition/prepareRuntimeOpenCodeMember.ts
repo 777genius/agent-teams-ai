@@ -261,6 +261,7 @@ export function prepareRuntimeOpenCodeMember(
       retainSettlement: (settlement) => preparation.retainSettlement(settlement),
       assertCurrent,
       assertPreparationCurrent,
+      ...(timing ? { timing } : {}),
     });
   };
   return (async () => {
@@ -270,6 +271,7 @@ export function prepareRuntimeOpenCodeMember(
       if (!launch) throw new RuntimeOwnerError('hold');
       assertPreparationCurrent();
       launch.assertCurrent();
+      timing?.mark('prepared', 'return');
       // The closing checks run in a physical scope, as those of the OpenCode preparation below.
       return Object.freeze({
         assertCurrent: () => withPhysicalOriginalChecks(launch.assertCurrent),

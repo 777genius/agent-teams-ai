@@ -379,6 +379,8 @@ const hostPreparationStages = new Set([
 ]);
 const ms = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 86_400_000;
 
+  'launcher-source',
+  'launcher-qualify',
 /** Closed Host request and preparation timing rows: names and numbers only (see
  * createCapturedHostDiagnostics.ts). A pending model check RPC has no response-accepted row. */
 function projectHostTiming(row) {
@@ -599,6 +601,8 @@ export async function readCreateCheckDiagnostics(userData) {
               ].includes(v.phase) &&
               Number.isSafeInteger(v.elapsedMs) &&
               v.elapsedMs >= 0 &&
+                'process-prepared',
+                'owner-installed',
               v.elapsedMs <= 86_400_000
             ) {
               receipt.windowsPreallocationTimings.push(v);

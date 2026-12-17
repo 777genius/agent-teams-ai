@@ -34,16 +34,22 @@ export async function prepareRetainedHostLauncher(input: {
   /** The member's own original, checked with the source, its result and the identity. */
   assertCurrent(): void;
   assertPreparationCurrent(): void;
+  /** Process-local step timing of the launcher source and qualification, when diagnostics run. */
+  readonly timing?: {
+    mark(stage: 'launcher-source' | 'launcher-qualify', edge: 'enter' | 'return'): void;
+  };
 }): Promise<PreparedRuntimeMemberLaunch> {
-  const { entry, source, assertCurrent } = input;
+  const { entry, source, assertCurrent, timing } = input;
   const step = () => withPhysicalOriginalChecks(input.assertPreparationCurrent);
   step();
   source.assertCurrent();
   const identity = input.captureIdentity();
   if (!identity) throw new RuntimeOwnerError('hold');
+  timing?.mark('launcher-source', 'enter');
   const selected = source.prepare(identity, step);
   input.retainSettlement(selected.settlement);
   const [result, settlement] = await Promise.allSettled([selected.result, selected.settlement]);
+  timing?.mark('launcher-source', 'return');
   if (settlement.status !== 'fulfilled' || !settlement.value.confirmed)
     throw new RuntimeOwnerError('hold');
   if (result.status !== 'fulfilled') throw result.reason;
@@ -55,6 +61,7 @@ export async function prepareRetainedHostLauncher(input: {
     result.value.assertCurrent();
     identity.assertCurrent();
   };
+  timing?.mark('launcher-qualify', 'enter');
   const flight = input.windowsLaunch.prepareLauncher({
     identity,
     assertOriginal: stable,
@@ -64,6 +71,7 @@ export async function prepareRetainedHostLauncher(input: {
   });
   input.retainSettlement(flight.settlement);
   const [prepared, settled] = await Promise.allSettled([flight.result, flight.settlement]);
+  timing?.mark('launcher-qualify', 'return');
   if (settled.status !== 'fulfilled' || !settled.value.confirmed)
     throw new RuntimeOwnerError('hold');
   if (prepared.status !== 'fulfilled') throw prepared.reason;
