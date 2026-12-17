@@ -538,36 +538,31 @@ export async function prepareCapturedTeamModels(options: {
       return unavailable(
         'A model check expired before the remaining checks finished. Check the models again.'
       );
-    const readiness: TeamProvisioningPrepareResult['capturedTeamReadiness'] =
-      request.preparationId && completed.length === selected.length
-        ? {
-            handleId: handle.handleId,
-            preparationId: request.preparationId,
-            launchId: view.launch.launchId,
-            rosterRevision: view.launch.rosterRevision,
-            selectionSignature: capturedTeamSelectionSignature({
-              cwd: request.cwd,
-              selectedModelChecks: choices,
-              limitContext: request.limitContext,
-            }),
-            expiresAt: Math.min(...completed.map((probe) => probe.expiresAt)),
-            selections: structuredClone(selected),
-          }
-        : undefined;
     return {
       ready: true,
-      ...(readiness ? { capturedTeamReadiness: readiness } : {}),
+      // The dialog treats this proof as final for every model it asked about and stops here.
+      // Later changes are not rechecked by the dialog: the Host refuses a probe whose roster
+      // revision, selection or cutoff no longer matches at Launch, and the dialog drops the
+      // proof once it expires.
+      ...(request.preparationId && completed.length === selected.length
+        ? {
+            capturedTeamReadiness: {
+              handleId: handle.handleId,
+              preparationId: request.preparationId,
+              launchId: view.launch.launchId,
+              rosterRevision: view.launch.rosterRevision,
+              selectionSignature: capturedTeamSelectionSignature({
+                cwd: request.cwd,
+                selectedModelChecks: choices,
+                limitContext: request.limitContext,
+              }),
+              expiresAt: Math.min(...completed.map((probe) => probe.expiresAt)),
+              selections: structuredClone(selected),
+            },
+          }
+        : {}),
       message: 'Captured Team model checks passed.',
       details: [
-        // A complete Launch proof makes each requested model final, so the dialog stops here.
-        // Later changes are not rechecked by the dialog: the Host refuses a probe whose
-        // roster revision, selection or cutoff no longer matches at Launch, and the dialog
-        // drops the proof once it expires.
-        ...(readiness
-          ? [...new Set(supplied.map((check) => check.model))].map(
-              (model) => `Selected model ${model} verified for launch.`
-            )
-          : []),
         'Selected member accounts and model options were checked through the captured Host. No team member sessions were started.',
       ],
     };

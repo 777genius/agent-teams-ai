@@ -1405,7 +1405,7 @@ describe('existing dialog OpenCode verification passes', () => {
         line: expect.stringMatching(/ - verified$/),
       });
       expect(starts).toHaveLength(2);
-      // Only the models this call asked about are named; no raw Host line reaches the dialog.
+      // No raw Host model line reaches the dialog details.
       expect(result.details.filter((line) => /^Selected model/i.test(line))).toEqual([]);
     }
   );

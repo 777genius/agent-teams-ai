@@ -669,7 +669,7 @@ function resolveModelResultFromCompatibilityBatch(
       result: buildModelSuccessResult(providerId, modelId, true),
     };
   }
-  if (hasVerifiedLine) {
+  if (hasVerifiedLine || (result.ready && result.capturedTeamReadiness !== undefined)) {
     return {
       kind: 'terminal',
       result: buildModelSuccessResult(providerId, modelId),
