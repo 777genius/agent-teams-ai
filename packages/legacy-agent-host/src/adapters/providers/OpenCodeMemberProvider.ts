@@ -8,17 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   OpenCodeClientFactory,
   createOpenCodeV1DriverFactory,
+  isOpenCodeRequestTimeout,
   readOpenCodeV1CheckpointSessionId,
 } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
 import { capturedWindowsProcessPort, capturedRuntimeTransportCurrent,
   capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
-import {
-  fetchOpenCodeNative,
-  isOpenCodeRequestTimeout,
-  openCodeCallerSignal,
-} from './fetchOpenCodeNative.js';
+import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import {
   readOpenCodeLaunchConfig,
   openCodeMemberPrompt,

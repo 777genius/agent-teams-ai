@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
+import { OpenCodeRequestTimeoutError } from '@agent-teams/provider-implementations/opencode';
+
 import type { MemberProviderContext } from '../src/adapters/providers/MemberProvider.ts';
 import type {
   CapturedProcessPort,
@@ -288,9 +290,10 @@ function fixture(
       if (failingReads && request.method === 'GET' && url.pathname === failingReads.path) {
         failingReads.since ??= Date.now();
         if (Date.now() - failingReads.since < failingReads.forMs)
-          throw new Error(failingReads.timeout
-            ? `OpenCode request timed out after 15000ms for ${url.pathname}`
-            : 'TEST native read refused');
+          // Only the pinned client's own deadline error is retried, never matching text.
+          throw failingReads.timeout
+            ? new OpenCodeRequestTimeoutError(15_000, url.pathname)
+            : new Error('TEST native read refused');
       }
       // Native calls name the shared account endpoint but reach only this member's own server.
       assert.equal(url.origin, launchedOrigin(launches));

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 
-import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/opencode';
+import {
+  OpenCodeClientFactory,
+  isOpenCodeRequestTimeout,
+} from '@agent-teams/provider-implementations/opencode';
 
 import {
   fetchOpenCodeNative,
-  isOpenCodeRequestTimeout,
   openCodeCallerSignal,
 } from '../dist/adapters/providers/fetchOpenCodeNative.js';
 import { collectGarbage } from './stalled-native-reply.ts';
