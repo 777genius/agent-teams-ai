@@ -1581,6 +1581,14 @@ jobs:
             scope: receipt.scope, artifacts: receipt.artifacts,
           }, null, 2));
           NODE
+      - name: Prebundle Desktop renderer dependencies before the startup budget
+        run: |
+          set -euo pipefail
+          # Only the Vite dependency cache, built from the same renderer config. The app
+          # environment sets NODE_ENV=development and has no Sentry upload token or local
+          # terminal SDK root, so the cache hash matches and the app reuses it.
+          env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" NODE_ENV=development \
+            resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node scripts/ci/prebundle-desktop-renderer-deps.mjs
       - name: Check existing UI fixtures and run original Desktop controls once
         run: |
           set -euo pipefail
