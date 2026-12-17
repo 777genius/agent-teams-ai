@@ -229,6 +229,7 @@ test('policy tests run before main CI planning, without dependency installation'
 });
 
 for (const [name, dispatchInput] of [
+  ['stage1-desktop-canary', 'stage1_desktop'],
   ['stage1-desktop', 'stage1_desktop'],
   ['stage1-process-qualification', 'stage1_process_qualification'],
 ] as const) {
@@ -262,7 +263,9 @@ for (const [name, dispatchInput] of [
     assert.equal(selected({ full: 'true', metadata: 'true' }), false);
     assert.equal(selected({ full: 'false', metadata: 'false' }), false);
     assert.equal(selected({}), false, 'missing planning output cannot admit native work');
-    assert.match(body, /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
+    assert.match(body, name === 'stage1-desktop'
+      ? /^ {4}needs: \[plan, stage1-desktop-canary\]$/m
+      : /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
     for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']) {
       assert.equal(selected(full, {
         github: { ...github, event: { ...github.event, action } },
@@ -292,6 +295,25 @@ for (const [name, dispatchInput] of [
     assert.equal(selected(full, { ...dispatch, inputs: { [dispatchInput]: true } }), true);
   });
 }
+
+test('Stage 1 Desktop canary is one existing leg with the same selection and steps', () => {
+  const source = workflow('ci');
+  const section = (key: string) => source.split(`\n  ${key}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0] ?? '';
+  const legs = (body: string) => [...body.matchAll(/^ {12}label: (.+)$/gm)].map((match) => match[1]);
+  const canary = section('stage1-desktop-canary');
+  const desktop = section('stage1-desktop');
+  const header = (body: string, from: RegExp) => body.split('    strategy:\n')[0]!.split(from)[1];
+  assert.equal(header(canary, /^ {4}needs: plan\n/m), header(desktop, /^ {4}needs: \[plan, stage1-desktop-canary\]\n/m),
+    'canary must keep the original selection, runner and timeout');
+  assert.match(canary, /^ {4}name: Stage 1 source Desktop \(mixed Create and Launch with OpenCode V2\)$/m);
+  assert.deepEqual(legs(canary), ['mixed Create and Launch with OpenCode V2']);
+  assert.equal(legs(desktop).length, 16);
+  assert.ok(!legs(desktop).includes('mixed Create and Launch with OpenCode V2'), 'no duplicate leg');
+  assert.match(desktop, /^ {4}env: &stage1_desktop_env$/m);
+  assert.match(desktop, /^ {4}steps: &stage1_desktop_steps$/m);
+  assert.match(canary, /^ {4}env: \*stage1_desktop_env\n {4}steps: \*stage1_desktop_steps$/m);
+  assert.doesNotMatch(canary, /fail-fast|continue-on-error/);
+});
 
 test('native proof roster matches actual PR selectors and original receipt steps', () => {
   const repository = '777genius/agent-teams-ai';

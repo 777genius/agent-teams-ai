@@ -1043,7 +1043,9 @@ jobs:
 
   stage1-desktop:
     name: Stage 1 source Desktop (${{ matrix.label }})
-    needs: plan
+    # The canary leg runs first on one macOS runner; the other legs start only
+    # after it passes, so a shared early failure does not occupy every slot.
+    needs: [plan, stage1-desktop-canary]
     # Run native/UI acceptance on ready Stage1 source PR and its integration PRs.
     # Main-bound umbrella selection requires the same repository.
     if: >-
@@ -1061,10 +1063,6 @@ jobs:
         include:
           - mode: native-mixed-create-launch-ui
             label: mixed Create and Launch
-          - mode: native-mixed-create-launch-ui
-            variant: native-mixed-v2-create-launch-ui
-            label: mixed Create and Launch with OpenCode V2
-            opencode_generation: v2
           - mode: native-create-ui
             label: Create with native launch
           - mode: native-create-ui
@@ -1124,7 +1122,7 @@ jobs:
             readback: native-readback-ui
           - mode: task-board-cross-team-ui
             label: existing Task board and cross-Team controls
-    env:
+    env: &stage1_desktop_env
       TMPDIR: /private/tmp
       STAGE1_MODE: ${{ matrix.mode }}
       STAGE1_VARIANT: ${{ matrix.variant || matrix.mode }}
@@ -1138,7 +1136,7 @@ jobs:
       OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: darwin-arm64
       OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT: ${{ github.workspace }}/opencode-v2-desktop-inputs.json
-    steps:
+    steps: &stage1_desktop_steps
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -2502,6 +2500,38 @@ jobs:
             /private/tmp/TEST-native-mixed-host-*/**
             /private/tmp/TEST-native-goal-matrix-*/receipt.json
             /private/tmp/TEST-native-goal-matrix-*/*/receipt.json
+
+  stage1-desktop-canary:
+    # Same selection, runner, steps and environment as stage1-desktop; one leg.
+    name: Stage 1 source Desktop (mixed Create and Launch with OpenCode V2)
+    needs: plan
+    # Run native/UI acceptance on ready Stage1 source PR and its integration PRs.
+    # Main-bound umbrella selection requires the same repository.
+    if: >-
+      needs.plan.outputs.full == 'true' &&
+      needs.plan.outputs.metadata == 'false' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
+        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+      )
+    runs-on: ${{ vars.CI_MACOS_ARM_RUNNER || 'macos-15' }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - mode: native-mixed-create-launch-ui
+            variant: native-mixed-v2-create-launch-ui
+            label: mixed Create and Launch with OpenCode V2
+            opencode_generation: v2
+            # Unused leg options stay empty, exactly as absent values in the full matrix.
+            readback: ''
+            quit_scenario: ''
+            import_launch: ''
+            native_member_create: ''
+            resume_provider: ''
+            chat_attachments: ''
+    env: *stage1_desktop_env
+    steps: *stage1_desktop_steps
 
   stage1-process-diagnostic:
     name: Stage 1 process tuple diagnostic (unqualified)

@@ -19,9 +19,11 @@ export const NATIVE_QUALIFICATION_GATE_STEPS = [
   'Require selected Stage 1 source Desktop qualification',
   'Require selected Stage 1 process and packed qualification',
 ] as const;
+// The canary job (literal name, also when skipped) runs before the matrix legs.
+const desktopCanary = 'Stage 1 source Desktop (mixed Create and Launch with OpenCode V2)';
 const desktopNames = [
-  'mixed Create and Launch',
   'mixed Create and Launch with OpenCode V2',
+  'mixed Create and Launch',
   'Create with native launch',
   'solo Create and native persistent teammate',
   'saved legacy import only',
@@ -130,7 +132,7 @@ export function supplementalNativeJobs(
             'Require the original retained receipt to report PASS',
           ])
         )
-      : [job(desktopSkipped, false, [])]),
+      : [job(desktopCanary, false, []), job(desktopSkipped, false, [])]),
     job(processQualification, stage1Selected, [
       'Run the two existing native proofs and original packed controls once',
       'Qualify controlled native child cold Host and existing Processes UI Stop separately',
