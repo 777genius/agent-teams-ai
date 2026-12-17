@@ -51,10 +51,19 @@ const READ_OPERATIONS = [
 export type BackendReadOperation = (typeof READ_OPERATIONS)[number];
 
 /**
- * Operations that are read-only on Desktop Main and on the Host: they persist nothing, start,
- * settle or cancel no work, hold no lease past the call and authorize nothing. `team.snapshot`
- * and `team.changes.read` may publish a revision that changed outside the Host, which is a change
- * that already happened, not one the read makes.
+ * Operations whose own request changes nothing on Desktop Main or the Host: it starts, settles or
+ * cancels no work, holds no lease past the call and leaves no state that a later read depends on.
+ * Exceptions that stay reads on purpose:
+ * - `review.authorizeWatch` returns the roots a review file watch may observe. The Host only checks
+ *   the paths and keeps nothing. Main keeps the watch, and asks again on every event of a task or
+ *   member scoped watch.
+ * - `team.snapshot` and `team.changes.read` may publish a revision that changed outside the Host,
+ *   a change that already happened rather than one the read makes.
+ * - Recovery of work an earlier effect left behind is not part of the read. Any Owner read first
+ *   finishes a roster projection a crash interrupted (TeamOwner state), and Host-internal work sync
+ *   can run the lazy lifecycle initialize, which finishes a pending permanent deletion. Neither
+ *   ends coalesced discovery, so an overlapping discovery can still list a Team that this
+ *   recovery retires.
  *
  * Every other operation is an effect: it ends any coalesced connection discovery that predates it
  * and, unless listed in `BACKEND_TEAM_READ_PRESERVING_EFFECTS`, invalidates renderer Team read

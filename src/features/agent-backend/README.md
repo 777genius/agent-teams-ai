@@ -301,9 +301,10 @@ durable business log, Native identity or source of business authority.
 cannot replace accepted state, including a Team read awaiting Runtime observations.
 Local mutations and Stop invalidate reads crossing dispatch/outcome boundaries;
 unknown outcomes are never replayed. An operation counts as a read only if
-`BACKEND_READ_OPERATIONS` lists it, meaning it changes nothing on Desktop Main
-or the Host. Lookups and reads that can finish, settle or prepare work are
-effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few effects that end
+`BACKEND_READ_OPERATIONS` lists it, meaning its own request changes nothing on
+Desktop Main or the Host; the contract names the exceptions, such as recovery
+an Owner read finishes first. Lookups and reads that can finish, settle or
+prepare work are effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few effects that end
 connection reads but keep Team read ordering. The classification test keeps the
 reviewed effect list and fails typechecking for an unclassified operation. Merged list/task responses check their original
 observations again before returning. Subscribers deduplicate source events, preserve
