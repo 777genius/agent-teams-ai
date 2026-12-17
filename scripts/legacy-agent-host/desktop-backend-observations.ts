@@ -607,6 +607,65 @@ export function isCapturedOriginalNodeZombie(input: {
   return originalNode || originalPackedApp;
 }
 
+export interface ExitedDirectNativeChild extends ProcessIdentity {
+  birth: string;
+  ancestry: number[];
+  exitedBeforeCensus: true;
+}
+
+/**
+ * Kernel identity of one direct TEST child that finished before a path census.
+ * Until this harness yields to its event loop the child stays an unreaped zombie:
+ * PID, parent, group, birth and kernel command name remain, but macOS ps already
+ * reports "<defunct>" instead of the exec path. Read-only; any other state is null
+ * so the caller's original refusal decides. Darwin keeps 16 bytes (MAXCOMLEN).
+ */
+export function readExitedDirectNativeChild(
+  pid: number | undefined,
+  executable: string
+): ExitedDirectNativeChild | null {
+  if (process.platform !== 'darwin' || !Number.isSafeInteger(pid) || pid! <= 0) return null;
+  const read = (format: string): string | null => {
+    try {
+      return execFileSync('/bin/ps', ['-p', String(pid), '-o', format], {
+        encoding: 'utf8',
+        timeout: 3000,
+      }).trim();
+    } catch {
+      return null;
+    }
+  };
+  const state = read('stat=,ppid=,pgid=,ucomm=');
+  const fields = state ? /^(Z\S*)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(state) : null;
+  if (
+    !fields ||
+    Number(fields[2]) !== process.pid ||
+    Number(fields[3]) !== pid ||
+    fields[4] !== basename(executable).slice(0, 16)
+  )
+    return null;
+  const birth = read('lstart=');
+  if (!birth || read('stat=,ppid=,pgid=,ucomm=') !== state) return null;
+  return { pid: pid!, ppid: process.pid, pgid: pid!, birth, ancestry: [process.pid], exitedBeforeCensus: true };
+}
+
+/** The same exited child is still present only with its original birth. */
+export function exitedDirectNativeChildRemains(child: { pid: number; birth: string }): boolean {
+  const present = () => processTable().some((row) => row.pid === child.pid);
+  if (!present()) return false;
+  try {
+    return (
+      execFileSync('/bin/ps', ['-p', String(child.pid), '-o', 'lstart='], {
+        encoding: 'utf8',
+        timeout: 3000,
+      }).trim() === child.birth
+    );
+  } catch (error) {
+    if (!present()) return false;
+    throw error;
+  }
+}
+
 interface OriginalAppReapInput {
   child: { pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null };
   group: number;
