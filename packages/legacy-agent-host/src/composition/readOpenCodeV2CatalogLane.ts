@@ -1,5 +1,5 @@
 import { OpenCodeManagementError } from '../adapters/providers/OpenCodeManagementHost.js';
-import { assertOpenCodeV2CatalogResultCurrent } from '../adapters/providers/OpenCodeV2ManagementHost.js';
+import { assertOpenCodeV2CatalogResultCurrent } from '../adapters/providers/openCodeV2CatalogResultGuards.js';
 import { createOpenCodeCatalogDiagnostic } from '../adapters/providers/createClaudeCloseDiagnostic.js';
 import { assertManagementTarget } from '../management/commandRecords.js';
 import type { ProviderManagementCatalog } from '../management/contracts.js';

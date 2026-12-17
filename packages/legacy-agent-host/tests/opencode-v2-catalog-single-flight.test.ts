@@ -7,7 +7,11 @@ import { test } from 'node:test';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { OpenCodeCatalogReadLanes } from '../dist/composition/OpenCodeCatalogReadLanes.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
-import { openCodeV2CatalogRequestKey } from '../dist/composition/readOpenCodeV2CatalogLane.js';
+import { openCodeV2CatalogRequestKey, readOpenCodeV2CatalogLane } from '../dist/composition/readOpenCodeV2CatalogLane.js';
+import { retainOpenCodeV2CatalogResultGuard } from '../dist/adapters/providers/openCodeV2CatalogResultGuards.js';
+import type { ProviderManagementOperationPorts } from '../dist/composition/createProviderManagementMethods.js';
+import type { ProviderManagementCatalog } from '../dist/management/contracts.js';
+import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 
 type Result = { read: number; nested: { values: string[] } };
@@ -178,6 +182,57 @@ test('a read with no admitted participant never runs and the lane continues', as
   assert.equal((await next.result).read, 2);
   await Promise.all(f.owner.settled());
   assert.deepEqual(f.owner.settled(), [], 'settled lanes are released');
+});
+
+for (const change of ['none', 'owner', 'target', 'proof'] as const)
+test(`joined catalog participants re-prove their delivery checks [${change}]`, async () => {
+  const lanes = new OpenCodeCatalogReadLanes<OpenCodeManagementProfile, ProviderManagementCatalog>();
+  const state = { owner: true, selection: 'TEST-selection-1', proof: true };
+  const gate = Promise.withResolvers<void>();
+  let reads = 0;
+  const profile = { profileId: 'TEST-profile', configRevision: 'TEST-config', timeoutMs: 1000 } as OpenCodeManagementProfile;
+  const ports = {
+    v2CatalogReads: lanes,
+    select: () => profile,
+    credentialTarget: () => ({ profileId: 'TEST-profile', configRevision: 'TEST-config',
+      selectionDigest: state.selection, resourceId: 'TEST-resource' }),
+    assertCurrent: () => { if (!state.owner) throw new Error('TEST owner'); },
+    readV2Catalog: async () => {
+      reads++;
+      await gate.promise;
+      const result = { profileId: 'TEST-profile', configRevision: 'TEST-config', configuredDefaultModelId: null, providers: [] };
+      retainOpenCodeV2CatalogResultGuard(result, () => { if (!state.proof) throw new Error('TEST proof'); });
+      return result;
+    },
+  } as unknown as ProviderManagementOperationPorts;
+  const blocker = Promise.withResolvers<void>();
+  const blocking = lanes.read('TEST-profile', 'blocker', {
+    start: () => ({ profile, deadline: Date.now() + 1000 }), finish: () => {},
+  }, async () => { await blocker.promise; return { profileId: 'TEST-profile', configRevision: 'TEST-config', configuredDefaultModelId: null, providers: [] }; });
+  await Promise.resolve();
+  const input = { profileId: 'TEST-profile', configRevision: 'TEST-config' };
+  const deadline = Date.now() + 1000;
+  const first = readOpenCodeV2CatalogLane(ports, input, profile, deadline);
+  const second = readOpenCodeV2CatalogLane(ports, input, profile, deadline);
+  blocker.resolve();
+  await blocking.result;
+  for (let i = 0; i < 10 && reads === 0; i++) await Promise.resolve();
+  assert.equal(reads, 1);
+  if (change === 'owner') state.owner = false;
+  if (change === 'target') state.selection = 'TEST-selection-2';
+  if (change === 'proof') state.proof = false;
+  gate.resolve();
+  const settled = await Promise.allSettled([first, second]);
+  assert.equal(reads, 1, 'one physical read for both participants');
+  if (change === 'none') {
+    assert.deepEqual(settled.map(row => row.status), ['fulfilled', 'fulfilled']);
+    return;
+  }
+  const expected = { owner: /TEST owner/, target: /./, proof: /TEST proof/ }[change];
+  for (const row of settled) {
+    assert.equal(row.status, 'rejected', 'every participant re-runs the ' + change + ' check');
+    assert.match(String((row as PromiseRejectedResult).reason?.message ?? row), expected);
+  }
 });
 
 function testProfile(root: string, profileId = 'TEST-profile') {

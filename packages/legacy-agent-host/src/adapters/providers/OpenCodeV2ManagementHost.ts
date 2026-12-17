@@ -17,6 +17,7 @@ import { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
 import { isConfiguredAuthless } from './openCodeConfiguredAuthless.js';
 import { captureOpenCodeV2SessionCredential } from './OpenCodeV2SessionCredential.js';
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
+import { retainOpenCodeV2CatalogResultGuard } from './openCodeV2CatalogResultGuards.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
 import type { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
@@ -62,13 +63,6 @@ export function openCodeV2KeyNamespace(profile: OpenCodeManagementProfile, comma
   if (!(target instanceof PreparedManagementTarget)) return held();
   target.assertMatches(profile);
   return managementDigest({ kind: 'opencode-key-namespace-v2', selectionDigest: target.target.selectionDigest, commandId });
-}
-
-const catalogResultGuards = new WeakMap<ProviderManagementCatalog, () => void>();
-
-/** Re-runs the owner and credential-proof checks of the read that produced this exact result. */
-export function assertOpenCodeV2CatalogResultCurrent(result: ProviderManagementCatalog): void {
-  catalogResultGuards.get(result)?.();
 }
 
 /** One captured, read-only metadata child. Catalog reads never create a session or submit a prompt. */
@@ -356,7 +350,7 @@ export class OpenCodeV2ManagementHost {
       this.assertCurrent(signal, deadline);
       for (const assertCurrent of proofGuards) assertCurrent();
       this.assertCurrent(signal, deadline);
-      catalogResultGuards.set(result!, () => {
+      retainOpenCodeV2CatalogResultGuard(result!, () => {
         if (!this.current()) held();
         for (const assertCurrent of proofGuards) assertCurrent();
       });
