@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 import {
+  readAppLogCensus,
   readCreateCheckDiagnostics,
   retainRealRuntimeManagementDiagnostics,
 } from './real-runtime-diagnostics.mjs';
@@ -1270,6 +1271,32 @@ test('Create action refusals before and after submit keep only closed codes', as
   ]);
   assert.deepEqual(receipt.createCheckDetails, [create, submit]);
   assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
+test('app log census keeps only counts, names and leading plain words', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const row = (message, overrides = {}) =>
+    JSON.stringify({ v: 1, process: 'main', level: 'error', namespace: 'IPC:teams', message,
+      t: '2026-12-17T10:00:00.000Z', ...overrides }) + '\n';
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    row('Failed to create team C:\\Users\\TEST-private\\x TOKEN=TEST-private') +
+      row('Failed to create team /home/TEST-private', { t: '2026-12-17T10:00:07.400Z' }) +
+      row('TEST-private-0123 secret', { namespace: 'TEST private/path', level: 'diagnostic' }) +
+      row('ignored', { process: 'TEST-private' }) +
+      '{broken TEST-private\n'
+  );
+  const receipt = await readAppLogCensus(userData);
+  assert.deepEqual(receipt.rows, [
+    { process: 'main', level: 'error', namespace: 'IPC:teams', label: 'Failed to create team',
+      count: 2, firstS: 0, lastS: 7 },
+    { process: 'main', level: 'diagnostic', namespace: '<other>', label: '<other>',
+      count: 1, firstS: 0, lastS: 0 },
+  ]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+  const other = await createCheckFixture(t, 'other-TEST-oc-');
+  await writeFile(path.join(other.logs, 'app-errors.ndjson'), row('Failed'));
+  assert.deepEqual((await readAppLogCensus(other.userData)).rows, []);
 });
 
 test('Create detail refuses unrelated profiles', async (t) => {
