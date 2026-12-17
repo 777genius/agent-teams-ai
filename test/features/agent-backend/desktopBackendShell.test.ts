@@ -20,7 +20,7 @@ import {
 } from '../../../src/main/ipc/agentBackend';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
 import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
-import { withOriginalRuntimeLaunchAdmission } from '../../../src/main/services/runtime/OriginalRuntimeScope';
+import { withLegacyLaunchAdmission } from '../../../src/main/services/runtime/LegacyLaunchAdmission';
 
 import type { ServiceContext } from '../../../src/main/services/infrastructure/ServiceContext';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -269,7 +269,7 @@ describe('Desktop backend shell authority', () => {
     // The same admission wraps direct legacy team launch and its terminal/process allocation.
     const legacyLaunch = vi.fn();
     await expect(
-      withOriginalRuntimeLaunchAdmission('TEST-never-launch', legacyLaunch)
+      withLegacyLaunchAdmission('TEST-never-launch', legacyLaunch)
     ).rejects.toMatchObject({ reason: 'not-eligible' });
     expect(legacyLaunch).not.toHaveBeenCalled();
     let backup!: Parameters<

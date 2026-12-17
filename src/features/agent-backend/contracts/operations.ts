@@ -52,7 +52,6 @@ import type {
   BackendResumePreparation,
   BackendResumePrepareRequest,
 } from './restorations';
-import type { RetainedLegacyLaunchApi } from './retainedLegacyLaunch';
 import type { BackendReviewOperationPayloads, BackendReviewValue } from './review';
 import type { BackendReviewFlowView } from './reviewFlow';
 import type { AgentBackendReviewWatchApi } from './reviewWatch';
@@ -598,11 +597,7 @@ export type BackendOperationResult =
     };
 
 export interface AgentBackendApi
-  extends
-    AgentBackendConnectionsApi,
-    Partial<AgentBackendReviewWatchApi>,
-    StoppedTeamImportApi,
-    RetainedLegacyLaunchApi {
+  extends AgentBackendConnectionsApi, Partial<AgentBackendReviewWatchApi>, StoppedTeamImportApi {
   invoke(request: BackendOperationRequest): Promise<BackendOperationResult>;
 }
 

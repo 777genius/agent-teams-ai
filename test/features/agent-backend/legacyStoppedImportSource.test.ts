@@ -25,14 +25,15 @@ import { createFilesystemTeamOwner } from '@agent-teams/legacy-agent-host/team/f
 import Database from 'better-sqlite3-node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { retainedLegacySourceOperationKey } from '../../../src/features/agent-backend/main/infrastructure/RetainedLegacyRuntimeScope';
 import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
 import {
   createLegacyStoppedTeamSource,
   LegacyStoppedImportHold,
 } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
-import { createRetainedLegacyOpenDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createRetainedLegacyOpenDiagnostic';
-import { readLegacyStoppedNativeCustody } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
+import {
+  readLegacyStoppedNativeCustody,
+  readLegacyStoppedSourceBoundary,
+} from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { prepareStoppedLegacyImport } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/prepareStoppedLegacyImport';
 import { ApplicationCommandRunner } from '../../../src/features/application-command-ledger';
 import { InternalStorageBackendSelector } from '../../../src/features/internal-storage/main/composition/InternalStorageBackendSelector';
@@ -54,7 +55,6 @@ import { TaskBoardCommandFacade } from '../../../src/features/task-board-command
 import { createDesktopAutomaticWorkSyncAdmission } from '../../../src/main/composition/createDesktopStoppedImportContext';
 import { createLegacySourceWriteAdmissionPolicy } from '../../../src/main/composition/legacySourceWriteAdmission';
 import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
-import { withOriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import { isLegacySavedTeamProductRecords } from '../../../src/main/services/team/LegacySavedTeamNativeIdentity';
 import {
   captureLegacyNativeStop,
@@ -81,13 +81,11 @@ import {
 import { InProcessGateway } from '../internal-storage/helpers/InProcessGateway';
 
 import type { StoppedImportPrepareObservation } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createStoppedImportDiagnostic';
-import type { RetainedLegacyOpenDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract';
 import type {
   ApplicationCommandLedgerRecord,
   ApplicationCommandLedgerStore,
 } from '../../../src/features/application-command-ledger';
 import type { ServiceContext } from '../../../src/main/services/infrastructure/ServiceContext';
-import type { OriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import type { ChildProcess } from 'node:child_process';
 
 const paths = vi.hoisted(() => ({ root: '/TEST-unconfigured-stopped-import' }));
@@ -934,32 +932,6 @@ describe('actual legacy source owners and existing fences', () => {
     } finally { read.mockRestore(); await f.dispose(); }
   });
 
-  it('retains only the current exact physical original scope for a captured roster descendant', async () => {
-    const f = await automaticWorkSyncFixture();
-    let live = true;
-    const source = captureLegacyStoppedSource(f.teamName, 'local', () => live);
-    const scope = {
-      teamName: f.teamName, sourceKey: retainedLegacySourceOperationKey(source), operation: 'roster',
-      assertCurrent: () => { if (!source.isCurrent()) throw new Error('TEST original scope lost'); },
-    } as OriginalRuntimeScope;
-    try {
-      withOriginalRuntimeScope(scope, () => {
-        expect(f.allow(f.teamName)).toBe(true);
-        expect(f.allow('TEST-other-team')).toBe(false);
-        f.notify();
-      });
-      await f.drain();
-      f.expectConfigEventDrained();
-      withOriginalRuntimeScope({ ...scope, sourceKey: 'TEST-foreign-source' }, () => {
-        expect(f.allow(f.teamName)).toBe(false);
-      });
-      withOriginalRuntimeScope(scope, () => {
-        live = false;
-        expect(f.allow(f.teamName)).toBe(false);
-      });
-    } finally { await f.dispose(); }
-  });
-
   it('keeps explicit refresh persistence and its existing import HOLD while ignoring later automatic events', async () => {
     const f = await automaticWorkSyncFixture();
     try {
@@ -1234,27 +1206,7 @@ describe('actual legacy source owners and existing fences', () => {
       expect(error).toBeInstanceOf(LegacyStoppedImportHold);
       expect(error).toMatchObject({ reason: 'source-unreadable', message: 'source-unreadable' });
       expect(Object.hasOwn(error as object, 'sourceBoundary')).toBe(false);
-      const sink = vi.fn<(observation: RetainedLegacyOpenDiagnostic) => unknown>();
-      const observe = createRetainedLegacyOpenDiagnostic(
-        { action: 'open', teamName: f.teamName, intentId: 'TEST-original-source-once' },
-        1234,
-        sink
-      );
-      observe.remember('coordinator-admission', error);
-      expect(sink).not.toHaveBeenCalled();
-      const result = { ok: false, reason: 'not-eligible', outcome: 'not-dispatched' };
-      observe.finish('coordinator-admission', result);
-      expect(sink).toHaveBeenCalledExactlyOnceWith({
-        v: 1,
-        mainPid: 1234,
-        operationHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-        phase: 'coordinator-admission',
-        category: 'source-unreadable',
-        outcome: 'not-dispatched',
-        sourceBoundary,
-      });
-      expect(JSON.stringify(sink.mock.calls)).not.toContain('TEST-private');
-      expect(result).toEqual({ ok: false, reason: 'not-eligible', outcome: 'not-dispatched' });
+      expect(readLegacyStoppedSourceBoundary(error)).toBe(sourceBoundary);
       expect(readFileSync(join(f.team, file), 'utf8')).toBe(contents);
     }
   });
@@ -1265,36 +1217,17 @@ describe('actual legacy source owners and existing fences', () => {
     const notifications = vi
       .spyOn(f.data, 'readStoppedTeamImportNotificationFacts')
       .mockRejectedValue(original);
-    const observe = (error: unknown) => {
-      const sink = vi.fn<(observation: RetainedLegacyOpenDiagnostic) => unknown>();
-      const diagnostic = createRetainedLegacyOpenDiagnostic(
-        { action: 'open', teamName: f.teamName, intentId: 'TEST-original-source-once' },
-        1234,
-        sink
-      );
-      diagnostic.remember('coordinator-admission', error);
-      diagnostic.finish('coordinator-admission', {
-        ok: false,
-        reason: 'not-eligible',
-        outcome: 'not-dispatched',
-      });
-      return sink.mock.calls[0]![0];
-    };
     try {
       const first = await f.source
         .fenced(() => f.source.describe())
         .catch((error: unknown) => error);
       expect(first).toBe(original);
-      const firstObservation = observe(first);
-      expect(firstObservation).toMatchObject({ sourceBoundary: 'notification-facts' });
+      expect(readLegacyStoppedSourceBoundary(first)).toBe('notification-facts');
       const second = await f.source
         .fenced(() => f.source.describe())
         .catch((error: unknown) => error);
       expect(second).toBe(original);
-      expect(observe(second)).not.toHaveProperty('sourceBoundary');
-      expect(observe(first)).not.toHaveProperty('sourceBoundary');
-      expect(firstObservation).toMatchObject({ sourceBoundary: 'notification-facts' });
-      expect(Object.isFrozen(firstObservation)).toBe(true);
+      expect(readLegacyStoppedSourceBoundary(second)).toBeUndefined();
       expect(notifications).toHaveBeenCalledTimes(2);
       expect(Object.hasOwn(original, 'sourceBoundary')).toBe(false);
     } finally {

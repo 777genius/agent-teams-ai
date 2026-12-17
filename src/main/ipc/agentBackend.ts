@@ -154,13 +154,6 @@ export function captureDesktopAgentBackendHttpScope() {
         request,
         () => active === original && contextSelection.isCurrent()
       ),
-    retainedLegacyLaunch: (request: unknown) =>
-      stoppedTeams.retained(
-        original,
-        contextId,
-        request,
-        () => active === original && contextSelection.isCurrent()
-      ),
   });
 }
 
@@ -676,7 +669,6 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const removeStoppedTeams = registerDesktopStoppedTeamIpc(options.ipc, stoppedTeams, {
     readShell: () => active,
     captureContext,
-    getMainWindow: options.getMainWindow,
   });
   const removeOperations = registerAgentBackendIpc(
     options.ipc,

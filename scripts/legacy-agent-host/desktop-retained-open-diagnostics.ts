@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES } from '../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract.ts';
+import { LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES } from '../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnosticContract.ts';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_LINE_BYTES = 64 * 1024;

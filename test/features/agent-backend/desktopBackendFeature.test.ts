@@ -11,7 +11,6 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
 import { createStoppedImportComposition } from '../../../packages/legacy-agent-host/dist/composition/createStoppedImportComposition.js';
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
-import { configureRetainedOpenCodeImportAuthority } from '../../../scripts/legacy-agent-host/desktop-retained-opencode-authority';
 import {
   AGENT_BACKEND_CONNECTIONS_CHANNEL,
   AGENT_BACKEND_CONNECTIONS_ROUTE,
@@ -1602,7 +1601,7 @@ it('binds prompt publication to the current client, original roster and one matc
   expect((await successor.shutdown()).childExit).toBe('confirmed');
 });
 
-function retainedReceiptProfile(descriptor: DesktopBackendDescriptor) {
+function receiptProfile(descriptor: DesktopBackendDescriptor) {
   const selectedOwner = descriptor.owners.find(owner =>
     owner.ownerId === descriptor.defaultOwner.ownerId &&
     owner.revision === descriptor.defaultOwner.revision);
@@ -1621,9 +1620,9 @@ function retainedReceiptProfile(descriptor: DesktopBackendDescriptor) {
   });
 }
 
-it('retained fixture pairs actual Main capture with actual Host receipt absence without starting an owner', async () => {
+it('stopped import fixture pairs actual Main capture with actual Host receipt absence without starting an owner', async () => {
   const setup = await fixture();
-  const profile = retainedReceiptProfile(setup.descriptor);
+  const profile = receiptProfile(setup.descriptor);
   const original = JSON.stringify({ profile, descriptor: setup.descriptor });
   let authorityReads = 0;
   const receiptPorts = {
@@ -1638,7 +1637,17 @@ it('retained fixture pairs actual Main capture with actual Host receipt absence 
   await expect(missing.captureStoppedImport('local', { isCurrent: () => true }))
     .rejects.toMatchObject({ code: 'unavailable', outcome: 'not-dispatched' });
 
-  const configured = configureRetainedOpenCodeImportAuthority(profile, { ...setup.descriptor });
+  // Add only the same owner's local receipt authority to the existing fixture.
+  const configured = {
+    profile: { ...profile, creation: { contextIds: ['local'] } },
+    descriptor: {
+      ...setup.descriptor,
+      creation: {
+        owner: setup.descriptor.defaultOwner, contextIds: ['local'],
+        importAuthority: { principalId: profile.principalId },
+      },
+    },
+  };
   expect(JSON.stringify({ profile, descriptor: setup.descriptor })).toBe(original);
   const preparedProfile = teamHostProfileSchema.parse(configured.profile);
   const descriptorSelection = await selected(configured.descriptor);
@@ -1680,8 +1689,8 @@ it('retained fixture pairs actual Main capture with actual Host receipt absence 
     if (!method) throw new Error('TEST original receipt method must exist');
     expect(method.lane).toBe('control');
     return method.handle(
-      { owner, commandId: 'TEST-retained-absence', payload: { contextId } },
-      { requestId: `TEST-retained-${operation}`, signal }
+      { owner, commandId: 'TEST-receipt-absence', payload: { contextId } },
+      { requestId: `TEST-receipt-${operation}`, signal }
     );
   };
   expect(await invoke('list')).toEqual({ ok: true, value: { entries: [] } });
@@ -1698,50 +1707,6 @@ it('retained fixture pairs actual Main capture with actual Host receipt absence 
     .rejects.toMatchObject({ code: 'ENOENT' });
   current = false;
   expect(() => target.authority.assertCurrent()).toThrow('Backend routing: forbidden');
-});
-
-it('retained fixture preserves opaque runtime inputs and refuses foreign metadata without changing its inputs', async () => {
-  const setup = await fixture();
-  // This value is not executed or treated as a runtime recipe; the setup must preserve it opaquely.
-  const runtime = { providerTemplates: [{ testIdentity: 'TEST-original-template' }], members: [] };
-  const profile = { ...retainedReceiptProfile(setup.descriptor), runtime };
-  const descriptor = { ...setup.descriptor };
-  const configured = configureRetainedOpenCodeImportAuthority(profile, descriptor);
-  const creation = {
-    owner: setup.descriptor.defaultOwner, contextIds: ['local'],
-    importAuthority: { principalId: profile.principalId },
-  };
-  expect(configured.profile).toEqual({ ...profile, creation: { contextIds: ['local'] } });
-  expect(configured.descriptor).toEqual({ ...descriptor, creation });
-  expect(configured.profile.runtime).toBe(runtime);
-  expect(configured.profile.teams).toBe(profile.teams);
-  expect(configured.descriptor.owners).toBe(descriptor.owners);
-  expect(configured.descriptor.handles).toBe(descriptor.handles);
-  expect(configureRetainedOpenCodeImportAuthority(configured.profile, configured.descriptor))
-    .toEqual(configured);
-  const cases = [
-    { profile, descriptor: { ...descriptor, defaultOwner: { ownerId: 'B', revision: 'v1' } } },
-    { profile: { ...profile, owner: { ...profile.owner, profileId: 'foreign-profile' } }, descriptor },
-    { profile: { ...profile, owner: { ...profile.owner, storageRoot: '/TEST-foreign-root' } }, descriptor },
-    { profile, descriptor: { ...descriptor, owners: descriptor.owners.map(owner =>
-      owner.ownerId === descriptor.defaultOwner.ownerId
-        ? { ...owner, profile: { ...owner.profile, nodeSha256: 'f'.repeat(64) } } : owner) } },
-    { profile: { ...profile, creation: { contextIds: ['foreign-context'] } }, descriptor },
-    { profile, descriptor: { ...descriptor, creation: {
-      ...creation, importAuthority: { principalId: 'foreign-principal' },
-    } } },
-    { profile, descriptor: { ...descriptor, creation: { ...creation, contextIds: ['local', 'foreign'] } } },
-    { profile, descriptor: { ...descriptor, creation: {
-      ...creation, owner: { ownerId: 'B', revision: 'v1' },
-    } } },
-    { profile, descriptor: { ...descriptor, owners: [...descriptor.owners, descriptor.owners[0]] } },
-  ];
-  for (const candidate of cases) {
-    const before = JSON.stringify(candidate);
-    expect(() => configureRetainedOpenCodeImportAuthority(candidate.profile, candidate.descriptor))
-      .toThrow();
-    expect(JSON.stringify(candidate)).toBe(before);
-  }
 });
 
 it('keeps the exact shared descriptor grammar, scope projection and Main error adapters', async () => {

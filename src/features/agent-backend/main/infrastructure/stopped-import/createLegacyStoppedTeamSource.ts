@@ -22,13 +22,10 @@ import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaun
 import { rosterSettings } from '../../adapters/rosterValues';
 import { captureConfiguredHostTeamDraft } from '../../application/createConfiguredHostTeam';
 
-import {
-  rememberLegacyStoppedOwnerFacts,
-  rememberLegacyStoppedSourceBoundary,
-} from './legacyStoppedSourceDiagnostic';
+import { rememberLegacyStoppedSourceBoundary } from './legacyStoppedSourceDiagnostic';
 
 import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic';
-import type { LegacyStoppedSourceDiagnosticBoundary } from './retainedLegacyOpenDiagnosticContract';
+import type { LegacyStoppedSourceDiagnosticBoundary } from './legacyStoppedSourceDiagnosticContract';
 import type {
   SnapshotHeader,
   StoppedTeamSource,
@@ -300,11 +297,8 @@ export function createLegacyStoppedTeamSource(
           Object.values(facts).some((group) =>
             Object.values(group).some((count) => !Number.isSafeInteger(count) || count !== 0)
           )
-        ) {
-          const error = new LegacyStoppedImportHold('owner-active');
-          rememberLegacyStoppedOwnerFacts(error, facts);
-          throw error;
-        }
+        )
+          return hold('owner-active');
         boundary = 'notification-facts';
         const notifications = await owners.data.readStoppedTeamImportNotificationFacts(
           binding.teamName

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES } from '../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract.ts';
+import { LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES } from '../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnosticContract.ts';
 import {
   projectHistoryImportDiagnostics,
   projectHistoryImportOutput,
