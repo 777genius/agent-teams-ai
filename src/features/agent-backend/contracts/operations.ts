@@ -26,6 +26,7 @@ import type {
   BackendLaunchModelConfigurationView,
   BackendLaunchModelPreparation,
   BackendLaunchModelProbe,
+  BackendLaunchModelProbeStatus,
   BackendLaunchModelSelection,
   BackendLaunchSnapshot,
 } from './launch';
@@ -240,6 +241,8 @@ export interface BackendOperationPayloads
   'team.launch.probe.start': BackendLaunchModelSelection;
   'team.launch.probe.read': BackendLaunchModelSelection;
   'team.launch.probe.cancel': BackendLaunchModelSelection;
+  /** Waiting observation only; the outcome is always read through `team.launch.probe.read`. */
+  'team.launch.probe.status': BackendLaunchModelSelection;
   'team.launch.start': {
     launchId: string;
     rosterRevision: string;
@@ -565,6 +568,7 @@ export type BackendOperationResult =
         | BackendLaunchModelConfigurationView
         | BackendLaunchConfigurationView
         | BackendLaunchModelProbe
+        | BackendLaunchModelProbeStatus
         | BackendTask
         | BackendTask[]
         | import('./taskInventory').BackendTaskInventory

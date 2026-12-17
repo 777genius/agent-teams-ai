@@ -44,6 +44,15 @@ export interface BackendLaunchModelProbe extends BackendLaunchModelSelection {
   expiresAt: number;
 }
 
+/**
+ * Waiting observation of a running model check, never its outcome or evidence. `running: true`
+ * means only "read again later"; any other answer requires the full `team.launch.probe.read`.
+ */
+export interface BackendLaunchModelProbeStatus {
+  commandId: string;
+  running: boolean;
+}
+
 /** Saved launch choices in the authorized Team context; not authentication/native observations. */
 export interface BackendLaunchConfigurationView {
   launch: BackendLaunchSnapshot;

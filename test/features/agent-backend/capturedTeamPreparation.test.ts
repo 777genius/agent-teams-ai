@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { LAUNCH_CAPTURE_BUDGET_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectLaunchModelConfiguration } from '../../../src/features/agent-backend/main/adapters/output/projectLaunchConfiguration';
@@ -425,6 +426,129 @@ describe('captured Team preparation from existing dialog requests', () => {
     };
     expect((await prepareCapturedTeamModels(f.options)).ready).toBe(false);
     expect(f.starts).toHaveLength(1);
+  });
+});
+
+describe('waiting on a running captured check', () => {
+  /**
+   * The original runs until `finish`. Full reads answer from the probe journal; the status answers
+   * from `status`, so a test can make it disagree with the journal.
+   */
+  function running(status: (id: string, finished: boolean) => BackendOperationResult) {
+    const f = fixture();
+    const original = f.backend.invoke;
+    const log: string[] = [];
+    let finished = false;
+    let outcome: BackendLaunchModelProbe | undefined;
+    f.backend.invoke = async (request) => {
+      if (request.operation === 'team.launch.probe.status') {
+        log.push('status');
+        return status(request.commandId, finished);
+      }
+      if (request.operation === 'team.launch.probe.read') log.push('read');
+      const result = await original(request);
+      if (request.operation !== 'team.launch.probe.start' || !result.ok) return result;
+      outcome = f.probes.get(request.commandId)!;
+      const value = { ...outcome, phase: 'running' as const, ok: false };
+      f.probes.set(request.commandId, value);
+      return { ok: true, value };
+    };
+    const finish = (phase: BackendLaunchModelProbe['phase'] = 'completed') => {
+      log.push('finish');
+      finished = true;
+      f.probes.set(outcome!.commandId, { ...outcome!, phase, ok: phase === 'completed' });
+    };
+    return { f, log, finish };
+  }
+  const answer = (id: string, value: boolean): BackendOperationResult => ({
+    ok: true,
+    value: { commandId: id, running: value },
+  });
+
+  it('polls only the status while the original runs and reads the outcome right after it ends', async () => {
+    const { f, log, finish } = running((id, finished) => answer(id, !finished));
+    let waits = 0;
+    const prepared = await prepareCapturedTeamModels({
+      ...f.options,
+      wait: async () => {
+        log.push('wait');
+        if (++waits === 4) finish();
+      },
+    });
+    expect(prepared.ready).toBe(true);
+    // Bound: an owner that ends during a wait is noticed by the next status and read at once.
+    expect(log).toEqual([
+      'read',
+      ...['wait', 'status', 'wait', 'status', 'wait', 'status'],
+      'wait',
+      'finish',
+      'status',
+      'read',
+    ]);
+    expect(f.calls.filter((call) => call.operation === 'team.launch.probe.cancel')).toEqual([]);
+  });
+
+  it('never takes an outcome from the status: only the full read ends the wait', async () => {
+    let statuses = 0;
+    const { f, log, finish } = running((id) => {
+      // A status that disagrees with the journal, or fails, only returns to the full read.
+      if (++statuses === 2) throw new Error('TEST status transport');
+      return answer(id, false);
+    });
+    let reads = 0;
+    const original = f.backend.invoke;
+    f.backend.invoke = async (request) => {
+      if (request.operation === 'team.launch.probe.read' && ++reads === 4) finish('cancelled');
+      return original(request);
+    };
+    expect(await prepareCapturedTeamModels(f.options)).toMatchObject({
+      ready: false,
+      message: 'The captured Team model check did not succeed.',
+    });
+    expect(log).toEqual(['read', 'status', 'read', 'status', 'read', 'status', 'finish', 'read']);
+  });
+
+  it('keeps the original deadline while the status still says running', async () => {
+    let clock = 1_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      let deadline = Infinity;
+      let late = 0;
+      const { f, log } = running((id) => {
+        // A status past the deadline would extend the wait; answer "ended" after a few to stop.
+        if (clock >= deadline && ++late > 3) return answer(id, false);
+        return answer(id, true);
+      });
+      const original = f.backend.invoke;
+      f.backend.invoke = async (request) => {
+        const result = await original(request);
+        if (request.operation === 'team.launch.probe.start')
+          deadline = clock + LAUNCH_CAPTURE_BUDGET_MS;
+        if (request.operation === 'team.launch.probe.read') log.push(`at ${clock - deadline}`);
+        return result;
+      };
+      const prepared = await prepareCapturedTeamModels({
+        ...f.options,
+        wait: async () => {
+          clock += 30_000;
+        },
+      });
+      expect(prepared).toMatchObject({
+        ready: false,
+        message: 'The captured Team model check is unavailable. Its original intent is retained.',
+      });
+      expect(late).toBe(0);
+      // The timeout is still decided by a full read that found the original running.
+      expect(log.at(-2)).toBe('read');
+      expect(Number(log.at(-1)!.slice(3))).toBeGreaterThanOrEqual(0);
+      expect(log.filter((entry) => entry === 'read')).toHaveLength(2);
+      expect(f.calls.at(-1)).toMatchObject({
+        operation: 'team.launch.probe.cancel',
+        commandId: f.starts[0]!.commandId,
+      });
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 

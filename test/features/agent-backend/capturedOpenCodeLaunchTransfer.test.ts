@@ -22,6 +22,7 @@ import { RuntimeTeamCoordinator } from '../../../packages/legacy-agent-host/dist
 import { modelConfigurationFromLaunch } from '../../../packages/legacy-agent-host/dist/composition/savedTeamModelProbe.js';
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { executeTeamModelProbe, teamModelProbeProfile } from '../../../packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js';
+import { readTeamModelProbeStatus } from '../../../packages/legacy-agent-host/dist/composition/teamLaunchModelProbeStatus.js';
 import { managementDigest } from '../../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { TeamLaunchOwner } from '../../../packages/legacy-agent-host/dist/team-launch/TeamLaunchOwner.js';
@@ -182,7 +183,7 @@ it.each([false, true])('unchanged OpenCode readiness binds the original product 
     const observations: string[] = [];
     let firstFailure: string | undefined;
     details = () => ({ observations, firstFailure: firstFailure ?? null });
-    const observe = (operation: 'configuration' | 'read' | 'start' | 'cancel' | 'unexpected',
+    const observe = (operation: 'configuration' | 'read' | 'start' | 'cancel' | 'status' | 'unexpected',
       stage: 'entry' | 'origin-returned' | 'probe-returned' | 'returned' | 'threw') => {
       try { if (observations.length < 32) observations.push(operation + ':' + stage); } catch { /* Passive only. */ }
     };
@@ -199,7 +200,8 @@ it.each([false, true])('unchanged OpenCode readiness binds the original product 
       const operation = request.operation === 'team.launch.model.configuration.read' ? 'configuration'
         : request.operation === 'team.launch.probe.start' ? 'start'
           : request.operation === 'team.launch.probe.read' ? 'read'
-            : request.operation === 'team.launch.probe.cancel' ? 'cancel' : 'unexpected';
+            : request.operation === 'team.launch.probe.cancel' ? 'cancel'
+              : request.operation === 'team.launch.probe.status' ? 'status' : 'unexpected';
       observe(operation, 'entry');
       try {
         if (request.operation === 'team.launch.model.configuration.read') {
@@ -211,6 +213,12 @@ it.each([false, true])('unchanged OpenCode readiness binds the original product 
           }
           observe(operation, 'returned');
           return { ok: true, value };
+        }
+        if (request.operation === 'team.launch.probe.status') {
+          const value = await readTeamModelProbeStatus({ runtime: f.runtime, management: f.management, teamId,
+            commandId: request.commandId, payload: request.payload });
+          observe(operation, 'returned');
+          return projectBackendResult(request, { ok: true, value });
         }
         if (!['team.launch.probe.start', 'team.launch.probe.read', 'team.launch.probe.cancel'].includes(request.operation))
           assert.fail('Unexpected operation');

@@ -138,7 +138,7 @@ export async function prepareCapturedTeamModels(options: {
   const completed: BackendLaunchModelProbe[] = [];
   const wait = options.wait ?? (() => delay(200));
   const invoke = (
-    action: 'start' | 'read' | 'cancel',
+    action: 'start' | 'read' | 'cancel' | 'status',
     selection: BackendLaunchModelSelection,
     id: string,
     readiness?: LocalModelReadinessContext
@@ -150,6 +150,21 @@ export async function prepareCapturedTeamModels(options: {
       payload: selection,
     };
     return readiness ? options.backend.invoke(input, readiness) : options.backend.invoke(input);
+  };
+  // The Host's lighter waiting read: no private recipe, fingerprint or provider target work.
+  // It only says "still running" and is never an outcome; anything else needs the full read.
+  const stillRunning = async (
+    selection: BackendLaunchModelSelection,
+    id: string
+  ): Promise<boolean> => {
+    const status = await invoke('status', selection, id).catch(() => null);
+    return (
+      status?.ok === true &&
+      status.value !== null &&
+      'running' in status.value &&
+      status.value.commandId === id &&
+      status.value.running === true
+    );
   };
   async function readConfiguration(): Promise<ModelView> {
     if (!alive()) throw new Error('Team context changed.');
@@ -524,8 +539,13 @@ export async function prepareCapturedTeamModels(options: {
         if (Date.now() >= deadline) {
           throw new Error('The original Team model check timed out.');
         }
-        await wait();
-        if (!alive()) throw new Error('Team context changed.');
+        // Between full reads only the status is polled, on the same interval. Its end, an
+        // unknown answer or the unchanged deadline returns to the full verified read, which
+        // alone yields a phase, evidence or the timeout above.
+        do {
+          await wait();
+          if (!alive()) throw new Error('Team context changed.');
+        } while (Date.now() < deadline && (await stillRunning(selection, id)));
         result = await invoke('read', selection, id);
       }
     }

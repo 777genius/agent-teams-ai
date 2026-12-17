@@ -3,7 +3,10 @@ import {
   PURPOSE_PROBE_MAX_MS,
 } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 
-import type { BackendLaunchModelProbe } from '../../../contracts/launch';
+import type {
+  BackendLaunchModelProbe,
+  BackendLaunchModelProbeStatus,
+} from '../../../contracts/launch';
 import type { BackendOperationRequest } from '../../../contracts/operations';
 
 /** Clock slack between the Host deadline and this read. */
@@ -76,4 +79,26 @@ export function projectLaunchModelProbe(
   )
     throw new Error('Wrong launch model probe selection');
   return result;
+}
+
+/**
+ * A waiting status crosses only its own command and a running flag. Phase, ok and expiry are never
+ * accepted here, so it cannot be mistaken for the outcome the full read projects.
+ */
+export function projectLaunchModelProbeStatus(
+  raw: unknown,
+  request: BackendOperationRequest
+): BackendLaunchModelProbeStatus {
+  if (
+    request.operation !== 'team.launch.probe.status' ||
+    !raw ||
+    typeof raw !== 'object' ||
+    Array.isArray(raw) ||
+    Object.keys(raw).length !== 2
+  )
+    throw new Error('Invalid launch model probe status');
+  const value = raw as Record<string, unknown>;
+  if (value.commandId !== request.commandId || typeof value.running !== 'boolean')
+    throw new Error('Invalid launch model probe status');
+  return { commandId: request.commandId, running: value.running };
 }

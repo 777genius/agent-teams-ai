@@ -257,6 +257,7 @@ export class BackendOperationsFacade {
             request.operation === 'team.launch.resume.prepare' ||
             request.operation === 'team.launch.probe.read' ||
             request.operation === 'team.launch.probe.cancel' ||
+            request.operation === 'team.launch.probe.status' ||
             (runtime &&
               request.operation !== 'runtime.open' &&
               request.operation !== 'runtime.dispatch' &&

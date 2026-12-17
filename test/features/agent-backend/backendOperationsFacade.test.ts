@@ -284,6 +284,45 @@ describe('finite captured backend transport facade', () => {
     ).toMatchObject({ ok: false, code: 'hold', outcome: 'unknown' });
   });
 
+  it('routes a waiting probe status on the control lane and never projects an outcome from it', async () => {
+    const { router, facade } = setup();
+    const request = {
+      handle: create.handle,
+      commandId: 'TEST-probe',
+      operation: 'team.launch.probe.status' as const,
+      payload: {
+        launchId: 'TEST-launch',
+        rosterRevision: 'TEST-roster',
+        memberId: 'alice',
+        model: 'opus',
+      },
+    };
+    router.request.mockResolvedValue({
+      ok: true,
+      value: { commandId: 'TEST-probe', running: true },
+    });
+    expect(await facade.invoke(request)).toEqual({
+      ok: true,
+      value: { commandId: 'TEST-probe', running: true },
+    });
+    expect(router.request).toHaveBeenLastCalledWith(
+      create.handle,
+      expect.objectContaining({ method: 'team.launch.probe.status', control: true })
+    );
+    const outcome = { ...request.payload, commandId: 'TEST-probe', phase: 'completed', ok: true };
+    const refused: (Record<string, string | number | boolean> | null)[] = [
+      null,
+      { ...outcome, expiresAt: Date.now() + 60000 },
+      { commandId: 'TEST-probe', running: false, phase: 'completed' },
+      { commandId: 'TEST-other', running: true },
+      { commandId: 'TEST-probe', running: 'false' },
+    ];
+    for (const value of refused) {
+      router.request.mockResolvedValue({ ok: true, value });
+      expect(await facade.invoke(request)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
+    }
+  });
+
   it('validates finite task.start and exposes notification proof without private receipt fields', async () => {
     const { router, facade } = setup();
     const request: BackendOperationRequest = {
