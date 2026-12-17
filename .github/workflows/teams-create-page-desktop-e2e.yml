@@ -105,7 +105,9 @@ jobs:
       # Electron main bundle; installing alone does not produce dist/lifecycle.
       - name: Build isolated Host before Electron startup
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # Types do not depend on the runner OS; the Linux leg is the case-sensitive one.
       - name: Typecheck application before Electron startup
+        if: runner.os == 'Linux'
         run: node ./node_modules/@typescript/native/bin/tsc --noEmit
       # dev:mcp bootstraps terminal-platform before opening CDP. Stage the exact
       # lockfile-pinned and checksum-verified runtime with Actions credentials,
