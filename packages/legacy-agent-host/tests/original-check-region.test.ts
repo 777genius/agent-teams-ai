@@ -16,20 +16,21 @@ import {
   withVerificationPass,
 } from '../dist/adapters/fs/verificationPass.js';
 import { withDisplayRead } from '../dist/composition/displayReadCache.js';
-import { withReleaseProofRegion } from '../dist/composition/releaseProofRegion.js';
+import { withOriginalCheckRegion } from '../dist/composition/originalCheckRegion.js';
 import { installRuntimeTeamLaunchMetadata } from '../dist/composition/retainedRuntimeCapture.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 
 /**
- * release-proof-region.test.ts checks when a retained original guard can share
- * its successful result within a synchronous release read. The fixture uses the
- * production metadata installer and verification primitives, with controlled guards
- * that expose checks and refuse changes before any allocation can be authorized.
+ * original-check-region.test.ts checks when a retained original guard can share
+ * its successful result within one synchronous reviewed check, here a release read.
+ * The fixture uses the production metadata installer and verification primitives,
+ * with controlled guards that expose checks and refuse changes before any allocation
+ * can be authorized.
  *
  * Cases exercise lock boundaries, nested regions and reentrant callbacks together
  * with write and failure epochs. They require physical checks outside the selected
  * Team fence and keep writer verification on every call. A final source allowance
- * restricts region creation to the custody reader that owns the release proof.
+ * restricts region creation to the reviewed checks that open one.
  */
 
 type Install = Parameters<typeof installRuntimeTeamLaunchMetadata>;
@@ -103,7 +104,7 @@ function retainedLaunch(launchId = 'TEST-launch') {
 
 /** A release proof whose guard calls all run inside the read's own Team fence. */
 function proof(run: () => void): void {
-  withReleaseProofRegion(() => withVerificationFrame(run));
+  withOriginalCheckRegion(() => withVerificationFrame(run));
 }
 
 function lockRoot(t: TestContext): string {
@@ -117,11 +118,11 @@ test('one release proof read checks a retained launch once; every other check ru
   launch.read();
   assert.equal(launch.counts.originals, 6, 'outside a release proof every load checks');
   launch.counts.originals = 0;
-  withReleaseProofRegion(() => launch.read());
+  withOriginalCheckRegion(() => launch.read());
   assert.equal(launch.counts.originals, 1, 'the loads of one release proof read share one check');
   assert.equal(launch.counts.writer, 12, 'the writer lease is checked on every call');
-  withReleaseProofRegion(() => launch.read());
-  withReleaseProofRegion(() => launch.read());
+  withOriginalCheckRegion(() => launch.read());
+  withOriginalCheckRegion(() => launch.read());
   assert.equal(launch.counts.originals, 3, 'every later release proof checks again');
   launch.guard();
   assert.equal(launch.counts.originals, 4, 'a verdict never outlives its region');
@@ -143,7 +144,7 @@ test('only calls inside the read own Team fence share, even while the caller hol
   // the read's nested fence moves no epoch.
   withFileLockSync(join(root, 'TEST-team'), () =>
     withVerificationFrame(() =>
-      withReleaseProofRegion(() => {
+      withOriginalCheckRegion(() => {
         launch.read();
         assert.equal(launch.counts.originals, 1, 'the loads inside the read fence share a check');
         launch.guard();
@@ -300,7 +301,7 @@ test('a release proof region inside a display read leaves sharing to that displa
   const launch = retainedLaunch();
   withDisplayRead(() => {
     launch.guard();
-    withReleaseProofRegion(() => launch.read());
+    withOriginalCheckRegion(() => launch.read());
     // A Runtime session write would end a region verdict, but not the display verdict.
     verificationBarrier('runtime-session');
     launch.guard();
@@ -366,7 +367,7 @@ test('a release proof region must complete synchronously', async () => {
   ];
   for (const run of runs)
     assert.throws(
-      () => withReleaseProofRegion(run),
+      () => withOriginalCheckRegion(run),
       (error) => error instanceof TeamLaunchError && error.code === 'hold'
     );
   await null;
@@ -409,7 +410,7 @@ test('a release proof region must complete synchronously', async () => {
   assert.equal(launch.counts.originals, 3, 'a reentrant success cannot survive the outer refusal');
 });
 
-// Release proof memoization belongs to its single reviewed custody reader. An
+// Original check memoization belongs to its single reviewed custody reader. An
 // additional caller or reexport would extend that authority boundary and must fail.
 test('only the release proof opens a region, around exactly its retained launch read', () => {
   const root = fileURLToPath(new URL('../src/', import.meta.url));
@@ -426,39 +427,39 @@ test('only the release proof opens a region, around exactly its retained launch 
       )
       .map(({ file }) => file)
       .sort();
-  assert.deepEqual(importing('withReleaseProofRegion'), ['composition/runtimeControlAuthority.ts']);
-  assert.deepEqual(importing('releaseProofGuard'), ['composition/retainedRuntimeCapture.ts']);
+  assert.deepEqual(importing('withOriginalCheckRegion'), ['composition/runtimeControlAuthority.ts']);
+  assert.deepEqual(importing('originalCheckGuard'), ['composition/retainedRuntimeCapture.ts']);
   // Every reference to the module is one of these two named imports: no namespace import,
   // re-export, dynamic import() or require reaches it another way.
   const references = files.flatMap(({ file, text }) =>
     text
       .split('\n')
-      .filter((line) => /releaseProofRegion(?:\.js)?['"`]/u.test(line))
+      .filter((line) => /originalCheckRegion(?:\.js)?['"`]/u.test(line))
       .map((line) => `${file}: ${line.trim()}`)
   );
   assert.deepEqual(references.sort(), [
-    "composition/retainedRuntimeCapture.ts: import { releaseProofGuard } from './releaseProofRegion.js';",
-    "composition/runtimeControlAuthority.ts: import { withReleaseProofRegion } from './releaseProofRegion.js';",
+    "composition/retainedRuntimeCapture.ts: import { originalCheckGuard } from './originalCheckRegion.js';",
+    "composition/runtimeControlAuthority.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
   ]);
   const reexports = files
     .filter(({ text }) =>
-      /\bexport\s*\{[^}]*\b(?:withReleaseProofRegion|releaseProofGuard)\b/u.test(text)
+      /\bexport\s*\{[^}]*\b(?:withOriginalCheckRegion|originalCheckGuard)\b/u.test(text)
     )
     .map(({ file }) => file);
   assert.deepEqual(reexports, [], 'no module passes either function on');
   const read = (name: string) => files.find(({ file }) => file === name)!.text;
   const releaseProof = read('composition/runtimeControlAuthority.ts');
-  assert.deepEqual(releaseProof.match(/withReleaseProofRegion\([^;]*;/gu), [
-    'withReleaseProofRegion(() => row.launch.assertControlOriginal());',
+  assert.deepEqual(releaseProof.match(/withOriginalCheckRegion\([^;]*;/gu), [
+    'withOriginalCheckRegion(() => row.launch.assertControlOriginal());',
   ]);
   assert.equal(
-    read('composition/retainedRuntimeCapture.ts').match(/\breleaseProofGuard\s*\(/gu)?.length,
+    read('composition/retainedRuntimeCapture.ts').match(/\boriginalCheckGuard\s*\(/gu)?.length,
     1,
     'only the retained launch original guard uses it'
   );
   assert.doesNotMatch(
     read('team-launch/TeamLaunchOwner.ts'),
-    /releaseProof/u,
+    /releaseProof|originalCheck/u,
     'the generic launch fence never opens one'
   );
 });

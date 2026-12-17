@@ -9,17 +9,20 @@ import { TeamLaunchError } from '../team-launch/contracts.js';
 import { displayVerdict, inDisplayRead } from './displayReadCache.js';
 
 /**
- * releaseProofRegion.ts scopes original capture checks for one retained launch's release proof.
- * The custody-only read validates the actual launch record inside its own Team fence and runs a
- * fresh closing original guard after that fence. Inside a region opened around exactly that read, the
- * capture check (the verdict) runs physically once and only its success is shared by the remaining
- * guard calls inside the same Team fence. Nothing else is shared:
+ * originalCheckRegion.ts scopes the original capture check of a retained launch inside one
+ * reviewed synchronous check that loads that launch record several times (see the allow-list
+ * test). The release proof is one: its custody-only read validates the actual launch record inside
+ * its own Team fence and runs a fresh closing original guard after that fence. Inside a region
+ * opened around exactly such a check, the capture check (the verdict) runs physically once per
+ * Team fence body and only its success is shared by the remaining guard calls inside that same
+ * body. Nothing else is shared:
  * - the verdict lives in its region only: leaving the region (return or throw) drops it, so every
- *   release proof, including the one in each closing check before an irreversible capture step,
- *   checks the captures physically;
- * - it is bound to the first Team fence body opened inside the region (withVerificationFrame), so
- *   a call before or after that fence, including its closing original guard and later Runtime
- *   reads, checks physically even while the caller still holds the Team lock;
+ *   later check, including each closing check before an irreversible capture step, checks the
+ *   captures physically;
+ * - it is bound to the outermost Team fence body opened inside the region that computed it
+ *   (withVerificationFrame), so a call before, between or after such fences, including a closing
+ *   original guard and later Runtime reads, checks physically even while the caller still holds
+ *   the Team lock;
  * - it is keyed on verificationEpoch, which moves on every in-process effect (authority, Runtime
  *   session and opaque-check barriers), bracket interval, failure and lock boundary, so it never
  *   covers a write and never outlives the lock hold it was computed under;
@@ -30,8 +33,8 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
  * - the per-call part of a guard (the writer lease) runs on every call;
  * - no region starts inside a display read, and inside one nothing is shared or published;
  * - a nested region has its own storage; leaving it restores the outer region.
- * As with passGuard, a change made by another process between two guard calls of one read is seen
- * by the next release proof.
+ * As with passGuard, a change made by another process between two guard calls of one Team fence
+ * body is seen by the next physical check.
  */
 interface Region {
   readonly outer: Region | undefined;
@@ -56,10 +59,10 @@ function synchronous(value: unknown): void {
 }
 
 /**
- * Open the region for one release proof read of a retained launch. Only the reviewed release
- * proof declares it (see the allow-list test); inside a display read `run` executes without one.
+ * Open the region for one reviewed synchronous check of a retained launch. Only the checks in the
+ * allow-list test declare it; inside a display read `run` executes without one.
  */
-export function withReleaseProofRegion<T>(run: () => T): T {
+export function withOriginalCheckRegion<T>(run: () => T): T {
   const region: Region | undefined = inDisplayRead()
     ? undefined
     : { outer: current, depth: verificationFrameDepth(), verdicts: new Map() };
@@ -90,7 +93,7 @@ function checkOriginals(owner: object, verdict: () => void): void {
  * A retained launch's original guard: `always` runs on every call, `verdict` runs physically unless
  * its owner's successful verdict is current in the open region and in the same Team fence body.
  */
-export function releaseProofGuard(owner: object, always: () => void, verdict: () => void): void {
+export function originalCheckGuard(owner: object, always: () => void, verdict: () => void): void {
   const region = current;
   try {
     synchronous(always());

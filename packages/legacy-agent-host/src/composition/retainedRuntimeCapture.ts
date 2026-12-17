@@ -24,7 +24,7 @@ import {
   validateRuntimeCaptureMcpArtifacts,
 } from './runtimeCaptureSource.js';
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
-import { releaseProofGuard } from './releaseProofRegion.js';
+import { originalCheckGuard } from './originalCheckRegion.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
@@ -559,8 +559,8 @@ export function installRuntimeTeamLaunchMetadata(
     readObservations: () => options.inventory.readObservations(teamId, launchId),
     assertOriginal() {
       // The writer lease runs on every call. A display read shares only its own display verdict:
-      // a release proof region never shares there, and outside one it checks physically.
-      releaseProofGuard(
+      // an original check region never shares there, and outside one it checks physically.
+      originalCheckGuard(
         originals,
         () => options.assertWriter(),
         () => options.inventory.assertOriginals(teamId, launchId)
