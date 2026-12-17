@@ -73,12 +73,14 @@ it('preserves a false association when diagnostic projection cannot read a candi
   expect(matchesWindowsSourceOriginObserved(...input)).toBe(false);
 });
 
-// Formatting an exception stack may itself be unavailable on an embedded runtime.
-// That failure cannot replace the original source refusal or leak a raw error object.
-it('rethrows the original source refusal when stack formatting throws', () => {
+// A caller-provided stack formatter is never invoked: it cannot replace the original
+// source refusal or leak a raw error object, and the refusal keeps an unknown category.
+it('rethrows the original source refusal without running a foreign stack formatter', () => {
   const error = new Error('TEST-original');
+  let formatted = 0;
   Object.defineProperty(error, 'stack', {
     get() {
+      formatted++;
       throw new Error('TEST-private formatter');
     },
   });
@@ -89,7 +91,10 @@ it('rethrows the original source refusal when stack formatting throws', () => {
       }, 1),
     (value) => value === error
   );
-  expect(state.rows).toEqual([]);
+  expect(formatted).toBe(0);
+  expect(state.rows).toEqual([
+    { stage: 'guard', checkSite: 'unknown', code: 'unknown', recipeCount: 1 },
+  ]);
 });
 
 // A refused association can contain private source material in its input objects.

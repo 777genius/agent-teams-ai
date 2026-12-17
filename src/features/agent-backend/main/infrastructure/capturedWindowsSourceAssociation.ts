@@ -9,6 +9,7 @@ import {
 } from '@agent-teams/legacy-agent-host/owned-process';
 
 import { createLogger } from '../../../../shared/utils/logger';
+import { readStackFunctionNames } from '../../../../shared/utils/stackFunctionNames';
 
 import type {
   CapturedHostFingerprintIdentity,
@@ -266,6 +267,8 @@ type SourceCheckSite =
   | 'host-header'
   | 'source-material'
   | 'prepared-references';
+/** Stack frames inspected for one guard category. */
+const MAX_SITE_FRAMES = 32;
 /** SourceRefusal contains only fixed comparison results, never private source material or raw errors. */
 type SourceRefusal =
   | {
@@ -352,15 +355,7 @@ export function observeWindowsSourceSelection(run: () => unknown, recipeCount: n
   } catch (error) {
     let checkSite: SourceCheckSite = 'unknown';
     try {
-      const frames =
-        error instanceof Error
-          ? (error.stack ?? '')
-              .split('\n')
-              .slice(1)
-              .map(
-                (line) => /^\s*at (?:async )?([A-Za-z_$][\w.$<>]*)\s*(?:\(|$)/.exec(line)?.[1] ?? ''
-              )
-          : [];
+      const frames = readStackFunctionNames(error, MAX_SITE_FRAMES);
       if (
         frames.some((frame) =>
           /(?:^|[.$])(?:candidateIdentity|candidateCurrent)(?:[$\d_]+)?$/.test(frame)

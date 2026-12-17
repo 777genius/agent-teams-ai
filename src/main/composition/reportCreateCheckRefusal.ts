@@ -1,4 +1,5 @@
 import { createLogger } from '../../shared/utils/logger';
+import { readStackFunctionNames } from '../../shared/utils/stackFunctionNames';
 
 // reportCreateCheckRefusal.ts preserves the existing coarse Create check row and
 // adds bounded refusal detail. Only closed codes and function categories reach
@@ -18,8 +19,8 @@ type CreateCheckSite =
   | 'model-preparation';
 /** Process-local detail observations are bounded independently of ordinary refusal rows. */
 let detailObservations = 0;
-/** Only V8's original stack accessor may format an error; foreign property getters remain untouched. */
-const nativeStackGetter = Object.getOwnPropertyDescriptor(new Error(), 'stack')?.get;
+/** Stack frames inspected for one refusal site. */
+const MAX_SITE_FRAMES = 32;
 /** Closed routing codes contain no user or source values. */
 const detailReasons = new Set([
   'invalid',
@@ -38,22 +39,7 @@ const detailReasons = new Set([
 /** Classify only native stack function tokens; unrecognized frames remain unknown. */
 function refusalSite(error: unknown): CreateCheckSite {
   try {
-    const descriptor = Object.getOwnPropertyDescriptor(error ?? {}, 'stack');
-    const stack =
-      typeof descriptor?.value === 'string'
-        ? descriptor.value
-        : descriptor?.get && descriptor.get === nativeStackGetter
-          ? Reflect.apply(descriptor.get, error, [])
-          : undefined;
-    const frames =
-      typeof stack === 'string' && stack.length <= 16_384
-        ? stack
-            .split('\n')
-            .slice(1, 33)
-            .map(
-              (line) => /^\s*at (?:async )?([A-Za-z_$][\w.$<>]*)\s*(?:\(|$)/.exec(line)?.[1] ?? ''
-            )
-        : [];
+    const frames = readStackFunctionNames(error, MAX_SITE_FRAMES);
     const matches = (name: string) =>
       frames.some((frame) => new RegExp('(?:^|[.$])' + name + '(?:[$\\d_]+)?$').test(frame));
     if (matches('assertBackendRequestGuard')) return 'sender-current';

@@ -1,4 +1,5 @@
 import { createLogger } from '@shared/utils/logger';
+import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
 
 import { BackendRoutingError } from '../../application/backendBinding';
 import { HostClientError } from '../../infrastructure/selectedHostProfile';
@@ -14,7 +15,6 @@ const OBSERVED_OPERATIONS = new Set([
 ]);
 const TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-const FRAME = /^\s*at (?:async )?([A-Za-z_$][\w.$<>]{0,95})\s*(?:\(|$)/;
 const MAX_FRAMES = 6;
 
 function token(value: unknown): string | null {
@@ -25,20 +25,6 @@ function ownValue(value: unknown, key: string): unknown {
   return value && typeof value === 'object'
     ? Object.getOwnPropertyDescriptor(value, key)?.value
     : undefined;
-}
-
-/** Function names only; messages, paths and payload values never enter the logger. */
-function throwSites(error: unknown): string[] {
-  if (!(error instanceof Error)) return [];
-  const stack = error.stack;
-  if (typeof stack !== 'string') return [];
-  const frames: string[] = [];
-  for (const line of stack.split('\n').slice(1)) {
-    const name = FRAME.exec(line)?.[1];
-    if (name) frames.push(name);
-    if (frames.length === MAX_FRAMES) break;
-  }
-  return frames;
 }
 
 /** A Host refusal carries its own bounded reason only for launch-owned refusals. */
@@ -74,7 +60,8 @@ export function observeMainLaunchHold(operation: string, error: unknown): void {
       name: typeof name === 'string' && ERROR_NAME.test(name) ? name : null,
       code: token(ownValue(error, 'code')),
       outcome: token(ownValue(error, 'outcome')),
-      frames: throwSites(error),
+      // Function names only; messages, paths and payload values never enter the logger.
+      frames: readStackFunctionNames(error, MAX_FRAMES),
     });
   } catch {
     // Diagnostics never change the original refusal.
