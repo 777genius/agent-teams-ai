@@ -1549,15 +1549,15 @@ for (const fileVersion of [1, 2] as const)
 
 /**
  * A retained launch loads its record before, inside and after the body of each Team fence it opens,
- * and every load checks its retained captures before and after reading the record: 6 physical
- * checks per fence. Inside one OpenCode preparation step (assertPreparationCurrent) the loads of one
- * fence body share one physical check (originalCheckRegion.ts); nothing else shares.
+ * and every load checks its retained captures before and after reading the record
+ * (TeamLaunchOwner.load). Inside one OpenCode preparation step (assertPreparationCurrent) the loads
+ * of one fence body share one physical check (originalCheckRegion.ts); nothing else shares.
  */
 const CHECKS_PER_STEP_FENCE = 1;
 /** A step joined to its launch attempt reads readiness, then the attempt's activity and launch. */
 const CHECKS_PER_PREPARATION_STEP = 3;
 /** Every Team fence outside a step, including each closing check before claim, checks every load. */
-const CHECKS_PER_UNSHARED_FENCE = 6;
+const CHECKS_PER_UNSHARED_LOAD = 2;
 
 /** Open, checkpoint and Stop the actual inline-key OpenCode member, then restart the Host: its launch
  * is retained, so the cold restore prepares against the retained launch record. */
@@ -1675,7 +1675,7 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     const observed = observeRetainedChecks(t, r.retained);
     // A prepared source that retained the step rechecks it in the closing check of the claim commit,
     // where a provider may recheck its preclaim context: that check must still check every load.
-    // After the claim, as in allocation, the step itself holds.
+    // Once claimed, the step itself holds (checked last: a refusal loses the preparation).
     let retainedStep: (() => void) | undefined, rechecked = 0;
     const prepareBinding = PreparedOpenCodeV2MemberBinding.prepare;
     t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
@@ -1701,8 +1701,13 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     const { fences, steps } = observed;
     const stepFences = fences.filter(row => row.step && !row.commit), closing = fences.filter(row => row.commit);
     const joined = steps.filter(row => row.attempt).length;
+    const unshared = fences.filter(row => !row.step || row.commit);
     t.diagnostic('retained restore: ' + JSON.stringify({ steps: steps.length, joined, stepFences: stepFences.length,
-      closing: closing.map(row => row.checks), other: fences.filter(row => !row.step && !row.commit).length }));
+      closing: closing.map(row => `${row.checks}/${row.loads}`), other: fences.length - stepFences.length - closing.length,
+      unequal: unshared.filter(row => row.checks !== CHECKS_PER_UNSHARED_LOAD * row.loads) }));
+    // Loads are seen through a private member; a renamed one must not empty the checks below.
+    assert.ok(stepFences.every(row => row.loads > 0) && closing.every(row => row.loads > 0),
+      'the guarded loads of the retained launch are observed');
     assert.ok(fences.every(row => row.loads === 0 || row.checks > 0),
       'every Team fence that loads the retained record checks its captures physically at least once');
     assert.ok(joined >= 10, 'the cold restore runs its preparation steps against the retained launch');
@@ -1713,10 +1718,12 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
       CHECKS_PER_PREPARATION_STEP * joined + (CHECKS_PER_PREPARATION_STEP - 1) * (steps.length - joined),
       'one preparation step checks the retained captures once per Team fence it opens');
     assert.ok(closing.some(row => row.step), 'the retained step ran inside the claim commit');
-    assert.ok(closing.every(row => row.checks === CHECKS_PER_UNSHARED_FENCE),
+    assert.ok(closing.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
       'each closing check before claim checks the captures at every load, unshared');
-    assert.ok(fences.every(row => (row.step && !row.commit) || row.checks >= CHECKS_PER_UNSHARED_FENCE),
+    assert.ok(unshared.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
       'no Team fence outside a preparation step shares a capture check');
+    assert.throws(() => retainedStep!(), (error: unknown) => (error as { code?: unknown }).code === 'hold',
+      'a retained step run after the claim, as in the allocation, holds');
   });
 
 test('a retained capture lost inside a preparation step is refused by that step before claim',
