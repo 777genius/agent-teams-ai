@@ -54,15 +54,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
-            platform: linux-x64
-            arch: x64
-          - runner: macos-15
-            platform: darwin-arm64
-            arch: arm64
-          - runner: macos-15-intel
-            platform: darwin-x64
-            arch: x64
           - runner: windows-2022
             platform: win32-x64
             arch: x64
