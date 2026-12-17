@@ -87,7 +87,7 @@ overrides:
   form-data: 4.0.6
   tmp: 0.2.7
   undici@6: 6.29.1
-  undici@7: 7.30.1
+  undici@7: 7.30.5
   unhead: 2.1.13
   uuid: ^11.1.1
   vitest>tinypool: 2.2.0
@@ -882,6 +882,9 @@ importers:
       jsonc-parser:
         specifier: 3.3.1
         version: 3.3.1
+      undici:
+        specifier: 7.30.5
+        version: 7.30.5
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -12222,8 +12225,8 @@ packages:
     resolution: {integrity: sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==}
     engines: {node: '>=18.17'}
 
-  undici@7.30.1:
-    resolution: {integrity: sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   unenv@2.0.0-rc.24:
@@ -13806,7 +13809,7 @@ snapshots:
       semver: 7.8.5
       sumchecker: 3.0.1(supports-color@10.2.2)
     optionalDependencies:
-      undici: 7.30.1
+      undici: 7.30.5
     transitivePeerDependencies:
       - supports-color
 
@@ -21339,7 +21342,7 @@ snapshots:
       hono: 4.12.30
       mcp-proxy: 6.4.1(patch_hash=7cf3a2a315a73ab85c37769cde2848c5e0c4236b2e384c31b5937b36cbc5bfb5)(supports-color@10.2.2)
       strict-event-emitter-types: 2.0.0
-      undici: 7.30.1
+      undici: 7.30.5
       uri-templates: 0.2.0
       xsschema: 0.4.3(zod-to-json-schema@3.25.1(zod@4.6.7))(zod@4.6.7)
       yargs: 18.0.0
@@ -26241,7 +26244,7 @@ snapshots:
 
   undici@6.29.1: {}
 
-  undici@7.30.1: {}
+  undici@7.30.5: {}
 
   unenv@2.0.0-rc.24:
     dependencies:
