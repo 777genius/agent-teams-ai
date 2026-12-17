@@ -45,7 +45,11 @@ it('classifies the original native Error stack without a caller-provided formatt
 it('projects only closed sender and source-refresh sites', () => {
   for (const [frame, site] of [
     ['assertBackendRequestGuard', 'sender-current'],
-    ['DesktopBackendFeature.refreshLaunchConfiguration', 'source-refresh'],
+    // A source refresh refused inside its Host client names the inner site.
+    [
+      'CapturedHostClient.start (TEST-private-path:1:1)\n    at DesktopBackendFeature.refreshLaunchConfiguration',
+      'host-client',
+    ],
   ] as const) {
     const error = Object.assign(new Error('TEST-private'), { code: 'hold' });
     error.stack = 'TEST-private\n    at ' + frame + ' (TEST-private-path:1:2)';
@@ -73,7 +77,7 @@ it('keeps Create action details on their own bound with closed Host client codes
   for (const [stage, code, frame, site] of [
     ['create', 'invalid-binding', 'createLaunchedHostTeam', 'create-request'],
     ['create', 'TEST-private-code', 'captureCreationScope$1', 'creation-scope'],
-    ['submit', 'request-timeout', 'CapturedHostClient.request', 'unknown'],
+    ['submit', 'request-timeout', 'CapturedHostClient.request', 'host-client'],
   ] as const) {
     const error = Object.assign(new Error('TEST-private'), { code });
     error.stack = 'TEST-private\n    at ' + frame + ' (TEST-private-path:1:2)';

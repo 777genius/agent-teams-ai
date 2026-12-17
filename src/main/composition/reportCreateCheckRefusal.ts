@@ -16,6 +16,8 @@ type CreateCheckSite =
   | 'sender-current'
   | 'registry'
   | 'capture-target'
+  | 'host-client'
+  | 'management-target'
   | 'source-refresh'
   | 'runtime-transport'
   | 'configured-draft'
@@ -58,6 +60,10 @@ function refusalSite(error: unknown): CreateCheckSite {
     if (matches('assertBackendRequestGuard')) return 'sender-current';
     if (matches('registry')) return 'registry';
     if (matches('captureTeamCreation')) return 'capture-target';
+    // Inner sites first: a source refresh refused by its Host client or management target.
+    if (matches('CapturedHostClient\\.(?:start|open|send|request)')) return 'host-client';
+    if (matches('(?:captureSourceTarget|captureCurrentManagementTarget|captureSelectedManagement)'))
+      return 'management-target';
     if (matches('refreshLaunchConfiguration')) return 'source-refresh';
     if (matches('prepareCapturedRuntimeTransport') || matches('prepareRetainedRuntimeTransport'))
       return 'runtime-transport';

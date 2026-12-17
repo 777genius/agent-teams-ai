@@ -315,6 +315,8 @@ const createCheckDetailSites = new Set([
   'sender-current',
   'registry',
   'capture-target',
+  'host-client',
+  'management-target',
   'source-refresh',
   'runtime-transport',
   'configured-draft',
