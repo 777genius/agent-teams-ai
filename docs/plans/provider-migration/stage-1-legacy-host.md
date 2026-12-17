@@ -41,6 +41,22 @@ Stop/cleanup сохраняются. Новый явный запуск с пр�
 fork), выносятся на отдельное решение владельца и меняются без потери
 данных пользователей.
 
+Решение владельца по запуску сохранённой fork-команды (вариант A, 17 декабря
+2026): путь retained launch в Host-режиме удалён целиком. Это выбор «Use
+original runtime», `retainedLegacyLaunch` в preload/IPC/HTTP,
+`RetainedLegacyLaunchCoordinator`, `OriginalRuntimeScope`, CI job «Retained
+OpenCode V1 and Host V2 original Desktop» и HEA lane
+`emulated-retained-original-ui`. Остаются legacy Stop живой fork-команды в
+Host-режиме, импорт остановленной legacy-команды в Host (`stoppedImport`,
+`importStoppedLegacyTeam`) и весь режим с флагом. Если в Host-режиме
+legacy-команда ещё жива или импорт отказал с `native-custody-unverified`,
+диалог Launch просит остановить команду или перезапустить приложение с
+`AGENT_TEAMS_BACKEND=legacy` и ничего не запускает. Прогоны Install/Update/Repair
+источников OpenCode V1/V2 перенесены в Host-only job «Host OpenCode V1 and V2
+source selection Desktop» (`opencode-source-selection-desktop`), от которого
+зависит Full qualification. Открытый ниже parity gap «retained Launch для
+`per_project`» закрыт удалением пути, а не исправлением.
+
 ### Как использовать main: эталон результата, а не реализации
 
 - Для спорного или падающего сценария зафиксировать SHA актуального main и

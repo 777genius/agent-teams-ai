@@ -161,8 +161,8 @@ joins a connection read already in flight from the same context and receives its
 own copy. Nothing is cached after a read settles. An observer never inherits
 another caller's failure or `hold`/`shutting-down` refusal, and never joins a read
 that started before a write: every renderer write (an `invoke` operation outside
-`BACKEND_READ_OPERATIONS`, a Team write method, a retained launch choice or a
-stopped import) invalidates the shared read before and after it runs. Action
+`BACKEND_READ_OPERATIONS`, a Team write method or a stopped import)
+invalidates the shared read before and after it runs. Action
 targets and checks after a read never observe; they call `getConnections()`.
 Main mirrors this with `CoalescedBindingDiscovery`: renderer discovery stays
 fresh and joinable, the attention poll observes, and facade writes and newly
@@ -504,53 +504,29 @@ private paths, while canonical product metadata retains paths for existing
 archive/import support. D receives ordered references and resolves exact bytes
 through its private attachment port; storage alone is not native delivery.
 
-## Explicit original runtime for existing legacy Teams
+## Existing legacy Teams in Host mode
 
-An existing raw legacy Team can retain its original runtime while a Host is
-configured. Ordinary stopped Launch first uses the detached import conversation.
-A known `native-custody-unverified` refusal can offer the visible **Use original
-runtime for this team** choice. That choice grants no import or native release
-proof. A member-settings relaunch draft explicitly selects its original runtime
-before import so its original member and saved-settings fingerprints remain valid.
-A live legacy relaunch first confirms **Stop and configure original runtime**,
-stops the captured original run once, then rereads stopped Team data and unchanged
-draft fingerprints before opening the existing Launch dialog.
+Owner decision of 2026-12-17: the legacy fork orchestrator runs only when the app
+starts with explicit `AGENT_TEAMS_BACKEND=legacy`. By default, and in every CI,
+E2E and test run, Teams launch only through the selected Host. Host mode never
+starts the fork, including for an existing legacy Team; the former temporary
+original-runtime Launch choice was removed.
 
-`RetainedLegacyLaunchCoordinator` binds an ephemeral opaque choice to the physical
-source, original service/data context, account, environment and configuration.
-Detached import publication and final original Launch admission use the same
-source queue, including direct service entry points. Private original installer,
-account, model and management ports supply dialog readiness and preparation;
-failed original reads clear readiness instead of consulting the selected Host.
-The capability is never stored in Team settings, roster data or launch history.
+Ordinary stopped Launch of a raw legacy Team uses the detached import conversation
+(`stoppedImport` / `importStoppedLegacyTeam`) and then opens the imported Host Team.
+If that Team is still running under the legacy runtime, or import refuses with
+`native-custody-unverified`, the Launch dialog shows a hold that asks the user to
+stop the Team first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. A
+member-settings relaunch of a not yet imported legacy Team holds the same way and
+asks for one ordinary Launch first. None of these holds dispatches a Launch. Stop
+of a live legacy Team remains available in Host mode.
 
-Project changes require the visible **Use this project** action. `rebind` captures
-fresh original ports under the same source fence and projects the new working
-directory into the saved request without changing the archive. Owned roster and
-Launch operations retain the original compare-and-swap checks and exact Main
-write witnesses. Connection/authentication mutations remain outside this temporary
-Launch choice; its captured management port exposes the original read/cancel work.
-
-The app shell supplies the original API getter to the public renderer
-`openRetainedLegacyLaunch` entrypoint. It runs only when creating a new intent;
-recovery and cleanup keep the captured transport.
-
-Open and rebind requests carry stable renderer intent IDs. A lost response retains
-the same transport and intent for explicit recovery. `closeIntent` can cancel an
-allocation whose scope ID was never received, while closing an old choice cannot
-close its replacement. Unknown candidate cleanup and unknown Team effects retain
-their Main reservation independently of the bounded cancellation-history cache.
-Context changes, dialog unmount and stale completions use the captured cleanup
-owner. They never switch to ambient transport or retry a native dispatch.
-
-The Electron `emulated-retained-original-ui` lane starts with an explicitly labeled
-TEST archive that has no native release receipt. It exercises the visible original
-choice, private readiness, one finite Launch/reply, original Main Stop and process
-absence. Main alone writes its lifecycle metadata. The fixture and validator do
-not qualify a historical donor frontend, real Claude/Codex execution, native session
-adoption, Windows release or multi-member migration. Unit and transport tests cover
-scope replacement, cancellation, source/account races and stale settings; actual
-Desktop acceptance requires a successful artifact from the current commit.
+`StoppedSourceOperationQueue` serializes import publication per physical source and
+seals at shutdown. Direct legacy service launches pass through
+`LegacyLaunchAdmission` (`src/main/services/runtime/LegacyLaunchAdmission.ts`):
+while a Host is selected it refuses them with reason `not-eligible`, and in the
+explicit legacy mode child spawns of an admitted launch stop once its admission is
+no longer current.
 
 ## Team session history
 
