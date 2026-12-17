@@ -6,6 +6,7 @@ import {
   decodeClaudeCloseDiagnostics,
   type OpenCodeCatalogDiagnostic,
 } from './decodeClaudeCloseDiagnostics';
+import { createRuntimeSourceTimingObserver } from './decodeRuntimeSourceTiming';
 
 /** The existing RPC UUID becomes observable only after original pending admission. */
 export function observeCapturedCatalogRequest(
@@ -54,7 +55,27 @@ export function observeCapturedCatalogRequest(
 }
 
 /** Existing private Host stderr framing; observations never participate in Host custody. */
-export function createCapturedHostDiagnostics(hostPid: () => number | undefined) {
+export function createCapturedHostDiagnostics(
+  hostPid: () => number | undefined
+): (chunk: Buffer) => void {
+  const close = decodeCapturedHostDiagnostics(hostPid);
+  // The Host emits runtime-source timing only under the same TEST opt-in.
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1') return close;
+  const sourceTiming = createRuntimeSourceTimingObserver((frame) => {
+    const pid = hostPid();
+    if (pid !== undefined)
+      createLogger('Host:RuntimeSourceTiming').diagnostic('Runtime source timing', {
+        ...frame,
+        hostPid: pid,
+      });
+  });
+  return (chunk) => {
+    close(chunk);
+    sourceTiming(chunk);
+  };
+}
+
+function decodeCapturedHostDiagnostics(hostPid: () => number | undefined) {
   return decodeClaudeCloseDiagnostics(
     (observation) => {
       createLogger('Host:ClaudeClose').diagnostic('Claude close stage', observation);
