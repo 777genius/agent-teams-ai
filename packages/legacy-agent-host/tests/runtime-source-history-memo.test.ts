@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  linkSync,
+  lstatSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -144,6 +153,15 @@ test('a racy runtime source index counts only with the exact bytes of its last c
   // Same inode, size and timestamps: only the bytes tell these rewrites apart.
   const restore = freezeFileTimes(path);
   t.after(restore);
+  // A full read holds an index readable by others or linked elsewhere; equal times cannot hide it.
+  chmodSync(path, 0o640);
+  assert.notEqual(index.stateSignature(), read);
+  chmodSync(path, 0o600);
+  assert.equal(index.stateSignature(), read);
+  linkSync(path, join(root, 'TEST-index-link'));
+  assert.notEqual(index.stateSignature(), read);
+  unlinkSync(join(root, 'TEST-index-link'));
+  assert.equal(index.stateSignature(), read);
   rewriteInPlace(path, document.replace('"current":', '"current": '));
   assert.equal(index.stateSignature(), undefined, 'the same document in other bytes is unread');
   index.read();

@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
-import { readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
+import { fileIdentity, readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
 import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { BigIntStats } from 'node:fs';
@@ -81,6 +81,19 @@ const snapshotWindowMs = 3000;
 const racyWindowMs = 1000;
 const snapshotByteBudget = 2 * sourceReceiptBytes;
 const contentDigest = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+/** Touched so recently that a same-tick rewrite may not show in its timestamps yet. */
+const isRacy = (stat: BigIntStats): boolean =>
+  Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs;
+
+/** `decoded` while the racy file `stat` describes still holds exactly the bytes it digests. */
+function provenRacyContent(
+  path: string,
+  stat: BigIntStats,
+  decoded: string | undefined
+): string | undefined {
+  const bytes = decoded && readUnchangedFileBytes(path, stat, sourceReceiptBytes);
+  return bytes && contentDigest(bytes) === decoded ? decoded : undefined;
+}
 /** Instances built by this exact constructor. A subclass, Proxy or structural store is never one. */
 const genuineStores = new WeakSet<object>();
 
@@ -409,8 +422,9 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   /**
    * Identity of every receipt file currently in the store, or undefined when the directory cannot be
    * proven original or a file touched within the racy window does not still hold exactly the bytes
-   * this store last decoded from it. Equal signatures mean the same files with the same content; it
-   * costs one directory read and one lstat per file, plus one read of each file inside that window.
+   * this store last decoded from it. Equal signatures mean the same files with the same mode, links
+   * and content; it costs one directory read and one lstat per file, plus one read of each file
+   * inside that window.
    */
   stateSignature(): string | undefined {
     try {
@@ -420,13 +434,12 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         const path = join(this.#directory, name);
         const stat = lstatSync(path, { bigint: true });
         if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
-        let part = `${name}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-        if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) {
+        let part = `${name}:${fileIdentity(stat)}`;
+        if (isRacy(stat)) {
           // Its timestamps cannot show a same-tick rewrite yet; only its exact decoded bytes can.
-          const decoded = this.#racyDigests.get(path);
-          const bytes = decoded && readUnchangedFileBytes(path, stat, sourceReceiptBytes);
-          if (!bytes || contentDigest(bytes) !== decoded) return undefined;
-          part += `:${decoded}`;
+          const content = provenRacyContent(path, stat, this.#racyDigests.get(path));
+          if (content === undefined) return undefined;
+          part += `:${content}`;
         }
         parts.push(part);
       }
@@ -478,7 +491,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     this.evictVerified(path);
     // A file touched within the racy window could still change inside one timestamp tick: never trust
     // its identity. Only the digest of the exact bytes just decoded is kept, for stateSignature.
-    if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) {
+    if (isRacy(stat)) {
       this.#racyDigests.set(path, contentDigest(bytes));
       return;
     }

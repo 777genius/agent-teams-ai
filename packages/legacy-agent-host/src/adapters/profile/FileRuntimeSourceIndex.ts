@@ -31,7 +31,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
-import { readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
+import { fileIdentity, readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
 import { passObservation, verificationBarrier, verificationInterval } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -317,8 +317,9 @@ export class FileRuntimeSourceIndex {
   }
 
   /**
-   * Identity of the index file as it is now, or undefined when it was touched within the racy window
-   * and does not still hold exactly the bytes of the last completed read.
+   * Identity of the index file as it is now (with its mode and links), or undefined when it was
+   * touched within the racy window and does not still hold exactly the bytes of the last completed
+   * read.
    */
   stateSignature(): string | undefined {
     try {
@@ -335,7 +336,7 @@ export class FileRuntimeSourceIndex {
         content = `:${decoded.digest}`;
       }
       this.check();
-      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}${content}`;
+      return `${fileIdentity(stat)}${content}`;
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : undefined;
     }

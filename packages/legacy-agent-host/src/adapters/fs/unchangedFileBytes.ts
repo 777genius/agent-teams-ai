@@ -1,21 +1,29 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 
-function sameFile(expected: BigIntStats, actual: BigIntStats): boolean {
-  return (
-    actual.isFile() &&
-    actual.dev === expected.dev &&
-    actual.ino === expected.ino &&
-    actual.size === expected.size &&
-    actual.mtimeNs === expected.mtimeNs &&
-    actual.ctimeNs === expected.ctimeNs
-  );
+/**
+ * Every stat field a full read checks or that a write changes: the file, its mode and link count
+ * (a same-tick chmod or link may leave the timestamps unchanged), its size and its timestamps.
+ */
+export function fileIdentity(stat: BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.mode}:${stat.nlink}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
+
+function sameFile(expected: BigIntStats, actual: BigIntStats): boolean {
+  return actual.isFile() && fileIdentity(actual) === fileIdentity(expected);
+}
+
+// A path swapped for a FIFO must not block the open before fstat can reject it (POSIX only).
+const readFlags =
+  constants.O_RDONLY |
+  (constants.O_NOFOLLOW ?? 0) |
+  (process.platform === 'win32' ? 0 : constants.O_NONBLOCK);
 
 /**
  * The exact bytes of the regular file that `before` (a bigint lstat of `path`) describes, or
  * undefined when the opened file is not that file, it changed while being read, it exceeds
- * `maximumBytes` or anything fails. Read-only, follows no symlink and never throws.
+ * `maximumBytes` or anything fails. Read-only, follows no symlink, never blocks on a FIFO and
+ * never throws.
  */
 export function readUnchangedFileBytes(
   path: string,
@@ -27,7 +35,7 @@ export function readUnchangedFileBytes(
   let fd: number | undefined;
   let bytes: Buffer | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    fd = openSync(path, readFlags);
     if (sameFile(before, fstatSync(fd, { bigint: true }))) {
       const buffer = Buffer.alloc(Number(before.size) + 1);
       let length = 0,
