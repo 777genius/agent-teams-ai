@@ -4,7 +4,7 @@ import {
   managementDigest,
   managementValuesEqual,
 } from '../../management/identity.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync,
   constants,
@@ -21,6 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
 import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { BigIntStats } from 'node:fs';
@@ -79,6 +80,7 @@ interface VerifiedCommand {
 const snapshotWindowMs = 3000;
 const racyWindowMs = 1000;
 const snapshotByteBudget = 2 * sourceReceiptBytes;
+const contentDigest = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 /** Instances built by this exact constructor. A subclass, Proxy or structural store is never one. */
 const genuineStores = new WeakSet<object>();
 
@@ -92,6 +94,9 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   // Per-instance, in memory only: a new store (Host restart, new writer lease, other directory) starts empty.
   readonly #verified = new Map<string, VerifiedCommand>();
   #verifiedBytes = 0;
+  // SHA-256 of the exact bytes last decoded from a receipt that was then inside the racy window, by
+  // path. Read only by stateSignature, and only while the file still holds exactly those bytes.
+  readonly #racyDigests = new Map<string, string>();
 
   /**
    * True only for an exact instance of this class that still runs nothing but this module's code
@@ -386,7 +391,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         decoded = { path, bytes, value: storedCommandSchema.parse(body) };
       }
       const result = copy ? structuredClone(decoded.value) : decoded.value;
-      this.rememberVerified(path, before, decoded.value);
+      this.rememberVerified(path, before, decoded.value, bytes);
       completed = [decoded];
       const retained = previous.find((entry) => entry.path !== path);
       if (retained && retained.bytes.length + decoded.bytes.length <= sourceReceiptBytes)
@@ -402,19 +407,28 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     }
   }
   /**
-   * Identity of every receipt file currently in the store, or undefined when any file was touched
-   * within the racy window or the directory cannot be proven original. Equal signatures mean the
-   * same files with the same content; it costs one directory read and one lstat per file.
+   * Identity of every receipt file currently in the store, or undefined when the directory cannot be
+   * proven original or a file touched within the racy window does not still hold exactly the bytes
+   * this store last decoded from it. Equal signatures mean the same files with the same content; it
+   * costs one directory read and one lstat per file, plus one read of each file inside that window.
    */
   stateSignature(): string | undefined {
     try {
       this.checkDirectory();
       const parts: string[] = [];
       for (const name of readdirSync(this.#directory).sort()) {
-        const stat = lstatSync(join(this.#directory, name), { bigint: true });
+        const path = join(this.#directory, name);
+        const stat = lstatSync(path, { bigint: true });
         if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
-        if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) return undefined;
-        parts.push(`${name}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`);
+        let part = `${name}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+        if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) {
+          // Its timestamps cannot show a same-tick rewrite yet; only its exact decoded bytes can.
+          const decoded = this.#racyDigests.get(path);
+          const bytes = decoded && readUnchangedFileBytes(path, stat, sourceReceiptBytes);
+          if (!bytes || contentDigest(bytes) !== decoded) return undefined;
+          part += `:${decoded}`;
+        }
+        parts.push(part);
       }
       this.checkDirectory();
       return parts.join('|');
@@ -455,10 +469,19 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       entry.ctimeNs === stat.ctimeNs
     );
   }
-  private rememberVerified(path: string, stat: BigIntStats, value: StoredCommand): void {
-    // A file touched within the racy window could still change inside one timestamp tick: never trust it.
-    if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) return;
+  private rememberVerified(
+    path: string,
+    stat: BigIntStats,
+    value: StoredCommand,
+    bytes: Buffer
+  ): void {
     this.evictVerified(path);
+    // A file touched within the racy window could still change inside one timestamp tick: never trust
+    // its identity. Only the digest of the exact bytes just decoded is kept, for stateSignature.
+    if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) {
+      this.#racyDigests.set(path, contentDigest(bytes));
+      return;
+    }
     if (this.#verifiedBytes + Number(stat.size) > snapshotByteBudget) return;
     this.#verified.set(path, {
       dev: stat.dev,
@@ -473,6 +496,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     this.#verifiedBytes += Number(stat.size);
   }
   private evictVerified(path: string): void {
+    this.#racyDigests.delete(path);
     const entry = this.#verified.get(path);
     if (!entry) return;
     this.#verified.delete(path);
@@ -480,12 +504,13 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   }
   private pruneVerified(names: readonly string[]): void {
     const present = new Set(names.map((name) => join(this.#directory, name)));
-    for (const path of this.#verified.keys())
+    for (const path of [...this.#verified.keys(), ...this.#racyDigests.keys()])
       if (!present.has(path)) this.evictVerified(path);
   }
   private dropVerified(): void {
     this.#verified.clear();
     this.#verifiedBytes = 0;
+    this.#racyDigests.clear();
   }
   private checkDirectory(): void {
     const stat = lstatSync(this.#directory);

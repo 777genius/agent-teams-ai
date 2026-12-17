@@ -31,6 +31,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
 import { passObservation, verificationBarrier, verificationInterval } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -287,7 +288,8 @@ export class FileRuntimeSourceIndex {
   private readonly directory: string;
   private readonly identity: { dev: number; ino: number };
   private observedDigest: string | undefined;
-  // One bounded decode only. Every use still opens and reads the original file.
+  // One bounded decode only, of the last completed read. Every use still opens and reads the
+  // original file and compares its bytes.
   private decoded: DecodedIndex | undefined;
 
   constructor(
@@ -314,16 +316,26 @@ export class FileRuntimeSourceIndex {
     this.identity = { dev: stat.dev, ino: stat.ino };
   }
 
-  /** Identity of the index file as it is now, or undefined when it was touched within the racy window. */
+  /**
+   * Identity of the index file as it is now, or undefined when it was touched within the racy window
+   * and does not still hold exactly the bytes of the last completed read.
+   */
   stateSignature(): string | undefined {
     try {
       this.check();
-      const stat = lstatSync(join(this.directory, 'index.json'), { bigint: true });
+      const path = join(this.directory, 'index.json');
+      const stat = lstatSync(path, { bigint: true });
       if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
-      if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < SIGNATURE_RACY_WINDOW_MS)
-        return undefined;
+      let content = '';
+      if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < SIGNATURE_RACY_WINDOW_MS) {
+        // Its timestamps cannot show a same-tick rewrite yet; only its exact decoded bytes can.
+        const decoded = this.decoded;
+        const bytes = decoded && readUnchangedFileBytes(path, stat, maximumBytes);
+        if (!decoded || !bytes?.equals(decoded.bytes)) return undefined;
+        content = `:${decoded.digest}`;
+      }
       this.check();
-      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}${content}`;
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : undefined;
     }
