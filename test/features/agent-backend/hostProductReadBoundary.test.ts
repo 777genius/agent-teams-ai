@@ -21,6 +21,8 @@ function deferred<T>() {
 const handle = { handleId: 'TEST-original-owner' },
   key = hostTeamSelectionKey(handle.handleId),
   revision = 'a'.repeat(64);
+/** A genuine effect the fixture holds in flight until `effect` resolves. */
+const GATED_EFFECT = 'TEST-gated-effect';
 const settings = {
   autoAllowAll: false,
   autoAllowFileEdits: false,
@@ -32,7 +34,9 @@ function fixture() {
   const policy = deferred<void>(),
     policyStarted = deferred<void>(),
     reading = deferred<void>(),
-    releaseRead = deferred<void>();
+    releaseRead = deferred<void>(),
+    effect = deferred<void>(),
+    effectStarted = deferred<void>();
   const snapshot: BackendTeamSnapshot = {
     teamName: 'TEST-team',
     revision,
@@ -50,6 +54,11 @@ function fixture() {
       return { state: 'ready', bindings: [{ handle, label: 'TEST-team', members: [] }] };
     }),
     invoke: vi.fn<AgentBackendApi['invoke']>(async (request) => {
+      if (request.commandId === GATED_EFFECT) {
+        effectStarted.resolve();
+        await effect.promise;
+        return { ok: false, code: 'hold', outcome: 'unknown' };
+      }
       if (request.operation === 'runtime.approval.settings.update') {
         policyStarted.resolve();
         await policy.promise;
@@ -101,6 +110,8 @@ function fixture() {
     policyStarted,
     reading,
     releaseRead,
+    effect,
+    effectStarted,
     revoke: () => {
       current = false;
     },
@@ -205,6 +216,31 @@ describe('original Team selection while approval settings synchronize', () => {
     const rejected = expect(pending).rejects.toThrow('mutation boundary');
     await f.reading.promise;
     await f.api.backend.invoke(request);
+    f.releaseRead.resolve();
+    await rejected;
+  });
+  it('ends discovery and refuses a product read that began while a genuine effect was in flight', async () => {
+    const f = fixture(),
+      effect = f.api.backend.invoke({
+        handle,
+        commandId: GATED_EFFECT,
+        operation: 'task.assign',
+        payload: { taskId: 'TEST-task', owner: 'lead' },
+      });
+    await f.effectStarted.promise;
+    const pending = f.api.teams.getData(key),
+      rejected = expect(pending).rejects.toThrow('mutation boundary');
+    await f.reading.promise;
+    const release = f.holdDiscovery();
+    const discoveries = vi.mocked(f.source.getConnections).mock.calls.length;
+    const during = f.api.backend.observeConnections!();
+    f.effect.resolve();
+    await effect;
+    // Both reads began after the effect was dispatched, so only its completion can end them.
+    const after = f.api.backend.observeConnections!();
+    expect(f.source.getConnections).toHaveBeenCalledTimes(discoveries + 2);
+    release();
+    await Promise.all([during, after]);
     f.releaseRead.resolve();
     await rejected;
   });
