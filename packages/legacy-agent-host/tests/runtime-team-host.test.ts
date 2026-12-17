@@ -27,7 +27,8 @@ import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
-import { RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import { RuntimeOpenPreparation, RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import { noteOriginalWrite } from '../dist/adapters/fs/verificationPass.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamOwner } from '../dist/team/TeamOwner.js';
 import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
@@ -1545,6 +1546,194 @@ for (const fileVersion of [1, 2] as const)
   });
 
 
+
+/**
+ * A retained launch loads its record before, inside and after the body of each Team fence it opens,
+ * and every load checks its retained captures before and after reading the record: 6 physical
+ * checks per fence. Inside one OpenCode preparation step (assertPreparationCurrent) the loads of one
+ * fence body share one physical check (originalCheckRegion.ts); nothing else shares.
+ */
+const CHECKS_PER_STEP_FENCE = 1;
+/** A step joined to its launch attempt reads readiness, then the attempt's activity and launch. */
+const CHECKS_PER_PREPARATION_STEP = 3;
+/** Every Team fence outside a step, including each closing check before claim, checks every load. */
+const CHECKS_PER_UNSHARED_FENCE = 6;
+
+/** Open, checkpoint and Stop the actual inline-key OpenCode member, then restart the Host: its launch
+ * is retained, so the cold restore prepares against the retained launch record. */
+async function retainedOpenCodeRestore(t: TestContext) {
+  const f = await openCodeInitialFixture(t, {
+    key: 'TEST-retained-step-inline-key',
+    onOpen(context) {
+      assert.ok(context.preparedOpenCodeAccount?.configuration);
+      context.preparedOpenCodeAccount.configuration.bindRunningSession();
+    },
+  });
+  const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const context = f.contexts[0]!, account = context.preparedOpenCodeAccount, binding = context.preparedOpenCodeBinding;
+  const scopeDigest = account?.nativeCredentialScopeDigest, credential = account?.credential;
+  assert.ok(binding); assert.ok(scopeDigest); assert.ok(credential);
+  const native = controlledOpenCodeCheckpoint();
+  f.session().checkpoint = () => captureOpenCodeV2EmbeddedCheckpoint({ result: { ok: true, value: native },
+    binding, credential, nativeSessionId: native.nativeSessionId, scopeDigest });
+  const checkpoint = await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-retained-step' }) as {
+    ok: boolean; value: { status: string; reference: string } };
+  assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');
+  assert.equal((await f.rpc('runtime.stop', f.target) as { ok: boolean }).ok, true);
+  const launch = await f.rpc('team.launch.read', {}) as { ok: boolean; value: { launchId: string } };
+  assert.equal(launch.ok, true);
+  await f.restart();
+  const sourceRecords = () => new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
+  return { f, retained: launch.value.launchId, sourceRecords,
+    restore: () => f.rpc('runtime.restore', { ...f.target, expectedGeneration: f.runtimeBinding.generation,
+      reference: checkpoint.value.reference }, { commandId: 'TEST-retained-step-restore' }) as Promise<{ ok: boolean }> };
+}
+
+type RetainedFence = { checks: number; step: boolean; commit: boolean; readiness: boolean };
+/**
+ * Count the physical capture checks of one retained launch per outermost Team fence (its launch
+ * authority), noting whether a preparation step or the Runtime claim commit opened that fence.
+ * Steps are counted by their single pending Runtime check, `attempt` when joined to the launch.
+ */
+function observeRetainedChecks(t: TestContext, retained: string,
+  afterCheck?: (fence: RetainedFence | undefined, index: number) => void, lost?: () => boolean) {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  t.after(() => { Error.stackTraceLimit = limit; });
+  // Only the step of prepareRuntimeOpenCodeMember; a source calling it through its options object
+  // names the frame `Object.assertPreparationCurrent`.
+  const inStep = (stack: string) =>
+    /\bat (?:Object\.)?assertPreparationCurrent \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u.test(stack);
+  const fences: RetainedFence[] = [], steps: { attempt: boolean }[] = [];
+  const refusals: { fence: RetainedFence | undefined; index: number; step: boolean }[] = [];
+  let fence: RetainedFence | undefined, checking = 0;
+  const withLaunchAuthority = TeamOwner.prototype.withLaunchAuthority;
+  t.mock.method(TeamOwner.prototype, 'withLaunchAuthority', function (
+    this: TeamOwner, ...args: Parameters<TeamOwner['withLaunchAuthority']>
+  ) {
+    if (fence) return withLaunchAuthority.apply(this, args);
+    const stack = new Error().stack ?? '';
+    const opened: RetainedFence = fence = { checks: 0, step: inStep(stack),
+      commit: /\bat RuntimeOpenPreparation\.commit \(/u.test(stack),
+      readiness: /\bat TeamLaunchOwner\.readModelReadiness \(/u.test(stack) };
+    try {
+      return withLaunchAuthority.apply(this, args);
+    } finally {
+      fence = undefined;
+      if (opened.checks) fences.push(opened);
+    }
+  });
+  const assertOriginals = RuntimeTeamCaptures.prototype.assertOriginals;
+  t.mock.method(RuntimeTeamCaptures.prototype, 'assertOriginals', function (
+    this: RuntimeTeamCaptures, ...args: Parameters<RuntimeTeamCaptures['assertOriginals']>
+  ) {
+    if (args[1] !== retained) return assertOriginals.apply(this, args);
+    if (fence) fence.checks++;
+    try {
+      // A lost capture is found by the physical check; a shared verdict never reaches it.
+      if (lost?.()) throw new TeamLaunchError('hold', 'original-lost');
+      checking++;
+      try {
+        assertOriginals.apply(this, args);
+      } finally {
+        checking--;
+      }
+    } catch (error) {
+      refusals.push({ fence: fence && { ...fence }, index: fences.length, step: inStep(new Error().stack ?? '') });
+      throw error;
+    }
+    afterCheck?.(fence, fences.length);
+  });
+  const prototype = RuntimeOpenPreparation.prototype as unknown as { assertPending(...args: unknown[]): unknown };
+  const assertPending = prototype.assertPending;
+  t.mock.method(prototype, 'assertPending', function (this: unknown, ...args: unknown[]) {
+    if (inStep(new Error().stack ?? '')) steps.push({ attempt: args[1] !== undefined });
+    return assertPending.apply(this, args);
+  });
+  return { fences, steps, refusals, current: () => fence, checking: () => checking > 0 };
+}
+
+test('a retained OpenCode restore checks captures once per step fence and fully before claim',
+  // One Open, Checkpoint, Stop, cold restart and one restore under its own 30s operation budget.
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const observed = observeRetainedChecks(t, r.retained);
+    const resumed = await r.restore();
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(r.f.opens(), 2);
+    const { fences, steps } = observed;
+    const stepFences = fences.filter(row => row.step), closing = fences.filter(row => row.commit);
+    const joined = steps.filter(row => row.attempt).length;
+    t.diagnostic('retained restore: ' + JSON.stringify({ steps: steps.length, joined, stepFences: stepFences.length,
+      closing: closing.map(row => row.checks), other: fences.filter(row => !row.step && !row.commit).length }));
+    assert.ok(joined >= 10, 'the cold restore runs its preparation steps against the retained launch');
+    assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE],
+      'every Team fence body of a step checks the retained captures physically exactly once');
+    // A step before the readiness original is captured has no readiness read: one fence fewer.
+    assert.equal(stepFences.reduce((sum, row) => sum + row.checks, 0),
+      CHECKS_PER_PREPARATION_STEP * joined + (CHECKS_PER_PREPARATION_STEP - 1) * (steps.length - joined),
+      'one preparation step checks the retained captures once per Team fence it opens');
+    assert.ok(closing.length > 0, 'the claim commit rechecks the retained launch');
+    assert.ok(closing.every(row => !row.step && row.checks === CHECKS_PER_UNSHARED_FENCE),
+      'each closing check before claim checks the captures at every load, unshared');
+    assert.ok(fences.every(row => row.step || row.checks >= CHECKS_PER_UNSHARED_FENCE),
+      'no Team fence outside a step shares a capture check');
+  });
+
+test('a retained capture lost inside a preparation step is refused by that step before claim',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const before = r.sourceRecords();
+    // Lose the retained captures right after the physical check that opens the readiness read of
+    // a steady step: the rest of that fence body shares it, the next fence must check again.
+    let lost = false, readiness = 0, lostAt: number | undefined;
+    const observed = observeRetainedChecks(t, r.retained, (fence, index) => {
+      if (!lost && fence?.step && fence.readiness && fence.checks === 1 && ++readiness === 10) {
+        lost = true;
+        lostAt = index;
+      }
+    }, () => lost);
+    const resumed = await r.restore() as { ok: boolean; value?: { phase: string; nativeReady: boolean } };
+    assert.equal(lost, true);
+    // The acknowledged restore projects the refused preparation as an unopened member.
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(resumed.value?.phase, 'unopened'); assert.equal(resumed.value?.nativeReady, false);
+    const [refusal] = observed.refusals;
+    assert.ok(refusal, 'a physical check refuses the lost captures');
+    assert.equal(refusal.index, lostAt! + 1, 'the next Team fence of the launch checks physically');
+    assert.equal(refusal.step, true, 'the same preparation step refuses');
+    assert.equal(refusal.fence?.readiness, false, 'before any later step reads readiness again');
+    assert.equal(r.f.opens(), 1, 'no native factory is reached');
+    assert.deepEqual(r.sourceRecords(), before, 'no Runtime intent or generation is published');
+  });
+
+test('an effect between two capture checks of one step fence forces the next check physically',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const observed = observeRetainedChecks(t, r.retained);
+    // One in-process authority write between the two checks of the first record load of each step
+    // fence; the physical check reads that record too, so a write there would only test publication.
+    const path = 'launches/' + runtimeDigest(r.retained) + '.json', written = new WeakSet<RetainedFence>();
+    const read = TeamOwnerStore.prototype.read;
+    t.mock.method(TeamOwnerStore.prototype, 'read', function (
+      this: TeamOwnerStore, ...args: Parameters<TeamOwnerStore['read']>
+    ) {
+      const fence = observed.current();
+      if (args[0] === path && fence?.step && fence.checks === 1 && !observed.checking() && !written.has(fence)) {
+        written.add(fence);
+        noteOriginalWrite();
+      }
+      return read.apply(this, args);
+    } as TeamOwnerStore['read']);
+    const resumed = await r.restore();
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    const stepFences = observed.fences.filter(row => row.step);
+    assert.ok(stepFences.length >= 30);
+    assert.ok(stepFences.every(row => written.has(row)));
+    assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE + 1],
+      'the check after the write checks physically; only the loads after it share again');
+  });
 
 test('a cold protected absent-key consumer reaches the actual Runtime factory without new readiness admission',
   { timeout: 30000 }, async t => {
