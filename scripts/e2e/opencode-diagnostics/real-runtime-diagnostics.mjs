@@ -281,6 +281,40 @@ const claudeCodes = new Set([
 ]);
 
 /** Validate existing Claude records, then omit every private join hash. */
+// Closed Create check vocabulary, kept in sync with src/main/composition/reportCreateCheckRefusal.ts.
+const createCheckStages = new Set(['capture', 'draft', 'prepare', 'create', 'submit']);
+const createCheckDetailReasons = new Set([
+  'invalid',
+  'conflict',
+  'busy',
+  'held',
+  'hold',
+  'unavailable',
+  'invalid-binding',
+  'binding-conflict',
+  'budget-blocked',
+  'shutting-down',
+  'forbidden',
+  'protocol-error',
+  'transport-closed',
+  'request-timeout',
+  'capacity-exceeded',
+  'remote-error',
+  'remote-rejected',
+]);
+const createCheckDetailSites = new Set([
+  'unknown',
+  'sender-current',
+  'registry',
+  'capture-target',
+  'source-refresh',
+  'runtime-transport',
+  'configured-draft',
+  'model-preparation',
+  'create-request',
+  'creation-scope',
+]);
+
 function projectClaudeStage(row) {
   if (
     row?.v !== 1 ||
@@ -600,30 +634,9 @@ export async function readCreateCheckDiagnostics(userData) {
                 (Number.isSafeInteger(value.elapsedMs) &&
                   value.elapsedMs >= 0 &&
                   value.elapsedMs <= 86_400_000)) &&
-              ['capture', 'draft', 'prepare'].includes(value.stage) &&
-              [
-                'invalid',
-                'conflict',
-                'busy',
-                'held',
-                'hold',
-                'unavailable',
-                'invalid-binding',
-                'binding-conflict',
-                'budget-blocked',
-                'shutting-down',
-                'forbidden',
-              ].includes(value.reason) &&
-              [
-                'unknown',
-                'sender-current',
-                'registry',
-                'capture-target',
-                'source-refresh',
-                'runtime-transport',
-                'configured-draft',
-                'model-preparation',
-              ].includes(value.site)
+              createCheckStages.has(value.stage) &&
+              createCheckDetailReasons.has(value.reason) &&
+              createCheckDetailSites.has(value.site)
             ) {
               receipt.createCheckDetails.push({
                 stage: value.stage,
@@ -653,7 +666,7 @@ export async function readCreateCheckDiagnostics(userData) {
             typeof value !== 'object' ||
             Array.isArray(value) ||
             Object.keys(value).sort().join(',') !== 'reason,stage' ||
-            !['capture', 'draft', 'prepare'].includes(value.stage) ||
+            !createCheckStages.has(value.stage) ||
             !['invalid', 'conflict', 'busy', 'held', 'hold', 'unavailable'].includes(value.reason)
           )
             continue;

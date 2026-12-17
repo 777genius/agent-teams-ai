@@ -356,6 +356,7 @@ export async function createDesktopCapturedTeam(
       request,
     });
   } catch (error) {
+    reportCreateCheckRefusal(submitted ? 'submit' : 'create', error);
     if (!submitted) throw new TeamCreationRefusal('unavailable', 'not-dispatched');
     throw error;
   }

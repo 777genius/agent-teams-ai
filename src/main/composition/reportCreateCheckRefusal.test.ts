@@ -69,6 +69,28 @@ it('retains preparation elapsed time only as a bounded whole millisecond count',
   expect(rows.at(-1)?.args[1]).toMatchObject({ elapsedMs: null });
 });
 
+it('keeps Create action details on their own bound with closed Host client codes', () => {
+  for (const [stage, code, frame, site] of [
+    ['create', 'invalid-binding', 'createLaunchedHostTeam', 'create-request'],
+    ['create', 'TEST-private-code', 'captureCreationScope$1', 'creation-scope'],
+    ['submit', 'request-timeout', 'CapturedHostClient.request', 'unknown'],
+  ] as const) {
+    const error = Object.assign(new Error('TEST-private'), { code });
+    error.stack = 'TEST-private\n    at ' + frame + ' (TEST-private-path:1:2)';
+    reportCreateCheckRefusal(stage, error);
+    expect(rows.at(-1)?.args).toEqual([
+      'Create check detail',
+      {
+        stage,
+        reason: code === 'TEST-private-code' ? 'unavailable' : code,
+        site,
+        elapsedMs: null,
+      },
+    ]);
+  }
+  expect(JSON.stringify(rows)).not.toContain('TEST-private');
+});
+
 it('does not invoke a code getter or retain a failed stack formatter', () => {
   let getters = 0;
   let stackGetters = 0;
@@ -105,7 +127,10 @@ it('contains sink failures and bounds details without changing ordinary refusal 
     removeBrokenSink();
   }
   const details = rows.filter((row) => row.args[0] === 'Create check detail');
-  expect(rows.filter((row) => row.args[0] === 'Create check detail')).toHaveLength(8);
-  expect(rows.filter((row) => row.args[0] === 'Create check')).toHaveLength(39);
+  const checkDetails = details.filter(
+    (row) => !['create', 'submit'].includes((row.args[1] as { stage: string }).stage)
+  );
+  expect(checkDetails).toHaveLength(8);
+  expect(rows.filter((row) => row.args[0] === 'Create check')).toHaveLength(42);
   expect(JSON.stringify(details)).not.toContain('TEST-private');
 });

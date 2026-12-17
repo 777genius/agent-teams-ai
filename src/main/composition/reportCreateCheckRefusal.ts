@@ -5,8 +5,11 @@ import { readStackFunctionNames } from '../../shared/utils/stackFunctionNames';
 // adds bounded refusal detail. Only closed codes and function categories reach
 // the sink; errors, stacks, source identities and paths are never retained.
 
-/** CreateCheckStage identifies the existing foreground preparation boundary. */
-export type CreateCheckStage = 'capture' | 'draft' | 'prepare';
+/**
+ * CreateCheckStage identifies the foreground boundary that refused: the existing preparation
+ * stages, then the Create action itself before (`create`) or after (`submit`) its Host submit.
+ */
+export type CreateCheckStage = 'capture' | 'draft' | 'prepare' | 'create' | 'submit';
 /** CreateCheckSite identifies one allowlisted caller in a refused preparation. */
 type CreateCheckSite =
   | 'unknown'
@@ -16,12 +19,16 @@ type CreateCheckSite =
   | 'source-refresh'
   | 'runtime-transport'
   | 'configured-draft'
-  | 'model-preparation';
+  | 'model-preparation'
+  | 'create-request'
+  | 'creation-scope';
 /** Process-local detail observations are bounded independently of ordinary refusal rows. */
 let detailObservations = 0;
+/** Create action details keep their own bound, so earlier check refusals cannot starve them. */
+let createDetailObservations = 0;
 /** Stack frames inspected for one refusal site. */
 const MAX_SITE_FRAMES = 32;
-/** Closed routing codes contain no user or source values. */
+/** Closed routing and Host client codes contain no user or source values. */
 const detailReasons = new Set([
   'invalid',
   'conflict',
@@ -34,6 +41,12 @@ const detailReasons = new Set([
   'budget-blocked',
   'shutting-down',
   'forbidden',
+  'protocol-error',
+  'transport-closed',
+  'request-timeout',
+  'capacity-exceeded',
+  'remote-error',
+  'remote-rejected',
 ]);
 
 /** Classify only native stack function tokens; unrecognized frames remain unknown. */
@@ -50,6 +63,8 @@ function refusalSite(error: unknown): CreateCheckSite {
       return 'runtime-transport';
     if (matches('captureConfiguredHostTeamDraft')) return 'configured-draft';
     if (matches('prepareCreatedHostTeam')) return 'model-preparation';
+    if (matches('createLaunchedHostTeam')) return 'create-request';
+    if (matches('captureCreationScope')) return 'creation-scope';
   } catch {
     // A stack formatter cannot replace the original refusal or affect admission.
   }
@@ -87,7 +102,9 @@ export function reportCreateCheckRefusal(
     return;
   }
   try {
-    if (detailObservations++ >= 8) return;
+    if (stage === 'create' || stage === 'submit') {
+      if (createDetailObservations++ >= 8) return;
+    } else if (detailObservations++ >= 8) return;
     logger.diagnostic('Create check detail', {
       stage,
       reason: typeof code === 'string' && detailReasons.has(code) ? code : 'unavailable',
