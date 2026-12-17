@@ -78,7 +78,8 @@ const indexSchema = z
       .max(256),
   })
   .strict();
-const mixedIndexSchema = indexSchema
+/** The generation the Host writes once a protected source exists; legacy rows stay as they were. */
+export const mixedRuntimeSourceIndexSchema = indexSchema
   .extend({
     schemaVersion: z.literal(2),
     records: z
@@ -86,7 +87,7 @@ const mixedIndexSchema = indexSchema
       .max(1024),
   })
   .strict();
-type SourceIndex = z.infer<typeof indexSchema> | z.infer<typeof mixedIndexSchema>;
+type SourceIndex = z.infer<typeof indexSchema> | z.infer<typeof mixedRuntimeSourceIndexSchema>;
 type DecodedIndex = { bytes: Buffer; digest: string; value: SourceIndex };
 const maximumBytes = 8 * 1024 * 1024;
 const held = (): never => {
@@ -104,7 +105,7 @@ function publication(record: ProtectedRuntimeSourceRecord): ProtectedRuntimeSour
 
 /** One ordered graph over actual rows; the returned tails are only a validation view. */
 function validateMixedGraph(
-  index: z.infer<typeof mixedIndexSchema>,
+  index: z.infer<typeof mixedRuntimeSourceIndexSchema>,
   visit?: (record: ProtectedRuntimeSourceRecord, previous: RuntimeSourceRecord | undefined) => void
 ): void {
   const tails = new Map<string, RuntimeSourceRecord>();
@@ -199,7 +200,7 @@ function validateMixedHistoryWith(
     typeof createStoredRuntimeSourcePublicationChecks
   >['validateProtectedRelation']
 ): void {
-  const index = mixedIndexSchema.parse(raw);
+  const index = mixedRuntimeSourceIndexSchema.parse(raw);
   const receipts = new Map(
     index.records.map((record) => [record.commandId, commands.read(record.commandId)])
   );
@@ -235,6 +236,44 @@ function validateMixedHistoryWith(
           }
     );
   });
+}
+
+/**
+ * The Host's complete check of one parsed index document: body digest, the schema of its
+ * declared generation, unique rows, the revision graph and every current pointer. Pure, with no
+ * file or store access, so a bounded external reader applies exactly the Host rules.
+ */
+export function decodeRuntimeSourceIndex(document: unknown): { digest: string; value: SourceIndex } {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) held();
+  const { digest, ...body } = document as Record<string, unknown>;
+  const bodyDigest = runtimeDigest(body);
+  if (digest !== bodyDigest) held();
+  const parsed =
+    body.schemaVersion === 2
+      ? mixedRuntimeSourceIndexSchema.parse(body)
+      : indexSchema.parse(body);
+  if (
+    new Set(parsed.records.map((row) => row.revision)).size !== parsed.records.length ||
+    new Set(parsed.records.map((row) => row.commandId)).size !== parsed.records.length ||
+    new Set(parsed.current.map((row) => row.sourceId)).size !== parsed.current.length
+  )
+    held();
+  if (parsed.schemaVersion === 2) validateMixedGraph(parsed);
+  else
+    for (const record of parsed.records) {
+      const { revision, ...selection } = record;
+      if (revision !== runtimeDigest(selection)) held();
+    }
+  for (const pointer of parsed.current) {
+    const record = parsed.records.find((row) => row.revision === pointer.revision);
+    if (
+      !record ||
+      record.grant.targetId !== pointer.sourceId ||
+      record.commandId !== pointer.commandId
+    )
+      held();
+  }
+  return { digest: bodyDigest, value: parsed };
 }
 
 /** A file changed this recently could change again inside one timestamp tick. */
@@ -347,35 +386,8 @@ export class FileRuntimeSourceIndex {
   }
 
   private decode(bytes: Buffer): DecodedIndex {
-    const { digest, ...body } = JSON.parse(
-      new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    ) as Record<string, unknown>;
-    const bodyDigest = runtimeDigest(body);
-    if (digest !== bodyDigest) held();
-    const parsed =
-      body.schemaVersion === 2 ? mixedIndexSchema.parse(body) : indexSchema.parse(body);
-    if (
-      new Set(parsed.records.map((row) => row.revision)).size !== parsed.records.length ||
-      new Set(parsed.records.map((row) => row.commandId)).size !== parsed.records.length ||
-      new Set(parsed.current.map((row) => row.sourceId)).size !== parsed.current.length
-    )
-      held();
-    if (parsed.schemaVersion === 2) validateMixedGraph(parsed);
-    else
-      for (const record of parsed.records) {
-        const { revision, ...selection } = record;
-        if (revision !== runtimeDigest(selection)) held();
-      }
-    for (const pointer of parsed.current) {
-      const record = parsed.records.find((row) => row.revision === pointer.revision);
-      if (
-        !record ||
-        record.grant.targetId !== pointer.sourceId ||
-        record.commandId !== pointer.commandId
-      )
-        held();
-    }
-    return { bytes, digest: bodyDigest, value: parsed };
+    const document: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return { bytes, ...decodeRuntimeSourceIndex(document) };
   }
 
   publish(record: RuntimeSourceRecord, seedRevision: string): void {
@@ -400,7 +412,7 @@ export class FileRuntimeSourceIndex {
         ? record.predecessor.sourceId
         : undefined;
     const schemaVersion = index.schemaVersion === 2 || protectedInput ? 2 : 1;
-    const next = (schemaVersion === 2 ? mixedIndexSchema : indexSchema).parse({
+    const next = (schemaVersion === 2 ? mixedRuntimeSourceIndexSchema : indexSchema).parse({
       schemaVersion,
       records: [...index.records, selected],
       current: [

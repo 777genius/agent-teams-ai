@@ -1129,8 +1129,13 @@ jobs:
             if (skills) assert.ok(receipt.finalSentinelCensus.refusedInvocations.every(isSkillsMetadataRefusal), 'only exact original metadata refusals');
             else assert.deepEqual(receipt.finalSentinelCensus.refusedInvocations, []);
             // Provider-free original UI proofs may legitimately perform no sentinel calls.
+            // So may team-ui (no management or runtime provider is configured) and
+            // collaboration (the Host manages Claude, Codex and OpenCode, so Desktop has no
+            // unmanaged provider to version-check). They get the exact census against the
+            // original journal instead of a non-empty count.
             if (mode === 'task-board-ui' || mode === 'process-cold-ui' ||
-                mode === 'review-ui' || mode === 'review-readback-ui') {
+                mode === 'review-ui' || mode === 'review-readback-ui' ||
+                mode === 'team-ui' || mode === 'emulated-collaboration-ui') {
               const census = receipt.finalSentinelCensus;
               const log = join(root, 'sentinel-invocations.ndjson');
               assert.ok(lstatSync(log).isFile());
