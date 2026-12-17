@@ -699,6 +699,9 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       );
       const index = ports.read();
       for (const row of rows) {
+        // Load-bearing for the memo: the after-signature names the bytes this read decodes last, so
+        // a receipt that changed and came back between list and read (P, X, P) must hold here
+        // instead of remembering the listed X under P's signature.
         if (!isDeepStrictEqual(ports.commands.read(row.commandId), row)) held();
         if (row.selectionFingerprintKdf !== undefined) ports.validatePublication(row);
         if (

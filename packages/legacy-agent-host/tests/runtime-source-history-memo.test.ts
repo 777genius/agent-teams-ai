@@ -256,3 +256,51 @@ test('the history memo is never served for receipt content changed inside one ti
   history.assertCurrent();
   assert.equal(lists, 7);
 });
+
+test('a receipt that changed and came back between list and read is held, never remembered', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-history-aba-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new FileManagementCommandStore(root);
+  const index = new FileRuntimeSourceIndex(root, () => undefined);
+  const original = sourceReceipt('TEST-history');
+  const changed = { ...original, phase: 'verifying' as const, resourceHeld: true };
+  const path = join(root, 'management-commands', managementDigest(original.commandId) + '.json');
+  writeFileSync(path, receiptBytes(original), { mode: 0o600 });
+  insideRacyWindow(t, path);
+  const restore = freezeFileTimes(path);
+  t.after(restore);
+  let beforeList: (() => void) | undefined;
+  let afterList: (() => void) | undefined;
+  const memo: RuntimeSourceHistoryMemo = {};
+  const history = captureRuntimeSourceStructuralHistory({
+    commands: {
+      list: () => {
+        beforeList?.();
+        const rows = [...store.list()];
+        afterList?.();
+        return rows;
+      },
+      read: (commandId: string) => store.read(commandId),
+    },
+    read: () => index.read(),
+    stateSignature: () => {
+      const indexState = index.stateSignature();
+      const commandState = store.stateSignature();
+      return indexState === undefined || commandState === undefined
+        ? undefined
+        : `${indexState}#${commandState}`;
+    },
+    memo,
+    validatePublication: () => undefined,
+    assertOriginal: () => undefined,
+    loseOriginal: () => undefined,
+  });
+  history.assertCurrent();
+  assert.ok(memo.value, 'the original receipt is remembered');
+  // An expired snapshot makes the next check read in full under the still valid signature of P.
+  memo.at = 0;
+  beforeList = () => rewriteInPlace(path, receiptBytes(changed));
+  afterList = () => rewriteInPlace(path, receiptBytes(original));
+  assert.throws(() => history.assertCurrent(), { code: 'held' });
+  assert.equal(memo.value, undefined, 'the listed X is never remembered under the signature of P');
+});

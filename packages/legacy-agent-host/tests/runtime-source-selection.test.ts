@@ -3,6 +3,7 @@ import crypto, { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -23,6 +24,7 @@ import {
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
+import { freezeFileTimes, rewriteInPlace } from './fixtures/same-tick-rewrite.ts';
 import {
   PreparedRuntimeSourceSeed,
   PreparedRuntimeSourceSeeds,
@@ -573,6 +575,34 @@ test('warm source history reuses only publication decoding while every original 
     configurationCopies + 2,
     'each independent public read still returns its own publication copy'
   );
+});
+
+test('the production history signature reads a receipt rewritten inside one tick again', async (t) => {
+  const f = await published(t);
+  const path = join(f.root, 'management-commands', managementDigest(f.saved.commandId) + '.json');
+  const ctimeMs = Number(lstatSync(path, { bigint: true }).ctimeNs / 1_000_000n);
+  // Keep the receipt inside the racy window, where only its decoded bytes can prove it unchanged.
+  t.mock.method(Date, 'now', () => ctimeMs + 10);
+  const list = FileManagementCommandStore.prototype.list;
+  let lists = 0;
+  t.mock.method(FileManagementCommandStore.prototype, 'list', function (this: FileManagementCommandStore) {
+    lists++;
+    return list.call(this);
+  });
+  const first = await f.index.current({ grant: f.grant });
+  lists = 0;
+  assert.deepEqual(await f.index.current({ grant: f.grant }), first);
+  const unchanged = lists;
+  // Other bytes of the same receipt in the same inode, size and timestamps: every consumer accepts
+  // them, so only the content proof inside the signatures can see that the file changed.
+  const restore = freezeFileTimes(path);
+  t.after(restore);
+  const bytes = readFileSync(path, 'utf8');
+  assert.ok(bytes.startsWith('{\n  "'));
+  rewriteInPlace(path, '{ \n "' + bytes.slice('{\n  "'.length));
+  lists = 0;
+  assert.deepEqual(await f.index.current({ grant: f.grant }), first);
+  assert.ok(lists > unchanged, `a same-tick rewrite is read again (${lists} > ${unchanged})`);
 });
 
 test('publication decode never lends its first or later nested result to the caller', async (t) => {
