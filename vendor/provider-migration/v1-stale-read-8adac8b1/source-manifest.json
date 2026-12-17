@@ -397,7 +397,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts",
-    "sha256": "a6faab8f9583353dd6a9548ce07df4c7a0c6de6285ab92ef63e5e62e348f3205"
+    "sha256": "6bb54aa8cac1174459343d53844f2425e2416b53ac9cb2b22113d7f6a8f01954"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/input-window-capture.ts",
@@ -821,7 +821,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts",
-    "sha256": "2b93e830ed5b3e1972ed563c51d3eee1e5be20a89bffa8a99fa4eb4c63d20b12"
+    "sha256": "f480f087151d01f379d53b70ca634d6504b679f788f4ffe143a63471d9e4ba5b"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/driver-close.test.ts",
@@ -841,7 +841,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/stale-socket-read.test.ts",
-    "sha256": "4005e1a2fafa985b750fc6036385615b6bca1e445cf4fe93c6aeb2858c870fe5"
+    "sha256": "249cd9cb3166ff61aa990956446f27e32ae0aed77fdde43dad6b2c8143ecc98d"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/terminal-proof.test.ts",

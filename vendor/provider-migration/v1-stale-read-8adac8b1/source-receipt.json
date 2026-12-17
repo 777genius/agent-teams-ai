@@ -29,23 +29,23 @@
     },
     {
       "file": "provider-v1-stale-socket-read.patch",
-      "sha256": "833f04abae92a1fcb0bbcff0d8b87c2c859c98bdcfee88c7c2c14792f5ac61e0"
+      "sha256": "368faba9a20e118f72a9e1acbd4324b367ca5eac4ecfc983f110c43f53bcde15"
     }
   ],
-  "artifactSha256": "b837680eed2fcdf586da0075b001c15a5a30f9cf8512c04a5644485274943072",
-  "qualification": "pnpm check passed on Node24.21.0/pnpm11.18.0: both builds/typechecks,648 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive",
+  "artifactSha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd",
+  "qualification": "pnpm check passed on linux-x64 Node24.21.0/pnpm11.18.0: both builds/typechecks,651 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive. stale-socket-read, client-read-recovery and v1-wire-recovery also passed on linux-x64 Node26.12.1; stale-socket-read passed 10/10 on linux-x64 Node24.21.0 sharing one core with a busy loop and 10/10 on darwin-arm64 Node26.11.0, and failed on the six-patch base on both",
   "normalPack": true,
   "packedJsPatched": false,
   "toolchain": {
     "node": "24.21.0",
     "pnpm": "11.18.0"
   },
-  "sourceManifestSha256": "e669456af4dff2043357e1f4e14a67868a87f037ab5891103d2c3141891a9c71",
+  "sourceManifestSha256": "7cb40c97093f11cbf5ed78e61fd807a80255b25677c02bf840b7d49fcfe63e25",
   "packages": {
     "provider-implementations": {
       "file": "agent-teams-provider-implementations-0.0.0.tgz",
-      "sha256": "b837680eed2fcdf586da0075b001c15a5a30f9cf8512c04a5644485274943072",
-      "bytes": 198428
+      "sha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd",
+      "bytes": 198436
     }
   },
   "payloadDelta": [
@@ -63,5 +63,5 @@
     "matchedTrackedFiles": 279,
     "mismatches": []
   },
-  "observedAt": "2026-12-17T21:00:00+00:00"
+  "observedAt": "2026-12-17T21:55:00+00:00"
 }
