@@ -3379,6 +3379,77 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   assert.equal(preparations, 1); assert.equal(runs, 1); assert.equal(closes, 1);
 });
 
+test('configured OpenCode Launch adopts its selected profile before its local model preparation', async t => {
+  let preparations = 0, runs = 0;
+  const originalPrepare = ProviderManagementCoordinator.prototype.prepareTeamProbeAdmission;
+  const prepare: ProviderManagementCoordinator['prepareTeamProbeAdmission'] = async function (
+    this: ProviderManagementCoordinator, selected, input, assertOriginal, processOrigin, purpose, origin,
+    launcherSource, parentDeadlineMs
+  ) {
+    assert.equal(selected.provider, 'opencode');
+    const admitted = await originalPrepare.call(
+      this, selected, input, assertOriginal, processOrigin, purpose, origin, launcherSource, parentDeadlineMs
+    );
+    const prepareProbe: typeof admitted.prepare = (input, isCurrent, purpose, origin) => {
+      const native = admitted.prepare(input, isCurrent, purpose, origin);
+      preparations++;
+      assert.equal(isCurrent(), true);
+      assert.equal(input.providerId, 'test-local');
+      assert.equal(input.modelId, 'TEST-model');
+      assert.equal(purpose, 'native-local-readiness-v1');
+      assert.equal(origin?.workspaces[0]?.path, selected.cwd);
+      return { timeoutMs: 30000,
+        run: async () => { runs++; assert.equal(isCurrent(), true); return false; },
+        close: async originalDeadline => native.close(originalDeadline) };
+    };
+    return { ...admitted, prepare: bindPreparedReadinessOrigin(prepareProbe, preparedReadinessOrigin(admitted.prepare)) };
+  };
+  t.mock.method(ProviderManagementCoordinator.prototype, 'prepareTeamProbeAdmission', prepare);
+  const f = await openCodeInitialFixture(t, { initial: false, providerId: 'test-local' });
+  await prepareInitialLaunch(f);
+  const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+  const commandId = 'TEST-configured-local-launch';
+  const payload = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
+    configuration: { members: [{ memberId: 'alice-id', model: 'test-local/TEST-model', permissions: 'bypass' }] } };
+  const reference = (path: string): ReadinessSourceReference => {
+    const directories: unknown[] = [];
+    let directory = parsePath(path).root;
+    const missing = (value: string) => ({ root: f.root, path, present: false,
+      digest: managementDigest({ path, root: f.root, directories, missing: value }) });
+    for (const part of ['', ...dirname(path).slice(directory.length).split(sep).filter(Boolean)]) {
+      if (part) directory = join(directory, part);
+      let stat;
+      try { stat = lstatSync(directory); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing(directory); throw error; }
+      assert.ok(stat.isDirectory() && !stat.isSymbolicLink());
+      directories.push([directory, stat.dev, stat.ino, stat.mode, stat.uid]);
+    }
+    let stat;
+    try { stat = lstatSync(path); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing(path); throw error; }
+    assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    return { root: f.root, path, present: true, digest: managementDigest({ path, root: f.root, directories,
+      file: [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink],
+      bytes: createHash('sha256').update(readFileSync(path)).digest('hex') }) };
+  };
+  const legacyOrigin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team',
+    ownerDigest: managementDigest(f.binding.owner), contextId: 'TEST-context', commandId,
+    selectionDigest: managementDigest({ handleId: f.binding.handleId, scope: f.binding.scope, payload }),
+    workspaces: [{ path: f.root, project: { selectedPath: join(f.root, 'opencode.json'), invalid: false,
+      providers: [{ providerId: 'test-local', baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: false }],
+      sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map(name => reference(join(f.root, name))) },
+      global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' } };
+  const origin = await protectRetainedReadinessOrigin(legacyOrigin, () => {});
+  const started = await f.rpc('team.launch.start', payload,
+    { commandId, localModelReadinessOrigin: { origin, remainingMs: 60_000 } }) as Record<string, unknown>;
+  // The adopted configured profile must reach the one original model preparation, not a reasonless hold.
+  assert.equal(preparations, 1, JSON.stringify(started));
+  assert.equal(runs, 1);
+  assert.deepEqual(started, { ok: false, code: 'hold', outcome: 'unknown' },
+    'the controlled failed probe keeps the original unknown refusal');
+  assert.equal(f.opens(), 0, 'a failed model preparation cannot allocate the configured Runtime');
+});
+
 for (const outcome of ['confirmed', 'readiness-held', 'native-unknown'] as const)
   test(`live OpenCode Remove starts physical Stop before joining original readiness cleanup: ${outcome}`, async (t) => {
     const live = await openCodeInitialFixture(t, { key: 'TEST-key', liveRemove: true });
@@ -3880,8 +3951,11 @@ async function openCodeInitialFixture(t: TestContext, options: {
   key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
   liveRemove?: boolean;
   liveRestore?: boolean;
+  /** Local readiness origins accept only lowercase native provider IDs. */
+  providerId?: string;
 } = {}) {
   const commandId = 'TEST-runtime-preparation-original';
+  const providerId = options.providerId ?? 'TEST-provider';
   const f = await fixture(t, { independentProviders: true,
     ...(options.freshRoot ? { freshRoot: options.freshRoot } : {}),
     ...(options.onOpen ? { onOpen: options.onOpen } : {}), async changeProfile(selected) {
@@ -3893,7 +3967,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         XDG_DATA_HOME: join(root, 'data'), XDG_CACHE_HOME: join(root, 'cache'),
         ...(process.platform === 'win32' ? { USERPROFILE: join(root, 'home') } : {}) };
       for (const directory of new Set(Object.values(environment))) mkdirSync(directory);
-      writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { 'TEST-provider': {
+      writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { [providerId]: {
         npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:9/v1',
           ...(options.key === undefined ? {} : { apiKey: options.key }) },
         models: { 'TEST-model': { name: 'TEST original model' } },
@@ -3905,7 +3979,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         teamId: original.teamId, memberId: original.memberId, principalId: original.principalId,
         sessionId: original.sessionId, generation: original.generation, configRevision: original.configRevision,
         cwd: root, model: 'TEST-model', accountBinding: 'TEST-account', executable: original.executable,
-        environment, endpoint: 'http://127.0.0.1:19181', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+        environment, endpoint: 'http://127.0.0.1:19181', nativeOptions: { providerId, agent: 'build' },
         limits: { ...original.limits, timeoutMs: 30000 },
         embedded: { directory: join(root, 'engine'), manifestSha256: 'e'.repeat(64), version: '2.1.4',
           platform, arch, externalDirectory: 'deny' },

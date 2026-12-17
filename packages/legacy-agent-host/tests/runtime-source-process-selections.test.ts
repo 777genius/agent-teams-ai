@@ -26,6 +26,7 @@ import {
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeSourceSeeds } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import {
+  captureMemberLauncherSourceSelection,
   captureMemberProcessOrigin,
   captureRecipeLauncherSourceSelection,
   captureRuntimeSourceProcessOrigin,
@@ -58,7 +59,7 @@ import { runtimeDigest } from '../dist/runtime/identity.js';
 import { liveRuntimeCaptureSchema } from '../dist/composition/liveRuntimeCaptureSchema.js';
 
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
-import type { HostedTeam } from '../dist/composition/MemberEntry.js';
+import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type {
   PublishRuntimeSource,
@@ -819,6 +820,74 @@ test('launcher source keeper refuses changed run, member and generation before p
   assert.equal(readFileSync(indexPath, 'utf8'), indexBytes);
   assert.deepEqual(commands.read(commandId), receipt);
   assert.equal(JSON.stringify(captured), capturedBytes);
+});
+
+test('a member launcher moves once to its adopted profile and keeps its source, member and launch', async (t) => {
+  const f = await runtimeFixture(t, 'main'),
+    commandId = 'TEST-adopted-launcher';
+  const published = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId,
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate: f.candidate('TEST-adopted-launcher.exe'),
+    },
+    () => {}
+  );
+  assert.ok(published.selection);
+  const captured = await f.capture();
+  assert.ok(captured.recipeSources?.some((row) => row.memberId === f.seed.memberId));
+  const entry = () => {
+    const team = {
+      definition: f.team.definition,
+      owner: {},
+      capture: structuredClone(captured),
+      launchId: 'TEST-launch',
+    };
+    return {
+      team,
+      profile: structuredClone(f.seed),
+      baseProfile: structuredClone(f.seed),
+      binding: { principalId: 'TEST-agent' },
+      config: { model: f.seed.model },
+      selection: undefined,
+    } as unknown as MemberEntry;
+  };
+  // A configured Launch changes only the member profile, config and selection.
+  const adopt = (member: MemberEntry) => {
+    const profile = { ...structuredClone(f.seed), model: 'TEST-configured-model' };
+    Object.assign(member, { profile, config: { model: profile.model }, selection: { revision: 1 } });
+    return structuredClone(profile);
+  };
+  const member = entry(),
+    launcher = captureMemberLauncherSourceSelection(f.profile, member, f.owner);
+  assert.equal(launcher.selection?.sourceId, f.grant.targetId);
+  const expected = adopt(member);
+  launcher.adoptEntryProfile!(expected);
+  launcher.assertCurrent();
+  assert.throws(() => launcher.adoptEntryProfile!(expected), { code: 'held' }, 'only once');
+  const refusals: Record<string, (member: MemberEntry, expected: RuntimeMemberProfile) => void> = {
+    'another target': (_, expected) => (expected.model = 'TEST-other-model'),
+    'another launch': (member) => ((member.team as { launchId: string }).launchId = 'TEST-other'),
+    'another provider': (member) =>
+      (member.baseProfile = { ...member.baseProfile, provider: 'claude' } as RuntimeMemberProfile),
+    'another workspace': (member) => (member.baseProfile = { ...member.baseProfile, cwd: join(f.root, 'TEST-other') }),
+    'another binding': (member) => (member.binding = { ...member.binding, memberId: 'TEST-other' }),
+    'another capture': (member) => ((member.team as { capture: unknown }).capture = { ...captured, recipeSources: [] }),
+    // Not an adoption invariant: only the launcher's own full check refuses it.
+    'another run': (member) =>
+      ((member.team as { definition: unknown }).definition = {
+        ...f.team.definition,
+        scope: { ...f.team.definition.scope, runId: 'TEST-other-run' },
+      }),
+  };
+  for (const [name, change] of Object.entries(refusals)) {
+    const member = entry(),
+      launcher = captureMemberLauncherSourceSelection(f.profile, member, f.owner);
+    const expected = adopt(member);
+    change(member, expected);
+    assert.throws(() => launcher.adoptEntryProfile!(expected), { code: 'held' }, name);
+  }
 });
 
 test('complete original Team scopes and member references produce private exact origins without changing retained bytes', async (t) => {

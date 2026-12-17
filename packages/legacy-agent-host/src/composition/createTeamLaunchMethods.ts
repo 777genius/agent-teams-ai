@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parsePreparationEnvelope, selectBoundHostTeam, json } from './teamHostEnvelope.js';
 import { executeTeamModelProbe } from './teamLaunchModelProbe.js';
+import { ActionModelReadinessHeld } from './captureActionModelReadiness.js';
 import { withDisplayRead } from './displayReadCache.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { TeamOwnerError } from '../team/contracts.js';
@@ -136,7 +137,11 @@ export function createTeamLaunchMethods(options: {
             ok: false,
             code,
             outcome: code === 'hold' ? 'unknown' : 'rejected',
-            ...(error instanceof TeamLaunchError ? { reason: error.reason } : {}),
+            ...(error instanceof TeamLaunchError
+              ? { reason: error.reason }
+              : error instanceof ActionModelReadinessHeld
+                ? { reason: error.reason }
+                : {}),
           };
         }
       },

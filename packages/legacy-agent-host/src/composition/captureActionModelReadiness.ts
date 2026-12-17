@@ -43,6 +43,14 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function held(): never {
   throw new ManagementCommandError('held');
 }
+/** The same `held` refusal with one closed token that the launch route may report. */
+export class ActionModelReadinessHeld extends ManagementCommandError {
+  constructor(
+    readonly reason: 'launch-readiness-launcher-changed' | 'launch-readiness-preparation-stale'
+  ) {
+    super('held');
+  }
+}
 type ReadinessProfilePairs = Pick<LaunchReadinessConsumer, keyof MemberProfilePairs>;
 function samePairs(left: ReadinessProfilePairs, right: ReadinessProfilePairs): boolean {
   return (
@@ -235,12 +243,39 @@ export function captureActionModelReadiness(options: {
       return false;
     }
   };
+  // A configured Launch adopts its admitted target profile after this attachment and before
+  // preparation. Each launcher captured from the source entry moves to that adopted entry once and
+  // keeps every other captured check; a restart still prepares before it adopts.
+  const adoptLauncherSources = () => {
+    for (const target of captured) {
+      if (
+        !target.launcherSource ||
+        managementValuesEqual(target.sourceProfile, target.profile) ||
+        !managementValuesEqual(target.entry.profile, target.profile)
+      )
+        continue;
+      try {
+        if (!target.launcherSource.adoptEntryProfile) held();
+        target.launcherSource.adoptEntryProfile(target.profile);
+      } catch {
+        try {
+          options.assertCurrent();
+          options.nativeSource?.assertCurrent();
+        } catch {
+          held();
+        }
+        throw new ActionModelReadinessHeld('launch-readiness-launcher-changed');
+      }
+    }
+  };
   let invoked = false;
   return {
     cutoff,
     inputDigest,
     async prepare() {
-      if (invoked || !current()) held();
+      if (invoked) held();
+      adoptLauncherSources();
+      if (!current()) throw new ActionModelReadinessHeld('launch-readiness-preparation-stale');
       invoked = true;
       const references = new Map<string, PreparedModelReadinessReference>();
       for (const rows of groups.values()) {
