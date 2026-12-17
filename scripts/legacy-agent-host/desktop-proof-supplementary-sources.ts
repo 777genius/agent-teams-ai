@@ -60,7 +60,6 @@ export const desktopProofSupplementarySources = [
   'test/renderer/components/team/teamDetailLoadBoundary.test.ts',
   'test/features/agent-backend/capturedHostCustodyDeadline.test.ts',
   'packages/legacy-agent-host/tests/host-custody-recovery.test.ts',
-  'scripts/legacy-agent-host/desktop-retained-original-stop.test.ts',
   'test/features/agent-backend/opencodeProbeTransportDiagnostics.test.ts',
   'packages/legacy-agent-host/tests/opencode-v2-model-probe.test.ts',
   'packages/legacy-agent-host/tests/fixtures/opencode-v2-model-probe-profile.ts',

@@ -54,8 +54,8 @@ export function desktopFiniteHeapNodeOptions(
   } else {
     assert.equal(environment.LEGACY_DESKTOP_EMULATED_ONLY, '1', 'finite TEST heap requires provider emulation');
     assert.ok([
-      'emulated-retained-original-ui', 'emulated-import-lifecycle-ui', 'task-board-cross-team-ui',
-      'emulated-selection-ui', 'emulated-import-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui',
+      'emulated-import-lifecycle-ui', 'task-board-cross-team-ui', 'emulated-selection-ui',
+      'emulated-import-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui',
     ].includes(mode ?? ''),
       'finite TEST heap requires an exact finite UI mode');
   }

@@ -355,11 +355,11 @@ export async function observeDesktopEmulatedRuntimeChildren(group: number,
 }
 
 /** PIDs are absence observations only; original Host custody performs all stopping. */
-export async function observeDesktopEmulatedRuntimeCleanup(fixture: Awaited<ReturnType<typeof prepareDesktopEmulatedRuntimeFixture>>, requireLaunch = true) {
+export async function observeDesktopEmulatedRuntimeCleanup(fixture: Awaited<ReturnType<typeof prepareDesktopEmulatedRuntimeFixture>>) {
   if (isDesktopEmulatedCollaborationFixture(fixture)) return observeDesktopEmulatedCollaborationCleanup(fixture);
   const effects = await readDesktopEmulatedRuntimeEffects(fixture);
   const launches = effects.filter(row => row.event === 'launch').map(row => Number(row.pid));
-  if (requireLaunch) assert.ok(launches.length > 0);
+  assert.ok(launches.length > 0);
   const originalPeerPids = [...new Set([...launches, ...fixture.emulatedRuntime.observedPeerPids])];
   const remaining = processTable().filter(row => originalPeerPids.includes(row.pid));
   return { originalPeerPids, remaining, absent: remaining.length === 0, effects };

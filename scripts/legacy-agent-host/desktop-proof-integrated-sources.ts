@@ -39,7 +39,6 @@ export const desktopProofIntegratedSources = [
   'packages/legacy-agent-host/src/team/pageOwnerTaskDetail.ts',
   'scripts/legacy-agent-host/desktop-retained-opencode-app.ts',
   'scripts/legacy-agent-host/desktop-retained-opencode-model.ts',
-  'scripts/legacy-agent-host/desktop-retained-opencode-coexistence.native.ts',
   'packages/legacy-agent-host/src/evidence/qualifyOpenCodeV2FileChange.ts',
   'packages/legacy-agent-host/src/evidence/OpenCodeInputEvidenceWriter.ts',
   'packages/legacy-agent-host/src/evidence/captureContracts.ts',
