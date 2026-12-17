@@ -1533,6 +1533,33 @@ describe('team change throttling', () => {
       expect(fetchAllTasks).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
     });
 
+    it('pulls the task read forward for a board accepted before the Host change', async () => {
+      showHostTeam();
+      const fetchAllTasks = vi.fn(() => Promise.resolve(undefined));
+      useStore.setState({
+        fetchAllTasks,
+        // The change's own refresh keeps the same snapshot, so no later acceptance follows.
+        refreshTeamData: vi.fn(() => Promise.resolve(undefined)),
+        globalTasks: [],
+        teamDataCacheByName: {
+          [hostTeam]: {
+            teamName: hostTeam,
+            config: { name: 'Host', members: [] },
+            tasks: [{ id: 'TEST-earlier', status: 'pending' }],
+            members: [],
+            kanbanState: { teamName: hostTeam, reviewers: [], tasks: {} },
+            processes: [],
+          },
+        },
+      } as never);
+
+      hoisted.onTeamChangeCb?.({}, hostInvalidation);
+      await vi.advanceTimersByTimeAsync(GLOBAL_TASKS_REFRESH_THROTTLE_MS - 1);
+      expect(fetchAllTasks).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchAllTasks).toHaveBeenCalledExactlyOnceWith({ afterChange: true });
+    });
+
     it('keeps the ordinary list refresh for a hidden Host Team', async () => {
       const { fetchTeams } = useStore.getState();
       hoisted.onTeamChangeCb?.({}, hostInvalidation);

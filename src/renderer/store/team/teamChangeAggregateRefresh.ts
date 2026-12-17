@@ -5,6 +5,7 @@ import {
   type TeamRefreshFanoutOperation,
 } from '../teamRefreshFanoutDiagnostics';
 
+import { selectTeamDataForName } from './teamDataSelectors';
 import { projectTeamSnapshotOntoSummaryIndexes } from './teamSummaryProjection';
 import { getVisibleTeamNamesInAnyPane } from './teamViewVisibility';
 
@@ -140,8 +141,10 @@ export interface TeamChangeAggregateRefresh {
  * reconciles them instead: it is projected onto the listed summary, and a board task the global
  * list lacks pulls the task read forward to the ordinary cadence (new tasks drive notifications).
  * Acceptance, not the refresh call, is the trigger: a joined read can resolve before the change,
- * and a queued full read or a refresh another event scheduled can publish it later. A refresh that
- * accepts no new snapshot never projects older detail over the listed summary.
+ * and a queued full read or a refresh another event scheduled can publish it later. A board the
+ * store accepted before the change is checked for unlisted tasks once, when the change defers the
+ * task read. A refresh that accepts no new snapshot never projects older detail over the listed
+ * summary.
  */
 export function createTeamChangeAggregateRefresh(
   store: Pick<StoreApi<AppState>, 'getState' | 'setState' | 'subscribe'>,
@@ -186,7 +189,16 @@ export function createTeamChangeAggregateRefresh(
       if (hostDetailOwnsSummary) {
         const deferredReason = reason + HOST_RECONCILE_REASON_SUFFIX;
         teams.request(teamName, deferredReason, HOST_AGGREGATE_RECONCILE_MS, true);
-        if (globalTasks) tasks.request(teamName, deferredReason, HOST_AGGREGATE_RECONCILE_MS, true);
+        if (globalTasks) {
+          tasks.request(teamName, deferredReason, HOST_AGGREGATE_RECONCILE_MS, true);
+          // A board accepted before this change has no later acceptance to observe: an unchanged
+          // refresh keeps the same snapshot. Its unlisted task still needs the ordinary read.
+          if (teamName)
+            afterHostTasksChanged(
+              teamName,
+              selectTeamDataForName(store.getState(), teamName)?.tasks ?? []
+            );
+        }
         return;
       }
       teams.request(teamName, reason, TEAM_LIST_REFRESH_THROTTLE_MS, false);
