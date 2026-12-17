@@ -528,6 +528,10 @@ test('warm source history reuses only publication decoding while every original 
     reads: string[] = [];
   const readIndex = FileRuntimeSourceIndex.prototype.read,
     readCommand = FileManagementCommandStore.prototype.read;
+  // Both inspections read and validate in full, as for any unprovable file state, however long
+  // ago the receipt was written; the unchanged-state shortcuts have their own tests.
+  t.mock.method(FileManagementCommandStore.prototype, 'stateSignature', () => undefined);
+  t.mock.method(FileManagementCommandStore.prototype, 'receiptSignature', () => undefined);
   t.mock.method(FileRuntimeSourceIndex.prototype, 'read', function (this: FileRuntimeSourceIndex) {
     reads.push('index');
     return readIndex.call(this);
