@@ -400,3 +400,27 @@ test('an independent final quiet census cannot qualify after the same quit deadl
   assert.equal(reads, 2);
   assert.deepEqual(f.signals, []);
 });
+
+// Regression: the Windows 1 Hz census ran PowerShell synchronously and blocked the harness event loop.
+test('async timer census keeps one query in flight and ignores a result after stop', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const calls: { required: number[]; signal: AbortSignal; resolve(rows: ProcessIdentity[]): void }[] = [];
+  const ledger = new DefaultProcessLedger(() => [], () => true, (required, signal) =>
+    new Promise((resolve) => calls.push({ required, signal, resolve })));
+  ledger.roots.push(root);
+  ledger.start();
+  t.mock.timers.tick(1000);
+  t.mock.timers.tick(1000);
+  assert.equal(calls.length, 1, 'A slow census is never overlapped');
+  calls[0]!.resolve([root, child, other]);
+  await new Promise(setImmediate);
+  assert.deepEqual([...ledger.observed.values()], [root, child]);
+  t.mock.timers.tick(1000);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]!.required, [root.pid, child.pid]);
+  await ledger.stop();
+  assert.equal(calls[1]!.signal.aborted, true, 'stop() kills the in-flight census');
+  calls[1]!.resolve([root, child, { pid: 45, parent: child.pid, birth: '2026-09-10T01:00:03.0000000Z' }]);
+  await new Promise(setImmediate);
+  assert.deepEqual([...ledger.observed.values()], [root, child]);
+});

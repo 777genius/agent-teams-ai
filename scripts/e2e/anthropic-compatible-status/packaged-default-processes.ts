@@ -4,7 +4,7 @@ import { readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pause } from './packaged-default-cdp.ts';
 // @ts-expect-error Existing shared JavaScript process-identity helpers have no declarations.
-import { ownedTree, processes, sameIdentity } from '../opencode-diagnostics/platform.mjs';
+import { ownedTree, processes, sameIdentity, windowsProcessesAsync } from '../opencode-diagnostics/platform.mjs';
 
 export interface ProcessIdentity {
   pid: number;
@@ -55,6 +55,7 @@ export async function stopUnregisteredApp(child: ChildProcess) {
     clearTimeout(timeout);
   }
 }
+type AsyncProcessCensus = (requiredPids: number[], signal: AbortSignal) => Promise<ProcessIdentity[]>;
 export class DefaultProcessLedger {
   readonly observed = new Map<string, ProcessIdentity>();
   readonly roots: ProcessIdentity[] = [];
@@ -68,16 +69,24 @@ export class DefaultProcessLedger {
     stderr?: string;
   }[] = [];
   private timer?: NodeJS.Timeout;
+  private timerCensus?: AbortController;
   private samplingError?: unknown;
   private failureCleanupDeadline?: number;
   private readonly readProcesses: (requiredPids?: number[]) => ProcessIdentity[];
   private readonly killProcess: (pid: number, signal: NodeJS.Signals) => boolean;
+  private readonly readProcessesAsync?: AsyncProcessCensus;
   constructor(
     readProcesses: (requiredPids?: number[]) => ProcessIdentity[] = processes,
-    killProcess: (pid: number, signal: NodeJS.Signals) => boolean = process.kill
+    killProcess: (pid: number, signal: NodeJS.Signals) => boolean = process.kill,
+    // A Windows census starts PowerShell; the 1 Hz timer must not block the harness event loop.
+    readProcessesAsync: AsyncProcessCensus | undefined = readProcesses === processes &&
+      process.platform === 'win32'
+      ? windowsProcessesAsync
+      : undefined
   ) {
     this.readProcesses = readProcesses;
     this.killProcess = killProcess;
+    this.readProcessesAsync = readProcessesAsync;
   }
   private key(p: ProcessIdentity) {
     return `${p.pid}:${p.birth}`;
@@ -96,12 +105,17 @@ export class DefaultProcessLedger {
     }
     throw new Error('Owned process identity unavailable');
   }
+  private requiredPids() {
+    return [...new Set([...this.observed.values()].map((p) => p.pid))];
+  }
   sample() {
-    const requiredPids = [...new Set([...this.observed.values()].map((p) => p.pid))];
-    return this.sampleObserved(requiredPids);
+    return this.sampleObserved(this.requiredPids());
   }
   private sampleObserved(requiredPids: number[]) {
-    const snapshot = this.readProcesses(requiredPids);
+    return this.observe(this.readProcesses(requiredPids));
+  }
+  /** Ownership only grows by exact pid+birth, so an older snapshot cannot remove or misattribute. */
+  private observe(snapshot: ProcessIdentity[]) {
     for (const root of [...this.roots, ...this.observed.values()]) {
       if (!snapshot.some((p) => this.key(p) === this.key(root))) continue;
       for (const p of ownedTree(snapshot, root) as ProcessIdentity[])
@@ -110,6 +124,30 @@ export class DefaultProcessLedger {
     return snapshot.filter((p) => this.observed.has(this.key(p)));
   }
   start() {
+    const readAsync = this.readProcessesAsync;
+    if (readAsync) {
+      // At most one census in flight; stop() kills it and ignores its late result.
+      const census = new AbortController();
+      let inFlight = false;
+      this.timerCensus = census;
+      this.timer = setInterval(() => {
+        if (inFlight) return;
+        inFlight = true;
+        readAsync(this.requiredPids(), census.signal)
+          .then(
+            (snapshot) => {
+              if (!census.signal.aborted) this.observe(snapshot);
+            },
+            (error: unknown) => {
+              if (!census.signal.aborted) this.samplingError = error;
+            }
+          )
+          .finally(() => {
+            inFlight = false;
+          });
+      }, 1000);
+      return;
+    }
     this.timer = setInterval(() => {
       try {
         this.sample();
@@ -267,6 +305,7 @@ export class DefaultProcessLedger {
   }
   async stop({ requireQuiet = false }: { requireQuiet?: boolean } = {}) {
     if (this.timer) clearInterval(this.timer);
+    this.timerCensus?.abort();
     if (requireQuiet) {
       const current = this.sample();
       // Qualification may only observe natural retirement. Ordinary failure
