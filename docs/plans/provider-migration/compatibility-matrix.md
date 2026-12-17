@@ -11,7 +11,7 @@ M19 добавлена после проверки существующего pr
 поведения, а не новый supervisor. Детали M03/M04/M10/M13/M15 и cutover находятся
 в [§8–§11 протоколов](stage-1-contracts.md#8-mcp-и-полный-cutover-владельцев).
 
-**OpenCode в этой матрице означает только V1;** см. [границу приёмки](#как-закрывать-строки).
+**OpenCode в строках M01–M19 означает V1 (Host-драйвер, native profile 1.19.4); V2 (embedded) в scope #982 по [§0](stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026), см. [границу приёмки](#как-закрывать-строки).**
 
 | ID  | Сохраняемое поведение                                        | Owner / фаза                                      | Oracle или seam                                                                          | Критерий приёмки                                                                                                                                                           |
 | --- | ------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,12 +37,13 @@ M19 добавлена после проверки существующего pr
 
 ## Как закрывать строки
 
-**OpenCode V1-only:** по указанию владельца от 25 октября все OpenCode acceptance
-в M01–M19 относятся только к интеграции V1 (выбранный native profile 1.19.4).
-V2 не является отдельным обязательным tuple, fallback, блокером или частью оценки
-готовности и оставшегося LOC; его интеграцию/исправление и отдельные E2E здесь
-не выполняем. Отсутствие интеграции V2 не считается незакрытым gap этапа 1.
-Сохранённые V2 source references/exports не квалифицируют поддержку V2 в Host.
+**OpenCode V1 / V2:** acceptance M01–M19 для OpenCode исторически снят на V1
+(выбранный native profile 1.19.4, `createOpenCodeV1DriverFactory`, Host-драйвер).
+Решением владельца от 10 декабря 2026 ([§0](stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026))
+в scope также V2: он остаётся embedded-путём и проверяется по
+[плану V2](opencode-v2-stage1-forkfree-plan-2026-11-10.md), без нового denominator
+и без ослабления принятых gates. V1-only receipts ниже сохраняют собственный scope
+и V2 не квалифицируют. Прежняя запись от 25 октября («V2 не обязателен») заменена.
 
 Для M06 выбраны Claude permissions/questions, Codex approval/userInput и OpenCode V1
 permissions. Native OpenCode questions — unsupported/unqualified; generic Host MCP
@@ -81,7 +82,7 @@ mixed-hunk review/warm/cold readback. Итоговые gates/review M13 и Stage
 partial rows не становятся writable. Исторические GAP/`fullM13: false` ниже относятся
 к отдельным сохранённым snapshots и не требуют универсального tool coverage.
 Vendor auth, SDK cleanup и full Stage1 не заявлены, original M19 SDK HOLD не снят.
-Этап 2 исключён, доставка только draft; merge/release не разрешены.
+Этап 2 исключён. Прежнее «только draft; merge/release не разрешены» заменено [§0](stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026): #982 не draft, merge допустим при применимых проверках и branch protection; production rollout и релиз не поручены.
 
 [M03: Task/comment blobs после actual Host replacement](evidence/m03-actual-host-replacement-blobs-handoff.json):
 public RPC загрузил/опубликовал два файла; после exit0 исходного captured child
@@ -223,6 +224,7 @@ qualification — разные поля: native CLI с localhost API доказ�
 | Claude SDK | Native/Host и отдельные existing UI scoped proofs; полная приёмка впереди | Native SDK/CLI + local API + authoritative MCP; serial turns/control/restore/context/config; real auth отдельно                     |
 | Codex      | Native/Host и отдельный Question UI proof; полная приёмка впереди | Actual app-server + выбранная configuration + MCP/control/history/usage/evidence; mock transport не заменяет native path            |
 | OpenCode V1 | Native/Host V1 и shared public-D proof; Host dedicated, полная приёмка впереди | Actual выбранный V1 HTTP profile, config/MCP, shared-host stop, checkpoint/recovery; dialect/profile pin проверяется отдельно |
+| OpenCode V2 | Embedded-путь; проверка по [плану V2](opencode-v2-stage1-forkfree-plan-2026-11-10.md) | В пределах ранее согласованного объёма; V1 receipts V2 не квалифицируют |
 
 Минимальная обязательная mixed-provider композиция: один TEST team с A=Claude,
 B=Codex, C=OpenCode; Human→B→human, A↔B/B↔C/C↔A, group, task effect каждого
