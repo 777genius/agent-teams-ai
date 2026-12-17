@@ -88,8 +88,6 @@ const EFFECT_OPERATIONS = [
   'team.launch.probe.read',
   // Work lane: starts a model probe after Main admits its budget (createDesktopBackendFacade.ts).
   'team.launch.probe.start',
-  // Captures the probe locator as a tracked opening, like cancel (teamLaunchModelProbeStatus.ts).
-  'team.launch.probe.status',
   // Finishes a pending permanent deletion and retires the Team (createTeamBackupComposition.ts).
   'team.lifecycle.purge.lookup',
   // With Main's live roster input it settles or rejects a pending roster change (TeamHost.ts).

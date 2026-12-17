@@ -41,6 +41,7 @@ const READ_OPERATIONS = [
   'team.member.action.lookup',
   'team.launch.read',
   'team.launch.configuration.read',
+  'team.launch.probe.status',
   'runtime.approval.settings.read',
   'runtime.interaction.preview.read',
   'runtime.read',
@@ -59,6 +60,8 @@ export type BackendReadOperation = (typeof READ_OPERATIONS)[number];
  *   member scoped watch.
  * - `team.snapshot` and `team.changes.read` may publish a revision that changed outside the Host,
  *   a change that already happened rather than one the read makes.
+ * - `team.launch.probe.status` holds its cleanup locator as a runtime opening only during the
+ *   call, and that opening never competes with runtime control. It prepares no profile or target.
  * - Recovery of work an earlier effect left behind is not part of the read. Any Owner read first
  *   finishes a roster projection a crash interrupted (TeamOwner state), and Host-internal work sync
  *   can run the lazy lifecycle initialize, which finishes a pending permanent deletion. Neither
