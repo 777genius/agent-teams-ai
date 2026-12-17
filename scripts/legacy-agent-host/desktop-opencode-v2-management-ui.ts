@@ -178,6 +178,19 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     await ui.scrollTo(selector, 'original project context'); await ui.click(selector, 'original project context');
     await ui.click('[role="option"]', 'select original TEST project', name);
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(selector)})?.textContent.trim()===${desktopJsLiteral(name)}`, 'selected project retained');
+    // A new project scope masks the Models view until its accounts and view load; the first
+    // project-scoped load also publishes a runtime source. Wait for that explicitly so a slow
+    // runner does not spend the next control's 30s read budget on the masked panel.
+    await ui.waitRead(`(() => {
+      const accountsPending = [...document.querySelectorAll('${dialog} [role="status"]')]
+        .some(status => status.textContent?.trim() === 'Checking OpenCode accounts...');
+      const cards = document.querySelectorAll('${dialog} [data-testid="opencode-default-inheritance"]');
+      if (accountsPending || cards.length !== 1 || document.querySelector('${dialog} button.mb-1 .animate-spin')) return false;
+      const labels = ${desktopJsLiteral(['Change: Default model',
+        'Use another model: This project: ' + name, 'Change: This project: ' + name])};
+      const controls = [...cards[0].querySelectorAll('button')].filter(control => labels.includes(control.getAttribute('aria-label')));
+      return controls.length === 2 && controls.every(control => !control.matches(':disabled'));
+    })()`, 'selected project scope ready', 150_000);
   };
   const defaultId = (type: 'base' | 'project', value: string, project: 'workspace' | 'workspace-other' = 'workspace') => ui.waitRead(
     `(() => {
