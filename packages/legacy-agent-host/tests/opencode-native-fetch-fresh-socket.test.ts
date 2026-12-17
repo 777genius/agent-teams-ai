@@ -92,19 +92,22 @@ test(
   }
 );
 
-test('loading the native fetch leaves the process-wide fetch dispatcher unset', () => {
-  // A child process: anything this test file loaded may already have set it.
+test('loading the native fetch leaves the process-wide fetch dispatcher unchanged', () => {
+  // A child process: anything this test file loaded may already have set it. Compared around
+  // the import, since an env proxy (NODE_USE_ENV_PROXY) sets it before any module loads.
   const entry = new URL('../dist/adapters/providers/fetchOpenCodeNative.js', import.meta.url);
-  const slots = execFileSync(
+  const unchanged = execFileSync(
     process.execPath,
     [
       '--input-type=module',
       '--eval',
-      `await import(${JSON.stringify(entry.href)});
-       const slots = [1, 2].filter((v) => Symbol.for('undici.globalDispatcher.' + v) in globalThis);
-       process.stdout.write(JSON.stringify(slots));`,
+      `const slots = () => [1, 2].map((v) => globalThis[Symbol.for('undici.globalDispatcher.' + v)]);
+       const before = slots();
+       await import(${JSON.stringify(entry.href)});
+       const after = slots();
+       process.stdout.write(JSON.stringify(before.map((dispatcher, i) => dispatcher === after[i])));`,
     ],
     { encoding: 'utf8' }
   );
-  assert.equal(slots, '[]', 'undici made its own Agent the fetch dispatcher');
+  assert.equal(unchanged, '[true,true]', 'undici made its own Agent the fetch dispatcher');
 });
