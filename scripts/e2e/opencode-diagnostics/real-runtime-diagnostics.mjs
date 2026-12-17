@@ -146,6 +146,75 @@ function projectHostStage(row) {
   };
 }
 
+const qualificationStages = new Set(['admission', 'header', 'material', 'selection', 'final']);
+for (const material of ['fulfilled', 'rejected']) {
+  qualificationStages.add('settled:' + material);
+  for (const selection of ['fulfilled', 'rejected'])
+    qualificationStages.add('settled:' + material + ',' + selection);
+}
+/** Closed Main qualify-launcher refusal: running guard, elapsed time and deadline state. */
+function projectWindowsQualification(row) {
+  const prefix = 'Windows launcher qualification refusal ';
+  if (
+    row?.v !== 1 ||
+    row.process !== 'main' ||
+    row.level !== 'diagnostic' ||
+    row.namespace !== 'Host:WindowsAllocation' ||
+    typeof row.message !== 'string' ||
+    !row.message.startsWith(prefix)
+  )
+    return;
+  const v = JSON.parse(row.message.slice(prefix.length));
+  if (
+    v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.keys(v).sort().join(',') === 'deadlineExpired,elapsedMs,stage' &&
+    qualificationStages.has(v.stage) &&
+    Number.isSafeInteger(v.elapsedMs) &&
+    v.elapsedMs >= 0 &&
+    v.elapsedMs <= 86_400_000 &&
+    [true, false, null].includes(v.deadlineExpired)
+  )
+    return { stage: v.stage, elapsedMs: v.elapsedMs, deadlineExpired: v.deadlineExpired };
+}
+/** Closed selection miss: counts, relation booleans and schema field names only. */
+function projectWindowsSelectionMiss(v) {
+  const count = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 256;
+  const relation = (b) => b === true || b === false || b === null;
+  return (
+    v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    v.stage === 'selection' &&
+    Object.keys(v).sort().join(',') ===
+      'contextMatches,executableProfiles,indexMatches,matches,provider,providerProfiles,seedFields,seedMatches,selectionKind,sourceMatches,stage' &&
+    ['claude', 'codex', 'opencode'].includes(v.provider) &&
+    ['management-source', 'runtime-source'].includes(v.selectionKind) &&
+    ['providerProfiles', 'executableProfiles', 'matches'].every((key) => count(v[key])) &&
+    ['sourceMatches', 'indexMatches', 'contextMatches', 'seedMatches'].every((key) =>
+      relation(v[key])
+    ) &&
+    Array.isArray(v.seedFields) &&
+    v.seedFields.length <= 16 &&
+    v.seedFields.every((key) => typeof key === 'string' && /^[A-Za-z]{1,32}$/.test(key))
+  );
+}
+function parseWindowsSelectionMiss(row) {
+  const prefix = 'Windows source selection refusal ';
+  if (
+    row?.v !== 1 ||
+    row.process !== 'main' ||
+    row.level !== 'diagnostic' ||
+    row.namespace !== 'Host:WindowsSourceSelection' ||
+    typeof row.message !== 'string' ||
+    !row.message.startsWith(prefix)
+  )
+    return;
+  const v = JSON.parse(row.message.slice(prefix.length));
+  return projectWindowsSelectionMiss(v) ? v : undefined;
+}
+
 // Exact existing Main decoder values; collection remains dependency-free before build.
 const claudeStages = new Set([
   'auth-cleanup',
@@ -296,6 +365,8 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.windowsPreallocationTimingsTruncated = false;
       receipt.windowsLaunchRefusals = [];
       receipt.windowsLaunchRefusalsTruncated = false;
+      receipt.windowsQualificationRefusals = [];
+      receipt.windowsQualificationRefusalsTruncated = false;
     }
 
     for (const [kind, name] of [
@@ -438,12 +509,21 @@ export async function readCreateCheckDiagnostics(userData) {
                 'transportMatches',
                 'inheritedTransportMatches',
               ].every((key) => typeof v[key] === 'boolean');
-            if (guard || association) {
+            if (guard || association || projectWindowsSelectionMiss(v)) {
               receipt.windowsSourceSelectionRefusals.push(v);
               if (receipt.windowsSourceSelectionRefusals.length > 16) {
                 receipt.windowsSourceSelectionRefusals.shift();
                 receipt.windowsSourceSelectionRefusalsTruncated = true;
               }
+            }
+            continue;
+          }
+          const qualification = detailed ? projectWindowsQualification(row) : undefined;
+          if (qualification) {
+            receipt.windowsQualificationRefusals.push(qualification);
+            if (receipt.windowsQualificationRefusals.length > 16) {
+              receipt.windowsQualificationRefusals.shift();
+              receipt.windowsQualificationRefusalsTruncated = true;
             }
             continue;
           }
@@ -594,7 +674,7 @@ export async function readCreateCheckDiagnostics(userData) {
 }
 
 /** Observe existing redacted Host outcomes only; never issue another provider request. */
-export async function retainRealRuntimeManagementDiagnostics(root) {
+export async function readManagementDiagnostics(root) {
   if (!path.isAbsolute(root) || !path.basename(root).startsWith('opencode-diagnostics-e2e-'))
     return;
   const receipt = {
@@ -605,6 +685,9 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
     truncated: false,
     hostStages: [],
     hostStagesTruncated: false,
+    windowsQualificationRefusals: [],
+    windowsSelectionMisses: [],
+    windowsTruncated: false,
   };
   try {
     for (const [kind, name] of [
@@ -619,6 +702,18 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
         if (line.length > 16_384) continue;
         try {
           const row = JSON.parse(line);
+          const windows = [
+            [projectWindowsQualification(row), receipt.windowsQualificationRefusals],
+            [parseWindowsSelectionMiss(row), receipt.windowsSelectionMisses],
+          ].find(([value]) => value);
+          if (windows) {
+            windows[1].push(windows[0]);
+            if (windows[1].length > 16) {
+              windows[1].shift();
+              receipt.windowsTruncated = true;
+            }
+            continue;
+          }
           const stage = projectHostStage(row);
           if (stage) {
             receipt.hostStages.push(stage);
@@ -663,6 +758,13 @@ export async function retainRealRuntimeManagementDiagnostics(root) {
   } catch {
     /* Missing diagnostics cannot affect the original result. */
   }
+  return receipt;
+}
+
+/** Retain the closed management projection next to the real-runtime verification output. */
+export async function retainRealRuntimeManagementDiagnostics(root) {
+  const receipt = await readManagementDiagnostics(root);
+  if (!receipt) return;
   const serialized = JSON.stringify(receipt);
   try {
     await writeFile(path.join(root, 'real-runtime-management.json'), serialized + '\n');

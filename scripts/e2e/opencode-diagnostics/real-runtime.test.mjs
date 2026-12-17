@@ -222,6 +222,46 @@ const nativeStage = {
   hostPid: 23,
 };
 
+// A Windows catalog refused by Main keeps the guard that was running and, for a selected source
+// without one original profile, only counts, relations and schema field names.
+test('retained management evidence projects closed Windows qualification and selection misses', async (t) => {
+  const { root, logs } = await logFixture(t);
+  const qualification = { stage: 'settled:fulfilled,rejected', elapsedMs: 9123, deadlineExpired: false };
+  const miss = {
+    stage: 'selection',
+    provider: 'opencode',
+    selectionKind: 'management-source',
+    providerProfiles: 1,
+    executableProfiles: 1,
+    matches: 0,
+    sourceMatches: true,
+    indexMatches: true,
+    contextMatches: true,
+    seedMatches: false,
+    seedFields: ['executable'],
+  };
+  const row = (namespace, message, value) =>
+    outcomeLog(value, { namespace, message: message + ' ' + JSON.stringify(value) });
+  const qualify = (value) =>
+    row('Host:WindowsAllocation', 'Windows launcher qualification refusal', value);
+  const select = (value) =>
+    row('Host:WindowsSourceSelection', 'Windows source selection refusal', value);
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    qualify(qualification) +
+      qualify({ ...qualification, stage: 'TEST-private' }) +
+      qualify({ ...qualification, path: 'TEST-private' }) +
+      select(miss) +
+      select({ ...miss, seedFields: ['TEST-private value'] }) +
+      select({ ...miss, matches: -1 })
+  );
+  const receipt = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.windowsQualificationRefusals, [qualification]);
+  assert.deepEqual(receipt.windowsSelectionMisses, [miss]);
+  assert.equal(receipt.windowsTruncated, false);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
 test('retained Host stages preserve finite producer facts and original outcomes without identities', async (t) => {
   const { root, logs } = await logFixture(t);
   const catalog = { ...finiteOutcome, operation: 'catalog' };
