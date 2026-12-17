@@ -227,7 +227,12 @@ const nativeStage = {
 // without one original profile, only counts, relations and schema field names.
 test('retained management evidence projects closed Windows qualification and selection misses', async (t) => {
   const { root, logs } = await logFixture(t);
-  const qualification = { stage: 'settled:fulfilled,rejected', elapsedMs: 9123, deadlineExpired: false };
+  const qualification = {
+    stage: 'settled:fulfilled,rejected',
+    elapsedMs: 9123,
+    deadlineExpired: false,
+    frames: ['materialCurrent', 'preparing'],
+  };
   const miss = {
     stage: 'selection',
     provider: 'opencode',
@@ -252,6 +257,7 @@ test('retained management evidence projects closed Windows qualification and sel
     qualify(qualification) +
       qualify({ ...qualification, stage: 'TEST-private' }) +
       qualify({ ...qualification, path: 'TEST-private' }) +
+      qualify({ ...qualification, frames: ['TEST-private-frame'] }) +
       select(miss) +
       select({ ...miss, seedFields: ['TEST-private value'] }) +
       select({ ...miss, matches: -1 })

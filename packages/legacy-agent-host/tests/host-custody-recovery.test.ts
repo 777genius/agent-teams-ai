@@ -1371,10 +1371,11 @@ test('allocation checkpoints identify original owner refusal before any native p
 test('a refused qualification reports only the guard that was running and its request deadline', async (t) => {
   const f = launcherFixture();
   t.after(() => f.close());
-  const observed: [string, number, number | undefined][] = [];
+  const observed: [string, number, number | undefined, unknown][] = [];
   const owner = new RetainedWindowsCustody({
     ...f.options,
-    observeQualification: (stage, startedAt, deadline) => observed.push([stage, startedAt, deadline]),
+    observeQualification: (stage, startedAt, deadline, failure) =>
+      observed.push([stage, startedAt, deadline, failure]),
     selectBroker: () => assert.fail('Qualification cannot select a native broker'),
     verifyLaunch: async () => assert.fail('Qualification cannot prepare a native process'),
   });
@@ -1401,5 +1402,7 @@ test('a refused qualification reports only the guard that was running and its re
     ]
   );
   assert.ok(observed.every(([, startedAt]) => startedAt <= performance.now()));
+  // The original failure reaches the observer, so Main can name its closed stack frames.
+  assert.ok(observed.every(([, , , failure]) => failure instanceof Error));
   assert.equal(await owner.close(), true);
 });
