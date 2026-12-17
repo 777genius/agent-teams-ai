@@ -1108,6 +1108,29 @@ test(
   }
 );
 
+// A provider may retain a preparation step that checks this context. After its first await the
+// allocation runs outside any physical original check scope, so the claimed preparation must refuse
+// there by itself, without losing the allocation it already owns.
+test(
+  'a claimed preparation context holds during its allocation and after it',
+  { timeout: 10000 },
+  async (t) => {
+    const f = fixture(t);
+    f.arm();
+    f.holdOpen();
+    const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+    const context = await f.entered();
+    f.release();
+    await f.openEntered();
+    assert.equal(f.owner.readCapturedSession(binding()).record?.phase, 'opening');
+    assert.throws(() => context.assertCurrent(), held, 'refused while its allocation runs');
+    f.releaseOpen();
+    assert.equal((await opening).phase, 'allocated', 'the refusal never fails the claimed allocation');
+    assert.throws(() => context.assertCurrent(), held);
+    await f.owner.stopSession(binding());
+  }
+);
+
 function originalPath(root: string, selected = binding()): string {
   return join(
     root,
