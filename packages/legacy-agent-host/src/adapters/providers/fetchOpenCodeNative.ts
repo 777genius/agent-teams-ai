@@ -1,12 +1,16 @@
-import { Agent } from 'undici';
+/// <reference path="./undiciAgentModule.d.ts" />
+import type { Agent } from 'undici';
+// The Agent module alone: undici's entry point also makes its own default Agent the process-wide
+// fetch dispatcher of whichever process loads this file.
+import UndiciAgent from 'undici/lib/dispatcher/agent.js';
 
 /**
  * Opens a new socket for every request and closes it after the reply ("connection: close"), so a
- * request never takes a pooled keep-alive socket. undici stays on the major of the fetch built
- * into Node 24 (7): loading undici sets its default Agent as the process-wide fetch dispatcher
- * when none is set yet, and an undici 8 one would change how every other fetch is validated.
+ * request never takes a pooled keep-alive socket. It also bypasses a NODE_USE_ENV_PROXY proxy,
+ * which is right for the local native server. undici stays on 7, the major of the fetch built
+ * into Node 24: that fetch passes handlers an undici 8 Agent rejects (UND_ERR_INVALID_ARG).
  */
-const freshConnection = new Agent({ pipelining: 0 });
+const freshConnection: Agent = new UndiciAgent({ pipelining: 0 });
 
 /**
  * The caller's own abort signal. A Request input must carry it in `init`: the Request's own

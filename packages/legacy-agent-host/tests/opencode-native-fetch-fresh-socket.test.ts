@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -76,7 +77,8 @@ test(
   'a native GET keeps reusing one pooled keep-alive connection',
   { timeout: 20_000 },
   async (t) => {
-    const server = await keepAliveServer(t);
+    // Idle long enough that no gap between the calls can meet the server's close.
+    const server = await keepAliveServer(t, 2_000);
     const client = nativeClient(server.origin);
     for (let call = 0; call < 3; call++) {
       assert.equal(await client.getSession('ses_TEST'), true);
@@ -89,3 +91,20 @@ test(
     });
   }
 );
+
+test('loading the native fetch leaves the process-wide fetch dispatcher unset', () => {
+  // A child process: anything this test file loaded may already have set it.
+  const entry = new URL('../dist/adapters/providers/fetchOpenCodeNative.js', import.meta.url);
+  const slots = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '--eval',
+      `await import(${JSON.stringify(entry.href)});
+       const slots = [1, 2].filter((v) => Symbol.for('undici.globalDispatcher.' + v) in globalThis);
+       process.stdout.write(JSON.stringify(slots));`,
+    ],
+    { encoding: 'utf8' }
+  );
+  assert.equal(slots, '[]', 'undici made its own Agent the fetch dispatcher');
+});

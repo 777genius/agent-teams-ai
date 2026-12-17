@@ -39,10 +39,10 @@ server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port
 
 /**
  * A loopback HTTP/1.1 server that answers every request with JSON `true` and closes idle
- * keep-alive sockets after SERVER_IDLE_MS; paths containing /warm answer after 100 ms.
+ * keep-alive sockets after `idleMs`; paths containing /warm answer after 100 ms.
  */
-export async function keepAliveServer(t: TestContext) {
-  const worker = new Worker(serverSource, { eval: true, workerData: { idleMs: SERVER_IDLE_MS } });
+export async function keepAliveServer(t: TestContext, idleMs = SERVER_IDLE_MS) {
+  const worker = new Worker(serverSource, { eval: true, workerData: { idleMs } });
   t.after(() => worker.terminate());
   const port = await new Promise<number>((resolve) => worker.once('message', resolve));
   return {
