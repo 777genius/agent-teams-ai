@@ -6,16 +6,14 @@ export interface CatalogReadParticipant<P, T> {
   finish(result: T): void;
 }
 
-type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
-
 interface Admission<P, T> {
   readonly participant: CatalogReadParticipant<P, T>;
-  refusal?: { readonly error: unknown };
+  readonly result: PromiseWithResolvers<T>;
+  refused: boolean;
 }
 
 interface WaitingRead<P, T> {
   readonly admissions: Admission<P, T>[];
-  readonly outcome: Promise<Outcome<T>>;
 }
 
 /**
@@ -37,31 +35,31 @@ export class OpenCodeCatalogReadLanes<P, T> {
     participant: CatalogReadParticipant<P, T>,
     physical: (profile: P, deadline: number) => Promise<T>
   ): { readonly joined: boolean; readonly result: Promise<T> } {
-    const admission: Admission<P, T> = { participant };
+    const admission: Admission<P, T> = {
+      participant,
+      result: Promise.withResolvers<T>(),
+      refused: false,
+    };
     const queued = this.#waiting.get(laneId)?.get(requestKey);
     if (queued) {
       queued.admissions.push(admission);
-      return { joined: true, result: deliver(queued.outcome, admission) };
+      return { joined: true, result: admission.result.promise };
     }
-    const admissions = [admission];
-    const outcome = (this.#tails.get(laneId) ?? Promise.resolve())
-      .then(() => {
-        this.#leave(laneId, requestKey, waiting);
-        return startRead(admissions, physical);
-      })
-      .then(
-        (value): Outcome<T> => ({ ok: true, value }),
-        (error: unknown): Outcome<T> => ({ ok: false, error })
-      );
-    const waiting: WaitingRead<P, T> = { admissions, outcome };
+    const waiting: WaitingRead<P, T> = { admissions: [admission] };
     const lane = this.#waiting.get(laneId) ?? new Map<string, WaitingRead<P, T>>();
     lane.set(requestKey, waiting);
     this.#waiting.set(laneId, lane);
-    const tail = outcome.then(() => {
+    const release = () => {
       if (this.#tails.get(laneId) === tail) this.#tails.delete(laneId);
-    });
+    };
+    const tail: Promise<void> = (this.#tails.get(laneId) ?? Promise.resolve())
+      .then(() => {
+        this.#leave(laneId, requestKey, waiting);
+        return runRead(waiting.admissions, physical);
+      })
+      .then(release, release);
     this.#tails.set(laneId, tail);
-    return { joined: false, result: deliver(outcome, admission) };
+    return { joined: false, result: admission.result.promise };
   }
 
   /** Settles after every read already admitted to any lane; never rejects. */
@@ -77,10 +75,11 @@ export class OpenCodeCatalogReadLanes<P, T> {
   }
 }
 
-async function startRead<P, T>(
+/** Never rejects: every participant receives its own outcome through its own promise. */
+async function runRead<P, T>(
   admissions: readonly Admission<P, T>[],
   physical: (profile: P, deadline: number) => Promise<T>
-): Promise<T> {
+): Promise<void> {
   let admitted: { profile: P; deadline: number } | undefined;
   for (const admission of admissions) {
     try {
@@ -90,19 +89,27 @@ async function startRead<P, T>(
         ? { profile: admitted.profile, deadline: Math.min(admitted.deadline, started.deadline) }
         : { profile: started.profile, deadline: started.deadline };
     } catch (error) {
-      admission.refusal = { error };
+      // A refused participant settles now; it never waits for the others' read.
+      admission.refused = true;
+      admission.result.reject(error);
     }
   }
-  // Every participant already owns its refusal; nothing physical runs for nobody.
-  if (!admitted) throw new Error('catalog read has no admitted participant');
-  return physical(admitted.profile, admitted.deadline);
-}
-
-async function deliver<P, T>(outcome: Promise<Outcome<T>>, admission: Admission<P, T>): Promise<T> {
-  const settled = await outcome;
-  if (admission.refusal) throw admission.refusal.error;
-  if (!settled.ok) throw settled.error;
-  admission.participant.finish(settled.value);
-  // Participants never share mutable result state.
-  return structuredClone(settled.value);
+  if (!admitted) return;
+  let value: T;
+  try {
+    value = await physical(admitted.profile, admitted.deadline);
+  } catch (error) {
+    for (const admission of admissions) if (!admission.refused) admission.result.reject(error);
+    return;
+  }
+  for (const admission of admissions) {
+    if (admission.refused) continue;
+    try {
+      admission.participant.finish(value);
+      // Participants never share mutable result state.
+      admission.result.resolve(structuredClone(value));
+    } catch (error) {
+      admission.result.reject(error);
+    }
+  }
 }

@@ -96,13 +96,13 @@ test('a failed read reaches only its own participants and the next request reads
   const first = f.owner.read('lane', 'mode', f.participant('first', 100), f.physical);
   const second = f.owner.read('lane', 'mode', f.participant('second', 100), f.physical);
   const failure = new Error('TEST read failed');
+  const rejected = [first, second].map(row => assert.rejects(row.result, error => error === failure));
   f.reads[0]!.gate.resolve();
   await blocker.result;
   await f.flush();
   f.reads[1]!.fail = failure;
   f.reads[1]!.gate.resolve();
-  await assert.rejects(first.result, error => error === failure);
-  await assert.rejects(second.result, error => error === failure);
+  await Promise.all(rejected);
   const retry = f.owner.read('lane', 'mode', f.participant('retry', 100), f.physical);
   assert.equal(retry.joined, false, 'the error is not cached');
   await f.flush();
@@ -152,15 +152,21 @@ test('one participant refusing at start or delivery does not cancel the read for
   const leader = f.owner.read('lane', 'mode', f.participant('leader', 50, { refuseStart: expired }), f.physical);
   const joiner = f.owner.read('lane', 'mode', f.participant('joiner', 400), f.physical);
   const refused = f.owner.read('lane', 'mode', f.participant('refused', 300, { refuseFinish: stale }), f.physical);
+  let leaderSettled = false;
+  const leaderRejected = assert.rejects(leader.result, error => error === expired).then(() => { leaderSettled = true; });
+  const refusedRejected = assert.rejects(refused.result, error => error === stale);
   f.reads[0]!.gate.resolve();
   await blocker.result;
   await f.flush();
   assert.equal(f.reads.length, 2, 'the remaining participants still read');
   assert.equal(f.reads[1]!.profile, 'TEST-profile:joiner', 'a refused leader does not choose the read');
   assert.equal(f.reads[1]!.deadline, 300, 'a refused participant deadline does not bound the read');
+  assert.equal(leaderSettled, true, 'a refused participant does not wait for the others\' read');
   f.reads[1]!.gate.resolve();
-  await assert.rejects(leader.result, error => error === expired);
-  await assert.rejects(refused.result, error => error === stale);
+  await leaderRejected;
+  await refusedRejected;
+  assert.deepEqual(f.events.filter(event => event.includes(':finish:')),
+    ['blocker:finish:1', 'joiner:finish:2', 'refused:finish:2'], 'a refused participant is never finished');
   assert.equal((await joiner.result).read, 2);
 });
 
@@ -171,10 +177,10 @@ test('a read with no admitted participant never runs and the lane continues', as
   const first = new Error('TEST first'), second = new Error('TEST second');
   const a = f.owner.read('lane', 'mode', f.participant('a', 100, { refuseStart: first }), f.physical);
   const b = f.owner.read('lane', 'mode', f.participant('b', 100, { refuseStart: second }), f.physical);
+  const rejected = [assert.rejects(a.result, error => error === first), assert.rejects(b.result, error => error === second)];
   f.reads[0]!.gate.resolve();
   await blocker.result;
-  await assert.rejects(a.result, error => error === first);
-  await assert.rejects(b.result, error => error === second);
+  await Promise.all(rejected);
   assert.equal(f.reads.length, 1, 'nothing physical runs when every participant refused');
   const next = f.owner.read('lane', 'mode', f.participant('next', 100), f.physical);
   await f.flush();
@@ -284,13 +290,18 @@ test('the Host coordinator joins identical queued catalog requests per profile o
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async () => true);
   const owner = new ProviderManagementCoordinator(profiles, () => {}, root);
   const request = { profileId: profile.profileId, configRevision: profile.configRevision };
+  const failures: unknown[] = [];
   const until = async (condition: () => boolean) => {
-    for (let i = 0; i < 500 && !condition(); i++) await new Promise(resolve => setImmediate(resolve));
+    const started = performance.now();
+    while (!condition() && failures.length === 0 && performance.now() - started < 10_000)
+      await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(failures, []);
     assert.ok(condition());
   };
   try {
     const admittedAt = clock;
     const status = owner.catalog({ ...request, includeModels: true }, 'TEST-status');
+    status.catch(error => failures.push(error));
     await until(() => calls.length === 1);
     const expiring = owner.catalog(request, 'TEST-expiring');
     const expiry = assert.rejects(expiring, /held/);
