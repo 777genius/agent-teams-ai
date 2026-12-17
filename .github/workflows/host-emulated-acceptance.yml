@@ -150,11 +150,12 @@ jobs:
       - name: Verify finite legacy bootstrap ownership and refusal boundaries
         if: matrix.lane == 'import-lifecycle'
         run: node --test scripts/legacy-agent-host/desktop-finite-stopped-import.test.ts
-      - name: Verify original Runtime and Team conversation contracts
+      # The Runtime/Team Host contract files run in CI's Host suite on the same
+      # Node 24.21.0 with --test-concurrency=1; keep only the diagnostics tests.
+      - name: Verify OpenCode diagnostics contracts
         if: matrix.lane == 'team'
         run: |
           set -euo pipefail
-          node --test --test-concurrency=1 packages/legacy-agent-host/tests/runtime-activity.test.ts packages/legacy-agent-host/tests/runtime-team-host.test.ts packages/legacy-agent-host/tests/team-snapshot.test.ts packages/legacy-agent-host/tests/team-product-changes.test.ts packages/legacy-agent-host/tests/team-activity-read.test.ts packages/legacy-agent-host/tests/captured-claude-process.test.ts packages/legacy-agent-host/tests/codex-member-provider.test.ts packages/legacy-agent-host/tests/member-process-stderr.test.ts packages/legacy-agent-host/tests/member-provider-authority.test.ts packages/legacy-agent-host/tests/owned-process-facade.test.ts packages/legacy-agent-host/tests/runtime-open-diagnostic.test.ts
           node --test scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/e2e/opencode-diagnostics/packaged.test.mjs scripts/e2e/opencode-diagnostics/catalog.test.mjs scripts/e2e/opencode-diagnostics/stage-candidate.test.mjs scripts/e2e/opencode-diagnostics/v2-support-repair.test.mjs
       - name: Use the pinned workspace runtime for type and lint qualification
         if: matrix.lane == 'team'
