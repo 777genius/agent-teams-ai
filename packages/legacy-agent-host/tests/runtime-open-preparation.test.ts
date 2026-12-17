@@ -187,8 +187,11 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
       );
     },
   };
-  const authorize: RuntimeOwnerOptions['authorize'] = (_binding, action) =>
-    action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted;
+  let authorizations = 0;
+  const authorize: RuntimeOwnerOptions['authorize'] = (_binding, action) => {
+    authorizations++;
+    return action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted;
+  };
   const options: RuntimeOwnerOptions = {
     store,
     checkpoints: files,
@@ -233,6 +236,7 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
     openEntered: () => openEntered.promise,
     releaseOpen: () => openBarrier?.resolve(),
     count: () => ({ prepares, opens }),
+    authorizations: () => authorizations,
     opaque: () => ({ preclaimOpaque, postclaimOpaque }),
     admit: (value: boolean) => {
       admitted = value;
@@ -1123,7 +1127,9 @@ test(
     f.release();
     await f.openEntered();
     assert.equal(f.owner.readCapturedSession(binding()).record?.phase, 'opening');
+    const authorized = f.authorizations();
     assert.throws(() => context.assertCurrent(), held, 'refused while its allocation runs');
+    assert.equal(f.authorizations(), authorized, 'as claimed, before reading any authority');
     f.releaseOpen();
     assert.equal((await opening).phase, 'allocated', 'the refusal never fails the claimed allocation');
     assert.throws(() => context.assertCurrent(), held);

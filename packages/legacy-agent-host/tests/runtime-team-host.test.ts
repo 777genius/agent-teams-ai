@@ -1675,6 +1675,9 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     const observed = observeRetainedChecks(t, r.retained);
     // A prepared source that retained the step rechecks it in the closing check of the claim commit,
     // where a provider may recheck its preclaim context: that check must still check every load.
+    // This pins only the union of the two physical scopes around it, the claim's
+    // (createRuntimeLifecyclePorts.ts) and the prepared closing check's
+    // (prepareRuntimeOpenCodeMember.ts); the allow-list test pins each of them.
     // Once claimed, the step itself holds (checked last: a refusal loses the preparation).
     let retainedStep: (() => void) | undefined, rechecked = 0;
     const prepareBinding = PreparedOpenCodeV2MemberBinding.prepare;
@@ -1723,7 +1726,7 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     assert.ok(unshared.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
       'no Team fence outside a preparation step shares a capture check');
     assert.throws(() => retainedStep!(), (error: unknown) => (error as { code?: unknown }).code === 'hold',
-      'a retained step run after the claim, as in the allocation, holds');
+      'a retained step run after the claim holds');
   });
 
 test('a retained capture lost inside a preparation step is refused by that step before claim',
