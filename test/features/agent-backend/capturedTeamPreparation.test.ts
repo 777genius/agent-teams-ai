@@ -1299,3 +1299,170 @@ it('actual existing provider diagnostics/context/IPC normalization reaches each 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+describe('existing dialog OpenCode verification passes', () => {
+  function openCodeTeam() {
+    const f = fixture();
+    for (const name of ['first', 'second'])
+      f.view.members.push({
+        memberId: `TEST-${name}`,
+        label: name,
+        role: 'member',
+        selected: {
+          provider: 'opencode',
+          workspace: '/TEST/workspace',
+          workspaceInherited: true,
+          model: 'saved',
+          capabilities: ['model', 'effort'],
+        },
+      });
+    const choices: TeamProvisioningModelCheckRequest[] = ['first', 'second'].map((name) => ({
+      providerId: 'opencode' as const,
+      model: `TEST-provider/${name}-model`,
+      effort: 'high' as const,
+      targets: [{ kind: 'member' as const, name }],
+    }));
+    return { ...f, choices };
+  }
+
+  async function runDialog(options: { preparationId?: string; cachedSecond?: boolean }) {
+    const f = openCodeTeam();
+    const directory = await mkdtemp(join(tmpdir(), 'TEST-opencode-dialog-passes-'));
+    const modes: unknown[] = [];
+    try {
+      const handler = createPrepareProvisioningHandler(
+        vi.fn(),
+        () => true,
+        (_event, context, cwd, request) =>
+          prepareCapturedTeamModels({
+            ...f.options,
+            intents: new FileTeamModelProbeIntents(directory),
+            request: {
+              ...request,
+              cwd,
+              selectedModelChecks: context.selectedModelChecks,
+              preparationId: context.preparationId,
+            },
+          })
+      );
+      const prepare: TeamsAPI['prepareProvisioning'] = async (...args) => {
+        modes.push(args[5]);
+        const result = await handler({} as IpcMainInvokeEvent, ...args);
+        if (!result.success || !result.data) throw new Error(result.error);
+        return result.data;
+      };
+      const result = await runProviderPrepareDiagnostics({
+        cwd: '/TEST/workspace',
+        providerId: 'opencode',
+        selectedModelIds: f.choices.map((row) => row.model),
+        selectedModelChecks: f.choices,
+        prepareProvisioning: bindTeamProvisioningContext(prepare, {
+          kind: 'team',
+          teamName: 'host-team:TEST-original',
+          selectedModelChecks: f.choices,
+          ...(options.preparationId ? { preparationId: options.preparationId } : {}),
+        }),
+        ...(options.cachedSecond
+          ? {
+              cachedModelResultsById: {
+                [f.choices[1].model]: {
+                  status: 'ready' as const,
+                  line: 'TEST cached line',
+                  warningLine: null,
+                },
+              },
+            }
+          : {}),
+      });
+      return { ...f, modes, result };
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  it.each([false, true])(
+    'finishes with one Host preparation once its Launch proof is complete (cached model: %s)',
+    async (cachedSecond) => {
+      const { modes, result, starts, choices } = await runDialog({
+        preparationId: 'TEST-ui-preparation',
+        cachedSecond,
+      });
+      expect(modes).toEqual(['compatibility']);
+      expect(result.status).toBe('ready');
+      expect(result.capturedTeamReadiness).toMatchObject({
+        preparationId: 'TEST-ui-preparation',
+        selections: [
+          expect.objectContaining({ memberId: 'TEST-first' }),
+          expect.objectContaining({ memberId: 'TEST-second' }),
+        ],
+      });
+      expect(result.modelResultsById[choices[0].model]).toMatchObject({
+        status: 'ready',
+        line: expect.stringMatching(/ - verified$/),
+      });
+      expect(starts).toHaveLength(2);
+      // Only the models this call asked about are named; no raw Host line reaches the dialog.
+      expect(result.details.filter((line) => /^Selected model/i.test(line))).toEqual([]);
+    }
+  );
+
+  it('keeps the second pass when the Host result carries no Launch proof', async () => {
+    const { modes, result, starts } = await runDialog({});
+    expect(modes).toEqual(['compatibility', 'deep']);
+    expect(result.capturedTeamReadiness).toBeUndefined();
+    expect(starts).toHaveLength(2);
+  });
+
+  it.each(['failed', 'expired', 'expired-at-final-read'] as const)(
+    'never reports a %s model check as verified for launch',
+    async (outcome) => {
+      const f = openCodeTeam();
+      const directory = await mkdtemp(join(tmpdir(), 'TEST-opencode-unverified-'));
+      const original = f.backend.invoke;
+      let configurationReads = 0;
+      f.backend.invoke = async (request) => {
+        const result = await original(request);
+        if (outcome === 'failed' && request.operation === 'team.launch.probe.start')
+          f.probes.set(request.commandId, { ...f.probes.get(request.commandId)!, ok: false });
+        if (
+          outcome === 'expired-at-final-read' &&
+          request.operation === 'team.launch.model.configuration.read' &&
+          ++configurationReads === 2
+        )
+          // The completed proofs are the same Host records the preparation already holds.
+          for (const probe of f.probes.values()) probe.expiresAt = Date.now() - 1;
+        return request.operation === 'team.launch.probe.start'
+          ? { ok: true, value: f.probes.get(request.commandId)! }
+          : result;
+      };
+      const prepare = () =>
+        prepareCapturedTeamModels({
+          ...f.options,
+          intents: new FileTeamModelProbeIntents(directory),
+          request: {
+            cwd: '/TEST/workspace',
+            providerId: 'opencode',
+            providerIds: ['opencode'],
+            modelChecks: f.choices,
+            selectedModelChecks: f.choices,
+            preparationId: 'TEST-preparation',
+          },
+        });
+      try {
+        if (outcome === 'expired') {
+          // A later call for the same preparation rereads the original, now expired, proof.
+          expect((await prepare()).ready).toBe(true);
+          for (const probe of f.probes.values()) probe.expiresAt = Date.now() - 1;
+        }
+        const result = await prepare();
+        expect(result.ready).toBe(false);
+        expect(result.capturedTeamReadiness).toBeUndefined();
+        expect([...(result.details ?? []), result.message].join('\n')).not.toMatch(
+          /verified for launch/i
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  );
+});

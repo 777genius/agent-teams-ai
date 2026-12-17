@@ -538,27 +538,34 @@ export async function prepareCapturedTeamModels(options: {
       return unavailable(
         'A model check expired before the remaining checks finished. Check the models again.'
       );
+    const readiness: TeamProvisioningPrepareResult['capturedTeamReadiness'] =
+      request.preparationId && completed.length === selected.length
+        ? {
+            handleId: handle.handleId,
+            preparationId: request.preparationId,
+            launchId: view.launch.launchId,
+            rosterRevision: view.launch.rosterRevision,
+            selectionSignature: capturedTeamSelectionSignature({
+              cwd: request.cwd,
+              selectedModelChecks: choices,
+              limitContext: request.limitContext,
+            }),
+            expiresAt: Math.min(...completed.map((probe) => probe.expiresAt)),
+            selections: structuredClone(selected),
+          }
+        : undefined;
     return {
       ready: true,
-      ...(request.preparationId && completed.length === selected.length
-        ? {
-            capturedTeamReadiness: {
-              handleId: handle.handleId,
-              preparationId: request.preparationId,
-              launchId: view.launch.launchId,
-              rosterRevision: view.launch.rosterRevision,
-              selectionSignature: capturedTeamSelectionSignature({
-                cwd: request.cwd,
-                selectedModelChecks: choices,
-                limitContext: request.limitContext,
-              }),
-              expiresAt: Math.min(...completed.map((probe) => probe.expiresAt)),
-              selections: structuredClone(selected),
-            },
-          }
-        : {}),
+      ...(readiness ? { capturedTeamReadiness: readiness } : {}),
       message: 'Captured Team model checks passed.',
       details: [
+        // Every requested model is final once its Launch proof is complete. The dialog's
+        // verification mode is not an input here, so another pass would reread these probes.
+        ...(readiness
+          ? [...new Set(supplied.map((check) => check.model))].map(
+              (model) => `Selected model ${model} verified for launch.`
+            )
+          : []),
         'Selected member accounts and model options were checked through the captured Host. No team member sessions were started.',
       ],
     };
