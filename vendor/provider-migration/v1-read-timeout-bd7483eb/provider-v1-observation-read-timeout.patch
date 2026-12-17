@@ -1,8 +1,8 @@
 diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md
-index 904ad25..9ea94fd 100644
+index 904ad25..7f26f9f 100644
 --- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md
 +++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md
-@@ -185,6 +185,16 @@ window again, and requires idle status plus the strict terminal qualifier.
+@@ -185,6 +185,18 @@ window again, and requires idle status plus the strict terminal qualifier.
  Tool/step completion and unknown finish/error shapes never establish success.
  Only measured `MessageAbortedError` terminal evidence establishes cancellation.
  
@@ -11,7 +11,9 @@ index 904ad25..9ea94fd 100644
 +and reads again on its next tick. This allows at most two consecutive re-reads of
 +an idempotent GET-only cut within the unchanged turn deadline; the third
 +consecutive timeout leaves the input unknown, and any completed read resets the
-+count. Connection resets beyond the wire's single pre-response retry, transport
++count. An exhausted wire `use()` budget may end the cut with the same client
++timeout, or with the wire's own deadline failure, which is not tolerated.
++Connection resets beyond the wire's single pre-response retry, transport
 +failures, lifetime cancellation and the reads inside interrupt, permission reply
 +and queue preflight are not tolerated. Each tolerated read publishes counts and a
 +binding digest on `agent-teams:opencode-v1:observation-read-tolerated`.
@@ -37,20 +39,22 @@ index 42e71fa..a14025d 100644
    private async poll(pending: Pending, turn: DriverTurn): Promise<void> {
      const deadline = Date.now() + this.config.limits.timeoutMs
 diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
-index abf19d6..365af78 100644
+index abf19d6..c48ac01 100644
 --- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
 +++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
-@@ -18,6 +18,31 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from './request-limits.ts'
+@@ -18,6 +18,33 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from './request-limits.ts'
  export type OpenCodeRequest = <T>(path: string, init?: RequestInit, timeoutMs?: number,
    maxItems?: number, responseKind?: 'metadata' | 'transcript') => Promise<T>
  
 +/**
 + * OpenCodeRequestTimeoutError is this client's own request deadline, raised when
 + * the timer expires before the response body has been read. Each request uses
-+ * `min(endpoint timeout, remaining caller budget)`, so an exhausted budget, such
-+ * as a V1 wire `use()` deadline, raises the same error, including the `0ms` form
-+ * thrown before dispatch. Caller cancellation, transport, HTTP and body failures
-+ * never produce it. The message text is unchanged from the plain Error it replaces.
++ * `min(endpoint timeout, remaining caller budget)`, so an exhausted caller budget
++ * may raise it too, including the `0ms` form thrown before dispatch. An expired V1
++ * wire `use()` deadline may instead surface as that wire's own `Error('deadline')`
++ * or its transport failure, which are not this error. Caller cancellation,
++ * transport, HTTP and body failures never produce it. The message text is
++ * unchanged from the plain Error it replaces.
 + */
 +export class OpenCodeRequestTimeoutError extends Error {
 +  readonly timeoutMs: number
@@ -72,7 +76,7 @@ index abf19d6..365af78 100644
  /**
   * isOpenCodeConnectionReset identifies the two socket encodings used by Node fetch.
   * Callers may use this only for rejected fetch promises before a response exists.
-@@ -59,9 +84,7 @@ export function createOpenCodeRequest(baseUrl: string, context: OpenCodeClientRe
+@@ -59,9 +86,7 @@ export function createOpenCodeRequest(baseUrl: string, context: OpenCodeClientRe
        const contextAborted = () => context.signal?.aborted === true
        const timeoutMs = resolveRequestTimeoutMs(endpointTimeoutMs, context)
        const deadline = Date.now() + timeoutMs
@@ -84,7 +88,7 @@ index abf19d6..365af78 100644
        if (contextAborted()) {
          throw resolveAbortReason(context.signal!, timeoutError)
 diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-backend.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-backend.ts
-index 7cd5818..3a859af 100644
+index 7cd5818..72d6152 100644
 --- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-backend.ts
 +++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-backend.ts
 @@ -1,6 +1,9 @@
@@ -125,7 +129,7 @@ index 7cd5818..3a859af 100644
  export function createV1DriverBackend(config: OpenCodeV1DriverConfig, signal: AbortSignal): DriverProtocol {
    const wire = createV1DriverWire(config, signal)
    const turns = new Map<string, { id: string; text: string }>()
-@@ -52,10 +76,21 @@ export function createV1DriverBackend(config: OpenCodeV1DriverConfig, signal: Ab
+@@ -52,10 +76,22 @@ export function createV1DriverBackend(config: OpenCodeV1DriverConfig, signal: Ab
          return id
        })
        const output = createV1DriverOutput()
@@ -138,8 +142,9 @@ index 7cd5818..3a859af 100644
 +          try { cut = await wire.use((client, questions) => readV1DriverCut(client, questions, config, nativeInputID, text)) }
 +          catch (error) {
 +            // Only this client's own deadline on the GET-only observation cut is
-+            // tolerated, as an unconfirmed cut. Resets, transport failures and
-+            // lifetime cancellation keep failing the turn as before.
++            // tolerated, as an unconfirmed cut. Resets, transport failures, the
++            // wire's own `use()` deadline and lifetime cancellation keep failing
++            // the turn as before.
 +            if (!isOpenCodeRequestTimeout(error) || signal.aborted || ++consecutiveReadTimeouts > MAX_OBSERVATION_READ_TIMEOUTS) {throw error}
 +            publishToleratedRead(config, consecutiveReadTimeouts, error.timeoutMs)
 +            return { facts: [], permissions: [] }

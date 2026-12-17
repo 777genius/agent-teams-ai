@@ -369,7 +369,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md",
-    "sha256": "ffb059ea55994779ea70fbb4fea92a53bdfecc7deb839204a3d4b1e03ca4f3e1"
+    "sha256": "13fa6897554387cc605434786f440aa371675e01366b1caa0668f297a95fa83b"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/bound-session.ts",
@@ -397,7 +397,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts",
-    "sha256": "d182d7d8d3e00f561472b6c16335214fd109407ad8d215965578f4853e58ecbb"
+    "sha256": "799b6100616c3f2156f123bfb3911ebdcfd471d93be99a5445379dcc6d6bb771"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/input-window-capture.ts",
@@ -441,7 +441,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-backend.ts",
-    "sha256": "e77571bea56e62926245c06faaca294d2c17c76f0007382507c5629ea5c2ab47"
+    "sha256": "ae2df859d5436f5f14797924435f67d98471fab8cad6aefec6324cd83b301cff"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-config.ts",

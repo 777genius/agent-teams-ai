@@ -2,14 +2,14 @@
 
 ## Current Host inputs
 
-The package/lockfile select [claude-assistant-predicates-93ab4798](claude-assistant-predicates-93ab4798/README.md). Its exact standalone source base and reproducible patches are retained beside the archive.
+The package/lockfile select [v1-read-timeout-bd7483eb](v1-read-timeout-bd7483eb/README.md). Its exact standalone source base and reproducible patches are retained beside the archive.
 
 | Package | SHA-256 |
 | --- | --- |
-| Provider implementations, `claude-assistant-predicates-93ab4798` | `b7a120dea569ddf206be624f0ac2b5cd4356dafdf3926e6fca20d4f3c21847ec` |
+| Provider implementations, `v1-read-timeout-bd7483eb` | `bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5` |
 | Session SPI, `v2-media-aad5c2f8` | `0ea08bacd3f19a54c065cfaebbe8ae0fb3a8e6770886402f435a96e97867d2bc` |
 
-Final producer qualification passed on Node 24.21.0/pnpm 11.18.0: both builds/types, 612 source tests and both packed-consumer fixtures. Desktop E2E is separate; OpenCode creation remains blocked under investigation.
+Final producer qualification passed on Node 24.21.0/pnpm 11.18.0: both builds/types, 637 source tests and both packed-consumer fixtures. Real OpenCode and joined Desktop E2E qualification are separate.
 
 ## Historical Stage1 selections
 

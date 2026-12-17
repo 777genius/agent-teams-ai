@@ -25,10 +25,10 @@
     },
     {
       "file": "provider-v1-observation-read-timeout.patch",
-      "sha256": "02904d44396e23786e932ce1ff7343afe34af74744a834a934be21a185d9a177"
+      "sha256": "bd9ebaa3f940c723850cf205531896f83d260d380f0318ee650843e75f986f0c"
     }
   ],
-  "artifactSha256": "fefe392f23e3fb9bf5e686b00e166ae5dd8153d5d88daf8186fc083f84b675f0",
+  "artifactSha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5",
   "qualification": "pnpm check passed on Node24.21.0/pnpm11.18.0: both builds/typechecks,637 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive; a separate normal pack is byte-identical. The six observation-timeout cases and the V1 driver,wire-recovery and close suites also pass on Node26.12.1. Mutants that remove the tolerance, raise its cap, skip the count reset or tolerate any error fail those cases. Real OpenCode and full joined Desktop qualification are separate.",
   "normalPack": true,
   "packedJsPatched": false,
@@ -36,12 +36,12 @@
     "node": "24.21.0",
     "pnpm": "11.18.0"
   },
-  "sourceManifestSha256": "21d83d6c1e338e9fa7a86b7457c2e9434f5a589bbf88b867fd40f157d20f2287",
+  "sourceManifestSha256": "f1a9d96fde4f81dbe6e4c245afc5ea2d4e17dfc703ac4d17f2acd70d87d3f482",
   "packages": {
     "provider-implementations": {
       "file": "agent-teams-provider-implementations-0.0.0.tgz",
-      "sha256": "fefe392f23e3fb9bf5e686b00e166ae5dd8153d5d88daf8186fc083f84b675f0",
-      "bytes": 197900
+      "sha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5",
+      "bytes": 198054
     }
   },
   "payloadDelta": [
@@ -63,5 +63,5 @@
     "matchedTrackedFiles": 278,
     "mismatches": []
   },
-  "observedAt": "2026-12-17T13:38:20+00:00"
+  "observedAt": "2026-12-17T14:18:38+00:00"
 }
