@@ -17,13 +17,18 @@ export function normalizePathForMatching(p: string): string {
   return normalizePath(p).toLowerCase();
 }
 
+/** Windows path identity is case-insensitive; distinct POSIX directories may differ only by case. */
+export function getProjectWorkspacePathKey(path: string): string {
+  return normalizePath(path.trim());
+}
+
 export interface TaskStatusCounts {
   pending: number;
   inProgress: number;
   completed: number;
 }
 
-function incrementTaskStatus(
+export function incrementTaskStatus(
   counts: TaskStatusCounts,
   task: {
     status: string;

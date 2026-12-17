@@ -1120,6 +1120,7 @@ export class TeamDataService {
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
         projectPath,
+        ...(!task.projectPath && projectPath ? { projectPathInferred: true as const } : {}),
         needsClarification: task.needsClarification,
         deletedAt: task.deletedAt,
         reviewState,

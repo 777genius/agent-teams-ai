@@ -46,7 +46,8 @@ const storeState = vi.hoisted(() => ({
   provisioningSnapshotByTeam: {},
   repositoryGroups: [],
   fetchRepositoryGroups: vi.fn(),
-  openTeamsTab: vi.fn(),
+  getAllPaneTabs: () => [],
+  openTab: vi.fn(),
   fetchSessionsInitial: vi.fn(),
   selectedRepositoryId: null as string | null,
   selectedWorktreeId: null as string | null,
@@ -276,7 +277,7 @@ describe('useRecentProjectsSection', () => {
     ]);
   });
 
-  it('passes an existing-worktree project path to Teams before repository groups load', async () => {
+  it('opens the project overview before repository groups load', async () => {
     const selectedProject = {
       ...project('alpha', '/tmp/alpha'),
       openTarget: {
@@ -307,8 +308,11 @@ describe('useRecentProjectsSection', () => {
       })
     );
     expect(storeState.fetchSessionsInitial).toHaveBeenCalledWith('worktree-alpha');
-    expect(storeState.openTeamsTab).toHaveBeenCalledOnce();
-    expect(storeState.openTeamsTab).toHaveBeenCalledWith('/tmp/alpha');
+    expect(storeState.openTab).toHaveBeenCalledOnce();
+    expect(storeState.openTab).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'project-overview',
+      projectOverview: expect.objectContaining({ primaryPath: '/tmp/alpha' }),
+    }));
   });
 
   it('opens a selected folder as a synthetic project without using a real dialog', async () => {
@@ -336,6 +340,9 @@ describe('useRecentProjectsSection', () => {
       })
     );
     expect(storeState.fetchSessionsInitial).toHaveBeenCalledWith(encodedId);
-    expect(storeState.openTeamsTab).toHaveBeenCalledWith(selectedPath);
+    expect(storeState.openTab).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'project-overview',
+      projectOverview: expect.objectContaining({ primaryPath: selectedPath }),
+    }));
   });
 });

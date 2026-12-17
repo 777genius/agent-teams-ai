@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { countProjectsTasks, indexProjectTasks } from '@features/project-workspace/renderer';
 import { type DashboardRecentProject } from '@features/recent-projects/contracts';
 import { api, isElectronMode } from '@renderer/api';
 import { useStore } from '@renderer/store';
-import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+import { getCurrentProvisioningProgressForTeam, isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
 import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
-import { buildTaskCountsByProject } from '@renderer/utils/pathNormalize';
 import { useShallow } from 'zustand/react/shallow';
 
 import { buildActiveTeamsByProject } from '../utils/activeProjectTeams';
@@ -251,7 +251,10 @@ export function useRecentProjectsSection(
     []
   );
 
-  const taskCountsByProject = useMemo(() => buildTaskCountsByProject(globalTasks), [globalTasks]);
+  const taskCountsByProject = useMemo(
+    () => countProjectsTasks(indexProjectTasks(globalTasks, teams)),
+    [globalTasks, teams]
+  );
 
   const activeTeamsByProject = useMemo(() => {
     return buildActiveTeamsByProject({
@@ -259,8 +262,9 @@ export function useRecentProjectsSection(
       aliveTeamNames: aliveTeams,
       provisioningTeamNames,
       provisioningSnapshotByTeam,
+      provisioningProgressForTeam: (name) => getCurrentProvisioningProgressForTeam(provisioningState, name),
     });
-  }, [aliveTeams, provisioningSnapshotByTeam, provisioningTeamNames, teams]);
+  }, [aliveTeams, provisioningSnapshotByTeam, provisioningState, provisioningTeamNames, teams]);
 
   const decoratedCards = useMemo(() => {
     void openHistoryVersion;

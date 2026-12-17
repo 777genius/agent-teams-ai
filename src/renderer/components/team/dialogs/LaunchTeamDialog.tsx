@@ -39,6 +39,7 @@ import {
   validateMemberNameInline,
 } from '@renderer/components/team/members/MembersEditorSection';
 import { TeamRosterEditorSection } from '@renderer/components/team/members/TeamRosterEditorSection';
+import { Button } from '@renderer/components/ui/button';
 import { Combobox } from '@renderer/components/ui/combobox';
 import {
   Dialog,
@@ -69,6 +70,7 @@ import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthro
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { normalizePath } from '@renderer/utils/pathNormalize';
+import { getBaseName } from '@renderer/utils/pathUtils';
 import { nameColorSet } from '@renderer/utils/projectColor';
 import { resolveUiOwnedProviderBackendId } from '@renderer/utils/providerBackendIdentity';
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
@@ -128,6 +130,7 @@ import { OpenCodeSourceDirectoryProvider } from './OpenCodeSourceDirectoryProvid
 import * as optionalPreflight from './optionalProviderPreflight';
 import { OptionalSettingsSection } from './OptionalSettingsSection';
 import { resolvePersistedTeamModel } from './persistedTeamModel';
+import { getProjectLaunchRefusal, type ProjectLaunchRefusal } from './projectLaunchRefusal';
 import {
   isDeletedProjectPathSelection,
   isLaunchPreflightProjectSelectionReady,
@@ -306,6 +309,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [projectsLoadRequested, setProjectsLoadRequested] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [projectRefusal, setProjectRefusal] = useState<ProjectLaunchRefusal | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
 
@@ -828,6 +832,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const resetFormState = (): void => {
     hydrationRef.current = { key: null, dirty: false, rosterDirty: false };
     setLocalError(null);
+    setProjectRefusal(null);
     setIsSubmitting(false);
     setPrepareState('idle');
     setPrepareMessage(null);
@@ -2066,24 +2071,14 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const launchInFlight = useStore((s) =>
     isLaunchMode && effectiveTeamName ? isTeamProvisioningActive(s, effectiveTeamName) : false
   );
-
-  useEffect(() => {
-    if (!open || !isLaunchMode || !effectiveTeamName || !launchInFlight) {
-      return;
-    }
-
-    openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
-    closeDialog();
-  }, [
-    closeDialog,
-    defaultProjectPath,
-    effectiveCwd,
-    effectiveTeamName,
-    isLaunchMode,
-    launchInFlight,
-    open,
-    openTeamTab,
-  ]);
+  const activeLaunchProject = useStore((s) => {
+    const runId = s.currentProvisioningRunIdByTeam?.[effectiveTeamName];
+    return runId ? s.provisioningRuns?.[runId]?.projectPath : undefined;
+  });
+  const launchElsewhere =
+    launchInFlight &&
+    activeLaunchProject &&
+    normalizePath(activeLaunchProject) !== normalizePath(effectiveCwd);
 
   const handleSubmit = (): void => {
     if (gatewayBindings.pending) return;
@@ -2135,6 +2130,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     if (launchGuard.reject(isLaunchMode && !canSkipPreflight(), rejectProviderLaunch)) return;
     if (!submissionFence.acquire(prepareRequestSeqRef)) return;
     setLocalError(null);
+    setProjectRefusal(null);
     setIsSubmitting(true);
 
     void (async () => {
@@ -2325,7 +2321,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
               : isRelaunch
                 ? t('launch.errors.relaunchFailed')
                 : t('launch.errors.launchFailed');
-        setLocalError(message);
+        const refusal = isLaunchMode ? getProjectLaunchRefusal(err, t) : null;
+        setProjectRefusal(refusal);
+        setLocalError(refusal?.message ?? message);
         if (isLaunchMode) {
           console.error(
             isRelaunch
@@ -2982,10 +2980,33 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             ) : null}
           </div>
           {/* Error display */}
+          {launchElsewhere && !activeError && (
+            <p role="status" className="text-xs text-text-secondary">
+              {t('projectContextView.launchBlockedTransition', {
+                project: getBaseName(activeLaunchProject) || activeLaunchProject,
+              })}
+            </p>
+          )}
           {activeError ? (
-            <div className="flex items-start gap-2 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <span>{describeMemberLaunchFailureReason(activeError, t)}</span>
+            <div className="rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
+              <p role="alert" className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span>{describeMemberLaunchFailureReason(activeError, t)}</span>
+              </p>
+              {projectRefusal && localError === projectRefusal.message && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => {
+                    openTeamTab(effectiveTeamName, projectRefusal.projectPath);
+                    closeDialog();
+                  }}
+                >
+                  {t('projectContextView.openBlockingProject')}
+                </Button>
+              )}
             </div>
           ) : null}
           <DialogFooter

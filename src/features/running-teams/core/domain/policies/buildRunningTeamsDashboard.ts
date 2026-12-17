@@ -17,6 +17,7 @@ export interface RunningTeamTaskCounts {
 
 export interface RunningTeamCandidate {
   teamName: string;
+  attentionTeamName?: string | null;
   displayName: string;
   color?: string;
   projectPath?: string;

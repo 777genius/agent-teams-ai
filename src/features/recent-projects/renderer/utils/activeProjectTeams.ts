@@ -1,12 +1,14 @@
-import { normalizePathForMatching } from '@renderer/utils/pathNormalize';
+import { getProjectWorkspacePathKey } from '@renderer/utils/pathNormalize';
+import { resolveTeamStatus, resolveTeamStatusProjectPath } from '@renderer/utils/teamListStatus';
 
-import type { TeamSummary } from '@shared/types';
+import type { TeamProvisioningProgress, TeamSummary } from '@shared/types';
 
 interface BuildActiveTeamsByProjectInput {
   teams: TeamSummary[];
   aliveTeamNames: readonly string[];
   provisioningTeamNames: readonly string[];
   provisioningSnapshotByTeam: Record<string, TeamSummary>;
+  provisioningProgressForTeam?: (teamName: string) => TeamProvisioningProgress | null;
 }
 
 export function buildActiveTeamsByProject({
@@ -14,6 +16,7 @@ export function buildActiveTeamsByProject({
   aliveTeamNames,
   provisioningTeamNames,
   provisioningSnapshotByTeam,
+  provisioningProgressForTeam,
 }: BuildActiveTeamsByProjectInput): Map<string, TeamSummary[]> {
   const activeTeamNames = new Set<string>([...aliveTeamNames, ...provisioningTeamNames]);
   if (activeTeamNames.size === 0) {
@@ -31,11 +34,20 @@ export function buildActiveTeamsByProject({
     syntheticProvisioningTeams.length > 0 ? [...teams, ...syntheticProvisioningTeams] : teams;
 
   for (const team of visibleTeams) {
-    if (!team.projectPath || !activeTeamNames.has(team.teamName)) {
+    const progress = provisioningProgressForTeam?.(team.teamName) ?? null;
+    const status = resolveTeamStatus(team, team.teamName, aliveTeamNames, progress, {});
+    const activeProject =
+      team.projectContextMode === 'per_project'
+        ? resolveTeamStatusProjectPath(team, status, aliveTeamNames, progress)
+        : (progress?.projectPath ?? team.projectPath);
+    if (
+      !activeProject ||
+      (!activeTeamNames.has(team.teamName) && status !== 'idle' && status !== 'active')
+    ) {
       continue;
     }
 
-    const key = normalizePathForMatching(team.projectPath);
+    const key = getProjectWorkspacePathKey(activeProject);
     const existing = teamsByProject.get(key);
     if (existing) {
       existing.push(team);
