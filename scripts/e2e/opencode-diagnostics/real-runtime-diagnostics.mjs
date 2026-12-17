@@ -152,7 +152,12 @@ for (const material of ['fulfilled', 'rejected']) {
   for (const selection of ['fulfilled', 'rejected'])
     qualificationStages.add('settled:' + material + ',' + selection);
 }
-/** Closed Main qualify-launcher refusal: running guard, elapsed time and deadline state. */
+const qualificationFrames = new Set(['prepareLauncherSelection', 'captureRetainedRuntimeSourceOriginal',
+  'originalGrant', 'selectWindowsSourceOriginal', 'prepareRetainedRuntimeSourceSelection',
+  'applyWindowsEnvironmentSource', 'captureWindowsLauncher', 'materialCurrent', 'preparing', 'waiter',
+  'readFingerprintIdentity', 'assertLauncherOriginal', 'assertLauncher', 'material', 'assertCurrent',
+  'current', 'parse']);
+/** Closed Main qualify-launcher refusal: running guard, elapsed time, deadline state and closed frames. */
 function projectWindowsQualification(row) {
   const prefix = 'Windows launcher qualification refusal ';
   if (
@@ -169,14 +174,17 @@ function projectWindowsQualification(row) {
     v &&
     typeof v === 'object' &&
     !Array.isArray(v) &&
-    Object.keys(v).sort().join(',') === 'deadlineExpired,elapsedMs,stage' &&
+    Object.keys(v).sort().join(',') === 'deadlineExpired,elapsedMs,frames,stage' &&
+    Array.isArray(v.frames) &&
+    v.frames.length <= 6 &&
+    v.frames.every((frame) => qualificationFrames.has(frame)) &&
     qualificationStages.has(v.stage) &&
     Number.isSafeInteger(v.elapsedMs) &&
     v.elapsedMs >= 0 &&
     v.elapsedMs <= 86_400_000 &&
     [true, false, null].includes(v.deadlineExpired)
   )
-    return { stage: v.stage, elapsedMs: v.elapsedMs, deadlineExpired: v.deadlineExpired };
+    return { stage: v.stage, elapsedMs: v.elapsedMs, deadlineExpired: v.deadlineExpired, frames: v.frames };
 }
 /** Closed selection miss: counts, relation booleans and schema field names only. */
 function projectWindowsSelectionMiss(v) {
