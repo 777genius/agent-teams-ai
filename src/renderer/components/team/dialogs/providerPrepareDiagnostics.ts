@@ -7,7 +7,10 @@ import {
 } from '@shared/utils/openCodeWindowsAccessDenied';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
 
-import { hasExperimentalLocalModelOverride } from './providerPrepareDiagnosticsModels';
+import {
+  hasExperimentalLocalModelOverride,
+  LOCAL_TEAM_TOOLS_UNVERIFIED,
+} from './providerPrepareDiagnosticsModels';
 import {
   getModelScopedEntries,
   getResultReason,
@@ -165,13 +168,9 @@ function buildModelSuccessResult(
   localCoordinationVerified = false
 ): ProviderPrepareDiagnosticsModelResult {
   const line = buildModelSuccessLine(providerId, modelId, localCoordinationVerified);
-  const hasUnverifiedTeamTools =
-    isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified;
-  return {
-    status: hasUnverifiedTeamTools ? 'notes' : 'ready',
-    line,
-    warningLine: hasUnverifiedTeamTools ? line : null,
-  };
+  return isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified
+    ? { status: 'notes', line, warningLine: line, noteCode: LOCAL_TEAM_TOOLS_UNVERIFIED }
+    : { status: 'ready', line, warningLine: null };
 }
 
 function normalizeSelectedModelChecks(

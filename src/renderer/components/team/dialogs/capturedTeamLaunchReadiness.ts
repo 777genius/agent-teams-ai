@@ -9,7 +9,10 @@ export interface CapturedTeamReadinessScope {
   draftSignature: string;
   open: boolean;
 }
-/** Presentation evidence only; Host admission remains the authority for every mutation. */
+/**
+ * Presentation evidence only; Host admission remains the authority for every mutation.
+ * A check with notes carries a proof only when diagnostics kept it (`keepsCapturedProof`).
+ */
 export function hasCapturedTeamLaunchReadiness(
   scope: CapturedTeamReadinessScope,
   checks: readonly ProvisioningProviderCheck[],
@@ -31,7 +34,7 @@ export function hasCapturedTeamLaunchReadiness(
   const check = checks.find((row) => row.providerId === providerId);
   const proof = check?.capturedTeamReadiness;
   return Boolean(
-    check?.status === 'ready' &&
+    (check?.status === 'ready' || check?.status === 'notes') &&
     proof &&
     check.capturedTeamDraftSignature === scope.draftSignature &&
     proof.handleId === handleId &&

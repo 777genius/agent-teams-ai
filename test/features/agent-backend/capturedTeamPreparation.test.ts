@@ -1410,7 +1410,7 @@ describe('existing dialog OpenCode verification passes', () => {
     }
   );
 
-  it('keeps local OpenCode models without a Launch proof while their team tools are untested', async () => {
+  it('keeps the Host Launch proof for local OpenCode models while noting untested team tools', async () => {
     const { modes, result, choices } = await runDialog({
       preparationId: 'TEST-ui-preparation',
       source: 'lmstudio',
@@ -1421,7 +1421,7 @@ describe('existing dialog OpenCode verification passes', () => {
       line: expect.stringMatching(/team tools not tested$/),
     });
     expect(result.status).toBe('notes');
-    expect(result.capturedTeamReadiness).toBeUndefined();
+    expect(result.capturedTeamReadiness?.preparationId).toBe('TEST-ui-preparation');
   });
 
   it('keeps the second pass when the Host result carries no Launch proof', async () => {
