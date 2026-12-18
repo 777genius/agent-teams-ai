@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import fs, { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import fs, { lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,10 +9,13 @@ import { test } from 'node:test';
 import { withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
-import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { observeOpenCodeV1Account } from '../dist/composition/observeOpenCodeV1Account.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
-import { captureOpenCodeTestFingerprintIdentity } from './fixtures/prepared-opencode-account.ts';
+import { captureOpenCodeTestFingerprintIdentity, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 
 import type { TestContext } from 'node:test';
 
@@ -152,4 +156,85 @@ test('a foreign inspection that substitutes the configuration is refused by the 
     return undefined;
   })), { reason: 'configuration-changed' });
   assert.equal(inspections, 1);
+});
+
+/** A real management target whose owner lifetime the test can revoke between two of its checks. */
+async function revocableTarget(t: TestContext) {
+  const { path } = directories(t);
+  const profile = openCodeManagementProfileSchema.parse({
+    provider: 'opencode', profileId: 'TEST-profile', configRevision: 'TEST-config', accountBinding: 'TEST-account',
+    cwd: path('workspace'), executable: { path: process.execPath, sha256: 'a'.repeat(64) },
+    environment: { HOME: path('home'), XDG_CONFIG_HOME: path('config'), XDG_DATA_HOME: path('data'),
+      XDG_CACHE_HOME: path('cache') },
+    endpoint: 'http://127.0.0.1:19332', timeoutMs: 5000,
+  });
+  const owned = ['home', 'data', 'workspace', 'config', 'cache'].map(name => {
+    const stat = lstatSync(path(name));
+    return { path: path(name), dev: stat.dev, ino: stat.ino };
+  });
+  let revoked = false, lifetimeChecks = 0;
+  const target = await PreparedManagementTarget.create(profile, { resourceId: 'c'.repeat(64), directories: owned },
+    testOpenCodeFingerprintKdf, () => {
+      lifetimeChecks++;
+      if (revoked) throw new ManagementCommandError('held');
+    });
+  const current = () => { try { target.assertMatches(profile); return true; } catch { return false; } };
+  return { path, profile, target, current, revoke: () => { revoked = true; }, checks: () => lifetimeChecks };
+}
+
+test('a configured managed key file read is followed by a physical auth recheck inside the same pass', t => {
+  const { path } = directories(t);
+  const leaf = path('workspace/opencode.json'), auth = path('data/opencode/auth.json');
+  const owned = path('home/.config/opencode/agent-teams-credentials');
+  mkdirSync(owned, { recursive: true, mode: 0o700 });
+  const keyFile = join(owned, providerId + '-' + createHash('sha256').update(leaf).digest('hex').slice(0, 16) +
+    '-12345678-1234-4123-8123-123456789abc.key');
+  writeFileSync(keyFile, 'TEST-managed-key\n', { mode: 0o600 });
+  writeFileSync(leaf, JSON.stringify({ provider: { [providerId]: { npm: '@ai-sdk/openai-compatible',
+    options: { baseURL: 'http://127.0.0.1:19332/v1', apiKey: '{file:' + keyFile + '}' } } } }), { mode: 0o600 });
+  // A different native key: the configured file key is not the early auth-only capture.
+  writeFileSync(auth, JSON.stringify({ [providerId]: { type: 'api', key: 'TEST-native-key' } }), { mode: 0o600 });
+  const environment = { HOME: path('home'), XDG_CONFIG_HOME: path('config'), XDG_DATA_HOME: path('data') };
+  const source = captureOpenCodeConfigurationSource({ cwd: path('workspace'), environment });
+  const key = new OpenCodeV2CredentialScope({ environment, accountBinding: 'TEST-account' }, providerId, () => true)
+    .captureConfiguration(source);
+  assert.equal(key.readKey(), 'TEST-managed-key');
+  let substituted = false;
+  const open = fs.openSync;
+  t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+    // The native auth entry changes while the separate managed key file is being read.
+    if (!substituted && args[0] === keyFile) {
+      substituted = true;
+      writeFileSync(auth, JSON.stringify({ [providerId]: { type: 'api', key: 'TEST-substituted-key' } }), { mode: 0o600 });
+    }
+    return open(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  assert.equal(withVerificationPass(() => key.isCurrent()), false);
+  assert.equal(substituted, true);
+});
+
+test('a V1 account read that revokes the target is refused by its closing check inside the same pass', async t => {
+  const f = await revocableTarget(t);
+  let reads = 0;
+  assert.throws(() => withVerificationPass(() => observeOpenCodeV1Account(f.target, f.profile, f.current, () => {
+    reads++;
+    f.revoke();
+    return 'TEST-account-value';
+  })), { code: 'held' });
+  assert.equal(reads, 1);
+});
+
+test('a foreign preparing callback that revokes the owner is refused before the fingerprint derivation', async t => {
+  const f = await revocableTarget(t);
+  writeFileSync(f.path('workspace/opencode.json'), JSON.stringify({ provider: { [providerId]: {
+    options: { baseURL: 'http://127.0.0.1:19332/v1' } } } }), { mode: 0o600 });
+  const input = { cwd: f.path('workspace'), environment: { HOME: f.path('home'), XDG_CONFIG_HOME: f.path('config') } };
+  let callbacks = 0;
+  // The synchronous start of the preparation runs inside one verification pass.
+  const prepared = withVerificationPass(() => PreparedOpenCodeConfigurationSource.fresh(input,
+    testOpenCodeFingerprintKdf, f.current, () => { if (++callbacks === 1) f.revoke(); }));
+  await assert.rejects(prepared, { reason: 'configuration-changed' });
+  assert.equal(callbacks, 1, 'the closing owner check refused before any derivation step');
 });

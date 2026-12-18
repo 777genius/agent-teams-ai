@@ -382,6 +382,7 @@ export class OpenCodeV2CredentialScope {
         if (!file) return true;
         if (selected.apiKeyFile === undefined ||
             !managementValuesEqual(this.managedFile(origin, selected.apiKeyFile).material, file.material)) return false;
+        verificationInterval(); // Even inside a verification pass this recheck observes auth.json again.
         return auth.isCurrent();
       } catch { return false; }
     };

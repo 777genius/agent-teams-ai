@@ -4740,3 +4740,23 @@ test('protected publication decoding shares the two-entry UTF-8 budget across le
   checks.validatePublication(protectedRow);
   assert.equal(decodes(protectedRow.publicationJson!), before + 1);
 });
+
+test('management source track guard observes its originals again after the foreign operation inside a pass', async t => {
+  const f = await managementObservationFixture(t), parked = join(f.root, 'TEST-management-Header');
+  let guard: (() => void) | undefined, armed = false, substituted = false;
+  const original = captureManagementRuntimeSourceLauncherSelection({ ...f.ports,
+    track: (run, current) => { guard = current; return f.ports.track(run, current); } }, f.coordinates);
+  const flight = original.prepare(() => {
+    if (!armed) return;
+    // The foreign operation callback physically replaces the Header with identical bytes.
+    armed = false; substituted = true;
+    const bytes = readFileSync(f.headerPath);
+    renameSync(f.headerPath, parked);
+    writeFileSync(f.headerPath, bytes, { mode: 0o600 });
+  });
+  await flight.result; await flight.settlement;
+  armed = true;
+  try { assert.throws(() => withVerificationPass(() => guard!())); }
+  finally { if (existsSync(parked)) { rmSync(f.headerPath); renameSync(parked, f.headerPath); } }
+  assert.equal(substituted, true);
+});

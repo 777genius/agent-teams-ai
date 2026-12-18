@@ -1,5 +1,4 @@
 export { refreshRuntimeSourceConfiguration } from './runtimeSourceConfiguration.js';
-import { verificationInterval } from '../adapters/fs/verificationPass.js';
 import { markRuntimeSourceTiming, completeRuntimeSourceTiming } from '../diagnostics/runtimeSourceTiming.js';
 import { assertRuntimeSourceConfigurationAdmission } from './runtimeSourceConfiguration.js';
 import {
@@ -408,7 +407,6 @@ export async function publishRuntimeSourceCandidate(
     if (freshRuntimeTransport)
       (state.options.assertRuntimeTransport ?? (() => fail('held')))(seed, freshRuntimeTransport);
     if (originalConfiguration && !originalConfiguration.isCurrent()) fail('held');
-    verificationInterval(); // After the option callbacks the closing check observes again.
     assertPreparedMaterial();
   };
   state.assertOriginal(entry);
