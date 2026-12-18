@@ -83,12 +83,10 @@ export class WindowsCapturedProcess {
     this.launcher = retainedPort?.originalLauncher
       ? retainedPort.originalLauncher(this.profile)
       : captureWindowsLauncher(this.profile);
-    // The captured launcher files include this exact executable revision. Its fresh file check at
-    // every boundary is the physical executable check of this Windows path (see verifySelection).
-    if (
-      this.launcher.original.path !== this.profile.executable.path ||
-      this.launcher.original.sha256 !== this.profile.executable.sha256
-    )
+    // verifySelection checks the captured launcher files; one of them must be this exact
+    // executable revision, so that fresh file check at every boundary is its physical check.
+    const { path, sha256 } = this.profile.executable;
+    if (!this.launcher.files.some((file) => file.path === path && file.sha256 === sha256))
       throw new Error('Windows native custody unavailable');
     this.registeredProcesses = retainedPort?.registeredProcesses;
     if (this.profile.windowsBroker?.capability && !retainedPort)

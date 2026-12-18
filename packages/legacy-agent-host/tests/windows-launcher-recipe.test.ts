@@ -20,6 +20,7 @@ import {
   quoteWindowsCmdArg,
 } from '../dist/owned-process/windowsCliLauncher.js';
 import { WindowsCapturedProcess } from '../dist/adapters/providers/WindowsCapturedProcess.js';
+import { CapturedProcess } from '../dist/adapters/providers/CapturedProcess.js';
 import { createClaudeMemberProvider } from '../dist/adapters/providers/ClaudeMemberProvider.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { qualifiedHostLauncher } from './fixtures/native-host.ts';
@@ -1182,4 +1183,53 @@ test('ordinary Windows ports still capture their own original recipe without a r
   assert.equal(await process.confirmStopped(), true);
   assert.equal(native.counts.stopped, 1);
   assert.equal(native.counts.released, 1);
+});
+
+test('Windows captured launch reads and hashes its executable once per boundary', async (t) => {
+  const f = fixture(t, '@echo off\r\nTEST wrapper\r\n');
+  const broker = stagedBroker(t, f.files);
+  f.files.set('C:\\TEST', '');
+  const statSync = fs.statSync;
+  t.mock.method(fs, 'statSync', ((value, options) =>
+    typeof value === 'string' && f.files.has(value) && /^[A-Z]:\\/.test(value)
+      ? ({ isDirectory: () => value === 'C:\\TEST' } as fs.Stats)
+      : statSync(value, options)) as typeof fs.statSync);
+  syncBuiltinESMExports();
+  const native = controlledPort(t);
+  const profile = {
+    provider: 'claude' as const,
+    cwd: 'C:\\TEST',
+    environment: {},
+    executable: { path: interpreter, sha256: hash('TEST native Node') },
+    windowsBroker: broker,
+  };
+  const custody = new CapturedProcess(profile, () => true, undefined, undefined, undefined, native.port);
+  assert.equal(f.reads.get(interpreter), 1, 'The selection check reads the executable once');
+  const child = custody.launch({ command: interpreter, args: ['TEST argument'], cwd: 'C:\\TEST' });
+  assert.equal(f.reads.get(interpreter), 2, 'The launch boundary reads the executable once');
+  await child.ready;
+  assert.equal(native.counts.resumed, 1);
+  assert.equal(f.reads.get(interpreter), 4, 'Prepare and owner installation read it once each');
+  assert.equal(await custody.confirmStopped(), true);
+});
+
+test('Windows custody refuses a launcher whose fresh files do not check the executable', (t) => {
+  const f = fixture(t, '@echo off\r\nTEST wrapper\r\n');
+  f.profile.windowsBroker = stagedBroker(t, f.files);
+  const native = controlledPort(t);
+  const foreign = Object.freeze({
+    original: Object.freeze({ ...f.profile.executable }),
+    executable: Object.freeze({ path: interpreter, sha256: hash('TEST native Node') }),
+    files: Object.freeze([Object.freeze({ path: interpreter, sha256: hash('TEST native Node') })]),
+    argsPrefix: Object.freeze([]),
+  });
+  assert.throws(
+    () =>
+      new WindowsCapturedProcess(f.profile, () => true, () => {}, {
+        ...native.port,
+        originalLauncher: () => foreign,
+      }),
+    /Windows native custody unavailable/
+  );
+  assert.equal(native.counts.allocated, 0);
 });

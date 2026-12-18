@@ -106,3 +106,18 @@ export function createWindowsPreallocationDiagnostic() {
     }
   };
 }
+
+/**
+ * Numeric staging phases of one retained allocation, timed from its creation; no identity or
+ * launch content. One row per phase entry (repeated chunks share theirs); resume is timed by its
+ * owner. Returns the entered phase.
+ */
+export function createWindowsRemoteLaunchTiming() {
+  const observe = createWindowsPreallocationDiagnostic();
+  let entered = false;
+  return (previous: LaunchPhase, value: LaunchPhase): LaunchPhase => {
+    if ((!entered || value !== previous) && value !== 'resume') observe(`remote-${value}`);
+    entered = true;
+    return value;
+  };
+}
