@@ -43,6 +43,7 @@ import {
   acceptCapturedHostFrame,
   isHostProtocolRecord as isRecord,
 } from './acceptCapturedHostFrame';
+import { trackMainCustodyOperation, watchCapturedHostWrite } from './capturedHostMainTiming';
 import { CapturedHostNotificationBuffer } from './CapturedHostNotificationBuffer';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import { captureReviewFlowDefaultsEnvironment } from './CapturedReviewFlowOptions';
@@ -93,7 +94,7 @@ export class CapturedHostClient {
   private readonly launchInput: ReturnType<typeof captureHostLaunchEnvironment>;
   private writeBytes = 0;
   private writeCount = 0;
-  private writeTimers = new Set<ReturnType<typeof setTimeout>>();
+  private writeTimers = new Set<{ stop(): void }>();
   private readonly nativeAbort = new AbortController();
   private nativeBinding?: HostCustodyBinding;
   private nativePort?: HostCustodyPort;
@@ -338,16 +339,15 @@ export class CapturedHostClient {
     this.writeBytes += frame.length;
     this.writeCount++;
     let completed = false;
-    const timer = setTimeout(
-      () => this.fail(new HostClientError('transport-closed', 'unknown')),
-      this.profile.writeTimeoutMs
+    const guard = watchCapturedHostWrite(this.profile.writeTimeoutMs, (): void =>
+      this.fail(new HostClientError('transport-closed', 'unknown'), 'write-stalled')
     );
-    this.writeTimers.add(timer);
+    this.writeTimers.add(guard);
     const finish = (error?: Error | null) => {
       if (completed) return;
       completed = true;
-      clearTimeout(timer);
-      this.writeTimers.delete(timer);
+      guard.stop();
+      this.writeTimers.delete(guard);
       this.writeBytes -= frame.length;
       this.writeCount--;
       if (error) this.fail(new HostClientError('transport-closed', 'unknown'));
@@ -590,6 +590,7 @@ export class CapturedHostClient {
     }
     const original = entry.call;
     const binding = this.nativeBinding;
+    const timed = trackMainCustodyOperation(original.operation, entry.deadline);
     const reply = await executeAdmittedHostCustodyCall(original, remaining, port, {
       deadline: entry.deadline,
       assertCurrent: () => {
@@ -607,6 +608,7 @@ export class CapturedHostClient {
           throw new Error('Original native admission unavailable');
       },
     });
+    timed(reply);
     if (this.sealed || this.nativePending.get(id) !== entry) return;
     entry.reply = reply;
     this.pumpNative();
@@ -696,8 +698,8 @@ export class CapturedHostClient {
     return this.notifications.take();
   }
 
-  private fail(error: HostClientError): void {
-    this.exitObserver.failed(error.code);
+  private fail(error: HostClientError, site?: string): void {
+    this.exitObserver.failed(site ? `${error.code}:${site}` : error.code);
     this.sealed = true;
     this.sealNative();
     this.ready = false;
@@ -708,7 +710,7 @@ export class CapturedHostClient {
       pending.reject(error);
     }
     this.pending.clear();
-    for (const timer of this.writeTimers) clearTimeout(timer);
+    for (const guard of this.writeTimers) guard.stop();
     this.writeTimers.clear();
     // Scope is exactly the ChildProcess object captured by this instance, never a persisted PID.
     if (this.child && !this.exited) this.child.stdin.end();
@@ -740,7 +742,7 @@ export class CapturedHostClient {
   }
 
   private async dispose(): Promise<CapturedHostShutdown> {
-    for (const timer of this.writeTimers) clearTimeout(timer);
+    for (const guard of this.writeTimers) guard.stop();
     this.writeTimers.clear();
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
