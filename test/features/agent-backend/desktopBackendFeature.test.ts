@@ -333,7 +333,8 @@ it('leaves unconfigured mode empty and initializes configured handles without st
     operation: 'host.recovery.capture', payload: {},
   };
   const current = { isCurrent: () => true };
-  const noCustody = process.platform === 'win32' ? 'hold' : 'unavailable';
+  // Recovery has one rule on every platform: a never-started client is held, not unavailable.
+  const noCustody = 'hold';
   expect(desktop.facade.validate(recovery)).toEqual(recovery);
   expect(await desktop.facade.invoke(recovery, current)).toEqual({
     ok: false, code: noCustody, outcome: 'not-dispatched',
@@ -1312,7 +1313,9 @@ it('keeps healthy owner discovery available after original transport loss', asyn
 
   await writeFile(join(a.storageRoot, 'disconnect-registry'), 'TEST original transport close');
   const partial = await invoke({});
-  expect(partial.bindings).toEqual(before.bindings);
+  // The lost owner's binding stays listed and says its Host is unavailable.
+  expect(partial.bindings).toEqual(before.bindings.map(row =>
+    row.handle.handleId === 'opaque-A' ? { ...row, hostState: 'host-unavailable' } : row));
   expect(partial).toMatchObject({ state: 'ready', unavailableOwners: [{
     kind: 'owner', ownerResourceRef: targetA.ownerResourceRef,
     code: 'unavailable', outcome: 'unknown',
