@@ -6,7 +6,7 @@ import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { assertNativeV1Source } from '../../packages/legacy-agent-host/tests/opencode-v1-version-source.ts';
 import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
-import { assertOpenCodeV2NextCli, assertOpenCodeV2NextCliCurrent, OPENCODE_V2_ORIGINAL_CLI } from './opencode-v2-next-cli.ts';
+import { assertOpenCodeNpmLatestCurrent, assertOpenCodeV2NextCli, OPENCODE_V2_ORIGINAL_CLI } from './opencode-v2-next-cli.ts';
 
 const repo = resolve(import.meta.dirname, '../..');
 assert.equal(process.platform, 'linux'); assert.equal(process.arch, 'x64');
@@ -140,7 +140,7 @@ try {
         return metadata;
       });
     assert.equal(selected.generation, 'v2');
-    if (selected.metadata.version !== nextVersion) await assertOpenCodeV2NextCliCurrent(nextVersion);
+    if (selected.metadata.version !== nextVersion) await assertOpenCodeNpmLatestCurrent('@opencode/cli', nextVersion);
     assert.equal(selected.packageName, '@opencode/cli-linux-x64');
     assert.equal(selected.metadata.version, nextVersion, `only the staged CLI A${OPENCODE_V2_ORIGINAL_CLI} to B${nextVersion} transition`);
     assert.equal(selected.metadata.dist?.integrity, next.nativeIntegrity);

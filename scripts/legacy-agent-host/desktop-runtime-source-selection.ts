@@ -26,25 +26,17 @@ import { linuxProcessIdentity, originalLinuxProcessPresent, startRetainedOpenCod
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import { SOURCE_SELECTION_MARKERS, startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
-import { assertOpenCodeV2NextCli, assertOpenCodeV2NextCliCurrent, OPENCODE_V2_ORIGINAL_CLI } from './opencode-v2-next-cli.ts';
+import { assertOpenCodeNpmLatestCurrent } from './opencode-v2-next-cli.ts';
+import { hash, record, rows, sourceSelectionReleases, text } from './desktop-source-selection-releases.ts';
+import type { Row } from './desktop-source-selection-releases.ts';
 import type { snapshotLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import type { RuntimeBinding, RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
-type Row = Record<string, unknown>;
 type Source = RuntimeSourceRecord;
 type Fixture = Awaited<ReturnType<typeof prepareDesktopBackendFixture>>;
 type App = Awaited<ReturnType<typeof startRetainedOpenCodeApp>>;
 type Birth = ReturnType<typeof linuxProcessIdentity>;
 type Marker = (typeof SOURCE_SELECTION_MARKERS)[number];
-const A = '538fcb1b6408c8d4608822acee19f7ff5b3a3eb3383c0633c4f06170857312a7';
-const B = '7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c';
-const record = (value: unknown): Row => {
-  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
-  return value as Row;
-};
-const text = (value: unknown): string => { assert.equal(typeof value, 'string'); return value as string; };
-const rows = (value: unknown): Row[] => { assert.ok(Array.isArray(value)); return value.map(record); };
-const hash = (value: unknown): string => { const result = text(value); assert.match(result, /^[a-f0-9]{64}$/); return result; };
 const binding = (value: unknown) => normalizeBinding(record(value) as unknown as RuntimeBinding);
 const birthKey = (value: Birth) => `${value.pid}:${value.birth}`;
 
@@ -152,24 +144,13 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.ok(!v2 || process.env.OPENCODE_V1_UI_SOURCE_SELECTION_GO !== '1');
   const inputsPath = (v2 ? process.env.OPENCODE_V2_UI_SOURCE_INPUTS_RECEIPT : process.env.OPENCODE_V1_UI_SOURCE_INPUTS_RECEIPT)!;
   assert.ok(inputsPath && isAbsolute(inputsPath));
-  const inputs = await readJson(inputsPath, 64 * 1024), original = record(v2 ? inputs.v2 : inputs.v1), next = record(inputs.next);
+  const inputs = await readJson(inputsPath, 64 * 1024);
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  // V2 B is the npm latest CLI staged for this run; Install/Update below resolve that same release.
-  const versionA = v2 ? OPENCODE_V2_ORIGINAL_CLI : '1.19.4', versionB = v2 ? assertOpenCodeV2NextCli(next.version) : '1.19.5';
-  const digestA = v2 ? hash(original.sha256) : A, digestB = v2 ? hash(next.executableSha256) : B;
-  assert.equal(original.version, versionA); assert.equal(original.sha256, digestA);
-  assert.equal(next.version, versionB); assert.equal(next.executableSha256, digestB);
-  // V1 Install gets the pinned B; Update of PATH A follows npm latest C, recorded by the prepare step.
-  const latest = v2 ? next : record(inputs.latest), versionC = text(latest.version), digestC = hash(latest.executableSha256);
-  assert.ok(versionC !== versionA); assert.match(text(latest.integrity), /^sha512-[A-Za-z0-9+/]+={0,2}$/);
-  const release = (version: string) => version === versionB ? { digest: digestB, integrity: text(next.integrity) }
-    : { digest: digestC, integrity: text(latest.integrity) };
-  assert.equal(next.packageName, v2 ? '@opencode/cli-linux-x64' : 'opencode-linux-x64');
+  const { original, next, versionA, versionB, versionC, digestA, release } = sourceSelectionReleases(inputs, v2);
   const engine = v2 ? record(inputs.engine) : undefined, bun = engine && record(engine.bun);
   if (engine) assert.equal(engine.version, '2.1.4');
-  assert.match(text(next.integrity), /^sha512-[A-Za-z0-9+/]+={0,2}$/);
   const aPath = text(original.path), packages = text(original.packageDirectory);
   const corepack = record(inputs.corepack);
   assert.equal(corepack.version, '0.36.0');
@@ -686,7 +667,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const teamA = await create('test-source-path-a', SOURCE_SELECTION_MARKERS[1], selectedA.selected, !v2);
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
-        if (v2) await assertOpenCodeV2NextCliCurrent(versionC);
+        await assertOpenCodeNpmLatestCurrent(v2 ? '@opencode/cli' : 'opencode-ai', versionC);
         await maintenance(`Update v${versionA} → v${versionC}`);
         const selectedB = await selection(versionC, v2 ? 3 : 2); phase.publicationB = selectedB;
         assert.deepEqual(selectedB.index.records.slice(0, selectedA.index.records.length), selectedA.index.records);
