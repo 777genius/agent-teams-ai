@@ -584,3 +584,34 @@ test('original factory stderr survives failed opening and cold read but cannot f
     writer.release();
   }
 });
+
+test('captured provider authority keeps a constant number of namespace checks as the Team tree grows', (t) => {
+  const f = nativeMcpFixture(t), before = f.store.read<OwnerState>('state.json')!;
+  const member = structuredClone(before.members[0]!), revision = f.human.readRoster().revision;
+  const namespace = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
+  const validate = namespace.validateNamespace, lstat = fs.lstatSync;
+  let checks = 0, lstats = 0;
+  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+    if (this.directory === f.store.directory) checks++;
+    return validate.apply(this, args);
+  });
+  t.mock.method(fs, 'lstatSync', (...args: Parameters<typeof fs.lstatSync>) => { lstats++; return lstat(...args); });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const measure = (onCurrent?: () => void) => {
+    checks = lstats = 0;
+    assert.equal(f.owner.capturedProviderAuthority('native-connection', f.source, revision, member,
+      before.savedSettings, onCurrent), 'current');
+    return { checks, lstats };
+  };
+  const extra = 120, tree = join(f.root, 'tasks', f.binding.teamName, 'TEST-tree');
+  fs.mkdirSync(tree, { recursive: true });
+  const small = measure();
+  for (let index = 0; index < extra; index++) fs.mkdirSync(join(tree, 'TEST-d' + index), { recursive: true });
+  const large = measure();
+  // Preflight census, the check after lock acquisition and the closing nested check stay physical.
+  assert.deepEqual([small.checks, large.checks], [3, 3], 'the namespace check count does not grow with the tree');
+  // Per added directory: two census reads in the preflight, two in the acquisition check, one closing.
+  assert.ok(large.lstats - small.lstats <= 5 * extra, `lstat grows ${large.lstats - small.lstats} for ${extra} directories`);
+  assert.equal(measure(() => undefined).checks, 3, 'an allocation continuation keeps the same physical checks');
+});
