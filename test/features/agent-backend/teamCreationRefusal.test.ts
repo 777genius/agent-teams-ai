@@ -139,6 +139,7 @@ describe('original Create refusal transport', () => {
     const result = await createLaunchedHostTeam({
       target: {
         prepare: (action, input) => registry.prepareCreation(action, input),
+        status: (probeCommandId, input) => registry.creationProbeStatus(probeCommandId, input),
         submit: registry.submitCreation.bind(registry),
       },
       contextId: draft.contextId,

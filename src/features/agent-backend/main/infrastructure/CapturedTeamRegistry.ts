@@ -10,6 +10,7 @@ import {
   type CreateTeamLaunchPreparationInput,
   createTeamLaunchPreparationInputSchema,
   createTeamLaunchPreparationSnapshotSchema,
+  createTeamLaunchProbeStatusSchema,
   createTeamLaunchSubmitResultSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 
@@ -55,6 +56,7 @@ export class CapturedTeamRegistry {
       | 'team.registry.list'
       | 'team.creation.prepare'
       | 'team.creation.probe.read'
+      | 'team.creation.probe.status'
       | 'team.creation.probe.cancel'
       | 'team.creation.capture'
       | 'team.creation.submit'
@@ -284,6 +286,23 @@ export class CapturedTeamRegistry {
         readiness
       )
     );
+  }
+
+  /**
+   * The Host's lighter waiting read of one running model group: it never yields a phase,
+   * readiness or digest. `true` only means "still running"; any other answer needs the full read.
+   */
+  async creationProbeStatus(
+    probeCommandId: string,
+    input: CreateTeamLaunchPreparationInput,
+    guard?: BackendRequestGuard
+  ): Promise<boolean> {
+    const captured = createTeamLaunchPreparationInputSchema.parse(structuredClone(input));
+    const status = createTeamLaunchProbeStatusSchema.parse(
+      await this.request('team.creation.probe.status', probeCommandId, captured, guard)
+    );
+    if (status.commandId !== probeCommandId) throw new BackendRoutingError('hold', 'unknown');
+    return status.running;
   }
 
   async submitCreation(

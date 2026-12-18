@@ -41,7 +41,10 @@ import type { JsonValue } from '../contracts.js';
 import type { CreateTeamLaunchCoordinator } from './CreateTeamLaunchCoordinator.js';
 
 type CreationSelection = {
-  coordinator: Pick<CreateTeamLaunchCoordinator, 'prepare' | 'capture' | 'submit' | 'lookup'>;
+  coordinator: Pick<
+    CreateTeamLaunchCoordinator,
+    'prepare' | 'status' | 'capture' | 'submit' | 'lookup'
+  >;
   commandId: string;
   payload: unknown;
   localModelReadinessOrigin?: LocalModelReadinessPreparation;
@@ -62,6 +65,7 @@ export function createTeamCreationMethods(options: {
   for (const operation of [
     'prepare',
     'probe.read',
+    'probe.status',
     'probe.cancel',
     'capture',
     'submit',
@@ -69,7 +73,10 @@ export function createTeamCreationMethods(options: {
   ] as const) {
     methods[`team.creation.${operation}`] = {
       lane:
-        operation === 'probe.read' || operation === 'probe.cancel' || operation === 'lookup'
+        operation === 'probe.read' ||
+        operation === 'probe.status' ||
+        operation === 'probe.cancel' ||
+        operation === 'lookup'
           ? 'control'
           : 'work',
       async handle(raw): Promise<JsonValue> {
@@ -98,6 +105,9 @@ export function createTeamCreationMethods(options: {
                       payload,
                       localModelReadinessOrigin
                     );
+          // A waiting status prepares nothing and carries no outcome; the full read alone projects one.
+          if (operation === 'probe.status')
+            return { ok: true, value: json(coordinator.status(commandId, payload)) };
           const value =
             operation === 'lookup'
               ? coordinator.lookup(commandId, payload)

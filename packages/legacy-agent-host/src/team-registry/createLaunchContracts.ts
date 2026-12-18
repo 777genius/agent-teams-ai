@@ -45,6 +45,14 @@ export const createTeamLaunchPreparationSnapshotSchema = z
       .max(256),
   })
   .strict();
+/**
+ * Waiting observation of one running Create model group, never its outcome or evidence.
+ * `running: true` means only "read again later"; anything else requires the full probe read.
+ */
+export const createTeamLaunchProbeStatusSchema = z
+  .object({ commandId: id, running: z.boolean() })
+  .strict();
+export type CreateTeamLaunchProbeStatus = z.infer<typeof createTeamLaunchProbeStatusSchema>;
 export type CreateTeamLaunchPreparationInput = z.infer<
   typeof createTeamLaunchPreparationInputSchema
 >;

@@ -81,6 +81,7 @@ describe('captured Create application boundary', () => {
         expect(input.draft.savedSettings.prompt).toBe('original prompt');
         return snapshot(false);
       }),
+      status: vi.fn(async () => true),
       submit: vi.fn(async () => {
         throw new Error('unexpected Create effect');
       }),
@@ -101,9 +102,70 @@ describe('captured Create application boundary', () => {
     expect(calls).toEqual(['prepare', 'probe.cancel']);
     expect(target.submit).not.toHaveBeenCalled();
   });
+  it('polls only the light status while the original group runs and reads in full once it stops', async () => {
+    const calls: string[] = [];
+    let polls = 0;
+    const target: CapturedTeamCreationPort = {
+      prepare: vi.fn(async (action) => {
+        calls.push(action);
+        return snapshot(action === 'probe.read');
+      }),
+      status: vi.fn(async (probeCommandId, input) => {
+        expect(probeCommandId).toBe('TEST-probe');
+        expect(input.preparationId).toBe('TEST-preparation');
+        calls.push('status');
+        return ++polls < 25;
+      }),
+      submit: vi.fn(),
+    };
+    const checked = await prepareCreatedHostTeam({
+      target,
+      contextId: 'local',
+      preparationId: 'TEST-preparation',
+      draft,
+      guard: { isCurrent: () => true },
+      wait: async () => {},
+    });
+    expect(checked.ready).toBe(true);
+    // 25 waiting polls cost one full verified read, not 25.
+    expect(calls.filter((call) => call === 'status')).toHaveLength(25);
+    expect(calls.filter((call) => call !== 'status')).toEqual(['prepare', 'probe.read', 'probe.cancel']);
+  });
+  it('treats a failed or unknown status as "read in full now", never as an outcome', async () => {
+    for (const status of [
+      async () => {
+        throw new Error('TEST status unavailable');
+      },
+      async () => 'running' as unknown as boolean,
+    ]) {
+      const calls: string[] = [];
+      const target: CapturedTeamCreationPort = {
+        prepare: vi.fn(async (action) => {
+          calls.push(action);
+          return snapshot(action === 'probe.read');
+        }),
+        status: vi.fn(async () => {
+          calls.push('status');
+          return status();
+        }),
+        submit: vi.fn(),
+      };
+      const checked = await prepareCreatedHostTeam({
+        target,
+        contextId: 'local',
+        preparationId: 'TEST-preparation',
+        draft,
+        guard: { isCurrent: () => true },
+        wait: async () => {},
+      });
+      expect(checked.ready).toBe(true);
+      expect(calls).toEqual(['prepare', 'status', 'probe.read', 'probe.cancel']);
+    }
+  });
   it('returns finite scoped proof only for the completed original draft and refuses edited submit before effects', async () => {
     const target: CapturedTeamCreationPort = {
       prepare: vi.fn(async (action) => snapshot(action !== 'prepare')),
+      status: vi.fn(async () => false),
       submit: vi.fn(async () => {
         throw new Error('unexpected Create effect');
       }),
@@ -171,6 +233,8 @@ describe('captured Create application boundary', () => {
           }
           return view();
         }),
+        // A running group reports "still running" until its own 80 s check completes.
+        status: vi.fn(async () => performance.now() - startedAt < 80_000),
         submit: vi.fn(),
       };
       const request = structuredClone(draft);
