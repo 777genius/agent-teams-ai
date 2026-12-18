@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type { StatOptions } from 'node:fs';
-import {
+import fsPromises, {
   chmod,
   link,
   lstat,
@@ -17,6 +17,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -173,9 +174,9 @@ for (const delayed of [
         ...(delayed === 'owner marker read' ? [[secondMarker, 'second owner']] : []),
       ]) inodes.set((await lstat(filename!)).ino, label!);
       const sample = await open(first, 'r');
-      const prototype: Pick<FileHandle, 'stat' | 'read' | 'readFile'> = Object.getPrototypeOf(sample);
+      const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
       await sample.close();
-      const { stat, read, readFile } = prototype;
+      const { stat, read } = prototype;
       const handles = new Map<FileHandle, string>();
       let firstStats = 0;
       t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
@@ -199,8 +200,10 @@ for (const delayed of [
         events.push(`read:${label}`);
         const result = await Reflect.apply(read, this, args);
         if (
-          label === 'first' && !blocked &&
-          ['on time', 'receipt read', 'on time rejection', 'receipt read rejection'].includes(delayed)
+          !blocked &&
+          ((label === 'first' &&
+            ['on time', 'receipt read', 'on time rejection', 'receipt read rejection'].includes(delayed)) ||
+            (label === 'owner' && delayed === 'owner marker read'))
         ) {
           await block(this);
           if (delayed.endsWith('rejection'))
@@ -208,19 +211,18 @@ for (const delayed of [
         }
         return result;
       });
-      t.mock.method(prototype, 'readFile', async function (this: FileHandle, ...args: unknown[]) {
-        const label = handles.get(this);
-        events.push(`readFile:${label}`);
-        const result = await Reflect.apply(readFile, this, args);
-        if (label === 'owner' && !blocked && delayed === 'owner marker read') await block(this);
-        return result;
+      const pathStat = fsPromises.lstat;
+      t.mock.method(fsPromises, 'lstat', (...args: Parameters<typeof pathStat>) => {
+        events.push(`lstat:${String(args[0])}`);
+        return Reflect.apply(pathStat, fsPromises, args);
       });
+      syncBuiltinESMExports();
       t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
       capture = captureOriginalModelProbeReceipts({
         dirs: { data } as DesktopFixture['dirs'],
         evidence: async (name) => { writes.push(name); },
-      }, (ownedData, deadline) => {
-        observed = observeOriginalModelProbeReceipts(ownedData, deadline);
+      }, (ownedData, deadline, signal, elapsedDeadline) => {
+        observed = observeOriginalModelProbeReceipts(ownedData, deadline, signal, elapsedDeadline);
         return observed;
       }).then(() => { settled = true; });
       await Promise.race([
@@ -231,6 +233,7 @@ for (const delayed of [
       t.mock.timers.tick(onTime ? 4999 : 5000);
       await flush();
       assert.equal(settled, !onTime, 'Cleanup is released at the original capture deadline');
+      if (!onTime) t.mock.timers.setTime(1000);
       gate.resolve();
       const result = await observed!;
       await capture;
@@ -247,10 +250,13 @@ for (const delayed of [
       }
     } finally {
       gate.resolve();
-      await observed;
-      await capture;
-      t.mock.restoreAll();
-      await rm(root, { recursive: true, force: true });
+      try {
+        await Promise.allSettled([observed, capture]);
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+        await rm(root, { recursive: true, force: true });
+      }
     }
   });
 }
@@ -266,12 +272,13 @@ for (const completion of ['on time', 'at deadline', 'without deadline']) {
     try {
       await mkdir(data, { mode: 0o700 });
       const sample = await open(path.join(root, '.gettok-native-e2e-owner'), 'r');
-      const prototype: Pick<FileHandle, 'readFile'> = Object.getPrototypeOf(sample);
-      const read = prototype.readFile;
+      const prototype: Pick<FileHandle, 'read'> = Object.getPrototypeOf(sample);
+      const read = prototype.read;
       await sample.close();
       t.mock.timers.enable({ apis: ['Date'], now: 1000 });
-      t.mock.method(prototype, 'readFile', async function (this: FileHandle, ...args: unknown[]) {
+      t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
         const result = await Reflect.apply(read, this, args);
+        if (result.bytesRead !== 0) return result;
         const close = this.close;
         t.mock.method(this, 'close', async () => {
           await close.call(this);
@@ -296,6 +303,43 @@ for (const completion of ['on time', 'at deadline', 'without deadline']) {
     }
   });
 }
+
+await test('fixture marker growth cannot cause an unbounded owner read', {
+  skip: process.platform !== 'linux',
+}, async (t) => {
+  const root = await createNativeFixtureRoot(os.tmpdir());
+  const data = path.join(root, 'data');
+  const marker = path.join(root, '.gettok-native-e2e-owner');
+  try {
+    await mkdir(data, { mode: 0o700 });
+    const inode = (await lstat(marker)).ino;
+    const sample = await open(marker, 'r');
+    const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
+    await sample.close();
+    const { stat, read } = prototype;
+    let selected: FileHandle | undefined;
+    let bytesRead = 0;
+    t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
+      const result = await stat.call(this, options);
+      if (result.ino === inode && !selected) {
+        selected = this;
+        await writeFile(marker, root + 'x'.repeat(4096), { mode: 0o600 });
+      }
+      return result;
+    });
+    t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
+      const result = await Reflect.apply(read, this, args);
+      if (this === selected) bytesRead += result.bytesRead;
+      return result;
+    });
+    await assert.rejects(verifyFixtureDataRoot(data), { message: 'owner_unverified' });
+    assert.equal(bytesRead, 4096);
+    assert.equal(selected?.fd, -1);
+  } finally {
+    t.mock.restoreAll();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 for (const late of [false, true]) {
   await test(`fixture-root realpath rejection preserves the original deadline: ${late}`, async (t) => {
@@ -1198,8 +1242,9 @@ await test(
           ...diagnosticProbeIdentity(row.commandId),
           kind: 'model.probe',
           ...row,
-          privatePayload: 'PRIVATE_PAYLOAD',
-          env: { TOKEN: 'PRIVATE_SECRET' },
+          effort: 'high',
+          modelContext: 'one-million',
+          limits: { contextTokens: 32000, outputTokens: 4096 },
           ...(readinessDecision
             ? {
                 purpose: 'native-local-readiness-v1',
@@ -1338,6 +1383,11 @@ await test(
           { evidence: { decision: null } }, { evidence: { decision: 'PRIVATE_DECISION' } },
         ].map((readiness) => ({ phase: 'completed', ok: false, resourceHeld: false, readiness })),
         { readiness: { evidence: { decision: 'PRIVATE_DECISION' } } },
+        { privatePayload: 'PRIVATE_PAYLOAD' },
+        { env: { TOKEN: 'PRIVATE_SECRET' } },
+        { effort: 'unsupported' },
+        { modelContext: 'unsupported' },
+        { limits: { contextTokens: 100, outputTokens: 101 } },
         { payload: 'x'.repeat(65_537) },
       ]) {
         await t.test('refuses invalid retained model probe fields', async () => {
@@ -1394,6 +1444,57 @@ await test(
       }
       const selectionDigest = managementDigest('PRIVATE_ORIGINAL_SELECTION');
       const readiness = { context, selectionDigest, evidence: diagnosticReadinessEvidence('block') };
+      await t.test('strict stored probe scope and origin require their original context and anchor', async () => {
+        const readinessScope = {
+          schemaVersion: 1, kind: 'native',
+          teamBindingDigest: context, actionDigest: context, selectionDigest,
+          sourceRevision: 'source', rosterRevision: 'roster', mechanismDigest: context,
+          workspace: root, cutoff: 1234, destinationKeys: ['destination'],
+        };
+        await publish({ ...base, context, readinessScope, effort: 'high' });
+        const scoped = await observeOriginalModelProbeReceipts(data);
+        assert.equal(scoped.code, 'observed');
+        assert.equal(Object.hasOwn(scoped.records[0]!, 'readinessScope'), false);
+        assert.equal(Object.hasOwn(scoped.records[0]!, 'effort'), false);
+        await publish({ ...base, readinessScope });
+        await refused('receipt_invalid');
+        await publish({ ...base, context, readinessScope: { ...readinessScope, extra: true } });
+        await refused('receipt_invalid');
+        await publish({ ...base, context, phase: 'running', nativeFileKeyWitness: 'PRIVATE_WITNESS' });
+        await refused('receipt_invalid');
+        const origin = {
+          schemaVersion: 1, kind: 'team', ownerDigest: context, contextId: 'context',
+          commandId: base.commandId, selectionDigest,
+          workspaces: [{
+            path: root,
+            project: {
+              sources: Array.from({ length: 4 }, (_, i) => ({
+                root, path: path.join(root, String(i)), present: false, digest: context,
+              })),
+              providers: [], selectedPath: root, invalid: false,
+            },
+            global: { notConsulted: 'project-precedence' },
+          }],
+          approval: { notConsulted: 'no-private-target' },
+        };
+        const preparation = {
+          originDigest: context, ownerDigest: origin.ownerDigest, contextId: origin.contextId,
+          commandId: origin.commandId, selectionDigest, anchorCommandId: 'anchor', expiresAt: 1234,
+        };
+        const scopedOrigin = {
+          ...base, context, selectionDigest, purpose: 'native-local-readiness-v1',
+          localModelReadinessOrigin: origin, localModelReadinessPreparation: preparation,
+        };
+        await publish(scopedOrigin);
+        assert.equal((await observeOriginalModelProbeReceipts(data)).code, 'observed');
+        await publish({ ...scopedOrigin, localModelReadinessPreparation: undefined });
+        await refused('receipt_invalid');
+        await publish({ ...scopedOrigin, localModelReadinessPreparation: {
+          ...preparation, commandId: 'other',
+        } });
+        await refused('receipt_invalid');
+      });
+
       for (const purpose of ['native-local-coordination-v1', 'native-local-readiness-v1']) {
         for (const phase of ['running', 'held', 'cancelled', 'completed']) {
           await t.test(`requires a context for ${purpose} in phase ${phase}`, async () => {
@@ -1578,8 +1679,9 @@ await test(
           phase: 'running',
           ok: false,
           resourceHeld: true,
-          privatePayload:
-            scenario === 'retry byte budget' ? 'x'.repeat(4 * 1024 * 1024) : 'PRIVATE_PAYLOAD',
+          ...(scenario === 'retry byte budget'
+            ? { privatePayload: 'x'.repeat(4 * 1024 * 1024) }
+            : { context: managementDigest('PRIVATE_CONTEXT') }),
         };
         const filename = path.join(directory, managementDigest(changingId) + '.json');
         const publish = (target: string, body: Record<string, unknown>) =>
@@ -1692,11 +1794,14 @@ await test(
       'native addition wrong fingerprint',
       'native addition foreign capture',
       'native addition wrong attempt',
+      'native addition wrong generation',
       'native addition duplicate member',
       'live addition',
       'live addition pending',
       'live addition wrong digest',
       'live addition wrong attempt',
+      'live addition wrong generation',
+      'live addition compensated re-add',
       'private reason',
       'unbound failed',
       'unbound skipped',
@@ -1909,7 +2014,8 @@ await test(
                 scenario === 'native addition wrong fingerprint' ? '0'.repeat(64) : digest(JSON.stringify(input)) }] });
             } else {
               Object.assign(body, { liveMembership: [{ intent, fingerprint: digest(JSON.stringify(intent)),
-                phase: scenario === 'live addition pending' ? 'captured' : 'selected',
+                phase: scenario === 'live addition pending' ? 'captured'
+                  : scenario === 'live addition compensated re-add' ? 'compensated' : 'selected',
                 rosterRevision, selected: member, capture, captureDigest:
                   scenario === 'live addition wrong digest' ? '0'.repeat(64) : digest(JSON.stringify(capture)) }] });
             }
@@ -1917,9 +2023,28 @@ await test(
               const attemptId = scenario.endsWith('wrong attempt') ? 'foreign-attempt' :
                 native ? 'native-add-' + digest(JSON.stringify({ commandId, memberId })) :
                   'live-' + digest(JSON.stringify(commandId));
-              body.definition.members.push(member);
+              body.definition.members.push(scenario.endsWith('wrong generation')
+                ? { ...member, binding: { ...member.binding, generation: 'foreign-generation' } }
+                : member);
               body.members.push({ memberId, currentAttemptId: attemptId,
                 attempts: [{ ...body.members[1]!.attempts[0]!, attemptId }] });
+            }
+            if (scenario === 'live addition compensated re-add') {
+              const readdedId = 'readded-member', readdedCommand = 'readd-command';
+              const next = { ...member, memberId: readdedId,
+                binding: { ...member.binding, memberId: readdedId, generation: 'readded-generation' } };
+              const nextCapture = { ...capture, commandId: readdedCommand,
+                member: { ...capture.member, memberId: readdedId } };
+              const nextIntent = { ...intent, commandId: readdedCommand, memberId: readdedId };
+              (body as unknown as { liveMembership: unknown[] }).liveMembership.push({
+                intent: nextIntent, fingerprint: digest(JSON.stringify(nextIntent)), phase: 'selected',
+                rosterRevision, selected: next, capture: nextCapture,
+                captureDigest: digest(JSON.stringify(nextCapture)),
+              });
+              const nextAttempt = 'live-' + digest(JSON.stringify(readdedCommand));
+              body.definition.members.push(next);
+              body.members.push({ memberId: readdedId, currentAttemptId: nextAttempt,
+                attempts: [{ ...body.members[1]!.attempts[0]!, attemptId: nextAttempt }] });
             }
             body.definition.rosterRevision = digest(JSON.stringify({
               scope: body.definition.rosterScope, members: body.definition.members,
@@ -2022,13 +2147,16 @@ await test(
           assert(!JSON.stringify(observed).includes('PRIVATE'));
           assert(!JSON.stringify(observed).includes(root));
           assert.equal(await readFile(bindingFile, 'utf8'), originalBinding);
-          if (['valid', 'no preparation', 'partial preparation', 'native addition', 'live addition', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
+          if (['valid', 'no preparation', 'partial preparation', 'native addition', 'live addition', 'live addition compensated re-add', 'private reason', 'unbound failed', 'unbound skipped', 'one replacement', 'late replacement'].includes(scenario)) {
             assert.equal(observed.code, 'observed');
             assert(observed.record);
             const members = observed.record.members as Record<string, unknown>[];
             assert.deepEqual(
               members.map((row) => row.memberName),
-              ['team-lead', 'metered', ...(['native addition', 'live addition'].includes(scenario) ? ['live-managed'] : [])]
+              ['team-lead', 'metered',
+                ...(['native addition', 'live addition', 'live addition compensated re-add'].includes(scenario)
+                  ? ['live-managed'] : []),
+                ...(scenario === 'live addition compensated re-add' ? ['live-managed'] : [])]
             );
             if (scenario === 'native addition' || scenario === 'live addition') {
               assert.equal(members[2]!.storedStatus, 'pending-bootstrap');

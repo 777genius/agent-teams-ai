@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fsPromises, {
   chmod,
@@ -45,6 +45,7 @@ import {
   sendTurn,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
+  failedJourneySource,
   nativeProcessDiagnostic,
   nativeRuntimeDiagnosticSummary,
   observeNativeControlPlane,
@@ -61,11 +62,13 @@ import {
   poll,
   pollPauseMs,
   redactNativeEvidence,
+  repo,
   withDeadline,
   type DesktopFixture,
   type Page,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
+import { retainDiagnosticEvidence } from '../../scripts/e2e/gettok-native/diagnosticEvidence.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
 import type { OpenCodeRuntimeStatus } from '../../src/shared/types/cliInstaller.ts';
@@ -274,6 +277,7 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline', 'renam
             'Publication shares the original observation deadline'
           );
           assert.equal((await outcome).error, original);
+          t.mock.timers.setTime(1000);
         }
         gate.resolve();
         const result = await outcome;
@@ -815,6 +819,195 @@ await test(
   }
 );
 
+await test('failure follow-up locates the exact owned fixture even without failed.json', {
+  skip: process.platform !== 'linux',
+}, async () => {
+  const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-failure-discovery-')));
+  try {
+    const root = path.join(temporary, 'gettok-native-desktop-ABC123');
+    const evidence = path.join(root, 'evidence');
+    const log = path.join(temporary, 'native-joined-qualification.log');
+    const marker = 'Native GetTok joined Desktop scenario failed. Evidence: ' + evidence;
+    await mkdir(path.join(root, 'data'), { recursive: true, mode: 0o700 });
+    await mkdir(evidence, { mode: 0o700 });
+    await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+    const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+    const nativeArchiveSha256 = createHash('sha256').update(
+      await readFile(path.join(repo, 'vendor/gettok/get-tok-native-client-0.1.0.tgz'))
+    ).digest('hex');
+    await writeFile(path.join(evidence, 'source-pins.json'), JSON.stringify({
+      schemaVersion: 2, backendMode: 'normal-host', sourceCommit: revision, nativeArchiveSha256,
+    }), { mode: 0o600 });
+    await writeFile(log, 'unrelated ' + marker + '\n', { mode: 0o600 });
+    await assert.rejects(failedJourneySource(temporary), { message: 'original_receipt_missing' });
+    const older = path.join(temporary, 'gettok-native-desktop-OLD123');
+    await mkdir(path.join(older, 'evidence'), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(older, 'evidence', 'failed.json'), '{"passed":false}', { mode: 0o600 });
+    const markerLine = '\t' + marker + '\n';
+    const tail = markerLine + 'x'.repeat(256 * 1024 - Buffer.byteLength(markerLine));
+    await writeFile(log, 'prior-line\n' + tail, { mode: 0o600 });
+    assert.equal((await failedJourneySource(temporary)).original, root);
+    await rm(path.join(root, '.gettok-native-e2e-owner'));
+    await assert.rejects(failedJourneySource(temporary), { message: 'owner_unverified' });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+await test('control-plane timeout has publication time inside the existing failure budget', async (t) => {
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const original = fsPromises.realpath;
+  const missing = '/TEST-owned-control-plane/data';
+  const writes: unknown[] = [];
+  const originalOpen = fsPromises.open;
+  let ownerOpens = 0;
+  t.mock.method(fsPromises, 'open', (...args: Parameters<typeof originalOpen>) => {
+    if (String(args[0]).startsWith('/TEST-owned-control-plane/')) ownerOpens++;
+    return Reflect.apply(originalOpen, fsPromises, args);
+  });
+  t.mock.method(fsPromises, 'realpath', async (...args: Parameters<typeof original>) => {
+    if (String(args[0]) !== missing) return Reflect.apply(original, fsPromises, args);
+    entered.resolve();
+    await gate.promise;
+    return missing;
+  });
+  syncBuiltinESMExports();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const pending = retainDiagnosticEvidence(
+    { evidence: async (_name, value) => { writes.push(value); } },
+    'runtime-control-plane-after-failure.json',
+    (_deadline, signal, elapsedDeadline) =>
+      observeNativeControlPlane(missing, 4500, signal, elapsedDeadline)
+  );
+  try {
+    await Promise.race([
+      entered.promise,
+      pending.then(() => assert.fail('Capture settled before the blocked read')),
+    ]);
+    t.mock.timers.tick(4500);
+    await flush();
+    assert.equal(writes.length, 1);
+    assert.equal((writes[0] as { code: string }).code, 'observation_deadline');
+    await pending;
+    t.mock.timers.setTime(1000);
+    gate.resolve();
+    await flush();
+    assert.equal(ownerOpens, 0, 'Expired scan must not open an owner marker after rollback');
+  } finally {
+    gate.resolve();
+    try {
+      await pending;
+      await flush();
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  }
+});
+
+for (const delayed of ['directory open', 'directory stat', 'child open', 'child read', 'child close', 'monotonic only'] as const) {
+  await test(`control-plane expiry during ${delayed} stops nested process reads`, {
+    skip: process.platform !== 'linux',
+    timeout: 15_000,
+  }, async (t) => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-control-plane-')));
+    const data = path.join(root, 'data');
+    const profile = path.join(data, 'opencode', 'profiles', 'synthetic');
+    const directory = path.join(profile, 'host-authority', 'synthetic');
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const handles: FileHandle[] = [];
+    let elapsed = 0, wall = 1000, blocked = 0;
+    let pending: ReturnType<typeof observeNativeControlPlane> | undefined;
+    try {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+      const stat = await readFile('/proc/self/stat', 'utf8');
+      const birth = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      await writeFile(path.join(directory, 'current-custody.json'), JSON.stringify({
+        phase: 'published', profileRoot: profile,
+        reference: {
+          platform: 'linux', profileRoot: profile, baseUrl: 'http://127.0.0.1:18423',
+          nativePid: process.pid, nativeBirth: birth,
+          custodianPid: process.pid, custodianBirth: birth,
+        },
+      }), { mode: 0o600 });
+      const target = delayed === 'monotonic only' ? 'child open' : delayed;
+      const pause = async (operation: string) => {
+        calls.push(operation);
+        if (operation === target && blocked < 2) {
+          blocked++;
+          if (blocked === 2) entered.resolve();
+          await gate.promise;
+        }
+      };
+      const originalOpen = fsPromises.open;
+      t.mock.method(fsPromises, 'open', async (...args: Parameters<typeof originalOpen>) => {
+        const handle = await Reflect.apply(originalOpen, fsPromises, args);
+        const filename = String(args[0]);
+        const isDirectory = filename === '/proc/' + process.pid;
+        if (!isDirectory && !filename.startsWith('/proc/self/fd/')) return handle;
+        handles.push(handle);
+        const kind = isDirectory ? 'directory' : 'child';
+        const originalStat = handle.stat.bind(handle);
+        const originalRead = handle.read.bind(handle);
+        const originalClose = handle.close.bind(handle);
+        t.mock.method(handle, 'stat', async (...input: unknown[]) => {
+          const value = await Reflect.apply(originalStat, handle, input);
+          await pause(kind + ' stat');
+          return value;
+        });
+        t.mock.method(handle, 'read', async (...input: unknown[]) => {
+          const value = await Reflect.apply(originalRead, handle, input);
+          await pause(kind + ' read');
+          return value;
+        });
+        t.mock.method(handle, 'close', async () => {
+          await originalClose();
+          if (!isDirectory && delayed === 'child close') await pause('child close');
+        });
+        await pause(kind + ' open');
+        return handle;
+      });
+      syncBuiltinESMExports();
+      t.mock.method(Date, 'now', () => wall);
+      t.mock.method(performance, 'now', () => elapsed);
+      let fetches = 0;
+      t.mock.method(globalThis, 'fetch', async () => {
+        fetches++;
+        throw new Error('Expired process observation must not contact an endpoint');
+      });
+      pending = observeNativeControlPlane(data, 5000, controller.signal, 5000);
+      await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('Control-plane observation settled before both process reads')),
+      ]);
+      const count = calls.length;
+      elapsed = 5000;
+      wall = 500;
+      if (delayed !== 'monotonic only') controller.abort();
+      gate.resolve();
+      const result = await pending;
+      assert.equal(result.code, 'observation_deadline');
+      assert.deepEqual(calls.slice(count), [], 'Only handle cleanup may follow expiry');
+      assert.equal(fetches, 0);
+      assert(handles.every((handle) => handle.fd === -1));
+    } finally {
+      gate.resolve();
+      try {
+        await pending;
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+}
+
 await test('native child environment preserves inherited install identity without parent application data', () => {
   for (const ci of ['true', 'false']) {
     const inherited = nativeDesktopInheritedEnvironment({
@@ -1272,6 +1465,37 @@ for (const timeoutFirst of [true, false]) {
     }
   );
 }
+
+await test('an early poll pause timer still stops at the monotonic deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'], now: 1000 });
+  let wall = 1000;
+  let elapsed = 1000;
+  t.mock.method(Date, 'now', () => wall);
+  t.mock.method(performance, 'now', () => elapsed);
+  let reads = 0;
+  let settled = false;
+  const outcome = poll('synthetic Host read', async () => {
+    reads++;
+    return false;
+  }, 1000, 5000, 1300).catch((error: unknown) => {
+    settled = true;
+    return error;
+  });
+  await flush();
+  wall = 1100;
+  elapsed = 1299;
+  t.mock.timers.tick(300);
+  await flush();
+  assert.equal(reads, 1);
+  assert.equal(settled, false);
+  elapsed = 1300;
+  t.mock.timers.tick(1);
+  const error = await outcome;
+  assert(error instanceof Error);
+  assert.equal(error.message, 'Timed out: synthetic Host read');
+  assert.equal(reads, 1);
+  assert.equal(wall, 1100, 'The monotonic deadline must stop the poll before the wall deadline');
+});
 
 await test('native request qualification checks the actual single total-completion control', async () => {
   const upstream = await startMockUpstream({ host: '127.0.0.1' });

@@ -805,6 +805,10 @@ async function run(): Promise<void> {
     };
   } catch (error) {
     process.exitCode = 1;
+    // The parent step retains this exact owned path even if diagnostic writes stall.
+    console.error(
+      `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
+    );
     await retainDiagnosticEvidence(desktop, 'failed.json', () => ({
       passed: false,
       team,
@@ -836,9 +840,10 @@ async function run(): Promise<void> {
     await retainDiagnosticEvidence(
       desktop,
       'runtime-control-plane-after-failure.json',
-      async () => ({
+      async (_deadline, signal, elapsedDeadline) => ({
         phase: 'before-desktop-stop',
-        observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
+        // Reserve 500ms of the existing capture window for retaining its timeout.
+        observation: await observeNativeControlPlane(desktop.dirs.data, 4500, signal, elapsedDeadline).catch(() => ({
           phase: 'observer_failed',
         })),
       })
@@ -853,9 +858,6 @@ async function run(): Promise<void> {
     );
     await captureOriginalModelProbeReceipts(desktop);
     await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
-    console.error(
-      `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
-    );
   } finally {
     const pass = pendingPass;
     let finalObservation: NativeUpstreamObservation | undefined;
@@ -923,14 +925,18 @@ async function run(): Promise<void> {
           : undefined
       );
     } catch (error) {
-      if (pass)
-        await desktop.evidence('failed.json', {
+      if (pass) {
+        console.error(
+          `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
+        );
+        await retainDiagnosticEvidence(desktop, 'failed.json', () => ({
           ...pass,
           passed: false,
           stage: 'teardown-or-pass-publication',
           upstreamObservation: 'before-cleanup',
           error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
-        });
+        }));
+      }
       throw error;
     }
   }

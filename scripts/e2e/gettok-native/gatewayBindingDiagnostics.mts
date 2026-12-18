@@ -5,7 +5,12 @@ import path from 'node:path';
 // gatewayBindingDiagnostics.mts projects fixed timing fields from the original
 // TEST Desktop logs. It reads no credential files and never invokes another
 // product operation after the launch failure that triggered collection.
-export async function readGatewayBindingDiagnostics(userData: string) {
+export async function readGatewayBindingDiagnostics(
+  userData: string,
+  deadline?: number,
+  signal?: AbortSignal,
+  elapsedDeadline?: number
+) {
   const receipt: {
     observationOnly: true;
     stages: unknown[];
@@ -18,26 +23,43 @@ export async function readGatewayBindingDiagnostics(userData: string) {
     !/^gettok-native-desktop-[A-Za-z0-9]{6}$/.test(path.basename(path.dirname(userData)))
   )
     return receipt;
+  const expired = () => {
+    if (
+      signal?.aborted ||
+      (deadline !== undefined && Date.now() >= deadline) ||
+      (elapsedDeadline !== undefined && performance.now() >= elapsedDeadline)
+    ) {
+      receipt.truncated = true;
+      return true;
+    }
+    return false;
+  };
   for (const name of ['app-errors.1.ndjson', 'app-errors.ndjson']) {
+    if (expired()) break;
     let file;
     try {
       file = await open(
         path.join(userData, 'logs', name),
         constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
       );
+      if (expired()) break;
       const stat = await file.stat();
+      if (expired()) break;
       if (!stat.isFile() || stat.size > 2 * 1024 * 1024) {
         receipt.files.push({ state: 'refused' });
         continue;
       }
       const bytes = Buffer.alloc(2 * 1024 * 1024 + 1);
       const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (expired()) break;
       if (bytesRead > 2 * 1024 * 1024) {
         receipt.files.push({ state: 'refused' });
         continue;
       }
       receipt.files.push({ state: 'read' });
       for (const line of bytes.subarray(0, bytesRead).toString('utf8').split('\n')) {
+        if (expired()) break;
+        if (!line.trim()) continue;
         try {
           const row = JSON.parse(line);
           if (
@@ -105,10 +127,12 @@ export async function readGatewayBindingDiagnostics(userData: string) {
         }
       }
     } catch {
+      if (expired()) break;
       receipt.files.push({ state: 'unavailable' });
     } finally {
       await file?.close().catch(() => {});
     }
   }
+  expired();
   return receipt;
 }

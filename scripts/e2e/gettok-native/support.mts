@@ -297,22 +297,27 @@ export async function poll<T>(
   label: string,
   read: () => Promise<T | false | null | undefined>,
   timeout = POLL_TIMEOUT_MS,
-  minPauseMs = 0
+  minPauseMs = 0,
+  elapsedDeadline?: number
 ): Promise<T> {
   const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
+  const remaining = () => Math.min(
+    deadline - Date.now(),
+    elapsedDeadline === undefined ? Number.POSITIVE_INFINITY : elapsedDeadline - performance.now()
+  );
+  while (remaining() > 0) {
     // An unresponsive renderer read must also exhaust the polling budget.
     // Closing the owned browser during cleanup releases a timed-out CDP read.
     const startedAt = Date.now();
-    const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
-    // A delayed timer cannot make a result obtained after the absolute deadline valid.
-    if (Date.now() >= deadline) break;
+    const value = await withDeadline(label, read, Math.max(1, Math.ceil(remaining())));
+    // A delayed timer cannot make a result obtained after either deadline valid.
+    if (remaining() <= 0) break;
     if (value) return value;
     const pause = Math.max(minPauseMs, pollPauseMs(Date.now() - startedAt));
     const pauseDeadline = Math.min(deadline, Date.now() + pause);
     // A timer can wake early; finish this same pause before issuing another read.
-    while (Date.now() < pauseDeadline) {
-      await delay(Math.max(0, pauseDeadline - Date.now()));
+    while (Date.now() < pauseDeadline && remaining() > 0) {
+      await delay(Math.min(pauseDeadline - Date.now(), Math.max(0, remaining())));
     }
   }
   throw new Error(`Timed out: ${label}`);

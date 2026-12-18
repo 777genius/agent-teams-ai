@@ -173,7 +173,7 @@ The retired teammate's exact settled cost of USD 5 remains unchanged after exhau
 
 The qualified synthetic purchase has input bounds of **262144 bytes** and **32000 output tokens**, maximum request cost **USD 263**, and at most **two outstanding accepted admissions** per payer (`MaxAccepted`), shared across its native keys and workers. These values come from the [GetTok fixture's original purchase catalog at the qualified revision](https://github.com/get-tok/get-tok/blob/0e15a26d6428b2855df89ce0cbb5e4fd59c4a8b8/integrations/payments-host/src/test/synthetic-host.ts#L199-L205). Their derived synthetic outstanding ceiling is **USD 526** (2 × USD 263); the paid allowance remains **USD 10**. This ceiling is neither a monthly charge nor a limit of two requests over the whole scenario. Settled admissions release this capacity; a dispatched request with uncertain cancellation remains in owner custody until reconciliation. The parent checks the production tariff upper bound against the original SDK-issued paid terms before launching Desktop.
 
-The combined two-profile Host/GetTok integration harness is separately unqualified. It pins GetTok `412c63909125223282f98b9f2f126f9efa5f1357`, whose checked-in test fixture contains the bounded original response-UUID witness and uses `maxAccepted: 8` before purchase creation. The workflow records the exact source hashes; it does not apply the separate Stage 1 baseline patch to this already integrated server. This test-only capacity keeps retained uncertain admissions from masking the paid-period exhaustion check; it does not alter the two-admission terms or evidence of the earlier qualified pair. The newer harness also sends a 65536-byte bounded request, within the unchanged 262144-byte purchased input limit.
+The two-profile Host/GetTok integration harness passed on 2026-12-14 in [Native subscription qualification run 49309707418](https://github.com/get-tok/get-tok/actions/runs/49309707418/job/151723626712), on Desktop `abf0031f3b512449da91a5d2318ee4dff985e135` and GetTok `59cbf51875de7c73ac025f61f0804111f90577e5`. The actual `TestNativeSubscriptionDesktopJourney` passed, with the original exhaustion witness and six successful GetTok workflows; GetTok PR #40 was merged. The current Desktop candidate still requires its own exact-pair qualification. Its workflow pins the merged GetTok revision `965155b898ad4001d7426970c56220303b7306b2`, whose checked-in test fixture contains the bounded original response-UUID witness and uses `maxAccepted: 8` before purchase creation. The workflow records the exact source hashes; it does not apply the separate Stage 1 baseline patch to this already integrated server. This test-only capacity keeps retained uncertain admissions from masking the paid-period exhaustion check; it does not alter the two-admission terms or evidence of the earlier qualified pair. The newer harness also sends a 65536-byte bounded request, within the unchanged 262144-byte purchased input limit.
 
 The owning fresh-install OpenCode pin is 1.19.5: its [request preparation](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/session/llm/request.ts) uses the [model output bound](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/provider/transform.ts), whose default for this custom model is 32000. The successful run's `qualified-request-profile.json` records OpenCode 1.19.5, `maximumInputBytes: 262144`, `maximumOutputTokens: 32000` and the actual `max_completion_tokens` control. The harness asserts that exact installed version, an observed managed request maximum of 32000, the ordinary fixture's explicit 8192 maximum, and every actual upstream request within the purchased input/output bounds. A mismatch fails without altering or silently clamping requests.
 
@@ -186,3 +186,124 @@ This executor isolates localhost namespaces per command. Therefore PostgreSQL, R
 The earlier local executor rejected AF_UNIX socket creation. A real authenticated nonce-TCP D-Bus session could run, but GNOME Keyring could not bind its required control socket. Real Qt qdbus successfully listed names over authenticated TCP. Official KeePassXC 2.7.10, built with Secret Service support, did not register its service in either an offscreen Qt run or an authenticated TCP Xorg display. Further local workarounds were stopped. The joined gate therefore runs on a normal genuine GNOME Keyring runner; the successful CI pair is recorded above. No mock encryption, forced `basic_text`, patched keyring or claimed OS-keychain pass is permitted.
 
 The joined test must fail clearly if the actual selected backend is unavailable or plaintext. Keep the incomplete gate visible until a runner with genuine supported secure storage executes the chain.
+
+## Current Host read timeout investigation — 2026-12-15
+
+**PRE, M02/M08 native response after a secure cold restart.** The original
+[run 49461701942](https://github.com/777genius/agent-teams-ai/actions/runs/49461701942)
+on Desktop `3c3dad79e83d724e589c52f8cd4543cf2f1dc2d2` and GetTok
+`965155b898ad4001d7426970c56220303b7306b2` failed at
+`teams.getTeamAgentRuntime` after its existing 30-second deadline. The earlier
+Standard USD 3 + 2 settlements and tool roundtrip passed; the final financial
+and SQL qualification did not. The retained artifact `16849634940` has SHA-256
+`2cfc9c0523381cf014403e4526a91a389434100c9c29e13d5701d87ad98f7cc6`.
+
+The original evidence identifies a fresh whole-team snapshot during the detached
+member's output proof, but does not distinguish the opening and closing reads
+or their underlying Host operations. Small actual Host/store fixtures did not
+reproduce the 30-second failure. No product performance fix is established.
+
+The nearest correction is passive harness evidence: label the existing proof
+phases and observe the original renderer backend calls, preserving their exact
+arguments, receiver, Promise, result and refusal. Keep only bounded operation
+names, timings and concurrency counts, without private payloads. Calls in that
+window may also belong to ordinary UI refreshes; they are not independently
+attributed to the proof. Restore only the observer's own wrappers after capture.
+Check transparency, failures, bounds, privacy and cleanup with deferred original
+calls, then run the unchanged native journey on the resulting exact source pair.
+All original 30-second/300-second/parent deadlines, fresh whole-team brackets,
+generation/authority checks and financial assertions remain required.
+
+The reviewed diagnostic change passed all **514/514** existing joined-harness
+tests including 21 added cases, with no failures or skips. Its owning Desktop
+E2E TypeScript graph, changed-file typed lint (zero errors; two existing member-key
+lookup warnings), and source-size guard passed. Independent review also
+required and verified that observer setup completing after the parent deadline
+cannot dispatch another snapshot. These are harness validation results, not a
+native financial PASS; the new exact-pair run remains required.
+
+### Preserve an original Host refusal before the proof deadline
+
+PRE, 2026-12-15: review of `1370afcf` found a diagnostic-only regression in
+the M02/M08 failure path relative to `3c3dad79`. A Host snapshot can reject
+before the parent proof deadline, but awaited observer cleanup or failure
+evidence in its `finally` can delay that rejection until the outer poll
+times out. This replaces the original error, without creating a false pass.
+See [the exact review](https://github.com/777genius/agent-teams-ai/pull/1392#discussion_r4925679248).
+
+The owning fix records bounded failed-snapshot diagnostics without delaying
+the rejection into `poll`. The caller drains that diagnostic only after its
+catch owns the original error, then preserves the existing failure witness
+and teardown order. Initial failures drain outside the poll; successful
+snapshots still finish observation before proceeding. A parent timeout that
+wins before a late Host rejection remains the result. Addressed regressions
+must cross the original parent deadline during delayed stop/evidence and
+retain exact error identity, failure phase and no additional proof reads.
+
+POST, local validation: the two original-before-deadline regressions fail on
+`1370afcf` and pass with the correction. The added inverse ordering case keeps
+the parent timeout when it wins first. All **37/37** owning output-proof tests
+and **517/517** joined-harness tests pass, with no skips or failures. The owning
+Desktop E2E TypeScript graph passes; changed-file typed lint has zero errors
+and the same two existing member-key warnings. Independent review approved the
+exact error-identity, cleanup and no-extra-RPC behavior.
+
+Separately, the unchanged `1370afcf` / GetTok
+`965155b898ad4001d7426970c56220303b7306b2` original native
+[run 49485390640](https://github.com/777genius/agent-teams-ai/actions/runs/49485390640)
+completed **PASS** on 2026-12-15. The original Go journey passed in2562.75seconds
+after the real exhausted-upgrade browser and joined SQL assertions. Two paid
+profiles settled USD5 each; wallet100 stayed unchanged, subscription and actual
+usage both reached USD10, operator coverage stayed0, exhaustion returned the
+original402 without another upstream request, and acknowledged disconnect left
+zero active native grants while retaining history. Original artifact16858000989
+has SHA256 `dfedc3827daac761a46ad4dd3f067747025c6c7d94135a4afb9f667ce6fb6331`.
+This is a native PASS for that exact published pair; it does not qualify this
+subsequent failure-path change or the remaining common Full/packaged gates.
+
+### Observe the original native readiness bracket — 2026-12-15
+
+PRE, M02 normal Host launch: the unchanged Desktop
+`c1fc01866fffdf9d958ff4b4d8c696c3688d3d78` / GetTok
+`965155b898ad4001d7426970c56220303b7306b2` original
+[run 49502936351](https://github.com/777genius/agent-teams-ai/actions/runs/49502936351/job/152397750864)
+failed at `saved-team-first-launch` with `Timed out: actual native team readiness`.
+Artifact `16869618765` has SHA-256
+`2179b290fb1d3197550f42a0e250b135875c29625f013bfffda2c7ca578f9475`.
+The published UI ready snapshot was updated within the existing 240-second
+window, but the evidence does not identify when the harness read it or retain
+a completed fresh Host status bracket.
+The durable ready snapshot was captured after that window. Neither observation
+replaces the failed original qualification. Compared with the prior `1370afcf`
+PASS, the final five preparation flights retained the same 210 authority checks
+per flight and observed concurrency of five, while their recorded duration was
+about 2.25 times greater. This does not identify the pending readiness operation
+or establish a product performance correction.
+
+The nearest evidence correction records only three closed harness phases around
+the existing awaits: published UI read, fresh Host status, and closing UI read.
+Keep fixed-size counters, monotonic timings, pending/returned/rejected outcomes
+and the existing stale-status count. Freeze the observation before the existing
+post-decision evidence write; late completions cannot change it. No additional
+RPC, await, timer, retry, deadline, owner check or readiness decision is introduced.
+Validate pending fresh/closing reads, stale observations, original error identity,
+late completion and a failing diagnostic clock using the owning Node fixtures.
+The resulting source still requires its original exact-pair native execution.
+
+POST: the candidate records three fixed phase summaries around the existing UI,
+fresh-status and closing-UI awaits, including counts, last monotonic timing,
+pending outcome and recognized stale-status count. The snapshot is detached and
+frozen before the existing evidence write, and is included in the existing Host
+failure receipt when no accepted progress row exists. Original exceptions,
+request counts, ownership assertions and 240-second readiness decision are
+unchanged. Direct Node 24.24.0 owning tests passed **74/74**: the existing launch
+fixture retains all deadline/ownership checks and now distinguishes pending fresh
+and closing reads, stale supersession and the identical original rejection. Eight
+helper checks cover closed projection, bounded rows, clock failure, monotonic
+timing and late-callback immutability. No dependency installation or Desktop/native
+launch was performed in that isolated candidate. On the combined delivery tree,
+the complete joined harness passed **527/527** under the pinned Node 24.21.0,
+with zero failures, cancellations or skips. The original Desktop E2E TypeScript
+project and changed-file fast lint also passed. Independent review approved the
+diagnostic transparency and bounded projection. These results do not qualify
+the new native source pair; its original financial journey remains required.
