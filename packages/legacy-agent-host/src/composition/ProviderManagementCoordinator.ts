@@ -6,10 +6,10 @@ import {
   performProviderCredential,
   withProviderV1Host,
   readProviderCatalog,
-  readProviderV2Catalog,
   prepareProviderProfileTarget,
   prepareProviderSelection,
 } from './createProviderManagementMethods.js';
+import { readProviderV2Catalog } from './readProviderV2Catalog.js';
 import type { ProviderManagementOperationPorts } from './createProviderManagementMethods.js';
 import type { ProviderOperationArguments } from './createHostProviderManagementComposition.js';
 import { startPreparedManagementProbe } from './startPreparedManagementProbe.js';
