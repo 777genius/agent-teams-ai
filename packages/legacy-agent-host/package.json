@@ -27,6 +27,10 @@
       "types": "./dist/contracts.d.ts",
       "import": "./dist/contracts.js"
     },
+    "./write-stall": {
+      "types": "./dist/writeStall.d.ts",
+      "import": "./dist/writeStall.js"
+    },
     "./diagnostics/runtime-text": {
       "types": "./dist/diagnostics/runtimeDiagnosticText.d.ts",
       "import": "./dist/diagnostics/runtimeDiagnosticText.js"

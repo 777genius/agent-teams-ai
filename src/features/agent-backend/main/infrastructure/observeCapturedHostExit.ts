@@ -4,6 +4,7 @@ import {
 } from '@agent-teams/legacy-agent-host/contracts';
 import { boundedDiagnosticString } from '@shared/utils/diagnosticsRedaction';
 import { createLogger } from '@shared/utils/logger';
+import { redactSensitiveText } from '@shared/utils/sensitiveTextRedaction';
 
 const TAIL_LINES = 8;
 const TAIL_LINE_CHARS = 300;
@@ -27,7 +28,10 @@ function parseExitLine(text: string): Fields | undefined {
         typeof item === 'number' || typeof item === 'boolean'
           ? item
           : typeof item === 'string'
-            ? boundedDiagnosticString(item.replace(IDENTITY, '[redacted]'), 128)
+            ? boundedDiagnosticString(
+                redactSensitiveText(item).replace(IDENTITY, '[redacted]'),
+                128
+              )
             : undefined;
       if (Array.isArray(raw)) {
         fields[key] = raw.slice(0, 8).flatMap((item) => scalar(item) ?? []);
@@ -74,7 +78,10 @@ export function createCapturedHostExitObserver(
   const line = (text: string): void => {
     if (text.startsWith(CLOSED_PREFIX)) hostClose = parseExitLine(text.slice(CLOSED_PREFIX.length));
     else if (text.startsWith(FATAL_PREFIX)) fatal = parseExitLine(text.slice(FATAL_PREFIX.length));
-    const bounded = boundedDiagnosticString(text.replace(IDENTITY, '[redacted]'), TAIL_LINE_CHARS);
+    const bounded = boundedDiagnosticString(
+      redactSensitiveText(text).replace(IDENTITY, '[redacted]'),
+      TAIL_LINE_CHARS
+    );
     if (bounded) tail = [...tail, bounded].slice(-TAIL_LINES);
   };
   return {
@@ -99,8 +106,8 @@ export function createCapturedHostExitObserver(
       reported = true;
       try {
         if (partial) line(partial);
-        const expected =
-          shutdownRequested && desktopFailure === undefined && fatal === undefined && code === 0;
+        // Desktop-requested stop (graceful, or its own SIGTERM/SIGKILL escalation) is expected.
+        const expected = shutdownRequested && desktopFailure === undefined && fatal === undefined;
         const fields = {
           pid,
           code,

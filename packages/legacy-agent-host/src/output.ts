@@ -1,4 +1,5 @@
 import { HOST_GAP_METHOD } from './contracts.js';
+import { watchWriteStall } from './writeStall.js';
 
 import type {
   HostCloseReason,
@@ -8,10 +9,8 @@ import type {
   RpcRequest,
   RpcResponse,
 } from './contracts.js';
+import type { WriteStallWatch } from './writeStall.js';
 import type { Writable } from 'node:stream';
-
-/** Upper bound of Host event-loop time one stall check may charge to the reader. */
-const READER_STALL_TICK_MS = 250;
 
 /** One in-flight write; bounded priority/data budgets never await a producer. */
 export class HostOutput {
@@ -22,7 +21,7 @@ export class HostOutput {
   private dropped = 0;
   private writing = false;
   private stopped = false;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private stall: WriteStallWatch | undefined;
 
   constructor(
     private readonly output: Writable,
@@ -99,7 +98,7 @@ export class HostOutput {
 
   stop(): void {
     this.stopped = true;
-    if (this.timer) clearTimeout(this.timer);
+    this.stall?.stop();
     this.priority = [];
     this.data = [];
     this.priorityBytes = this.dataBytes = this.dropped = 0;
@@ -131,29 +130,6 @@ export class HostOutput {
       queuedBytes: this.priorityBytes + this.dataBytes, ...extra });
   }
 
-  /**
-   * A reader stall is charged only in this Host's own responsive time. A late tick means our
-   * event loop was blocked (synchronous durable I/O), and the libuv write could not progress
-   * meanwhile, so that block must never close the Host as if the reader had stopped.
-   */
-  private watchReaderStall(frameBytes: number): void {
-    // One late tick charges at most a quarter of the budget, never the whole timeout.
-    const tickMs = Math.max(1, Math.min(READER_STALL_TICK_MS, Math.floor(this.limits.writeTimeoutMs / 4)));
-    let last = performance.now();
-    let stalledMs = 0;
-    const check = (): void => {
-      this.timer = undefined;
-      if (this.stopped || !this.writing) return;
-      const now = performance.now();
-      stalledMs += Math.min(now - last, tickMs);
-      last = now;
-      if (stalledMs >= this.limits.writeTimeoutMs)
-        this.failWith('write_timeout', 'reader-stalled', { frameBytes, stalledMs: Math.round(stalledMs) });
-      else this.timer = setTimeout(check, tickMs);
-    };
-    this.timer = setTimeout(check, tickMs);
-  }
-
   private pump(): void {
     if (this.stopped || this.writing) return;
     const control = this.priority.findIndex((entry) => entry.control);
@@ -172,11 +148,11 @@ export class HostOutput {
     }
     if (!frame) return;
     this.writing = true;
-    this.watchReaderStall(frame.length);
+    const frameBytes = frame.length;
     try {
       this.output.write(frame, (error) => {
-        if (this.timer) clearTimeout(this.timer);
-        this.timer = undefined;
+        this.stall?.stop();
+        this.stall = undefined;
         this.writing = false;
         if (this.stopped) return;
         if (error) this.failWith('output_error', 'stream-error');
@@ -187,6 +163,12 @@ export class HostOutput {
       });
     } catch {
       this.failWith('output_error', 'stream-error');
+      return;
     }
+    // Same rule as the Desktop writer: only a lack of write progress in our responsive time.
+    if (!this.stopped && this.writing)
+      this.stall = watchWriteStall(this.output, this.limits.writeTimeoutMs, (stalledMs) =>
+        this.failWith('write_timeout', 'reader-stalled', { frameBytes, stalledMs })
+      );
   }
 }

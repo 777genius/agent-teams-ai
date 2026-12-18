@@ -33,6 +33,7 @@ import {
   hostCustodySequence,
   sameHostCustodyBinding,
 } from '@agent-teams/legacy-agent-host/owned-process';
+import { watchWriteStall, type WriteStallWatch } from '@agent-teams/legacy-agent-host/write-stall';
 import {
   observeLinuxChildLaunchFailure,
   remainingLinuxChildLaunchTime,
@@ -93,7 +94,7 @@ export class CapturedHostClient {
   private readonly launchInput: ReturnType<typeof captureHostLaunchEnvironment>;
   private writeBytes = 0;
   private writeCount = 0;
-  private writeTimers = new Set<ReturnType<typeof setTimeout>>();
+  private writeStall: WriteStallWatch | undefined;
   private readonly nativeAbort = new AbortController();
   private nativeBinding?: HostCustodyBinding;
   private nativePort?: HostCustodyPort;
@@ -338,20 +339,15 @@ export class CapturedHostClient {
     this.writeBytes += frame.length;
     this.writeCount++;
     let completed = false;
-    const timer = setTimeout(
-      () => this.fail(new HostClientError('transport-closed', 'unknown')),
-      this.profile.writeTimeoutMs
-    );
-    this.writeTimers.add(timer);
     const finish = (error?: Error | null) => {
       if (completed) return;
       completed = true;
-      clearTimeout(timer);
-      this.writeTimers.delete(timer);
       this.writeBytes -= frame.length;
       this.writeCount--;
       if (error) this.fail(new HostClientError('transport-closed', 'unknown'));
-      else this.pumpNative();
+      else if (this.writeCount > 0) this.writeStall?.observe(true);
+      else this.stopWriteStall();
+      if (!error) this.pumpNative();
     };
     try {
       child.stdin.write(frame, finish);
@@ -359,6 +355,11 @@ export class CapturedHostClient {
       finish(new Error('Captured Host write failed'));
       return false;
     }
+    // One rule with the Host writer: a stall is no write progress in Main's responsive time.
+    this.writeStall ??= watchWriteStall(child.stdin, this.profile.writeTimeoutMs, () =>
+      this.fail(new HostClientError('transport-closed', 'unknown'))
+    );
+    this.writeStall.observe(false);
     return true;
   }
 
@@ -708,11 +709,15 @@ export class CapturedHostClient {
       pending.reject(error);
     }
     this.pending.clear();
-    for (const timer of this.writeTimers) clearTimeout(timer);
-    this.writeTimers.clear();
+    this.stopWriteStall();
     // Scope is exactly the ChildProcess object captured by this instance, never a persisted PID.
     if (this.child && !this.exited) this.child.stdin.end();
     void this.shutdown();
+  }
+
+  private stopWriteStall(): void {
+    this.writeStall?.stop();
+    this.writeStall = undefined;
   }
 
   shutdown(): Promise<CapturedHostShutdown> {
@@ -740,8 +745,7 @@ export class CapturedHostClient {
   }
 
   private async dispose(): Promise<CapturedHostShutdown> {
-    for (const timer of this.writeTimers) clearTimeout(timer);
-    this.writeTimers.clear();
+    this.stopWriteStall();
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(new HostClientError('shutting-down', 'unknown'));
