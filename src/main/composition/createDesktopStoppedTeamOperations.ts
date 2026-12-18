@@ -10,6 +10,7 @@ import {
 } from '@features/agent-backend/main';
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { configureLegacyLaunchAdmission } from '@main/services/runtime/LegacyLaunchAdmission';
+import { hasLegacyColdCustodyFence } from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
 import { createLogger } from '@shared/utils/logger';
 
@@ -56,12 +57,16 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
         });
       throw error;
     }
+    const team = source.roots.find((root) => root.category === 'team')?.path;
     return queue.run(key, async () => {
       const assertCurrent = () => {
         if (readShell() !== shell || readShell()?.selected)
           throw new StoppedSourceRefusal('not-eligible');
         if (!source.isCurrent() || legacyStoppedSourceOperationKey(source) !== key)
           throw new StoppedSourceRefusal('source-changed');
+        // A cold custody record (pending or released) hands this Team to the Host.
+        if (!team || hasLegacyColdCustodyFence(team))
+          throw new StoppedSourceRefusal('not-eligible');
       };
       assertCurrent();
       return operation(assertCurrent);

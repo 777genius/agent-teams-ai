@@ -12,12 +12,17 @@ import {
   isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
+import {
+  ensureLegacyColdCustodyRelease,
+  type LegacyColdCustodyRelease,
+} from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
 import {
   readLegacyEmptyWorkSyncCensus,
   readLegacyEmptyWorkSyncFailureStage,
 } from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
+import { createLogger } from '@shared/utils/logger';
 
 import { rosterSettings } from '../../adapters/rosterValues';
 import { captureConfiguredHostTeamDraft } from '../../application/createConfiguredHostTeam';
@@ -328,31 +333,41 @@ export function createLegacyStoppedTeamSource(
         let emptyWorkSyncStage: LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
         let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
           'not-read';
-        if (
-          launch.status !== 'absent' ||
-          (!nativeRelease &&
-            (nativeIdentity !== 'empty' ||
-              readdirSync(team).some((name) => {
-                const blocked =
-                  /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
-                    name
-                  );
-                if (name === '.member-work-sync') {
-                  try {
-                    emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
-                    return false;
-                  } catch (error) {
-                    emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
-                    // Unknown or changed WorkSync remains the original native custody refusal.
-                  }
+        const nativeBlocked =
+          launch.status === 'absent' &&
+          !nativeRelease &&
+          (nativeIdentity !== 'empty' ||
+            readdirSync(team).some((name) => {
+              const blocked =
+                /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
+                  name
+                );
+              if (name === '.member-work-sync') {
+                try {
+                  emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+                  return false;
+                } catch (error) {
+                  emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
+                  // Unknown or changed WorkSync remains the original native custody refusal.
                 }
-                if (blocked)
-                  firstBlockingArtifact = name.startsWith('.member-work-sync')
-                    ? 'work-sync'
-                    : 'other-native';
-                return blocked;
-              })))
-        ) {
+              }
+              if (blocked)
+                firstBlockingArtifact = name.startsWith('.member-work-sync')
+                  ? 'work-sync'
+                  : 'other-native';
+              return blocked;
+            }));
+        // An earlier app version's Stop has no in-session proof; prove process absence cold.
+        const coldCustodyRelease: LegacyColdCustodyRelease | null =
+          nativeBlocked && config
+            ? ensureLegacyColdCustodyRelease(team, binding.teamName, {
+                onHold: (reason) =>
+                  createLogger('StoppedTeamImport').diagnostic('Cold custody release held', {
+                    reason,
+                  }),
+              })
+            : null;
+        if (launch.status !== 'absent' || (nativeBlocked && !coldCustodyRelease)) {
           nativeCustody = {
             launchAbsent: launch.status === 'absent',
             nativeIdentityEmpty: nativeIdentity === 'empty',
@@ -390,6 +405,7 @@ export function createLegacyStoppedTeamSource(
             command,
             launch,
             nativeRelease,
+            ...(coldCustodyRelease ? { coldCustodyRelease } : {}),
             ...(emptyWorkSync === undefined ? {} : { emptyWorkSync }),
           }),
           ...(config === null ? { sourceKind: 'saved-draft' as const } : {}),

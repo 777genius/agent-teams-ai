@@ -1,5 +1,7 @@
 // @vitest-environment node
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs, {
   existsSync,
   mkdirSync,
@@ -2107,4 +2109,43 @@ describe('actual legacy source owners and existing fences', () => {
     f.revoke();
     await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-changed' });
   });
+  it.runIf(process.platform !== 'win32')(
+    'imports a team stopped by an earlier app version only once no process names it',
+    async () => {
+      const f = fixture();
+      const stopId = 'TEST-earlier-app-stop';
+      writeFileSync(
+        join(f.team, 'launch-stopped.json'),
+        JSON.stringify({ version: 1, teamName: f.teamName, stopId, stoppedAt: '2026-10-23T23:24:07.351Z' })
+      );
+      writeFileSync(
+        join(f.team, 'launch-freshness.json'),
+        JSON.stringify({ version: 1, teamName: f.teamName, kind: 'stop', stopId })
+      );
+      const record = join(f.team, 'stop-cold-custody-release.json');
+      const live = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName], {
+        stdio: 'ignore',
+      });
+      const exited = once(live, 'exit');
+      try {
+        await once(live, 'spawn');
+        await expect(f.source.describe()).rejects.toMatchObject({
+          reason: 'native-custody-unverified',
+        });
+        expect(existsSync(record)).toBe(false);
+      } finally {
+        live.kill('SIGKILL');
+        await exited;
+      }
+      const header = await f.source.describe();
+      expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
+        state: 'released',
+        teamName: f.teamName,
+        stopId,
+      });
+      expect(await f.source.describe()).toEqual(header);
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header).toEqual(header);
+    }
+  );
 });
