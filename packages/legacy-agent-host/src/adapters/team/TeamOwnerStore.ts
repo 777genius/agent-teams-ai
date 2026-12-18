@@ -486,15 +486,14 @@ export class TeamOwnerStore implements TeamStore {
       directoryPath(tasks);
       timing?.tree();
       for (const row of scanDirectoryTree(team, true, this.directory)) directories.set(row.path, row);
-      // Close the owner observation before the Tasks scan widens the contenders' window.
-      assertOriginalOwner(directories.get(this.directory));
       for (const row of scanDirectoryTree(tasks, directories.has(tasks), this.directory))
         directories.set(row.path, row);
       try {
         assertOriginalOwner(directories.get(this.directory));
       } catch (error) {
         if (!(error instanceof NamespaceObservationRaced)) throw error;
-        // Only the pinned owner's volatile stamps moved meanwhile: retake just its subtree.
+        // Contenders touch the pinned owner during the whole Team and Tasks scans; when only its
+        // volatile stamps moved, retake just its subtree instead of the full census.
         const ownerPrefix = this.directory + sep;
         for (const path of [...directories.keys()])
           if (path === this.directory || path.startsWith(ownerPrefix)) directories.delete(path);
