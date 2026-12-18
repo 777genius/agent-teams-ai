@@ -87,7 +87,7 @@ const id = z.string().min(1).max(256);
  */
 export function createTeamHost(
   rawProfile: TeamHostProfile,
-  streams: Pick<HostServerOptions, 'input' | 'output' | 'limits'>,
+  streams: Pick<HostServerOptions, 'input' | 'output' | 'limits' | 'onTransportFailure'>,
   composition?: {
     createProvider?(context: MemberProviderContext): MemberProvider;
     createScheduledProvider?(context: ScheduledRunProviderContext): ScheduledRunProvider;
