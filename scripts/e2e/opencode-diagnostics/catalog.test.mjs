@@ -1447,6 +1447,21 @@ test('V2 catalog disclaimers require managed identity and both successful native
     invalidate(invalid);
     assert.throws(() => qualifyCatalogReadExpectation(...invalid));
   }
+  // Cold restart: the captured Host selection carries no binary path of its own.
+  const captured = structuredClone(evidence);
+  captured[0] = { installed: true, state: 'ready', source: 'captured-host', version: '2.1.4',
+    sourceRevision: 'b'.repeat(64) };
+  assert.equal(qualifyCatalogReadExpectation(...captured).nativePath, nativePath);
+  for (const invalidate of [
+    (e) => { delete e[0].sourceRevision; },
+    (e) => { e[0].binaryPath = 'C:\\foreign\\opencode.exe'; },
+    (e) => { e[1].source = 'captured-host'; },
+    (e) => { e[3][0].externalRuntimeDiagnostics[0].detailMessage = 'C:\\foreign\\opencode.exe'; },
+  ]) {
+    const invalid = structuredClone(captured);
+    invalidate(invalid);
+    assert.throws(() => qualifyCatalogReadExpectation(...invalid));
+  }
   for (const version of ['1.19.4', '2.1.4-beta.1', '3.0.0']) {
     const unqualified = structuredClone(evidence);
     unqualified[0].version = version;
