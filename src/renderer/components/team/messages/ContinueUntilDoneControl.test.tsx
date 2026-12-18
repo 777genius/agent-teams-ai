@@ -178,6 +178,27 @@ describe('original continuation controls', () => {
     }
   });
 
+  it('keeps the held Close command after another action so its outcome can still be checked', async () => {
+    harness.invoke.mockResolvedValueOnce({ ok: false, code: 'hold', outcome: 'unknown' });
+    const { host, root } = render({
+      ...goal,
+      disposition: 'stopped',
+      reason: 'stopped-by-user',
+      canResume: true,
+    });
+    try {
+      await act(async () => button(host, 'Close').click());
+      await act(async () => button(host, 'Resume continuation').click());
+      expect(harness.invoke.mock.calls[1]?.[0]).toMatchObject({ payload: { action: 'resume' } });
+      expect(host.textContent).toContain('start the team');
+      await act(async () => button(host, 'Check original request').click());
+      expect(harness.invoke.mock.calls[2]).toEqual(harness.invoke.mock.calls[0]);
+      expect(host.textContent).not.toContain('Check original request');
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it('shows one limit state for an exhausted goal and offers Extend or Close instead of Stop', () => {
     const exhausted = { ...goal, attemptsUsed: 100, reason: 'attempt-limit-reached' } as const;
     const { host, root } = render(exhausted);

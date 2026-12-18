@@ -93,7 +93,10 @@ export function createGoalWorkSync(options: {
    * Runtime decision, otherwise a successor goal would refuse its still-queued delivery.
    * Runtime inputs are append-only and admission writes the input before Team marks the intent
    * admitted, so an admitted intent without its input is damaged state and stays on hold.
-   * `unknown` is final: Runtime never re-dispatches or replays it, so a successor cannot strand it.
+   * `unknown` is final for Runtime's decision only: it never re-dispatches or replays that input,
+   * so a successor cannot strand it. It also covers a submit that threw while the session lived and
+   * a close without confirmed cleanup (custody unknown), so the native side may still be working.
+   * Runtime then holds further delivery to that member until the team restarts.
    * `admitted`, `claimed` and `consumed` can still progress (a stopped team cancels its queue),
    * and a pending Team admission or an unreadable store resolves when the team runs again.
    */

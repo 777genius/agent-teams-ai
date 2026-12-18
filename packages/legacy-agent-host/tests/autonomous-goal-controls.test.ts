@@ -349,6 +349,35 @@ test('Close does not wait forever for an original request whose outcome Runtime 
     text: 'TEST successor after an unknown outcome', actionMode: 'do',
     autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-unknown-close-successor'));
   await eventually(() => f.goal()?.goalId !== first.goalId, 'the successor goal is recorded');
-  // Delivery of the successor to this lead is Runtime's own uncertain-input rule, not the goal's.
+  // The successor is active, but Runtime sends nothing more to a lead with an uncertain input
+  // until the team is restarted. That is Runtime's delivery rule, not the goal's.
+  assert.equal(f.goal()!.disposition, 'active');
+  assert.equal(f.session().submits.length, 1, 'the uncertain original is never replayed');
+});
+
+test('Close after a submit that threw stays decided when late events arrive for that input', async t => {
+  const f = await goalHost(t);
+  await f.open('lead');
+  await f.open('worker');
+  f.session().submitAction = async () => {
+    throw new Error('TEST lost native handoff');
+  };
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST objective whose submit threw', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-thrown-close-intake'));
+  await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'unknown', 'a thrown submit leaves the input unknown');
+  f.session().submitAction = undefined;
+  const first = f.goal()!;
+  const control = (action: string) => ({ goalId: first.goalId, expectedRevision: first.revision, action });
+  success(await f.rpc('team.goal.control', control('stop'), 'TEST-thrown-close-stop'));
+  const closed = success<GoalStatus>(await f.rpc('team.goal.control', control('close'), 'TEST-thrown-close'));
+  assert.equal(closed.closed, true);
+  const decided = structuredClone(f.goal()!);
+  // The native side was still alive, so its late outcome can still arrive after the decision.
+  f.session().finish(0);
+  f.session().finish(0, 'failed');
+  for (let read = 0; read < 3; read++) success(await f.rpc('team.snapshot', {}));
+  assert.deepEqual(f.goal(), decided, 'late events do not reopen or rewrite the closed goal');
+  assert.deepEqual(success(await f.rpc('team.goal.control', control('close'), 'TEST-thrown-close')), closed);
   assert.equal(f.session().submits.length, 1, 'the uncertain original is never replayed');
 });
