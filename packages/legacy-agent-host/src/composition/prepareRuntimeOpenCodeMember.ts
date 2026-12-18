@@ -160,21 +160,23 @@ export function prepareRuntimeOpenCodeMember(
       // One read-only observation checks the actual profile originals and Team authority at both
       // boundaries. Nested source checks still validate every live in-memory input above and their
       // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
-      if (!observing) {
-        const finishPairs = timing?.beginAuthorityPart(0);
-        try {
-          if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
-            throw new RuntimeOwnerError('hold');
-        } finally {
-          finishPairs?.();
-        }
-        const finishOwner = timing?.beginAuthorityPart(1);
-        try {
-          authority.assertCurrent();
-        } finally {
-          finishOwner?.();
-        }
-      }
+      // Both checks acquire the Team authority lock once; each of their Team fences stays physical.
+      if (!observing)
+        owner.holdAuthority(() => {
+          const finishPairs = timing?.beginAuthorityPart(0);
+          try {
+            if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
+              throw new RuntimeOwnerError('hold');
+          } finally {
+            finishPairs?.();
+          }
+          const finishOwner = timing?.beginAuthorityPart(1);
+          try {
+            authority.assertCurrent();
+          } finally {
+            finishOwner?.();
+          }
+        });
     } catch (error) {
       lost = true;
       throw error;
@@ -234,15 +236,24 @@ export function prepareRuntimeOpenCodeMember(
   const shared = originalProfile.provider === 'opencode';
   const assertPreparationCurrent = () => {
     const finishTiming = timing?.beginAuthority();
+    let checking = false;
     try {
       // A retained launch loads its record before, inside and after the body of each Team fence
       // this step opens. Inside one fence body those loads share one physical capture check;
-      // every other fence, the closing checks and the next step check again.
-      return withVerificationPass(() =>
-        shared
-          ? withOriginalCheckRegion(checkPreparation)
-          : withPhysicalOriginalChecks(checkPreparation)
-      );
+      // every other fence, the closing checks and the next step check again. The step acquires
+      // the Team authority lock once; its Team fences join it and stay boundaries of their own.
+      return owner.holdAuthority(() => {
+        checking = true;
+        return withVerificationPass(() =>
+          shared
+            ? withOriginalCheckRegion(checkPreparation)
+            : withPhysicalOriginalChecks(checkPreparation)
+        );
+      });
+    } catch (error) {
+      // A Team lock or namespace refusal before the check is lost as its first Team fence was.
+      if (!checking) lost = true;
+      throw error;
     } finally {
       finishTiming?.();
     }
