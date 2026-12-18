@@ -142,7 +142,8 @@ export async function runDesktopEmulatedLifecycleUi(initialCdp: UiCdpPort, optio
   const beforeRestoration = await query('team.launch.restorations.read', { launchId: capture.launchId });
   assert.deepEqual(beforeRestoration.preparations, []); assert.deepEqual(beforeRestoration.restorations, []);
   await ui.click('button', 'open original lifecycle Resume dialog', 'Launch');
-  await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] #dialog-prompt'))`, 'original lifecycle Launch dialog');
+  // The prompt lives in the collapsed optional settings; their toggle marks the open Launch form.
+  await ui.waitRead(`[...document.querySelectorAll('[role="dialog"] button[aria-controls]')].some(e=>e.textContent.includes('Optional launch settings'))`, 'original lifecycle Launch dialog');
   await ui.waitRead(`[...document.querySelectorAll('[role="dialog"][data-host-launch-plan="resume"]:not([data-host-launch-admitted]) button')].some(e=>['Launch team','Relaunch team'].includes(e.textContent.trim())&&!e.disabled)`, 'original lifecycle Launch continues the latest checkpoint', 90_000);
   assert.equal(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #launch-continuation-mode, [role="dialog"] [id^="resume-checkpoint-"]'))`), false,
     'Launch offers no checkpoint choice; it continues the latest saved checkpoint');
