@@ -738,7 +738,8 @@
         "medium": "Mittleres Vertrauen",
         "low": "Niedriges Vertrauen",
         "bestEffort": "Beste Anstrengung"
-      }
+      },
+      "changesMayBeIncomplete": "Änderungen sind möglicherweise unvollständig"
     },
     "shortcuts": {
       "title": "Keyboard Shortcuts",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} Sitzung · berechnet {{computedAgo}}",
       "footer_few": "{{count}} Sitzungen · berechnet {{computedAgo}}",
       "footer_many": "{{count}} Sitzungen · berechnet {{computedAgo}}",
-      "footer_other": "{{count}} Sitzungen · berechnet {{computedAgo}}"
+      "footer_other": "{{count}} Sitzungen · berechnet {{computedAgo}}",
+      "tokensIn": "Token (Eingabe)",
+      "tokensOut": "Token (Ausgabe)",
+      "cost": "Kosten",
+      "messages": "Nachrichten"
     },
     "logs": {
       "searching": "Logs suchen...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Filter entfernen",
     "filterBySession": "Filtern nach dieser Sitzung",
     "openSession": "Open Session",
-    "title": "Sitzungen"
+    "title": "Sitzungen",
+    "previous": "Zurück",
+    "next": "Weiter"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Öffnen im Browser",
     "open": "Öffnen",
     "pid": "PID{{pid}}",
-    "title": "CLI Verfahren"
+    "title": "CLI Verfahren",
+    "checkingStop": "Stopp wird geprüft..."
   },
   "taskActivity": {
     "loadingDetails": "Belastung Aktivitätsdetails...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Das Formular wurde geändert, daher wurde die wartende Aktion abgebrochen. Zum Fortfahren erneut klicken.",
     "timeout": "Die Prüfungen dauerten zu lange, daher wurde die wartende Aktion abgebrochen. Zum Wiederholen erneut klicken."
+  },
+  "hostActivity": {
+    "partial": "Ein Teil des Verlaufs ist nicht verfügbar",
+    "changed": "Der Verlauf hat sich geändert. Aktualisieren, um den neuesten Stand zu sehen.",
+    "unavailable": "Diese Aktivität ist nicht mehr verfügbar."
   }
 }

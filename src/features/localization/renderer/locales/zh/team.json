@@ -738,7 +738,8 @@
         "medium": "中等置信度",
         "low": "信心度低",
         "bestEffort": "尽最大努力"
-      }
+      },
+      "changesMayBeIncomplete": "更改可能不完整"
     },
     "shortcuts": {
       "title": "键盘快捷键",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} 会话·计算出的 {{computedAgo}}",
       "footer_few": "{{count}} 会话·计算出的 {{computedAgo}}",
       "footer_many": "{{count}} 会话·计算出的 {{computedAgo}}",
-      "footer_other": "{{count}} 会话·计算出的 {{computedAgo}}"
+      "footer_other": "{{count}} 会话·计算出的 {{computedAgo}}",
+      "tokensIn": "输入 Token",
+      "tokensOut": "输出 Token",
+      "cost": "成本",
+      "messages": "消息"
     },
     "logs": {
       "searching": "正在搜索日志…",
@@ -2194,7 +2199,9 @@
     "removeFilter": "移除过滤器",
     "filterBySession": "按此会话过滤",
     "openSession": "公开会话",
-    "title": "会话"
+    "title": "会话",
+    "previous": "上一页",
+    "next": "下一页"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "在浏览器中打开",
     "open": "打开",
     "pid": "PID{{pid}}",
-    "title": "CLI 进程"
+    "title": "CLI 进程",
+    "checkingStop": "正在检查停止..."
   },
   "taskActivity": {
     "loadingDetails": "正在加载活动详细信息…",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "表单已更改，因此已取消等待中的操作。请再次点击以继续。",
     "timeout": "检查耗时过长，因此已取消等待中的操作。请再次点击以重试。"
+  },
+  "hostActivity": {
+    "partial": "部分历史记录不可用",
+    "changed": "历史记录已更改。请刷新以查看最新内容。",
+    "unavailable": "此活动已不可用。"
   }
 }

@@ -738,7 +738,8 @@
         "medium": "Confiança média",
         "low": "Baixa confiança",
         "bestEffort": "Melhor esforço"
-      }
+      },
+      "changesMayBeIncomplete": "As alterações podem estar incompletas"
     },
     "shortcuts": {
       "title": "Atalhos do Teclado",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} sessão · computado {{computedAgo}}",
       "footer_few": "Sessões {{count}} · {{computedAgo}}",
       "footer_many": "Sessões {{count}} · {{computedAgo}}",
-      "footer_other": "Sessões {{count}} · {{computedAgo}}"
+      "footer_other": "Sessões {{count}} · {{computedAgo}}",
+      "tokensIn": "Tokens de entrada",
+      "tokensOut": "Tokens de saída",
+      "cost": "Custo",
+      "messages": "Mensagens"
     },
     "logs": {
       "searching": "A pesquisar os registos...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Remover filtro",
     "filterBySession": "Filtrar por esta sessão",
     "openSession": "Abrir sessão",
-    "title": "Sessões"
+    "title": "Sessões",
+    "previous": "Anterior",
+    "next": "Próximo"
   },
   "provisioning": {
     "pid": "ZXCVTOKEN0ZCV {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Abrir no navegador",
     "open": "Abrir",
     "pid": "PID{{pid}}",
-    "title": "CLI Processos"
+    "title": "CLI Processos",
+    "checkingStop": "Verificando parada..."
   },
   "taskActivity": {
     "loadingDetails": "Carregando detalhes da atividade...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "O formulário mudou, então a ação em espera foi cancelada. Clique novamente para continuar.",
     "timeout": "As verificações demoraram demais, então a ação em espera foi cancelada. Clique novamente para tentar de novo."
+  },
+  "hostActivity": {
+    "partial": "Parte do histórico não está disponível",
+    "changed": "O histórico mudou. Atualize para ver o mais recente.",
+    "unavailable": "Esta atividade não está mais disponível."
   }
 }

@@ -738,7 +738,8 @@
         "medium": "நடுத்தர நம்பிக்கை",
         "low": "குறைந்த நம்பிக்கை",
         "bestEffort": "சிறந்த முயற்சி"
-      }
+      },
+      "changesMayBeIncomplete": "மாற்றங்கள் முழுமையற்றதாக இருக்கலாம்"
     },
     "shortcuts": {
       "title": "Keyboard Shortcuts",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} session · {{computedAgo}} கணக்கிடப்பட்டது",
       "footer_few": "{{count}} sessions · {{computedAgo}} கணக்கிடப்பட்டது",
       "footer_many": "{{count}} sessions · {{computedAgo}} கணக்கிடப்பட்டது",
-      "footer_other": "{{count}} sessions · {{computedAgo}} கணக்கிடப்பட்டது"
+      "footer_other": "{{count}} sessions · {{computedAgo}} கணக்கிடப்பட்டது",
+      "tokensIn": "உள்ளீட்டு டோக்கன்கள்",
+      "tokensOut": "வெளியீட்டு டோக்கன்கள்",
+      "cost": "செலவு",
+      "messages": "செய்திகள்"
     },
     "logs": {
       "searching": "logs ஐத் தேடுகிறது...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "வடிப்பானை அகற்று",
     "filterBySession": "இந்த session வாரியாக வடிகட்டு",
     "openSession": "session ஐத் திற",
-    "title": "Sessions"
+    "title": "Sessions",
+    "previous": "முந்தையது",
+    "next": "அடுத்தது"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "உலாவியில் திற",
     "open": "திற",
     "pid": "PID{{pid}}",
-    "title": "CLI Processes"
+    "title": "CLI Processes",
+    "checkingStop": "நிறுத்தம் சரிபார்க்கப்படுகிறது..."
   },
   "taskActivity": {
     "loadingDetails": "செயல்பாட்டு விவரங்களை ஏற்றுகிறது...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "படிவம் மாறியதால் காத்திருந்த செயல் ரத்து செய்யப்பட்டது. தொடர மீண்டும் கிளிக் செய்யவும்.",
     "timeout": "சரிபார்ப்புகள் மிகவும் நேரம் எடுத்ததால் காத்திருந்த செயல் ரத்து செய்யப்பட்டது. மீண்டும் முயற்சிக்க கிளிக் செய்யவும்."
+  },
+  "hostActivity": {
+    "partial": "வரலாற்றின் ஒரு பகுதி கிடைக்கவில்லை",
+    "changed": "வரலாறு மாறியுள்ளது. சமீபத்தியதைக் காண புதுப்பிக்கவும்.",
+    "unavailable": "இந்தச் செயல்பாடு இனி கிடைக்காது."
   }
 }

@@ -738,7 +738,8 @@
         "medium": "Imani ya wastani",
         "low": "Imani ya chini",
         "bestEffort": "Juhudi bora"
-      }
+      },
+      "changesMayBeIncomplete": "Mabadiliko huenda hayajakamilika"
     },
     "shortcuts": {
       "title": "Njia za Mkato za Kibodi",
@@ -1989,7 +1990,11 @@
       "footer_one": "kipindi {{count}} · kimekokotolewa {{computedAgo}}",
       "footer_few": "vipindi {{count}} · vimekokotolewa {{computedAgo}}",
       "footer_many": "vipindi {{count}} · vimekokotolewa {{computedAgo}}",
-      "footer_other": "vipindi {{count}} · vimekokotolewa {{computedAgo}}"
+      "footer_other": "vipindi {{count}} · vimekokotolewa {{computedAgo}}",
+      "tokensIn": "Tokeni zinazoingia",
+      "tokensOut": "Tokeni zinazotoka",
+      "cost": "Gharama",
+      "messages": "Ujumbe"
     },
     "logs": {
       "searching": "Inatafuta kumbukumbu...",
@@ -2196,7 +2201,9 @@
     "removeFilter": "Ondoa kichujio",
     "filterBySession": "Chuja kwa kipindi hiki",
     "openSession": "Fungua kipindi",
-    "title": "Vipindi"
+    "title": "Vipindi",
+    "previous": "Iliyotangulia",
+    "next": "Inayofuata"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2607,7 +2614,8 @@
     "openInBrowser": "Fungua katika kivinjari",
     "open": "Fungua",
     "pid": "PID{{pid}}",
-    "title": "Michakato ya CLI"
+    "title": "Michakato ya CLI",
+    "checkingStop": "Inakagua usimamishaji..."
   },
   "taskActivity": {
     "loadingDetails": "Inapakia maelezo ya shughuli...",
@@ -3334,5 +3342,10 @@
   "queuedSubmit": {
     "draftChanged": "Fomu imebadilika, kwa hiyo kitendo kinachosubiri kimeghairiwa. Bofya tena ili kuendelea.",
     "timeout": "Ukaguzi ulichukua muda mrefu sana, kwa hiyo kitendo kinachosubiri kimeghairiwa. Bofya tena ili kujaribu tena."
+  },
+  "hostActivity": {
+    "partial": "Sehemu ya historia haipatikani",
+    "changed": "Historia imebadilika. Onyesha upya ili kuona ya hivi karibuni.",
+    "unavailable": "Shughuli hii haipatikani tena."
   }
 }

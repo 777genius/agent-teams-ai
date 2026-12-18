@@ -738,7 +738,8 @@
         "medium": "Încredere medie",
         "low": "Încredere scăzută",
         "bestEffort": "Cea mai bună estimare"
-      }
+      },
+      "changesMayBeIncomplete": "Modificările pot fi incomplete"
     },
     "shortcuts": {
       "title": "Scurtături de tastatură",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} sesiune · calculat {{computedAgo}}",
       "footer_few": "{{count}} sesiuni · calculat {{computedAgo}}",
       "footer_many": "{{count}} sesiuni · calculat {{computedAgo}}",
-      "footer_other": "{{count}} sesiuni · calculat {{computedAgo}}"
+      "footer_other": "{{count}} sesiuni · calculat {{computedAgo}}",
+      "tokensIn": "Tokenuri de intrare",
+      "tokensOut": "Tokenuri de ieșire",
+      "cost": "Cost",
+      "messages": "Mesaje"
     },
     "logs": {
       "searching": "Se caută jurnalele...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Elimină filtrul",
     "filterBySession": "Filtrează după această sesiune",
     "openSession": "Deschide sesiunea",
-    "title": "Sesiuni"
+    "title": "Sesiuni",
+    "previous": "Înapoi",
+    "next": "Înainte"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Deschide în browser",
     "open": "Deschide",
     "pid": "PID{{pid}}",
-    "title": "Procese CLI"
+    "title": "Procese CLI",
+    "checkingStop": "Se verifică oprirea..."
   },
   "taskActivity": {
     "loadingDetails": "Se încarcă detaliile activității...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Formularul s-a schimbat, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a continua.",
     "timeout": "Verificările au durat prea mult, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a reîncerca."
+  },
+  "hostActivity": {
+    "partial": "O parte din istoric nu este disponibilă",
+    "changed": "Istoricul s-a schimbat. Reîmprospătează pentru a vedea cea mai recentă versiune.",
+    "unavailable": "Această activitate nu mai este disponibilă."
   }
 }

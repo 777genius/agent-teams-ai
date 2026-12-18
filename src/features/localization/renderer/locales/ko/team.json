@@ -738,7 +738,8 @@
         "medium": "중간 신뢰",
         "low": "낮은 신뢰",
         "bestEffort": "제품 정보"
-      }
+      },
+      "changesMayBeIncomplete": "변경 사항이 불완전할 수 있습니다"
     },
     "shortcuts": {
       "title": "키보드 단축키",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} 세션 · 컴파일 {{computedAgo}}",
       "footer_few": "{{count}} 세션 · 컴파일 {{computedAgo}}",
       "footer_many": "{{count}} 세션 · 컴파일 {{computedAgo}}",
-      "footer_other": "{{count}} 세션 · 컴파일 {{computedAgo}}"
+      "footer_other": "{{count}} 세션 · 컴파일 {{computedAgo}}",
+      "tokensIn": "입력 토큰",
+      "tokensOut": "출력 토큰",
+      "cost": "비용",
+      "messages": "메시지"
     },
     "logs": {
       "searching": "검색 로그...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "필터 제거",
     "filterBySession": "이 세션에 의해 필터",
     "openSession": "공지사항",
-    "title": "교육과정"
+    "title": "교육과정",
+    "previous": "이전",
+    "next": "다음"
   },
   "provisioning": {
     "pid": "PID 분석{{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "본문 바로가기",
     "open": "기타",
     "pid": "PID 분석{{pid}}",
-    "title": "사이트맵 회사연혁"
+    "title": "사이트맵 회사연혁",
+    "checkingStop": "중지 확인 중..."
   },
   "taskActivity": {
     "loadingDetails": "선적 활동 세부사항...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "양식이 변경되어 대기 중인 작업이 취소되었습니다. 계속하려면 다시 클릭하세요.",
     "timeout": "검사가 너무 오래 걸려 대기 중인 작업이 취소되었습니다. 다시 시도하려면 다시 클릭하세요."
+  },
+  "hostActivity": {
+    "partial": "기록의 일부를 사용할 수 없습니다",
+    "changed": "기록이 변경되었습니다. 최신 내용을 보려면 새로 고치세요.",
+    "unavailable": "이 활동은 더 이상 사용할 수 없습니다."
   }
 }

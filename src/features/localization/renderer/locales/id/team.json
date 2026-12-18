@@ -738,7 +738,8 @@
         "medium": "Kepercayaan sedang",
         "low": "Percaya diri rendah",
         "bestEffort": "Usaha terbaik"
-      }
+      },
+      "changesMayBeIncomplete": "Perubahan mungkin belum lengkap"
     },
     "shortcuts": {
       "title": "Pintas Papan Ketik",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} sesi dihitung {{computedAgo}}",
       "footer_few": "{{count}} sesi dihitung {{computedAgo}}",
       "footer_many": "{{count}} sesi dihitung {{computedAgo}}",
-      "footer_other": "{{count}} sesi dihitung {{computedAgo}}"
+      "footer_other": "{{count}} sesi dihitung {{computedAgo}}",
+      "tokensIn": "Token masuk",
+      "tokensOut": "Token keluar",
+      "cost": "Biaya",
+      "messages": "Pesan"
     },
     "logs": {
       "searching": "Mencari log...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Hapus filter",
     "filterBySession": "Filter menurut sesi ini",
     "openSession": "Buka sesi",
-    "title": "Sesi"
+    "title": "Sesi",
+    "previous": "Sebelumnya",
+    "next": "Berikutnya"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Buka dalam peramban",
     "open": "Buka",
     "pid": "PID{{pid}}",
-    "title": "CLI Proses"
+    "title": "CLI Proses",
+    "checkingStop": "Memeriksa penghentian..."
   },
   "taskActivity": {
     "loadingDetails": "Memuat rincian aktivitas...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Formulir berubah, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk melanjutkan.",
     "timeout": "Pemeriksaan terlalu lama, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk mencoba ulang."
+  },
+  "hostActivity": {
+    "partial": "Sebagian riwayat tidak tersedia",
+    "changed": "Riwayat berubah. Muat ulang untuk melihat yang terbaru.",
+    "unavailable": "Aktivitas ini sudah tidak tersedia."
   }
 }

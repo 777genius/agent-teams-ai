@@ -779,7 +779,8 @@
         "medium": "Средняя уверенность",
         "low": "Низкая уверенность",
         "bestEffort": "Best effort"
-      }
+      },
+      "changesMayBeIncomplete": "Изменения могут быть неполными"
     },
     "shortcuts": {
       "title": "Горячие клавиши",
@@ -2175,7 +2176,11 @@
       "footer_one": "{{count}} сессия · рассчитано {{computedAgo}}",
       "footer_few": "{{count}} сессии · рассчитано {{computedAgo}}",
       "footer_many": "{{count}} сессий · рассчитано {{computedAgo}}",
-      "footer_other": "{{count}} сессии · рассчитано {{computedAgo}}"
+      "footer_other": "{{count}} сессии · рассчитано {{computedAgo}}",
+      "tokensIn": "Токены на вход",
+      "tokensOut": "Токены на выход",
+      "cost": "Стоимость",
+      "messages": "Сообщения"
     },
     "logs": {
       "searching": "Поиск логов...",
@@ -2387,7 +2392,9 @@
     "removeFilter": "Убрать фильтр",
     "filterBySession": "Фильтровать по этой сессии",
     "openSession": "Открыть сессию",
-    "title": "Сессии"
+    "title": "Сессии",
+    "previous": "Назад",
+    "next": "Далее"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2896,7 +2903,8 @@
     "openInBrowser": "Открыть в браузере",
     "open": "Открыть",
     "pid": "PID{{pid}}",
-    "title": "Процессы CLI"
+    "title": "Процессы CLI",
+    "checkingStop": "Проверка остановки..."
   },
   "taskActivity": {
     "loadingDetails": "Загрузка деталей активности...",
@@ -3771,5 +3779,10 @@
       "agents": "Агенты",
       "message": "Сообщение GetTok"
     }
+  },
+  "hostActivity": {
+    "partial": "Часть истории недоступна",
+    "changed": "История изменилась. Обновите, чтобы увидеть актуальную.",
+    "unavailable": "Эта активность больше недоступна."
   }
 }

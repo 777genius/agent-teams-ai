@@ -738,7 +738,8 @@
         "medium": "媒体の信任",
         "low": "低い自信",
         "bestEffort": "最高の努力"
-      }
+      },
+      "changesMayBeIncomplete": "変更が不完全な可能性があります"
     },
     "shortcuts": {
       "title": "キーボードショートカット",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} セッション・{{computedAgo}}",
       "footer_few": "{{count}} セッション・{{computedAgo}}",
       "footer_many": "{{count}} セッション・{{computedAgo}}",
-      "footer_other": "{{count}} セッション・{{computedAgo}}"
+      "footer_other": "{{count}} セッション・{{computedAgo}}",
+      "tokensIn": "入力トークン",
+      "tokensOut": "出力トークン",
+      "cost": "コスト",
+      "messages": "メッセージ"
     },
     "logs": {
       "searching": "ログを検索する...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "フィルターの削除",
     "filterBySession": "このセッションでフィルタリング",
     "openSession": "オープンセッション",
-    "title": "セッション"
+    "title": "セッション",
+    "previous": "前へ",
+    "next": "次へ"
   },
   "provisioning": {
     "pid": "PID {{pid}}の特長",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "ブラウザで開く",
     "open": "アクセス",
     "pid": "PID{{pid}}の特長",
-    "title": "CLIの特長 プロセス"
+    "title": "CLIの特長 プロセス",
+    "checkingStop": "停止を確認中..."
   },
   "taskActivity": {
     "loadingDetails": "アクティビティの詳細を読み込む...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "フォームが変更されたため、待機中の操作を取り消しました。続行するにはもう一度クリックしてください。",
     "timeout": "チェックに時間がかかりすぎたため、待機中の操作を取り消しました。再試行するにはもう一度クリックしてください。"
+  },
+  "hostActivity": {
+    "partial": "履歴の一部を利用できません",
+    "changed": "履歴が変更されました。最新の内容を表示するには更新してください。",
+    "unavailable": "このアクティビティは利用できなくなりました。"
   }
 }

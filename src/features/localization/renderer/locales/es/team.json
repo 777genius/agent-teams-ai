@@ -738,7 +738,8 @@
         "medium": "Confianza mediana",
         "low": "Baja confianza",
         "bestEffort": "Mejor esfuerzo"
-      }
+      },
+      "changesMayBeIncomplete": "Los cambios pueden estar incompletos"
     },
     "shortcuts": {
       "title": "Atajos de teclado",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}}sesión · computación{{computedAgo}}",
       "footer_few": "{{count}}sesiones · sesiones computadas{{computedAgo}}",
       "footer_many": "{{count}}sesiones · sesiones computadas{{computedAgo}}",
-      "footer_other": "{{count}}sesiones · sesiones computadas{{computedAgo}}"
+      "footer_other": "{{count}}sesiones · sesiones computadas{{computedAgo}}",
+      "tokensIn": "Tokens de entrada",
+      "tokensOut": "Tokens de salida",
+      "cost": "Costo",
+      "messages": "Mensajes"
     },
     "logs": {
       "searching": "Buscar registros...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Remove filter",
     "filterBySession": "Filtro de esta sesión",
     "openSession": "Sesión abierta",
-    "title": "Período de sesiones"
+    "title": "Período de sesiones",
+    "previous": "Anterior",
+    "next": "Siguiente"
   },
   "provisioning": {
     "pid": "PID{{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Abrir en el navegador",
     "open": "Abierto",
     "pid": "PID{{pid}}",
-    "title": "CLI Procesos"
+    "title": "CLI Procesos",
+    "checkingStop": "Comprobando detención..."
   },
   "taskActivity": {
     "loadingDetails": "Cargando detalles de actividad...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "El formulario cambió, así que se canceló la acción en espera. Haz clic de nuevo para continuar.",
     "timeout": "Las comprobaciones tardaron demasiado, así que se canceló la acción en espera. Haz clic de nuevo para reintentar."
+  },
+  "hostActivity": {
+    "partial": "Parte del historial no está disponible",
+    "changed": "El historial cambió. Actualiza para ver lo más reciente.",
+    "unavailable": "Esta actividad ya no está disponible."
   }
 }

@@ -738,7 +738,8 @@
         "medium": "Średnia pewność",
         "low": "Niska pewność",
         "bestEffort": "Najlepsze możliwe"
-      }
+      },
+      "changesMayBeIncomplete": "Zmiany mogą być niekompletne"
     },
     "shortcuts": {
       "title": "Skróty klawiszowe",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} sesja · obliczono {{computedAgo}}",
       "footer_few": "{{count}} sesje · obliczono {{computedAgo}}",
       "footer_many": "{{count}} sesji · obliczono {{computedAgo}}",
-      "footer_other": "{{count}} sesji · obliczono {{computedAgo}}"
+      "footer_other": "{{count}} sesji · obliczono {{computedAgo}}",
+      "tokensIn": "Tokeny wejściowe",
+      "tokensOut": "Tokeny wyjściowe",
+      "cost": "Koszt",
+      "messages": "Wiadomości"
     },
     "logs": {
       "searching": "Wyszukiwanie logów...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Usuń filtr",
     "filterBySession": "Filtruj wg tej sesji",
     "openSession": "Otwórz sesję",
-    "title": "Sesje"
+    "title": "Sesje",
+    "previous": "Poprzednia",
+    "next": "Następna"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Otwórz w przeglądarce",
     "open": "Otwórz",
     "pid": "PID{{pid}}",
-    "title": "Procesy CLI"
+    "title": "Procesy CLI",
+    "checkingStop": "Sprawdzanie zatrzymania..."
   },
   "taskActivity": {
     "loadingDetails": "Ładowanie szczegółów aktywności...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Formularz się zmienił, więc oczekująca akcja została anulowana. Kliknij ponownie, aby kontynuować.",
     "timeout": "Sprawdzanie trwało zbyt długo, więc oczekująca akcja została anulowana. Kliknij ponownie, aby spróbować jeszcze raz."
+  },
+  "hostActivity": {
+    "partial": "Część historii jest niedostępna",
+    "changed": "Historia się zmieniła. Odśwież, aby zobaczyć najnowszą.",
+    "unavailable": "Ta aktywność nie jest już dostępna."
   }
 }

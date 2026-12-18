@@ -738,7 +738,8 @@
         "medium": "الثقة المتوسطة",
         "low": "انعدام الثقة",
         "bestEffort": "أفضل جهد"
-      }
+      },
+      "changesMayBeIncomplete": "قد تكون التغييرات غير مكتملة"
     },
     "shortcuts": {
       "title": "مختصرات لوحة المفاتيح",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} الدورة المحوسبة {{computedAgo}}",
       "footer_few": "{{count}} الدورات المحوسبة {{computedAgo}}",
       "footer_many": "{{count}} الدورات المحوسبة {{computedAgo}}",
-      "footer_other": "{{count}} الدورات المحوسبة {{computedAgo}}"
+      "footer_other": "{{count}} الدورات المحوسبة {{computedAgo}}",
+      "tokensIn": "رموز الإدخال",
+      "tokensOut": "رموز الإخراج",
+      "cost": "التكلفة",
+      "messages": "الرسائل"
     },
     "logs": {
       "searching": "سجلات البحث...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "تصفية",
     "filterBySession": "عرض هذه الدورة",
     "openSession": "الدورة المفتوحة",
-    "title": "الدورات"
+    "title": "الدورات",
+    "previous": "السابق",
+    "next": "التالي"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "مفتوح في بروزر",
     "open": "مفتوح",
     "pid": "PID{{pid}}",
-    "title": "CLI العمليات"
+    "title": "CLI العمليات",
+    "checkingStop": "جارٍ التحقق من الإيقاف..."
   },
   "taskActivity": {
     "loadingDetails": "تفاصيل النشاط",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "تغيّر النموذج، لذا أُلغي الإجراء المنتظر. انقر مرة أخرى للمتابعة.",
     "timeout": "استغرقت الفحوصات وقتًا طويلًا، لذا أُلغي الإجراء المنتظر. انقر مرة أخرى لإعادة المحاولة."
+  },
+  "hostActivity": {
+    "partial": "جزء من السجل غير متاح",
+    "changed": "تغيّر السجل. حدّث الصفحة لعرض الأحدث.",
+    "unavailable": "هذا النشاط لم يعد متاحًا."
   }
 }

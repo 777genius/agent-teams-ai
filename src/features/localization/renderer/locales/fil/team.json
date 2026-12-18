@@ -738,7 +738,8 @@
         "medium": "Katamtamang kumpiyansa",
         "low": "Mababang kumpiyansa",
         "bestEffort": "Best effort"
-      }
+      },
+      "changesMayBeIncomplete": "Maaaring hindi kumpleto ang mga pagbabago"
     },
     "shortcuts": {
       "title": "Mga Keyboard Shortcut",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} session · kinalkula {{computedAgo}}",
       "footer_few": "{{count}} session · kinalkula {{computedAgo}}",
       "footer_many": "{{count}} session · kinalkula {{computedAgo}}",
-      "footer_other": "{{count}} session · kinalkula {{computedAgo}}"
+      "footer_other": "{{count}} session · kinalkula {{computedAgo}}",
+      "tokensIn": "Mga token na pumasok",
+      "tokensOut": "Mga token na lumabas",
+      "cost": "Gastos",
+      "messages": "Mga Mensahe"
     },
     "logs": {
       "searching": "Naghahanap ng mga log...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Tanggalin ang filter",
     "filterBySession": "I-filter ayon sa session na ito",
     "openSession": "Buksan ang session",
-    "title": "Mga Session"
+    "title": "Mga Session",
+    "previous": "Nakaraan",
+    "next": "Susunod"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Buksan sa browser",
     "open": "Buksan",
     "pid": "PID{{pid}}",
-    "title": "Mga CLI Process"
+    "title": "Mga CLI Process",
+    "checkingStop": "Sinusuri ang pagtigil..."
   },
   "taskActivity": {
     "loadingDetails": "Niloload ang mga detalye ng aktibidad...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Nagbago ang form, kaya kinansela ang naghihintay na aksyon. I-click muli para magpatuloy.",
     "timeout": "Masyadong natagalan ang mga pagsusuri, kaya kinansela ang naghihintay na aksyon. I-click muli para subukan ulit."
+  },
+  "hostActivity": {
+    "partial": "Hindi available ang bahagi ng history",
+    "changed": "Nagbago ang history. I-refresh para makita ang pinakabago.",
+    "unavailable": "Hindi na available ang activity na ito."
   }
 }

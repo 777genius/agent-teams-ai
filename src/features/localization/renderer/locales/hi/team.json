@@ -738,7 +738,8 @@
         "medium": "मध्यम आत्मविश्वास",
         "low": "कम आत्मविश्वास",
         "bestEffort": "सर्वश्रेष्ठ प्रयास"
-      }
+      },
+      "changesMayBeIncomplete": "बदलाव अधूरे हो सकते हैं"
     },
     "shortcuts": {
       "title": "कीबोर्ड शॉर्टकट",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}}सत्र · गणना{{computedAgo}}",
       "footer_few": "{{count}} सत्र · computed {{computedAgo}}",
       "footer_many": "{{count}} सत्र · computed {{computedAgo}}",
-      "footer_other": "{{count}} सत्र · computed {{computedAgo}}"
+      "footer_other": "{{count}} सत्र · computed {{computedAgo}}",
+      "tokensIn": "इनपुट टोकन",
+      "tokensOut": "आउटपुट टोकन",
+      "cost": "लागत",
+      "messages": "संदेश"
     },
     "logs": {
       "searching": "लॉग खोज...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "फ़िल्टर निकालें",
     "filterBySession": "इस सत्र से फ़िल्टर करें",
     "openSession": "ओपन सत्र",
-    "title": "सत्र"
+    "title": "सत्र",
+    "previous": "पिछला",
+    "next": "अगला"
   },
   "provisioning": {
     "pid": "{{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "ब्राउज़र में खोलें",
     "open": "खुला",
     "pid": "पीआईडी{{pid}}",
-    "title": "CLI प्रक्रियाएं"
+    "title": "CLI प्रक्रियाएं",
+    "checkingStop": "रोकने की जाँच हो रही है..."
   },
   "taskActivity": {
     "loadingDetails": "गतिविधि विवरण लोड हो रहा है...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "फ़ॉर्म बदल गया, इसलिए प्रतीक्षारत कार्रवाई रद्द कर दी गई। जारी रखने के लिए फिर से क्लिक करें।",
     "timeout": "जांच में बहुत समय लगा, इसलिए प्रतीक्षारत कार्रवाई रद्द कर दी गई। दोबारा प्रयास के लिए फिर से क्लिक करें।"
+  },
+  "hostActivity": {
+    "partial": "इतिहास का कुछ हिस्सा उपलब्ध नहीं है",
+    "changed": "इतिहास बदल गया है। नवीनतम देखने के लिए रीफ़्रेश करें।",
+    "unavailable": "यह गतिविधि अब उपलब्ध नहीं है।"
   }
 }

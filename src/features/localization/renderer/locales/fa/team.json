@@ -738,7 +738,8 @@
         "medium": "اطمینان متوسط",
         "low": "اطمینان پایین",
         "bestEffort": "بهترین تلاش"
-      }
+      },
+      "changesMayBeIncomplete": "ممکن است تغییرات ناقص باشند"
     },
     "shortcuts": {
       "title": "میان‌برهای صفحه‌کلید",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} نشست · محاسبه‌شده {{computedAgo}}",
       "footer_few": "{{count}} نشست · محاسبه‌شده {{computedAgo}}",
       "footer_many": "{{count}} نشست · محاسبه‌شده {{computedAgo}}",
-      "footer_other": "{{count}} نشست · محاسبه‌شده {{computedAgo}}"
+      "footer_other": "{{count}} نشست · محاسبه‌شده {{computedAgo}}",
+      "tokensIn": "توکن‌های ورودی",
+      "tokensOut": "توکن‌های خروجی",
+      "cost": "هزینه",
+      "messages": "پیام‌ها"
     },
     "logs": {
       "searching": "در حال جستجوی گزارش‌ها...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "حذف فیلتر",
     "filterBySession": "فیلتر بر اساس این نشست",
     "openSession": "باز کردن نشست",
-    "title": "نشست‌ها"
+    "title": "نشست‌ها",
+    "previous": "قبلی",
+    "next": "بعدی"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "باز کردن در مرورگر",
     "open": "باز کردن",
     "pid": "PID{{pid}}",
-    "title": "فرایندهای CLI"
+    "title": "فرایندهای CLI",
+    "checkingStop": "در حال بررسی توقف..."
   },
   "taskActivity": {
     "loadingDetails": "در حال بارگذاری جزئیات فعالیت...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "فرم تغییر کرد، بنابراین اقدام در انتظار لغو شد. برای ادامه دوباره کلیک کنید.",
     "timeout": "بررسی‌ها بیش از حد طول کشید، بنابراین اقدام در انتظار لغو شد. برای تلاش دوباره کلیک کنید."
+  },
+  "hostActivity": {
+    "partial": "بخشی از تاریخچه در دسترس نیست",
+    "changed": "تاریخچه تغییر کرد. برای دیدن آخرین نسخه بازخوانی کنید.",
+    "unavailable": "این فعالیت دیگر در دسترس نیست."
   }
 }

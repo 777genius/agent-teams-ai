@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@renderer/components/ui/collapsible';
+import { MessageSquare } from 'lucide-react';
 
+import { WorkflowTimeline } from '../dialogs/StatusHistoryTimeline';
+import { PartialHistoryStatus } from '../HostPartialHistoryStatus';
 import { HostMemberActivityLog } from '../members/HostMemberActivityLog';
 
 import type {
@@ -27,6 +31,7 @@ export const HostTaskActivityIndex = ({
   value: HostTaskActivityView | HostTaskExactLogs;
   mode: 'activity' | 'exact';
 }) => {
+  const { t } = useAppTranslation('team');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [detail, setDetail] = useState<HostTaskLogDetail | null>(null);
   const [status, setStatus] = useState('');
@@ -53,7 +58,7 @@ export const HostTaskActivityIndex = ({
     const request = ++serial.current;
     setExpanded(item.id);
     setDetail(null);
-    setStatus('Loading retained activity...');
+    setStatus(t('taskActivity.loadingDetails'));
     try {
       const result =
         mode === 'exact'
@@ -67,9 +72,7 @@ export const HostTaskActivityIndex = ({
       if (serial.current !== request) return;
       if (result.status !== 'ok') {
         setStatus(
-          result.status === 'stale'
-            ? 'Retained source changed. Refresh the list before reopening.'
-            : 'This retained input is no longer available.'
+          result.status === 'stale' ? t('hostActivity.changed') : t('hostActivity.unavailable')
         );
         return;
       }
@@ -79,41 +82,25 @@ export const HostTaskActivityIndex = ({
         result.detail.taskId !== value.taskId ||
         result.detail.id !== item.id ||
         result.detail.sourceGeneration !== item.sourceGeneration
-      )
-        throw new Error('Retained activity source changed.');
+      ) {
+        setStatus(t('hostActivity.changed'));
+        return;
+      }
       setDetail(result.detail);
       setStatus('');
-    } catch (error) {
-      if (serial.current === request)
-        setStatus(error instanceof Error ? error.message : 'Retained activity unavailable.');
+    } catch {
+      if (serial.current === request) setStatus(t('hostActivity.unavailable'));
     }
   }
   return (
     <div className="space-y-3 text-xs">
-      <p className="text-[var(--color-text-muted)]">
-        Original Task input observations. Native timestamps and complete lifetime activity are
-        unavailable.
-      </p>
-      {value.gaps.length > 0 && (
-        <p role="status" className="text-amber-500">
-          Partial activity: {value.gaps.join('; ')}
-        </p>
+      {value.gaps.length > 0 && <PartialHistoryStatus gaps={value.gaps} />}
+      {'historyEvents' in value && value.historyEvents && value.historyEvents.length > 0 && (
+        <WorkflowTimeline events={value.historyEvents} />
       )}
-      {'historyEvents' in value && value.historyEvents && (
-        <section aria-label="Canonical task history" className="space-y-1">
-          {value.historyEvents.map((event) => (
-            <div key={event.id}>
-              <time dateTime={event.timestamp}>{event.timestamp}</time>
-              {' · '}
-              {event.actor ?? 'Unknown actor'}
-              {' · '}
-              {event.type.replaceAll('_', ' ')}
-              <pre className="whitespace-pre-wrap">{JSON.stringify(event, null, 2)}</pre>
-            </div>
-          ))}
-        </section>
+      {value.items.length === 0 && (
+        <p className="text-[var(--color-text-muted)]">{t('claudeLogs.noLogsYet')}</p>
       )}
-      {value.items.length === 0 && <p>No retained input facts are available for this Task.</p>}
       {value.items.map((item) => (
         <Collapsible
           key={item.id}
@@ -121,9 +108,18 @@ export const HostTaskActivityIndex = ({
           onOpenChange={(open) => void setOpen(item, open)}
           className="rounded-md border border-[var(--color-border)]"
         >
-          <CollapsibleTrigger className="w-full px-3 py-2 text-left">
-            {item.memberName} · Captured Task input · generation {item.generation} ·{' '}
-            {item.eventCount} retained facts
+          <CollapsibleTrigger
+            className="flex w-full items-center gap-2 px-3 py-2 text-left"
+            data-host-task-member={item.memberName}
+            data-host-task-generation={item.generation}
+          >
+            <span className="truncate">{item.memberName}</span>
+            {item.messageCount > 0 && (
+              <span className="flex items-center gap-0.5 text-[var(--color-text-muted)]">
+                <MessageSquare size={9} />
+                {item.messageCount}
+              </span>
+            )}
           </CollapsibleTrigger>
           <CollapsibleContent className="border-t border-[var(--color-border)] p-3">
             {expanded === item.id && (
@@ -149,15 +145,7 @@ export const HostTaskActivityStream = ({ value }: { value: HostTaskLogStream }) 
   useEffect(() => setExpanded(null), [value.taskId]);
   return (
     <div className="space-y-3 text-xs">
-      <p className="text-[var(--color-text-muted)]">
-        Task-scoped retained Runtime observations from original input causes; native clocks and
-        transcript files are unavailable.
-      </p>
-      {value.gaps.length > 0 && (
-        <p role="status" className="text-amber-500">
-          Partial activity: {value.gaps.join('; ')}
-        </p>
-      )}
+      {value.gaps.length > 0 && <PartialHistoryStatus gaps={value.gaps} />}
       {value.logs.map((log) => (
         <HostMemberActivityLog
           key={log.sessionId}

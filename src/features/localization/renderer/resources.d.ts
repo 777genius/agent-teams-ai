@@ -4891,6 +4891,11 @@ export default interface Resources {
       "title": "Manage with a prompt",
       "trashAvailable": "Reversible trash for draft/stopped teams is available."
     },
+    "hostActivity": {
+      "changed": "History changed. Refresh to see the latest.",
+      "partial": "Part of the history is unavailable",
+      "unavailable": "This activity is no longer available."
+    },
     "kanban": {
       "board": {
         "addTask": "Add task",
@@ -5537,6 +5542,7 @@ export default interface Resources {
       },
       "stats": {
         "computing": "Computing stats...",
+        "cost": "Cost",
         "empty": "No stats available",
         "files": "Files",
         "filesTouched": "Files Touched ({{count}})",
@@ -5547,9 +5553,12 @@ export default interface Resources {
         "footer_other": "{{count}} sessions · computed {{computedAgo}}",
         "lines": "Lines",
         "linesInfo": "Approximate. Accurate for Edit and Write tools. Bash file writes are estimated from command patterns (heredoc, echo, sed) and may be underreported.",
+        "messages": "Messages",
         "moreFiles": "+{{count}} more",
         "showLess": "Show less",
         "tokens": "Tokens",
+        "tokensIn": "Tokens in",
+        "tokensOut": "Tokens out",
         "toolCalls": "Tool Calls",
         "toolUsage": "Tool Usage",
         "viewAllChanges": "View All Changes"
@@ -6347,6 +6356,7 @@ export default interface Resources {
     },
     "processes": {
       "ago": "{{time}} ago",
+      "checkingStop": "Checking stop...",
       "kill": "Kill",
       "open": "Open",
       "openInBrowser": "Open in browser",
@@ -6791,6 +6801,7 @@ export default interface Resources {
       },
       "restore": "Restore",
       "scope": {
+        "changesMayBeIncomplete": "Changes may be incomplete",
         "confidence": {
           "bestEffort": "Best effort",
           "high": "High confidence",
@@ -7133,8 +7144,10 @@ export default interface Resources {
       "filterBySession": "Filter by this session",
       "lead": "lead",
       "loading": "Loading sessions...",
+      "next": "Next",
       "noProjectPath": "No project path linked",
       "openSession": "Open session",
+      "previous": "Previous",
       "projectNotFound": "Project not found",
       "provisioningHint": "Sessions will appear after team provisioning",
       "removeFilter": "Remove filter",

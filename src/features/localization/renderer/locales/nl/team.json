@@ -738,7 +738,8 @@
         "medium": "Gemiddelde betrouwbaarheid",
         "low": "Lage betrouwbaarheid",
         "bestEffort": "Best effort"
-      }
+      },
+      "changesMayBeIncomplete": "Wijzigingen zijn mogelijk onvolledig"
     },
     "shortcuts": {
       "title": "Sneltoetsen",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} sessie · berekend {{computedAgo}}",
       "footer_few": "{{count}} sessies · berekend {{computedAgo}}",
       "footer_many": "{{count}} sessies · berekend {{computedAgo}}",
-      "footer_other": "{{count}} sessies · berekend {{computedAgo}}"
+      "footer_other": "{{count}} sessies · berekend {{computedAgo}}",
+      "tokensIn": "Tokens in",
+      "tokensOut": "Tokens uit",
+      "cost": "Kosten",
+      "messages": "Berichten"
     },
     "logs": {
       "searching": "Logboeken doorzoeken...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Filter verwijderen",
     "filterBySession": "Filteren op deze sessie",
     "openSession": "Sessie openen",
-    "title": "Sessies"
+    "title": "Sessies",
+    "previous": "Vorige",
+    "next": "Volgende"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Openen in browser",
     "open": "Openen",
     "pid": "PID{{pid}}",
-    "title": "CLI-processen"
+    "title": "CLI-processen",
+    "checkingStop": "Stoppen controleren..."
   },
   "taskActivity": {
     "loadingDetails": "Activiteitsdetails laden...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Het formulier is gewijzigd, dus de wachtende actie is geannuleerd. Klik opnieuw om door te gaan.",
     "timeout": "De controles duurden te lang, dus de wachtende actie is geannuleerd. Klik opnieuw om het opnieuw te proberen."
+  },
+  "hostActivity": {
+    "partial": "Een deel van de geschiedenis is niet beschikbaar",
+    "changed": "De geschiedenis is gewijzigd. Vernieuw om de nieuwste te zien.",
+    "unavailable": "Deze activiteit is niet meer beschikbaar."
   }
 }

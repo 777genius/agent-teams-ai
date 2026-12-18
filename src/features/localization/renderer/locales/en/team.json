@@ -787,7 +787,8 @@
         "medium": "Medium confidence",
         "low": "Low confidence",
         "bestEffort": "Best effort"
-      }
+      },
+      "changesMayBeIncomplete": "Changes may be incomplete"
     },
     "shortcuts": {
       "title": "Keyboard Shortcuts",
@@ -2250,7 +2251,11 @@
       "footer_one": "{{count}} session · computed {{computedAgo}}",
       "footer_few": "{{count}} sessions · computed {{computedAgo}}",
       "footer_many": "{{count}} sessions · computed {{computedAgo}}",
-      "footer_other": "{{count}} sessions · computed {{computedAgo}}"
+      "footer_other": "{{count}} sessions · computed {{computedAgo}}",
+      "tokensIn": "Tokens in",
+      "tokensOut": "Tokens out",
+      "cost": "Cost",
+      "messages": "Messages"
     },
     "logs": {
       "searching": "Searching logs...",
@@ -2467,7 +2472,9 @@
     "removeFilter": "Remove filter",
     "filterBySession": "Filter by this session",
     "openSession": "Open session",
-    "title": "Sessions"
+    "title": "Sessions",
+    "previous": "Previous",
+    "next": "Next"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2976,7 +2983,8 @@
     "openInBrowser": "Open in browser",
     "open": "Open",
     "pid": "PID{{pid}}",
-    "title": "CLI Processes"
+    "title": "CLI Processes",
+    "checkingStop": "Checking stop..."
   },
   "taskActivity": {
     "loadingDetails": "Loading activity details...",
@@ -3867,5 +3875,10 @@
       "agents": "Agents",
       "message": "GetTok says"
     }
+  },
+  "hostActivity": {
+    "partial": "Part of the history is unavailable",
+    "changed": "History changed. Refresh to see the latest.",
+    "unavailable": "This activity is no longer available."
   }
 }

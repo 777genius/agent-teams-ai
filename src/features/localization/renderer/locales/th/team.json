@@ -738,7 +738,8 @@
         "medium": "ความเชื่อมั่นปานกลาง",
         "low": "ความเชื่อมั่นต่ำ",
         "bestEffort": "ทำเต็มที่"
-      }
+      },
+      "changesMayBeIncomplete": "การเปลี่ยนแปลงอาจไม่ครบถ้วน"
     },
     "shortcuts": {
       "title": "แป้นพิมพ์ลัด",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
       "footer_few": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
       "footer_many": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
-      "footer_other": "{{count}} เซสชัน · คำนวณ {{computedAgo}}"
+      "footer_other": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
+      "tokensIn": "โทเค็นขาเข้า",
+      "tokensOut": "โทเค็นขาออก",
+      "cost": "ต้นทุน",
+      "messages": "ข้อความ"
     },
     "logs": {
       "searching": "กำลังค้นหาบันทึก...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "ลบตัวกรอง",
     "filterBySession": "กรองตามเซสชันนี้",
     "openSession": "เปิดเซสชัน",
-    "title": "เซสชัน"
+    "title": "เซสชัน",
+    "previous": "ก่อนหน้า",
+    "next": "ถัดไป"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "เปิดในเบราว์เซอร์",
     "open": "เปิด",
     "pid": "PID{{pid}}",
-    "title": "กระบวนการ CLI"
+    "title": "กระบวนการ CLI",
+    "checkingStop": "กำลังตรวจสอบการหยุด..."
   },
   "taskActivity": {
     "loadingDetails": "กำลังโหลดรายละเอียดกิจกรรม...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "แบบฟอร์มมีการเปลี่ยนแปลง จึงยกเลิกการดำเนินการที่รออยู่ คลิกอีกครั้งเพื่อดำเนินการต่อ",
     "timeout": "การตรวจสอบใช้เวลานานเกินไป จึงยกเลิกการดำเนินการที่รออยู่ คลิกอีกครั้งเพื่อลองใหม่"
+  },
+  "hostActivity": {
+    "partial": "ประวัติบางส่วนไม่พร้อมใช้งาน",
+    "changed": "ประวัติเปลี่ยนแปลงแล้ว รีเฟรชเพื่อดูข้อมูลล่าสุด",
+    "unavailable": "กิจกรรมนี้ไม่พร้อมใช้งานแล้ว"
   }
 }

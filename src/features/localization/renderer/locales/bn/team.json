@@ -738,7 +738,8 @@
         "medium": "মাঝারি আত্মবিশ্বাস",
         "low": "নিম্ন আত্মবিশ্বাস",
         "bestEffort": "সর্বোত্তম ক্ষমতা"
-      }
+      },
+      "changesMayBeIncomplete": "পরিবর্তনগুলি অসম্পূর্ণ হতে পারে"
     },
     "shortcuts": {
       "title": "কি-বোর্ড শর্টকাট",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} সেশান গণনা করা হচ্ছে {{computedAgo}}",
       "footer_few": "{{count}} সেশান গণনা করা হচ্ছে {{computedAgo}}",
       "footer_many": "{{count}} সেশান গণনা করা হচ্ছে {{computedAgo}}",
-      "footer_other": "{{count}} সেশান গণনা করা হচ্ছে {{computedAgo}}"
+      "footer_other": "{{count}} সেশান গণনা করা হচ্ছে {{computedAgo}}",
+      "tokensIn": "ইনপুট টোকেন",
+      "tokensOut": "আউটপুট টোকেন",
+      "cost": "খরচ",
+      "messages": "বার্তা"
     },
     "logs": {
       "searching": "লগ লোড করা হচ্ছে...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "ফিল্টার সরিয়ে ফেলো",
     "filterBySession": "এই সেশান দ্বারা ফিল্টার করা হবে",
     "openSession": "সেশান খুলুন",
-    "title": "সেশন"
+    "title": "সেশন",
+    "previous": "পূর্ববর্তী",
+    "next": "পরবর্তী"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "ব্রাউজারের মধ্যে খুলুন",
     "open": "খুলুন",
     "pid": "PID{{pid}}",
-    "title": "CLI প্রসেস"
+    "title": "CLI প্রসেস",
+    "checkingStop": "থামানো যাচাই করা হচ্ছে..."
   },
   "taskActivity": {
     "loadingDetails": "কর্ম সংক্রান্ত তথ্য লোড করা হচ্ছে...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "ফর্ম পরিবর্তিত হয়েছে, তাই অপেক্ষমাণ কাজ বাতিল করা হয়েছে। চালিয়ে যেতে আবার ক্লিক করুন।",
     "timeout": "পরীক্ষায় অনেক সময় লেগেছে, তাই অপেক্ষমাণ কাজ বাতিল করা হয়েছে। আবার চেষ্টা করতে ক্লিক করুন।"
+  },
+  "hostActivity": {
+    "partial": "ইতিহাসের কিছু অংশ উপলব্ধ নয়",
+    "changed": "ইতিহাস বদলেছে। সর্বশেষটি দেখতে রিফ্রেশ করুন।",
+    "unavailable": "এই কার্যকলাপ আর উপলব্ধ নয়।"
   }
 }

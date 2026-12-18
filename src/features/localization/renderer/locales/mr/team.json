@@ -738,7 +738,8 @@
         "medium": "मध्यम विश्वास",
         "low": "कमी विश्वास",
         "bestEffort": "सर्वोत्तम प्रयत्न"
-      }
+      },
+      "changesMayBeIncomplete": "बदल अपूर्ण असू शकतात"
     },
     "shortcuts": {
       "title": "कीबोर्ड शॉर्टकट्स",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} सत्र · {{computedAgo}} गणना केली",
       "footer_few": "{{count}} सत्रे · {{computedAgo}} गणना केली",
       "footer_many": "{{count}} सत्रे · {{computedAgo}} गणना केली",
-      "footer_other": "{{count}} सत्रे · {{computedAgo}} गणना केली"
+      "footer_other": "{{count}} सत्रे · {{computedAgo}} गणना केली",
+      "tokensIn": "इनपुट टोकन्स",
+      "tokensOut": "आउटपुट टोकन्स",
+      "cost": "खर्च",
+      "messages": "संदेश"
     },
     "logs": {
       "searching": "लॉग्स शोधत आहे...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "फिल्टर काढा",
     "filterBySession": "या सत्रानुसार फिल्टर करा",
     "openSession": "सत्र उघडा",
-    "title": "सत्रे"
+    "title": "सत्रे",
+    "previous": "मागील",
+    "next": "पुढील"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "ब्राउझरमध्ये उघडा",
     "open": "उघडा",
     "pid": "PID{{pid}}",
-    "title": "CLI प्रक्रिया"
+    "title": "CLI प्रक्रिया",
+    "checkingStop": "थांबवणे तपासत आहे..."
   },
   "taskActivity": {
     "loadingDetails": "क्रियाकलाप तपशील लोड होत आहेत...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "फॉर्म बदलला, म्हणून प्रतीक्षेतील कृती रद्द केली. पुढे जाण्यासाठी पुन्हा क्लिक करा.",
     "timeout": "तपासण्यांना खूप वेळ लागला, म्हणून प्रतीक्षेतील कृती रद्द केली. पुन्हा प्रयत्न करण्यासाठी पुन्हा क्लिक करा."
+  },
+  "hostActivity": {
+    "partial": "इतिहासाचा काही भाग उपलब्ध नाही",
+    "changed": "इतिहास बदलला आहे. नवीनतम पाहण्यासाठी रिफ्रेश करा.",
+    "unavailable": "ही क्रिया आता उपलब्ध नाही."
   }
 }

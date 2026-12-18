@@ -738,7 +738,8 @@
         "medium": "Confiance moyenne",
         "low": "Faible confiance",
         "bestEffort": "Meilleur effort"
-      }
+      },
+      "changesMayBeIncomplete": "Les modifications peuvent être incomplètes"
     },
     "shortcuts": {
       "title": "Raccourcis clavier",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} session · calculée {{computedAgo}}",
       "footer_few": "{{count}} séances · calculées {{computedAgo}}",
       "footer_many": "{{count}} séances · calculées {{computedAgo}}",
-      "footer_other": "{{count}} séances · calculées {{computedAgo}}"
+      "footer_other": "{{count}} séances · calculées {{computedAgo}}",
+      "tokensIn": "Jetons en entrée",
+      "tokensOut": "Jetons en sortie",
+      "cost": "Coût",
+      "messages": "Messages"
     },
     "logs": {
       "searching": "Recherche de journaux...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Supprimer le filtre",
     "filterBySession": "Filtrer par cette session",
     "openSession": "Séance publique",
-    "title": "Séances"
+    "title": "Séances",
+    "previous": "Précédent",
+    "next": "Suivant"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Ouvrir dans le navigateur",
     "open": "Ouvrir",
     "pid": "PID{{pid}}",
-    "title": "CLI Processus"
+    "title": "CLI Processus",
+    "checkingStop": "Vérification de l'arrêt..."
   },
   "taskActivity": {
     "loadingDetails": "Chargement des détails de l'activité...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Le formulaire a changé, l'action en attente a donc été annulée. Cliquez à nouveau pour continuer.",
     "timeout": "Les vérifications ont pris trop de temps, l'action en attente a donc été annulée. Cliquez à nouveau pour réessayer."
+  },
+  "hostActivity": {
+    "partial": "Une partie de l'historique n'est pas disponible",
+    "changed": "L'historique a changé. Actualisez pour voir la dernière version.",
+    "unavailable": "Cette activité n'est plus disponible."
   }
 }

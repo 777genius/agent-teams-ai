@@ -18,6 +18,7 @@ import {
   createDesktopStandaloneScheduleHistoryObservation,
 } from './desktop-schedule-history-observation.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal, type UiCdpPort } from './desktop-ui-controls.ts';
+import { hostLogHeaderSelector, hostStatCardChecks, hostStatCardExpression } from './desktop-host-activity-selectors.ts';
 import { runDesktopEmulatedSelectionUi } from './desktop-emulated-selection-ui.ts';
 import { runDesktopEmulatedLifecycleUi } from './desktop-emulated-lifecycle-ui.ts';
 import { runDesktopEmulatedCollaborationUi } from './desktop-emulated-collaboration-ui.ts';
@@ -145,11 +146,11 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
     if (await cdp.evaluate(`Boolean(document.querySelector(${literal(expand)}))`)) {
       await ui.scrollTo(expand, 'original Lead Logs section'); await ui.click(expand, 'expand original Lead Logs');
     }
-    await ui.waitRead(`document.querySelector(${literal(leadLogs)})?.textContent.includes('alice · Captured runtime activity')`,
+    await ui.waitRead(`Boolean(document.querySelector(${literal(leadLogs + ' [data-host-log-member="alice"]')}))`,
       'default actual Lead uses the typed Host log route');
   };
   const logFactSelector = (scope: string, event: Row) => `${scope} [data-host-log-event-id=${literal(event.eventId)}]`;
-  const visibleLogFact = async (scope: string, event: Row, sourceTitle?: string) => {
+  const visibleLogFact = async (scope: string, event: Row, sourceSelector?: string) => {
     const selector = logFactSelector(scope, event), data = record(event.data), text = String(data.text);
     assert.ok(['text', 'thinking', 'process-output'].includes(String(data.kind)));
     const identity = data.kind === 'process-output' ? event.eventId
@@ -166,16 +167,15 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
     await ui.scrollTo(selector + ' [data-host-log-content] p', 'actual rich output', text, 12, { requireCenterHit: true });
     return record(await ui.waitRead(`(()=>{const e=document.querySelector(${literal(selector)});
       if(!e)return null;
-      const sourceTitle=${literal(sourceTitle ?? null)};
-      const sources=sourceTitle===null?[]:[...document.querySelectorAll(${literal(scope + ' button[aria-expanded="true"]')})]
-        .filter(button=>button.textContent.trim()===sourceTitle);
-      if(sourceTitle!==null&&(sources.length!==1||!sources[0].getClientRects().length||
+      const sourceSelector=${literal(sourceSelector === undefined ? null : sourceSelector + '[aria-expanded="true"]')};
+      const sources=sourceSelector===null?[]:[...document.querySelectorAll(sourceSelector)];
+      if(sourceSelector!==null&&(sources.length!==1||!sources[0].getClientRects().length||
         document.querySelectorAll(${literal(selector)}).length!==1||e.dataset.hostLogEventId!==${literal(event.eventId)}||
         e.dataset.hostLogSequence!==${literal(String(event.sequence))}||e.dataset.hostLogKind!==${literal(record(event.data).kind)}))return null;
       const bodies=[...e.querySelectorAll('[data-host-log-content] p')].filter(p=>p.textContent.trim()===${literal(text)});
       if(bodies.length!==1||!bodies[0].getClientRects().length)return null;
       return {eventId:e.dataset.hostLogEventId,sequence:Number(e.dataset.hostLogSequence),text:bodies[0].textContent.trim(),
-        ...(sourceTitle===null?{}:{source:sources[0].textContent.trim()})}})()`,
+        ...(sourceSelector===null?{}:{source:sources[0].textContent.trim()})}})()`,
       'actual retained output is visible inside Logs'));
   };
   const leadBinding = record((await session()).binding), leadSourceId = runtimeDigest(leadBinding);
@@ -454,13 +454,13 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
     const n=names[0],r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
     return r.width&&r.height&&hit&&!hit.closest('button')&&(hit===e||e.contains(hit))?{x,y,tag:e.tagName}:null})()`, 'open original member detail');
   await ui.click('[role="dialog"] [role="tab"]', 'original Member Logs', 'Logs');
-  await ui.waitRead(`document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"]')?.textContent.includes('Captured runtime activity')`, 'original Host Logs');
+  await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"] [data-host-log-member]'))`, 'original Host Logs');
   proof.logsScreenshot = await screenshot('logs');
   await ui.click('[role="dialog"] [role="tab"]', 'original Member Stats', 'Stats');
-  const tokenText = (value: unknown) => value === null ? 'Unknown' : Number(value).toLocaleString();
-  for (const [label, value] of [['Reported input tokens', tokenText(stats.inputTokens)], ['Reported output tokens', tokenText(stats.outputTokens)],
-    ['Reported cost (USD)', stats.costUsd === null ? 'Unknown' : Number(stats.costUsd).toFixed(6)]])
-    await ui.waitRead(`(()=>{const e=document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"]');const row=[...e.querySelectorAll('div')].find(n=>n.textContent===${literal(label)});return row?.parentElement?.firstElementChild?.textContent===${literal(value)}})()`, 'original exact Stats ' + label);
+  const statsValue = (key: string) => stats[key] === null ? null : Number(stats[key]);
+  for (const [key, raw, display] of hostStatCardChecks({ inputTokens: statsValue('inputTokens'), outputTokens: statsValue('outputTokens'),
+    costUsd: statsValue('costUsd'), observedMessages: Number(stats.observedMessages) }).slice(0, 3))
+    await ui.waitRead(hostStatCardExpression('[role="dialog"] [role="tabpanel"][data-state="active"]', key, raw, display), 'original exact Stats ' + key);
   proof.statsScreenshot = await screenshot('stats');
   await ui.click('[role="dialog"] button', 'close original member detail', 'Close');
   const reloadInputs = structuredClone((await session()).inputs), reloadEffects = (await effects()).filter(row => row.event === 'input').length;
@@ -749,17 +749,16 @@ export async function runDesktopEmulatedRuntimeUi(cdp: UiCdpPort, options: {
   await ui.scrollTo(`${logs} > div > button[aria-label="Expand section"]`, 'original Task Logs header');
   await ui.click(`${logs} > div > button[aria-label="Expand section"]`, 'expand original Task Logs');
   const activityViews: Row[] = [];
-  for (const [tab, marker] of [['Task Activity', 'Captured Task input'], ['Task Log Stream', 'Captured runtime activity']] as const) {
+  for (const tab of ['Task Activity', 'Task Log Stream'] as const) {
     await ui.scrollTo(`${logs} [role="tab"]`, 'original ' + tab, tab);
     await ui.click(`${logs} [role="tab"]`, 'select original ' + tab, tab);
     const panel = `${logs} [role="tabpanel"][data-state="active"]`;
-    const title = await ui.waitRead(`(()=>{const rows=[...document.querySelectorAll(${literal(panel + ' button[aria-expanded="false"]')})]
-      .filter(e=>e.textContent.includes(${literal('alice · ' + marker)})&&e.textContent.includes(${literal('generation ' + binding.generation)}));
-      return rows.length===1?rows[0].textContent.trim():null})()`, 'one original Task input in ' + tab);
-    assert.ok(typeof title === 'string');
-    await ui.scrollTo(`${panel} button[aria-expanded="false"]`, 'original ' + tab + ' disclosure', title);
-    await ui.click(`${panel} button[aria-expanded="false"]`, 'open original ' + tab + ' facts', title);
-    const rendered = await visibleLogFact(panel, completion, title);
+    const header = hostLogHeaderSelector(panel, 'alice', String(binding.generation),
+      tab === 'Task Activity' ? 'task' : 'log');
+    await ui.waitRead(`document.querySelectorAll(${literal(header + '[aria-expanded="false"]')}).length===1`, 'one original Task input in ' + tab);
+    await ui.scrollTo(header, 'original ' + tab + ' disclosure');
+    await ui.click(header, 'open original ' + tab + ' facts');
+    const rendered = await visibleLogFact(panel, completion, header);
     assert.equal(await cdp.evaluate(`document.querySelector(${literal(panel)})?.textContent.includes(${literal(stderrText)})`), false,
       'unattributed member stderr cannot enter exact Task logs');
     activityViews.push({ tab, rendered, screenshot: await screenshot(tab === 'Task Activity' ? 'task-activity' : 'task-log-stream') });

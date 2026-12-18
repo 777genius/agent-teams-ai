@@ -738,7 +738,8 @@
         "medium": "Độ tin cậy trung bình",
         "low": "Độ tin cậy thấp",
         "bestEffort": "Nỗ lực tối đa"
-      }
+      },
+      "changesMayBeIncomplete": "Các thay đổi có thể chưa đầy đủ"
     },
     "shortcuts": {
       "title": "Phím tắt",
@@ -1987,7 +1988,11 @@
       "footer_one": "{{count}} phiên · tính lúc {{computedAgo}}",
       "footer_few": "{{count}} phiên · tính lúc {{computedAgo}}",
       "footer_many": "{{count}} phiên · tính lúc {{computedAgo}}",
-      "footer_other": "{{count}} phiên · tính lúc {{computedAgo}}"
+      "footer_other": "{{count}} phiên · tính lúc {{computedAgo}}",
+      "tokensIn": "Token đầu vào",
+      "tokensOut": "Token đầu ra",
+      "cost": "Chi phí",
+      "messages": "Tin nhắn"
     },
     "logs": {
       "searching": "Đang tìm nhật ký...",
@@ -2194,7 +2199,9 @@
     "removeFilter": "Xóa bộ lọc",
     "filterBySession": "Lọc theo phiên này",
     "openSession": "Mở phiên",
-    "title": "Phiên"
+    "title": "Phiên",
+    "previous": "Trước",
+    "next": "Tiếp"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2612,8 @@
     "openInBrowser": "Mở trong trình duyệt",
     "open": "Mở",
     "pid": "PID{{pid}}",
-    "title": "Tiến trình CLI"
+    "title": "Tiến trình CLI",
+    "checkingStop": "Đang kiểm tra việc dừng..."
   },
   "taskActivity": {
     "loadingDetails": "Đang tải chi tiết hoạt động...",
@@ -3332,5 +3340,10 @@
   "queuedSubmit": {
     "draftChanged": "Biểu mẫu đã thay đổi nên thao tác đang chờ đã bị hủy. Nhấp lại để tiếp tục.",
     "timeout": "Việc kiểm tra mất quá nhiều thời gian nên thao tác đang chờ đã bị hủy. Nhấp lại để thử lại."
+  },
+  "hostActivity": {
+    "partial": "Một phần lịch sử không khả dụng",
+    "changed": "Lịch sử đã thay đổi. Làm mới để xem bản mới nhất.",
+    "unavailable": "Hoạt động này không còn khả dụng."
   }
 }

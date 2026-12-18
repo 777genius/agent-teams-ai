@@ -787,7 +787,8 @@
         "medium": "中等置信度",
         "low": "信心度低",
         "bestEffort": "盡力而為"
-      }
+      },
+      "changesMayBeIncomplete": "變更可能不完整"
     },
     "shortcuts": {
       "title": "鍵盤快速鍵",
@@ -2214,7 +2215,11 @@
       "footer_one": "{{count}} 工作階段·計算出的 {{computedAgo}}",
       "footer_few": "{{count}} 工作階段·計算出的 {{computedAgo}}",
       "footer_many": "{{count}} 工作階段·計算出的 {{computedAgo}}",
-      "footer_other": "{{count}} 工作階段·計算出的 {{computedAgo}}"
+      "footer_other": "{{count}} 工作階段·計算出的 {{computedAgo}}",
+      "tokensIn": "輸入 Token",
+      "tokensOut": "輸出 Token",
+      "cost": "成本",
+      "messages": "訊息"
     },
     "logs": {
       "searching": "正在搜尋記錄…",
@@ -2429,7 +2434,9 @@
     "removeFilter": "移除篩選條件",
     "filterBySession": "依此工作階段篩選",
     "openSession": "公開工作階段",
-    "title": "工作階段"
+    "title": "工作階段",
+    "previous": "上一頁",
+    "next": "下一頁"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2938,7 +2945,8 @@
     "openInBrowser": "在瀏覽器中開啟",
     "open": "開啟",
     "pid": "PID{{pid}}",
-    "title": "CLI 處理程序"
+    "title": "CLI 處理程序",
+    "checkingStop": "正在檢查停止..."
   },
   "taskActivity": {
     "loadingDetails": "正在載入活動詳細資訊…",
@@ -3784,5 +3792,10 @@
   "queuedSubmit": {
     "draftChanged": "表單已變更，因此已取消等待中的操作。請再按一次以繼續。",
     "timeout": "檢查耗時過長，因此已取消等待中的操作。請再按一次以重試。"
+  },
+  "hostActivity": {
+    "partial": "部分歷史記錄無法使用",
+    "changed": "歷史記錄已變更。請重新整理以查看最新內容。",
+    "unavailable": "此活動已無法使用。"
   }
 }

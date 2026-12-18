@@ -767,7 +767,8 @@
         "medium": "Середня впевненість",
         "low": "Низька впевненість",
         "bestEffort": "Якнайкраще"
-      }
+      },
+      "changesMayBeIncomplete": "Зміни можуть бути неповними"
     },
     "shortcuts": {
       "title": "Клавіатурні скорочення",
@@ -2058,7 +2059,11 @@
       "footer_one": "{{count}} сесія · обчислено {{computedAgo}}",
       "footer_few": "{{count}} сесії · обчислено {{computedAgo}}",
       "footer_many": "{{count}} сесій · обчислено {{computedAgo}}",
-      "footer_other": "{{count}} сесій · обчислено {{computedAgo}}"
+      "footer_other": "{{count}} сесій · обчислено {{computedAgo}}",
+      "tokensIn": "Токени на вхід",
+      "tokensOut": "Токени на вихід",
+      "cost": "Вартість",
+      "messages": "Повідомлення"
     },
     "logs": {
       "searching": "Пошук журналів...",
@@ -2265,7 +2270,9 @@
     "removeFilter": "Видалити фільтр",
     "filterBySession": "Фільтрувати за цією сесією",
     "openSession": "Відкрити сесію",
-    "title": "Сесії"
+    "title": "Сесії",
+    "previous": "Назад",
+    "next": "Далі"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2765,7 +2772,8 @@
     "openInBrowser": "Відкрити в браузері",
     "open": "Відкрити",
     "pid": "PID{{pid}}",
-    "title": "Процеси CLI"
+    "title": "Процеси CLI",
+    "checkingStop": "Перевірка зупинки..."
   },
   "taskActivity": {
     "loadingDetails": "Завантаження деталей активності...",
@@ -3485,5 +3493,10 @@
   "queuedSubmit": {
     "draftChanged": "Форму змінено, тому очікувану дію скасовано. Натисніть ще раз, щоб продовжити.",
     "timeout": "Перевірки тривали надто довго, тому очікувану дію скасовано. Натисніть ще раз, щоб повторити."
+  },
+  "hostActivity": {
+    "partial": "Частина історії недоступна",
+    "changed": "Історія змінилася. Оновіть, щоб побачити актуальну.",
+    "unavailable": "Ця активність більше недоступна."
   }
 }
