@@ -13,6 +13,7 @@ import {
   buildHostDescriptor,
   buildHostProfile,
 } from '../../../src/main/composition/buildHostProfile';
+import { captureRuntimeInstallation } from '../../../src/main/composition/captureRuntimeInstallation';
 import { createDesktopProviderStatusPort } from '../../../src/main/composition/createDesktopProviderStatusPort';
 
 import type { DesktopBackendCompositionContext } from '../../../src/features/agent-backend/main/composition/DesktopBackendCompositionContext';
@@ -159,4 +160,32 @@ it('reads status and models through the saved Agent Teams account when two OpenC
   await expect(
     port.readOpenCodeRuntimeStatus!({ connectionContextToken: computer.connectionContextToken })
   ).rejects.toThrow('TEST-selected:TEST-native-management');
+});
+
+it('refreshes and installs for the account the global status shows when no account is chosen', async () => {
+  const { targets } = await twoConnectedAccounts();
+  const guard = { isCurrent: () => true };
+  const feature = {
+    runtimeInstallationMode: (...args: Parameters<typeof targets.runtimeInstallationMode>) =>
+      targets.runtimeInstallationMode(...args),
+    captureRuntimeSources: (...args: Parameters<typeof targets.captureRuntimeSources>) =>
+      targets.captureRuntimeSources(...args),
+    captureOpenCodeReadAccount: (...args: Parameters<typeof targets.accounts.readToken>) =>
+      targets.accounts.readToken(...args),
+    initializeFirstSelection: vi.fn(),
+  };
+  const context = { contextId: 'local', isCurrent: () => true };
+  // The dashboard and model selector Refresh/Install send no account.
+  const scope = await captureRuntimeInstallation(feature, context, () => true, 'opencode');
+  if (scope.kind !== 'captured') throw new Error('Expected captured installation');
+  await expect(scope.captureSources()).rejects.toThrow('TEST-selected:TEST-managed-management');
+  // An explicit account still selects exactly that account.
+  const computer = (await targets.accounts.list('local', null, guard)).find(
+    (choice) => choice.label === 'OpenCode on this computer'
+  )!;
+  const scoped = await captureRuntimeInstallation(feature, context, () => true, 'opencode', {
+    connectionContextToken: computer.connectionContextToken,
+  });
+  if (scoped.kind !== 'captured') throw new Error('Expected captured installation');
+  await expect(scoped.captureSources()).rejects.toThrow('TEST-selected:TEST-native-management');
 });

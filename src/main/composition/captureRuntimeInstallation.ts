@@ -56,19 +56,8 @@ export async function captureRuntimeInstallation(
         ? { initializeFirstSelection: () => feature.initializeFirstSelection({ isCurrent }) }
         : {}),
     };
-  const captureSources = async () => {
-    if (!isCurrent()) throw new Error('Runtime installation context changed');
-    const sources = await feature.captureRuntimeSources(
-      context.contextId,
-      projectPath,
-      runtimeId,
-      { isCurrent },
-      token
-    );
-    if (!isCurrent()) throw new Error('Runtime installation context changed');
-    return sources;
-  };
-  // Read-only status follows the same account as the status port; binding paths keep `token`.
+  // Without an explicit account, status, Refresh and Install all act on the account the global
+  // status shows (the sole one, or the read default among several); never another account.
   const readAccount = async () => {
     if (token !== undefined || runtimeId !== 'opencode') return token;
     const selected = await feature.captureOpenCodeReadAccount(context.contextId, projectPath, {
@@ -76,6 +65,19 @@ export async function captureRuntimeInstallation(
     });
     if (!isCurrent()) throw new Error('Runtime installation context changed');
     return selected;
+  };
+  const captureSources = async () => {
+    if (!isCurrent()) throw new Error('Runtime installation context changed');
+    const account = await readAccount();
+    const sources = await feature.captureRuntimeSources(
+      context.contextId,
+      projectPath,
+      runtimeId,
+      { isCurrent },
+      account
+    );
+    if (!isCurrent()) throw new Error('Runtime installation context changed');
+    return sources;
   };
   return { kind: 'captured' as const, captureSources, readAccount, isCurrent };
 }
