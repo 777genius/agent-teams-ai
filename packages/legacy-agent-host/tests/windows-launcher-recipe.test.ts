@@ -21,6 +21,7 @@ import {
 } from '../dist/owned-process/windowsCliLauncher.js';
 import { WindowsCapturedProcess } from '../dist/adapters/providers/WindowsCapturedProcess.js';
 import { CapturedProcess } from '../dist/adapters/providers/CapturedProcess.js';
+import { OwnedProcessFacade } from '../dist/owned-process/processFacade.js';
 import { createClaudeMemberProvider } from '../dist/adapters/providers/ClaudeMemberProvider.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { qualifiedHostLauncher } from './fixtures/native-host.ts';
@@ -1207,6 +1208,7 @@ test('Windows captured launch reads and hashes its executable once per boundary'
   assert.equal(f.reads.get(interpreter), 1, 'The selection check reads the executable once');
   const child = custody.launch({ command: interpreter, args: ['TEST argument'], cwd: 'C:\\TEST' });
   assert.equal(f.reads.get(interpreter), 2, 'The launch boundary reads the executable once');
+  assert.ok(child instanceof OwnedProcessFacade);
   await child.ready;
   assert.equal(native.counts.resumed, 1);
   assert.equal(f.reads.get(interpreter), 4, 'Prepare and owner installation read it once each');
