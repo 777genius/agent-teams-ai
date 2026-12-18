@@ -56,7 +56,6 @@ import type {
   HostLauncherSourceSelection,
   NativeProcessProfile,
   ResolvedLaunchSpec,
-  RetainedWindowsCustody,
   RuntimeSourceProcessContext,
   RuntimeSourceProcessOrigin,
 } from '@agent-teams/legacy-agent-host/owned-process';
@@ -134,40 +133,6 @@ function unavailable(): never {
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const specDigest = (spec: ResolvedLaunchSpec) =>
   createHash('sha256').update(encodeLaunch(spec)).digest('hex');
-const owners = new WeakMap<RetainedWindowsCustody, CapturedWindowsRuntimeSources>();
-
-/** Main-only lifetime sidecar; neither a renderer nor the replaceable Host can add an admission. */
-export function bindMainWindowsRuntimeSources(
-  owner: RetainedWindowsCustody,
-  source: CapturedWindowsRuntimeSources
-): void {
-  if (owners.has(owner)) unavailable();
-  owners.set(owner, source);
-}
-export function prepareMainWindowsRuntimeSource(
-  owner: RetainedWindowsCustody,
-  grant: RuntimeSourceGrant,
-  input: RuntimeSourcePublishIntent,
-  current: () => boolean
-): () => void {
-  return (owners.get(owner) ?? unavailable()).prepare(grant, input, current);
-}
-export async function prepareMainWindowsRuntimeSourceRecovery(
-  owner: RetainedWindowsCustody,
-  grant: RuntimeSourceGrant,
-  current: () => boolean
-): Promise<() => void> {
-  return (owners.get(owner) ?? unavailable()).prepareRecovery(grant, current);
-}
-export async function prepareMainWindowsRuntimeConfiguration(
-  owner: RetainedWindowsCustody,
-  grant: RuntimeSourceGrant,
-  input: RuntimeConfigurationRefreshIntent,
-  current: () => boolean
-): Promise<() => void> {
-  return (owners.get(owner) ?? unavailable()).prepareConfiguration(grant, input, current);
-}
-
 /** Exact pending version reads and independently validated original published source history. */
 export class CapturedWindowsRuntimeSources {
   private readonly context: RuntimeSourceProcessContext;
@@ -287,14 +252,17 @@ export class CapturedWindowsRuntimeSources {
     };
     waiter();
     if (this.preparationsSealed) unavailable();
+    // This operation's own profile check: one read per region of its publication pass.
+    const profile = createOriginalRegionCheck(() => this.assertOriginal(), unavailable);
     const original = captureRuntimeSourcePublicationOriginal(
       this.context,
       grant,
       request,
-      this.assertOriginal,
-      (value) => {
-        this.originalGrant(value);
-      }
+      profile.current,
+      (value) =>
+        profile.guard(JSON.stringify(value), () => {
+          this.originalGrant(value);
+        })
     );
     const key = JSON.stringify(['publication', grant.targetId, request.commandId ?? null]);
     let cell =
@@ -324,8 +292,9 @@ export class CapturedWindowsRuntimeSources {
         settlement: settlement.promise,
       };
       this.recipes.set(key, selected);
+      const material = createOriginalRegionCheck(() => original.assertCurrent(), unavailable);
       const preparing = () => {
-        original.assertCurrent();
+        material.current();
         if (this.preparationsSealed || this.recipes.get(key) !== selected) unavailable();
         let accepted = false;
         for (const check of selected.waiters) {
@@ -337,16 +306,22 @@ export class CapturedWindowsRuntimeSources {
           }
         }
         if (!accepted) unavailable();
-        original.assertCurrent();
+        material.current();
       };
-      const work = Promise.resolve().then(() => {
-        preparing();
-        return original.prepare(
-          this.sourceProofs,
-          preparing,
-          original.requiresIdentity ? this.readFingerprintIdentity?.() : undefined
-        );
-      });
+      // One read-only proof pass per original (see capturedOriginalRegionCheck.ts), each closed by
+      // its own physical check before the prepared publication is returned.
+      const work = Promise.resolve().then(() =>
+        profile.pass(() =>
+          material.pass(() => {
+            preparing();
+            return original.prepare(
+              this.sourceProofs,
+              preparing,
+              original.requiresIdentity ? this.readFingerprintIdentity?.() : undefined
+            );
+          })
+        )
+      );
       const finish = () => {
         selected.pending = false;
         selected.waiters.clear();

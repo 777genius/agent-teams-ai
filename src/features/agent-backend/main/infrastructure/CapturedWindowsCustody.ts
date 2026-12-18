@@ -30,10 +30,8 @@ import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
 
 import { timeMainCustodyPort, timeMainPhase } from './capturedHostMainTiming';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
-import {
-  bindMainWindowsRuntimeSources,
-  CapturedWindowsRuntimeSources,
-} from './CapturedWindowsRuntimeSources';
+import { bindMainWindowsRuntimeSources } from './capturedWindowsRuntimeSourceOwners';
+import { CapturedWindowsRuntimeSources } from './CapturedWindowsRuntimeSources';
 import { captureWindowsSourceAssociation } from './capturedWindowsSourceAssociation';
 import {
   captureWindowsEnvironmentRecipe,

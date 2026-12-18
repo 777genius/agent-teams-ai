@@ -19,13 +19,14 @@
  *
  * Exception to "a verdict never outlives an await" (adapters/fs/verificationPass.ts,
  * composition/originalCheckRegion.ts in @agent-teams/legacy-agent-host): the asynchronous pass keeps
- * its verdict across the awaits of exactly one read-only preparation (source and BASE proofs of one
- * launcher selection). This is allowed only because nothing inside it has an effect: it writes no
- * file, claims nothing and starts no process; the only in-memory results are proofs keyed to that
- * one operation's own original guard (PreparedRuntimeSourceSeeds keys each prepared seed by its
- * lifetime check), so a proof prepared after an unobserved change can only be reached through a
- * guard that checks physically again. The pass's closing check runs before its caller publishes the
- * prepared selection, and every custody check after the pass is physical.
+ * its verdict across the awaits of exactly one read-only proof preparation: the source and BASE
+ * proofs of one launcher selection, or the proofs of one runtime source publication. This is allowed
+ * only because nothing inside it has an effect: it writes no file, claims nothing and starts no
+ * process; the only in-memory results are proofs keyed to that one operation's own original guard
+ * (PreparedRuntimeSourceSeeds keys each prepared seed by its lifetime check), so a proof prepared
+ * after an unobserved change can only be reached through a guard that checks physically again. The
+ * pass's closing check runs before its caller can use the prepared result, and every check after
+ * the pass is physical.
  */
 export interface OriginalRegionCheck {
   /** Physical outside a region, once per region inside one. */
@@ -34,6 +35,11 @@ export interface OriginalRegionCheck {
   readonly region: <T>(run: () => T) => T;
   /** One asynchronous read-only pass; it checks physically again once `work` has settled. */
   readonly pass: <T>(work: () => Promise<T>) => Promise<T>;
+  /**
+   * A further keyed check of the same operation, shared like `current` inside a region: physical
+   * outside one, once per key inside one, and run physically again by the region's closing check.
+   */
+  readonly guard: (key: string, check: () => void) => void;
 }
 
 export function createOriginalRegionCheck(
@@ -42,7 +48,18 @@ export function createOriginalRegionCheck(
   lostIsFinal = false
 ): OriginalRegionCheck {
   let lost = false;
-  let open: { verified: boolean } | undefined;
+  interface Region {
+    verified: boolean;
+    /** Keyed checks that succeeded physically in this region; its closing check reruns them. */
+    readonly keyed: Map<string, () => void>;
+  }
+  let open: Region | undefined;
+  const opened = (): Region => ({ verified: false, keyed: new Map() });
+  /** Closing check of an ended region: the original and every keyed check, all physical. */
+  const close = (region: Region): void => {
+    current();
+    for (const keyed of region.keyed.values()) keyed();
+  };
   const current = (): void => {
     if (lost) refuse();
     if (open?.verified) return;
@@ -59,7 +76,7 @@ export function createOriginalRegionCheck(
     current,
     region: (run) => {
       if (open) return run();
-      const region = { verified: false };
+      const region = opened();
       open = region;
       let result;
       try {
@@ -74,12 +91,12 @@ export function createOriginalRegionCheck(
         void Promise.resolve(result).catch(() => {});
         refuse();
       }
-      current();
+      close(region);
       return result;
     },
     pass: async <T>(work: () => Promise<T>): Promise<T> => {
       if (open) refuse();
-      const region = { verified: false };
+      const region = opened();
       open = region;
       let result: T;
       try {
@@ -88,8 +105,15 @@ export function createOriginalRegionCheck(
         if (open === region) open = undefined;
       }
       // The pass's own physical closing check, before its caller can use any result.
-      current();
+      close(region);
       return result;
+    },
+    guard: (key, keyed) => {
+      if (lost) refuse();
+      const region = open;
+      if (region?.keyed.has(key)) return;
+      keyed();
+      if (region && region === open) region.keyed.set(key, keyed);
     },
   };
 }

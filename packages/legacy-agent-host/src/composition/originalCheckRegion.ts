@@ -47,8 +47,8 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
  * As with passGuard, a change made by another process between two guard calls of one Team fence
  * body is seen by the next physical check.
  * Neither a region verdict nor a scope outlives an await here. The one documented exception that
- * keeps a verdict across awaits is Main's read-only Windows launcher source preparation pass, which
- * has no effects and ends with its own physical closing check
+ * keeps a verdict across awaits is Main's read-only Windows proof preparation pass (launcher source
+ * or source publication), which has no effects and ends with its own physical closing check
  * (src/features/agent-backend/main/infrastructure/capturedOriginalRegionCheck.ts).
  */
 interface Region {
