@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "De wijziging is toegepast, maar de teamstatus kon niet worden vernieuwd.",
       "refused": "De wijziging kon niet worden toegepast. Vernieuw de status voordat je het opnieuw probeert.",
       "unconfirmed": "De wijziging is niet bevestigd. Controleer het oorspronkelijke verzoek voordat je nog iets wijzigt.",
-      "closeWaiting": "Sluiten is nog niet bevestigd. Als het oorspronkelijke verzoek nog wordt verzonden of verwerkt, wacht tot het klaar is en controleer het dan opnieuw."
+      "closeWaiting": "Sluiten wacht tot het oorspronkelijke verzoek klaar is. Als het team gestopt is en het verzoek het nog niet heeft bereikt, start dan het team zodat het wordt bezorgd en controleer het opnieuw."
     },
     "restriction": {
       "restoreOriginal": "Herstel het ongewijzigde oorspronkelijke doel om de bezorging te controleren.",

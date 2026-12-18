@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "Zmiana została zastosowana, ale nie udało się odświeżyć statusu zespołu.",
       "refused": "Nie udało się zastosować zmiany. Odśwież status przed ponowną próbą.",
       "unconfirmed": "Zmiana nie jest potwierdzona. Sprawdź pierwotne żądanie przed wprowadzeniem kolejnej zmiany.",
-      "closeWaiting": "Zamknięcie nie jest jeszcze potwierdzone. Jeśli pierwotne żądanie jest wciąż wysyłane lub przetwarzane, poczekaj na jego zakończenie i sprawdź ponownie."
+      "closeWaiting": "Zamknięcie czeka na zakończenie pierwotnego żądania. Jeśli zespół jest zatrzymany, a żądanie jeszcze do niego nie dotarło, uruchom zespół, aby zostało dostarczone, i sprawdź ponownie."
     },
     "restriction": {
       "restoreOriginal": "Przywróć niezmieniony pierwotny cel, aby sprawdzić jego dostarczenie.",

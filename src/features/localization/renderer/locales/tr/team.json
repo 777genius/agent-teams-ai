@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "Değişiklik uygulandı ancak ekip durumu yenilenemedi.",
       "refused": "Değişiklik uygulanamadı. Tekrar denemeden önce durumu yenileyin.",
       "unconfirmed": "Değişiklik onaylanmadı. Başka bir değişiklik yapmadan önce asıl isteği kontrol edin.",
-      "closeWaiting": "Kapatma henüz onaylanmadı. Asıl istek hâlâ gönderiliyor veya işleniyorsa bitmesini bekleyin, ardından tekrar kontrol edin."
+      "closeWaiting": "Kapatma, asıl isteğin bitmesini bekliyor. Ekip durdurulduysa ve istek henüz ona ulaşmadıysa, teslim edilebilmesi için ekibi başlatın, ardından tekrar kontrol edin."
     },
     "restriction": {
       "restoreOriginal": "Teslimatını kontrol etmek için değiştirilmemiş asıl hedefi geri yükleyin.",

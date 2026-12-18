@@ -330,3 +330,25 @@ test('Close of a goal out of attempts keeps its running continuation from publis
   assert.match(f.session().submits[2]!.content, /TEST successor while the old continuation runs/u);
   assert.equal(Object.keys(f.goal()!.debits).length, 0);
 });
+
+test('Close does not wait forever for an original request whose outcome Runtime reports as unknown', async t => {
+  const f = await goalHost(t);
+  await f.open('lead');
+  await f.open('worker');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST objective with an uncertain outcome', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-unknown-close-intake'));
+  await eventually(() => f.session().submits.length === 1, 'original input starts');
+  const first = f.goal()!;
+  const control = (action: string) => ({ goalId: first.goalId, expectedRevision: first.revision, action });
+  success(await f.rpc('team.goal.control', control('stop'), 'TEST-unknown-close-stop'));
+  f.session().finish(0, 'unknown');
+  await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'unknown', 'Runtime records the final unknown outcome');
+  assert.equal(success<GoalStatus>(await f.rpc('team.goal.control', control('close'), 'TEST-unknown-close')).closed, true);
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST successor after an unknown outcome', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-unknown-close-successor'));
+  await eventually(() => f.goal()?.goalId !== first.goalId, 'the successor goal is recorded');
+  // Delivery of the successor to this lead is Runtime's own uncertain-input rule, not the goal's.
+  assert.equal(f.session().submits.length, 1, 'the uncertain original is never replayed');
+});

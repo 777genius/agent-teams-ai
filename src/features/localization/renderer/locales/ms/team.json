@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "Perubahan telah digunakan, tetapi status pasukan tidak dapat dimuat semula.",
       "refused": "Perubahan tidak dapat digunakan. Muat semula status sebelum mencuba lagi.",
       "unconfirmed": "Perubahan belum disahkan. Semak permintaan asal sebelum membuat perubahan lain.",
-      "closeWaiting": "Penutupan belum disahkan. Jika permintaan asal masih dihantar atau diproses, tunggu sehingga selesai, kemudian semak semula."
+      "closeWaiting": "Penutupan sedang menunggu permintaan asal selesai. Jika pasukan dihentikan dan permintaan belum sampai kepadanya, mulakan pasukan supaya ia dapat dihantar, kemudian semak semula."
     },
     "restriction": {
       "restoreOriginal": "Pulihkan objektif asal yang tidak diubah untuk menyemak penghantarannya.",

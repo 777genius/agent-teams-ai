@@ -155,6 +155,9 @@ export const AutonomousGoalStatusNotice = ({
   const currentGoal = useRef(goal);
   currentGoal.current = goal;
   const view = describeGoal(goal);
+  // An unconfirmed Stop, Resume or Extend must be checked before another change. A held Close
+  // is only waiting for the original request, so the other controls stay usable meanwhile.
+  const blocking = () => original.current !== null && original.current.request.action !== 'close';
   const openExtend = (open: boolean) => {
     // Recompute from the displayed goal so an earlier extension never leaves stale defaults.
     if (open) setLimits(defaultGoalExtension(currentGoal.current));
@@ -185,7 +188,7 @@ export const AutonomousGoalStatusNotice = ({
     }
   };
   const run = async (action: AutonomousGoalControl['action'], retry = false) => {
-    if (active.current || (!retry && original.current)) return;
+    if (active.current || (!retry && blocking())) return;
     const captured = goal;
     const store = useStore.getState();
     const contextId = store.activeContextId;
@@ -243,7 +246,7 @@ export const AutonomousGoalStatusNotice = ({
       setPending(false);
     }
   };
-  const locked = pending || error !== null;
+  const locked = pending || blocking();
   const actions = [
     ['stop', view.canStop, t('autonomousGoal.actions.stop')],
     ['resume', view.canResume, t('autonomousGoal.actions.resume')],

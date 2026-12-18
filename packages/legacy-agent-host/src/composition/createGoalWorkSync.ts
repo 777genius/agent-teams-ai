@@ -88,8 +88,15 @@ export function createGoalWorkSync(options: {
       entries.some(entry => entry.binding.memberId === goal.rootBinding.memberId && originalGoalLead(entry, goal));
   }
 
-  /** Resume needs the original lead. Close needs the original human request settled first,
-   * otherwise a successor goal would refuse its still-queued delivery. */
+  /**
+   * Resume needs the original lead. Close needs the original human request to be past any further
+   * Runtime decision, otherwise a successor goal would refuse its still-queued delivery.
+   * Runtime inputs are append-only and admission writes the input before Team marks the intent
+   * admitted, so an admitted intent without its input is damaged state and stays on hold.
+   * `unknown` is final: Runtime never re-dispatches or replays it, so a successor cannot strand it.
+   * `admitted`, `claimed` and `consumed` can still progress (a stopped team cancels its queue),
+   * and a pending Team admission or an unreadable store resolves when the team runs again.
+   */
   function readyFor(teamId: string, action: string, goals: Pick<TeamGoals, 'rootIntake'>): boolean {
     if (action === 'resume') return readyForResume(teamId);
     if (action !== 'close') return false;
@@ -98,7 +105,7 @@ export function createGoalWorkSync(options: {
       if (!root?.admitted) return true;
       const input = options.readRuntime(root.binding).record?.inputs
         .find(row => row.intent.inputId === root.inputId);
-      return !!input && settledRuntimeInput(input);
+      return !!input && (settledRuntimeInput(input) || input.phase === 'unknown');
     } catch { return false; } // An unreadable original keeps Close on hold, never drops it.
   }
 

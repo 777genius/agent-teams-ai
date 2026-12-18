@@ -3429,7 +3429,7 @@
       "appliedRefreshFailed": "Mabadiliko yametumika, lakini hali ya timu haikuweza kuonyeshwa upya.",
       "refused": "Mabadiliko hayakuweza kutumika. Onyesha upya hali kabla ya kujaribu tena.",
       "unconfirmed": "Mabadiliko hayajathibitishwa. Kagua ombi la awali kabla ya kufanya mabadiliko mengine.",
-      "closeWaiting": "Kufunga bado hakujathibitishwa. Ikiwa ombi la awali bado linatumwa au linafanyiwa kazi, subiri likamilike, kisha kagua tena."
+      "closeWaiting": "Kufunga kunasubiri ombi la awali likamilike. Ikiwa timu imesimamishwa na ombi bado halijaifikia, anzisha timu ili liwasilishwe, kisha kagua tena."
     },
     "restriction": {
       "restoreOriginal": "Rejesha lengo la awali bila mabadiliko ili kukagua uwasilishaji wake.",

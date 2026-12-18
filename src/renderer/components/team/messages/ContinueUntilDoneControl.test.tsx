@@ -169,7 +169,8 @@ describe('original continuation controls', () => {
     const { host, root } = render({ ...goal, disposition: 'stopped', reason: 'stopped-by-user' });
     try {
       await act(async () => button(host, 'Close').click());
-      expect(host.textContent).toContain('wait for it to finish, then check again');
+      expect(host.textContent).toContain('start the team');
+      expect(button(host, 'Extend limits').disabled).toBe(false);
       await act(async () => button(host, 'Check original request').click());
       expect(harness.invoke.mock.calls[1]).toEqual(harness.invoke.mock.calls[0]);
     } finally {

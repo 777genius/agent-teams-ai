@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "Thay đổi đã được áp dụng, nhưng không thể làm mới trạng thái nhóm.",
       "refused": "Không thể áp dụng thay đổi. Hãy làm mới trạng thái trước khi thử lại.",
       "unconfirmed": "Thay đổi chưa được xác nhận. Hãy kiểm tra yêu cầu ban đầu trước khi thay đổi khác.",
-      "closeWaiting": "Việc đóng chưa được xác nhận. Nếu yêu cầu ban đầu vẫn đang được gửi hoặc xử lý, hãy chờ nó hoàn tất rồi kiểm tra lại."
+      "closeWaiting": "Việc đóng đang chờ yêu cầu ban đầu hoàn tất. Nếu nhóm đã dừng và yêu cầu chưa tới được nhóm, hãy khởi động nhóm để yêu cầu được gửi, rồi kiểm tra lại."
     },
     "restriction": {
       "restoreOriginal": "Khôi phục mục tiêu ban đầu chưa chỉnh sửa để kiểm tra việc gửi.",

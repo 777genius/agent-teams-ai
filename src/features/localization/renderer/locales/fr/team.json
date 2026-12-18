@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "La modification a été appliquée, mais le statut de l'équipe n'a pas pu être actualisé.",
       "refused": "La modification n'a pas pu être appliquée. Actualisez le statut avant de réessayer.",
       "unconfirmed": "La modification n'est pas confirmée. Vérifiez la demande d'origine avant d'effectuer un autre changement.",
-      "closeWaiting": "La fermeture n'est pas encore confirmée. Si la demande d'origine est encore en cours d'envoi ou de traitement, attendez qu'elle se termine, puis vérifiez à nouveau."
+      "closeWaiting": "La fermeture attend la fin de la demande d'origine. Si l'équipe est arrêtée et que la demande ne lui est pas encore parvenue, démarrez l'équipe pour qu'elle soit remise, puis vérifiez à nouveau."
     },
     "restriction": {
       "restoreOriginal": "Restaurez l'objectif d'origine sans modification pour vérifier sa remise.",

@@ -4054,7 +4054,7 @@ export default interface Resources {
       "description": "Keep working on this request until it is finished, needs your input, or reaches a limit.",
       "errors": {
         "appliedRefreshFailed": "The change was applied, but team status could not be refreshed.",
-        "closeWaiting": "Close is not confirmed yet. If the original request is still being sent or worked on, wait for it to finish, then check again.",
+        "closeWaiting": "Close is waiting for the original request to finish. If the team is stopped and the request has not reached it yet, start the team so it can be delivered, then check again.",
         "refreshFailed": "Team status could not be refreshed. Try again.",
         "refused": "The change could not be applied. Refresh the current status before trying again.",
         "unconfirmed": "The change is not confirmed. Check the original request before making another change."

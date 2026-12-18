@@ -3427,7 +3427,7 @@
       "appliedRefreshFailed": "Perubahan sudah diterapkan, tetapi status tim tidak dapat disegarkan.",
       "refused": "Perubahan tidak dapat diterapkan. Segarkan status sebelum mencoba lagi.",
       "unconfirmed": "Perubahan belum dikonfirmasi. Periksa permintaan asli sebelum membuat perubahan lain.",
-      "closeWaiting": "Penutupan belum dikonfirmasi. Jika permintaan asli masih dikirim atau dikerjakan, tunggu sampai selesai, lalu periksa lagi."
+      "closeWaiting": "Penutupan menunggu permintaan asli selesai. Jika tim dihentikan dan permintaan belum sampai ke tim, jalankan tim agar permintaan terkirim, lalu periksa lagi."
     },
     "restriction": {
       "restoreOriginal": "Pulihkan tujuan asli tanpa perubahan untuk memeriksa pengirimannya.",
