@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
+import { retainOpenCodeV2CatalogResultGuard } from '../dist/adapters/providers/openCodeV2CatalogResultGuards.js';
 import { OpenCodeV2CredentialScope, deriveCapturedOpenCodeV2Credential } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -19,6 +20,13 @@ import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { testLegacyOpenCodeAuthDigest } from './fixtures/opencode-auth-material.ts';
+import type { ProviderManagementCatalog } from '../dist/management/contracts.js';
+
+/** The real Host binds owner and credential-proof checks to each catalog result it returns. */
+function provenCatalog<T extends ProviderManagementCatalog>(result: T): T {
+  retainOpenCodeV2CatalogResultGuard(result, () => {});
+  return result;
+}
 
 function testProfile(root: string) {
   return openCodeManagementProfileSchema.parse({
@@ -205,7 +213,7 @@ test('cold catalog restores the exact retained target before selection without e
   let catalog: { profileId: string; configRevision: string; configuredDefaultModelId: null; providers: [] };
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'catalog', async function (
     this: OpenCodeV2ManagementHost, providerId?: string, _includeModels?: boolean, deadline?: number
-  ) { calls.push({ deadline, providerId }); return catalog; });
+  ) { calls.push({ deadline, providerId }); return provenCatalog(catalog); });
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async () => true);
   for (const scenario of ['restored', 'absent', 'expired', 'sealed'] as const) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-cold-catalog-target-')));
@@ -307,7 +315,7 @@ test('credential-absent catalog triplet keeps one owner and three fresh read res
     const result = { ...request, configuredDefaultModelId: 'TEST-read-' + (calls.length + 1), providers: [] as [] };
     calls.push({ host: this, providerId, includeModels, deadline, result });
     if (calls.length === 1) { entered.resolve(); await release.promise; }
-    return result;
+    return provenCatalog(result);
   });
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async function (this: OpenCodeV2ManagementHost) {
     closed.push(this); return true;
@@ -323,10 +331,8 @@ test('credential-absent catalog triplet keeps one owner and three fresh read res
     const results = await Promise.all([status, directory, explicit]);
     assert.equal(calls.length, 3, 'each original request invokes catalog separately');
     assert.equal(new Set(results).size, 3, 'no result coalescing or cross-read cache');
-    results.forEach((result, index) => {
-      assert.deepEqual(result, calls[index]!.result);
-      assert.notEqual(result, calls[index]!.result, 'callers receive a copy, never the read owner result');
-    });
+    results.forEach((result, index) => assert.equal(result, calls[index]!.result,
+      'a sole participant receives the read result without a copy'));
     assert.deepEqual(calls.map(call => [call.providerId, call.includeModels]),
       [[undefined, true], [undefined, undefined], [profile.nativeModel!.providerId, undefined]]);
     assert.deepEqual(calls.map(call => call.deadline), [0, 11, 18].map(offset => admittedAt + offset + profile.timeoutMs));
@@ -386,7 +392,7 @@ test('overlapping V2 status and directory reads preserve the active owner and or
     await gate;
     assert.equal(closed.has(this), false, 'a mode change cannot close a pending native read');
     if (rejected) throw originalFailure;
-    return catalog;
+    return provenCatalog(catalog);
   });
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async function (this: OpenCodeV2ManagementHost) {
     closed.add(this);
@@ -549,7 +555,7 @@ for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
       seen.push(this);
       if (seen.length === 1) { sealed.add(this); throw originalFailure; }
       if (sealed.has(this)) throw new Error('TEST retained owner is sealed');
-      return catalog;
+      return provenCatalog(catalog);
     });
     t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async function (this: OpenCodeV2ManagementHost) {
       observe('native-close-entered', { priorCatalogCalls: seen.length, alreadySealed: sealed.has(this) });

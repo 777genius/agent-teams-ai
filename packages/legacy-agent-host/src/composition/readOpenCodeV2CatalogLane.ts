@@ -11,20 +11,22 @@ export interface OpenCodeV2CatalogInput {
   readonly configRevision: string;
   readonly providerId?: string | undefined;
   readonly includeModels?: boolean | undefined;
+  readonly runtimeOnly?: true | undefined;
 }
 
 /**
- * Only byte-identical requests share a read. Directory, include-models and explicit
- * provider reads prepare different native owners, so no mode is a proven projection
- * of another. `undefined` and `false` stay distinct on purpose.
+ * Only byte-identical requests share a read. Directory, include-models, explicit
+ * provider and runtime reads prepare different native owners, so no mode is a proven
+ * projection of another. The key covers every field of the validated input, so a new
+ * request field can never merge two different requests. `undefined` equals an absent
+ * field; `false` stays distinct from both on purpose.
  */
 export function openCodeV2CatalogRequestKey(input: OpenCodeV2CatalogInput): string {
-  return JSON.stringify([
-    input.profileId,
-    input.configRevision,
-    input.providerId ?? null,
-    input.includeModels ?? null,
-  ]);
+  return JSON.stringify(
+    Object.entries(input)
+      .filter(([, value]) => value !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+  );
 }
 
 /** Admitted V2 catalog request; the lane serializes and may join identical waiting reads. */
@@ -52,16 +54,19 @@ export async function readOpenCodeV2CatalogLane(
         observe('started');
         const current = currentTarget();
         if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-        return { profile: current, deadline };
+        return { profile: current, deadline, observe };
       },
-      // Each participant re-proves its own currency before it receives a copy.
+      // Each participant re-proves its own currency before it receives the result.
       finish: (result) => {
         ports.assertCurrent();
         currentTarget();
         assertOpenCodeV2CatalogResultCurrent(result);
       },
+      expired: () => new OpenCodeManagementError('held'),
     },
-    (current, readDeadline) => ports.readV2Catalog(current, input, readDeadline)
+    // Stage diagnostics follow the first admitted participant, the one that drives the read.
+    (current, readDeadline, readObserve) =>
+      ports.readV2Catalog(current, input, readDeadline, readObserve)
   );
   observe(read.joined ? 'joined' : 'queued');
   const result = await read.result;

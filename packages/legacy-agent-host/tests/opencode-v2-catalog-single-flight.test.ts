@@ -19,11 +19,13 @@ type Gate = ReturnType<typeof Promise.withResolvers<void>>;
 
 function lanes() {
   const owner = new OpenCodeCatalogReadLanes<string, Result>();
-  type Read = { profile: string; deadline: number; gate: Gate; fail?: Error };
+  type Read = { profile: string; deadline: number; observe: unknown; gate: Gate; fail?: Error };
   const reads: Read[] = [];
   const events: string[] = [];
-  const physical = (profile: string, deadline: number) => {
-    const row: Read = { profile, deadline, gate: Promise.withResolvers<void>() };
+  // Deadlines are relative to a far base so no participant timer fires unless a test asks for it.
+  const base = Date.now() + 600_000;
+  const physical = (profile: string, deadline: number, observe: unknown) => {
+    const row: Read = { profile, deadline: deadline - base, observe, gate: Promise.withResolvers<void>() };
     reads.push(row);
     const read = reads.length;
     return row.gate.promise.then(() => {
@@ -31,12 +33,14 @@ function lanes() {
       return { read, nested: { values: ['TEST-' + read] } };
     });
   };
-  const participant = (name: string, deadline: number, options: { refuseStart?: Error; refuseFinish?: Error } = {}) => ({
+  const participant = (name: string, deadline: number,
+    options: { refuseStart?: Error; refuseFinish?: Error; absoluteDeadline?: number } = {}) => ({
     start: () => {
       events.push(name + ':start');
       if (options.refuseStart) throw options.refuseStart;
-      return { profile: 'TEST-profile:' + name, deadline };
+      return { profile: 'TEST-profile:' + name, deadline: options.absoluteDeadline ?? base + deadline, observe: () => name };
     },
+    expired: () => new Error('TEST expired:' + name),
     finish: (result: Result) => {
       events.push(name + ':finish:' + result.read);
       if (options.refuseFinish) throw options.refuseFinish;
@@ -57,8 +61,9 @@ test('identical requests waiting in a lane share one physical read and receive s
   await blocker.result;
   await f.flush();
   assert.equal(f.reads.length, 2, 'the identical waiting request joins instead of reading again');
-  assert.equal(f.reads[1]!.deadline, 200, 'the shared read never outlives the earliest participant deadline');
+  assert.equal(f.reads[1]!.deadline, 300, 'a shorter joined deadline never cuts the shared read short');
   assert.equal(f.reads[1]!.profile, 'TEST-profile:first');
+  assert.equal((f.reads[1]!.observe as () => string)(), 'first', 'only the first admitted participant observes read stages');
   f.reads[1]!.gate.resolve();
   const [a, b] = await Promise.all([first.result, second.result]);
   assert.deepEqual(a, { read: 2, nested: { values: ['TEST-2'] } });
@@ -138,10 +143,13 @@ test('different modes and different lanes never join', async () => {
     { profileId: 'p', configRevision: 'c', includeModels: true },
     { profileId: 'p', configRevision: 'c', providerId: 'x' },
     { profileId: 'p', configRevision: 'c', providerId: 'x', includeModels: true },
+    { profileId: 'p', configRevision: 'c', runtimeOnly: true as const },
     { profileId: 'p', configRevision: 'd' },
     { profileId: 'q', configRevision: 'c' },
   ].map(openCodeV2CatalogRequestKey);
   assert.equal(new Set(keys).size, keys.length, 'only byte-identical requests share a key');
+  assert.equal(openCodeV2CatalogRequestKey({ includeModels: true, configRevision: 'c', profileId: 'p' }),
+    openCodeV2CatalogRequestKey({ profileId: 'p', configRevision: 'c', includeModels: true }), 'field order is not identity');
 });
 
 test('one participant refusing at start or delivery does not cancel the read for the others', async () => {
@@ -149,7 +157,7 @@ test('one participant refusing at start or delivery does not cancel the read for
   const blocker = f.owner.read('lane', 'blocker', f.participant('blocker', 100), f.physical);
   await f.flush();
   const expired = new Error('TEST expired'), stale = new Error('TEST stale');
-  const leader = f.owner.read('lane', 'mode', f.participant('leader', 50, { refuseStart: expired }), f.physical);
+  const leader = f.owner.read('lane', 'mode', f.participant('leader', 500, { refuseStart: expired }), f.physical);
   const joiner = f.owner.read('lane', 'mode', f.participant('joiner', 400), f.physical);
   const refused = f.owner.read('lane', 'mode', f.participant('refused', 300, { refuseFinish: stale }), f.physical);
   let leaderSettled = false;
@@ -160,7 +168,8 @@ test('one participant refusing at start or delivery does not cancel the read for
   await f.flush();
   assert.equal(f.reads.length, 2, 'the remaining participants still read');
   assert.equal(f.reads[1]!.profile, 'TEST-profile:joiner', 'a refused leader does not choose the read');
-  assert.equal(f.reads[1]!.deadline, 300, 'a refused participant deadline does not bound the read');
+  assert.equal(f.reads[1]!.deadline, 400, 'a refused participant deadline does not set the read deadline');
+  assert.equal((f.reads[1]!.observe as () => string)(), 'joiner', 'a refused leader does not observe read stages');
   assert.equal(leaderSettled, true, 'a refused participant does not wait for the others\' read');
   f.reads[1]!.gate.resolve();
   await leaderRejected;
@@ -168,6 +177,30 @@ test('one participant refusing at start or delivery does not cancel the read for
   assert.deepEqual(f.events.filter(event => event.includes(':finish:')),
     ['blocker:finish:1', 'joiner:finish:2', 'refused:finish:2'], 'a refused participant is never finished');
   assert.equal((await joiner.result).read, 2);
+});
+
+test('a short participant deadline stops only its own wait, never the shared read', async () => {
+  const f = lanes();
+  const blocker = f.owner.read('lane', 'blocker', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const short = f.owner.read('lane', 'mode', f.participant('short', 0, { absoluteDeadline: Date.now() + 30 }), f.physical);
+  const long = f.owner.read('lane', 'mode', f.participant('long', 400), f.physical);
+  assert.equal(long.joined, true);
+  const shortRejected = assert.rejects(short.result, /TEST expired:short/);
+  f.reads[0]!.gate.resolve();
+  await blocker.result;
+  await f.flush();
+  assert.equal(f.reads.length, 2);
+  assert.equal(f.reads[1]!.deadline, 400, 'the shared read keeps the long participant deadline');
+  await shortRejected;
+  let longSettled = false;
+  void long.result.finally(() => { longSettled = true; });
+  await f.flush();
+  assert.equal(longSettled, false, 'the long participant still waits for the shared read');
+  f.reads[1]!.gate.resolve();
+  assert.equal((await long.result).read, 2);
+  assert.deepEqual(f.events.filter(event => event.includes(':finish:')), ['blocker:finish:1', 'long:finish:2'],
+    'an expired participant is never finished');
 });
 
 test('a read with no admitted participant never runs and the lane continues', async () => {
@@ -190,7 +223,7 @@ test('a read with no admitted participant never runs and the lane continues', as
   assert.deepEqual(f.owner.settled(), [], 'settled lanes are released');
 });
 
-for (const change of ['none', 'queued-target', 'owner', 'target', 'proof'] as const)
+for (const change of ['none', 'queued-target', 'owner', 'target', 'proof', 'unguarded'] as const)
 test(`joined catalog participants re-prove their delivery checks [${change}]`, async () => {
   const lanes = new OpenCodeCatalogReadLanes<OpenCodeManagementProfile, ProviderManagementCatalog>();
   const state = { owner: true, selection: 'TEST-selection-1', proof: true };
@@ -207,13 +240,14 @@ test(`joined catalog participants re-prove their delivery checks [${change}]`, a
       reads++;
       await gate.promise;
       const result = { profileId: 'TEST-profile', configRevision: 'TEST-config', configuredDefaultModelId: null, providers: [] };
-      retainOpenCodeV2CatalogResultGuard(result, () => { if (!state.proof) throw new Error('TEST proof'); });
+      if (change !== 'unguarded')
+        retainOpenCodeV2CatalogResultGuard(result, () => { if (!state.proof) throw new Error('TEST proof'); });
       return result;
     },
   } as unknown as ProviderManagementOperationPorts;
   const blocker = Promise.withResolvers<void>();
   const blocking = lanes.read('TEST-profile', 'blocker', {
-    start: () => ({ profile, deadline: Date.now() + 1000 }), finish: () => {},
+    start: () => ({ profile, deadline: Date.now() + 1000 }), finish: () => {}, expired: () => new Error('TEST expired'),
   }, async () => { await blocker.promise; return { profileId: 'TEST-profile', configRevision: 'TEST-config', configuredDefaultModelId: null, providers: [] }; });
   await Promise.resolve();
   const input = { profileId: 'TEST-profile', configRevision: 'TEST-config' };
@@ -241,7 +275,7 @@ test(`joined catalog participants re-prove their delivery checks [${change}]`, a
     assert.deepEqual(settled.map(row => row.status), ['fulfilled', 'fulfilled']);
     return;
   }
-  const expected = { owner: /TEST owner/, target: /./, proof: /TEST proof/ }[change];
+  const expected = { owner: /TEST owner/, target: /./, proof: /TEST proof/, unguarded: /held/ }[change];
   assert.ok(expected);
   for (const row of settled) {
     assert.equal(row.status, 'rejected', 'every participant re-runs the ' + change + ' check');
@@ -293,7 +327,9 @@ test('the Host coordinator joins identical queued catalog requests per profile o
     const profileId = (this as unknown as { profile: { profileId: string } }).profile.profileId;
     calls.push({ profileId, includeModels, deadline, gate });
     await gate.promise;
-    return { profileId, configRevision: 'TEST-config', configuredDefaultModelId: 'TEST-' + calls.length, providers: [] };
+    const result = { profileId, configRevision: 'TEST-config', configuredDefaultModelId: 'TEST-' + calls.length, providers: [] };
+    retainOpenCodeV2CatalogResultGuard(result, () => {});
+    return result;
   });
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async () => true);
   const owner = new ProviderManagementCoordinator(profiles, () => {}, root);

@@ -1,15 +1,30 @@
+import type { OpenCodeCatalogPhase } from '../adapters/providers/createClaudeCloseDiagnostic.js';
+
+export type CatalogReadObserver = (phase: OpenCodeCatalogPhase) => void;
+
+/** What one participant contributes once the lane reaches its read. */
+export interface CatalogReadStart<P> {
+  readonly profile: P;
+  /** This participant's own absolute deadline; it never bounds another participant. */
+  readonly deadline: number;
+  /** Stage diagnostics of the physical read; only the first admitted participant receives them. */
+  readonly observe?: CatalogReadObserver | undefined;
+}
+
 /** One caller of a lane read; its checks run separately from every other participant. */
 export interface CatalogReadParticipant<P, T> {
   /** Runs when the lane reaches the read; a throw refuses only this participant. */
-  start(): { readonly profile: P; readonly deadline: number };
+  start(): CatalogReadStart<P>;
   /** Runs before this participant receives the shared result; a throw refuses only it. */
   finish(result: T): void;
+  /** Refusal for this participant when its own deadline passes before the shared read settles. */
+  expired(): unknown;
 }
 
 interface Admission<P, T> {
   readonly participant: CatalogReadParticipant<P, T>;
   readonly result: PromiseWithResolvers<T>;
-  refused: boolean;
+  settled: boolean;
 }
 
 interface WaitingRead<P, T> {
@@ -33,12 +48,12 @@ export class OpenCodeCatalogReadLanes<P, T> {
     laneId: string,
     requestKey: string,
     participant: CatalogReadParticipant<P, T>,
-    physical: (profile: P, deadline: number) => Promise<T>
+    physical: (profile: P, deadline: number, observe: CatalogReadObserver | undefined) => Promise<T>
   ): { readonly joined: boolean; readonly result: Promise<T> } {
     const admission: Admission<P, T> = {
       participant,
       result: Promise.withResolvers<T>(),
-      refused: false,
+      settled: false,
     };
     const queued = this.#waiting.get(laneId)?.get(requestKey);
     if (queued) {
@@ -75,41 +90,65 @@ export class OpenCodeCatalogReadLanes<P, T> {
   }
 }
 
+function resolveOnce<P, T>(admission: Admission<P, T>, value: T): void {
+  if (admission.settled) return;
+  admission.settled = true;
+  admission.result.resolve(value);
+}
+
+function rejectOnce<P, T>(admission: Admission<P, T>, error: unknown): void {
+  if (admission.settled) return;
+  admission.settled = true;
+  admission.result.reject(error);
+}
+
 /** Never rejects: every participant receives its own outcome through its own promise. */
 async function runRead<P, T>(
   admissions: readonly Admission<P, T>[],
-  physical: (profile: P, deadline: number) => Promise<T>
+  physical: (profile: P, deadline: number, observe: CatalogReadObserver | undefined) => Promise<T>
 ): Promise<void> {
-  let admitted: { profile: P; deadline: number } | undefined;
+  const admitted: { readonly admission: Admission<P, T>; readonly start: CatalogReadStart<P> }[] =
+    [];
   for (const admission of admissions) {
     try {
-      const started = admission.participant.start();
-      // The shared read never outlives the earliest remaining participant deadline.
-      admitted = admitted
-        ? { profile: admitted.profile, deadline: Math.min(admitted.deadline, started.deadline) }
-        : { profile: started.profile, deadline: started.deadline };
+      admitted.push({ admission, start: admission.participant.start() });
     } catch (error) {
       // A refused participant settles now; it never waits for the others' read.
-      admission.refused = true;
-      admission.result.reject(error);
+      rejectOnce(admission, error);
     }
   }
-  if (!admitted) return;
-  let value: T;
+  const primary = admitted[0];
+  if (!primary) return;
+  // The read keeps the latest admitted deadline, so no participant's deadline cuts the
+  // read short for another. An earlier participant stops waiting at its own deadline.
+  const deadline = Math.max(...admitted.map((row) => row.start.deadline));
+  const timers = admitted
+    .filter((row) => row.start.deadline < deadline)
+    .map(({ admission, start }) =>
+      setTimeout(
+        () => rejectOnce(admission, admission.participant.expired()),
+        Math.max(0, start.deadline - Date.now())
+      )
+    );
   try {
-    value = await physical(admitted.profile, admitted.deadline);
-  } catch (error) {
-    for (const admission of admissions) if (!admission.refused) admission.result.reject(error);
-    return;
-  }
-  for (const admission of admissions) {
-    if (admission.refused) continue;
+    let value: T;
     try {
-      admission.participant.finish(value);
-      // Participants never share mutable result state.
-      admission.result.resolve(structuredClone(value));
+      value = await physical(primary.start.profile, deadline, primary.start.observe);
     } catch (error) {
-      admission.result.reject(error);
+      for (const { admission } of admitted) rejectOnce(admission, error);
+      return;
     }
+    const open = admitted.filter((row) => !row.admission.settled);
+    open.forEach(({ admission }, index) => {
+      try {
+        admission.participant.finish(value);
+        // Participants never share mutable result state; the last one takes the original.
+        resolveOnce(admission, index === open.length - 1 ? value : structuredClone(value));
+      } catch (error) {
+        rejectOnce(admission, error);
+      }
+    });
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
   }
 }

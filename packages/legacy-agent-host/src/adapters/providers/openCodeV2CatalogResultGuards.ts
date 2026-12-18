@@ -1,4 +1,5 @@
 import type { ProviderManagementCatalog } from '../../management/contracts.js';
+import { OpenCodeManagementError } from './OpenCodeManagementHost.js';
 
 const guards = new WeakMap<ProviderManagementCatalog, () => void>();
 
@@ -10,7 +11,12 @@ export function retainOpenCodeV2CatalogResultGuard(
   guards.set(result, guard);
 }
 
-/** Re-runs those checks for one more recipient of the same read. */
+/**
+ * Re-runs those checks for one recipient of the read. A result without a bound guard
+ * has unproven owner and credentials, so it is refused rather than delivered.
+ */
 export function assertOpenCodeV2CatalogResultCurrent(result: ProviderManagementCatalog): void {
-  guards.get(result)?.();
+  const guard = guards.get(result);
+  if (!guard) throw new OpenCodeManagementError('held');
+  guard();
 }
