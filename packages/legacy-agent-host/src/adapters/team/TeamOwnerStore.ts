@@ -79,16 +79,18 @@ function sameDirectoryRoot(stat: BigIntStats, expected: DirectoryIdentity): bool
 }
 
 /**
- * A directory that kept its root identity but moved while it was being observed. Authority-lock
- * contenders publish and remove transient gate/candidate entries in the owner directory even
- * while this process holds the lock, so such an observation is retaken, never adopted.
+ * A directory that moved while it was being observed: a scanned root kept its identity, or a
+ * listed child vanished or became another directory. Authority-lock contenders publish and
+ * remove transient gate/candidate entries in the owner directory even while this process holds
+ * the lock, so such an observation is retaken (synchronously, a bounded number of times), never
+ * adopted. A replaced root, symlink or non-directory is still refused at once.
  */
 class NamespaceObservationRaced extends TeamOwnerError {
   constructor() {
     super('hold');
   }
 }
-const NAMESPACE_OBSERVATION_ATTEMPTS = 3;
+const NAMESPACE_OBSERVATION_ATTEMPTS = 8;
 
 function reliableDirectoryIdentity(row: DirectoryIdentity): boolean {
   return row.dev !== 0n && row.ino !== 0n && row.mtimeNs !== 0n &&
@@ -134,7 +136,11 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
       throw new TeamOwnerError('hold');
     }
     if (!sameDirectory(after, identity)) {
-      if (sameDirectoryRoot(after, identity)) throw new NamespaceObservationRaced();
+      // A contender renames its own candidate onto a gate path another one just removed:
+      // a listed child may become a different directory. A scanned root never may.
+      if (sameDirectoryRoot(after, identity) ||
+          (listed && after.isDirectory() && !after.isSymbolicLink()))
+        throw new NamespaceObservationRaced();
       throw new TeamOwnerError('hold');
     }
     directories.push(identity);

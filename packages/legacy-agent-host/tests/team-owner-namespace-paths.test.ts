@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
@@ -171,37 +172,144 @@ test('real namespace reads still refuse missing directories, files and a late ne
   assert.equal(callbacks, 2, 'only the two freshly valid namespace callbacks ran');
 });
 
-test('an owner census that races an authority-lock contender is retaken, while unsettled churn is refused', (t) => {
+type FsHooks = {
+  lstat?(target: string, stat: unknown): void;
+  readdir?(target: string): void;
+};
+/** Real filesystem reads; each hook mutates the namespace right after the named read returned. */
+function withFsHooks(hooks: FsHooks, run: () => void): void {
+  const saved = { lstat: fs.lstatSync, readdir: fs.readdirSync };
+  Object.assign(fs, {
+    lstatSync: ((target: fs.PathLike, options?: unknown) => {
+      const stat = (saved.lstat as (target: fs.PathLike, options?: unknown) => unknown)(target, options);
+      hooks.lstat?.(String(target), stat);
+      return stat;
+    }) as typeof fs.lstatSync,
+    readdirSync: ((target: fs.PathLike, options?: unknown) => {
+      const entries = (saved.readdir as (target: fs.PathLike, options?: unknown) => unknown)(target, options);
+      hooks.readdir?.(String(target));
+      return entries;
+    }) as typeof fs.readdirSync,
+  });
+  syncBuiltinESMExports();
+  try { run(); } finally {
+    Object.assign(fs, { lstatSync: saved.lstat, readdirSync: saved.readdir });
+    syncBuiltinESMExports();
+  }
+}
+
+/** One lock-held store whose nested fence must take a fresh owner census over `child`. */
+function ownerCensusFixture(t: TestContext) {
   const root = fs.realpathSync(fs.mkdtempSync(native.join(tmpdir(), 'TEST-namespace-race-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const store = new TeamOwnerStore(root, 'TEST-team');
-  const saved = fs.readdirSync;
-  // A contender publishes its gate directory while the owner directory is being read.
-  const withOwnerReads = (onOwnerRead: (read: number) => void, run: () => void) => {
-    let read = 0;
-    Object.assign(fs, { readdirSync: ((target: fs.PathLike, options?: unknown) => {
-      const entries = (saved as (target: fs.PathLike, options?: unknown) => unknown)(target, options);
-      if (target === store.directory) onOwnerRead(read++);
-      return entries;
-    }) as typeof fs.readdirSync });
-    syncBuiltinESMExports();
-    try { run(); } finally {
-      Object.assign(fs, { readdirSync: saved });
-      syncBuiltinESMExports();
-    }
-    return read;
-  };
+  const owner = store.directory, child = native.join(owner, 'TEST-owned-change');
+  const gate = native.join(owner, 'authority.lock-transition-v2');
   let callbacks = 0;
-  store.fenced(() => {
-    // Lock-owned changes require a fresh owner census in the nested fence (nlink is clock-independent).
-    fs.mkdirSync(native.join(store.directory, 'TEST-owned-change'));
-    const reads = withOwnerReads((read) => {
-      if (read === 0) fs.mkdirSync(native.join(store.directory, 'authority.lock-transition-v2'));
-    }, () => store.fenced(() => { callbacks++; }));
-    assert.equal(reads, 2, 'the raced owner observation is retaken once');
-    fs.rmdirSync(native.join(store.directory, 'authority.lock-transition-v2'));
-    withOwnerReads((read) => fs.mkdirSync(native.join(store.directory, `TEST-unsettled-${read}`)), () =>
-      assert.throws(() => store.fenced(() => { callbacks++; }), { code: 'hold' }));
+  const nested = () => store.fenced(() => { callbacks++; });
+  // Lock-owned changes require a fresh owner census in the nested fence (nlink is clock-independent).
+  const held = (run: () => void) => store.fenced(() => { fs.mkdirSync(child); run(); });
+  return { root, store, owner, child, gate, nested, held, callbacks: () => callbacks };
+}
+
+const OBSERVATION_ATTEMPTS = 8;
+
+test('a contender gate published during the owner read is retaken once', (t) => {
+  const f = ownerCensusFixture(t);
+  let reads = 0;
+  f.held(() => withFsHooks({ readdir: (target) => {
+    if (target === f.owner && reads++ === 0) fs.mkdirSync(f.gate);
+  } }, f.nested));
+  assert.equal(reads, 2); assert.equal(f.callbacks(), 1);
+});
+
+test('a contender gate published right after the owner scan is retaken once', (t) => {
+  const f = ownerCensusFixture(t);
+  let reads = 0, afterScan = 0;
+  // The scan's own closing lstat is the first owner lstat after its read; mutate after it, so only
+  // the post-scan owner check (assertOriginalOwner with the scanned row) can observe the change.
+  f.held(() => withFsHooks({
+    readdir: (target) => { if (target === f.owner) { reads++; afterScan = 0; } },
+    lstat: (target) => {
+      if (target === f.owner && reads === 1 && afterScan++ === 0) fs.mkdirSync(f.gate);
+    },
+  }, f.nested));
+  assert.equal(reads, 2); assert.equal(f.callbacks(), 1);
+});
+
+for (const phase of ['before-read', 'read', 'after-read'] as const) {
+  test(`a listed directory that vanishes at its ${phase} observation is retaken once`, (t) => {
+    const f = ownerCensusFixture(t);
+    let reads = 0, removed = false, childLstats = 0;
+    const remove = () => { if (!removed) { removed = true; fs.rmdirSync(f.child); } };
+    f.held(() => withFsHooks({
+      readdir: (target) => {
+        if (target === f.owner) reads++;
+        if (phase === 'before-read' && target === f.owner) remove();
+        if (phase === 'after-read' && target === f.child) remove();
+      },
+      lstat: (target) => {
+        if (phase === 'read' && target === f.child && childLstats++ === 0) remove();
+      },
+    }, f.nested));
+    assert.equal(reads, 2); assert.equal(f.callbacks(), 1);
   });
-  assert.equal(callbacks, 1, 'only the settled observation admitted its callback');
+}
+
+test('a listed gate replaced by another contender directory is retaken once', (t) => {
+  const f = ownerCensusFixture(t);
+  let reads = 0, replaced = false;
+  f.held(() => withFsHooks({ readdir: (target) => {
+    if (target === f.owner) reads++;
+    if (target === f.child && !replaced) {
+      replaced = true;
+      fs.renameSync(f.child, native.join(f.root, 'TEST-retired-gate'));
+      fs.mkdirSync(f.child);
+    }
+  } }, f.nested));
+  assert.equal(reads, 2); assert.equal(f.callbacks(), 1);
+});
+
+test('owner churn that never settles is refused after the exact attempt budget', (t) => {
+  const f = ownerCensusFixture(t);
+  let reads = 0;
+  f.held(() => withFsHooks({ readdir: (target) => {
+    if (target === f.owner) fs.mkdirSync(native.join(f.owner, `TEST-unsettled-${reads++}`));
+  } }, () => assert.throws(f.nested, { code: 'hold' })));
+  assert.equal(reads, OBSERVATION_ATTEMPTS); assert.equal(f.callbacks(), 0);
+});
+
+test('a replaced scan root is refused at once, never retaken', (t) => {
+  const f = ownerCensusFixture(t);
+  const tasks = native.join(f.root, 'tasks', 'TEST-team');
+  let reads = 0;
+  f.held(() => {
+    // A new Tasks namespace forces the full census, whose scan root is that directory.
+    fs.mkdirSync(tasks, { recursive: true });
+    withFsHooks({ readdir: (target) => {
+      if (target === tasks && reads++ === 0) {
+        fs.renameSync(tasks, native.join(f.root, 'tasks', 'TEST-replaced'));
+        fs.mkdirSync(tasks);
+      }
+    } }, () => assert.throws(f.nested, { code: 'hold' }));
+  });
+  assert.equal(reads, 1); assert.equal(f.callbacks(), 0);
+});
+
+test('a replaced lock-held owner directory is refused at once, never retaken', (t) => {
+  const f = ownerCensusFixture(t);
+  const detached = f.owner + '-detached';
+  let ownerLstats = 0;
+  f.held(() => {
+    fs.renameSync(f.owner, detached);
+    fs.mkdirSync(f.owner);
+    try {
+      withFsHooks({ lstat: (target) => { if (target === f.owner) ownerLstats++; } },
+        () => assert.throws(f.nested, { code: 'hold' }));
+    } finally {
+      fs.rmdirSync(f.owner);
+      fs.renameSync(detached, f.owner);
+    }
+  });
+  assert.equal(ownerLstats, 1, 'one observation attempt'); assert.equal(f.callbacks(), 0);
 });
