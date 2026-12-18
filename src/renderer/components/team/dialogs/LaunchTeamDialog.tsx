@@ -93,7 +93,6 @@ import { shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { collectDialogMemberProviderIds } from './defaultModelSelection';
 import { EffortLevelSelector } from './EffortLevelSelector';
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
-import { HostTeamResumeSection } from './HostTeamResumeSection';
 import {
   isHostSavedRequest,
   normalizeSavedBackendId,
@@ -298,7 +297,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const [projectsLoadRequested, setProjectsLoadRequested] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [continuationMode, setContinuationMode] = useState<'fresh' | 'resume'>('fresh');
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
   const { captureSource, submit: submitTeam } = useLaunchDialogRosterSubmission(
     effectiveTeamName,
@@ -452,8 +450,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     enabled: isLaunchMode,
     teamName: effectiveTeamName,
     projectPath: effectiveCwd,
-    mode: continuationMode,
-    onModeChange: setContinuationMode,
   });
   const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded:
@@ -833,7 +829,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     hydrationRef.current = { key: null, dirty: false, rosterDirty: false };
     setLocalError(null);
     setIsSubmitting(false);
-    setContinuationMode('fresh');
     setPrepareState('idle');
     setPrepareMessage(null);
     setPrepareWarnings([]);
@@ -1461,7 +1456,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       !open ||
       !isLaunchMode ||
       !resumeSource.canFreshPreflight ||
-      continuationMode === 'resume' ||
       !launchPreflightSelectionReady
     ) {
       prepareRequestSeqRef.current += 1;
@@ -1709,7 +1703,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   }, [
     open,
     isLaunchMode,
-    continuationMode,
     resumeSource.canFreshPreflight,
     prepareState,
     launchPreflightSelectionReady,
@@ -2006,6 +1999,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const provisioningError = isLaunchMode ? props.provisioningError : null;
   const activeError =
     localError ??
+    resumeSource.error ??
     (!isSchedule || isEditing || scheduleFormTouched ? validationErrors[0] : null) ??
     (usesSavedTeamRuntime || hostVerifiedSelection ? null : modelValidationError) ??
     provisioningError;
@@ -2060,13 +2054,12 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     // A launch started elsewhere moves to its tab. This dialog's own submit closes the dialog itself on
     // success and keeps it open with the error on failure, so a failed Host start is never hidden.
     if (!open || !effectiveTeamName || !launchInFlight || isSubmitting) return;
-    if (continuationMode === 'resume' || !resumeSource.canFreshPreflight) return;
+    if (!resumeSource.canFreshPreflight) return;
 
     openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
     closeDialog();
   }, [
     closeDialog,
-    continuationMode,
     defaultProjectPath,
     effectiveCwd,
     effectiveTeamName,
@@ -2109,6 +2102,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     formSignature: JSON.stringify(launchSubmission),
     onReady: closeDialog,
   });
+  const commitHostLaunchPlan = resumeSource.commitPlan;
+  useEffect(() => commitHostLaunchPlan(resume.plan), [commitHostLaunchPlan, resume.plan]);
 
   const handleSubmit = (): void => {
     if (gatewayBindings.error) {
@@ -2118,12 +2113,14 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
     if (resume.selected) {
+      setLocalError(null);
       void resume
         .submit()
+        .then(({ message }) => {
+          if (message) setLocalError(message);
+        })
         .catch((error: unknown) =>
-          setLocalError(
-            error instanceof Error ? error.message : 'Original Resume status unavailable.'
-          )
+          setLocalError(error instanceof Error ? error.message : 'Team launch status unavailable.')
         );
       return;
     }
@@ -2520,6 +2517,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       >
         <DialogContent
           className={isSchedule ? 'max-h-[90vh] max-w-[52rem] overflow-y-auto' : 'max-w-[52rem]'}
+          data-host-launch-plan={isLaunchMode ? resume.plan : undefined}
         >
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           <DialogHeader>
@@ -2527,7 +2525,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <DialogDescription className="text-xs">{dialogDescription}</DialogDescription>
           </DialogHeader>
           {isRelaunch ? <TeamRelaunchNotice /> : null}
-          <HostTeamResumeSection controls={resume.controls} />
 
           {/* Launch-only: Conflict warning */}
           {isLaunchMode && conflictingTeam && !conflictDismissed ? (
@@ -3100,15 +3097,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
               busy={
                 isSubmitting ||
                 queuedLaunch.queued ||
-                (resume.selected ? resume.controls.loading : launchInFlight)
+                (resume.selected ? resume.loading : launchInFlight)
               }
               submittingLabel={queuedLaunch.queued ? queuedLaunchLabel : submittingLabel}
               submitLabel={
-                resume.selected
-                  ? resume.label
-                  : canSkipPreflight()
-                    ? t('launch.actions.skipPreflightAndLaunch')
-                    : submitLabel
+                !resume.selected && canSkipPreflight()
+                  ? t('launch.actions.skipPreflightAndLaunch')
+                  : submitLabel
               }
               onClick={handleSubmitClick}
             />

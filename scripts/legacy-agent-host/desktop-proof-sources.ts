@@ -279,7 +279,6 @@ const desktopProofBaseSources = [
   'packages/task-change-ledger/src/review/storage/index.ts',
   'packages/task-change-ledger/src/review/storage/mutationPhases.ts',
   'pnpm-lock.yaml',
-  'src/renderer/components/team/dialogs/HostTeamResumeSection.tsx',
   'src/renderer/components/team/dialogs/buildLaunchDialogSubmission.ts',
   'src/renderer/components/team/dialogs/createHostTeamResume.ts',
   'src/renderer/components/team/dialogs/useHostTeamResume.ts',

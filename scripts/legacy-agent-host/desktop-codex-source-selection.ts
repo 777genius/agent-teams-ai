@@ -332,12 +332,12 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       await ui.click('button', 'original Fresh Launch dialog', 'Launch');
       const prompt = '[role="dialog"] #dialog-prompt';
       await ui.waitRead(`Boolean(document.querySelector(${literal(prompt)}))`, 'original Launch dialog');
-      await ui.waitRead(`document.querySelector('#launch-continuation-mode')?.textContent.includes('Fresh Launch')`, 'original explicit Fresh Launch mode');
       await ui.scrollTo(prompt, 'original fresh B prompt'); await ui.click(prompt, 'focus original fresh B prompt');
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, commands: ['selectAll'] });
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 4 });
       await cdp.send('Input.insertText', { text: 'CODEX_TEAM_TWO' });
       await ui.waitRead(`document.querySelector(${literal(prompt)})?.value==='CODEX_TEAM_TWO'`, 'fresh B prompt typed');
+      await ui.waitRead(`document.querySelector('[role="dialog"][data-host-launch-plan]')?.getAttribute('data-host-launch-plan')==='fresh'`, 'edited prompt applies through an ordinary Launch');
       await ui.scrollTo('[role="dialog"] button', 'original fresh B Launch team', 'Launch team');
       await ui.click('[role="dialog"] button', 'one original fresh B Launch team', 'Launch team');
       await ui.waitRead(`!document.querySelector(${literal(prompt)})`, 'fresh B dialog closes', 60000);

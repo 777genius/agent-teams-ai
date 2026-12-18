@@ -24,7 +24,7 @@ export async function runDesktopEmulatedLifecycleUi(initialCdp: UiCdpPort, optio
   let cdp = initialCdp;
   const steps: Row[] = [], commands: Row[] = [];
   const proof: Row = { status: 'INCOMPLETE', provider: 'claude', steps, commands, nativeQualification: false,
-    scope: 'Original Launch/Stop, full same-profile cold startup, explicit checkpoint Resume, Composer continuation and active/queued Quit with finite SDK peer',
+    scope: 'Original Launch/Stop, full same-profile cold startup, Launch continuing the latest checkpoint, Composer continuation and active/queued Quit with finite SDK peer',
     excluded: ['vendor inference/authentication', 'native provider qualification', 'automatic app.relaunch'] };
   if (options.originalStopOnly) {
     proof.scope = 'Original Launch, one successful SDK peer input and original Stop before automatic packaged app relaunch';
@@ -142,19 +142,14 @@ export async function runDesktopEmulatedLifecycleUi(initialCdp: UiCdpPort, optio
   const beforeRestoration = await query('team.launch.restorations.read', { launchId: capture.launchId });
   assert.deepEqual(beforeRestoration.preparations, []); assert.deepEqual(beforeRestoration.restorations, []);
   await ui.click('button', 'open original lifecycle Resume dialog', 'Launch');
-  await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] #launch-continuation-mode'))`, 'original lifecycle continuation control');
-  await ui.scrollTo('[role="dialog"] #launch-continuation-mode', 'original lifecycle continuation mode');
-  await ui.click('[role="dialog"] #launch-continuation-mode', 'open original lifecycle continuation mode');
-  await ui.click('[role="option"][data-value="resume"][aria-disabled="false"]', 'select original lifecycle Resume checkpoint');
-  await ui.scrollTo('#resume-checkpoint-alice-id', 'original lifecycle Alice checkpoint');
-  await ui.click('#resume-checkpoint-alice-id', 'open original lifecycle checkpoint choices');
-  await ui.click(`[role="option"][data-value=${literal(available.reference)}][aria-disabled="false"]`, 'select exact original lifecycle checkpoint');
-  await ui.waitRead(`document.querySelector('#resume-checkpoint-alice-id')?.textContent.trim()==='Saved checkpoint 1'`, 'explicit original lifecycle checkpoint selected');
-  await ui.scrollTo('[role="dialog"] button', 'original lifecycle Resume submit', 'Resume selected checkpoints');
-  await ui.waitRead(`[...document.querySelectorAll('[role="dialog"] button')].some(e=>e.textContent.trim()==='Resume selected checkpoints'&&!e.disabled)`, 'original lifecycle Resume ready', 90_000);
+  await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] #dialog-prompt'))`, 'original lifecycle Launch dialog');
+  await ui.waitRead(`[...document.querySelectorAll('[role="dialog"][data-host-launch-plan="resume"] button')].some(e=>['Launch team','Relaunch team'].includes(e.textContent.trim())&&!e.disabled)`, 'original lifecycle Launch continues the latest checkpoint', 90_000);
+  assert.equal(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #launch-continuation-mode, [role="dialog"] [id^="resume-checkpoint-"]'))`), false,
+    'Launch offers no checkpoint choice; it continues the latest saved checkpoint');
   proof.resumeSelectedScreenshot = await screenshot('resume-selected');
-  await ui.click('[role="dialog"] button', 'original lifecycle Resume exactly once', 'Resume selected checkpoints');
-  await ui.waitRead(`!document.querySelector('[role="dialog"] #launch-continuation-mode')`, 'original lifecycle Resume closes', 60_000);
+  await ui.scrollTo('[role="dialog"][data-host-launch-plan="resume"] button', 'original lifecycle Launch submit', ['Launch team', 'Relaunch team']);
+  await ui.click('[role="dialog"][data-host-launch-plan="resume"] button', 'original lifecycle Launch exactly once', ['Launch team', 'Relaunch team']);
+  await ui.waitRead(`!document.querySelector('[role="dialog"] #dialog-prompt')`, 'original lifecycle Launch closes', 60_000);
   const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one restored lifecycle generation');
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;
   const selectedBinding = record(active.binding);

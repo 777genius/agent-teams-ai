@@ -549,27 +549,7 @@ vi.mock('@renderer/components/ui/checkbox', () => ({
 }));
 
 vi.mock('@renderer/components/ui/combobox', () => ({
-  Combobox: (props: any) =>
-    props.id === 'launch-continuation-mode' || props.id?.startsWith('resume-checkpoint-')
-      ? React.createElement(
-          'select',
-          {
-            id: props.id,
-            value: props.value,
-            disabled: props.disabled,
-            onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
-              props.onValueChange(event.target.value),
-          },
-          React.createElement('option', { value: '' }, props.placeholder ?? 'Select'),
-          props.options.map((option: any) =>
-            React.createElement(
-              'option',
-              { key: option.value, value: option.value, disabled: option.disabled },
-              option.label
-            )
-          )
-        )
-      : React.createElement('div', null, 'combobox'),
+  Combobox: () => React.createElement('div', null, 'combobox'),
 }));
 
 vi.mock('@renderer/components/ui/dialog', () => ({
@@ -594,8 +574,13 @@ vi.mock('@renderer/components/ui/dialog', () => ({
           )
         )
       : null,
-  DialogContent: ({ children }: { children: React.ReactNode }) =>
-    React.createElement('div', null, children),
+  DialogContent: ({
+    children,
+    'data-host-launch-plan': plan,
+  }: {
+    children: React.ReactNode;
+    'data-host-launch-plan'?: string;
+  }) => React.createElement('div', { 'data-host-launch-plan': plan }, children),
   DialogTrigger: ({ children }: { children: React.ReactNode }) => children,
   DialogHeader: ({ children }: { children: React.ReactNode }) =>
     React.createElement('div', null, children),
@@ -1475,7 +1460,7 @@ describe('LaunchTeamDialog', () => {
     }
   );
   it.each([
-    'fresh',
+    'no-checkpoint',
     'unknown',
     'edited',
     'ready',
@@ -1484,13 +1469,15 @@ describe('LaunchTeamDialog', () => {
     'late-rejection',
     'delayed-bindings',
   ] as const)(
-    'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
+    'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       vi.stubGlobal('crypto', webcrypto);
       const delayedBindings = outcome === 'delayed-bindings';
       const key = 'host-team:TEST-resume-dialog';
+      const older = `cp1-${'b'.repeat(64)}`;
       const reference = `cp1-${'c'.repeat(64)}`;
+      const eligible = outcome !== 'no-checkpoint';
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
@@ -1582,17 +1569,16 @@ describe('LaunchTeamDialog', () => {
             value: {
               memberId: request.payload.memberId,
               sourceGeneration: launch.members[0].generation,
-              status: 'owner-eligible',
-              reason: 'native-backing-unverified',
+              status: eligible ? 'owner-eligible' : 'unavailable',
+              reason: eligible ? 'native-backing-unverified' : 'payload-unavailable',
               nativeBacking: 'unverified',
-              checkpoints: [
-                {
-                  checkpointId: 'TEST-checkpoint',
-                  reference,
-                  status: 'owner-eligible',
-                  reason: 'native-backing-unverified',
-                },
-              ],
+              // Capture order, oldest first.
+              checkpoints: [older, reference].map((value, index) => ({
+                checkpointId: `TEST-checkpoint-${index}`,
+                reference: value,
+                status: eligible ? 'owner-eligible' : 'unavailable',
+                reason: eligible ? 'native-backing-unverified' : 'payload-unavailable',
+              })),
             },
           };
         if (request.operation === 'team.launch.restorations.read') {
@@ -1687,25 +1673,28 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
       };
-      const choose = async (id: string, value: string) =>
-        act(async () => {
-          const select = host.querySelector<HTMLSelectElement>(`#${id}`)!;
-          select.value = value;
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          await flush();
-        });
       const button = (label: string) =>
         Array.from(host.querySelectorAll('button')).find((row) => row.textContent === label)!;
+      const launchButton = () => button('Launch team');
+      const plan = () =>
+        host.querySelector('[data-host-launch-plan]')?.getAttribute('data-host-launch-plan');
+      const operations = (operation: string) =>
+        vi
+          .mocked(api.agentBackend.invoke)
+          .mock.calls.filter(([request]) => request.operation === operation);
       try {
         await act(async () => {
           render();
           await flush();
         });
         await settle();
-        expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
-          'fresh'
+        // Nothing about checkpoints is offered: Launch itself continues the latest saved state.
+        expect(host.querySelector('#launch-continuation-mode, [id^="resume-checkpoint-"]')).toBe(
+          null
         );
-        if (outcome === 'fresh') {
+        expect(host.textContent).not.toMatch(/checkpoint/i);
+        if (outcome === 'no-checkpoint') {
+          expect(plan()).toBe('fresh');
           provisioningActivity.active = true;
           await act(async () => {
             render();
@@ -1718,17 +1707,10 @@ describe('LaunchTeamDialog', () => {
           expect(ledger.restorations).toHaveLength(0);
           return;
         }
-        await choose('launch-continuation-mode', 'resume');
-        await settle();
-        expect(button('Resume selected checkpoints').disabled).toBe(true);
-        expect(host.textContent).toContain('Saved history is checked when resuming');
-        await choose('resume-checkpoint-TEST-lead', reference);
-        await settle();
         if (delayedBindings) {
-          await choose('resume-checkpoint-TEST-alice', reference);
-          await settle();
           expect(listBindings).toHaveBeenCalled();
-          expect(button('Resume selected checkpoints').disabled).toBe(true);
+          expect(plan()).toBe('pending');
+          expect(launchButton().disabled).toBe(true);
           expect(teamRosterEditorSectionMock.lastProps?.members).toEqual([
             expect.objectContaining({ name: 'alice', providerId: 'anthropic' }),
           ]);
@@ -1737,33 +1719,46 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          expect(host.textContent).not.toContain('Settings changed. Use Fresh Launch');
-          expect(button('Resume selected checkpoints').disabled).toBe(false);
+          expect(plan()).toBe('resume');
+          expect(launchButton().disabled).toBe(false);
           expect(ledger.preparations).toHaveLength(0);
           expect(ledger.restorations).toHaveLength(0);
           expect(onLaunch).not.toHaveBeenCalled();
           expect(api.teams.replaceMembers).not.toHaveBeenCalled();
           return;
         }
-        expect(button('Resume selected checkpoints').disabled).toBe(false);
+        expect(plan()).toBe('resume');
+        expect(launchButton().disabled).toBe(false);
         if (outcome === 'edited') {
           await act(async () => {
             teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
             await flush();
           });
-          expect(button('Resume selected checkpoints').disabled).toBe(true);
-          expect(host.textContent).toContain('Settings changed. Use Fresh Launch');
+          await settle();
+          // Edited settings apply only through the ordinary launch.
+          expect(plan()).toBe('fresh');
+          expect(ledger.preparations).toHaveLength(0);
         } else {
           await act(async () => {
-            button('Resume selected checkpoints').click();
+            launchButton().click();
             await flush();
           });
           await settle();
+          expect(api.agentBackend.invoke).toHaveBeenCalledWith(
+            expect.objectContaining({
+              operation: 'runtime.restore',
+              payload: expect.objectContaining({
+                resumeId: ledger.preparations[0].resumeId,
+                reference,
+                expectedGeneration: 'TEST-source-generation',
+              }),
+            })
+          );
           if (outcome === 'pending') {
             expect(onClose).not.toHaveBeenCalled();
             expect(openTeamTab).not.toHaveBeenCalled();
-            expect(button('Check Resume status').disabled).toBe(false);
-            expect(host.textContent).toContain('Original Resume remains pending or unknown');
+            expect(launchButton().disabled).toBe(false);
+            expect(host.textContent).toContain('The team is still starting');
             await act(async () => {
               render(false);
               await flush();
@@ -1774,56 +1769,36 @@ describe('LaunchTeamDialog', () => {
             });
             await settle();
             expect(onClose).not.toHaveBeenCalled();
-            expect(button('Check Resume status').disabled).toBe(false);
+            expect(plan()).toBe('resume');
             Object.assign(launch.members[0], {
               status: 'ready',
               nativeReady: true,
               usable: true,
             });
             await act(async () => {
-              button('Check Resume status').click();
+              launchButton().click();
               await flush();
             });
             await settle();
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.resume.prepare'
-                )
-            ).toHaveLength(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'failed') {
             expect(onClose).not.toHaveBeenCalled();
             expect(openTeamTab).not.toHaveBeenCalled();
-            expect(host.textContent).toContain('Original Resume has failed members');
-            expect(host.textContent).not.toContain('Original Resume remains pending or unknown');
-            expect(button('Check Resume status').disabled).toBe(false);
+            expect(host.textContent).toContain('Some teammates failed to start');
+            expect(host.textContent).not.toContain('The team is still starting');
+            expect(launchButton().disabled).toBe(false);
             await act(async () => {
-              button('Check Resume status').click();
+              launchButton().click();
               await flush();
             });
             await settle();
-            expect(host.textContent).toContain('Original Resume has failed members');
-            expect(button('Check Resume status').disabled).toBe(false);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.resume.prepare'
-                )
-            ).toHaveLength(1);
+            expect(host.textContent).toContain('Some teammates failed to start');
+            expect(plan()).toBe('resume');
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'late-rejection') {
             expect(rejectRestore).toBeTypeOf('function');
             await act(async () => {
@@ -1835,17 +1810,10 @@ describe('LaunchTeamDialog', () => {
               await flush();
             });
             await settle();
-            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
-              'resume'
-            );
-            const statusReads = () =>
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.restorations.read'
-                ).length;
+            expect(plan()).toBe('resume');
+            const statusReads = () => operations('team.launch.restorations.read').length;
             const readsBeforeCheck = statusReads();
-            const statusButton = button('Check Resume status');
+            const statusButton = launchButton();
             expect(statusButton.disabled).toBe(false);
             deferNextStatus = true;
             await act(async () => {
@@ -1855,7 +1823,6 @@ describe('LaunchTeamDialog', () => {
             });
             expect(statusReads()).toBe(readsBeforeCheck + 1);
             expect(releaseStatus).toBeTypeOf('function');
-            expect(host.textContent).toContain('Reading original Resume status');
             expect(statusButton.disabled).toBe(true);
             await act(async () => {
               rejectRestore!(new Error('TEST obsolete Restore transport rejection'));
@@ -1863,7 +1830,6 @@ describe('LaunchTeamDialog', () => {
             });
             await settle();
             expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(host.textContent).toContain('Reading original Resume status');
             expect(statusButton.disabled).toBe(true);
             await act(async () => {
               releaseStatus!();
@@ -1875,42 +1841,22 @@ describe('LaunchTeamDialog', () => {
             expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
             expect(onClose).not.toHaveBeenCalled();
             expect(openTeamTab).not.toHaveBeenCalled();
-            expect(button('Check Resume status').disabled).toBe(false);
+            expect(launchButton().disabled).toBe(false);
             await act(async () => {
-              button('Check Resume status').click();
+              launchButton().click();
               await flush();
             });
             await settle();
             expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
             expect(statusReads()).toBe(readsBeforeCheck + 2);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.resume.prepare'
-                )
-            ).toHaveLength(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'ready') {
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(ledger.preparations[0].rosterRevision).toBe('TEST-original-roster');
           } else {
-            expect(button('Check Resume status').disabled).toBe(false);
-            expect(api.agentBackend.invoke).toHaveBeenCalledWith(
-              expect.objectContaining({
-                operation: 'runtime.restore',
-                payload: expect.objectContaining({
-                  resumeId: ledger.preparations[0].resumeId,
-                  reference,
-                  expectedGeneration: 'TEST-source-generation',
-                }),
-              })
-            );
+            expect(launchButton().disabled).toBe(false);
             const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
             await act(async () => {
               render(false);
@@ -1921,20 +1867,14 @@ describe('LaunchTeamDialog', () => {
               await flush();
             });
             await settle();
-            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
-              'resume'
-            );
+            expect(plan()).toBe('resume');
             await act(async () => {
-              button('Check Resume status').click();
+              launchButton().click();
               await flush();
             });
             await settle();
             expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(freshChecks);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
           }
         }
         expect(api.teams.replaceMembers).not.toHaveBeenCalled();

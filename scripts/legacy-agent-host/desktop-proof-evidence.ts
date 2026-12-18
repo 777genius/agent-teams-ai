@@ -214,7 +214,7 @@ export async function desktopProofEvidence(options: {
                                 : mode === 'create-config-ui'
                                   ? 'Original CreateTeamDialog save-only controls through Main/Host registry, canonical Team navigation, product readback and real renderer reload; no native agent launch'
                                   : mode === 'native-resume-ui'
-                                    ? 'Original Launch/Stop/reload/explicit Resume checkpoint/Composer Send/Stop controls, same product launch with a new technical generation, exact retained native history and actual SDK localhost inference'
+                                    ? 'Original Launch/Stop/reload/Launch continuing the latest checkpoint/Composer Send/Stop controls, same product launch with a new technical generation, exact retained native history and actual SDK localhost inference'
                                     : mode === 'native-relaunch-ui'
                                       ? 'Two fresh runs of the same captured Host Team via original Launch/Stop/reload/Launch controls, distinct native conversations and retained product Task/replies; actual SDK localhost inference'
                                       : mode === 'native-launch-ui'
