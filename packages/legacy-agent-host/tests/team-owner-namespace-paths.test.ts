@@ -170,3 +170,38 @@ test('real namespace reads still refuse missing directories, files and a late ne
   store.fenced(() => { callbacks++; });
   assert.equal(callbacks, 2, 'only the two freshly valid namespace callbacks ran');
 });
+
+test('an owner census that races an authority-lock contender is retaken, while unsettled churn is refused', (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(native.join(tmpdir(), 'TEST-namespace-race-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'TEST-team');
+  const saved = fs.readdirSync;
+  // A contender publishes its gate directory while the owner directory is being read.
+  const withOwnerReads = (onOwnerRead: (read: number) => void, run: () => void) => {
+    let read = 0;
+    Object.assign(fs, { readdirSync: ((target: fs.PathLike, options?: unknown) => {
+      const entries = (saved as (target: fs.PathLike, options?: unknown) => unknown)(target, options);
+      if (target === store.directory) onOwnerRead(read++);
+      return entries;
+    }) as typeof fs.readdirSync });
+    syncBuiltinESMExports();
+    try { run(); } finally {
+      Object.assign(fs, { readdirSync: saved });
+      syncBuiltinESMExports();
+    }
+    return read;
+  };
+  let callbacks = 0;
+  store.fenced(() => {
+    // Lock-owned changes require a fresh owner census in the nested fence (nlink is clock-independent).
+    fs.mkdirSync(native.join(store.directory, 'TEST-owned-change'));
+    const reads = withOwnerReads((read) => {
+      if (read === 0) fs.mkdirSync(native.join(store.directory, 'authority.lock-transition-v2'));
+    }, () => store.fenced(() => { callbacks++; }));
+    assert.equal(reads, 2, 'the raced owner observation is retaken once');
+    fs.rmdirSync(native.join(store.directory, 'authority.lock-transition-v2'));
+    withOwnerReads((read) => fs.mkdirSync(native.join(store.directory, `TEST-unsettled-${read}`)), () =>
+      assert.throws(() => store.fenced(() => { callbacks++; }), { code: 'hold' }));
+  });
+  assert.equal(callbacks, 1, 'only the settled observation admitted its callback');
+});
