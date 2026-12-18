@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "De achtergrondservice voor teams is gestopt",
-      "message": "Klik op ‘Opnieuw starten’ om het teamwerk voort te zetten vanaf de opgeslagen status.",
+      "message": "Klik op ‘Opnieuw starten’ om de service terug te halen. Teams gaan niet vanzelf verder: start ze opnieuw na de herstart. Eerder gestarte agents kunnen hun werk nog aan het afronden zijn.",
       "restart": "Opnieuw starten",
       "restartFailed": "De achtergrondservice kon niet opnieuw worden gestart. Probeer het opnieuw of start de app opnieuw."
     },

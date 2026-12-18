@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "El servicio de equipos en segundo plano se detuvo",
-      "message": "Pulsa «Reiniciar» para continuar el trabajo de los equipos desde el estado guardado.",
+      "message": "Pulsa «Reiniciar» para recuperarlo. Los equipos no se reanudan solos: vuelve a iniciarlos después del reinicio. Los agentes iniciados antes pueden seguir terminando su trabajo.",
       "restart": "Reiniciar",
       "restartFailed": "No se pudo reiniciar el servicio en segundo plano. Inténtalo de nuevo o reinicia la aplicación."
     },

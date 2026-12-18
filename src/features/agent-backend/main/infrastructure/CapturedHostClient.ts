@@ -44,6 +44,7 @@ import {
   acceptCapturedHostFrame,
   isHostProtocolRecord as isRecord,
 } from './acceptCapturedHostFrame';
+import { capturedHostEnded } from './CapturedHostClientState';
 import { CapturedHostNotificationBuffer } from './CapturedHostNotificationBuffer';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import { captureReviewFlowDefaultsEnvironment } from './CapturedReviewFlowOptions';
@@ -130,9 +131,10 @@ export class CapturedHostClient {
   }
 
   recoveryState(owner: HostCustodyOwner | undefined): 'ready' | 'closed' | 'held' {
-    if (this.nativeOwner !== owner || (this.child?.pid ?? 0) <= 0) return 'held';
+    if (this.nativeOwner !== owner) return 'held';
     if (this.ready && !this.sealed && !this.quiescing) return 'ready';
-    return this.exited && this.sealed && this.nativeAbort.signal.aborted ? 'closed' : 'held';
+    const ended = capturedHostEnded(this.child, !!this.startPromise, this.exited, this.quiescing);
+    return ended && this.sealed && this.nativeAbort.signal.aborted ? 'closed' : 'held';
   }
 
   start(): Promise<HostHandshake> {
@@ -193,7 +195,8 @@ export class CapturedHostClient {
         true,
         handshakeRemaining
       );
-      const handshake = this.validateHandshake(result);
+      const { handshake, limits } = validateCapturedHostHandshake(result, this.profile);
+      this.limits = limits;
       if (this.nativeOwner) await this.bindNative(handshake);
       remainingHostStartup(this.profile, this.startupRemainingMs);
       if (this.sealed || this.quiescing)
@@ -207,12 +210,6 @@ export class CapturedHostClient {
       this.fail(safe);
       throw safe;
     }
-  }
-
-  private validateHandshake(result: JsonValue): HostHandshake {
-    const { handshake, limits } = validateCapturedHostHandshake(result, this.profile);
-    this.limits = limits;
-    return handshake;
   }
 
   request(

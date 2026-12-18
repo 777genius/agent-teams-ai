@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Usługa zespołów działająca w tle zatrzymała się",
-      "message": "Kliknij „Uruchom ponownie”, aby kontynuować pracę zespołów od zapisanego stanu.",
+      "message": "Kliknij „Uruchom ponownie”, aby ją przywrócić. Zespoły nie wznowią pracy same: po ponownym uruchomieniu uruchom je jeszcze raz. Agenci uruchomieni wcześniej mogą jeszcze kończyć swoją pracę.",
       "restart": "Uruchom ponownie",
       "restartFailed": "Nie udało się ponownie uruchomić usługi w tle. Spróbuj jeszcze raz lub uruchom ponownie aplikację."
     },

@@ -4609,7 +4609,7 @@ export default interface Resources {
         "notFound": "The team settings could not be found"
       },
       "hostUnavailable": {
-        "message": "Press Restart to continue team work from the saved state.",
+        "message": "Press Restart to bring it back. Teams do not resume on their own: launch them again after the restart. Agents started earlier may still be finishing their work.",
         "restart": "Restart",
         "restartFailed": "Could not restart the background service. Try again, or restart the app.",
         "title": "The background team service stopped"

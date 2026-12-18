@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Il servizio dei team in background si è arrestato",
-      "message": "Premi «Riavvia» per riprendere il lavoro dei team dallo stato salvato.",
+      "message": "Premi «Riavvia» per ripristinarlo. I team non riprendono da soli: avviali di nuovo dopo il riavvio. Gli agenti avviati in precedenza potrebbero ancora completare il loro lavoro.",
       "restart": "Riavvia",
       "restartFailed": "Impossibile riavviare il servizio in background. Riprova o riavvia l’app."
     },

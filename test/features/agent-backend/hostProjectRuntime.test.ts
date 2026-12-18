@@ -117,6 +117,10 @@ describe('logical Host runtime controls retain original physical histories', () 
     await expect(f.api.stop(f.key)).rejects.toMatchObject(stopped);
     await expect(f.api.processAlive(f.key)).rejects.toMatchObject(stopped);
     expect(f.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
+    // After the explicit restart the same Stop reaches the Host normally.
+    for (const binding of f.bindings) delete binding.hostState;
+    await f.api.stop(f.key);
+    expect(f.events.filter(event => event.startsWith('runtime.stop:'))).toHaveLength(2);
   });
 
   it('folds child liveness into the logical selection without inventing a logical native run', async () => {

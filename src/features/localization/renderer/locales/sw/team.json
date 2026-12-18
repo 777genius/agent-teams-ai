@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Huduma ya timu ya chinichini imesimama",
-      "message": "Bonyeza “Anzisha upya” ili kuendelea na kazi ya timu kutoka hali iliyohifadhiwa.",
+      "message": "Bonyeza “Anzisha upya” ili kuirejesha. Timu haziendelei zenyewe: ziendeshe tena baada ya kuanzisha upya. Mawakala walioanzishwa awali huenda bado wanamalizia kazi yao.",
       "restart": "Anzisha upya",
       "restartFailed": "Imeshindikana kuanzisha upya huduma ya chinichini. Jaribu tena au anzisha upya programu."
     },

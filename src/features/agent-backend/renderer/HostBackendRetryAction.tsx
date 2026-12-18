@@ -69,6 +69,17 @@ export function withoutStoppedHostRuntime<T extends { isAlive?: boolean }>(
   return next;
 }
 
+/** Same rule for the per-team cache; an unchanged cache keeps its identity. */
+export function withoutStoppedHostCache<T extends { isAlive?: boolean }>(
+  cache: Record<string, T>,
+  teamName: string,
+  error: unknown
+): Record<string, T> {
+  const cached = cache[teamName];
+  const next = cached && withoutStoppedHostRuntime(cached, error);
+  return next === cached ? cache : { ...cache, [teamName]: next };
+}
+
 function recoveryResult(value: unknown): BackendHostRecoveryResult {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !('phase' in value))
     throw new Error('Invalid Host recovery result');

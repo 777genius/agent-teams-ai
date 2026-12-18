@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Arka plandaki ekip hizmeti durdu",
-      "message": "Ekip çalışmasına kaydedilmiş durumdan devam etmek için “Yeniden başlat”a basın.",
+      "message": "Geri getirmek için “Yeniden başlat”a basın. Ekipler kendiliğinden devam etmez: yeniden başlatmadan sonra onları tekrar başlatın. Daha önce başlatılan ajanlar işlerini hâlâ bitiriyor olabilir.",
       "restart": "Yeniden başlat",
       "restartFailed": "Arka plan hizmeti yeniden başlatılamadı. Tekrar deneyin veya uygulamayı yeniden başlatın."
     },

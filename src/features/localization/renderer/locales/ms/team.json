@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Perkhidmatan pasukan latar belakang telah berhenti",
-      "message": "Tekan “Mula semula” untuk meneruskan kerja pasukan daripada keadaan yang disimpan.",
+      "message": "Tekan “Mula semula” untuk memulihkannya. Pasukan tidak akan menyambung sendiri: lancarkan semula selepas dimulakan semula. Ejen yang dimulakan lebih awal mungkin masih menyelesaikan kerja mereka.",
       "restart": "Mula semula",
       "restartFailed": "Perkhidmatan latar belakang tidak dapat dimulakan semula. Cuba lagi atau mulakan semula aplikasi."
     },

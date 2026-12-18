@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Dịch vụ nhóm chạy nền đã dừng",
-      "message": "Nhấn “Khởi động lại” để tiếp tục công việc của nhóm từ trạng thái đã lưu.",
+      "message": "Nhấn “Khởi động lại” để khôi phục dịch vụ. Các nhóm sẽ không tự tiếp tục: hãy chạy lại chúng sau khi khởi động lại. Các tác nhân đã chạy trước đó có thể vẫn đang hoàn tất công việc.",
       "restart": "Khởi động lại",
       "restartFailed": "Không thể khởi động lại dịch vụ chạy nền. Hãy thử lại hoặc khởi động lại ứng dụng."
     },

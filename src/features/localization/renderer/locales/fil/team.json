@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Huminto ang background na serbisyo ng mga team",
-      "message": "Pindutin ang “I-restart” para ituloy ang trabaho ng mga team mula sa naka-save na estado.",
+      "message": "Pindutin ang “I-restart” para ibalik ito. Hindi kusang magpapatuloy ang mga team: patakbuhin muli ang mga ito pagkatapos ng restart. Maaaring tinatapos pa ng mga naunang sinimulang agent ang kanilang trabaho.",
       "restart": "I-restart",
       "restartFailed": "Hindi ma-restart ang background na serbisyo. Subukan muli o i-restart ang app."
     },

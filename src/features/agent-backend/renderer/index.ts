@@ -30,6 +30,7 @@ export {
   HostBackendRetryAction,
   isHostReadUnavailable,
   isHostTeamSelection,
+  withoutStoppedHostCache,
   withoutStoppedHostRuntime,
 } from './HostBackendRetryAction';
 export { captureHostProjectFamily } from './hostProjectBindings';

@@ -180,7 +180,11 @@ export class BackendOwnerRouter {
     return registered.hostUnavailable === true;
   }
 
-  /** Display state only; it grants no admission. Recovery remains the explicit `recover` path. */
+  /**
+   * Display state only; it grants no admission. Recovery remains the explicit `recover` path.
+   * Reading is not side-effect free: it records an observed unexpected close once (seals the owner
+   * as `host-unavailable`), exactly as the next request or restart would.
+   */
   ownerAvailability(owner: BackendOwnerRef): 'available' | 'host-unavailable' | 'unavailable' {
     const registered = this.owners.get(ownerKey(owner));
     if (this.sealed || !registered || registered.closing) return 'unavailable';

@@ -2,6 +2,7 @@ import {
   hostProjectProgressOwners,
   hostProvisioningMemberSnapshot,
   isHostReadUnavailable,
+  withoutStoppedHostCache,
   withoutStoppedHostRuntime,
 } from '@features/agent-backend/renderer';
 import {
@@ -3085,6 +3086,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         set({
           selectedTeamLoading: false,
           selectedTeamData: withoutStoppedHostRuntime(existingSelectedTeamData, message),
+          teamDataCacheByName: withoutStoppedHostCache(
+            get().teamDataCacheByName,
+            teamName,
+            message
+          ),
           selectedTeamError: isHostReadUnavailable(teamName, message, isElectronMode())
             ? message
             : null,
@@ -3341,6 +3347,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           selectedTeamLoading: false,
           selectedTeamData:
             state.selectedTeamData && withoutStoppedHostRuntime(state.selectedTeamData, msg),
+          teamDataCacheByName: withoutStoppedHostCache(state.teamDataCacheByName, teamName, msg),
           selectedTeamError: isHostReadUnavailable(teamName, msg, isElectronMode()) ? msg : null,
         }));
         return;

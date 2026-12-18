@@ -5,11 +5,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
 import { hostUnavailableError } from '../../../src/features/agent-backend/contracts/connections';
+import { createHostTeamsApi } from '../../../src/features/agent-backend/renderer/createHostTeamsApi';
 import {
   HostBackendRetryAction,
   isHostReadUnavailable,
   withoutStoppedHostRuntime,
 } from '../../../src/features/agent-backend/renderer/HostBackendRetryAction';
+
+import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
+import type {
+  AgentBackendApi,
+  BackendOperationRequest,
+} from '../../../src/features/agent-backend/contracts/operations';
+import type { TeamsAPI } from '../../../src/shared/types/api';
 
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({ t: (key: string) => key }),
@@ -159,4 +167,55 @@ it('classifies the stopped Host error on every platform and hides stale Running 
   const data = { teamName, isAlive: true };
   expect(withoutStoppedHostRuntime(data, stoppedError)).toEqual({ teamName });
   expect(withoutStoppedHostRuntime(data, 'Host team read busy')).toBe(data);
+});
+
+it('refuses Delete forever before dispatch while the Host is stopped and runs it after a restart', async () => {
+  const revision = 'a'.repeat(64);
+  const binding: BackendConnectionSnapshot['bindings'][number] = {
+    handle: { handleId: 'TEST-original' },
+    label: 'TEST team',
+    members: [],
+    hostState: 'host-unavailable',
+  };
+  const backend = {
+    getConnections: vi.fn(() =>
+      Promise.resolve(structuredClone({ state: 'ready' as const, bindings: [binding] }))
+    ),
+    invoke: vi.fn((request: BackendOperationRequest) =>
+      Promise.resolve(
+        request.operation === 'team.lifecycle.read'
+          ? {
+              ok: true,
+              value: {
+                kind: 'team_lifecycle',
+                revision,
+                deletedAt: '2026-12-18T00:00:00.000Z',
+                cleanupPending: false,
+              },
+            }
+          : {
+              ok: true,
+              value: {
+                kind: 'team_purge',
+                commandId: request.commandId,
+                transactionId: '70b7498f-f097-428c-ad20-b8d8d6a93510',
+                phase: 'deleted',
+              },
+            }
+      )
+    ),
+  };
+  const api = createHostTeamsApi({} as TeamsAPI, backend as unknown as AgentBackendApi);
+  await expect(api.permanentlyDeleteTeam(teamName)).rejects.toMatchObject({
+    code: 'host-unavailable',
+    outcome: 'not-dispatched',
+  });
+  expect(backend.invoke).not.toHaveBeenCalled();
+  // After the explicit restart the owner is available again; the same action now proceeds.
+  delete binding.hostState;
+  await api.permanentlyDeleteTeam(teamName);
+  expect(backend.invoke.mock.calls.map(([request]) => request.operation)).toEqual([
+    'team.lifecycle.read',
+    'team.lifecycle.purge',
+  ]);
 });

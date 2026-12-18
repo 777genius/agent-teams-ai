@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Layanan tim di latar belakang berhenti",
-      "message": "Tekan “Mulai ulang” untuk melanjutkan pekerjaan tim dari status yang tersimpan.",
+      "message": "Tekan “Mulai ulang” untuk memulihkannya. Tim tidak berlanjut sendiri: jalankan lagi setelah dimulai ulang. Agen yang dijalankan sebelumnya mungkin masih menyelesaikan pekerjaannya.",
       "restart": "Mulai ulang",
       "restartFailed": "Layanan latar belakang tidak dapat dimulai ulang. Coba lagi atau mulai ulang aplikasi."
     },

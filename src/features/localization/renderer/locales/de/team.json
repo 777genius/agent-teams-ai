@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Der Hintergrunddienst für Teams wurde beendet",
-      "message": "Klicken Sie auf „Neu starten“, um die Teamarbeit ab dem gespeicherten Stand fortzusetzen.",
+      "message": "Klicken Sie auf „Neu starten“, um ihn wiederherzustellen. Teams laufen nicht von selbst weiter: Starten Sie sie nach dem Neustart erneut. Zuvor gestartete Agenten beenden möglicherweise noch ihre Arbeit.",
       "restart": "Neu starten",
       "restartFailed": "Der Hintergrunddienst konnte nicht neu gestartet werden. Versuchen Sie es erneut oder starten Sie die App neu."
     },

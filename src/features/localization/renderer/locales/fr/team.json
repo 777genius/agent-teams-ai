@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Le service d’équipes en arrière-plan s’est arrêté",
-      "message": "Cliquez sur « Redémarrer » pour reprendre le travail des équipes à partir de l’état enregistré.",
+      "message": "Cliquez sur « Redémarrer » pour le rétablir. Les équipes ne reprennent pas d’elles-mêmes : relancez-les après le redémarrage. Les agents lancés auparavant peuvent encore être en train de terminer leur travail.",
       "restart": "Redémarrer",
       "restartFailed": "Impossible de redémarrer le service en arrière-plan. Réessayez ou redémarrez l’application."
     },

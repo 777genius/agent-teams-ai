@@ -700,6 +700,8 @@ async function posixRecoveryFixture() {
   await router.startOwner(original);
   let selected = original.client;
   const created: CapturedHostClient[] = [];
+  // Simulates a candidate that fails before any process exists (startup budget already spent).
+  let failBeforeSpawn = false;
   const source: Parameters<BackendOwnerRouter['recover']>[1] = {
     owner: { ownerId: original.ownerId, revision: original.revision },
     scope,
@@ -708,7 +710,11 @@ async function posixRecoveryFixture() {
       assertCurrent();
     },
     create(remaining) {
-      const candidate = new CapturedHostClient(original.client.profile, undefined, remaining);
+      const candidate = new CapturedHostClient(
+        original.client.profile,
+        undefined,
+        failBeforeSpawn ? () => 0 : remaining
+      );
       created.push(candidate);
       return candidate;
     },
@@ -739,7 +745,19 @@ async function posixRecoveryFixture() {
     ).rejects.toMatchObject({ outcome: 'unknown' });
     await closed;
   };
-  return { router, original, handle, created, capture, start, lose, current: () => selected };
+  return {
+    router,
+    original,
+    handle,
+    created,
+    capture,
+    start,
+    lose,
+    current: () => selected,
+    failNextBeforeSpawn: (value: boolean) => {
+      failBeforeSpawn = value;
+    },
+  };
 }
 
 it('marks an unexpectedly closed POSIX Host owner host-unavailable and restarts it only on request', async () => {
@@ -786,6 +804,40 @@ it('marks an unexpectedly closed POSIX Host owner host-unavailable and restarts 
   // The restarted client is observed too: a second unexpected close is again restartable.
   await f.lose(f.created[0]);
   expect(f.router.ownerAvailability(f.original)).toBe('host-unavailable');
+});
+
+it('keeps a restart that failed before spawning a Host restartable, and a retry succeeds', async () => {
+  const f = await posixRecoveryFixture();
+  await f.lose(f.original.client);
+  f.failNextBeforeSpawn(true);
+  const first = await f.capture('TEST-failed-restart');
+  if (first.phase !== 'captured') throw new Error('TEST restart capability missing');
+  await expect(f.start('TEST-failed-restart', first.capability)).rejects.toMatchObject({
+    code: 'hold',
+  });
+  expect(f.created).toHaveLength(1);
+  // The failed candidate never had a process: it is closed, not held forever.
+  expect(Object.getOwnPropertyDescriptor(f.created[0], 'child')?.value).toBeUndefined();
+  expect(f.created[0]?.recoveryState(undefined)).toBe('closed');
+  expect(f.router.ownerAvailability(f.original)).toBe('host-unavailable');
+  f.failNextBeforeSpawn(false);
+  const retry = await f.capture('TEST-retry');
+  if (retry.phase !== 'captured') throw new Error('TEST retry capability missing');
+  await expect(f.start('TEST-retry', retry.capability)).resolves.toEqual({ phase: 'ready' });
+  expect(f.created).toHaveLength(2);
+  expect(f.router.ownerAvailability(f.original)).toBe('available');
+});
+
+it('lets one of two concurrent restarts win and answers the other window ready', async () => {
+  const f = await posixRecoveryFixture();
+  await f.lose(f.original.client);
+  const a = await f.capture('TEST-window-A');
+  if (a.phase !== 'captured') throw new Error('TEST restart capability missing');
+  // A second window cannot start a parallel restart of the same owner.
+  await expect(f.capture('TEST-window-B')).rejects.toMatchObject({ code: 'hold' });
+  await expect(f.start('TEST-window-A', a.capability)).resolves.toEqual({ phase: 'ready' });
+  await expect(f.capture('TEST-window-B-again')).resolves.toEqual({ phase: 'ready' });
+  expect(f.created).toHaveLength(1);
 });
 
 it('never treats an owner shutdown as host-unavailable or restartable', async () => {

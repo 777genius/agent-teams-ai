@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "O serviço de equipes em segundo plano parou",
-      "message": "Clique em “Reiniciar” para continuar o trabalho das equipes a partir do estado salvo.",
+      "message": "Clique em “Reiniciar” para restaurá-lo. As equipes não retomam sozinhas: inicie-as novamente após o reinício. Agentes iniciados antes ainda podem estar concluindo o trabalho.",
       "restart": "Reiniciar",
       "restartFailed": "Não foi possível reiniciar o serviço em segundo plano. Tente novamente ou reinicie o aplicativo."
     },

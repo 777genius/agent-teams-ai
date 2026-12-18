@@ -444,7 +444,7 @@
     },
     "hostUnavailable": {
       "title": "Serviciul de echipe din fundal s-a oprit",
-      "message": "Apăsați „Repornește” pentru a continua lucrul echipelor de la starea salvată.",
+      "message": "Apăsați „Repornește” pentru a-l readuce. Echipele nu își reiau singure lucrul: porniți-le din nou după repornire. Agenții porniți anterior pot fi încă în curs de a-și termina munca.",
       "restart": "Repornește",
       "restartFailed": "Serviciul din fundal nu a putut fi repornit. Încercați din nou sau reporniți aplicația."
     },
