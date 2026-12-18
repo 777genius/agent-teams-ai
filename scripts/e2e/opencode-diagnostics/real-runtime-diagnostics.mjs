@@ -530,7 +530,7 @@ const selectionPhases = new Set([
   'launcher',
 ]);
 const integer = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2 ** 40;
-const callerFrame = /^(?:<anon>|<other>|[A-Za-z_$][\w$.<>]{0,79})$/;
+const callerFrame = /^(?:<other>|[A-Za-z_$][\w$.<>]{0,95})$/;
 /** Closed sampled guard call sites: a known phase, plain function names and a sample count. */
 function projectCallers(raw) {
   if (!Array.isArray(raw) || raw.length > 3) return;
