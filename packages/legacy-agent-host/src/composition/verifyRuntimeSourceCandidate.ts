@@ -18,6 +18,7 @@ import type {
   ManagementCommandStore,
   StoredRuntimeSourceCommand,
 } from '../management/commandRecords.js';
+import { verificationInterval } from '../adapters/fs/verificationPass.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeed.js';
 import type { RuntimeSourceGrant } from './runtimeSourceContracts.js';
@@ -113,6 +114,7 @@ export function readRuntimeSourceFamilyOriginals(options: {
     }
     family.assertCurrent();
   };
+  verificationInterval(); // The inventory's closing check observes the authority itself.
   family.assertCurrent();
   return { family, records, commands, tail: tails[0], assertReleased };
 }

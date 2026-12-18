@@ -21,6 +21,7 @@ import { ManagementCommandError } from '../../management/commandRecords.js';
 import { deriveProtectedMaterialFingerprint } from '../../management/deriveProtectedMaterialFingerprint.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
 import { secretFingerprintKdfSchema, secretFingerprintsEqual } from '../../management/secretFingerprint.js';
+import { passCheck, verificationInterval } from '../fs/verificationPass.js';
 
 import type { Node as JsoncNode, ParseError } from 'jsonc-parser';
 import type {
@@ -393,9 +394,10 @@ export class PreparedOpenCodeConfigurationSource {
       if (!ownerCurrent() || !unchanged() || !captured.isCurrent()) changed();
       if (!ownerCurrent() || !unchanged()) changed();
     };
+    // assertPreparing is foreign: the closing check after it never joins an earlier observation.
     const current = () => {
       stable();
-      try { checkVoid(assertPreparing); } finally { stable(); }
+      try { checkVoid(assertPreparing); } finally { verificationInterval(); stable(); }
     };
     current();
     const proof = await deriveProtectedMaterialFingerprint(material, originalDescriptor, current);
@@ -427,17 +429,22 @@ export class PreparedOpenCodeConfigurationSource {
     if (typeof this !== 'object' || this === null || !(#source in this) ||
         !managementValuesEqual(inputValue(raw), this.#input) ||
         !managementValuesEqual(expected, this.#reference) || scope !== this.#reference.scope) changed();
-    const current = () => {
+    // One verdict per verification pass; outside a pass every call observes again. Both
+    // #assertCurrent() calls read the original files physically, before and after the owner check.
+    const current = (): void => passCheck(current, () => {
       this.#assertCurrent();
       if (!ownerCurrent() || !managementValuesEqual(inputValue(raw), this.#input) ||
           !managementValuesEqual(expected, this.#reference)) changed();
       this.#assertCurrent();
       if (!managementValuesEqual(inputValue(raw), this.#input) ||
           !managementValuesEqual(expected, this.#reference)) changed();
-    };
+    });
     const isCurrent = () => { try { current(); return true; } catch { return false; } };
-    if (inspectCaptured !== undefined) current();
-    inspectCaptured?.(this.#source.read());
+    if (inspectCaptured !== undefined) {
+      current();
+      inspectCaptured(this.#source.read());
+      verificationInterval(); // Foreign inspection: the closing check observes the originals again.
+    }
     current();
     return Object.freeze({
       reference: structuredClone(this.#reference),

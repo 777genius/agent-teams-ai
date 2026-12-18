@@ -132,6 +132,37 @@ export function passGuard(owner: object, run: () => void): void {
   row.set(GUARD, true);
 }
 
+/**
+ * A composite guard entry: it opens (or joins) one pass and is shared there by passGuard. A refusal
+ * ends the pass memo, so nothing observed before it, including another composite verdict, is reused
+ * after it.
+ */
+export function passCheck(owner: object, check: () => void): void {
+  withVerificationPass(() => {
+    try {
+      passGuard(owner, check);
+    } catch (error) {
+      noteVerificationFailure();
+      throw error;
+    }
+  });
+}
+
+const notCurrent = Symbol('not-current');
+
+/** The boolean form of passCheck: only `true` is shared; `false` or a throw is a refusal. */
+export function passCurrent(owner: object, current: () => boolean): boolean {
+  try {
+    passCheck(owner, () => {
+      if (current() !== true) throw notCurrent;
+    });
+    return true;
+  } catch (error) {
+    if (error === notCurrent) return false;
+    throw error;
+  }
+}
+
 /** In-process writes to authority originals (Runtime session journals excluded). */
 let originalWrites = 0;
 

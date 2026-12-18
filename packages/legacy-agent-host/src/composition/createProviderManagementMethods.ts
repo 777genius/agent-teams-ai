@@ -31,7 +31,7 @@ import type {
   CredentialTarget,
   CredentialProgressWriter,
 } from '../management/CredentialCommandOwner.js';
-
+import { passCheck } from '../adapters/fs/verificationPass.js';
 import type { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
 
 import type {
@@ -555,10 +555,10 @@ export async function readProviderV2Catalog(
     );
     if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
     const preparedTarget = ports.targets.current(profile);
-    const current = () => {
-      try {
-        ports.assertCurrent();
-        preparedTarget.assertMatches(ports.select(input.profileId, input.configRevision));
+    const current = (): boolean => {
+      try { // One owner verdict per verification pass: every nested V2 guard calls it.
+        passCheck(current, () => { ports.assertCurrent();
+          preparedTarget.assertMatches(ports.select(input.profileId, input.configRevision)); });
         return true;
       } catch {
         return false;

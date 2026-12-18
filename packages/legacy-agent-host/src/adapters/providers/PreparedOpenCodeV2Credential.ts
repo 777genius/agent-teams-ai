@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementValuesEqual } from '../../management/identity.js';
+import { withVerificationPass } from '../fs/verificationPass.js';
 import { secretFingerprintKdfSchema, secretFingerprintsEqual } from '../../management/secretFingerprint.js';
 import { capturedOpenCodeV2KeysEqual, deriveCapturedOpenCodeV2Credential } from './OpenCodeV2CredentialScope.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
@@ -60,6 +61,10 @@ export class PreparedOpenCodeV2Credential {
   }
 
   isCurrent(): boolean {
+    return withVerificationPass(() => this.#isCurrent());
+  }
+
+  #isCurrent(): boolean {
     if (this.#lost) return false;
     try {
       this.assertOriginal();
@@ -88,9 +93,11 @@ export class PreparedOpenCodeV2Credential {
   }
 
   assertMatches(capture: CapturedOpenCodeV2Key): void {
-    if (!this.isCurrent() || !capturedOpenCodeV2KeysEqual(this.#capture, capture))
-      return held();
-    capture.readKey();
-    if (!this.isCurrent()) return held();
+    withVerificationPass(() => {
+      if (!this.isCurrent() || !capturedOpenCodeV2KeysEqual(this.#capture, capture))
+        return held();
+      capture.readKey();
+      if (!this.isCurrent()) return held();
+    });
   }
 }

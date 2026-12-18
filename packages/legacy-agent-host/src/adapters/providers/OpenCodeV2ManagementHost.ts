@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createOpenCodeV2OwnedSessionClient, createOpenCodeV2CredentialClient } from '@agent-teams/provider-implementations/opencode';
 
 import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2Environment.js';
+import { withVerificationPass } from '../fs/verificationPass.js';
 import { managementDigest } from '../../management/identity.js';
 import { openCodeManagementProfileSchema } from '../../management/profile.js';
 import { OpenCodeManagementError } from './OpenCodeManagementHost.js';
@@ -144,8 +145,10 @@ export class OpenCodeV2ManagementHost {
     } catch { return false; }
   }
 
+  /** One verification pass: its nested owner, source and credential guards share each original. */
   private current(): boolean {
-    return this.selectionCurrent() && (this.catalogCredential?.isCurrent() ?? this.configuration.isCurrent());
+    return withVerificationPass(() => this.selectionCurrent() &&
+      (this.catalogCredential?.isCurrent() ?? this.configuration.isCurrent()));
   }
 
   matchesCatalog(providerId: string | undefined): boolean {

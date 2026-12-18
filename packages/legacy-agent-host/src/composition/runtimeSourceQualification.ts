@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, read, realpathSync } from 'node:fs';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { verifyOpenCodeV2EmbeddedGraph } from '../adapters/providers/OpenCodeV2EmbeddedGraph.js';
 import {
   captureOpenCodeConfigurationSource,
@@ -226,8 +227,11 @@ export async function verifyRuntimeSourceExecutable(
       buffer = Buffer.allocUnsafe(1024 * 1024),
       size = Number(before.size);
     let position = 0;
+    // Between chunk reads one verification pass per owner check; the opening and closing
+    // checks around the whole digest stay outside any pass.
+    const ownerCurrent = () => withVerificationPass(assertOwnerCurrent);
     while (position < size) {
-      assertOwnerCurrent();
+      ownerCurrent();
       const count = await new Promise<number>((resolve, reject) => {
         read(
           fd,
@@ -238,7 +242,7 @@ export async function verifyRuntimeSourceExecutable(
           (error, bytesRead) => (error ? reject(error) : resolve(bytesRead))
         );
       });
-      assertOwnerCurrent();
+      ownerCurrent();
       if (count <= 0 || count > size - position) held();
       hash.update(buffer.subarray(0, count));
       position += count;
