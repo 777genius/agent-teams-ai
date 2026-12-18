@@ -192,7 +192,8 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     ? await prepareDesktopOversizedCommentUiFixture(fixture, fixture.uiSeed!)
     : undefined;
   if (mode === 'task-board-cross-team-ui') assert.ok(oversizedCommentSeed);
-  if (startupDiagnosticMode || mixedMode) Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
+  // TEST-only phase timings; OpenCode V2 journeys keep them to explain slow macOS catalog reads.
+  if (startupDiagnosticMode || mixedMode || process.env.LEGACY_DESKTOP_OPENCODE_GENERATION === 'v2') Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
   const activitySource = baseFixture.activitySource;
   const checkpointUpgrade = baseFixture.claudeCheckpointUpgrade;
   const require = createRequire(import.meta.url);

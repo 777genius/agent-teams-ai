@@ -51,6 +51,7 @@ import { captureReviewFlowDefaultsEnvironment } from './CapturedReviewFlowOption
 import {
   createCapturedHostDiagnostics,
   observeCapturedCatalogRequest,
+  observeCapturedHostRpcSettled,
   observeCapturedHostStartup,
 } from './createCapturedHostDiagnostics';
 import { createCapturedHostExitObserver } from './observeCapturedHostExit';
@@ -287,16 +288,20 @@ export class CapturedHostClient {
       return Promise.reject(new HostClientError('capacity-exceeded', 'not-dispatched'));
     }
     const kind = method === 'host.handshake' ? 'handshake' : 'rpc';
+    const admittedAt = performance.now(),
+      backlog = this.pending.size;
     return new Promise<JsonValue>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         observeCapturedHostStartup('request-timeout', kind, method);
+        observeCapturedHostRpcSettled(method, admittedAt, backlog, 'timeout');
         reject(new HostClientError('request-timeout', 'unknown'));
       }, timeoutMs);
       observeCapturedHostStartup('request-admitted', kind, method);
       this.pending.set(id, {
         resolve: (value) => {
           observeCapturedHostStartup('response-accepted', kind, method);
+          observeCapturedHostRpcSettled(method, admittedAt, backlog, 'answered');
           resolve(value);
         },
         reject,
