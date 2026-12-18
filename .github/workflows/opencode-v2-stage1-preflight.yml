@@ -62,6 +62,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows-2022
+            platform: win32-x64
+            candidate-build: ''
           - os: windows-11-arm
             platform: win32-arm64
             candidate-build: ''
