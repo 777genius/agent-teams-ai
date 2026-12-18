@@ -141,8 +141,11 @@ export function prepareRuntimeOpenCodeMember(
     observing = 0,
     authorityStore: TeamOwnerStore | undefined;
   // One synchronous check acquires this Team's authority lock once; each of its Team fences joins
-  // the held lock and stays a physical boundary of its own (TeamOwnerStore.holdAuthority).
+  // the held lock and stays a physical boundary of its own (TeamOwnerStore.holdAuthority). It is
+  // opened only where no Runtime member lock follows: around the Team part of `assertCurrent`, and
+  // inside the member fence of each Runtime check of this preparation (member -> Team order).
   const holdAuthority = <T>(check: () => T): T => {
+    if (lost) throw new RuntimeOwnerError('hold');
     let checking = false;
     try {
       try {
@@ -245,24 +248,23 @@ export function prepareRuntimeOpenCodeMember(
   };
   // True means the original pending Runtime was also checked by the Launch attempt guard.
   let assertReadinessOriginal: (joinRuntime?: true) => boolean = () => false;
-  // The whole step acquires the Team authority lock once; its Team fences join it and stay
-  // boundaries of their own.
-  const checkPreparation = () =>
-    holdAuthority(() => {
-      assertCurrent();
-      const finishLaunch = timing?.beginAuthorityPart(2);
-      try {
-        if (
-          preparation.launch !== launchAdmission ||
-          preparation.assertLaunchAttempt !== assertLaunchAttempt ||
-          launchAdmission?.deadlineMs !== originalDeadlineMs
-        )
-          throw new RuntimeOwnerError('hold');
-        if (!assertReadinessOriginal(true)) preparation.assertCurrent();
-      } finally {
-        finishLaunch?.();
-      }
-    });
+  // The Runtime check takes the member lock first and holds the Team lock inside it.
+  preparation.wrapMemberCheck?.(holdAuthority);
+  const checkPreparation = () => {
+    assertCurrent();
+    const finishLaunch = timing?.beginAuthorityPart(2);
+    try {
+      if (
+        preparation.launch !== launchAdmission ||
+        preparation.assertLaunchAttempt !== assertLaunchAttempt ||
+        launchAdmission?.deadlineMs !== originalDeadlineMs
+      )
+        throw new RuntimeOwnerError('hold');
+      if (!assertReadinessOriginal(true)) preparation.assertCurrent();
+    } finally {
+      finishLaunch?.();
+    }
+  };
   // Only the OpenCode preparation shares capture checks; a non-OpenCode member prepares only the
   // retained Windows launcher, where every check stays physical (prepareRetainedHostLauncher.ts).
   const shared = originalProfile.provider === 'opencode';
