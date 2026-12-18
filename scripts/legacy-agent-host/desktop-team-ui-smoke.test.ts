@@ -2918,7 +2918,7 @@ function originalOwnerAvailability(teamCount = 3) {
     command: { operation: 'task.create', payload: { subject: task.subject } },
     effects: { taskId: task.id }, result: { id: task.id } } };
   const controls = { active: true, invalidateAfterRead: false, targets: 1, notices: 1,
-    visible: true, loadedLabel: true, unknownCount: true, refresh: true };
+    visible: true, title: true, incompleteHint: true, refresh: true };
   const noticeOverrides: Record<string, string> = {}, actions: string[] = [], reads: string[] = [];
   const screenshotBoundary = new Error('TEST original first availability screenshot boundary');
   const evidence: OwnerAvailabilityRow = {};
@@ -2930,12 +2930,12 @@ function originalOwnerAvailability(teamCount = 3) {
       const attributes: Record<string, string> = { 'data-state': 'partial',
         'data-team-count': String(unavailable.filter(entry => entry.kind === 'team').length),
         'data-owner-count': String(unavailable.filter(entry => entry.kind === 'owner').length),
-        'data-loaded-count': String(state.teams.length) };
+        'data-loaded-count': String(state.teams.length),
+        'aria-label': controls.title ? 'Not everything loaded' : 'TEST other title' };
       return noticeOverrides[name] ?? attributes[name];
     },
-    get textContent() { return controls.unknownCount ? 'Team count unknown' : 'TEST known count'; },
+    get textContent() { return controls.incompleteHint ? 'TEST list may be incomplete' : 'TEST complete list'; },
     querySelectorAll(selector: string) {
-      if (selector === '*') return controls.loadedLabel ? [{ textContent: state.teams.length + ' loaded' }] : [];
       assert.equal(selector, 'button');
       return [{ textContent: 'Refresh', disabled: !controls.refresh }];
     },
@@ -3035,8 +3035,8 @@ test('original owner availability refuses foreign identities and preserves its e
     ['notice owner count', f => { f.noticeOverrides['data-owner-count'] = '0'; }],
     ['notice loaded count', f => { f.noticeOverrides['data-loaded-count'] = '0'; }],
     ['notice visibility', f => { f.controls.visible = false; }],
-    ['loaded label', f => { f.controls.loadedLabel = false; }],
-    ['unknown-count label', f => { f.controls.unknownCount = false; }],
+    ['title', f => { f.controls.title = false; }],
+    ['incomplete hint', f => { f.controls.incompleteHint = false; }],
     ['Refresh admission', f => { f.controls.refresh = false; }],
     ['context', f => { f.state.activeContextId = 'TEST-other-context'; }],
     ['original post-read epoch', f => { f.controls.invalidateAfterRead = true; }],
@@ -3092,7 +3092,7 @@ function ownerAvailabilityFixture() {
   const observed = { contextId: 'TEST-context', loaded: 1, unavailable, targets: 1,
     healthy: { teamName: hostTeamSelectionKey(bPublic.handle.handleId), ownerResourceRef: ownerB },
     notice: { state: 'partial', teams: 3, owners: 1, loaded: 1, visible: true,
-      loadedLabel: true, unknownCount: true, refresh: true } };
+      title: true, incompleteHint: true, refresh: true } };
   const steps: string[] = [], checkpoint = new Error('TEST first availability screenshot checkpoint');
   let screenshots = 0;
   const task = { id: 'TEST-task', subject: 'TEST healthy B Task', status: 'pending' };
