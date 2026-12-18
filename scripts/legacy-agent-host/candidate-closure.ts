@@ -37,6 +37,13 @@ export async function candidateDigest(path: string): Promise<string> {
   for await (const bytes of createReadStream(path)) hash.update(bytes);
   return hash.digest('hex');
 }
+/**
+ * Names electron-builder's directory walker (builder-util `walk`) drops
+ * unconditionally, before any extraResources filter runs. The staged Host
+ * closure ships through that walker, so listing them would describe files the
+ * packaged app can never contain.
+ */
+const BUILDER_WALKER_DROPPED_NAMES: ReadonlySet<string> = new Set(['.DS_Store', '.gitkeep']);
 const inside = (root: string, target: string) => {
   const path = relative(root, target);
   return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith(`..${sep}`));
@@ -75,6 +82,7 @@ async function copyPackage(source: string, destination: string, publishedRoots: 
       a.name.localeCompare(b.name)
     )) {
       if (entry.name === 'node_modules' || entry.name === '.git') continue;
+      if (BUILDER_WALKER_DROPPED_NAMES.has(entry.name)) continue;
       const original = join(directory, entry.name),
         copied = join(target, entry.name);
       const path = relative(source, original).split(sep).join('/');

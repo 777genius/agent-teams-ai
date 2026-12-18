@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { stageCandidateClosure } from './candidate-closure.ts';
@@ -64,6 +65,44 @@ test('installed per-parent versions, cycles and optional omissions remain a relo
     'x'
   );
   assert.ok(rows.every((row) => row.files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256))));
+});
+test('staged manifest lists exactly the payload the real electron-builder copy keeps', async (t) => {
+  const f = await fixture(t);
+  await f.pkg(f.host, '@agent-teams/legacy-agent-host', { undici: '1' });
+  const undici = join(f.repo, 'node_modules/undici');
+  await f.pkg(undici, 'undici');
+  await mkdir(join(undici, 'lib/llhttp'), { recursive: true });
+  await writeFile(join(undici, 'lib/llhttp/llhttp-wasm.js'), 'export {};');
+  await writeFile(join(undici, 'lib/llhttp/.gitkeep'), '');
+  await writeFile(join(undici, '.DS_Store'), 'finder');
+  const rows = await stageCandidateClosure(f.repo, f.output);
+  const builderRequire = createRequire(
+    createRequire(import.meta.url).resolve('electron-builder/package.json')
+  );
+  const { FileMatcher, copyFiles } = builderRequire('app-builder-lib/out/fileMatcher.js');
+  const packed = join(f.root, 'packed');
+  await copyFiles([new FileMatcher(f.output, packed, (value: string) => value)], undefined, false);
+  async function payload(directory: string): Promise<string[]> {
+    const found: string[] = [];
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name === 'node_modules') continue;
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) found.push(...(await payload(path)));
+      else found.push(path);
+    }
+    return found;
+  }
+  for (const row of rows) {
+    const copied = (await payload(join(packed, row.path))).map((path) =>
+      relative(join(packed, row.path), path).split(sep).join('/')
+    );
+    assert.deepEqual(copied.sort(), row.files.map((file) => file.path).sort(), row.name);
+  }
+  assert.ok(
+    rows
+      .find((row) => row.name === 'undici')!
+      .files.some((file) => file.path === 'lib/llhttp/llhttp-wasm.js')
+  );
 });
 test('required missing packages and sibling repository links fail closed', async (t) => {
   const f = await fixture(t);
