@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -194,6 +195,28 @@ describe('legacy Launch admission versus stopped import', () => {
     await importing;
     await expect(launching).rejects.toMatchObject({ reason: 'not-eligible' });
     expect(launch).not.toHaveBeenCalled();
+    await f.owner.shutdown();
+  });
+
+  it('refuses legacy Launch of a Team published to Host without touching its files', async () => {
+    const f = fixture(),
+      launch = vi.fn(() => Promise.resolve('TEST'));
+    const team = join(state.root, 'claude', 'teams', f.teamName);
+    state.import.mockResolvedValueOnce({ ok: false, reason: 'held', outcome: 'not-dispatched' });
+    await f.importTeam();
+    f.selectLegacy();
+    // A refused import leaves the original legacy Team launchable.
+    await expect(withLegacyLaunchAdmission(f.teamName, launch)).resolves.toBe('TEST');
+    state.import.mockResolvedValueOnce({ ok: true, selection: 'host-team:TEST' });
+    await expect(f.importTeam()).resolves.toMatchObject({ ok: true });
+    expect(readdirSync(team)).toEqual([]);
+    expect(readdirSync(join(state.root, 'app', 'stopped-import-published'))).toHaveLength(1);
+    f.selectLegacy();
+    await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+      reason: 'imported-to-host',
+      message: expect.stringContaining('moved to Host'),
+    });
+    expect(launch).toHaveBeenCalledOnce();
     await f.owner.shutdown();
   });
 

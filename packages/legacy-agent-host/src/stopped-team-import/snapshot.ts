@@ -90,6 +90,10 @@ export function readImportBytes(path: string, limit: number): Buffer {
     closeSync(fd);
   }
 }
+/** The pinned controller stores task attachments inside the team directory itself. */
+function isTeamTaskAttachment(category: ImportCategory, path: string): boolean {
+  return category === 'team' && path.startsWith('task-attachments/');
+}
 function disposition(category: ImportCategory, path: string): SnapshotFile['disposition'] {
   const name = path.split('/').at(-1)!;
   if (
@@ -108,6 +112,7 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     return 'excluded';
   }
   if (path.startsWith('.host-owner/')) return hold();
+  if (isTeamTaskAttachment(category, path)) return 'product';
   // Main-owned profile/recovery state and derived lookup caches never grant the new Host authority.
   // Their bytes still participate in both exhaustive source censuses, but are not transported.
   if (path === '.agent-teams-owner.json' || path === '.team-runtime-recovery/state.json')
@@ -338,7 +343,9 @@ function validateProduct(
   const attachments = snapshot.files.filter(
     (file) =>
       file.disposition !== 'excluded' &&
-      (file.category === 'attachments' || file.category === 'task-attachments')
+      (file.category === 'attachments' ||
+        file.category === 'task-attachments' ||
+        isTeamTaskAttachment(file.category, file.path))
   );
   const visit = (value: unknown, depth = 0): void => {
     if (depth > 64) hold();
@@ -356,7 +363,12 @@ function validateProduct(
       if (typeof row.filePath === 'string') {
         if (!isAbsolute(row.filePath) || resolve(row.filePath) !== row.filePath) hold();
         const selected = source.roots
-          .filter((root) => root.category === 'attachments' || root.category === 'task-attachments')
+          .filter(
+            (root) =>
+              root.category === 'attachments' ||
+              root.category === 'task-attachments' ||
+              root.category === 'team'
+          )
           .flatMap((root) => {
             const path = relativeImportPath(root.path, row.filePath as string);
             return attachments.filter(
@@ -367,7 +379,7 @@ function validateProduct(
         const file = selected[0]!;
         blobs.set(row.filePath, {
           originalPath: row.filePath,
-          category: file.category as 'attachments' | 'task-attachments',
+          category: file.category as StoppedTeamSnapshot['blobs'][number]['category'],
           path: file.path,
         });
       } else if (

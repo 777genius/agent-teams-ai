@@ -13,6 +13,7 @@ import {
 import { dirname, join, parse, sep } from 'node:path';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
+import { MAX_HOST_TEAMS } from '../team-registry/contracts.js';
 import type { ImportIntent } from './prepareStoppedImport.js';
 import { prepareImportedProjectFamily, importedProducts, sameImportedProducts } from '../team-project-context/importedProjectFamily.js';
 import { createFilesystemTeamOwner } from '../adapters/team/createFilesystemTeamOwner.js';
@@ -393,7 +394,7 @@ export class FileStoppedTeamImport {
         for (const product of products) this.options.validateConfiguration(structuredClone(product.definition));
         const existingRecords = this.options.existingRecords(),
           imports = this.readAll();
-        if (existingRecords.length + imports.length + products.length > 256) hold();
+        if (existingRecords.length + imports.length + products.length > MAX_HOST_TEAMS) hold();
         for (const product of products) {
           if (existingRecords.some(row => row.teamName.toLowerCase() === product.record.teamName.toLowerCase() ||
                 row.teamId === product.record.teamId) ||
@@ -561,7 +562,7 @@ export class FileStoppedTeamImport {
     const records = names.filter(
       (name) => !name.startsWith('.candidate-') && !name.startsWith('.tmp.')
     );
-    if (records.length > 256 || names.length > 8192) hold();
+    if (records.length > MAX_HOST_TEAMS || names.length > 2 * MAX_HOST_TEAMS) hold();
     const products = records.flatMap((name) => {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) return hold();
       const record = JSON.parse(
@@ -570,7 +571,7 @@ export class FileStoppedTeamImport {
       if (`${digest(record.commandId)}.json` !== name) return hold();
       return importedProducts(this.read(record.commandId, retained)!);
     });
-    if (products.length > 256) hold();
+    if (products.length > MAX_HOST_TEAMS) hold();
     return products;
   }
   lookup(

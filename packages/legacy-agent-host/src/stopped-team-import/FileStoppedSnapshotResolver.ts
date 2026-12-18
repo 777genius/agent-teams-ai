@@ -12,6 +12,7 @@ import {
 import { join } from 'node:path';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
+import { MAX_HOST_TEAMS } from '../team-registry/contracts.js';
 import { importRequestSchema } from './contracts.js';
 import { plainImportAncestors, readImportBytes, validateStoppedSnapshot } from './snapshot.js';
 import type { StoppedTeamImportRequest, StoppedTeamSnapshot } from './contracts.js';
@@ -104,7 +105,8 @@ export class FileStoppedSnapshotResolver {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    if (readdirSync(this.directory).length >= 256) return hold();
+    // Staged snapshots are retained per import, so the bound follows the Host Team bound.
+    if (readdirSync(this.directory).length >= 2 * MAX_HOST_TEAMS) return hold();
     const candidate = join(this.directory, `.candidate-${randomUUID()}`),
       fd = openSync(candidate, 'wx', 0o600);
     try {

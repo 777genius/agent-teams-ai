@@ -1,8 +1,16 @@
-export type StoppedSourceRefusalReason = 'unavailable' | 'not-eligible' | 'source-changed';
+export type StoppedSourceRefusalReason =
+  | 'unavailable'
+  | 'not-eligible'
+  | 'source-changed'
+  | 'imported-to-host';
 
 export class StoppedSourceRefusal extends Error {
   constructor(readonly reason: StoppedSourceRefusalReason) {
-    super('Stopped Team source operation is unavailable');
+    super(
+      reason === 'imported-to-host'
+        ? 'This team was moved to Host. Restart the app without AGENT_TEAMS_BACKEND=legacy to launch it.'
+        : 'Stopped Team source operation is unavailable'
+    );
   }
 }
 

@@ -1,6 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 
-import { listWindowsProcessTableSync } from '@main/utils/windowsProcessTable';
+import { listWindowsProcessTable } from '@main/utils/windowsProcessTable';
 
 import { commandArgEquals } from '../runtime-projection/RuntimeProjectionProcessTableEvidence';
 
@@ -16,7 +16,7 @@ import { commandArgEquals } from '../runtime-projection/RuntimeProjectionProcess
  *   not name the Team;
  * - the process table cannot be read, so neither can be ruled out.
  *
- * It only reads the OS process table; it never starts, signals or writes anything.
+ * It only reads the OS process table, asynchronously; it never starts, signals or writes anything.
  */
 export type LegacyTeamLiveProcessReason = 'process-table' | 'team-process' | 'app-instance';
 
@@ -31,8 +31,8 @@ export interface LegacyTeamProcessProbe {
   selfPid: number;
   /** The Electron executable of this app; null outside the app (no instance check). */
   appExecutable: string | null;
-  /** Throws when the table cannot be read completely. */
-  readProcessTable(): LegacyTeamProcessRow[];
+  /** Rejects when the table cannot be read completely. */
+  readProcessTable(): Promise<LegacyTeamProcessRow[]>;
 }
 
 function isDescendantOf(
@@ -60,13 +60,13 @@ function startsWithExecutable(
 }
 
 /** Returns why the Team may still be running, or null when no process of it is alive. */
-export function findLiveLegacyTeamProcess(
+export async function findLiveLegacyTeamProcess(
   teamName: string,
   probe: LegacyTeamProcessProbe = defaultLegacyTeamProcessProbe()
-): LegacyTeamLiveProcessReason | null {
+): Promise<LegacyTeamLiveProcessReason | null> {
   let rows: LegacyTeamProcessRow[];
   try {
-    rows = probe.readProcessTable();
+    rows = await probe.readProcessTable();
   } catch {
     return 'process-table';
   }
@@ -105,23 +105,30 @@ export function defaultLegacyTeamProcessProbe(
     platform,
     selfPid: process.pid,
     appExecutable: process.versions.electron ? process.execPath : null,
-    readProcessTable() {
+    async readProcessTable() {
       if (platform === 'win32')
-        return listWindowsProcessTableSync().map((row) => ({
+        // A fresh table: a cached one may predate a process started a moment ago.
+        return (await listWindowsProcessTable(4_000, { bypassCache: true })).map((row) => ({
           pid: row.pid,
           parentPid: row.ppid,
           command: row.command,
         }));
-      const result = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], {
-        encoding: 'utf8',
-        env: { ...process.env, LC_ALL: 'C' },
-        timeout: 15_000,
-        maxBuffer: 64 * 1024 * 1024,
-        windowsHide: true,
+      const stdout = await new Promise<string>((resolve, reject) => {
+        execFile(
+          'ps',
+          ['-axww', '-o', 'pid=,ppid=,command='],
+          {
+            encoding: 'utf8',
+            // A UTF-8 locale keeps non-ASCII executable paths intact; under C ps escapes them.
+            env: { ...process.env, LC_ALL: platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8' },
+            timeout: 15_000,
+            maxBuffer: 64 * 1024 * 1024,
+            windowsHide: true,
+          },
+          (error, output) => (error ? reject(error) : resolve(output))
+        );
       });
-      if (result.error || result.status !== 0 || typeof result.stdout !== 'string')
-        throw new Error('Unreadable ps output');
-      return parseLegacyTeamProcessRows(result.stdout);
+      return parseLegacyTeamProcessRows(stdout);
     },
   };
 }

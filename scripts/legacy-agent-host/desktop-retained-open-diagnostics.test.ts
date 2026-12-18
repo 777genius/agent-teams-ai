@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES } from '../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnosticContract.ts';
 import {
   projectHistoryImportDiagnostics,
   projectHistoryImportOutput,
@@ -21,15 +20,15 @@ const ordinary = envelope('TEST-private-path-token-never-projected', { namespace
 
 const historyWindow = { startedAtMs: Date.parse('2026-11-18T09:59:59.000Z'),
   failedAtMs: Date.parse('2026-11-18T10:00:01.000Z'), platform: 'linux' as const };
-const historyFacts = { launchAbsent: true, nativeIdentityEmpty: true,
-  originalReleasePresent: false, firstBlockingArtifact: 'work-sync' };
 const historyPayload = { source: 'application', phase: 'prepare', category: 'native-custody-unverified',
-  outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: historyFacts };
+  outcome: 'not-dispatched', prepareBoundary: 'source-describe', sourceBoundary: 'live-process' };
 const historyLine = (fields: Record<string, unknown> = {}, outer: Record<string, unknown> = {}) =>
   envelope('Stopped Team import refusal ' + JSON.stringify({ ...historyPayload, ...fields }),
     { namespace: 'StoppedTeamImport', ...outer });
 const historyObserved = { status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
-  outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: historyFacts };
+  outcome: 'not-dispatched', prepareBoundary: 'source-describe', sourceBoundary: 'live-process' };
+const liveLine = (reason: unknown) => envelope('Legacy team process is still running ' + JSON.stringify({ reason }),
+  { namespace: 'StoppedTeamImport' });
 
 async function privateLogs(t: TestContext, main: string) {
   const root = await mkdtemp(join(tmpdir(), 'TEST-history-import-diagnostic-'));
@@ -113,19 +112,18 @@ for (const fault of [
   assert.equal(fixture.calls.filter(value => value === 'open').length, fixture.closes());
 });
 
-test('History projects one original-window native refusal and finite guard facts without raw log data', () => {
+test('History projects one original-window live-process refusal and its reason without raw log data', () => {
   assert.deepEqual(projectHistoryImportDiagnostics({ main: ordinary + historyLine(), rotated: ordinary }, historyWindow),
     historyObserved);
-  for (const nativeCustody of [
-    ...LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES.map(emptyWorkSyncStage => ({ ...historyFacts, emptyWorkSyncStage })),
-    { ...historyFacts, firstBlockingArtifact: 'other-native' },
-    { ...historyFacts, nativeIdentityEmpty: false, firstBlockingArtifact: 'not-read' },
-    { ...historyFacts, launchAbsent: false, originalReleasePresent: true, firstBlockingArtifact: 'not-read' },
-  ]) {
-    const projected = projectHistoryImportDiagnostics({ main: historyLine({ nativeCustody }) }, historyWindow);
-    assert.deepEqual(projected, { ...historyObserved, nativeCustody });
-    assert.ok(Buffer.byteLength(JSON.stringify(projected)) < 512);
+  for (const liveProcess of ['team-process', 'app-instance', 'process-table']) {
+    const projected = projectHistoryImportDiagnostics({ main: liveLine(liveProcess) + historyLine() }, historyWindow);
+    assert.deepEqual(projected, { ...historyObserved, liveProcess });
+    assert.ok(Object.isFrozen(projected));
   }
+  // A custody refusal without the live-process boundary keeps no reason.
+  const { sourceBoundary: _boundary, ...withoutBoundary } = historyObserved;
+  assert.deepEqual(projectHistoryImportDiagnostics({ main: liveLine('team-process') +
+    historyLine({ sourceBoundary: undefined }) }, historyWindow), withoutBoundary);
   const result = JSON.stringify(projectHistoryImportDiagnostics({ main: ordinary + historyLine() }, historyWindow));
   assert.equal(result.includes('TEST-private'), false);
   assert.equal(result.includes('2026'), false);
@@ -142,14 +140,11 @@ test('History missing stale duplicate malformed and unrelated records remain unk
     [historyLine({}, { process: 'renderer' }), 'foreign-record'],
     [historyLine({}, { platform: 'darwin' }), 'foreign-record'],
     [historyLine({}, { t: '2026-02-30T10:00:00.000Z' }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, launchAbsent: 'PRIVATE' } }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, PRIVATE: 'secret' } }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'TEST-private' } }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root-stat/PRIVATE' } }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: { stage: 'work-sync-root' } } }), 'invalid-log'],
-    [historyLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'other-native', emptyWorkSyncStage: 'work-sync-root' } }), 'invalid-log'],
-    [historyLine({ nativeCustody: undefined }), 'invalid-log'],
+    [historyLine({ sourceBoundary: 'PRIVATE' }), 'invalid-log'],
+    [historyLine({ sourceBoundary: 'delivery-outbox' }), 'invalid-log'],
+    [historyLine({ nativeCustody: { launchAbsent: true } }), 'invalid-log'],
+    [liveLine('PRIVATE') + historyLine(), 'invalid-log'],
+    [liveLine({ reason: 'team-process' }) + historyLine(), 'invalid-log'],
     [historyLine({ outcome: 'unknown' }), 'invalid-log'],
     [historyLine({ prepareBoundary: 'PRIVATE' }), 'invalid-log'],
     [historyLine({ PRIVATE: 'path' }), 'invalid-log'],
@@ -171,7 +166,7 @@ const historyStreamLine = (fields: Record<string, unknown> = {}, outer: Record<s
 
 test('History projects only the two original delivery refusal boundaries without promoting them to authority', () => {
   for (const sourceBoundary of ['notification-facts', 'delivery-outbox'] as const) {
-    const fields = { category: 'delivery-unknown', nativeCustody: undefined, sourceBoundary };
+    const fields = { category: 'delivery-unknown', sourceBoundary };
     const expected = { status: 'observed', phase: 'prepare', category: 'delivery-unknown',
       outcome: 'not-dispatched', prepareBoundary: 'source-describe', sourceBoundary };
     assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine(fields) }, historyWindow), expected);
@@ -186,17 +181,16 @@ test('History projects only the two original delivery refusal boundaries without
 });
 
 test('History delivery projection retains unknown for absent foreign mixed stale and duplicate evidence', () => {
-  const delivery = { category: 'delivery-unknown', nativeCustody: undefined, sourceBoundary: 'delivery-outbox' };
+  const delivery = { category: 'delivery-unknown', sourceBoundary: 'delivery-outbox' };
   for (const fields of [
     { ...delivery, sourceBoundary: undefined },
     { ...delivery, sourceBoundary: 'command-facts' },
     { ...delivery, sourceBoundary: 'delivery-outbox/PRIVATE' },
     { ...delivery, sourceBoundary: { boundary: 'delivery-outbox' } },
-    { ...delivery, nativeCustody: historyFacts },
+    { ...delivery, sourceBoundary: 'live-process' },
     { ...delivery, category: 'held' },
     { ...delivery, outcome: 'unknown' },
     { ...delivery, PRIVATE: 'token' },
-    { sourceBoundary: 'delivery-outbox' },
   ]) {
     assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine(fields) }, historyWindow),
       { status: 'diagnostic-unknown', reason: 'invalid-log' });
@@ -216,15 +210,12 @@ test('History delivery projection retains unknown for absent foreign mixed stale
 });
 
 test('History accepts one finite original stderr observation on Windows without reading or accepting a Windows file', () => {
-  for (const emptyWorkSyncStage of LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES) {
-    const text = 'PRIVATE-output-before\n' + historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage } });
-    for (const platform of ['linux', 'darwin', 'win32'] as const) {
-      const output = projectHistoryImportOutput({ text, overflow: false }, { ...historyWindow, platform });
-      assert.deepEqual(output, { ...historyObserved, nativeCustody: { ...historyFacts, emptyWorkSyncStage } });
-      assert.ok(Object.isFrozen(output));
-      assert.ok(Object.isFrozen('nativeCustody' in output && output.nativeCustody));
-      assert.doesNotMatch(JSON.stringify(output), /PRIVATE|TEST-private|2026|1763460000000/);
-    }
+  const text = 'PRIVATE-output-before\n' + historyStreamLine();
+  for (const platform of ['linux', 'darwin', 'win32'] as const) {
+    const output = projectHistoryImportOutput({ text, overflow: false }, { ...historyWindow, platform });
+    assert.deepEqual(output, historyObserved);
+    assert.ok(Object.isFrozen(output));
+    assert.doesNotMatch(JSON.stringify(output), /PRIVATE|TEST-private|2026|1763460000000/);
   }
   assert.deepEqual(projectHistoryImportDiagnostics({ main: historyLine({}, { platform: 'win32' }) },
     { ...historyWindow, platform: 'win32' }), { status: 'diagnostic-unknown', reason: 'unsafe-log' });
@@ -241,9 +232,8 @@ test('History stderr projection refuses clipped duplicate malformed overflow or 
     [historyStreamLine({ source: 'desktop' }), 'foreign-record'],
     [historyStreamLine({ outcome: 'unknown' }), 'invalid-log'],
     [historyStreamLine({ PRIVATE: 'token' }), 'invalid-log'],
-    [historyStreamLine({ nativeCustody: { ...historyFacts, firstBlockingArtifact: 'PRIVATE' } }), 'invalid-log'],
-    [historyStreamLine({ nativeCustody: { ...historyFacts, PRIVATE: 'path' } }), 'invalid-log'],
-    [historyStreamLine({ nativeCustody: { ...historyFacts, emptyWorkSyncStage: 'work-sync-root-shape/PRIVATE' } }), 'invalid-log'],
+    [historyStreamLine({ sourceBoundary: 'PRIVATE' }), 'invalid-log'],
+    [historyStreamLine({ liveProcess: 'team-process' }), 'invalid-log'],
     [historyStreamLine({}, { PRIVATE: 'path' }), 'invalid-log'],
     [historyStreamLine({}, { schemaVersion: 2 }), 'invalid-log'],
     [historyStreamLine({}, { atMs: 'PRIVATE' }), 'invalid-log'],

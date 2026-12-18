@@ -527,7 +527,12 @@ guard is liveness (`src/main/services/team/provisioning/LegacyTeamLiveProcess.ts
 import holds with `native-custody-unverified` while a process carries
 `--team-name <team>`, while another instance of this app runs (it may own the
 lead, whose argv does not name the Team), or while the process table cannot be
-read. It only reads the process table; it never starts, signals or writes. Launch
+read. It only reads the process table, asynchronously and once per import; it never
+starts, signals or writes. After a published import Main records the move in its own app
+data (`stopped-import-published/`, never in the Team's files), and a later legacy Launch
+with `AGENT_TEAMS_BACKEND=legacy` refuses that Team with `imported-to-host`, so the
+original and its Host copy do not run side by side. Task attachments the controller
+stored inside the Team directory (`task-attachments/`) import like the app-data ones. Launch
 state, stop markers, WorkSync files, a missing `team.meta.json` or
 `members.meta.json` (settings then come from `config.json`) and a missing tasks
 directory do not hold. Unknown Team files stay in the source and are not

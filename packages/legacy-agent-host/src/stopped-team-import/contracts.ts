@@ -125,7 +125,8 @@ interface SnapshotCommon {
   roots: { category: ImportCategory; exists: boolean; identity: string }[];
   blobs: {
     originalPath: string;
-    category: 'attachments' | 'task-attachments';
+    /** `team` is `task-attachments/**` inside the team directory, written by the controller. */
+    category: 'attachments' | 'task-attachments' | 'team';
     path: string;
   }[];
   references: {

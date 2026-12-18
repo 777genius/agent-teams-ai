@@ -161,6 +161,8 @@ export function createLegacyStoppedTeamSource(
         )
       )
     );
+  // Export describes the source twice; once no process was found, reuse that one table read.
+  let noLiveProcess = false;
   return {
     roots: binding.roots,
     fenced: (capture) => {
@@ -344,13 +346,15 @@ export function createLegacyStoppedTeamSource(
         // decision 2026-12-18); a saved draft never ran.
         const launch = await owners.launch.readResult(binding.teamName);
         boundary = 'live-process';
-        const live = config ? findLiveLegacyTeamProcess(binding.teamName) : null;
+        const live =
+          config && !noLiveProcess ? await findLiveLegacyTeamProcess(binding.teamName) : null;
         if (live) {
           createLogger('StoppedTeamImport').diagnostic('Legacy team process is still running', {
             reason: live,
           });
           return hold('native-custody-unverified');
         }
+        noLiveProcess = true;
         boundary = 'source-roots';
         const gaps: SnapshotHeader['gaps'] = [];
         for (const root of binding.roots) {

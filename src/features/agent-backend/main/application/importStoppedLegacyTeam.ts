@@ -124,7 +124,7 @@ export async function importStoppedLegacyTeam(options: {
     phase = 'host-capture';
     const target = await options.feature.captureStoppedImport(options.contextId, guard);
     phase = 'receipts';
-    const entries = await target.client.list(commandId, options.contextId, guard);
+    const entries = await target.client.list(commandId, options.contextId, guard, input.teamName);
     const same = entries.filter((entry) => entry.record.teamName === input.teamName);
     if (
       same.length > 1 ||

@@ -147,10 +147,14 @@ export function prepareStoppedImport(
     let target: string;
     if (file.category === 'tasks' && file.disposition === 'product')
       target = `tasks/${request.teamName}/${file.path}`;
+    else if (
+      file.category === 'attachments' ||
+      file.category === 'task-attachments' ||
+      (file.category === 'team' && file.path.startsWith('task-attachments/'))
+    )
+      target = `${metadata}/blobs/${file.category}/${file.path}`;
     else if (file.category === 'team' && file.disposition === 'product')
       target = `${team}/${file.path}`;
-    else if (file.category === 'attachments' || file.category === 'task-attachments')
-      target = `${metadata}/blobs/${file.category}/${file.path}`;
     else target = `${metadata}/archive/${file.category}/${file.path}`;
     let product =
       file.disposition === 'product' && file.path.endsWith('.json')

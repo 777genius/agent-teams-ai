@@ -9,7 +9,10 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTeamRegistryMethods } from '../../../packages/legacy-agent-host/dist/composition/createTeamCreationMethods.js';
-import { teamRegistryRecordSchema } from '../../../packages/legacy-agent-host/dist/team-registry/contracts.js';
+import {
+  MAX_HOST_TEAMS,
+  teamRegistryRecordSchema,
+} from '../../../packages/legacy-agent-host/dist/team-registry/contracts.js';
 import { DesktopBackendFeature } from '../../../src/features/agent-backend/main';
 import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
 
@@ -303,8 +306,8 @@ it('validates combined counts, original context and unique identities on the fir
   const original = record(0);
   const invalid: TeamRegistryList[] = [
     {
-      teams: Array.from({ length: 256 }, (_, index) => record(index)),
-      held: [{ commandId: 'held', phase: 'held', record: record(256) }],
+      teams: Array.from({ length: MAX_HOST_TEAMS }, (_, index) => record(index)),
+      held: [{ commandId: 'held', phase: 'held', record: record(MAX_HOST_TEAMS) }],
     },
     { teams: [{ ...original, contextId: 'foreign' }], held: [] },
     { teams: [original], held: [{ commandId: 'held', phase: 'held', record: original }] },
@@ -336,7 +339,7 @@ it('accepts exactly 256 one-record pages and rejects an attempted continuation a
     else expect(await f.registry.list(contextId)).toEqual({ teams: rows, held: [] });
     expect(f.request).toHaveBeenCalledTimes(256);
   }
-  const invalid = fixture(() => page([record(0)], [], 257, 0, cursor(1)));
+  const invalid = fixture(() => page([record(0)], [], MAX_HOST_TEAMS + 1, 0, cursor(1)));
   await expect(invalid.registry.list(contextId)).rejects.toThrow();
   expect(invalid.request).toHaveBeenCalledOnce();
 });

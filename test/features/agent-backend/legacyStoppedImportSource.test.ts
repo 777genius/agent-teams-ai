@@ -1004,6 +1004,36 @@ describe('actual legacy source owners and existing fences', () => {
     );
   });
 
+  it('imports task attachments the controller stored inside the team directory', async () => {
+    const f = fixture();
+    const stored = join(f.team, 'task-attachments', 'TEST-task', 'TEST-att--notes.txt');
+    mkdirSync(join(stored, '..'), { recursive: true });
+    writeFileSync(stored, 'TEST attachment bytes');
+    const attachment = { id: 'TEST-att', filename: 'notes.txt', mimeType: 'text/plain', size: 21,
+      addedAt: '2026-10-01T00:00:00.000Z', filePath: stored };
+    writeFileSync(join(f.root, 'claude/tasks', f.teamName, 'TEST-task.json'), JSON.stringify({
+      id: 'TEST-task', subject: 'TEST', status: 'pending', attachments: [attachment] }));
+    const snapshot = await exportStoppedTeam(f.source);
+    expect(snapshot.blobs).toEqual([{ originalPath: stored, category: 'team',
+      path: 'task-attachments/TEST-task/TEST-att--notes.txt' }]);
+    expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
+    const destination = join(f.root, 'TEST-destination');
+    mkdirSync(destination);
+    const receipt = new FileStoppedTeamImport({
+      root: destination, ownerId: 'TEST-host', profileId: 'TEST-profile', principalId: 'TEST-human',
+      contextIds: ['TEST-context'], assertWriter() {}, existingRecords: () => [], bindOrigin() {},
+      validateConfiguration() {}, attach() {},
+    }).import('TEST-import-team-attachment', { contextId: 'TEST-context',
+      sourceId: 'TEST-source-identity', snapshotDigest: snapshot.digest, teamName: 'TEST-imported' }, snapshot);
+    expect(receipt.phase).toBe('published');
+    const task = JSON.parse(readFileSync(join(destination, 'tasks/TEST-imported/TEST-task.json'), 'utf8'));
+    const imported = task.attachments[0].filePath as string;
+    expect(imported).toBe(join(destination,
+      'teams/TEST-imported/.host-owner/import/blobs/team/task-attachments/TEST-task/TEST-att--notes.txt'));
+    expect(readFileSync(imported, 'utf8')).toBe('TEST attachment bytes');
+    expect(readFileSync(stored, 'utf8')).toBe('TEST attachment bytes');
+  });
+
   it('holds a Team whose process is still alive and imports it once the process exits', async () => {
     const f = fixture();
     const child = spawn(

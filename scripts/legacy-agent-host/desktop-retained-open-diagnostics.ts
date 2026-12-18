@@ -3,7 +3,6 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES } from '../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnosticContract.ts';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_LINE_BYTES = 64 * 1024;
@@ -170,20 +169,17 @@ export interface HistoryImportDiagnosticWindow {
   readonly failedAtMs: number;
   readonly platform: NodeJS.Platform;
 }
-interface HistoryNativeCustodyFacts {
-  readonly launchAbsent: boolean;
-  readonly nativeIdentityEmpty: boolean;
-  readonly originalReleasePresent: boolean;
-  readonly firstBlockingArtifact: 'not-read' | 'work-sync' | 'other-native';
-  readonly emptyWorkSyncStage?: (typeof LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES)[number];
-}
+const liveProcessReasons = ['team-process', 'app-instance', 'process-table'] as const;
+/** The only custody hold left: a process of the Team may still run (owner decision 2026-12-18). */
 interface HistoryNativeCustodyProjection {
   readonly status: 'observed';
   readonly phase: 'prepare';
   readonly category: 'native-custody-unverified';
   readonly outcome: 'not-dispatched';
   readonly prepareBoundary?: (typeof importPrepareBoundaries)[number];
-  readonly nativeCustody: HistoryNativeCustodyFacts;
+  readonly sourceBoundary?: 'live-process';
+  /** From the Main log only; the TEST stderr copy carries no reason. */
+  readonly liveProcess?: (typeof liveProcessReasons)[number];
 }
 interface HistoryDeliveryProjection {
   readonly status: 'observed';
@@ -208,39 +204,30 @@ function historyWindow(value: HistoryImportDiagnosticWindow | undefined): Histor
 }
 
 function projectHistoryPayload(parsed: unknown, message: string): HistoryObservedProjection {
-  const boundary = own(parsed, 'prepareBoundary');
+  const boundary = own(parsed, 'prepareBoundary'), sourceBoundary = own(parsed, 'sourceBoundary');
   const delivery = own(parsed, 'category') === 'delivery-unknown';
   const payload = exactObject(parsed, ['source', 'phase', 'category', 'outcome',
-    ...(boundary === undefined ? [] : ['prepareBoundary']), delivery ? 'sourceBoundary' : 'nativeCustody']);
+    ...(boundary === undefined ? [] : ['prepareBoundary']),
+    ...(delivery || sourceBoundary !== undefined ? ['sourceBoundary'] : [])]);
   if (JSON.stringify(payload) !== message ||
       payload.category !== (delivery ? 'delivery-unknown' : 'native-custody-unverified') ||
       payload.outcome !== 'not-dispatched' || boundary !== undefined && !oneOf(boundary, importPrepareBoundaries))
     refuse('invalid-log');
+  const prepareBoundary = boundary === undefined ? {} : { prepareBoundary: boundary };
   if (delivery) {
-    const sourceBoundary = payload.sourceBoundary;
     if (!oneOf(sourceBoundary, ['notification-facts', 'delivery-outbox'] as const)) refuse('invalid-log');
     return Object.freeze({ status: 'observed', phase: 'prepare', category: 'delivery-unknown',
-      outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
-      sourceBoundary });
+      outcome: 'not-dispatched', ...prepareBoundary, sourceBoundary });
   }
-  const emptyWorkSyncStage = own(payload.nativeCustody, 'emptyWorkSyncStage');
-  const facts = exactObject(payload.nativeCustody,
-    ['launchAbsent', 'nativeIdentityEmpty', 'originalReleasePresent', 'firstBlockingArtifact',
-      ...(emptyWorkSyncStage === undefined ? [] : ['emptyWorkSyncStage'])]);
-  const { launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact } = facts;
-  if (typeof launchAbsent !== 'boolean' || typeof nativeIdentityEmpty !== 'boolean' ||
-      typeof originalReleasePresent !== 'boolean' ||
-      !oneOf(firstBlockingArtifact, ['not-read', 'work-sync', 'other-native'] as const) ||
-      emptyWorkSyncStage !== undefined && (firstBlockingArtifact !== 'work-sync' ||
-        !oneOf(emptyWorkSyncStage, LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES))) refuse('invalid-log');
+  if (sourceBoundary !== undefined && sourceBoundary !== 'live-process') refuse('invalid-log');
   return Object.freeze({ status: 'observed', phase: 'prepare', category: 'native-custody-unverified',
-    outcome: 'not-dispatched', ...(boundary === undefined ? {} : { prepareBoundary: boundary }),
-    nativeCustody: Object.freeze({ launchAbsent, nativeIdentityEmpty, originalReleasePresent, firstBlockingArtifact,
-      ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }) }) });
+    outcome: 'not-dispatched', ...prepareBoundary,
+    ...(sourceBoundary === undefined ? {} : { sourceBoundary }) });
 }
 
 function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow): HistoryImportDiagnosticProjection {
   let selected: HistoryObservedProjection | undefined;
+  let liveProcess: HistoryNativeCustodyProjection['liveProcess'];
   for (const record of logRecords(input)) {
     if (record.namespace !== 'StoppedTeamImport') continue;
     const at = Date.parse(record.t);
@@ -248,6 +235,13 @@ function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow):
     if (at < window.startedAtMs || at > window.failedAtMs) continue;
     if (record.level !== 'diagnostic' || record.process !== 'main' || record.platform !== window.platform)
       refuse('foreign-record');
+    const live = 'Legacy team process is still running ';
+    if (record.message.startsWith(live)) {
+      const reason = own(parse(record.message.slice(live.length)), 'reason');
+      if (!oneOf(reason, liveProcessReasons)) refuse('invalid-log');
+      liveProcess = reason;
+      continue;
+    }
     const prefix = 'Stopped Team import refusal ';
     if (!record.message.startsWith(prefix)) refuse('invalid-log');
     const message = record.message.slice(prefix.length), parsed = parse(message);
@@ -255,6 +249,8 @@ function projectHistory(input: LogInput, window: HistoryImportDiagnosticWindow):
     if (selected) refuse('duplicate-record');
     selected = projectHistoryPayload(parsed, message);
   }
+  if (selected?.category === 'native-custody-unverified' && selected.sourceBoundary === 'live-process' && liveProcess)
+    return Object.freeze({ ...selected, liveProcess });
   return selected ?? unknown('record-absent');
 }
 

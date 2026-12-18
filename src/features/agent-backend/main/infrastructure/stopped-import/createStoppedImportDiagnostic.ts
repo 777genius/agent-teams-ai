@@ -70,7 +70,8 @@ export interface StoppedImportDiagnostic {
   category: StoppedImportDiagnosticCategory;
   outcome: 'not-dispatched' | 'unknown';
   prepareBoundary?: StoppedImportPrepareBoundary;
-  sourceBoundary?: 'notification-facts' | 'delivery-outbox';
+  /** Delivery holds name their unknown fact; a custody hold names the live-process check. */
+  sourceBoundary?: 'notification-facts' | 'delivery-outbox' | 'live-process';
 }
 export type StoppedImportDiagnosticSink = (observation: StoppedImportDiagnostic) => unknown;
 
@@ -168,11 +169,7 @@ function captureImportRefusalForTest(observation: StoppedImportDiagnostic): void
       observation.source !== 'application' ||
       observation.phase !== 'prepare' ||
       observation.outcome !== 'not-dispatched' ||
-      !(
-        observation.category === 'delivery-unknown' &&
-        (observation.sourceBoundary === 'notification-facts' ||
-          observation.sourceBoundary === 'delivery-outbox')
-      ) ||
+      observation.sourceBoundary === undefined ||
       capturedImportRefusals > 32
     )
       return;
@@ -225,9 +222,15 @@ export function createStoppedImportDiagnostic(
       )
         return;
       const classified = explicitCategory ?? category(error);
-      const sourceBoundary =
-        source === 'application' && phase === 'prepare' && classified === 'delivery-unknown'
+      const read =
+        source === 'application' && phase === 'prepare'
           ? readLegacyStoppedSourceBoundary(error)
+          : undefined;
+      const sourceBoundary =
+        (classified === 'delivery-unknown' &&
+          (read === 'notification-facts' || read === 'delivery-outbox')) ||
+        (classified === 'native-custody-unverified' && read === 'live-process')
+          ? read
           : undefined;
       const observation: StoppedImportDiagnostic = {
         source,
@@ -237,9 +240,7 @@ export function createStoppedImportDiagnostic(
         ...(boundary === undefined
           ? {}
           : { prepareBoundary: boundary as StoppedImportPrepareBoundary }),
-        ...(sourceBoundary === 'notification-facts' || sourceBoundary === 'delivery-outbox'
-          ? { sourceBoundary }
-          : {}),
+        ...(sourceBoundary === undefined ? {} : { sourceBoundary }),
       };
       captureImportRefusalForTest(observation);
       void Promise.resolve(sink(observation)).catch(() => {

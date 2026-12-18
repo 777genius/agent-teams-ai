@@ -1,5 +1,6 @@
 import {
   createTeamRegistryPayloadSchema,
+  MAX_HOST_TEAMS,
   teamRegistryListResponseSchema,
   teamRegistryListSchema,
   teamRegistryReceiptSchema,
@@ -172,7 +173,8 @@ export class CapturedTeamRegistry {
     const refuse = () => {
       throw new BackendRoutingError('hold');
     };
-    for (let page = 0; page < 256; page++) {
+    // Every page carries at least one Team.
+    for (let page = 0; page < MAX_HOST_TEAMS; page++) {
       const value = teamRegistryListResponseSchema.parse(
         await this.request(
           'team.registry.list',
@@ -200,7 +202,7 @@ export class CapturedTeamRegistry {
         totalTeams = value.teams.length;
         totalHeld = value.held.length;
       }
-      if (totalTeams + totalHeld > 256) refuse();
+      if (totalTeams + totalHeld > MAX_HOST_TEAMS) refuse();
       for (const row of [...value.teams, ...value.held.map((entry) => entry.record)]) {
         const name = row.teamName.toLowerCase();
         if (

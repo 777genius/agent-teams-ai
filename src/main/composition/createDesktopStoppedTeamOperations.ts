@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   captureLegacyStoppedProjectFamily,
   captureLegacyStoppedSource,
@@ -11,6 +15,8 @@ import {
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { configureLegacyLaunchAdmission } from '@main/services/runtime/LegacyLaunchAdmission';
 import { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
+import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { getAppDataPath } from '@main/utils/pathDecoder';
 import { createLogger } from '@shared/utils/logger';
 
 import type { StoppedTeamImportResult } from '@features/agent-backend/contracts';
@@ -21,6 +27,26 @@ import type {
   StoppedImportDiagnostic,
   StoppedImportDiagnosticPhase,
 } from '@features/agent-backend/main';
+
+/**
+ * App-owned note that a legacy Team now lives in Host, kept in app data and never in the
+ * Team's own files. Legacy Launch refuses such a Team, so the original and its imported
+ * copy never run side by side.
+ */
+function importedToHostMarker(teamDir: string): string {
+  const key = createHash('sha256').update(teamDir).digest('hex');
+  return join(getAppDataPath(), 'stopped-import-published', `${key}.json`);
+}
+
+async function recordImportedToHost(teamDir: string, teamName: string): Promise<void> {
+  const path = importedToHostMarker(teamDir);
+  mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
+  await atomicWriteAsync(
+    path,
+    JSON.stringify({ version: 1, teamName, importedAt: new Date().toISOString() }),
+    { mode: 0o600 }
+  );
+}
 
 interface ShellOwner {
   feature: DesktopBackendFeature;
@@ -58,6 +84,8 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
     }
     const team = source.roots.find((root) => root.category === 'team')?.path;
     return queue.run(key, async () => {
+      if (team && existsSync(importedToHostMarker(team)))
+        throw new StoppedSourceRefusal('imported-to-host');
       const assertCurrent = () => {
         if (readShell() !== shell || readShell()?.selected)
           throw new StoppedSourceRefusal('not-eligible');
@@ -138,7 +166,16 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
           phase = 'application';
-          return run();
+          const result = await run();
+          const team = source.roots.find((root) => root.category === 'team')?.path;
+          if (result.ok && team) {
+            try {
+              await recordImportedToHost(team, input.teamName);
+            } catch {
+              // The import itself succeeded; a missing note only loses the legacy-mode refusal.
+            }
+          }
+          return result;
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');
