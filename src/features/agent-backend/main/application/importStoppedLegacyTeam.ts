@@ -99,6 +99,8 @@ export async function importStoppedLegacyTeam(options: {
   ): Promise<CapturedLegacyStoppedProjectFamily | undefined>;
   owners: LegacyStoppedSourceOwners;
   observeFailure?: StoppedImportDiagnosticSink;
+  /** Names the Host import record before anything can create it; a failure refuses the import. */
+  noteHostImport?(commandId: string, storageRoot: string): Promise<void>;
 }): Promise<StoppedTeamImportResult> {
   let effect = false;
   const prepareObservation: StoppedImportPrepareObservation = {};
@@ -123,6 +125,7 @@ export async function importStoppedLegacyTeam(options: {
     assertBackendRequestGuard(guard);
     phase = 'host-capture';
     const target = await options.feature.captureStoppedImport(options.contextId, guard);
+    await options.noteHostImport?.(commandId, target.authority.root);
     phase = 'receipts';
     const entries = await target.client.list(commandId, options.contextId, guard, input.teamName);
     const same = entries.filter((entry) => entry.record.teamName === input.teamName);
@@ -136,6 +139,9 @@ export async function importStoppedLegacyTeam(options: {
     phase = 'lookup';
     let receipt: Awaited<ReturnType<typeof target.client.lookup>> =
       same[0] ?? (await target.client.lookup(commandId, options.contextId, guard));
+    // An earlier import found by name may carry another command; name its record too.
+    if (receipt && receipt.commandId !== commandId)
+      await options.noteHostImport?.(receipt.commandId, target.authority.root);
     phase = 'receipt-source';
     if (receipt && source && receipt.source.sourceId !== source.sourceId) {
       observe(phase, undefined, 'not-dispatched', 'receipt-conflict');

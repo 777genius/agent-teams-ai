@@ -9,6 +9,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -1111,7 +1112,8 @@ test('a broken import record is held alone and a rewritten record is verified ag
   const brokenRecord = { ...good.record, teamId: 'TEST-broken-id', teamName: 'TEST-broken' };
   writeFileSync(join(imports, `${digest('TEST-broken')}.json`),
     JSON.stringify({ ...good, commandId: 'TEST-broken', record: brokenRecord }));
-  writeFileSync(join(imports, `${digest('TEST-garbage')}.json`), '{ TEST not json');
+  const garbage = join(imports, `${digest('TEST-garbage')}.json`);
+  writeFileSync(garbage, '{ TEST not json');
   const host = new FileStoppedTeamImport(f.options);
   for (let pass = 0; pass < 2; pass++) {
     const catalog = host.catalog();
@@ -1119,9 +1121,26 @@ test('a broken import record is held alone and a rewritten record is verified ag
     assert.deepEqual(catalog.held.map((row) => row.record.teamName), ['TEST-broken']);
   }
   assert.equal(host.listImports('TEST-context', 'TEST-imported').length, 1);
+  // An unreadable record may own any name: no new import until it is readable again.
+  const claim = () =>
+    host.import('TEST-claim-broken', { ...requestFor(snapshot), teamName: 'TEST-broken' }, snapshot);
+  assert.throws(claim, { code: 'hold' });
+  rmSync(garbage);
   // A new name next to a broken record still sees its registry claim.
-  assert.throws(() => host.import('TEST-claim-broken', { ...requestFor(snapshot), teamName: 'TEST-broken' }, snapshot),
-    { code: 'conflict' });
+  assert.throws(claim, { code: 'conflict' });
+  // A record rewritten in place (same inode, same size) is verified again, never served from the summary.
+  const sameInode = readFileSync(goodPath, 'utf8');
+  const inode = statSync(goodPath).ino;
+  host.catalog();
+  const tampered = sameInode.replace(/("fingerprint"\s*:\s*")(.)/, (_all, head: string, first: string) =>
+    head + (first === '0' ? '1' : '0'));
+  assert.notEqual(tampered, sameInode);
+  assert.equal(tampered.length, sameInode.length);
+  writeFileSync(goodPath, tampered);
+  assert.equal(statSync(goodPath).ino, inode);
+  assert.deepEqual(host.catalog().teams, []);
+  writeFileSync(goodPath, sameInode);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName), ['TEST-imported']);
   // Rewriting a verified record replaces its file; the cached summary is never trusted for it.
   const replacement = join(f.destination, 'TEST-replacement.json');
   writeFileSync(replacement, JSON.stringify({ ...good, fingerprint: 'TEST-tampered' }));

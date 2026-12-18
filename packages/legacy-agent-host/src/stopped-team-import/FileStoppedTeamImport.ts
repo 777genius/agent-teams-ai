@@ -73,6 +73,21 @@ const hold = (): never => {
 };
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
+const importRecordPath = (root: string, commandId: string) =>
+  join(root, '.host-team-registry', 'imports', `${digest(commandId)}.json`);
+/**
+ * Whether a Host store holds the import record of `commandId`, read without opening the Host.
+ * Desktop uses it to tell a Team that really moved to Host from an attempt that never reached it.
+ */
+export function hasStoppedImportRecord(root: string, commandId: string): boolean {
+  if (!commandId || commandId.length > 256 || commandId.includes('\0')) throw new TeamOwnerError('invalid');
+  try {
+    return lstatSync(importRecordPath(root, commandId)).isFile();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
 /** What list reads need from one import record; file bodies and snapshot files stay on disk. */
 interface ImportSummary {
   commandId: string;
@@ -86,11 +101,15 @@ interface ImportSummary {
   origin?: Pick<ProductFile, 'path' | 'sha256'>;
   children?: ImportSummary[];
 }
-/** A record that no longer verifies: listed held by name, never installed or reused. */
+/**
+ * A record that no longer verifies: listed held by name, never installed or reused. Without a
+ * readable registry record its name is unknown, so it only blocks new imports.
+ */
 interface BrokenImport {
-  commandId: string;
-  record: TeamRegistryRecord;
+  commandId?: string;
+  record?: TeamRegistryRecord;
 }
+const isNamed = (row: BrokenImport): row is Required<BrokenImport> => row.record !== undefined;
 const ORIGIN_SUFFIX = '/.host-owner/import/source.json';
 const originOf = (intent: ImportSummary & { files?: ProductFile[] }) =>
   intent.origin ?? intent.files?.find((file) => file.path.endsWith(ORIGIN_SUFFIX));
@@ -116,7 +135,6 @@ function summarize(intent: ImportIntent): ImportSummary {
 /** A defect of one record's own bytes or shape, as opposed to authority or I/O failures. */
 const isRecordDefect = (error: unknown) =>
   error instanceof SyntaxError ||
-  error instanceof TypeError ||
   error instanceof z.ZodError ||
   (error instanceof TeamOwnerError && ['hold', 'invalid', 'conflict'].includes(error.code));
 const summaryProducts = (intent: ImportSummary): ImportSummary[] => [
@@ -175,7 +193,7 @@ export class FileStoppedTeamImport {
   private path(commandId: string): string {
     if (!commandId || commandId.length > 256 || commandId.includes('\0'))
       throw new TeamOwnerError('invalid');
-    return join(this.directory, `${digest(commandId)}.json`);
+    return importRecordPath(this.options.root, commandId);
   }
   private read(commandId: string, retained = false): ImportIntent | undefined {
     return this.load(this.path(commandId), retained, commandId);
@@ -211,11 +229,14 @@ export class FileStoppedTeamImport {
       value.ownerId !== this.options.ownerId ||
       value.profileId !== this.options.profileId ||
       value.principalId !== this.options.principalId ||
-      !['prepared', 'installed', 'published'].includes(value.phase)
+      !['prepared', 'installed', 'published'].includes(value.phase) ||
+      !importRequestSchema.safeParse(value.request).success
     )
       hold();
     this.authorize(value.request.contextId, retained);
-    if (value.children !== undefined && (!Array.isArray(value.children) || value.children.length > 128)) hold();
+    if (value.children !== undefined && (!Array.isArray(value.children) || value.children.length > 128 ||
+        value.children.some((child) => !child || typeof child !== 'object')))
+      hold();
     const expected = prepareImportedProjectFamily(this.options,
       value.commandId,
       value.request,
@@ -491,7 +512,10 @@ export class FileStoppedTeamImport {
         for (const product of products) this.options.validateConfiguration(structuredClone(product.definition));
         const broken: BrokenImport[] = [];
         const existingRecords = this.options.existingRecords(),
-          imports = [...this.readAll(false, broken), ...broken];
+          readable = this.readAll(false, broken);
+        // An unreadable record may own any name, so no new name can be proven free.
+        if (!broken.every(isNamed)) hold();
+        const imports = [...readable, ...broken.filter(isNamed)];
         if (existingRecords.length + imports.length + products.length > MAX_HOST_TEAMS) hold();
         for (const product of products) {
           if (existingRecords.some(row => row.teamName.toLowerCase() === product.record.teamName.toLowerCase() ||
@@ -646,7 +670,10 @@ export class FileStoppedTeamImport {
     });
     return {
       teams: rows.filter(({ listed }) => listed).map(({ row }) => structuredClone(row.record)),
-      held: [...rows.filter(({ listed }) => !listed).map(({ row }) => held(row)), ...broken.map(held)],
+      held: [
+        ...rows.filter(({ listed }) => !listed).map(({ row }) => held(row)),
+        ...broken.filter(isNamed).map(held),
+      ],
     };
   }
   /**
@@ -695,13 +722,16 @@ export class FileStoppedTeamImport {
         let raw: unknown;
         try {
           raw = JSON.parse(readImportBytes(path, 192 * 1024 * 1024).toString('utf8'));
-        } catch {
-          return [];
+        } catch (reread) {
+          if (!(reread instanceof SyntaxError)) throw reread;
         }
         const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
         const record = teamRegistryRecordSchema.safeParse(row.record);
-        if (record.success && typeof row.commandId === 'string')
-          broken?.push({ commandId: row.commandId, record: record.data });
+        broken?.push(
+          record.success && typeof row.commandId === 'string'
+            ? { commandId: row.commandId, record: record.data }
+            : {}
+        );
         return [];
       }
     });

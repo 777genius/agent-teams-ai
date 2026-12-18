@@ -127,6 +127,44 @@ describe('existing stopped action detached Host handoff', () => {
     f.source.sourceId = 'TEST-replacement';
     expect(await importStoppedLegacyTeam(f.options)).toMatchObject({ ok: false, reason: 'held' });
   });
+  it('names the Host import record before publication and refuses without dispatch when the note fails', async () => {
+    const f = fixture();
+    f.captureStoppedImport.mockResolvedValue({
+      client: f.client,
+      authority: { root: '/TEST/host-store' },
+      registerPublished: f.registerPublished,
+    } as never);
+    const order: string[] = [];
+    const noteHostImport = vi.fn((commandId: string, root: string) => {
+      order.push(`note:${commandId}:${root}`);
+      return Promise.resolve();
+    });
+    f.client.publish.mockImplementation((commandId) => {
+      order.push(`publish:${commandId}`);
+      return Promise.resolve(receipt);
+    });
+    expect(await importStoppedLegacyTeam({ ...f.options, noteHostImport })).toMatchObject({
+      ok: true,
+    });
+    const commandId = f.client.publish.mock.calls[0]?.[0];
+    expect(order).toEqual([`note:${commandId}:/TEST/host-store`, `publish:${commandId}`]);
+    // An earlier import found by name has its own command; that record is named too.
+    f.client.list.mockResolvedValue([{ ...receipt, phase: 'held' }]);
+    await importStoppedLegacyTeam({
+      ...f.options,
+      noteHostImport,
+      request: { teamName: 'TEST-team', action: 'retry' },
+    });
+    expect(noteHostImport).toHaveBeenLastCalledWith('TEST-original', '/TEST/host-store');
+    f.client.list.mockResolvedValue([]);
+    f.client.publish.mockClear();
+    noteHostImport.mockRejectedValueOnce(new Error('TEST-disk-full'));
+    expect(await importStoppedLegacyTeam({ ...f.options, noteHostImport })).toMatchObject({
+      ok: false,
+      outcome: 'not-dispatched',
+    });
+    expect(f.client.publish).not.toHaveBeenCalled();
+  });
   it('uncertain publication queries the original command and retains UNKNOWN on absence without retry', async () => {
     const f = fixture();
     f.client.publish.mockRejectedValue(new Error('TEST-lost-ACK'));

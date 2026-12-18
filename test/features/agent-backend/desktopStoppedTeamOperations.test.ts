@@ -6,12 +6,14 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { digest } from '../../../packages/legacy-agent-host/dist/team/identity.js';
 import { legacyStoppedSourceOperationKey } from '../../../src/features/agent-backend/main';
 import { TeamProjectContextRegistry } from '../../../src/features/team-project-context/main';
 import { createDesktopStoppedTeamOperations } from '../../../src/main/composition/createDesktopStoppedTeamOperations';
@@ -27,11 +29,20 @@ import type { StoppedTeamImportResult } from '../../../src/features/agent-backen
 import type {
   CapturedLegacyStoppedSource,
   DesktopBackendFeature,
+  importStoppedLegacyTeam,
 } from '../../../src/features/agent-backend/main';
+
+type ImportOptions = Parameters<typeof importStoppedLegacyTeam>[0];
+/** Stands in for the Host writing its import record for `commandId` into its store. */
+function writeHostImportRecord(storageRoot: string, commandId: string): void {
+  const imports = join(storageRoot, '.host-team-registry', 'imports');
+  mkdirSync(imports, { recursive: true });
+  writeFileSync(join(imports, `${digest(commandId)}.json`), '{}');
+}
 
 const state = vi.hoisted(() => ({
   root: '/TEST-unconfigured',
-  import: vi.fn<() => Promise<StoppedTeamImportResult>>(),
+  import: vi.fn<(options: ImportOptions) => Promise<StoppedTeamImportResult>>(),
 }));
 vi.mock('@main/utils/pathDecoder', async (original) => ({
   ...(await original<typeof import('../../../src/main/utils/pathDecoder')>()),
@@ -42,7 +53,7 @@ vi.mock('@main/utils/pathDecoder', async (original) => ({
 }));
 vi.mock('@features/agent-backend/main', async (original) => ({
   ...(await original<typeof import('../../../src/features/agent-backend/main')>()),
-  importStoppedLegacyTeam: () => state.import(),
+  importStoppedLegacyTeam: (options: ImportOptions) => state.import(options),
 }));
 const roots: string[] = [];
 afterEach(() => {
@@ -200,12 +211,17 @@ describe('legacy Launch admission versus stopped import', () => {
     const f = fixture(),
       launch = vi.fn(() => Promise.resolve('TEST'));
     const team = join(state.root, 'claude', 'teams', f.teamName);
+    const store = join(state.root, 'host-store');
     state.import.mockResolvedValueOnce({ ok: false, reason: 'held', outcome: 'not-dispatched' });
     await f.importTeam();
     f.selectLegacy();
     // A refused import leaves the original legacy Team launchable.
     await expect(withLegacyLaunchAdmission(f.teamName, launch)).resolves.toBe('TEST');
-    state.import.mockResolvedValueOnce({ ok: true, selection: 'host-team:TEST' });
+    state.import.mockImplementationOnce(async (options) => {
+      await options.noteHostImport!('TEST-command', store);
+      writeHostImportRecord(store, 'TEST-command');
+      return { ok: true, selection: 'host-team:TEST' };
+    });
     await expect(f.importTeam()).resolves.toMatchObject({ ok: true });
     expect(readdirSync(team)).toEqual([]);
     expect(readdirSync(join(state.root, 'app', 'stopped-import-published'))).toHaveLength(1);
@@ -218,22 +234,34 @@ describe('legacy Launch admission versus stopped import', () => {
     await f.owner.shutdown();
   });
 
-  it('keeps refusing legacy Launch when the import outcome is unknown or the import crashes', async () => {
-    const published = () =>
-      readdirSync(join(state.root, 'app', 'stopped-import-published'), { withFileTypes: true });
-    for (const outcome of ['unknown', 'throws'] as const) {
+  it('refuses legacy Launch while Host holds the record whatever the outcome, and drops a note Host never saw', async () => {
+    const notes = () => readdirSync(join(state.root, 'app', 'stopped-import-published'));
+    for (const outcome of ['unknown', 'throws', 'never-reached-host'] as const) {
       const f = fixture(),
-        launch = vi.fn(() => Promise.resolve('TEST'));
-      if (outcome === 'throws') state.import.mockRejectedValueOnce(new Error('TEST-crash'));
-      else state.import.mockResolvedValueOnce({ ok: false, reason: 'unknown', outcome: 'unknown' });
-      await f.importTeam();
-      // The note was written before the import ran; only a certain not-dispatched removes it.
-      expect(published().length).toBeGreaterThan(0);
-      f.selectLegacy();
-      await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
-        reason: 'imported-to-host',
+        launch = vi.fn(() => Promise.resolve('TEST')),
+        store = join(state.root, 'host-store');
+      state.import.mockImplementationOnce(async (options) => {
+        await options.noteHostImport!('TEST-command', store);
+        if (outcome === 'never-reached-host')
+          return { ok: false, reason: 'unknown', outcome: 'unknown' };
+        writeHostImportRecord(store, 'TEST-command');
+        if (outcome === 'throws') throw new Error('TEST-crash');
+        return { ok: false, reason: 'unknown', outcome: 'unknown' };
       });
-      expect(launch).not.toHaveBeenCalled();
+      await f.importTeam();
+      expect(notes()).toHaveLength(1);
+      f.selectLegacy();
+      if (outcome === 'never-reached-host') {
+        // No manual step: the stale note is removed and the original launches as before.
+        await expect(withLegacyLaunchAdmission(f.teamName, launch)).resolves.toBe('TEST');
+        expect(notes()).toEqual([]);
+      } else {
+        await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+          reason: 'imported-to-host',
+        });
+        expect(launch).not.toHaveBeenCalled();
+        expect(notes()).toHaveLength(1);
+      }
       await f.owner.shutdown();
     }
   });

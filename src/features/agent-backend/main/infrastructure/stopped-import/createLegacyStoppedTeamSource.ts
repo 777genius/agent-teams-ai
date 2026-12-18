@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isCrossTeamHistoryWithoutRequiredRuntimeDelivery } from '@agent-teams/legacy-agent-host/cross-team';
+import { isSettledCrossTeamHistory } from '@agent-teams/legacy-agent-host/cross-team';
 import { readImportBytes } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
@@ -332,7 +332,7 @@ export function createLegacyStoppedTeamSource(
               readImportBytes(join(team, 'sent-cross-team.json'), 512 * 1024)
             )
           );
-          if (!isCrossTeamHistoryWithoutRequiredRuntimeDelivery(outbox, binding.teamName))
+          if (!isSettledCrossTeamHistory(outbox, binding.teamName))
             return hold('delivery-unknown');
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return hold('delivery-unknown');

@@ -158,20 +158,37 @@ function normalizePersistedMessage(value: unknown): CrossTeamOutboxMessage | nul
   };
 }
 
+/** Canonical ISO instant, exactly as `markRuntimeDeliveryAccepted` writes it. */
+function isAcceptedAt(value: unknown): boolean {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
+    new Date(Date.parse(value)).toISOString() === value;
+}
+
 /**
- * Strict stopped-import fact; normal display reads may sanitize rows, this check cannot.
- * Rows written before `runtimeDeliveryRequired` existed were inbox-only sends: the row was
- * persisted only after its inbox write, so they are history too.
+ * Strict stopped-import fact: every row is settled history with no open delivery.
+ * Normal display reads may sanitize rows, this check cannot. A row is settled when
+ * - the runtime confirmed its delivery (`runtimeDeliveryAcceptedAt`), or
+ * - the sender recorded an accepted inbox-only send (`runtimeDeliveryRequired: false`), or
+ * - it has no `toMember`: rows got `toMember` (dc775d1f5b, 2026-07-09) before runtime-required
+ *   delivery existed (13e918f026, same day, later) and before an inbox write could report
+ *   `deliveredToInbox: false` (2026-09), and the row was appended only after its inbox write
+ *   succeeded, so such a row is an inbox-only send.
+ * A row with `toMember` but without either fact may still await runtime delivery and holds.
  */
-export function isCrossTeamHistoryWithoutRequiredRuntimeDelivery(value: unknown, fromTeam: string): boolean {
+export function isSettledCrossTeamHistory(value: unknown, fromTeam: string): boolean {
   return Array.isArray(value) && value.every((raw) => {
-    if (!isRecord(raw) || Object.hasOwn(raw, 'runtimeDeliveryAcceptedAt') || Object.hasOwn(raw, 'authorityFingerprint'))
+    if (!isRecord(raw) || Object.hasOwn(raw, 'authorityFingerprint')) return false;
+    const accepted = Object.hasOwn(raw, 'runtimeDeliveryAcceptedAt');
+    const flagged = Object.hasOwn(raw, 'runtimeDeliveryRequired');
+    if (accepted && (!isAcceptedAt(raw.runtimeDeliveryAcceptedAt) || (flagged && raw.runtimeDeliveryRequired !== true)))
       return false;
-    const legacy = !Object.hasOwn(raw, 'runtimeDeliveryRequired');
-    if (!legacy && raw.runtimeDeliveryRequired !== false) return false;
+    if (!accepted && flagged && raw.runtimeDeliveryRequired !== false) return false;
+    const beforeRecipients = !accepted && !flagged && !Object.hasOwn(raw, 'toMember');
+    // A recipient row with neither fact may still await runtime delivery.
+    if (!accepted && !flagged && !beforeRecipients) return false;
     const row = normalizePersistedMessage(raw);
-    if (!row || row.fromTeam !== fromTeam ||
-        (!legacy && (row.toMember === undefined || row.conversationId === undefined)))
+    if (!row || row.fromTeam !== fromTeam) return false;
+    if (!beforeRecipients && (row.toMember === undefined || (!accepted && row.conversationId === undefined)))
       return false;
     const comparable = { ...raw };
     if (Object.hasOwn(raw, 'taskRefs')) {

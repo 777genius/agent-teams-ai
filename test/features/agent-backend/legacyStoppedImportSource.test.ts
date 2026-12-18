@@ -472,13 +472,18 @@ function inboxOnlyCrossTeamRow(fromTeam: string) {
 }
 
 describe('actual legacy source owners and existing fences', () => {
-  it('archives explicit inbox-only CrossTeam history unchanged while retaining ambiguous and required delivery HOLD', async () => {
+  it('archives settled CrossTeam history unchanged while retaining ambiguous and undelivered HOLD', async () => {
     const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = inboxOnlyCrossTeamRow(f.teamName);
-    // Rows written before the delivery flag existed have neither the flag nor toMember.
-    const legacy: Record<string, unknown> = { ...row };
-    delete legacy.runtimeDeliveryRequired;
-    delete legacy.toMember;
-    for (const rows of [[row], [legacy], [row, legacy]]) {
+    // Released versions wrote neither fact: a row without toMember predates runtime-required delivery.
+    const released: Record<string, unknown> = { ...row };
+    delete released.runtimeDeliveryRequired;
+    const beforeRecipients: Record<string, unknown> = { ...released };
+    delete beforeRecipients.toMember;
+    const acceptedAt = '2026-12-13T00:00:01.000Z';
+    const delivered = { ...released, runtimeDeliveryAcceptedAt: acceptedAt };
+    const deliveredRequired = { ...row, runtimeDeliveryRequired: true, runtimeDeliveryAcceptedAt: acceptedAt };
+    for (const rows of [[row], [beforeRecipients], [delivered], [deliveredRequired],
+      [row, beforeRecipients, delivered]]) {
       const contents = JSON.stringify(rows, null, 2);
       writeFileSync(file, contents);
       const snapshot = await exportStoppedTeam(f.source);
@@ -487,9 +492,10 @@ describe('actual legacy source owners and existing fences', () => {
       expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(contents);
       expect(readFileSync(file, 'utf8')).toBe(contents);
     }
-    for (const rows of [[{ ...legacy, unknownDebt: true }], [{ ...row, runtimeDeliveryRequired: true }],
-      [{ ...row, runtimeDeliveryRequired: true, runtimeDeliveryAcceptedAt: row.timestamp }],
-      [{ ...row, runtimeDeliveryAcceptedAt: row.timestamp }], [{ ...row, runtimeDeliveryRequired: 'false' }],
+    // A released row with a recipient but no delivery fact may still await runtime delivery.
+    for (const rows of [[released], [row, released], [{ ...beforeRecipients, unknownDebt: true }],
+      [{ ...row, runtimeDeliveryRequired: true }], [{ ...delivered, runtimeDeliveryAcceptedAt: 'TEST-not-a-time' }],
+      [{ ...row, runtimeDeliveryAcceptedAt: acceptedAt }], [{ ...row, runtimeDeliveryRequired: 'false' }],
       [{ ...row, fromTeam: 'foreign-team' }], [{ ...row, authorityFingerprint: 'a'.repeat(64) }],
       [{ ...row, unknownDebt: true }], [{ runtimeDeliveryRequired: false }], [{ ...row, runtimeDeliveryRequired: null }]]) {
       const before = JSON.stringify(rows);

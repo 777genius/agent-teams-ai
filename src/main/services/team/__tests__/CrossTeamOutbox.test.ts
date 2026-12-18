@@ -1,6 +1,6 @@
 import {
   CrossTeamOutbox as PortableOutbox,
-  isCrossTeamHistoryWithoutRequiredRuntimeDelivery,
+  isSettledCrossTeamHistory,
   withFileLock,
 } from '@agent-teams/legacy-agent-host/cross-team';
 import { setClaudeBasePathOverride } from '@main/utils/pathDecoder';
@@ -47,17 +47,15 @@ describe('CrossTeamOutbox runtime delivery dedupe', () => {
     }
   });
 
-  it('qualifies only complete explicit inbox history and keeps old, required and contradictory rows unknown', async () => {
+  it('qualifies settled history and keeps recipient rows without a delivery fact, required and contradictory rows unknown', async () => {
     const row = { ...makeMessage(), runtimeDeliveryRequired: false };
     const outbox = new CrossTeamOutbox();
     await outbox.append('source-team', row);
     expect(await outbox.read('source-team')).toEqual([row]);
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery([row], 'source-team')).toBe(true);
+    expect(isSettledCrossTeamHistory([row], 'source-team')).toBe(true);
+    expect(isSettledCrossTeamHistory([{ ...row, taskRefs: [] }], 'source-team')).toBe(true);
     expect(
-      isCrossTeamHistoryWithoutRequiredRuntimeDelivery([{ ...row, taskRefs: [] }], 'source-team')
-    ).toBe(true);
-    expect(
-      isCrossTeamHistoryWithoutRequiredRuntimeDelivery(
+      isSettledCrossTeamHistory(
         [
           {
             ...row,
@@ -67,7 +65,18 @@ describe('CrossTeamOutbox runtime delivery dedupe', () => {
         'source-team'
       )
     ).toBe(true);
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery([], 'source-team')).toBe(true);
+    expect(isSettledCrossTeamHistory([], 'source-team')).toBe(true);
+    // Confirmed runtime delivery, and rows from before recipients were recorded, are history.
+    const acceptedAt = '2026-12-13T00:00:00.000Z';
+    const beforeRecipients: Record<string, unknown> = { ...makeMessage() };
+    delete beforeRecipients.toMember;
+    for (const settled of [
+      [{ ...makeMessage(), runtimeDeliveryAcceptedAt: acceptedAt }],
+      [{ ...makeMessage(), runtimeDeliveryAcceptedAt: acceptedAt, runtimeDeliveryRequired: true }],
+      [beforeRecipients],
+      [row, beforeRecipients],
+    ])
+      expect(isSettledCrossTeamHistory(settled, 'source-team')).toBe(true);
     for (const value of [
       null,
       {},
@@ -86,8 +95,11 @@ describe('CrossTeamOutbox runtime delivery dedupe', () => {
       [{ ...row, taskRefs: [{ ...row.taskRefs![0], unknownDebt: true }] }],
       [{ ...row, unknownDebt: true }],
       [row, makeMessage({ messageId: 'old-row' })],
+      [{ ...makeMessage(), runtimeDeliveryAcceptedAt: '2026-12-13' }],
+      [{ ...beforeRecipients, runtimeDeliveryRequired: true }],
+      [{ ...makeMessage(), runtimeDeliveryAcceptedAt: acceptedAt, toMember: undefined }],
     ])
-      expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(value, 'source-team')).toBe(false);
+      expect(isSettledCrossTeamHistory(value, 'source-team')).toBe(false);
   });
 
   it('persists runtime escalation monotonically under the original outbox lock and refuses failed or ambiguous publication', async () => {

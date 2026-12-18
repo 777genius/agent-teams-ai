@@ -2421,7 +2421,9 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   const nativeBeforeShared = nativeObservations.length;
   await selectProject(f, 'project-a'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
   await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch team"]', 'original pending-delivery partner Launch');
-  await waitFor('document.querySelector("[role=dialog]")?.textContent.includes("cross-team messages whose delivery")',
+  const deliveryHeld: string = JSON.parse(await readFile(path.join(repoRoot,
+    'src/features/localization/renderer/locales/en/team.json'), 'utf8')).stoppedImport.held.deliveryUnknown;
+  await waitFor('document.querySelector("[role=dialog]")?.textContent.includes(' + desktopJsLiteral(deliveryHeld) + ')',
     'original partner A pending delivery remains held');
   await clickText('[role=dialog] button', 'Close');
   await assertSourceArchive(f);

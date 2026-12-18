@@ -1,4 +1,4 @@
-import { isCrossTeamHistoryWithoutRequiredRuntimeDelivery } from '@agent-teams/legacy-agent-host/cross-team';
+import { isSettledCrossTeamHistory } from '@agent-teams/legacy-agent-host/cross-team';
 import { setClaudeBasePathOverride } from '@main/utils/pathDecoder';
 import fs from 'fs';
 import os from 'os';
@@ -126,7 +126,7 @@ describe('CrossTeamService runtime delivery dedupe', () => {
     await expect(f.service.send(request)).resolves.toMatchObject({ deliveredToInbox: true });
     const rows = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>[];
     expect(rows[0]).toMatchObject({ runtimeDeliveryRequired: false, messageId: request.messageId });
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(rows, 'source-team')).toBe(true);
+    expect(isSettledCrossTeamHistory(rows, 'source-team')).toBe(true);
     const inbox = JSON.parse(
       fs.readFileSync(path.join(tempRoot, 'teams/target-team/inboxes/team-lead.json'), 'utf8')
     );
@@ -138,7 +138,7 @@ describe('CrossTeamService runtime delivery dedupe', () => {
     await expect(f.service.send(request)).resolves.toMatchObject({ deduplicated: true });
     expect(f.inboxWriter.sendMessage).toHaveBeenCalledTimes(1);
     expect(fs.readFileSync(file)).toEqual(legacy);
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(rows, 'source-team')).toBe(false);
+    expect(isSettledCrossTeamHistory(rows, 'source-team')).toBe(false);
   });
 
   it('publishes runtime requirement before escalating an inbox-only duplicate and never downgrades it on an ordinary retry', async () => {
@@ -153,9 +153,7 @@ describe('CrossTeamService runtime delivery dedupe', () => {
     vi.mocked(f.messaging.relayInboxFileToLiveRecipient).mockImplementation(async () => {
       const persisted = JSON.parse(fs.readFileSync(file, 'utf8'));
       expect(persisted[0].runtimeDeliveryRequired).toBe(true);
-      expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(persisted, 'source-team')).toBe(
-        false
-      );
+      expect(isSettledCrossTeamHistory(persisted, 'source-team')).toBe(false);
       throw new Error('TEST-runtime-handoff-refused');
     });
     await expect(f.service.send({ ...request, requireRuntimeDelivery: true })).rejects.toThrow(
@@ -233,7 +231,7 @@ describe('CrossTeamService runtime delivery dedupe', () => {
           rows = JSON.parse(before.toString('utf8'));
         expect(rows[0]).toMatchObject({ runtimeDeliveryRequired: false });
         expect(rows[0]).not.toHaveProperty('runtimeDeliveryAcceptedAt');
-        expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(rows, 'source-team')).toBe(true);
+        expect(isSettledCrossTeamHistory(rows, 'source-team')).toBe(true);
         const inbox = JSON.parse(
           fs.readFileSync(
             path.join(tempRoot, 'teams/target-team/inboxes', `${toMember}.json`),
@@ -330,7 +328,8 @@ describe('CrossTeamService runtime delivery dedupe', () => {
         runtimeDeliveryRequired: true,
         runtimeDeliveryAcceptedAt: expect.any(String),
       });
-      expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(accepted, 'source-team')).toBe(false);
+      // Confirmed runtime delivery is settled history.
+      expect(isSettledCrossTeamHistory(accepted, 'source-team')).toBe(true);
     } finally {
       release();
       await pending?.catch(() => undefined);
@@ -355,14 +354,11 @@ describe('CrossTeamService runtime delivery dedupe', () => {
       file = path.join(tempRoot, 'teams/source-team/sent-cross-team.json');
     await f.service.send(runtimeRequest({ requireRuntimeDelivery: false }));
     expect(
-      isCrossTeamHistoryWithoutRequiredRuntimeDelivery(
-        JSON.parse(fs.readFileSync(file, 'utf8')),
-        'source-team'
-      )
+      isSettledCrossTeamHistory(JSON.parse(fs.readFileSync(file, 'utf8')), 'source-team')
     ).toBe(false);
   });
 
-  it('keeps required runtime delivery ineligible for history import after its acknowledgement', async () => {
+  it('imports required runtime delivery as history once the runtime acknowledged it', async () => {
     const f = createService(),
       file = path.join(tempRoot, 'teams/source-team/sent-cross-team.json');
     vi.mocked(f.messaging.relayInboxFileToLiveRecipient).mockImplementation(
@@ -391,9 +387,7 @@ describe('CrossTeamService runtime delivery dedupe', () => {
       runtimeDeliveryRequired: true,
       runtimeDeliveryAcceptedAt: expect.any(String),
     });
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery([rows.at(-1)], 'source-team')).toBe(
-      false
-    );
+    expect(isSettledCrossTeamHistory([rows.at(-1)], 'source-team')).toBe(true);
   });
 
   it('keeps runtime retries idempotent when the trimmed caller message id matches', async () => {

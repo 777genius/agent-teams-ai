@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { hasStoppedImportRecord } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import {
   captureLegacyStoppedProjectFamily,
   captureLegacyStoppedSource,
@@ -29,25 +30,50 @@ import type {
 } from '@features/agent-backend/main';
 
 /**
- * App-owned note that a legacy Team now lives in Host, kept in app data and never in the
- * Team's own files. Legacy Launch refuses such a Team, so the original and its imported
- * copy never run side by side. It is written before the import runs and removed only when
- * the import certainly did not dispatch, so a crash or an unknown outcome keeps the refusal.
- * There is no UI to remove it: rolling a Team back to legacy means deleting this file.
+ * App-owned note naming the Host import record of a legacy Team, kept in app data and never in
+ * the Team's own files. It is written before the import can reach Host. Legacy Launch refuses
+ * the Team only while that record exists in the Host store, so the original and its Host copy
+ * never run side by side; a note whose import never reached Host is removed on the next Launch.
  */
 function importedToHostMarker(teamDir: string): string {
   const key = createHash('sha256').update(teamDir).digest('hex');
   return join(getAppDataPath(), 'stopped-import-published', `${key}.json`);
 }
 
-async function recordImportedToHost(teamDir: string, teamName: string): Promise<void> {
+async function noteHostImport(
+  teamDir: string,
+  teamName: string,
+  commandId: string,
+  storageRoot: string
+): Promise<void> {
   const path = importedToHostMarker(teamDir);
   mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
-  await atomicWriteAsync(
-    path,
-    JSON.stringify({ version: 1, teamName, importedAt: new Date().toISOString() }),
-    { mode: 0o600 }
-  );
+  await atomicWriteAsync(path, JSON.stringify({ version: 2, teamName, commandId, storageRoot }), {
+    mode: 0o600,
+  });
+}
+
+/** Unreadable notes and unreadable Host stores refuse: only a proven absence allows legacy Launch. */
+function isImportedToHost(teamDir: string): boolean {
+  const path = importedToHostMarker(teamDir);
+  let note: { commandId?: unknown; storageRoot?: unknown };
+  try {
+    note = JSON.parse(readFileSync(path, 'utf8')) as typeof note;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+  if (typeof note.commandId !== 'string' || typeof note.storageRoot !== 'string') return true;
+  try {
+    if (hasStoppedImportRecord(note.storageRoot, note.commandId)) return true;
+  } catch {
+    return true;
+  }
+  try {
+    unlinkSync(path);
+  } catch {
+    // A note left behind is checked again on the next Launch.
+  }
+  return false;
 }
 
 interface ShellOwner {
@@ -86,8 +112,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
     }
     const team = source.roots.find((root) => root.category === 'team')?.path;
     return queue.run(key, async () => {
-      if (team && existsSync(importedToHostMarker(team)))
-        throw new StoppedSourceRefusal('imported-to-host');
+      if (team && isImportedToHost(team)) throw new StoppedSourceRefusal('imported-to-host');
       const assertCurrent = () => {
         if (readShell() !== shell || readShell()?.selected)
           throw new StoppedSourceRefusal('not-eligible');
@@ -143,6 +168,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           throw new StoppedSourceRefusal('not-eligible');
         if (!isCurrent() || (source && !source.isCurrent()))
           throw new StoppedSourceRefusal('source-changed');
+        const team = source?.roots.find((root) => root.category === 'team')?.path;
         const run = () =>
           importStoppedLegacyTeam({
             feature: original.feature,
@@ -152,6 +178,12 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
             owners: captured.value,
             captureFamily: captureLegacyStoppedProjectFamily,
             observeFailure: observeImportFailure,
+            ...(team
+              ? {
+                  noteHostImport: (commandId: string, storageRoot: string) =>
+                    noteHostImport(team, input.teamName, commandId, storageRoot),
+                }
+              : {}),
             captureSource: () => {
               if (!source)
                 throw Object.assign(new Error('Missing source'), {
@@ -167,21 +199,8 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
         return await queue.run(key, async () => {
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
-          const team = source.roots.find((root) => root.category === 'team')?.path;
-          const marker = team ? importedToHostMarker(team) : undefined;
-          const ownMarker = team !== undefined && !existsSync(marker!);
-          // Without the note a later legacy Launch could run the original next to its Host copy.
-          if (ownMarker) await recordImportedToHost(team, input.teamName);
           phase = 'application';
-          const result = await run();
-          if (ownMarker && !result.ok && result.outcome === 'not-dispatched') {
-            try {
-              unlinkSync(marker!);
-            } catch {
-              // A note left behind only keeps refusing legacy Launch, which is the safe side.
-            }
-          }
-          return result;
+          return await run();
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');
