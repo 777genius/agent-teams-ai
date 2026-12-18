@@ -52,7 +52,6 @@ import { useProviderReadinessRevalidation } from '@renderer/hooks/useProviderRea
 import { useTaskSuggestions } from '@renderer/hooks/useTaskSuggestions';
 import { useTeamSuggestions } from '@renderer/hooks/useTeamSuggestions';
 import { useTheme } from '@renderer/hooks/useTheme';
-import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { useStore } from '@renderer/store';
 import { createLoadingMultimodelCliStatus } from '@renderer/store/slices/cliInstallerSlice';
 import {
@@ -63,6 +62,7 @@ import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthro
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { normalizePath } from '@renderer/utils/pathNormalize';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';

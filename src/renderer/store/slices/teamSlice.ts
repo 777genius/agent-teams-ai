@@ -28,11 +28,11 @@ import * as productAnalytics from '@renderer/analytics/productAnalytics';
 import { api, isElectronMode } from '@renderer/api';
 import { composerDraftRepository } from '@renderer/services/composerDraftRepository';
 import { isOrdinaryTeamTab } from '@renderer/types/tabs';
+import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 import {
   buildOpenCodeRuntimeDeliveryDiagnostics,
   isOpenCodeRuntimeDeliveryHardUxFailure,
 } from '@renderer/utils/openCodeRuntimeDeliveryDiagnostics';
-import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 import { normalizePath } from '@renderer/utils/pathNormalize';
 import {
   buildTaskChangePresenceKey,

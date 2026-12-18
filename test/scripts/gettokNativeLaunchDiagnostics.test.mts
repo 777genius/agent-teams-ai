@@ -88,8 +88,8 @@ function hostRenderer(
         locator(roleName(options?.name)),
       count: async () => 1,
       // A stopped team without a restorable checkpoint: Launch is an ordinary launch.
-      getAttribute: async (attribute: string) =>
-        attribute === 'data-host-launch-plan' ? 'fresh' : null,
+      getAttribute: (attribute: string) =>
+        Promise.resolve(attribute === 'data-host-launch-plan' ? 'fresh' : null),
       isDisabled: async () => false,
       waitFor: async () => undefined,
       click: async () => {

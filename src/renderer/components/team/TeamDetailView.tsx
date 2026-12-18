@@ -66,7 +66,6 @@ import {
   requestChangeReviewLifecycleReservation,
   requestCloseChangeReviewLifecycleHost,
 } from '@renderer/utils/changeReviewLifecycleCoordinator';
-import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { createChipFromSelection } from '@renderer/utils/chipUtils';
 import * as tokenMath from '@renderer/utils/contextMath';
 import { buildMemberColorMap } from '@renderer/utils/memberHelpers';
@@ -84,6 +83,7 @@ import {
   buildTaskChangeRequestOptions,
   type TaskChangeRequestOptions,
 } from '@renderer/utils/taskChangeRequest';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { deriveTaskDisplayId, formatTaskDisplayLabel } from '@shared/utils/taskIdentity';
 import {

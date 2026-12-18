@@ -113,7 +113,7 @@ it('forwards the same project and explicit account token through the desktop run
   const port = createDesktopProviderStatusPort({
     feature: {
       captureProviderManagement: f.capture, captureRuntimeSources: f.captureSources,
-      captureOpenCodeReadAccount: async () => undefined,
+      captureOpenCodeReadAccount: () => Promise.resolve(undefined),
       readRuntimeHealth: async () => ({ buildId: 'TEST-build' }),
     },
     captureSelection: () => ({ contextId: 'local', isCurrent: () => true }),

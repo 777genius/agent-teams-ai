@@ -81,8 +81,12 @@ async function copyPackage(source: string, destination: string, publishedRoots: 
     for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) =>
       a.name.localeCompare(b.name)
     )) {
-      if (entry.name === 'node_modules' || entry.name === '.git') continue;
-      if (BUILDER_WALKER_DROPPED_NAMES.has(entry.name)) continue;
+      if (
+        entry.name === 'node_modules' ||
+        entry.name === '.git' ||
+        BUILDER_WALKER_DROPPED_NAMES.has(entry.name)
+      )
+        continue;
       const original = join(directory, entry.name),
         copied = join(target, entry.name);
       const path = relative(source, original).split(sep).join('/');
