@@ -132,6 +132,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node ./scripts/ensure-terminal-platform-runtime.mjs
+      # dev-with-runtime otherwise builds the Windows Host broker inside the timed app
+      # startup, a cold CMake configure and MSVC build of about 48s.
+      - name: Stage Windows Host broker before Electron startup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Verify isolated desktop harness guardrails
         run: node --test scripts/e2e/opencode-diagnostics/platform.test.mjs
       - name: Verify real pinned runtime through Linux Electron IPC and UI
