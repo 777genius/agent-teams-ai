@@ -136,7 +136,15 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
               return source;
             },
           });
-        if (!source) return run();
+        // Cold custody records this import relies on (parent and family) must not outlive
+        // an import the Host did not receive; an unknown outcome keeps them.
+        const runWithColdCustody = () =>
+          runLegacyColdCustodyOperation(
+            run,
+            (outcome) =>
+              !outcome.ok || (!outcome.value.ok && outcome.value.outcome === 'not-dispatched')
+          );
+        if (!source) return await runWithColdCustody();
         phase = 'source-key';
         const key = legacyStoppedSourceOperationKey(source);
         phase = 'source-queue';
@@ -144,13 +152,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
           phase = 'application';
-          // Cold custody records this import publishes (parent and family) must not outlive
-          // an import the Host did not receive; an unknown outcome keeps them.
-          return runLegacyColdCustodyOperation(
-            run,
-            (outcome) =>
-              !outcome.ok || (!outcome.value.ok && outcome.value.outcome === 'not-dispatched')
-          );
+          return runWithColdCustody();
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');

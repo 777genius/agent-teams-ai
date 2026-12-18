@@ -11,6 +11,7 @@ import fs, {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -2201,6 +2202,13 @@ describe('actual legacy source owners and existing fences', () => {
         }
         expect(existsSync(record)).toBe(false);
       }
+      // A dangling WorkSync symlink is not an absent WorkSync.
+      rmSync(join(f.team, '.member-work-sync'), { recursive: true });
+      symlinkSync(join(f.team, 'TEST-missing-work-sync'), join(f.team, '.member-work-sync'));
+      await expect(f.source.describe()).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+      expect(existsSync(record)).toBe(false);
     }
   );
 });

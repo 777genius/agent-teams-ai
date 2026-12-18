@@ -550,6 +550,7 @@ export function ensureLegacyColdCustodyRelease(
       if (evaluation.status === 'hold') return hold(evaluation.reason);
       // A changed census keeps the fence: something touched a released Team.
       if (!sameRelease(existing.value, teamName, evaluation)) return hold('record-changed');
+      relyOnRecord(teamDir, existing.nonce, false);
       return existing.value as unknown as LegacyColdCustodyRelease;
     }
     if (existing?.state === 'pending') {
@@ -601,44 +602,73 @@ export function ensureLegacyColdCustodyRelease(
     };
     renameSync(writeTemporary(path, `${nonce}-released`, release), path);
     syncDirectory(teamDir);
-    operationScope.getStore()?.push({ teamDir, nonce });
+    relyOnRecord(teamDir, nonce, true);
     return release;
   } catch (error) {
     return hold(error instanceof Hold ? error.reason : 'record-invalid');
   }
 }
 
-interface CreatedRecord {
+interface RelianceEntry {
   teamDir: string;
   nonce: string;
+  /** Published by an operation of this process (a record from before stays). */
+  created: boolean;
+  /** Live operations relying on the record. */
+  live: number;
+  /** An operation relying on it finished with an outcome the Host may have received. */
+  kept: boolean;
 }
-const operationScope = new AsyncLocalStorage<CreatedRecord[]>();
+/** In-process reliance on cold custody records, keyed by team directory and nonce. */
+const reliance = new Map<string, RelianceEntry>();
+const operationScope = new AsyncLocalStorage<Set<string>>();
+
+function relyOnRecord(teamDir: string, nonce: string, created: boolean): void {
+  const relied = operationScope.getStore();
+  if (!relied) return;
+  const key = `${teamDir}\0${nonce}`;
+  if (relied.has(key)) return;
+  relied.add(key);
+  const entry = reliance.get(key);
+  if (entry) {
+    entry.live += 1;
+    entry.created ||= created;
+  } else reliance.set(key, { teamDir, nonce, created, live: 1, kept: false });
+}
 
 /**
- * Runs one import operation and rolls back exactly the records it published
- * (for every Team of a saved project family) when `withdraw` says the Host did
- * not receive it. Ownership is the nonce created inside this scope: a record
- * re-verified or published by another operation, queue key or instance stays.
+ * Runs one import operation and tracks every cold custody record it relies on,
+ * created or re-verified, for every Team of a saved project family. A record
+ * published in this process is withdrawn only after the last operation relying
+ * on it has finished and none of them finished with an outcome the Host may have
+ * received (`withdraw` false). Records from before this process always stay.
  */
 export async function runLegacyColdCustodyOperation<T>(
   operation: () => Promise<T>,
   withdraw: (outcome: { ok: true; value: T } | { ok: false }) => boolean
 ): Promise<T> {
-  const created: CreatedRecord[] = [];
+  const relied = new Set<string>();
   let outcome: { ok: true; value: T } | { ok: false } = { ok: false };
   try {
-    const value = await operationScope.run(created, operation);
+    const value = await operationScope.run(relied, operation);
     outcome = { ok: true, value };
     return value;
   } finally {
-    if (withdraw(outcome))
-      for (const record of created) {
-        try {
-          removeRecordIf(record.teamDir, record.nonce);
-        } catch {
-          // An unreadable directory keeps its fence; the manual exit is documented.
-        }
+    const refused = withdraw(outcome);
+    for (const key of relied) {
+      const entry = reliance.get(key);
+      if (!entry) continue;
+      entry.live -= 1;
+      if (!refused) entry.kept = true;
+      if (entry.live > 0) continue;
+      reliance.delete(key);
+      if (!entry.created || entry.kept) continue;
+      try {
+        removeRecordIf(entry.teamDir, entry.nonce);
+      } catch {
+        // An unreadable directory keeps its fence; the manual exit is documented.
       }
+    }
   }
 }
 

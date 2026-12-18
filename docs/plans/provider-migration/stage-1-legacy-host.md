@@ -58,9 +58,11 @@ legacy-команда ещё жива или импорт отказал с `nat
 любом живом записанном pid без доказанного старта после Stop, процессе с именем
 или каталогом команды в argv/cwd, OpenCode serve старше Stop у команды с
 OpenCode-лентами, другом экземпляре приложения, непроверенном WorkSync и на
-Windows. Запись `stop-cold-custody-release.json` закрывает legacy Launch;
-отказанный до отправки импорт снимает записи, созданные именно им (по nonce, включая детей семейства), импорт с неизвестным исходом
-её сохраняет. Ручной выход описан в README agent-backend. Прогоны Install/Update/Repair
+Windows. Запись `stop-cold-custody-release.json` закрывает legacy Launch.
+Запись, созданная в этом процессе (у родителя и детей семейства), снимается,
+только когда все опиравшиеся на неё импорты завершились без отправки в Host;
+импорт с неизвестным или принятым исходом её сохраняет. Ручной выход описан
+в README agent-backend. Прогоны Install/Update/Repair
 источников OpenCode V1/V2 перенесены в Host-only job «Host OpenCode V1 and V2
 source selection Desktop» (`opencode-source-selection-desktop`), от которого
 зависит Full qualification. Открытый ниже parity gap «retained Launch для

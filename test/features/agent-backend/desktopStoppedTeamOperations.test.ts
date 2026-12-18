@@ -478,4 +478,60 @@ describe('cold custody fence between stopped import and legacy Launch', () => {
     state.import.mockReset();
     await f.owner.shutdown();
   });
+
+  it('a family import that reused a child record keeps it after the creating child import is refused', async () => {
+    const f = fixture();
+    mkdirSync(join(state.root, 'claude', 'teams', CHILD), { recursive: true });
+    const childPublished = deferred(),
+      familyAccepted = deferred();
+    state.import.mockImplementation(async () => {
+      if (state.import.mock.calls.length === 1) {
+        // Direct child import creates the child record, then is refused after the family is accepted.
+        expect(publish(CHILD)).not.toBeNull();
+        childPublished.resolve();
+        await familyAccepted.promise;
+        return { ok: false, reason: 'held', outcome: 'not-dispatched' };
+      }
+      // Family import under the parent key re-verifies and relies on the same child record.
+      publish(f.teamName);
+      expect(publish(CHILD)).not.toBeNull();
+      return { ok: true, selection: 'TEST-family' };
+    });
+    const child = f.importTeam(CHILD);
+    await childPublished.promise;
+    await f.importTeam();
+    familyAccepted.resolve();
+    await child;
+    expect(existsSync(record(f.teamName))).toBe(true);
+    expect(existsSync(record(CHILD))).toBe(true);
+    state.import.mockReset();
+    await f.owner.shutdown();
+  });
+
+  it('withdraws a shared record only after every relying import was refused', async () => {
+    const f = fixture();
+    mkdirSync(join(state.root, 'claude', 'teams', CHILD), { recursive: true });
+    const childPublished = deferred(),
+      familyRefused = deferred();
+    state.import.mockImplementation(async () => {
+      if (state.import.mock.calls.length === 1) {
+        publish(CHILD);
+        childPublished.resolve();
+        await familyRefused.promise;
+        // The family import is done, but this operation still relies on the record.
+        expect(existsSync(record(CHILD))).toBe(true);
+        return { ok: false, reason: 'held', outcome: 'not-dispatched' };
+      }
+      publish(CHILD);
+      return { ok: false, reason: 'held', outcome: 'not-dispatched' };
+    });
+    const child = f.importTeam(CHILD);
+    await childPublished.promise;
+    await f.importTeam();
+    familyRefused.resolve();
+    await child;
+    expect(existsSync(record(CHILD))).toBe(false);
+    state.import.mockReset();
+    await f.owner.shutdown();
+  });
 });

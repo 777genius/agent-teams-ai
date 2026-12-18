@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isCrossTeamHistoryWithoutRequiredRuntimeDelivery } from '@agent-teams/legacy-agent-host/cross-team';
@@ -363,7 +363,9 @@ export function createLegacyStoppedTeamSource(
             }));
         // The cold proof covers processes only: retained WorkSync must still be the exact empty census.
         if (nativeBlocked && config && workSyncCensus === 'unread') {
-          if (!existsSync(join(team, '.member-work-sync'))) workSyncCensus = 'absent';
+          // lstat: a dangling symlink is not an absent WorkSync and holds.
+          if (!lstatSync(join(team, '.member-work-sync'), { throwIfNoEntry: false }))
+            workSyncCensus = 'absent';
           else
             try {
               emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
