@@ -57,6 +57,7 @@ function notificationControls(
     throw new Error(`Task notification outcome timed out: ${label}; no repeated mutation`);
   };
   // Read-only public lookup binds the existing UI row; effects remain trusted mouse input.
+  let lastRows: Record<string, unknown>[] | null = null;
   const notifications = async () => {
     options.assertOwnedRenderer();
     const result = record(
@@ -64,14 +65,25 @@ function notificationControls(
     );
     assert.equal(result.hasMore, false, 'bounded fresh TEST notification history');
     assert.ok(Array.isArray(result.notifications) && result.notifications.length <= 100);
-    return result.notifications.map(record);
+    lastRows = result.notifications.map(record);
+    return lastRows;
   };
   const findTaskNotification = async (taskId: string, label: string) => {
     const rows = await waitProduct(
       notifications,
       (rows) => rows.some((row) => isTaskNotification(row, options.handleId, taskId)),
       label
-    );
+    ).catch((error: unknown) => {
+      // Closed facts only: which event types reached the store and whether they name this Task.
+      const key = hostTeamSelectionKey(options.handleId);
+      steps.push({ diagnostic: 'task-notification-timeout', label, lastRows: lastRows?.map((row) => {
+        const target = row.target === undefined ? undefined : record(row.target);
+        return { teamEventType: typeof row.teamEventType === 'string' ? row.teamEventType : null,
+          targetKind: typeof target?.kind === 'string' ? target.kind : null,
+          sameTeam: target?.teamName === key, sameTask: target?.taskId === taskId };
+      }) ?? null });
+      throw error;
+    });
     const matches = rows.filter((row) => isTaskNotification(row, options.handleId, taskId));
     assert.equal(matches.length, 1);
     const notification = matches[0];
