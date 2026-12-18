@@ -245,8 +245,10 @@ export async function createMixedProviderSettingsProof(options: {
     assert.equal(selected.length, 1, 'probe belongs to its original retained source');
     protectedDesktopSource(selected[0]!, label + ' source');
     assert.equal(selected[0]!.grant.runtimeId, 'opencode');
-    assert.equal(selected[0]!.grant.projectPath, step === 'global-default' ? null : join(root, 'workspace'),
-      'global defaults use the global binding; project checks retain the explicitly selected workspace');
+    // Settings checks, including the global default, run under the selected project's account scope;
+    // the global default is published only to the global preferences file (asserted by the prelude).
+    assert.equal(selected[0]!.grant.projectPath, join(root, 'workspace'),
+      'Settings checks retain the explicitly selected workspace account scope');
     assert.equal(receipt.modelId, step === 'project-default' || step === 'project-test' ? modelB : modelA);
     if (step === 'local-limits') assert.deepEqual(receipt.limits, { contextTokens: 65536, outputTokens: 1536 });
     else assert.equal(receipt.limits, undefined);

@@ -37,6 +37,7 @@ import {
   assertDesktopV2ManagementSourceHistory,
   bindDesktopV2ManagementReceipt,
   captureDesktopV2ManagementAuthority,
+  desktopV2ManagementStepSelection,
   prepareDesktopV2ManagementSourceProofs,
   readDesktopV2ManagementPublication,
   readDesktopV2ManagementProbePrefix,
@@ -129,6 +130,18 @@ async function retained(assertions: (fixture: ReturnType<typeof decodeRetained>)
   withTuple('linux', 'x64', () => assertions(decodeRetained(evidence)));
   assert.deepEqual(evidence, original, 'all retained checks preserve the immutable archive');
 }
+
+test('Settings effects after project selection, including the global default, bind the selected workspace', () => {
+  const root = '/TEST/root';
+  const workspace = join(root, 'workspace');
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'reject-key'), { projectPath: null, defaultModelId: null });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'connect-key'), { projectPath: null, defaultModelId: null });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'global-default'), { projectPath: workspace, defaultModelId: null });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'project-default'),
+    { projectPath: workspace, defaultModelId: 'test-local/TEST-model' });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'project-test'),
+    { projectPath: workspace, defaultModelId: 'test-local/TEST-project-model' });
+});
 
 test('retained c226 records remain inspectable without authorizing markerless material', () =>
   retained(({ evidence, profile, commands, publication, command, authority }) => {
