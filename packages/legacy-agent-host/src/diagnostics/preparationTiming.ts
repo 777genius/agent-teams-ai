@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { teamAuthorityCounters } from './teamAuthorityCounters.js';
 import { writeHostDiagnosticLine } from './writeHostDiagnosticLine.js';
 
 type Stage =
@@ -72,7 +73,9 @@ export function createPreparationTimingRecorder(options: {
       let depth = 0,
         authorityCount = 0,
         authorityTotalMs = 0,
-        authorityMaxMs = 0;
+        authorityMaxMs = 0,
+        // Team authority lock acquisitions inside this preparation's (synchronous) authority checks.
+        teamLocks = 0;
       const partDepth = [0, 0, 0];
       const partsMs = [0, 0, 0];
       let measuredParts = false;
@@ -106,6 +109,7 @@ export function createPreparationTimingRecorder(options: {
             authorityTotalMs: Math.round(authorityTotalMs),
             authorityMaxMs: Math.round(authorityMaxMs),
             ...(measuredParts ? { partsMs: partsMs.map(Math.round) } : {}),
+            ...(teamLocks ? { teamLocks } : {}),
           });
         },
         /** Inclusive numeric sub-spans within the existing authority measurement; no source data. */
@@ -136,6 +140,7 @@ export function createPreparationTimingRecorder(options: {
           if (stopped) return undefined;
           const outer = depth++ === 0;
           const entered = outer ? read() : undefined;
+          const locksBefore = outer ? teamAuthorityCounters().locks : 0;
           let finished = false;
           return () => {
             if (finished) return;
@@ -145,10 +150,16 @@ export function createPreparationTimingRecorder(options: {
             const ended = read();
             if (ended === undefined) return;
             const elapsed = ended - entered;
-            if (authorityCount >= 1_000_000 || authorityTotalMs + elapsed > maximumTime) {
+            const locks = teamAuthorityCounters().locks - locksBefore;
+            if (
+              authorityCount >= 1_000_000 ||
+              authorityTotalMs + elapsed > maximumTime ||
+              teamLocks + locks > 1_000_000
+            ) {
               truncate('capacity');
               return;
             }
+            teamLocks += locks;
             authorityCount++;
             authorityTotalMs += elapsed;
             authorityMaxMs = Math.max(authorityMaxMs, elapsed);

@@ -25,6 +25,8 @@ export type HostPreparationTiming =
       authorityMaxMs: number;
       /** Inclusive milliseconds: profile pairs, provider authority, launch readiness/preparation. */
       partsMs?: readonly [number, number, number];
+      /** Team authority lock acquisitions inside these authority checks; absent when none. */
+      teamLocks?: number;
     }>
   | Readonly<{ stage: 'truncated'; reason: 'capacity' | 'clock' }>;
 const integer = (value: unknown, minimum: number, maximum: number): value is number =>
@@ -50,6 +52,7 @@ export function createHostPreparationTimingDecoder(
       } else {
         const keys = ['ordinal', 'stage', 'edge', 'authorityCount', ...numbers];
         if (Object.hasOwn(row, 'partsMs')) keys.push('partsMs');
+        if (Object.hasOwn(row, 'teamLocks')) keys.push('teamLocks');
         const stage = stages.find((stage) => stage === row.stage);
         if (
           Object.keys(row).length !== keys.length ||
@@ -58,6 +61,7 @@ export function createHostPreparationTimingDecoder(
           !stage ||
           (row.edge !== 'enter' && row.edge !== 'return') ||
           !integer(row.authorityCount, 0, 1_000_000) ||
+          (Object.hasOwn(row, 'teamLocks') && !integer(row.teamLocks, 1, 1_000_000)) ||
           !numbers.every((key) => integer(row[key], 0, 86_400_000))
         )
           return true;
@@ -69,7 +73,7 @@ export function createHostPreparationTimingDecoder(
           elapsedMs > atMs ||
           authorityMaxMs > authorityTotalMs ||
           authorityTotalMs > elapsedMs ||
-          (row.authorityCount === 0 && authorityTotalMs !== 0)
+          (row.authorityCount === 0 && (authorityTotalMs !== 0 || Object.hasOwn(row, 'teamLocks')))
         )
           return true;
         const parts = row.partsMs;
@@ -98,6 +102,7 @@ export function createHostPreparationTimingDecoder(
           authorityTotalMs,
           authorityMaxMs,
           ...(partsMs === undefined ? {} : { partsMs }),
+          ...(row.teamLocks === undefined ? {} : { teamLocks: row.teamLocks as number }),
         });
       }
       records++;
