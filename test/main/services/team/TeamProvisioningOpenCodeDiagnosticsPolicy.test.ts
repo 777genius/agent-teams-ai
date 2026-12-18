@@ -305,9 +305,9 @@ describe('TeamProvisioningOpenCodeDiagnosticsPolicy', () => {
     );
 
     // Without blocking reasons the first diagnostic remains the fallback.
-    expect(selectOpenCodeModelPreparePrimaryReason({ ...prepare, blockingReasons: undefined })).toBe(
-      'Source availability is verified by the selected model execution probe.'
-    );
+    expect(
+      selectOpenCodeModelPreparePrimaryReason({ ...prepare, blockingReasons: undefined })
+    ).toBe('Source availability is verified by the selected model execution probe.');
   });
 
   it('defers retryable busy prepare failures without hiding model verification timeouts', () => {
