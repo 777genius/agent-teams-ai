@@ -2,6 +2,8 @@ import { performance } from 'node:perf_hooks';
 
 import { createLogger } from '@shared/utils/logger';
 
+import { callSiteDelta, callSiteSnapshot, sampleMainCallSite } from './capturedHostMainCallSites';
+
 import type {
   HostCustodyCall,
   HostCustodyPort,
@@ -19,6 +21,9 @@ const MAIN_STALL_SAMPLE_MS = 250;
 const MAX_STALL_ROWS = 32;
 const MAX_OPERATION_ROWS = 64;
 const MAX_SELECTION_ROWS = 32;
+const MAX_OVERDUE_ROWS = 16;
+/** An admitted call still unsettled this long after its deadline is reported once. */
+const OVERDUE_GRACE_MS = 1_000;
 /** Operations whose Main-side timing is always reported, not only when slow. */
 const ALWAYS_REPORTED = new Set<HostCustodyCall['operation']>([
   'qualify-launcher',
@@ -32,6 +37,7 @@ let nextActive = 0;
 let stallRows = 0;
 let operationRows = 0;
 let selectionRows = 0;
+let overdueRows = 0;
 let stallObserver: ReturnType<typeof setInterval> | undefined;
 
 function diagnostic(message: string, fields: Record<string, unknown>): void {
@@ -50,12 +56,15 @@ export function observeMainEventLoopStalls(): void {
   if (stallObserver) return;
   let last = performance.now();
   let lastPhases = snapshot();
+  let lastSites = callSiteSnapshot();
   stallObserver = setInterval(() => {
     const now = performance.now();
     const blockedMs = Math.round(now - last - MAIN_STALL_SAMPLE_MS);
     last = now;
-    const since = lastPhases;
+    const since = lastPhases,
+      sitesSince = lastSites;
     lastPhases = snapshot();
+    lastSites = callSiteSnapshot();
     if (blockedMs < MAIN_STALL_REPORT_MS || stallRows >= MAX_STALL_ROWS) return;
     stallRows++;
     diagnostic('Main event loop stall', {
@@ -63,6 +72,7 @@ export function observeMainEventLoopStalls(): void {
       uptimeMs: Math.round(process.uptime() * 1000),
       custody: [...new Set(active.values())].slice(0, 8),
       phases: phaseDelta(since),
+      callers: callSiteDelta(sitesSince),
     });
   }, MAIN_STALL_SAMPLE_MS);
   stallObserver.unref?.();
@@ -86,8 +96,30 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
       const startedAt = performance.now();
       const key = nextActive++;
       active.set(key, call.operation);
+      const deadline = admission?.deadline;
+      // Unsettled after its deadline: the timed async phases still pending show where it waits.
+      const overdue =
+        deadline !== undefined && Number.isFinite(deadline)
+          ? setTimeout(
+              () => {
+                if (!active.has(key) || overdueRows >= MAX_OVERDUE_ROWS) return;
+                overdueRows++;
+                diagnostic('Main custody operation overdue', {
+                  operation: call.operation,
+                  executedMs: Math.round(performance.now() - startedAt),
+                  pendingPhases: [...phases]
+                    .filter(([, totals]) => totals.pending > 0)
+                    .map(([name]) => name)
+                    .slice(0, 16),
+                });
+              },
+              Math.max(0, deadline - startedAt) + OVERDUE_GRACE_MS
+            )
+          : undefined;
+      overdue?.unref?.();
       const settle = (status: 'completed' | 'unknown', value?: HostCustodyResult): void => {
         active.delete(key);
+        if (overdue) clearTimeout(overdue);
         const finishedAt = performance.now();
         const executedMs = Math.round(finishedAt - startedAt);
         if (
@@ -96,7 +128,6 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
         )
           return;
         operationRows++;
-        const deadline = admission?.deadline;
         const outcome = value ? outcomeOf(value) : undefined;
         diagnostic('Main custody operation timing', {
           operation: call.operation,
@@ -131,9 +162,13 @@ interface PhaseTotals {
   count: number;
   syncMs: number;
   asyncMs: number;
+  /** Started asynchronous steps that have not settled yet (not part of reported deltas). */
+  pending: number;
 }
 /** Process-wide totals; a selection row reports the delta over its own lifetime. */
 const phases = new Map<string, PhaseTotals>();
+/** Physical guard phases whose callers are sampled for stall rows. */
+const SAMPLED_PHASES = new Set(['assert-original', 'descriptor-check']);
 
 /**
  * Wraps one Main preparation step. `syncMs` is the time the step held the event loop before it
@@ -146,9 +181,10 @@ export function timeMainPhase<T, A extends unknown[], R>(
 ): (this: T, ...args: A) => R {
   return function (this: T, ...args: A): R {
     const startedAt = performance.now();
-    const entry = phases.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
+    const entry = phases.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0, pending: 0 };
     phases.set(name, entry);
     entry.count++;
+    if (SAMPLED_PHASES.has(name)) sampleMainCallSite(name);
     let result: R;
     try {
       result = step.apply(this, args);
@@ -156,7 +192,9 @@ export function timeMainPhase<T, A extends unknown[], R>(
       entry.syncMs += performance.now() - startedAt;
     }
     if (result instanceof Promise) {
+      entry.pending++;
       const settled = (): void => {
+        entry.pending--;
         entry.asyncMs += performance.now() - startedAt;
       };
       void result.then(settled, settled);
@@ -169,10 +207,12 @@ function snapshot(): Map<string, PhaseTotals> {
   return new Map([...phases].map(([name, totals]) => [name, { ...totals }]));
 }
 
-function phaseDelta(before: Map<string, PhaseTotals>): Record<string, PhaseTotals> {
-  const delta: Record<string, PhaseTotals> = {};
+type PhaseDelta = Omit<PhaseTotals, 'pending'>;
+
+function phaseDelta(before: Map<string, PhaseTotals>): Record<string, PhaseDelta> {
+  const delta: Record<string, PhaseDelta> = {};
   for (const [name, totals] of phases) {
-    const previous = before.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
+    const previous = before.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0, pending: 0 };
     const count = totals.count - previous.count;
     if (!count) continue;
     delta[name] = {

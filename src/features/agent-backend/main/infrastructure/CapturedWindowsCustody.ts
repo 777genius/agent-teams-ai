@@ -313,11 +313,19 @@ export function captureMainWindowsCustody(
       const reference = references?.claudeConnection;
       let connection: PreparedClaudeConnection | undefined;
       if (reference) {
-        const capturedConnection = await captureConnection?.(reference.projectPath, reference);
+        const capturedConnection =
+          captureConnection &&
+          (await timeMainPhase('claude-connection', captureConnection)(
+            reference.projectPath,
+            reference
+          ));
         if (!capturedConnection) unavailable();
         capturedConnection.assertCurrent();
         assertOriginal();
-        connection = await PreparedClaudeConnection.prepare(
+        connection = await timeMainPhase(
+          'claude-connection-proof',
+          PreparedClaudeConnection.prepare.bind(PreparedClaudeConnection)
+        )(
           capturedConnection.material,
           readFingerprintIdentity(),
           assertOriginal,
@@ -339,13 +347,10 @@ export function captureMainWindowsCustody(
           sources.assertPreparedSelection(origin, identity);
         };
         current();
-        runtimeTransport = await PreparedRuntimeTransport.prepare(
-          capturedTransport.material,
-          selected.seed,
-          identity,
-          current,
-          current
-        );
+        runtimeTransport = await timeMainPhase(
+          'runtime-transport',
+          PreparedRuntimeTransport.prepare.bind(PreparedRuntimeTransport)
+        )(capturedTransport.material, selected.seed, identity, current, current);
         if (!runtimeTransport.matches(selected.reference)) unavailable();
         current();
       }
@@ -375,10 +380,11 @@ export function captureMainWindowsCustody(
       selectedRecipe.assertCurrent();
       if ((await realpath(spec.cwd)) !== spec.cwd || !(await stat(spec.cwd)).isDirectory())
         unavailable();
-      await verifyFile(broker.path, broker.sha256, true);
+      const verifyFileTimed = timeMainPhase('verify-file', verifyFile);
+      await verifyFileTimed(broker.path, broker.sha256, true);
       verifyStagedBroker(broker.path, broker.arch, broker.capability ?? 'whole-job-v1');
       for (const file of selectedRecipe.launcher.files)
-        await verifyFile(file.path, file.sha256, false);
+        await verifyFileTimed(file.path, file.sha256, false);
       selectedRecipe.assertCurrent();
       assertOriginal();
     },
