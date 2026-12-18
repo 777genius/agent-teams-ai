@@ -351,7 +351,7 @@ describe('assertOpenCodeRuntimeStopEffective', () => {
       assertOpenCodeRuntimeStopEffective({
         result: {
           stopped: false,
-          diagnostics: [],
+          diagnostics: ['error:opencode_stop_status_read_failed:TEST_SECRET_EXCEPTION'],
           warnings: ['opencode_stop_deadline', 'private warning TEST_SECRET_WARNING'],
           members: {
             worker: {
@@ -380,6 +380,7 @@ describe('assertOpenCodeRuntimeStopEffective', () => {
     expect(rejected).toBeInstanceOf(OpenCodeRuntimeStopUnconfirmedError);
     const failure = rejected as OpenCodeRuntimeStopUnconfirmedError;
     expect(failure.diagnosticCodes).toEqual([
+      'opencode_stop_status_read_failed',
       'opencode_stop_deadline',
       'opencode_stop_abort_rejected',
     ]);
@@ -392,7 +393,7 @@ describe('assertOpenCodeRuntimeStopEffective', () => {
         diagnostics: failure.diagnosticCodes.map((code) => `stop_failure_code:${code}`),
       });
     expect(escalation).toThrow(
-      'team_stop_unconfirmed:stop_failed:opencode_stop_deadline,opencode_stop_abort_rejected'
+      'team_stop_unconfirmed:stop_failed:opencode_stop_status_read_failed,opencode_stop_deadline,opencode_stop_abort_rejected'
     );
     try {
       escalation();
