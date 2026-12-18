@@ -35,7 +35,7 @@ type App = Awaited<ReturnType<typeof startRetainedOpenCodeApp>>;
 type Birth = ReturnType<typeof linuxProcessIdentity>;
 type Marker = (typeof SOURCE_SELECTION_MARKERS)[number];
 const A = '538fcb1b6408c8d4608822acee19f7ff5b3a3eb3383c0633c4f06170857312a7';
-const B = '7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c';
+const B = 'aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173';
 const record = (value: unknown): Row => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   return value as Row;
@@ -154,7 +154,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  const versionA = v2 ? '2.0.21' : '1.19.4', versionB = v2 ? '2.3.0' : '1.19.5';
+  const versionA = v2 ? '2.0.21' : '1.19.4', versionB = v2 ? '2.3.0' : '1.19.6';
   const digestA = v2 ? hash(original.sha256) : A, digestB = v2 ? hash(next.executableSha256) : B;
   assert.equal(original.version, versionA); assert.equal(original.sha256, digestA);
   assert.equal(next.version, versionB); assert.equal(next.executableSha256, digestB);
