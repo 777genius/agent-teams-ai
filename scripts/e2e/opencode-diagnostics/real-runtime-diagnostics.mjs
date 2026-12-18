@@ -54,6 +54,7 @@ const nativeCodes = new Set([
   'body_byte_limit',
   'json_depth_token_limit',
   'json_list_limit',
+  'catalog_model_limit',
 ]);
 
 /** Validate the existing Main records, then omit every identity and free-form field. */
@@ -79,7 +80,7 @@ function projectHostStage(row) {
     if (
       keys !== (main ? 'inputKind,phase,requestIdHash' : 'hostPid,inputKind,phase,requestIdHash') ||
       !hash(value.requestIdHash) ||
-      !['directory', 'include-models', 'explicit-provider'].includes(value.inputKind) ||
+      !['directory', 'include-models', 'explicit-provider', 'runtime'].includes(value.inputKind) ||
       (!main &&
         (!hostPid ||
           ![

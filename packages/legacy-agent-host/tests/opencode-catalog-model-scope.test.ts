@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { hostMethodFrameLimit } from '../dist/contracts.js';
-import { readOpenCodeCatalog } from '../dist/adapters/providers/readOpenCodeCatalog.js';
+import { projectOpenCodeNativeFailure } from '../dist/adapters/providers/createClaudeCloseDiagnostic.js';
+import {
+  readOpenCodeCatalog,
+  readOpenCodeRuntimeCatalog,
+} from '../dist/adapters/providers/readOpenCodeCatalog.js';
 
 import type { OpenCodeManagementClient } from '../dist/adapters/providers/OpenCodeManagementHost.js';
 
@@ -93,4 +97,39 @@ test('directory read lists no models and an explicit provider read lists all of 
   const explicit = await readOpenCodeCatalog(directoryClient(), binding, 'TEST-provider-200');
   assert.equal(explicit.providers.length, 1);
   assert.equal(explicit.providers[0]?.models.length, 30);
+});
+
+test('runtime identity read issues one small GET and never reads the provider directory', async () => {
+  const calls: string[] = [];
+  const client = directoryClient();
+  const counted = Object.fromEntries(
+    Object.entries(client).map(([name, method]) => [
+      name,
+      (...args: unknown[]) => {
+        calls.push(name);
+        return (method as (...values: unknown[]) => unknown)(...args);
+      },
+    ])
+  ) as unknown as OpenCodeManagementClient;
+  const runtime = await readOpenCodeRuntimeCatalog(counted, binding);
+  assert.deepEqual(calls, ['getConfig']);
+  assert.deepEqual(runtime, { ...binding, configuredDefaultModelId: null, providers: [] });
+  calls.length = 0;
+  await readOpenCodeCatalog(counted, binding, undefined, true);
+  assert.equal(calls.filter((name) => name === 'getProviders').length, 1);
+});
+
+test('usable models past the Host limit fail with a distinct diagnostic code', async () => {
+  const all = Array.from({ length: 5 }, (_, index) => provider(`TEST-big-${index}`, 1000));
+  const client = {
+    ...directoryClient(),
+    getProviders: async () => ({ all, connected: all.map((entry) => entry.id), default: {} }),
+    getConfigProviders: async () => ({ providers: [], default: {} }),
+  } as unknown as OpenCodeManagementClient;
+  const failure = await readOpenCodeCatalog(client, binding, undefined, true).then(
+    () => undefined,
+    (error: unknown) => error
+  );
+  assert.ok(failure instanceof Error);
+  assert.equal(projectOpenCodeNativeFailure('catalog-action', failure).code, 'catalog_model_limit');
 });

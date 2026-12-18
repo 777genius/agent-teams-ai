@@ -7,6 +7,14 @@ import type { OpenCodeManagementClient } from './OpenCodeManagementHost.js';
 import type { ProviderManagementCatalog } from '../../management/contracts.js';
 
 const BUILT_IN_PROVIDER_ID = 'opencode';
+const MAX_CATALOG_MODELS = 4096;
+/** Distinct diagnostic code (`catalog_model_limit`); the caller still sees `unavailable`. */
+export class OpenCodeCatalogModelLimitError extends Error {
+  readonly code = 'catalog_model_limit';
+  constructor() {
+    super('OpenCode catalog model limit exceeded');
+  }
+}
 const row = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new OpenCodeManagementError('unavailable');
@@ -58,6 +66,23 @@ const isUsableModelSource = (
   access.configured ||
   access.configuredAuthless ||
   providerId === BUILT_IN_PROVIDER_ID;
+
+const readConfiguredDefaultModel = (config: unknown): string | null => {
+  const nativeModel = row(config).model;
+  return typeof nativeModel === 'string' && nativeModel.includes('/') ? text(nativeModel) : null;
+};
+
+/**
+ * Runtime identity read: proves the selected native server answers with one small `/config`
+ * GET and never reads the provider directory, which is about 8 MB on OpenCode 1.19.4.
+ */
+export async function readOpenCodeRuntimeCatalog(
+  client: OpenCodeManagementClient,
+  binding: Pick<ProviderManagementCatalog, 'profileId' | 'configRevision'>
+): Promise<ProviderManagementCatalog> {
+  const config = await client.getConfig();
+  return { ...binding, configuredDefaultModelId: readConfiguredDefaultModel(config), providers: [] };
+}
 
 /**
  * Drop provider options, credential values and unknown extensions before leaving Host.
@@ -116,7 +141,7 @@ export async function readOpenCodeCatalog(
           configuredAuthless,
         }));
     const models = (listsModels ? nativeModels : []).map(([modelId, raw]) => {
-      if (++modelCount > 4096) throw new OpenCodeManagementError('unavailable');
+      if (++modelCount > MAX_CATALOG_MODELS) throw new OpenCodeCatalogModelLimitError();
       return readModel(modelId, raw);
     });
     const methods = auth[providerId] ?? [];
@@ -151,10 +176,7 @@ export async function readOpenCodeCatalog(
         : { authOptions: readProviderAuthMethods(methods) }),
     });
   }
-  const nativeModel = row(config).model;
-  const configuredDefaultModelId =
-    typeof nativeModel === 'string' && nativeModel.includes('/') ? text(nativeModel) : null;
-  const result = { ...binding, configuredDefaultModelId, providers };
+  const result = { ...binding, configuredDefaultModelId: readConfiguredDefaultModel(config), providers };
   if (Buffer.byteLength(JSON.stringify(result)) > 512 * 1024)
     throw new OpenCodeManagementError('unavailable');
   return result;

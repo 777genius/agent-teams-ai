@@ -27,9 +27,11 @@ export function observeCapturedCatalogRequest(
       return;
     const provider = Object.getOwnPropertyDescriptor(params, 'providerId');
     const models = Object.getOwnPropertyDescriptor(params, 'includeModels');
+    const runtime = Object.getOwnPropertyDescriptor(params, 'runtimeOnly');
     if (
       (provider && !Object.hasOwn(provider, 'value')) ||
-      (models && !Object.hasOwn(models, 'value'))
+      (models && !Object.hasOwn(models, 'value')) ||
+      (runtime && !Object.hasOwn(runtime, 'value'))
     )
       return;
     const providerId: unknown = provider?.value,
@@ -42,11 +44,13 @@ export function observeCapturedCatalogRequest(
     retain({
       requestIdHash: createHash('sha256').update(requestId, 'utf8').digest('hex'),
       inputKind:
-        providerId !== undefined
-          ? 'explicit-provider'
-          : includeModels === true
-            ? 'include-models'
-            : 'directory',
+        runtime?.value === true
+          ? 'runtime'
+          : providerId !== undefined
+            ? 'explicit-provider'
+            : includeModels === true
+              ? 'include-models'
+              : 'directory',
       phase: 'main-admitted',
     });
   } catch {
