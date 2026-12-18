@@ -179,11 +179,14 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
         ? (checkpoint as { nativeSession?: unknown }).nativeSession
         : undefined;
     const directory = namespace();
+    if (typeof nativeSession !== 'string' || !directory) return request;
+    const lineage = context.proveTurnlessCheckpoint(reference, request);
+    // Every link's native session must lack a transcript: a link resumed natively could carry
+    // history even with no Host input, so one present transcript anywhere keeps --resume.
     if (
-      typeof nativeSession !== 'string' ||
-      !directory ||
-      !claudeSessionAbsent(directory, nativeSession) ||
-      !context.proveTurnlessCheckpoint(reference, request)
+      !lineage?.length ||
+      lineage[0] !== nativeSession ||
+      !lineage.every((session) => claudeSessionAbsent(directory, session))
     )
       return request;
     const { checkpointRef: proved, ...fresh } = request;

@@ -116,6 +116,8 @@ export function createRuntimeMemberProviderFactory(options: {
   captureInteractions(entry: MemberEntry): void;
   readRuntime: RuntimeOwner['readCapturedSession'];
   readCheckpoint: RuntimeOwner['readCheckpoint'];
+  /** Required for the Claude turnless proof; absent means no fresh fallback. */
+  readLineageCheckpoint?: RuntimeOwner['readLineageCheckpoint'];
   observe: RuntimeOwner['observeProviderActivity'];
   observeProcessOutput?: RuntimeOwner['observeProcessOutput'];
   onProgress(entry: MemberEntry): void;
@@ -456,6 +458,11 @@ export function createRuntimeMemberProviderFactory(options: {
                 profileId: options.profileId,
                 hostIncarnation: options.hostIncarnation,
                 readRuntime: options.readRuntime,
+                readLineageCheckpoint:
+                  options.readLineageCheckpoint ??
+                  (() => {
+                    throw new RuntimeOwnerError('hold');
+                  }),
                 assertCurrent: authority.assertCurrent,
                 assertAllocation,
               })

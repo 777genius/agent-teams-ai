@@ -7,7 +7,7 @@ import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { historyDigest, idle } from '../runtime/sessionState.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
-import { provesTurnlessLineage } from './turnlessRuntimeLineage.js';
+import { turnlessRuntimeLineage } from './turnlessRuntimeLineage.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { MemberEntry } from './MemberEntry.js';
@@ -30,9 +30,13 @@ export function createClaudeCheckpointSource(options: {
   profileId: string;
   hostIncarnation: string;
   readRuntime: RuntimeOwner['readCapturedSession'];
+  readLineageCheckpoint: RuntimeOwner['readLineageCheckpoint'];
   assertCurrent(): void;
   assertAllocation(): void;
-}): { read: SourceReader; turnless(reference: string, selected: OpenConfig): boolean } {
+}): {
+  read: SourceReader;
+  turnless: (reference: string, selected: OpenConfig) => readonly string[] | undefined;
+} {
   const { entry } = options, team = entry.team, owner = team.owner;
   const binding = normalizeBinding(entry.binding);
   const request = Object.freeze({
@@ -127,17 +131,28 @@ export function createClaudeCheckpointSource(options: {
     });
   };
   // The selected source and its whole restore lineage never admitted an input, so neither the
-  // checkpoint nor any baseline behind it carries conversation history (e.g. a lead resumed
-  // fresh and stopped again before its first turn).
-  const turnless = (reference: string, selected: OpenConfig): boolean => {
+  // checkpoint nor any baseline behind it carries Host history (e.g. a lead resumed fresh and
+  // stopped again before its first turn). Every link's native session is returned so the
+  // provider also proves none of them has a transcript; any doubt keeps the original path.
+  const turnless = (reference: string, selected: OpenConfig): readonly string[] | undefined => {
     try {
       const { selection, sourceRecord } = validated(reference, selected);
-      if (!provesTurnlessLineage(sourceRecord, reference, options.readRuntime) ||
-          runtimeDigest(select(reference)) !== runtimeDigest(selection)) return false;
+      const links = turnlessRuntimeLineage(sourceRecord, reference, options.readRuntime);
+      if (!links || runtimeDigest(select(reference)) !== runtimeDigest(selection)) return undefined;
+      const sessions = links.map(({ binding: link, reference: published }) => {
+        const opaque = options.readLineageCheckpoint(link, published);
+        const nativeSession =
+          opaque && typeof opaque === 'object'
+            ? (opaque as { nativeSession?: unknown }).nativeSession
+            : undefined;
+        if (typeof nativeSession !== 'string' || !nativeSession)
+          throw new RuntimeOwnerError('hold');
+        return nativeSession;
+      });
       current();
-      return true;
+      return Object.freeze(sessions);
     } catch {
-      return false;
+      return undefined;
     }
   };
   return { read, turnless };

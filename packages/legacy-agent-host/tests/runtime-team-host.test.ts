@@ -9520,10 +9520,16 @@ test('private original-source RPC reads cold member metadata before native initi
 for (const history of [false, true] as const)
   test(`composed turnless proof follows the restore lineage across two cycles (history: ${history})`, { timeout: 180000 }, async (t) => {
     const settleLaunch = observeLaunchPreparations(t);
-    const proofs: (boolean | undefined)[] = [];
+    const proofs: (readonly string[] | undefined)[] = [];
     const f = await fixture(t, {
       checkpointHistory: true,
       requireCheckpointSource: true,
+      onOpen(context) {
+        // Each generation reports its own native session, as a fresh Claude open does.
+        const session = f.session(), native = `TEST-native-${context.request.generation}`;
+        session.checkpoint = () => ({ ok: true,
+          value: { nativeSession: native, history: session.submits.map((item) => item.content) } });
+      },
       onCheckpointSource(context) {
         proofs.push(context.proveTurnlessCheckpoint?.(context.request.checkpointRef!, context.request));
       },
@@ -9561,6 +9567,8 @@ for (const history of [false, true] as const)
       generation = resumed.value.generation;
       await settleLaunch();
     }
-    // Cycle 2 restores a generation that was itself restored; its baseline adds no history.
-    assert.deepEqual(proofs, history ? [false, false] : [true, true]);
+    // Cycle 2 restores a generation that was itself restored; its baseline adds no history and
+    // every link's native session is returned for the transcript-absence proof.
+    const native = (generation: number) => `TEST-native-${generation}`;
+    assert.deepEqual(proofs, history ? [undefined, undefined] : [[native(1)], [native(2), native(1)]]);
   });

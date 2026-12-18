@@ -77,8 +77,11 @@ export interface MemberProviderContext {
   canCaptureRegisteredProcess?(): boolean;
   readCheckpoint(reference: string, request: OpenConfig): Promise<unknown>;
   readCheckpointSource?: NonNullable<ClaudeDriverHost['readCheckpointSource']>;
-  /** True only for the exact selected restore whose released source never accepted an input. */
-  proveTurnlessCheckpoint?(reference: string, request: OpenConfig): boolean;
+  /**
+   * For the exact selected restore whose released source lineage never accepted an input:
+   * the native session of every link (source first), each of which must have no transcript.
+   */
+  proveTurnlessCheckpoint?(reference: string, request: OpenConfig): readonly string[] | undefined;
   observeProcessOutput?(observation: RuntimeProcessOutput): void;
   onProgress(): void;
 }

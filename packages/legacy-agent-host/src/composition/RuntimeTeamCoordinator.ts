@@ -273,8 +273,8 @@ export class RuntimeTeamCoordinator {
         captureInteractions: (entry) => this.interactionControls.capture(entry),
         readRuntime: (binding) => this.runtime.readCapturedSession(binding),
         readCheckpoint: (reference, request) => this.runtime.readCheckpoint(reference, request),
-        observe: (binding, sessionRef, activity) =>
-          this.runtime.observeProviderActivity(binding, sessionRef, activity),
+        readLineageCheckpoint: (...args) => this.runtime.readLineageCheckpoint(...args),
+        observe: (...args) => this.runtime.observeProviderActivity(...args),
         observeProcessOutput: (binding, config, observation, assertAuthority) =>
           this.runtime.observeProcessOutput(binding, config, observation, assertAuthority),
         onProgress: (entry) => {

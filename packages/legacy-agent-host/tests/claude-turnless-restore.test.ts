@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { createClaudeMemberProvider } from '../dist/adapters/providers/ClaudeMemberProvider.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
-import { provesTurnlessLineage } from '../dist/composition/turnlessRuntimeLineage.js';
+import { turnlessRuntimeLineage } from '../dist/composition/turnlessRuntimeLineage.js';
 import { startTeamMcpEndpoint } from '../dist/mcp/endpoint.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import type { MemberProvider } from '../dist/adapters/providers/MemberProvider.js';
@@ -92,7 +92,11 @@ class SourceSession implements Session {
 
 type Transcript = 'absent' | 'selected-cwd' | 'foreign-cwd';
 
-async function setup(t: { after(fn: () => Promise<void>): void }, transcript: Transcript) {
+async function setup(
+  t: { after(fn: () => Promise<void>): void }, transcript: Transcript,
+  /** This restore generation simulates a native --resume that reported a new session id. */
+  nativeResumeAt?: { generation: number; nativeSession: string }
+) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-claude-turnless-')));
   const executable = join(root, 'claude');
   await writeFile(executable, FAKE_CLAUDE, { mode: 0o700 });
@@ -135,15 +139,20 @@ async function setup(t: { after(fn: () => Promise<void>): void }, transcript: Tr
     async open(request) {
       if (request.checkpointRef === undefined)
         return { driver: new SourceSession(request.sessionId, nativeSession), capabilities: ['session.conversation'] };
+      if (request.generation === nativeResumeAt?.generation)
+        return { driver: new SourceSession(request.sessionId, nativeResumeAt.nativeSession),
+          capabilities: ['session.conversation'] };
       const provider = createClaudeMemberProvider({
         profile: { ...base, generation: request.generation }, request, endpoint, connection,
         instructions: 'TEST lead instructions', isCurrent: () => true, canAllocate: () => true,
         readCheckpoint: (reference, selected) => runtime.readCheckpoint(reference, selected),
-        // The real lineage proof over the actual released Runtime records.
+        // The real lineage proof and trusted per-link checkpoint reads over released Runtime records.
         proveTurnlessCheckpoint: (reference) => {
           const observed = runtime.readCapturedSession(source);
-          return !!observed.record && !observed.attached &&
-            provesTurnlessLineage(observed.record, reference, (value) => runtime.readCapturedSession(value));
+          if (!observed.record || observed.attached) return undefined;
+          return turnlessRuntimeLineage(observed.record, reference, (value) => runtime.readCapturedSession(value))
+            ?.map((item) => (runtime.readLineageCheckpoint(item.binding, item.reference) as
+              { nativeSession: string }).nativeSession);
         },
         onProgress: () => {},
       });
@@ -258,8 +267,8 @@ for (const transcript of ['selected-cwd', 'foreign-cwd'] as const)
       f.mockSpawn(t);
       try {
         const reference = await original(f, 0);
-        assert.equal(provesTurnlessLineage(f.runtime.readCapturedSession(binding()).record!, reference,
-          (value) => f.runtime.readCapturedSession(value)), true, 'the Host lineage alone would allow fresh');
+        assert.ok(turnlessRuntimeLineage(f.runtime.readCapturedSession(binding()).record!, reference,
+          (value) => f.runtime.readCapturedSession(value)), 'the Host lineage alone would allow fresh');
         const restored = await f.restore(binding(), reference, 2);
         // Only the original engine checkpoint path runs; it refuses this test checkpoint before launch.
         assert.equal(f.spawned.length, 0, 'an existing transcript never opens a fresh session');
@@ -269,3 +278,26 @@ for (const transcript of ['selected-cwd', 'foreign-cwd'] as const)
         t.mock.restoreAll(); syncBuiltinESMExports();
       }
     });
+
+test('a link resumed natively under a new session id keeps the original transcript reachable: no fresh fallback',
+  POSIX_ONLY, async (t) => {
+    // The original native session has a transcript but the Host recorded no input (e.g. history
+    // written outside a Host turn). Generation 2 is restored natively and reports a new session
+    // id without a transcript; a fresh open of generation 3 would orphan the original history.
+    const renamed = randomUUID();
+    const f = await setup(t, 'selected-cwd', { generation: 2, nativeSession: renamed });
+    f.mockSpawn(t);
+    try {
+      const first = await original(f, 0);
+      const second = await f.restore(binding(), first, 2);
+      assert.equal(second.phase, 'allocated', 'the native resume link opened');
+      assert.equal(f.spawned.length, 0);
+      const again = await f.stop(binding('generation-2'));
+      const third = await f.restore(binding('generation-2'), again, 3);
+      assert.equal(f.spawned.length, 0, 'an ancestor transcript forbids a fresh native session');
+      assert.equal(third.phase, 'closed', 'only the original checkpoint path ran and refused before launch');
+      assert.equal(third.diagnostic, 'open-refused');
+    } finally {
+      t.mock.restoreAll(); syncBuiltinESMExports();
+    }
+  });
