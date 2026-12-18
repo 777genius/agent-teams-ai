@@ -1579,6 +1579,12 @@
       "title": "Tetapan pelancaran pilihan",
       "relaunchDescription": "Semak senarai dan runtime ketua sebelum memulakan semula pasukan.",
       "description": "Kekalkan aliran pelancaran fokus pada laluan projek dan kembangkan ini hanya apabila anda mahukan kawalan tambahan."
+    },
+    "hostResume": {
+      "waiting": "Seorang ahli pasukan masih berhenti. Anda boleh mula dalam beberapa saat.",
+      "stuck": "Seorang ahli pasukan mengambil masa terlalu lama untuk berhenti. Pasukan akan bermula semula, tanpa perbualan sebelumnya.",
+      "unavailable": "Perbualan pasukan sebelumnya tidak dapat dimuatkan. Pasukan akan bermula semula.",
+      "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya."
     }
   },
   "teamImport": {

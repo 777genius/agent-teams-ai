@@ -5056,6 +5056,12 @@ export default interface Resources {
         "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
         "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
       },
+      "hostResume": {
+        "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
+        "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
+        "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
+        "waiting": "A teammate is still stopping. You can launch in a few seconds."
+      },
       "optionalSettings": {
         "description": "Keep the launch flow focused on the project path and only expand this when you want extra control.",
         "relaunchDescription": "Review the roster and lead runtime before restarting the team.",

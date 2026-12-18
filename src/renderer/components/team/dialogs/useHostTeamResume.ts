@@ -43,17 +43,20 @@ export function nextHostCheckpointWaitStep(input: {
   return 'poll';
 }
 
+/** Translation keys (`team` namespace) of the one-line notes shown next to Launch. */
 export const HOST_LAUNCH_NOTICES = {
-  waiting: 'A teammate is still stopping. Launch will be ready in a moment.',
-  stuck: 'A teammate is still stopping. Launch will start the team without its saved history.',
-  unavailable: 'Saved history is unavailable. Launch will start the team without it.',
-  edited: 'Changes apply through a regular launch. Saved history will not be continued.',
+  waiting: 'launch.hostResume.waiting',
+  stuck: 'launch.hostResume.stuck',
+  unavailable: 'launch.hostResume.unavailable',
+  edited: 'launch.hostResume.edited',
 } as const;
+
+export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LAUNCH_NOTICES];
 
 /** One short line next to Launch; never a choice. */
 export interface HostTeamLaunchDecision {
   plan: HostTeamLaunchPlan;
-  notice: string | null;
+  notice: HostLaunchNotice | null;
 }
 
 export function decideHostTeamLaunchPlan(input: {
@@ -68,7 +71,7 @@ export function decideHostTeamLaunchPlan(input: {
   hydrated: boolean;
   changed: boolean;
 }): HostTeamLaunchDecision {
-  const decide = (plan: HostTeamLaunchPlan, notice: string | null = null) => ({ plan, notice });
+  const decide = (plan: HostTeamLaunchPlan, notice: HostLaunchNotice | null = null) => ({ plan, notice });
   if (!input.visible) return decide('fresh');
   if (!input.settled) return decide('pending');
   if (input.readFailed) return decide('blocked');

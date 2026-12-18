@@ -2533,7 +2533,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
           {isRelaunch ? <TeamRelaunchNotice /> : null}
           {isLaunchMode && resume.notice ? (
             <p role="status" className="text-xs text-[var(--color-text-muted)]">
-              {resume.notice}
+              {t(resume.notice)}
             </p>
           ) : null}
 

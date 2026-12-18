@@ -1579,6 +1579,12 @@
       "title": "Optionele startinstellingen",
       "relaunchDescription": "Controleer de samenstelling en lead-runtime voordat je het team opnieuw start.",
       "description": "Houd de startflow gericht op het projectpad en klap dit alleen uit wanneer je extra controle wilt."
+    },
+    "hostResume": {
+      "waiting": "Een teamlid wordt nog gestopt. Je kunt over een paar seconden starten.",
+      "stuck": "Een teamlid doet er te lang over om te stoppen. Het team begint opnieuw, zonder het eerdere gesprek.",
+      "unavailable": "Het eerdere gesprek van het team kon niet worden geladen. Het team begint opnieuw.",
+      "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek."
     }
   },
   "teamImport": {

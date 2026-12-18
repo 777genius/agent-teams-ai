@@ -1789,6 +1789,12 @@
       "title": "Optional launch settings",
       "relaunchDescription": "Review the roster and lead runtime before restarting the team.",
       "description": "Keep the launch flow focused on the project path and only expand this when you want extra control."
+    },
+    "hostResume": {
+      "waiting": "A teammate is still stopping. You can launch in a few seconds.",
+      "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
+      "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
+      "edited": "You changed the settings, so the team will start fresh, without its previous conversation."
     }
   },
   "teamImport": {

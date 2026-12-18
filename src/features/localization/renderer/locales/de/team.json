@@ -1579,6 +1579,12 @@
       "title": "Optionale Starteinstellungen",
       "relaunchDescription": "Überprüfen Sie die Roster und Lead-Laufzeit, bevor Sie das Team neu starten.",
       "description": "Halten Sie den Startfluss auf den Projektpfad konzentriert und erweitern Sie diese nur, wenn Sie zusätzliche Kontrolle wünschen."
+    },
+    "hostResume": {
+      "waiting": "Ein Teammitglied wird noch gestoppt. Sie können in wenigen Sekunden starten.",
+      "stuck": "Ein Teammitglied braucht zu lange zum Stoppen. Das Team startet neu, ohne seine bisherige Unterhaltung.",
+      "unavailable": "Die bisherige Unterhaltung des Teams konnte nicht geladen werden. Das Team startet neu.",
+      "edited": "Sie haben die Einstellungen geändert, daher startet das Team neu, ohne seine bisherige Unterhaltung."
     }
   },
   "teamImport": {

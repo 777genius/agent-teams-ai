@@ -1579,6 +1579,12 @@
       "title": "İsteğe bağlı başlatma ayarları",
       "relaunchDescription": "Ekibi yeniden başlatmadan önce kadroyu ve lider çalışma zamanını gözden geçirin.",
       "description": "Başlatma akışını proje yoluna odaklı tutun ve yalnızca ekstra kontrol istediğinizde bunu genişletin."
+    },
+    "hostResume": {
+      "waiting": "Bir ekip üyesi hâlâ duruyor. Birkaç saniye içinde başlatabilirsiniz.",
+      "stuck": "Bir ekip üyesinin durması çok uzun sürüyor. Ekip önceki konuşması olmadan baştan başlayacak.",
+      "unavailable": "Ekibin önceki konuşması yüklenemedi. Ekip baştan başlayacak.",
+      "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak."
     }
   },
   "teamImport": {

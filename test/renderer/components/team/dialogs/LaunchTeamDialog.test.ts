@@ -992,6 +992,16 @@ function createAuthoritativeProviderStatus(
   };
 }
 
+/** English texts of the Launch notes, as the dialog renders them through translations. */
+const HOST_LAUNCH_NOTICE_TEXT = {
+  waiting: 'A teammate is still stopping. You can launch in a few seconds.',
+  stuck:
+    'A teammate is taking too long to stop. The team will start fresh, without its previous conversation.',
+  unavailable: "The team's previous conversation could not be loaded. The team will start fresh.",
+  edited:
+    'You changed the settings, so the team will start fresh, without its previous conversation.',
+} as const;
+
 describe('Host Launch wait for a stopping teammate', () => {
   const decide = (waitExpired: boolean) =>
     decideHostTeamLaunchPlan({
@@ -1768,7 +1778,7 @@ describe('LaunchTeamDialog', () => {
         expect(host.textContent).not.toMatch(/checkpoint/i);
         if (outcome === 'no-checkpoint') {
           expect(plan()).toBe('fresh');
-          expect(host.textContent).toContain(HOST_LAUNCH_NOTICES.unavailable);
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.unavailable);
           provisioningActivity.active = true;
           await act(async () => {
             render();
@@ -1804,7 +1814,7 @@ describe('LaunchTeamDialog', () => {
         if (outcome === 'stopping') {
           // Neither an ordinary launch nor an older checkpoint while the member stops.
           expect(plan()).toBe('pending');
-          expect(host.textContent).toContain(HOST_LAUNCH_NOTICES.waiting);
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
           expect(launchButton().disabled).toBe(true);
           stopping = false;
           await act(async () => {
@@ -1813,14 +1823,14 @@ describe('LaunchTeamDialog', () => {
           });
           await settle();
           expect(plan()).toBe('resume');
-          expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICES.waiting);
+          expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
           expect(launchButton().disabled).toBe(false);
           expect(ledger.preparations).toHaveLength(0);
           expect(onLaunch).not.toHaveBeenCalled();
           return;
         }
         expect(plan()).toBe('resume');
-        expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICES.edited);
+        expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.edited);
         expect(launchButton().disabled).toBe(false);
         if (outcome === 'edited') {
           await act(async () => {
@@ -1830,7 +1840,7 @@ describe('LaunchTeamDialog', () => {
           await settle();
           // Edited settings apply only through the ordinary launch, and the dialog says so.
           expect(plan()).toBe('fresh');
-          expect(host.textContent).toContain(HOST_LAUNCH_NOTICES.edited);
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.edited);
           expect(ledger.preparations).toHaveLength(0);
         } else {
           await act(async () => {

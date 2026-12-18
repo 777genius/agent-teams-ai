@@ -1581,6 +1581,12 @@
       "title": "Mipangilio ya uzinduzi ya hiari",
       "relaunchDescription": "Pitia orodha na runtime ya kiongozi kabla ya kuanzisha upya timu.",
       "description": "Weka mtiririko wa uzinduzi ukilenga njia ya mradi na ufungue hii tu unapotaka udhibiti wa ziada."
+    },
+    "hostResume": {
+      "waiting": "Mwanatimu mmoja bado anasimamishwa. Utaweza kuzindua baada ya sekunde chache.",
+      "stuck": "Mwanatimu mmoja anachukua muda mrefu sana kusimama. Timu itaanza upya, bila mazungumzo yake ya awali.",
+      "unavailable": "Mazungumzo ya awali ya timu hayakuweza kupakiwa. Timu itaanza upya.",
+      "edited": "Umebadilisha mipangilio, kwa hiyo timu itaanza upya, bila mazungumzo yake ya awali."
     }
   },
   "teamImport": {

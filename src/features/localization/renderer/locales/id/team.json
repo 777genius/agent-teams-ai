@@ -1579,6 +1579,12 @@
       "title": "Pengaturan peluncuran opsional",
       "relaunchDescription": "Tinjau daftar dan memimpin runtime sebelum memulai kembali tim.",
       "description": "Menjaga aliran peluncuran fokus pada jalur projek dan hanya memperluas ini ketika Anda ingin ekstra kontrol."
+    },
+    "hostResume": {
+      "waiting": "Seorang anggota tim masih berhenti. Anda bisa memulai dalam beberapa detik.",
+      "stuck": "Seorang anggota tim terlalu lama berhenti. Tim akan mulai dari awal, tanpa percakapan sebelumnya.",
+      "unavailable": "Percakapan tim sebelumnya tidak dapat dimuat. Tim akan mulai dari awal.",
+      "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya."
     }
   },
   "teamImport": {

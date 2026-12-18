@@ -1579,6 +1579,12 @@
       "title": "Cài đặt khởi chạy tùy chọn",
       "relaunchDescription": "Xem lại danh sách và runtime của trưởng nhóm trước khi khởi động lại đội ngũ.",
       "description": "Giữ luồng khởi chạy tập trung vào đường dẫn dự án và chỉ mở rộng phần này khi bạn muốn kiểm soát thêm."
+    },
+    "hostResume": {
+      "waiting": "Một thành viên vẫn đang dừng. Bạn có thể khởi chạy sau vài giây.",
+      "stuck": "Một thành viên dừng quá lâu. Nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
+      "unavailable": "Không thể tải cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
+      "edited": "Bạn đã thay đổi cài đặt, nên nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó."
     }
   },
   "teamImport": {
