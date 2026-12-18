@@ -66,6 +66,7 @@ import {
   requestChangeReviewLifecycleReservation,
   requestCloseChangeReviewLifecycleHost,
 } from '@renderer/utils/changeReviewLifecycleCoordinator';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { createChipFromSelection } from '@renderer/utils/chipUtils';
 import * as tokenMath from '@renderer/utils/contextMath';
 import { buildMemberColorMap } from '@renderer/utils/memberHelpers';
@@ -3439,7 +3440,14 @@ export const TeamDetailView = memo(function TeamDetailView({
                     <DialogHeader>
                       <DialogTitle>{t('list.moveToTrash.title')}</DialogTitle>
                       <DialogDescription>
-                        {t('list.moveToTrash.message', { teamName: data.config.name })}
+                        {t('list.moveToTrash.message', {
+                          teamName: resolveTeamDisplayName(
+                            teamName,
+                            teamDisplayName,
+                            teamSummaryDisplayName,
+                            data.config.name
+                          ),
+                        })}
                       </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

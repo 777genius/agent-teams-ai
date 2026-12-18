@@ -52,6 +52,7 @@ import { useProviderReadinessRevalidation } from '@renderer/hooks/useProviderRea
 import { useTaskSuggestions } from '@renderer/hooks/useTaskSuggestions';
 import { useTeamSuggestions } from '@renderer/hooks/useTeamSuggestions';
 import { useTheme } from '@renderer/hooks/useTheme';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { useStore } from '@renderer/store';
 import { createLoadingMultimodelCliStatus } from '@renderer/store/slices/cliInstallerSlice';
 import {
@@ -260,6 +261,10 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
   const openTeamTab = useStore((s) => s.openTeamTab);
   const effectiveTeamName = propsTeamName || selectedTeamName;
+  const effectiveTeamDisplayName = resolveTeamDisplayName(
+    effectiveTeamName,
+    teamByName[effectiveTeamName]?.displayName
+  );
   const hydrationSourceRevision = useRef<string | undefined>(undefined);
   const projectPermissionTeamName =
     props.mode === 'schedule' ? undefined : props.projectPermissionTeamName;
@@ -2483,20 +2488,20 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isRelaunch ? (
       <>
         {t('launch.description.relaunchPrefix')}{' '}
-        <span className="font-mono font-medium">{effectiveTeamName}</span>{' '}
+        <span className="font-mono font-medium">{effectiveTeamDisplayName}</span>{' '}
         {t('launch.description.relaunchSuffix')}
       </>
     ) : (
       <>
         {t('launch.description.launchPrefix')}{' '}
-        <span className="font-mono font-medium">{effectiveTeamName}</span>{' '}
+        <span className="font-mono font-medium">{effectiveTeamDisplayName}</span>{' '}
         {t('launch.description.launchSuffix')}
       </>
     )
   ) : isEditing ? (
-    t('launch.description.editSchedule', { team: effectiveTeamName })
+    t('launch.description.editSchedule', { team: effectiveTeamDisplayName })
   ) : effectiveTeamName ? (
-    t('launch.description.createScheduleForTeam', { team: effectiveTeamName })
+    t('launch.description.createScheduleForTeam', { team: effectiveTeamDisplayName })
   ) : (
     t('launch.description.createSchedule')
   );

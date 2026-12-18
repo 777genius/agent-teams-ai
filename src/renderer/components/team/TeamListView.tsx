@@ -47,6 +47,7 @@ import {
   type TaskStatusCounts,
 } from '@renderer/utils/pathNormalize';
 import { nameColorSet } from '@renderer/utils/projectColor';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { isTeamListStatusRunning, resolveTeamStatus } from '@renderer/utils/teamListStatus';
 import { isTeamReadUnavailable } from '@shared/utils/normalizeTeamAggregateRead';
 import { Copy, GitBranch, Play, RotateCcw, Square, Trash2, UsersRound } from 'lucide-react';
@@ -643,6 +644,11 @@ export const TeamListView = memo(function TeamListView({
   );
   useBranchSync(teamPaths, { live: false });
 
+  const displayNameFor = useCallback(
+    (teamName: string): string => resolveTeamDisplayName(teamName, teams.find((x) => x.teamName === teamName)?.displayName),
+    [teams]
+  );
+
   const handleDeleteTeam = useCallback(
     (teamName: string, isDraft: boolean, e: React.MouseEvent) => {
       e.stopPropagation();
@@ -650,7 +656,7 @@ export const TeamListView = memo(function TeamListView({
         if (isDraft) {
           const confirmed = await confirm({
             title: t('list.deleteDraft.title'),
-            message: t('list.deleteDraft.message', { teamName }),
+            message: t('list.deleteDraft.message', { teamName: displayNameFor(teamName) }),
             confirmLabel: t('list.deleteDraft.confirmLabel'),
             cancelLabel: t('list.deleteDraft.cancelLabel'),
             variant: 'danger',
@@ -662,7 +668,7 @@ export const TeamListView = memo(function TeamListView({
         }
         const confirmed = await confirm({
           title: t('list.moveToTrash.title'),
-          message: t('list.moveToTrash.message', { teamName }),
+          message: t('list.moveToTrash.message', { teamName: displayNameFor(teamName) }),
           confirmLabel: t('list.moveToTrash.confirmLabel'),
           cancelLabel: t('list.moveToTrash.cancelLabel'),
           variant: 'danger',
@@ -674,7 +680,7 @@ export const TeamListView = memo(function TeamListView({
         }
       })();
     },
-    [deleteTeam, t]
+    [deleteTeam, displayNameFor, t]
   );
 
   const handleRestoreTeam = useCallback(
@@ -697,7 +703,7 @@ export const TeamListView = memo(function TeamListView({
       void (async () => {
         const confirmed = await confirm({
           title: t('list.deleteForever.title'),
-          message: t('list.deleteForever.message', { teamName }),
+          message: t('list.deleteForever.message', { teamName: displayNameFor(teamName) }),
           confirmLabel: t('list.deleteForever.confirmLabel'),
           cancelLabel: t('list.deleteForever.cancelLabel'),
           variant: 'danger',
@@ -709,7 +715,7 @@ export const TeamListView = memo(function TeamListView({
         }
       })();
     },
-    [permanentlyDeleteTeam, t]
+    [permanentlyDeleteTeam, displayNameFor, t]
   );
 
   const openCopiedTeam = useCallback(
