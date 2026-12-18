@@ -59,19 +59,37 @@ export function createWindowsLaunchRefusalDiagnostic(
   };
 }
 
+/**
+ * Original Main staging phases of one retained allocation, timed from that allocation. Each is
+ * the moment the phase begins, so `remote-launch-chunk` is the allocate reply and `remote-post-commit`
+ * the commit reply.
+ */
+export const windowsRemoteLaunchTimingPhases = [
+  'remote-capture',
+  'remote-staging',
+  'remote-allocate',
+  'remote-launch-chunk',
+  'remote-launch-commit',
+  'remote-post-commit',
+  'remote-prepare',
+  'remote-post-prepare',
+] as const;
+export type WindowsPreallocationPhase =
+  | 'admitted'
+  | 'broker-verified'
+  | 'target-verified'
+  | 'spec-created'
+  | 'allocated'
+  | 'prepare-entered'
+  | 'prepare-verified'
+  | 'process-prepared'
+  | 'owner-installed'
+  | (typeof windowsRemoteLaunchTimingPhases)[number];
+
 /** Measure original synchronous launch phases without changing native admission. */
 export function createWindowsPreallocationDiagnostic() {
   const start = performance.now();
-  return (
-    phase:
-      | 'admitted'
-      | 'broker-verified'
-      | 'target-verified'
-      | 'spec-created'
-      | 'allocated'
-      | 'process-prepared'
-      | 'owner-installed'
-  ): void => {
+  return (phase: WindowsPreallocationPhase): void => {
     try {
       if (!stderrObserved) {
         stderrObserved = true;
