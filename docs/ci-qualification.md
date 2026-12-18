@@ -85,6 +85,8 @@ head, so for any other release commit run them with
 `test/workflows/intelMacLanePolicy.test.ts` fails if a PR workflow schedules an
 Intel job outside this policy or the release gate misses one of them.
 
+Before pushing any workflow change, run `node --test test/scripts/ciOptionalWorkflows.test.mts scripts/ci/*policy*.test.mts`, `pnpm vitest run test/workflows test/scripts` and `actionlint`: CI only runs the workflow contract tests inside the `plan` job, and a red `plan` skips every job that needs it.
+
 ## Run supersession
 
 Workflow concurrency decides which runs a newer run may cancel. Automatic check
