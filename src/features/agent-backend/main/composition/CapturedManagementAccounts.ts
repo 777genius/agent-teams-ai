@@ -137,9 +137,10 @@ export class CapturedManagementAccounts {
   }
 
   /**
-   * Account for tokenless read-only status and catalog reads: the sole usable account, or the
-   * profile's default OpenCode account when several are connected. Undefined keeps the strict
-   * tokenless refusal of `select`.
+   * Account for tokenless read-only status and catalog reads: the sole usable account; with
+   * several, the one saved in Agent Teams (the data home the legacy runtime used), else the
+   * profile's default. Undefined keeps the strict tokenless refusal of `select`. Skills keep the
+   * profile default: their user roots follow that account's real HOME.
    */
   async readToken(
     contextId: string,
@@ -153,6 +154,8 @@ export class CapturedManagementAccounts {
       const row = this.selections.get(choice.connectionContextToken)?.row;
       return row ? [{ token: choice.connectionContextToken, row }] : [];
     });
+    const saved = rows.filter((entry) => entry.row.accountScoped === true);
+    if (saved.length === 1) return saved[0].token;
     const fallback = this.defaultRow(rows.map((entry) => entry.row));
     return rows.find((entry) => entry.row === fallback)?.token;
   }

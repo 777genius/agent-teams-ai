@@ -107,27 +107,33 @@ async function twoConnectedAccounts() {
     captureSelection: () => ({ contextId: 'local', isCurrent: () => true }),
     isCurrent: () => true,
   });
-  return { targets, port };
+  return { targets, port, context };
 }
 
-it('reads status and models through the default account when two OpenCode accounts are connected', async () => {
-  const { targets, port } = await twoConnectedAccounts();
+it('reads status and models through the saved Agent Teams account when two OpenCode accounts are connected', async () => {
+  const { targets, port, context } = await twoConnectedAccounts();
   const guard = { isCurrent: () => true };
   const choices = await targets.accounts.list('local', null, guard);
   expect(choices.map((choice) => [choice.label, choice.connected])).toEqual([
     ['OpenCode on this computer', true],
     ['Saved in Agent Teams', true],
   ]);
-  // Read-only status and catalog reads follow the profile default instead of refusing.
+  // Read-only status and catalog reads use the saved Agent Teams data home, like the legacy
+  // runtime, instead of refusing; the profile's launch default stays the computer account.
   await expect(port.readOpenCodeRuntimeStatus!()).rejects.toThrow(
-    'TEST-selected:TEST-native-management'
+    'TEST-selected:TEST-managed-management'
   );
   // Model catalog failures are reported as a provider failure; the selected account is the proof.
   await port.getProviderStatus('opencode');
   expect(targets.captureCurrentManagementTarget).toHaveBeenLastCalledWith(
-    expect.objectContaining({ profileId: 'TEST-native-management' }),
+    expect.objectContaining({ profileId: 'TEST-managed-management' }),
     expect.anything()
   );
+  // Skills user roots follow the profile default account's real HOME.
+  const descriptorRows = context.descriptor!.management!.filter(
+    (row) => row.runtimeId === 'opencode'
+  );
+  expect(targets.accounts.defaultRow(descriptorRows)?.profileId).toBe('TEST-native-management');
   // Binding paths still refuse to guess between the two accounts.
   await expect(targets.accounts.select('local', null, guard)).rejects.toMatchObject({
     code: 'binding-conflict',
@@ -149,8 +155,8 @@ it('reads status and models through the default account when two OpenCode accoun
     )
   ).rejects.toMatchObject({ code: 'binding-conflict' });
   // An explicit account choice still wins over the default.
-  const saved = choices.find((choice) => choice.label === 'Saved in Agent Teams')!;
+  const computer = choices.find((choice) => choice.label === 'OpenCode on this computer')!;
   await expect(
-    port.readOpenCodeRuntimeStatus!({ connectionContextToken: saved.connectionContextToken })
-  ).rejects.toThrow('TEST-selected:TEST-managed-management');
+    port.readOpenCodeRuntimeStatus!({ connectionContextToken: computer.connectionContextToken })
+  ).rejects.toThrow('TEST-selected:TEST-native-management');
 });
