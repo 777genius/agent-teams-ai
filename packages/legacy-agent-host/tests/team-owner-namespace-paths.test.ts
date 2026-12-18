@@ -261,18 +261,70 @@ for (const phase of ['before-read', 'read', 'after-read'] as const) {
   });
 }
 
-test('a listed gate replaced by another contender directory is retaken once', (t) => {
+test('a contender gate replaced by another contender directory is retaken once', (t) => {
+  const f = ownerCensusFixture(t);
+  let reads = 0, replaced = false;
+  f.held(() => {
+    fs.mkdirSync(f.gate);
+    withFsHooks({ readdir: (target) => {
+      if (target === f.owner) reads++;
+      if (target === f.gate && !replaced) {
+        replaced = true;
+        fs.renameSync(f.gate, native.join(f.root, 'TEST-retired-gate'));
+        fs.mkdirSync(f.gate);
+      }
+    } }, f.nested);
+  });
+  assert.equal(reads, 2); assert.equal(f.callbacks(), 1);
+});
+
+test('a replaced directory below an owner child is refused at once, never retaken', (t) => {
+  const f = ownerCensusFixture(t);
+  const nested = native.join(f.child, 'TEST-nested');
+  let reads = 0, replaced = false;
+  f.held(() => {
+    fs.mkdirSync(nested);
+    withFsHooks({ readdir: (target) => {
+      if (target === f.owner) reads++;
+      if (target === nested && !replaced) {
+        replaced = true;
+        fs.renameSync(nested, native.join(f.root, 'TEST-retired-nested'));
+        fs.mkdirSync(nested);
+      }
+    } }, () => assert.throws(f.nested, { code: 'hold' }));
+  });
+  assert.equal(reads, 1); assert.equal(f.callbacks(), 0);
+});
+
+test('a listed directory that becomes a file during the scan is refused at once', (t) => {
   const f = ownerCensusFixture(t);
   let reads = 0, replaced = false;
   f.held(() => withFsHooks({ readdir: (target) => {
     if (target === f.owner) reads++;
     if (target === f.child && !replaced) {
       replaced = true;
-      fs.renameSync(f.child, native.join(f.root, 'TEST-retired-gate'));
-      fs.mkdirSync(f.child);
+      fs.rmdirSync(f.child);
+      fs.writeFileSync(f.child, 'TEST file');
     }
-  } }, f.nested));
-  assert.equal(reads, 2); assert.equal(f.callbacks(), 1);
+  } }, () => assert.throws(f.nested, { code: 'hold' })));
+  assert.equal(reads, 1); assert.equal(f.callbacks(), 0);
+});
+
+test('an owner change during the full census Tasks scan retakes only the owner subtree', (t) => {
+  const f = ownerCensusFixture(t);
+  const tasks = native.join(f.root, 'tasks', 'TEST-team');
+  let ownerReads = 0, taskReads = 0;
+  f.held(() => {
+    // A new Tasks namespace forces the full census of the Team and Tasks trees.
+    fs.mkdirSync(tasks, { recursive: true });
+    withFsHooks({ readdir: (target) => {
+      if (target === f.owner) ownerReads++;
+      if (target === tasks && taskReads++ === 0) fs.mkdirSync(f.gate);
+    } }, f.nested);
+  });
+  assert.equal(taskReads, 1, 'the Tasks tree is not scanned again');
+  assert.equal(ownerReads, 2, 'only the owner subtree is retaken');
+  assert.equal(f.callbacks(), 1);
 });
 
 test('owner churn that never settles is refused after the exact attempt budget', (t) => {

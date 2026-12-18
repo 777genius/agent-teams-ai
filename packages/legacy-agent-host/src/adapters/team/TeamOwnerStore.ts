@@ -98,10 +98,12 @@ function reliableDirectoryIdentity(row: DirectoryIdentity): boolean {
 }
 
 /** Full recursive scan used at preflight and whenever any outside namespace changes. */
-function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity[] {
+function scanDirectoryTree(target: string, required: boolean, contended: string): DirectoryIdentity[] {
   const directories: DirectoryIdentity[] = [];
-  // `listed`: the parent's readdir named this child, which may since have been removed.
-  const visit = (directory: string, mustExist: boolean, listed = false): void => {
+  // `parent`: its readdir named this child, which may since have been removed. Only the
+  // `contended` owner directory receives the lock contenders' transient gate directories.
+  const visit = (directory: string, mustExist: boolean, parent?: string): void => {
+    const listed = parent !== undefined;
     let before: BigIntStats;
     try {
       before = lstatSync(directory, { bigint: true });
@@ -125,7 +127,7 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
     for (const entry of entries) {
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory()))
         throw new TeamOwnerError('hold');
-      if (entry.isDirectory()) visit(join(directory, entry.name), true, true);
+      if (entry.isDirectory()) visit(join(directory, entry.name), true, directory);
     }
     let after: BigIntStats;
     try {
@@ -137,9 +139,9 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
     }
     if (!sameDirectory(after, identity)) {
       // A contender renames its own candidate onto a gate path another one just removed:
-      // a listed child may become a different directory. A scanned root never may.
+      // an owner child may become a different directory. A scanned root never may.
       if (sameDirectoryRoot(after, identity) ||
-          (listed && after.isDirectory() && !after.isSymbolicLink()))
+          (parent === contended && after.isDirectory() && !after.isSymbolicLink()))
         throw new NamespaceObservationRaced();
       throw new TeamOwnerError('hold');
     }
@@ -420,7 +422,7 @@ export class TeamOwnerStore implements TeamStore {
           }
           timing?.tree();
           noteTeamNamespaceScan();
-          const ownerDirectories = scanDirectoryTree(this.directory, true);
+          const ownerDirectories = scanDirectoryTree(this.directory, true, this.directory);
           assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
           const outsideDirectories = previous.directories.filter(row => !isOwnerPath(row.path));
           // The scoped owner scan can itself overlap an outside namespace change.
@@ -483,9 +485,23 @@ export class TeamOwnerStore implements TeamStore {
       directoryPath(this.directory, true);
       directoryPath(tasks);
       timing?.tree();
-      for (const row of scanDirectoryTree(team, true)) directories.set(row.path, row);
-      for (const row of scanDirectoryTree(tasks, directories.has(tasks))) directories.set(row.path, row);
+      for (const row of scanDirectoryTree(team, true, this.directory)) directories.set(row.path, row);
+      // Close the owner observation before the Tasks scan widens the contenders' window.
       assertOriginalOwner(directories.get(this.directory));
+      for (const row of scanDirectoryTree(tasks, directories.has(tasks), this.directory))
+        directories.set(row.path, row);
+      try {
+        assertOriginalOwner(directories.get(this.directory));
+      } catch (error) {
+        if (!(error instanceof NamespaceObservationRaced)) throw error;
+        // Only the pinned owner's volatile stamps moved meanwhile: retake just its subtree.
+        const ownerPrefix = this.directory + sep;
+        for (const path of [...directories.keys()])
+          if (path === this.directory || path.startsWith(ownerPrefix)) directories.delete(path);
+        const ownerDirectories = scanDirectoryTree(this.directory, true, this.directory);
+        assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
+        for (const row of ownerDirectories) directories.set(row.path, row);
+      }
       const rows = [...directories.values()];
       return {
         directories: rows,
