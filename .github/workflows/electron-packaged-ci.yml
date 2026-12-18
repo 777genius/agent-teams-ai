@@ -46,7 +46,9 @@ jobs:
     if: needs.packaged-scope.outputs.run == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && 'metadata packaged smoke' || 'packaged smoke' }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Job-level runner budget, not a test timeout. The Intel lane needs ~100 min
+    # when PR Monitor runs (packaging ~32 min, PR Monitor 32-39 min) and was cut at 90.
+    timeout-minutes: ${{ matrix.timeout-minutes || 90 }}
     # Keep the Actions workspace available while the exact source checkout is hidden.
     defaults:
       run:
@@ -67,6 +69,7 @@ jobs:
             arch: x64
             os: darwin
             runner: macos-15-intel
+            timeout-minutes: 120
             pack: pack:mac:x64
             installer-compression: --config.compression=store
             bundle: release/mac/Agent Teams AI.app
@@ -178,6 +181,9 @@ jobs:
       - name: Build app
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+          # Packaging filters out every *.map and this lane has no Sentry upload,
+          # so hidden maps are pure build cost; emitted JS is byte-identical.
+          AGENT_TEAMS_DISABLE_SOURCEMAPS: '1'
         run: pnpm build
       - name: Select exact Host Node for candidate staging
         uses: actions/setup-node@v6
