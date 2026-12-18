@@ -4,6 +4,7 @@ import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadines
 
 import type {
   AgentBackendApi,
+  BackendCheckpointAvailabilityReason,
   BackendHandle,
   BackendLaunchConfigurationView,
   BackendLaunchRestorations,
@@ -30,25 +31,40 @@ export class HostTeamResumeUnavailable extends Error {}
 /** The original owner definitively refused the prepared map; nothing was allocated. */
 export class HostTeamResumeRefused extends Error {}
 
+/** Owner reasons that clear once the stopping agents release their custody. */
+const TRANSIENT_CHECKPOINT_REASONS: ReadonlySet<BackendCheckpointAvailabilityReason> = new Set([
+  'custody-unreleased',
+  'sibling-unreleased',
+  'generation-conflict',
+]);
+
 /**
- * The latest owner-eligible checkpoint of every member, or undefined when any member has none.
- * Host publishes each member's checkpoints in capture order (oldest first), so the last eligible
- * entry is the newest restorable state. Eligibility stays the owner's decision; this only picks.
+ * How Launch continues the saved team state. Host publishes each member's checkpoints in capture
+ * order (oldest first). Only the newest one is continued: an older checkpoint is never used in its
+ * place, because that would silently drop the latest turns.
+ * - `resume`: every member's newest checkpoint is owner-eligible
+ * - `wait`: a member is still stopping; its newest checkpoint is not settled yet
+ * - `unavailable`: a member has no restorable newest checkpoint; Launch is an ordinary start
  */
-export function latestHostCheckpointSelections(
+export type HostCheckpointContinuation =
+  | { kind: 'resume'; selections: Record<string, string> }
+  | { kind: 'wait' }
+  | { kind: 'unavailable' };
+
+export function latestHostCheckpointContinuation(
   source: Pick<HostTeamResumeSource, 'members'>
-): Record<string, string> | undefined {
-  if (!source.members.length) return undefined;
+): HostCheckpointContinuation {
+  if (!source.members.length) return { kind: 'unavailable' };
   const selections: Record<string, string> = {};
+  let unavailable = false;
   for (const { memberId, availability } of source.members) {
-    if (availability.status !== 'owner-eligible') return undefined;
-    const latest = availability.checkpoints.findLast(
-      (checkpoint) => checkpoint.status === 'owner-eligible'
-    );
-    if (!latest) return undefined;
-    selections[memberId] = latest.reference;
+    const newest = availability.checkpoints.at(-1);
+    const reason = newest ? newest.reason : availability.reason;
+    if (newest?.status === 'owner-eligible') selections[memberId] = newest.reference;
+    else if (TRANSIENT_CHECKPOINT_REASONS.has(reason)) return { kind: 'wait' };
+    else unavailable = true;
   }
-  return selections;
+  return unavailable ? { kind: 'unavailable' } : { kind: 'resume', selections };
 }
 
 export function pendingHostResume(
@@ -451,9 +467,12 @@ export function createHostTeamResume(input: {
       return progress(source, observed);
     if (!pending && hasUnresolvedHostResume(observed)) return progress(source, observed);
     await assertSource(source, observed);
+    const continuation = latestHostCheckpointContinuation(source);
     const selections = pending
       ? Object.fromEntries(pending.members.map((member) => [member.memberId, member.reference]))
-      : (latestHostCheckpointSelections(source) ?? {});
+      : continuation.kind === 'resume'
+        ? continuation.selections
+        : {};
     if (pending) {
       intent = {
         launchId: source.configuration.launch.launchId,

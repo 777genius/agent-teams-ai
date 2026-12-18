@@ -2518,6 +2518,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
         <DialogContent
           className={isSchedule ? 'max-h-[90vh] max-w-[52rem] overflow-y-auto' : 'max-w-[52rem]'}
           data-host-launch-plan={isLaunchMode ? resume.plan : undefined}
+          data-host-launch-admitted={isLaunchMode && resume.admitted ? 'true' : undefined}
         >
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           <DialogHeader>
@@ -2525,6 +2526,11 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <DialogDescription className="text-xs">{dialogDescription}</DialogDescription>
           </DialogHeader>
           {isRelaunch ? <TeamRelaunchNotice /> : null}
+          {isLaunchMode && resume.notice ? (
+            <p role="status" className="text-xs text-[var(--color-text-muted)]">
+              {resume.notice}
+            </p>
+          ) : null}
 
           {/* Launch-only: Conflict warning */}
           {isLaunchMode && conflictingTeam && !conflictDismissed ? (

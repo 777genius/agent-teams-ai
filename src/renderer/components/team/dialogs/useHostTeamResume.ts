@@ -9,11 +9,11 @@ import {
   hasUnresolvedHostResume,
   HostTeamResumeRefused,
   HostTeamResumeUnavailable,
-  latestHostCheckpointSelections,
+  latestHostCheckpointContinuation,
   pendingHostResume,
 } from './createHostTeamResume';
 
-import type { HostTeamResumeSource } from './createHostTeamResume';
+import type { HostCheckpointContinuation, HostTeamResumeSource } from './createHostTeamResume';
 
 /**
  * How Launch proceeds for a stopped Host team. `resume` continues each member's latest saved
@@ -22,27 +22,47 @@ import type { HostTeamResumeSource } from './createHostTeamResume';
  */
 export type HostTeamLaunchPlan = 'pending' | 'blocked' | 'fresh' | 'resume';
 
-function decideHostTeamLaunchPlan(input: {
+/** Re-read cadence while a stopping member has not released its newest checkpoint yet. */
+const HOST_CHECKPOINT_WAIT_POLL_MS = 2_000;
+
+export const HOST_LAUNCH_NOTICES = {
+  waiting: 'A teammate is still stopping. Launch will be ready in a moment.',
+  unavailable: 'Saved history is unavailable. Launch will start the team without it.',
+  edited: 'Changes apply through a regular launch. Saved history will not be continued.',
+} as const;
+
+/** One short line next to Launch; never a choice. */
+export interface HostTeamLaunchDecision {
+  plan: HostTeamLaunchPlan;
+  notice: string | null;
+}
+
+export function decideHostTeamLaunchPlan(input: {
   visible: boolean;
   settled: boolean;
   readFailed: boolean;
-  source: HostTeamResumeSource | undefined;
+  continuation: HostCheckpointContinuation | undefined;
   committed: boolean;
   refused: boolean;
   hydrated: boolean;
   changed: boolean;
-}): HostTeamLaunchPlan {
-  if (!input.visible) return 'fresh';
-  if (!input.settled) return 'pending';
-  if (input.readFailed) return 'blocked';
-  // No restorable launch history: the ordinary launch.
-  if (!input.source) return 'fresh';
-  if (input.committed) return 'resume';
-  if (input.refused) return 'fresh';
-  if (!input.hydrated) return 'pending';
-  // Edited settings apply only through the ordinary launch.
-  if (input.changed) return 'fresh';
-  return latestHostCheckpointSelections(input.source) ? 'resume' : 'fresh';
+}): HostTeamLaunchDecision {
+  const decide = (plan: HostTeamLaunchPlan, notice: string | null = null) => ({ plan, notice });
+  if (!input.visible) return decide('fresh');
+  if (!input.settled) return decide('pending');
+  if (input.readFailed) return decide('blocked');
+  // No launch history: the ordinary launch.
+  if (!input.continuation) return decide('fresh');
+  if (input.committed) return decide('resume');
+  // The refusal itself is reported as the launch error.
+  if (input.refused) return decide('fresh');
+  if (input.continuation.kind === 'wait') return decide('pending', HOST_LAUNCH_NOTICES.waiting);
+  if (input.continuation.kind === 'unavailable')
+    return decide('fresh', HOST_LAUNCH_NOTICES.unavailable);
+  if (!input.hydrated) return decide('pending');
+  // Edited settings apply only through the ordinary launch, and the user is told so.
+  if (input.changed) return decide('fresh', HOST_LAUNCH_NOTICES.edited);
+  return decide('resume');
 }
 
 /**
@@ -133,6 +153,34 @@ export function useHostTeamResume(input: {
   }, [scope, input.open, input.teamName, input.projectPath, visible]);
 
   const settled = settledScope === scope;
+  const unresolved = Boolean(active && hasUnresolvedHostResume(active.source.restorations));
+  // An admitted or prepared original map is only ever continued, never replaced by a launch.
+  // A definitive refusal persisted nothing, so only then the ordinary launch applies again.
+  const refused = refusedScope === scope;
+  const committed =
+    submitted || unresolved || (!refused && Boolean(active?.controller.hasIntent()));
+  const continuation = active ? latestHostCheckpointContinuation(active.source) : undefined;
+  const waiting = Boolean(active && !readError && !committed && continuation?.kind === 'wait');
+
+  // A stopping member releases its newest checkpoint shortly; re-read the owner until it does.
+  useEffect(() => {
+    if (!waiting || !active) return;
+    const timer = setTimeout(() => {
+      void active.controller
+        .read()
+        .then((source) => {
+          if (active.current()) setObservation({ ...active, source });
+        })
+        .catch((error: unknown) => {
+          if (active.current())
+            setReadError(
+              error instanceof Error ? error.message : 'Team launch status unavailable.'
+            );
+        });
+    }, HOST_CHECKPOINT_WAIT_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, active]);
+
   return {
     canFreshPreflight: !visible || committedPlan === 'fresh',
     /** Stable: the dialog commits each rendered plan so fresh preflight follows it. */
@@ -154,17 +202,11 @@ export function useHostTeamResume(input: {
       )
         baseline.current = { scope, signature: form.formSignature };
       const changed = form.edited || baseline.current?.signature !== form.formSignature;
-      const unresolved = Boolean(active && hasUnresolvedHostResume(active.source.restorations));
-      // An admitted or prepared original map is only ever continued, never replaced by a launch.
-      // A definitive refusal persisted nothing, so only then the ordinary launch applies again.
-      const refused = refusedScope === scope;
-      const committed =
-        submitted || unresolved || (!refused && Boolean(active?.controller.hasIntent()));
-      const plan = decideHostTeamLaunchPlan({
+      const { plan, notice } = decideHostTeamLaunchPlan({
         visible,
         settled,
         readFailed: Boolean(readError),
-        source: active?.source,
+        continuation,
         committed,
         refused,
         hydrated: form.hydrated,
@@ -223,6 +265,9 @@ export function useHostTeamResume(input: {
       return {
         submit,
         plan,
+        notice,
+        /** An admitted restore: Launch only queries its status from now on. */
+        admitted: plan === 'resume' && committed,
         selected: plan === 'resume',
         loading,
         disabled: loading || !active,

@@ -3,7 +3,7 @@ import {
   createHostTeamResume,
   HostTeamResumeRefused,
   HostTeamResumeUnavailable,
-  latestHostCheckpointSelections,
+  latestHostCheckpointContinuation,
 } from '@renderer/components/team/dialogs/createHostTeamResume';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -197,51 +197,78 @@ function fixture() {
   };
 }
 
-describe('latest Host checkpoint selection', () => {
-  const member = (memberId: string, statuses: ('owner-eligible' | 'unavailable')[]) => ({
-    memberId,
-    label: memberId,
-    availability: {
+describe('latest Host checkpoint continuation', () => {
+  type Reason = BackendMemberCheckpoints['reason'];
+  // Each entry is the owner reason of one checkpoint, in capture order (oldest first).
+  const member = (memberId: string, reasons: Reason[], memberReason?: Reason) => {
+    const eligible = reasons.includes('native-backing-unverified');
+    return {
       memberId,
-      sourceGeneration: `${memberId}-generation`,
-      status: statuses.includes('owner-eligible')
-        ? ('owner-eligible' as const)
-        : ('unavailable' as const),
-      reason: statuses.includes('owner-eligible')
-        ? ('native-backing-unverified' as const)
-        : ('checkpoint-unavailable' as const),
-      nativeBacking: 'unverified' as const,
-      checkpoints: statuses.map((status, index) => ({
-        checkpointId: `${memberId}-${index}`,
-        reference: `${memberId}-${index}`,
-        status,
-        reason:
-          status === 'owner-eligible'
-            ? ('native-backing-unverified' as const)
-            : ('payload-unavailable' as const),
-      })),
-    },
+      label: memberId,
+      availability: {
+        memberId,
+        sourceGeneration: `${memberId}-generation`,
+        status: eligible ? ('owner-eligible' as const) : ('unavailable' as const),
+        reason: memberReason ?? (eligible ? 'native-backing-unverified' : 'checkpoint-unavailable'),
+        nativeBacking: 'unverified' as const,
+        checkpoints: reasons.map((reason, index) => ({
+          checkpointId: `${memberId}-${index}`,
+          reference: `${memberId}-${index}`,
+          status:
+            reason === 'native-backing-unverified'
+              ? ('owner-eligible' as const)
+              : ('unavailable' as const),
+          reason,
+        })),
+      },
+    };
+  };
+  const eligible = 'native-backing-unverified' as const;
+
+  it("continues each member's newest checkpoint", () => {
+    expect(
+      latestHostCheckpointContinuation({
+        members: [member('lead', [eligible, eligible, eligible]), member('alice', [eligible])],
+      })
+    ).toEqual({ kind: 'resume', selections: { lead: 'lead-2', alice: 'alice-0' } });
   });
 
-  it("picks each member's newest eligible checkpoint independently", () => {
-    expect(
-      latestHostCheckpointSelections({
-        members: [
-          member('lead', ['owner-eligible', 'owner-eligible', 'owner-eligible']),
-          member('alice', ['owner-eligible', 'unavailable']),
-        ],
-      })
-    ).toEqual({ lead: 'lead-2', alice: 'alice-0' });
-  });
+  it.each(['payload-unavailable', 'configuration-changed', 'checkpoint-invalid'] as const)(
+    'never falls back to an older checkpoint when the newest is %s',
+    (reason) => {
+      expect(
+        latestHostCheckpointContinuation({
+          members: [member('lead', [eligible]), member('alice', [eligible, reason])],
+        })
+      ).toEqual({ kind: 'unavailable' });
+    }
+  );
 
-  it('has no selection when any member lacks a restorable checkpoint or no member exists', () => {
+  it.each(['custody-unreleased', 'sibling-unreleased', 'generation-conflict'] as const)(
+    'waits while a member is still stopping (%s)',
+    (reason) => {
+      expect(
+        latestHostCheckpointContinuation({
+          members: [member('lead', [eligible]), member('alice', [eligible, reason])],
+        })
+      ).toEqual({ kind: 'wait' });
+      // Custody is reported for the member before any checkpoint is listed.
+      expect(
+        latestHostCheckpointContinuation({
+          members: [member('lead', [eligible]), member('alice', [], reason)],
+        })
+      ).toEqual({ kind: 'wait' });
+    }
+  );
+
+  it('is an ordinary launch without any restorable history', () => {
     expect(
-      latestHostCheckpointSelections({
-        members: [member('lead', ['owner-eligible']), member('alice', ['unavailable'])],
-      })
-    ).toBeUndefined();
-    expect(latestHostCheckpointSelections({ members: [member('lead', [])] })).toBeUndefined();
-    expect(latestHostCheckpointSelections({ members: [] })).toBeUndefined();
+      latestHostCheckpointContinuation({ members: [member('lead', [], 'unsupported')] })
+    ).toEqual({ kind: 'unavailable' });
+    expect(latestHostCheckpointContinuation({ members: [member('lead', [])] })).toEqual({
+      kind: 'unavailable',
+    });
+    expect(latestHostCheckpointContinuation({ members: [] })).toEqual({ kind: 'unavailable' });
   });
 });
 
@@ -317,14 +344,8 @@ describe('Host team Resume source', () => {
     const reference = (digit: string) => `cp1-${digit.repeat(64)}`;
     f.availability.checkpoints = [
       first,
-      { ...first, checkpointId: 'TEST-newest-eligible', reference: reference('c') },
-      {
-        ...first,
-        checkpointId: 'TEST-newest-unavailable',
-        reference: reference('d'),
-        status: 'unavailable',
-        reason: 'payload-unavailable',
-      },
+      { ...first, checkpointId: 'TEST-middle', reference: reference('d') },
+      { ...first, checkpointId: 'TEST-newest', reference: reference('c') },
     ];
     const source = await f.controller.read();
     expect(await f.controller.submit(source)).toMatchObject({ ready: true });
@@ -344,7 +365,7 @@ describe('Host team Resume source', () => {
     f.availability.checkpoints[0].status = 'unavailable';
     f.availability.checkpoints[0].reason = 'payload-unavailable';
     const source = await f.controller.read();
-    expect(latestHostCheckpointSelections(source)).toBeUndefined();
+    expect(latestHostCheckpointContinuation(source)).toEqual({ kind: 'unavailable' });
     await expect(f.controller.submit(source)).rejects.toThrow('Saved team state is unavailable');
     expect(
       f.invoke.mock.calls.some(

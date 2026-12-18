@@ -869,6 +869,7 @@ import { sanitizeProviderStatusAuthority } from '@main/services/runtime/provider
 import { api } from '@renderer/api';
 import { CreateTeamDialog } from '@renderer/components/team/dialogs/CreateTeamDialog';
 import { LaunchTeamDialog } from '@renderer/components/team/dialogs/LaunchTeamDialog';
+import { HOST_LAUNCH_NOTICES } from '@renderer/components/team/dialogs/useHostTeamResume';
 import { runProviderPrepareDiagnostics } from '@renderer/components/team/dialogs/providerPrepareDiagnostics';
 import { computeEffectiveTeamModel as computeModelMock } from '@renderer/components/team/dialogs/TeamModelSelector';
 import { computeEffectiveTeamModel } from '@renderer/components/team/dialogs/teamModelSummary';
@@ -1461,6 +1462,7 @@ describe('LaunchTeamDialog', () => {
   );
   it.each([
     'no-checkpoint',
+    'stopping',
     'unknown',
     'edited',
     'ready',
@@ -1478,6 +1480,8 @@ describe('LaunchTeamDialog', () => {
       const older = `cp1-${'b'.repeat(64)}`;
       const reference = `cp1-${'c'.repeat(64)}`;
       const eligible = outcome !== 'no-checkpoint';
+      // A member that is still stopping has not released its newest checkpoint yet.
+      let stopping = outcome === 'stopping';
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
@@ -1563,6 +1567,18 @@ describe('LaunchTeamDialog', () => {
           };
         if (request.operation === 'team.launch.read')
           return { ok: true, value: structuredClone(launch) };
+        if (request.operation === 'runtime.checkpoints.read' && stopping)
+          return {
+            ok: true,
+            value: {
+              memberId: request.payload.memberId,
+              sourceGeneration: launch.members[0].generation,
+              status: 'unavailable',
+              reason: 'custody-unreleased',
+              nativeBacking: 'unverified',
+              checkpoints: [],
+            },
+          };
         if (request.operation === 'runtime.checkpoints.read')
           return {
             ok: true,
@@ -1695,6 +1711,7 @@ describe('LaunchTeamDialog', () => {
         expect(host.textContent).not.toMatch(/checkpoint/i);
         if (outcome === 'no-checkpoint') {
           expect(plan()).toBe('fresh');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICES.unavailable);
           provisioningActivity.active = true;
           await act(async () => {
             render();
@@ -1727,7 +1744,26 @@ describe('LaunchTeamDialog', () => {
           expect(api.teams.replaceMembers).not.toHaveBeenCalled();
           return;
         }
+        if (outcome === 'stopping') {
+          // Neither an ordinary launch nor an older checkpoint while the member stops.
+          expect(plan()).toBe('pending');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICES.waiting);
+          expect(launchButton().disabled).toBe(true);
+          stopping = false;
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2_200));
+            await flush();
+          });
+          await settle();
+          expect(plan()).toBe('resume');
+          expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICES.waiting);
+          expect(launchButton().disabled).toBe(false);
+          expect(ledger.preparations).toHaveLength(0);
+          expect(onLaunch).not.toHaveBeenCalled();
+          return;
+        }
         expect(plan()).toBe('resume');
+        expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICES.edited);
         expect(launchButton().disabled).toBe(false);
         if (outcome === 'edited') {
           await act(async () => {
@@ -1735,8 +1771,9 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          // Edited settings apply only through the ordinary launch.
+          // Edited settings apply only through the ordinary launch, and the dialog says so.
           expect(plan()).toBe('fresh');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICES.edited);
           expect(ledger.preparations).toHaveLength(0);
         } else {
           await act(async () => {
