@@ -1383,7 +1383,7 @@ test('oversized comment composition preserves original Owner ordering: ' + scena
   );
   const backendSource = await readFile(new URL('./desktop-backend-smoke.ts', import.meta.url), 'utf8');
   const beforeSpawnFirst = '  const unopenedCrossTeamPolicies = await verifyDesktopProofFixtureBeforeSpawn(fixture, {';
-  const beforeSpawnLast = '  if (startupDiagnosticMode || mixedMode)';
+  const beforeSpawnLast = '  if (startupDiagnosticMode || mixedMode ||';
   assert.equal(backendSource.split(beforeSpawnFirst).length, 2);
   assert.equal(backendSource.split(beforeSpawnLast).length, 2);
   const beforeSpawnBody = stripTypeScriptTypes(backendSource.slice(
