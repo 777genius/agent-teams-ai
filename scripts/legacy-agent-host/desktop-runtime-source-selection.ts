@@ -278,12 +278,18 @@ export async function runDesktopRuntimeSourceSelection(input: {
           monotonicMs: Math.round(performance.now()), ...value }); },
       });
       await ui.observeInput();
+      let statusAttempts = 0, statusAttemptOverflow = false, statusFailureCaptured = false, lastStatus: Row | null = null;
+      let lastStatusOwner: App | undefined;
       const poll = <T>(read: () => Promise<T>, accepts: (value: T) => boolean, label: string) =>
         waitFor(async () => {
           current();
           try { const value = await read(); return accepts(value) ? { value } : null; }
           catch (error) { if (error instanceof SnapshotChanged) return null; throw error; }
-        }, label, 90_000).then(result => result.value);
+        }, label, 90_000).then(result => result.value, (error: unknown) => {
+          // A timed-out gate keeps the last closed renderer status it read; it is never retried.
+          phase.pollTimeoutObservation ??= { label, statusAttempts, statusAttemptOverflow, lastStatus };
+          throw error;
+        });
       const own = (value: unknown, key: string): unknown => value && typeof value === 'object'
         ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
       const bool = (value: unknown) => typeof value === 'boolean' ? value : null;
@@ -303,8 +309,6 @@ export async function runDesktopRuntimeSourceSelection(input: {
           revisionPresent, revisionMatches: expected === undefined || revisionPresent === null ? null : revision === expected,
           scopeRevision: typeof scope === 'number' && Number.isSafeInteger(scope) && scope >= 0 ? scope : null };
       };
-      let statusAttempts = 0, statusAttemptOverflow = false, statusFailureCaptured = false, lastStatus: Row | null = null;
-      let lastStatusOwner: App | undefined;
       const status = async (purpose: 'published-source' | 'missing-before-install' | 'path-before-support' |
         'path-before-refresh' | 'repair-before-confirm' | 'repair-completion', expectedRevision?: string) => {
         if (statusAttempts < 1024) statusAttempts++; else statusAttemptOverflow = true;

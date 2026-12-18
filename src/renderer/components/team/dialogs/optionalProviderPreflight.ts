@@ -22,13 +22,19 @@ export function advanceRequest(
   return next;
 }
 
-/** Aggregate progress must not restart badges for providers whose own work settled. */
+/**
+ * Aggregate progress must not restart badges for providers whose own work settled.
+ * `idle` covers the frame before an admitted preflight starts. When the dialog will not
+ * start one (`admitted: false`, e.g. a stopped Host team continuing its saved checkpoint or
+ * no launch project yet), no provider is being checked and none may stay "Checking".
+ */
 export function getPendingProviderPreflightIds(
   state: OptionalProviderPreflightState,
   providerIds: readonly TeamProviderId[],
-  checks: readonly ProvisioningProviderCheck[]
+  checks: readonly ProvisioningProviderCheck[],
+  admitted = true
 ): TeamProviderId[] {
-  if (state !== 'idle' && state !== 'loading') return [];
+  if (!admitted || (state !== 'idle' && state !== 'loading')) return [];
   return providerIds.filter((providerId) => {
     const check = checks.find((entry) => entry.providerId === providerId);
     return !check || check.status === 'pending' || check.status === 'checking';

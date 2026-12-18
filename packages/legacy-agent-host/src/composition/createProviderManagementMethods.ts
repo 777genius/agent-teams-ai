@@ -13,7 +13,7 @@ import {
 } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
-import { readOpenCodeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
+import { readOpenCodeCatalog, readOpenCodeRuntimeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
 import { createOpenCodeCatalogDiagnostic } from '../adapters/providers/createClaudeCloseDiagnostic.js';
 import { createCatalogFailureDiagnostic, type CatalogFailurePhase } from '../diagnostics/catalogFailure.js';
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
@@ -447,8 +447,10 @@ export async function readProviderCatalog(
       configRevision: z.string().min(1).max(256),
       providerId: z.string().min(1).max(256).optional(),
       includeModels: z.boolean().optional(),
+      runtimeOnly: z.literal(true).optional(),
     })
     .strict()
+    .refine((value) => !value.runtimeOnly || (value.providerId === undefined && value.includeModels === undefined))
     .parse(raw);
   const admittedAt = Date.now();
   const observeFailure = createCatalogFailureDiagnostic(requestId, input);
@@ -507,12 +509,10 @@ export async function readProviderCatalog(
       (host, options) =>
         host.run(
           (client) =>
-            readOpenCodeCatalog(
-              client,
-              { profileId: input.profileId, configRevision: input.configRevision },
-              input.providerId,
-              input.includeModels
-            ),
+            input.runtimeOnly
+              ? readOpenCodeRuntimeCatalog(client, { profileId: input.profileId, configRevision: input.configRevision })
+              : readOpenCodeCatalog(client, { profileId: input.profileId, configRevision: input.configRevision },
+                input.providerId, input.includeModels),
           options
         )
     );

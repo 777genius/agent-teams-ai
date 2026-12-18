@@ -328,6 +328,7 @@ const hostNativeFailureCodes = new Set([
   'body_byte_limit',
   'json_depth_token_limit',
   'json_list_limit',
+  'catalog_model_limit',
 ]);
 const hostProbePhases = new Set([
   'run', 'graph-start', 'graph-done',

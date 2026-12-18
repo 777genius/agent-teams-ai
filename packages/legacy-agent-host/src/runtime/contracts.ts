@@ -138,6 +138,12 @@ export interface RuntimeOpenPreparationContext {
   readonly binding: RuntimeBinding;
   /** Checks this same original admission while preparation is pending; never retain as a lifetime guard. */
   assertCurrent(): void;
+  /**
+   * Once, while preparation runs: a synchronous wrapper each member-fenced check of this pending
+   * admission runs in, inside the member fence (member -> Team lock order). Claim, opening and
+   * closing checks after preparation run without it.
+   */
+  wrapMemberCheck?(wrap: <T>(check: () => T) => T): void;
   /** Actual dependent callback/finalizer; caller refusal does not settle this work. */
   retainSettlement(settlement: Promise<RuntimePreparationSettlement>): void;
   readonly launch?: RuntimeLaunchPreparationEvidence;

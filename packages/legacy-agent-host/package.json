@@ -27,6 +27,10 @@
       "types": "./dist/contracts.d.ts",
       "import": "./dist/contracts.js"
     },
+    "./write-stall": {
+      "types": "./dist/writeStall.d.ts",
+      "import": "./dist/writeStall.js"
+    },
     "./diagnostics/runtime-text": {
       "types": "./dist/diagnostics/runtimeDiagnosticText.d.ts",
       "import": "./dist/diagnostics/runtimeDiagnosticText.js"
@@ -334,7 +338,7 @@
     "@typescript/native": "npm:typescript@7.0.2"
   },
   "dependencies": {
-    "@agent-teams/provider-implementations": "file:../../vendor/provider-migration/v1-stale-read-8adac8b1/agent-teams-provider-implementations-0.0.0.tgz",
+    "@agent-teams/provider-implementations": "file:../../vendor/provider-migration/v1-catalog-budget-6fc6cf32/agent-teams-provider-implementations-0.0.0.tgz",
     "@agent-teams/provider-session-contracts": "file:../../vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz",
     "@modelcontextprotocol/sdk": "1.32.0",
     "agent-teams-controller": "workspace:*",

@@ -48,8 +48,8 @@ import {
 } from '../../../src/renderer/store/teamRefreshFanoutDiagnostics';
 import { invalidateContextScopedRequestEpoch } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 import { getContextScopedTeamResetState } from '../../../src/renderer/store/utils/stateResetHelpers';
-import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '../../../src/renderer/utils/memberLaunchFailureReasonText';
 import { composerDraftAddressKey } from '../../../src/renderer/utils/composerDraftIdentity';
+import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '../../../src/renderer/utils/memberLaunchFailureReasonText';
 
 import type { BackendLaunchConfigurationView } from '../../../src/features/agent-backend/contracts/launch';
 import type {
@@ -7761,6 +7761,15 @@ describe('teamSlice actions', () => {
         expect(store.getState().selectedTeamError).toBeNull();
         expect(store.getState().selectedTeamData).toBe(hostData);
         expect(store.getState().teamDataCacheByName[hostKey]).toBe(hostData);
+
+        // A stopped Host service is retained on every platform, without a stale Running state.
+        const stopped = 'Host team operation host-unavailable (not-dispatched)';
+        store.setState({ selectedTeamData: { ...hostData, isAlive: true } });
+        hoisted.getData.mockRejectedValueOnce(new Error(stopped));
+        await store.getState().refreshTeamData(hostKey);
+        expect(store.getState().selectedTeamError).toBe(stopped);
+        expect(store.getState().selectedTeamData).toEqual(hostData);
+        expect(store.getState().selectedTeamData).not.toHaveProperty('isAlive');
       } finally {
         hoisted.isElectronMode.mockReturnValue(false);
         vi.unstubAllGlobals();

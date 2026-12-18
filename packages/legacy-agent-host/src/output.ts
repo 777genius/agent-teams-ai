@@ -1,12 +1,15 @@
 import { HOST_GAP_METHOD } from './contracts.js';
+import { watchWriteStall } from './writeStall.js';
 
 import type {
   HostCloseReason,
   HostLimits,
+  HostTransportFailure,
   RpcNotification,
   RpcRequest,
   RpcResponse,
 } from './contracts.js';
+import type { WriteStallWatch } from './writeStall.js';
 import type { Writable } from 'node:stream';
 
 /** One in-flight write; bounded priority/data budgets never await a producer. */
@@ -18,12 +21,12 @@ export class HostOutput {
   private dropped = 0;
   private writing = false;
   private stopped = false;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private stall: WriteStallWatch | undefined;
 
   constructor(
     private readonly output: Writable,
     private readonly limits: HostLimits,
-    private readonly fail: (reason: HostCloseReason) => void,
+    private readonly fail: (reason: HostCloseReason, failure?: HostTransportFailure) => void,
     private readonly privateCapacity?: () => void
   ) {}
 
@@ -38,7 +41,7 @@ export class HostOutput {
       this.priority.length >= this.limits.maxPriorityMessages ||
       this.priorityBytes + frame.length > this.limits.maxPriorityBytes
     ) {
-      this.fail('priority_overflow');
+      this.failPriority(frame);
       return false;
     }
     this.priority.push({ frame, control: true });
@@ -64,7 +67,7 @@ export class HostOutput {
       this.limits.maxPriorityMessages - (control ? 0 : this.limits.reservedControlRequests);
     const bytes = this.limits.maxPriorityBytes - (control ? 0 : this.limits.maxFrameBytes);
     if (!frame || this.priority.length >= count || this.priorityBytes + frame.length > bytes) {
-      if (control) this.fail('priority_overflow');
+      if (control) this.failPriority(frame);
       return false;
     }
     this.priority.push({ frame, control });
@@ -95,7 +98,7 @@ export class HostOutput {
 
   stop(): void {
     this.stopped = true;
-    if (this.timer) clearTimeout(this.timer);
+    this.stall?.stop();
     this.priority = [];
     this.data = [];
     this.priorityBytes = this.dataBytes = this.dropped = 0;
@@ -113,6 +116,18 @@ export class HostOutput {
     } catch {
       return undefined;
     }
+  }
+
+  private failPriority(frame: Buffer | undefined): void {
+    this.failWith('priority_overflow', !frame ? 'unencodable-frame'
+      : this.priority.length >= this.limits.maxPriorityMessages ? 'priority-count' : 'priority-bytes',
+    frame ? { frameBytes: frame.length } : {});
+  }
+
+  private failWith(reason: HostTransportFailure['reason'], cause: HostTransportFailure['cause'],
+    extra: Pick<HostTransportFailure, 'frameBytes' | 'stalledMs'> = {}): void {
+    this.fail(reason, { reason, cause, queuedFrames: this.priority.length + this.data.length,
+      queuedBytes: this.priorityBytes + this.dataBytes, ...extra });
   }
 
   private pump(): void {
@@ -133,21 +148,27 @@ export class HostOutput {
     }
     if (!frame) return;
     this.writing = true;
-    this.timer = setTimeout(() => this.fail('write_timeout'), this.limits.writeTimeoutMs);
+    const frameBytes = frame.length;
     try {
       this.output.write(frame, (error) => {
-        if (this.timer) clearTimeout(this.timer);
-        this.timer = undefined;
+        this.stall?.stop();
+        this.stall = undefined;
         this.writing = false;
         if (this.stopped) return;
-        if (error) this.fail('output_error');
+        if (error) this.failWith('output_error', 'stream-error');
         else {
           this.pump();
           this.privateCapacity?.();
         }
       });
     } catch {
-      this.fail('output_error');
+      this.failWith('output_error', 'stream-error');
+      return;
     }
+    // Same rule as the Desktop writer: only a lack of write progress in our responsive time.
+    if (!this.stopped && this.writing)
+      this.stall = watchWriteStall(this.output, this.limits.writeTimeoutMs, (stalledMs) =>
+        this.failWith('write_timeout', 'reader-stalled', { frameBytes, stalledMs })
+      );
   }
 }

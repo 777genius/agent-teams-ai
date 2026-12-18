@@ -169,9 +169,31 @@ describe('original continuation controls', () => {
     const { host, root } = render({ ...goal, disposition: 'stopped', reason: 'stopped-by-user' });
     try {
       await act(async () => button(host, 'Close').click());
-      expect(host.textContent).toContain('wait for it to finish, then check again');
+      expect(host.textContent).toContain('start the team');
+      expect(button(host, 'Extend limits').disabled).toBe(false);
       await act(async () => button(host, 'Check original request').click());
       expect(harness.invoke.mock.calls[1]).toEqual(harness.invoke.mock.calls[0]);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('keeps the held Close command after another action so its outcome can still be checked', async () => {
+    harness.invoke.mockResolvedValueOnce({ ok: false, code: 'hold', outcome: 'unknown' });
+    const { host, root } = render({
+      ...goal,
+      disposition: 'stopped',
+      reason: 'stopped-by-user',
+      canResume: true,
+    });
+    try {
+      await act(async () => button(host, 'Close').click());
+      await act(async () => button(host, 'Resume continuation').click());
+      expect(harness.invoke.mock.calls[1]?.[0]).toMatchObject({ payload: { action: 'resume' } });
+      expect(host.textContent).toContain('start the team');
+      await act(async () => button(host, 'Check original request').click());
+      expect(harness.invoke.mock.calls[2]).toEqual(harness.invoke.mock.calls[0]);
+      expect(host.textContent).not.toContain('Check original request');
     } finally {
       act(() => root.unmount());
     }

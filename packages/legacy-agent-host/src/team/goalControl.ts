@@ -48,26 +48,21 @@ function resumeGoal(goal: GoalRecord, ready: boolean): void {
 }
 
 function extendGoal(goal: GoalRecord, control: GoalControl): void {
+  const deadline = control.deadlineAt === undefined ? undefined : Date.parse(control.deadlineAt);
+  // Every refusal is decided before the record changes: an extension applies whole or not at all.
   if (
     goal.disposition === 'accepted' ||
-    (control.deadlineAt === undefined && control.attemptLimit === undefined)
+    (deadline === undefined && control.attemptLimit === undefined) ||
+    (deadline !== undefined &&
+      (deadline < Date.parse(goal.deadlineAt) ||
+        deadline > Date.now() + AUTONOMOUS_GOAL_MAX_HOURS * 3600000)) ||
+    (control.attemptLimit !== undefined && control.attemptLimit < goal.attemptLimit)
   )
     throw new TeamOwnerError('invalid');
-  if (control.deadlineAt !== undefined) {
-    if (
-      Date.parse(control.deadlineAt) < Date.parse(goal.deadlineAt) ||
-      Date.parse(control.deadlineAt) > Date.now() + AUTONOMOUS_GOAL_MAX_HOURS * 3600000
-    )
-      throw new TeamOwnerError('invalid');
-    if (
-      Date.parse(control.deadlineAt) > Date.parse(goal.deadlineAt) &&
-      Date.parse(control.deadlineAt) > Date.now()
-    )
+  if (deadline !== undefined) {
+    if (deadline > Date.parse(goal.deadlineAt) && deadline > Date.now())
       delete goal.deadlineReached;
-    goal.deadlineAt = control.deadlineAt;
+    goal.deadlineAt = control.deadlineAt!;
   }
-  if (control.attemptLimit !== undefined) {
-    if (control.attemptLimit < goal.attemptLimit) throw new TeamOwnerError('invalid');
-    goal.attemptLimit = control.attemptLimit;
-  }
+  if (control.attemptLimit !== undefined) goal.attemptLimit = control.attemptLimit;
 }

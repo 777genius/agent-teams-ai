@@ -82,7 +82,7 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
       await ui.waitRead(`Boolean(document.querySelector('button[aria-label="Edit team"]'))`, 'original stopped or imported Team Detail');
     }
   };
-  const openDialog = async (prompt: string) => {
+  const openDialog = async (prompt: string, plan: 'fresh' | 'resume' = 'fresh') => {
     await ui.scrollTo('button', 'original Detail Launch', 'Launch'); await ui.click('button', 'original Detail Launch once', 'Launch');
     const section = row(await ui.waitRead(`(()=>{const e=[...document.querySelectorAll('[role="dialog"] button[aria-controls]')].find(e=>e.textContent.includes('Optional launch settings'));return e?{id:e.getAttribute('aria-controls'),expanded:e.getAttribute('aria-expanded')}:null})()`, 'original Launch dialog'));
     options.observeOwnedHost();
@@ -93,7 +93,9 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
     await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-prompt')?.value===${literal(prompt)}`, 'saved original prompt');
     await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')==='unchecked'`, 'ordinary saved permissions');
     await ui.waitRead(`[...document.querySelectorAll('[role="dialog"] button[aria-label*=" provider,"]')].some(e=>e.textContent.trim()==='Sonnet 4.6')`, 'original saved source model');
-    if (!mixedSaved) await ui.waitRead(`document.querySelector('[role="dialog"]')?.innerText.includes('All selected providers are ready')`, 'original Host preflight ready', 90_000);
+    // Continuing a saved checkpoint runs no fresh provider check, so its plan is the settled state.
+    if (plan === 'resume') await ui.waitRead(`document.querySelector('[role="dialog"][data-host-launch-plan]')?.getAttribute('data-host-launch-plan')==='resume'`, 'Launch continues the stopped Host checkpoint', 90_000);
+    else if (!mixedSaved) await ui.waitRead(`document.querySelector('[role="dialog"]')?.innerText.includes('All selected providers are ready')`, 'original Host preflight ready', 90_000);
   };
   const closeDialog = async () => {
     await ui.scrollTo('[role="dialog"] button', 'original Close without Submit', 'Close');
@@ -268,7 +270,7 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
   assert.deepEqual(stopped[0]!.binding, started[0]!.binding);
   await poll(async () => processTable(), values => !values.some(value => value.pid === runtimePid), 'fresh Host peer physically absent');
   await assertSource(); assert.deepEqual(await json(taskPath), sourceTask);
-  await reload(); await openTeam(String(originalLookup.selection)); await openDialog(FINITE_HOST_PROMPT);
+  await reload(); await openTeam(String(originalLookup.selection)); await openDialog(FINITE_HOST_PROMPT, 'resume');
   assert.deepEqual(await lookup(), originalLookup); assert.deepEqual(await finiteImportRecords(importsPath), imported);
   assert.deepEqual(await sessions(), stopped); assert.equal((await business()).length, 1); await assertSource();
   assert.equal(row((await json(ownerPath)).savedSettings).prompt, FINITE_HOST_PROMPT);

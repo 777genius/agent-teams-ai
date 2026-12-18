@@ -442,6 +442,12 @@
       "title": "Durdurma doğrulanamadı",
       "message": "Çalışma zamanından yanıt alınamadı. Yeniden denemeden önce ekip durumunu yenileyin."
     },
+    "hostUnavailable": {
+      "title": "Arka plandaki ekip hizmeti durdu",
+      "message": "Geri getirmek için “Yeniden başlat”a basın. Ekipler kendiliğinden devam etmez: yeniden başlatmadan sonra onları tekrar başlatın. Daha önce başlatılan ajanlar işlerini hâlâ bitiriyor olabilir.",
+      "restart": "Yeniden başlat",
+      "restartFailed": "Arka plan hizmeti yeniden başlatılamadı. Tekrar deneyin veya uygulamayı yeniden başlatın."
+    },
     "invalidTab": "Geçersiz ekip sekmesi",
     "kanbanSafeData": "Kanban tam olarak yüklenemedi. Güvenli veri gösteriliyor.",
     "loadFailed": "Ekip yüklenemedi",
@@ -3427,7 +3433,7 @@
       "appliedRefreshFailed": "Değişiklik uygulandı ancak ekip durumu yenilenemedi.",
       "refused": "Değişiklik uygulanamadı. Tekrar denemeden önce durumu yenileyin.",
       "unconfirmed": "Değişiklik onaylanmadı. Başka bir değişiklik yapmadan önce asıl isteği kontrol edin.",
-      "closeWaiting": "Kapatma henüz onaylanmadı. Asıl istek hâlâ gönderiliyor veya işleniyorsa bitmesini bekleyin, ardından tekrar kontrol edin."
+      "closeWaiting": "Kapatma, asıl isteğin bitmesini bekliyor. Ekip durdurulduysa ve istek henüz ona ulaşmadıysa, teslim edilebilmesi için ekibi başlatın, ardından tekrar kontrol edin."
     },
     "restriction": {
       "restoreOriginal": "Teslimatını kontrol etmek için değiştirilmemiş asıl hedefi geri yükleyin.",

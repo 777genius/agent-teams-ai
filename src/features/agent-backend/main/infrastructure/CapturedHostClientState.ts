@@ -42,3 +42,17 @@ export interface CapturedHostShutdown {
   childExit: 'confirmed' | 'unknown';
   providerCustody: 'unresolved';
 }
+
+/**
+ * Whether this client's own Host has ended. A spawned child ended when it closed. A start that
+ * failed before spawning can never spawn later (open() rechecks the seal right before spawn), so
+ * it has ended once quiescing. A client that was never started stays not ended (held).
+ */
+export function capturedHostEnded(
+  child: { readonly pid?: number } | undefined,
+  started: boolean,
+  exited: boolean,
+  quiescing: boolean
+): boolean {
+  return (child?.pid ?? 0) > 0 ? exited : !child && started && quiescing;
+}

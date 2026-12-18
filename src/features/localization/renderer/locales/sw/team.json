@@ -442,6 +442,12 @@
       "title": "Imeshindikana kuthibitisha kusimamishwa",
       "message": "Hakuna jibu lililopokelewa kutoka kwa runtime. Onyesha upya hali ya timu kabla ya kujaribu tena."
     },
+    "hostUnavailable": {
+      "title": "Huduma ya timu ya chinichini imesimama",
+      "message": "Bonyeza “Anzisha upya” ili kuirejesha. Timu haziendelei zenyewe: ziendeshe tena baada ya kuanzisha upya. Mawakala walioanzishwa awali huenda bado wanamalizia kazi yao.",
+      "restart": "Anzisha upya",
+      "restartFailed": "Imeshindikana kuanzisha upya huduma ya chinichini. Jaribu tena au anzisha upya programu."
+    },
     "invalidTab": "Kichupo batili cha timu",
     "kanbanSafeData": "Imeshindwa kupakia kanban kikamilifu. Inaonyesha data salama.",
     "loadFailed": "Imeshindwa kupakia timu",
@@ -3429,7 +3435,7 @@
       "appliedRefreshFailed": "Mabadiliko yametumika, lakini hali ya timu haikuweza kuonyeshwa upya.",
       "refused": "Mabadiliko hayakuweza kutumika. Onyesha upya hali kabla ya kujaribu tena.",
       "unconfirmed": "Mabadiliko hayajathibitishwa. Kagua ombi la awali kabla ya kufanya mabadiliko mengine.",
-      "closeWaiting": "Kufunga bado hakujathibitishwa. Ikiwa ombi la awali bado linatumwa au linafanyiwa kazi, subiri likamilike, kisha kagua tena."
+      "closeWaiting": "Kufunga kunasubiri ombi la awali likamilike. Ikiwa timu imesimamishwa na ombi bado halijaifikia, anzisha timu ili liwasilishwe, kisha kagua tena."
     },
     "restriction": {
       "restoreOriginal": "Rejesha lengo la awali bila mabadiliko ili kukagua uwasilishaji wake.",

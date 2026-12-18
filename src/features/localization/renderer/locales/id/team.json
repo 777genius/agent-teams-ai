@@ -442,6 +442,12 @@
       "title": "Penghentian tidak dapat dikonfirmasi",
       "message": "Respons runtime tidak diterima. Perbarui status tim sebelum mencoba lagi."
     },
+    "hostUnavailable": {
+      "title": "Layanan tim di latar belakang berhenti",
+      "message": "Tekan “Mulai ulang” untuk memulihkannya. Tim tidak berlanjut sendiri: jalankan lagi setelah dimulai ulang. Agen yang dijalankan sebelumnya mungkin masih menyelesaikan pekerjaannya.",
+      "restart": "Mulai ulang",
+      "restartFailed": "Layanan latar belakang tidak dapat dimulai ulang. Coba lagi atau mulai ulang aplikasi."
+    },
     "invalidTab": "Tab tim tidak valid",
     "kanbanSafeData": "Gagal memuat habis kanban. Menampilkan data aman.",
     "loadFailed": "Gagal memuat tim",
@@ -3427,7 +3433,7 @@
       "appliedRefreshFailed": "Perubahan sudah diterapkan, tetapi status tim tidak dapat disegarkan.",
       "refused": "Perubahan tidak dapat diterapkan. Segarkan status sebelum mencoba lagi.",
       "unconfirmed": "Perubahan belum dikonfirmasi. Periksa permintaan asli sebelum membuat perubahan lain.",
-      "closeWaiting": "Penutupan belum dikonfirmasi. Jika permintaan asli masih dikirim atau dikerjakan, tunggu sampai selesai, lalu periksa lagi."
+      "closeWaiting": "Penutupan menunggu permintaan asli selesai. Jika tim dihentikan dan permintaan belum sampai ke tim, jalankan tim agar permintaan terkirim, lalu periksa lagi."
     },
     "restriction": {
       "restoreOriginal": "Pulihkan tujuan asli tanpa perubahan untuk memeriksa pengirimannya.",

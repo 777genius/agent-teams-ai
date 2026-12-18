@@ -26,6 +26,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { noteTeamNamespaceScan } from '../dist/diagnostics/teamAuthorityCounters.js';
 
 import type {
   MemberProvider,
@@ -80,6 +81,7 @@ function originalNamespaceValidator(context: Record<string, unknown>): () => voi
       );
   return runInNewContext(stripTypeScriptTypes(program) + '\n() => validateNamespace.call(store);', {
     beginModelReadinessNamespaceTiming,
+    noteTeamNamespaceScan,
     TeamOwnerError,
     join: posix.join,
     parse: posix.parse,

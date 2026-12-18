@@ -1447,6 +1447,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     capturedReadiness
   );
   const { draftSignature, queueKey, qualifyPlan, runPreflight } = capturedReadiness;
+  const capturedPreparationId = capturedReadiness.preparationId;
   const launchAuthorityBlockers = launchGuard.blockers(isLaunchMode);
   const launchAuthorityBlocked = launchAuthorityBlockers.length > 0;
   useEffect(() => {
@@ -1602,7 +1603,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       const requestSeq = (prepareProviderRequestSeqByIdRef.current.get(plan.providerId) ?? 0) + 1;
       prepareProviderRequestSeqByIdRef.current.set(plan.providerId, requestSeq);
       lastPrepareProviderSignatureByIdRef.current.set(plan.providerId, plan.requestSignature);
-      return { ...plan, requestSeq, preparationId: submissionFence.preparationId };
+      return { ...plan, requestSeq, preparationId: capturedPreparationId };
     });
     const isPlanCurrent = (plan: ProviderPreparePlan & { requestSeq: number }): boolean =>
       prepareRequestSeqRef.current === generation &&
@@ -1718,6 +1719,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     effectiveAnthropicRuntimeLimitContext,
     prepareProviderInvalidationEpochById,
     draftSignature,
+    capturedPreparationId,
     queueKey,
     qualifyPlan,
     runPreflight,
@@ -3064,7 +3066,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   forceLoadingProviderIds={optionalPreflight.getPendingProviderPreflightIds(
                     prepareState,
                     selectedMemberProviders,
-                    prepareChecks
+                    prepareChecks,
+                    resumeSource.canFreshPreflight && launchPreflightSelectionReady
                   )}
                   showReadyProviders
                   readyStatusText="Ready"

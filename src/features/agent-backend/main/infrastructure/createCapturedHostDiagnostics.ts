@@ -27,9 +27,11 @@ export function observeCapturedCatalogRequest(
       return;
     const provider = Object.getOwnPropertyDescriptor(params, 'providerId');
     const models = Object.getOwnPropertyDescriptor(params, 'includeModels');
+    const runtime = Object.getOwnPropertyDescriptor(params, 'runtimeOnly');
     if (
       (provider && !Object.hasOwn(provider, 'value')) ||
-      (models && !Object.hasOwn(models, 'value'))
+      (models && !Object.hasOwn(models, 'value')) ||
+      (runtime && !Object.hasOwn(runtime, 'value'))
     )
       return;
     const providerId: unknown = provider?.value,
@@ -42,11 +44,13 @@ export function observeCapturedCatalogRequest(
     retain({
       requestIdHash: createHash('sha256').update(requestId, 'utf8').digest('hex'),
       inputKind:
-        providerId !== undefined
-          ? 'explicit-provider'
-          : includeModels === true
-            ? 'include-models'
-            : 'directory',
+        runtime?.value === true
+          ? 'runtime'
+          : providerId !== undefined
+            ? 'explicit-provider'
+            : includeModels === true
+              ? 'include-models'
+              : 'directory',
       phase: 'main-admitted',
     });
   } catch {
@@ -183,3 +187,56 @@ export const observeCapturedHostStartup = (
     /* Passive diagnostics cannot change transport outcomes. */
   }
 };
+
+const HOST_RPC_SLOW_MS = 1_000;
+const HOST_METHOD = /^[a-z][A-Za-z0-9.]{0,95}$/;
+let slowRpcCount = 0;
+/**
+ * TEST opt-in: Host RPCs answered or abandoned after one second, with the client backlog at
+ * admission. Only the fixed protocol method name is kept; params and results never are.
+ */
+export function observeCapturedHostRpcSettled(
+  method: string,
+  admittedAt: number,
+  backlog: number,
+  outcome: 'answered' | 'timeout'
+): void {
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || slowRpcCount >= 64) return;
+  try {
+    const durationMs = Math.round(performance.now() - admittedAt);
+    // NaN from an unavailable clock also stays unrecorded.
+    if (Number.isNaN(durationMs) || durationMs < HOST_RPC_SLOW_MS) return;
+    createLogger('TEST:HostRpcSlow').diagnostic('Slow Host RPC', {
+      method: HOST_METHOD.test(method) ? method : 'other',
+      outcome,
+      durationMs,
+      backlog,
+      observation: ++slowRpcCount,
+      elapsedMs: Math.round(performance.now()),
+    });
+  } catch {
+    /* Passive diagnostics cannot change transport outcomes. */
+  }
+}
+
+let managementCaptureCount = 0;
+/** TEST opt-in: where one provider-management capture spends time before its first Host read. */
+export function beginManagementCaptureTiming():
+  | ((phase: 'sources' | 'configuration') => void)
+  | undefined {
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || managementCaptureCount >= 32)
+    return undefined;
+  const capture = ++managementCaptureCount,
+    startedAt = performance.now();
+  return (phase) => {
+    try {
+      createLogger('TEST:ManagementCapture').diagnostic('Management capture phase', {
+        capture,
+        phase,
+        elapsedMs: Math.round(performance.now() - startedAt),
+      });
+    } catch {
+      /* Passive diagnostics cannot change the original capture. */
+    }
+  };
+}

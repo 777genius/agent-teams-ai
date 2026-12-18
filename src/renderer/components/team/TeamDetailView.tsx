@@ -13,7 +13,11 @@ import {
 } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { HostBackendRetryAction, isHostReadUnavailable } from '@features/agent-backend/renderer';
+import {
+  HostBackendRetryAction,
+  isHostReadUnavailable,
+  isHostUnavailableError,
+} from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import {
@@ -2732,7 +2736,10 @@ export const TeamDetailView = memo(function TeamDetailView({
         <div className="flex size-full items-center justify-center p-6">
           <div className="text-center">
             <p className="text-sm font-medium text-red-400">{t('detail.loadFailed')}</p>
-            <p className="mt-2 text-xs text-[var(--color-text-muted)]">{error}</p>
+            {/* A stopped Host is explained by the Restart banner above; no internal marker. */}
+            {isHostUnavailableError(error) ? null : (
+              <p className="mt-2 text-xs text-[var(--color-text-muted)]">{error}</p>
+            )}
           </div>
         </div>
       );

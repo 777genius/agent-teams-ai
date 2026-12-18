@@ -19,9 +19,9 @@ export interface TeamScopedLegacyJsonSourceOptions<TRecord> {
 
 /**
  * Shared read/archive behavior for per-team legacy JSON stores. Archives are
- * never overwritten or deleted: repeated migrations (e.g. after a downgrade
- * recreated the JSON file) get numbered suffixes so every generation stays
- * recoverable.
+ * never overwritten: repeated migrations (e.g. after a downgrade or a JSON
+ * fallback session recreated the JSON file) get numbered suffixes so every
+ * distinct generation stays recoverable.
  */
 export class TeamScopedLegacyJsonSource<TRecord> implements LegacyJsonStoreSource<TRecord> {
   constructor(private readonly options: TeamScopedLegacyJsonSourceOptions<TRecord>) {}
@@ -61,19 +61,38 @@ export class TeamScopedLegacyJsonSource<TRecord> implements LegacyJsonStoreSourc
 }
 
 /**
- * Renames a legacy file to its *.pre-sqlite archive (never deletes). Repeated
- * migrations get numbered suffixes so every generation stays recoverable.
+ * Renames a legacy file to its *.pre-sqlite archive. Repeated migrations get
+ * numbered suffixes so every distinct generation stays recoverable. A file
+ * recreated with exactly the newest archive's bytes (a JSON fallback session
+ * republishes the same state) adds no recoverable data, so that just-captured
+ * duplicate is dropped instead of growing the archive set on every session.
  * A missing file is a no-op.
  */
 export async function archiveFileWithGenerations(filePath: string): Promise<void> {
-  const archivePath = await pickFreeArchivePath(filePath);
+  const existing = await listPreSqliteArchiveGenerations(filePath);
+  const archivePath = await pickFreeArchivePath(filePath, existing);
   try {
+    // Rename first: the comparison only ever sees bytes no writer can still change.
     await fs.promises.rename(filePath, archivePath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return;
     }
     throw error;
+  }
+  const newest = existing.at(-1);
+  if (newest && (await haveSameBytes(newest.filePath, archivePath))) {
+    await fs.promises.rm(archivePath, { force: true });
+  }
+}
+
+/** Any read failure keeps the new generation: only proven duplicates are dropped. */
+async function haveSameBytes(left: string, right: string): Promise<boolean> {
+  try {
+    const [a, b] = await Promise.all([fs.promises.readFile(left), fs.promises.readFile(right)]);
+    return a.equals(b);
+  } catch {
+    return false;
   }
 }
 
@@ -120,9 +139,11 @@ export async function listPreSqliteArchiveGenerations(
   return generations.sort((left, right) => left.generation - right.generation);
 }
 
-async function pickFreeArchivePath(filePath: string): Promise<string> {
+async function pickFreeArchivePath(
+  filePath: string,
+  existing: readonly PreSqliteArchiveGeneration[]
+): Promise<string> {
   const base = `${filePath}${PRE_SQLITE_ARCHIVE_SUFFIX}`;
-  const existing = await listPreSqliteArchiveGenerations(filePath);
   const firstGeneration = (existing.at(-1)?.generation ?? 0) + 1;
   for (let generation = firstGeneration; generation <= MAX_ARCHIVE_ATTEMPTS; generation += 1) {
     const candidate = generation === 1 ? base : `${base}-${generation}`;

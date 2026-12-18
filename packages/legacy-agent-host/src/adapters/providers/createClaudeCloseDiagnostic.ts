@@ -22,13 +22,14 @@ const catalogRequestPhases = new Set(['queued', 'started', 'returned']);
 export type OpenCodeCatalogPhase = 'queued' | 'started' | 'returned' | `v2-${MetadataReadStage}`;
 /** Only joins the original RPC to its existing catalog queue; never grants custody. */
 export function createOpenCodeCatalogDiagnostic(requestId: unknown,
-  input: { providerId?: string | undefined; includeModels?: boolean | undefined },
+  input: { providerId?: string | undefined; includeModels?: boolean | undefined; runtimeOnly?: true | undefined },
   write: (line: string) => void = writeDiagnostic) {
   let identity: { requestIdHash: string; inputKind: string } | undefined;
   try {
     if (typeof requestId === 'string') identity = {
       requestIdHash: createHash('sha256').update(requestId, 'utf8').digest('hex'),
-      inputKind: input.providerId !== undefined ? 'explicit-provider' : input.includeModels === true ? 'include-models' : 'directory',
+      inputKind: input.runtimeOnly === true ? 'runtime' : input.providerId !== undefined ? 'explicit-provider'
+        : input.includeModels === true ? 'include-models' : 'directory',
     };
   } catch { /* A diagnostic construction failure cannot reject the catalog. */ }
   return (phase: OpenCodeCatalogPhase): void => {
@@ -142,7 +143,8 @@ const nativeFailurePhases = new Set<OpenCodeNativeFailurePhase>(['admission', 's
 const nativeFailureCodes = new Set(['invalid-profile', 'unavailable', 'profile-changed', 'held',
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOENT', 'EACCES', 'ABORT_ERR',
   'transport_failure', 'http_failure', 'invalid_response', 'disposed', 'body_limit', 'media_type',
-  'request_timeout', 'operation_deadline', 'body_byte_limit', 'json_depth_token_limit', 'json_list_limit']);
+  'request_timeout', 'operation_deadline', 'body_byte_limit', 'json_depth_token_limit', 'json_list_limit',
+  'catalog_model_limit']);
 // Exact pinned opencode-protocol/OpenCodeBoundedHttpResponse literals; never forward their text.
 const nativeFailureMessages = new Map([
   ['V1 terminal operation deadline expired', 'operation_deadline'],

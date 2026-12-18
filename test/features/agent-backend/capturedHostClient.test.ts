@@ -1690,3 +1690,56 @@ describe('captured native prompt notifications', () => {
     expect(buffer.take()).toEqual({ notifications: [event], gap: false });
   });
 });
+
+describe('captured Host write stall over real subprocess stdio', () => {
+  // Larger than any OS pipe buffer, so the request is still in flight when Main blocks.
+  const LARGE = 'x'.repeat(900_000);
+  const blockMain = (ms: number) =>
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const stallHost = `
+    sink: { lane: 'work', handle: () => 'sunk' },
+    deaf: { lane: 'work', handle: () => {
+      // Answer first, then stop reading stdin for longer than the Main write budget.
+      setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000), 50);
+      return 'deaf';
+    } },
+  `;
+
+  it('does not close a Host that keeps reading while Main is blocked past the write budget', async () => {
+    const transport = client({
+      ...(await fixture(stallHost)),
+      writeTimeoutMs: 500,
+      requestTimeoutMs: 15_000,
+    });
+    await transport.start();
+    const reply = transport.request('sink', LARGE);
+    blockMain(1500); // Synchronous Main work; the Host drains the pipe meanwhile.
+    await expect(reply).resolves.toBe('sunk');
+    expect(await transport.request('echo', 'still-open')).toBe('still-open');
+  });
+
+  it('closes the transport when the Host stops reading its stdin', async () => {
+    const transport = client({
+      ...(await fixture(stallHost)),
+      writeTimeoutMs: 500,
+      requestTimeoutMs: 15_000,
+    });
+    await transport.start();
+    expect(await transport.request('deaf')).toBe('deaf');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(transport.request('sink', LARGE)).rejects.toMatchObject({
+      code: 'transport-closed',
+    });
+  });
+
+  it('still sees libuv write progress on a child stdin pipe (Node internals canary)', (context) => {
+    const child = spawn(nodeExecutable, ['-e', 'setTimeout(() => {}, 5000)'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    unrelatedChildren.push(child);
+    const handle = (child.stdin as unknown as { _handle?: { writeQueueSize?: unknown } })._handle;
+    context.skip(!handle, 'this Node exposes no stdin pipe handle to inspect');
+    // Without it the shared write-stall rule silently falls back to callback-only progress.
+    expect(typeof handle?.writeQueueSize).toBe('number');
+  });
+});
