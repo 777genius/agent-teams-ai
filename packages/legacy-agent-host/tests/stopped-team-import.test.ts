@@ -954,7 +954,8 @@ test('canonical Main source artifacts stay censused without transferring ownersh
   assert.equal(state.runtimeCaptures, undefined);
 });
 
-test('canonical Main artifact exceptions keep neighbouring unknown paths refused', async (t) => {
+test('unknown legacy team files and derived caches stay in the source and are not transported', async (t) => {
+  // Owner decision 2026-12-18: an existing Team imports as it is; unknown files are not transported.
   for (const path of [
     '.agent-teams-owner.json.extra',
     '.team-runtime-recovery/other.json',
@@ -962,14 +963,17 @@ test('canonical Main artifact exceptions keep neighbouring unknown paths refused
     'cache/transcript-affinity/nested/TEST.json',
     'cache/transcript-affinity/raw space.json',
     'cache/transcript-affinity/%ZZ.json',
-    'cache/transcript-affinity/TEST%2fworkspace.json',
     'comment-notification-journal.json.sqlite-fallback-replica.extra',
+    'comment-notification-journal.json.pre-sqlite',
+    'unsupported-product.dat',
   ]) {
     const f = fixture(t);
     mkdirSync(join(f.path('team', path), '..'), { recursive: true });
     writeFileSync(f.path('team', path), '{}');
-    await assert.rejects(exportStoppedTeam(f.source), { code: 'hold' }, path);
-    assert.deepEqual(readdirSync(f.destination), []);
+    const snapshot = await exportStoppedTeam(f.source);
+    const file = snapshot.files.find((entry) => entry.category === 'team' && entry.path === path);
+    assert.equal(file?.disposition, 'excluded', path);
+    assert.equal(file && 'base64' in file, false, path);
   }
 });
 
@@ -980,7 +984,6 @@ test('active/UNKNOWN closure, source changes/corrupt bytes, missing required blo
     'blob',
     'cap',
     'changed',
-    'unknown-file',
     'symlink',
   ] as const) {
     const f = fixture(t);
@@ -990,8 +993,6 @@ test('active/UNKNOWN closure, source changes/corrupt bytes, missing required blo
     if (condition === 'blob') rmSync(f.path('attachments', 'TEST-message/TEST-blob--diagram.png'));
     if (condition === 'cap')
       truncateSync(f.path('history', 'TEST-source.jsonl'), STOPPED_IMPORT_LIMITS.fileBytes + 1);
-    if (condition === 'unknown-file')
-      writeFileSync(f.path('team', 'unsupported-product.dat'), 'TEST');
     if (condition === 'symlink')
       symlinkSync(f.path('tasks', 'TEST-a.json'), f.path('tasks', 'TEST-symlink.json'));
     if (condition === 'changed') {

@@ -10,10 +10,6 @@ import {
 } from '@features/agent-backend/main';
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { configureLegacyLaunchAdmission } from '@main/services/runtime/LegacyLaunchAdmission';
-import {
-  assertNoLegacyColdCustodyFence,
-  runLegacyColdCustodyOperation,
-} from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
 import { createLogger } from '@shared/utils/logger';
 
@@ -68,8 +64,6 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
         if (!source.isCurrent() || legacyStoppedSourceOperationKey(source) !== key)
           throw new StoppedSourceRefusal('source-changed');
         if (!team) throw new StoppedSourceRefusal('source-changed');
-        // A cold custody record (pending, released or unreadable) hands this Team to the Host.
-        assertNoLegacyColdCustodyFence(team);
       };
       assertCurrent();
       return operation(assertCurrent);
@@ -136,15 +130,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
               return source;
             },
           });
-        // Cold custody records this import relies on (parent and family) must not outlive
-        // an import the Host did not receive; an unknown outcome keeps them.
-        const runWithColdCustody = () =>
-          runLegacyColdCustodyOperation(
-            run,
-            (outcome) =>
-              !outcome.ok || (!outcome.value.ok && outcome.value.outcome === 'not-dispatched')
-          );
-        if (!source) return await runWithColdCustody();
+        if (!source) return await run();
         phase = 'source-key';
         const key = legacyStoppedSourceOperationKey(source);
         phase = 'source-queue';
@@ -152,7 +138,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
           phase = 'application';
-          return runWithColdCustody();
+          return run();
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');

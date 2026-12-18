@@ -105,24 +105,13 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     if (path === '.lock') return 'excluded';
     if (path.startsWith('_internal/')) return 'archive';
     if (!path.includes('/') && name.endsWith('.json')) return 'product';
-    return hold();
+    return 'excluded';
   }
   if (path.startsWith('.host-owner/')) return hold();
   // Main-owned profile/recovery state and derived lookup caches never grant the new Host authority.
   // Their bytes still participate in both exhaustive source censuses, but are not transported.
   if (path === '.agent-teams-owner.json' || path === '.team-runtime-recovery/state.json')
     return 'excluded';
-  const affinity = /^cache\/transcript-affinity\/([^/]+)\.json$/.exec(path);
-  if (affinity) {
-    let canonical = false;
-    try {
-      canonical = encodeURIComponent(decodeURIComponent(affinity[1]!)) === affinity[1];
-    } catch {
-      // The Main writer only creates encodeURIComponent(projectId) file names.
-    }
-    if (!canonical) return hold();
-    return 'excluded';
-  }
   if (
     /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime\/|\.member-work-sync\/)/.test(
       path
@@ -151,7 +140,9 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     path === 'comment-notification-journal.json.sqlite-fallback-replica'
   )
     return 'archive';
-  return hold(); // Unknown files are censused as refusal, never silently omitted.
+  // Unknown legacy files (backups, replicas, retired runtime state) stay in the source and are
+  // censused but not transported, so an existing Team imports as it is (owner decision 2026-12-18).
+  return 'excluded';
 }
 function json(file: SnapshotFile): unknown[] {
   if (file.base64 === undefined || !/\.jsonl?$/.test(file.path)) return [];
@@ -427,11 +418,8 @@ export async function exportStoppedTeam(source: StoppedTeamSource): Promise<Stop
       )
         hold();
       const first = captureFiles(source);
-      if (
-        !hasSourceConfiguration(header, first.files) ||
-        !first.roots.find((root) => root.category === 'tasks')?.exists
-      )
-        hold();
+      // A Team that never created a task has no tasks root; it is an already-missing gap.
+      if (!hasSourceConfiguration(header, first.files)) hold();
       for (const root of first.roots)
         if (
           !root.exists &&
@@ -537,7 +525,6 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
     hold();
   if (
     !raw.roots.find((root) => root.category === 'team')?.exists ||
-    !raw.roots.find((root) => root.category === 'tasks')?.exists ||
     !hasSourceConfiguration(raw.header, raw.files)
   )
     hold();

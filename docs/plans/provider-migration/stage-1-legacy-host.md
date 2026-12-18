@@ -51,18 +51,23 @@ Host-режиме, импорт остановленной legacy-команды
 `importStoppedLegacyTeam`) и весь режим с флагом. Если в Host-режиме
 legacy-команда ещё жива или импорт отказал с `native-custody-unverified`,
 диалог Launch просит остановить команду или перезапустить приложение с
-`AGENT_TEAMS_BACKEND=legacy` и ничего не запускает. Для команды, остановленной
-более ранней версией приложения (есть маркеры Stop, нет in-session доказательства
-освобождения), импорт применяет холодное доказательство
-`LegacyColdCustodyRelease`: только чтение файлов и таблицы процессов, hold при
-любом живом записанном pid без доказанного старта после Stop, процессе с именем
-или каталогом команды в argv/cwd, OpenCode serve старше Stop у команды с
-OpenCode-лентами, другом экземпляре приложения, непроверенном WorkSync и на
-Windows. Запись `stop-cold-custody-release.json` закрывает legacy Launch.
-Запись, созданная в этом процессе (у родителя и детей семейства), снимается,
-только когда все опиравшиеся на неё импорты завершились без отправки в Host;
-импорт с неизвестным или принятым исходом её сохраняет. Ручной выход описан
-в README agent-backend. Прогоны Install/Update/Repair
+`AGENT_TEAMS_BACKEND=legacy` и ничего не запускает. Решение владельца
+о существующих командах (18 декабря 2026): старые команды импортируются в Host
+как есть, без маркеров Stop, доказательства освобождения и действий
+пользователя. Единственная защита - живость: импорт отказывает
+(`native-custody-unverified`), пока жив процесс с `--team-name <команда>`,
+работает другой экземпляр приложения (он может держать lead, у которого в argv
+нет имени команды) или таблицу процессов не удалось прочитать
+(`LegacyTeamLiveProcess`, только чтение таблицы процессов, Windows тоже).
+`launch-state.json`, маркеры Stop, `.member-work-sync`, отсутствие
+`team.meta.json`/`members.meta.json` (настройки берутся из `config.json`) и
+каталога задач не блокируют импорт; неизвестные файлы команды остаются в
+источнике и не переносятся (`excluded`). Источник только читается. Холодное
+доказательство `LegacyColdCustodyRelease`, запись
+`stop-cold-custody-release.json` и её fence для legacy Launch удалены. Stop
+живой команды и её in-session доказательство не изменены.
+[legacy-native-stop-census-compatibility-plan.md](legacy-native-stop-census-compatibility-plan.md)
+больше не определяет условия импорта. Прогоны Install/Update/Repair
 источников OpenCode V1/V2 перенесены в Host-only job «Host OpenCode V1 and V2
 source selection Desktop» (`opencode-source-selection-desktop`), от которого
 зависит Full qualification. Открытый ниже parity gap «retained Launch для

@@ -521,38 +521,21 @@ member-settings relaunch of a not yet imported legacy Team holds the same way an
 asks for one ordinary Launch first. None of these holds dispatches a Launch. Stop
 of a live legacy Team remains available in Host mode.
 
-A Team stopped by an earlier app version has stop markers but no in-session
-native release proof. For it the import consults the cold custody owner
-(`src/main/services/team/provisioning/LegacyColdCustodyRelease.ts`) after every
-other import fact has passed and retained WorkSync is the exact empty census.
-It only reads files and the process table and never starts or signals a
-process. It releases only when the stop markers agree, no recorded pid is alive
-unless it provably started more than 2 s after the Stop, no process names the
-Team in argv or works in its directory, no OpenCode serve host older than the
-Stop runs for a Team with OpenCode lanes, and no other instance of this app runs.
-Windows always holds. The decision is persisted as
-`<team>/stop-cold-custody-release.json` (pending before the table read, then
-released with a digest of the checked evidence). That record fences legacy
-Launch, including each child spawn. Each import operation registers in process
-every record it relies on, published or re-verified, for the parent and every
-saved project family child. A record this process published is withdrawn only
-when the last operation relying on it has finished and none of them finished
-with an outcome the Host may have received: all were `not-dispatched` or threw.
-An `unknown` or accepted outcome of any relying operation keeps it, and a record
-that existed before this process started is never withdrawn by an import.
-
-Known false holds (safe, but the Team stays held): an orphaned process of this
-app's executable reparented to init (ppid 1), AppImage or other launchers where
-helper processes do not descend from the main process, a user-run OpenCode
-serve host older than the Stop for a Team with OpenCode lanes, a Team name that
-appears as a word in an unrelated command line, and `record-busy` when the pid
-of an interrupted pending record has been reused by another process. Recovery
-when legacy Launch or import reports the fence: open the Team without the
-legacy flag; if that import was abandoned, check that no process of the Team
-runs and delete `<team>/stop-cold-custody-release.json`. Known gap: the app
-takes no single-instance lock, and a second install with another executable is
-not recognised as an app instance (its Team processes are still caught by argv,
-cwd and recorded pids).
+Owner decision of 2026-12-18: existing Teams of earlier versions import as they
+are, without stop markers, a native release proof or any user action. The only
+guard is liveness (`src/main/services/team/provisioning/LegacyTeamLiveProcess.ts`):
+import holds with `native-custody-unverified` while a process carries
+`--team-name <team>`, while another instance of this app runs (it may own the
+lead, whose argv does not name the Team), or while the process table cannot be
+read. It only reads the process table; it never starts, signals or writes. Launch
+state, stop markers, WorkSync files, a missing `team.meta.json` or
+`members.meta.json` (settings then come from `config.json`) and a missing tasks
+directory do not hold. Unknown Team files stay in the source and are not
+transported. Known false hold: an orphaned process of this app's executable
+reparented to init, or helpers that do not descend from the main process
+(AppImage launchers). Known gap: the app takes no single-instance lock, so a
+second install with another executable is not recognised; a lead it runs is not
+detected, its teammates are.
 
 `StoppedSourceOperationQueue` serializes import publication per physical source and
 seals at shutdown. Direct legacy service launches pass through

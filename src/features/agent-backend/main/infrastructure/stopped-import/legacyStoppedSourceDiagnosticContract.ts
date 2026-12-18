@@ -42,7 +42,7 @@ export const LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES = [
   'delivery-outbox',
   'command-facts',
   'launch-state',
-  'native-release',
+  'live-process',
   'source-roots',
   'snapshot-header',
 ] as const;
