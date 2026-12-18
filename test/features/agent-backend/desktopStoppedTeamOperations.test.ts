@@ -1,5 +1,13 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -343,5 +351,78 @@ describe('actual Main stopped import refusal diagnostics', () => {
     } finally {
       await f.owner.shutdown();
     }
+  });
+});
+
+describe('cold custody fence between stopped import and legacy Launch', () => {
+  const record = (teamName: string) =>
+    join(state.root, 'claude', 'teams', teamName, 'stop-cold-custody-release.json');
+  const writeRecord = (teamName: string, nonce: string, ownerPid = process.pid) =>
+    writeFileSync(
+      record(teamName),
+      JSON.stringify({
+        version: 1,
+        kind: 'cold-process-absence',
+        state: 'released',
+        teamName,
+        nonce,
+        ownerPid,
+      })
+    );
+
+  it('refuses legacy Launch with an explained manual exit while a cold record exists', async () => {
+    const f = fixture(),
+      launch = vi.fn(() => Promise.resolve('TEST'));
+    writeRecord(f.teamName, 'TEST-released');
+    await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+      code: 'LEGACY_COLD_CUSTODY_FENCE',
+      state: 'released',
+      message: expect.stringContaining(record(f.teamName)),
+    });
+    writeFileSync(record(f.teamName), '{TEST-torn');
+    await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+      state: 'unreadable',
+    });
+    expect(launch).not.toHaveBeenCalled();
+    rmSync(record(f.teamName));
+    expect(await withLegacyLaunchAdmission(f.teamName, launch)).toBe('TEST');
+    await f.owner.shutdown();
+  });
+
+  it('withdraws only the record published by an import the Host did not receive', async () => {
+    const f = fixture();
+    let published = 0;
+    const publishing = (result: StoppedTeamImportResult) => () => {
+      writeRecord(f.teamName, `TEST-${++published}`);
+      return Promise.resolve(result);
+    };
+    state.import.mockImplementationOnce(
+      publishing({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' })
+    );
+    await f.importTeam();
+    expect(existsSync(record(f.teamName))).toBe(false);
+    state.import.mockImplementationOnce(() => {
+      writeRecord(f.teamName, 'TEST-thrown');
+      return Promise.reject(new Error('TEST-import-threw'));
+    });
+    await f.importTeam();
+    expect(existsSync(record(f.teamName))).toBe(false);
+    // An effect the Host may have received keeps the fence.
+    state.import.mockImplementationOnce(
+      publishing({ ok: false, reason: 'unknown', outcome: 'unknown' })
+    );
+    await f.importTeam();
+    expect(existsSync(record(f.teamName))).toBe(true);
+    rmSync(record(f.teamName));
+    state.import.mockImplementationOnce(publishing({ ok: true, selection: 'TEST-selection' }));
+    await f.importTeam();
+    expect(existsSync(record(f.teamName))).toBe(true);
+    // A record that existed before this import stays even if the import is refused.
+    state.import.mockImplementationOnce(() =>
+      Promise.resolve({ ok: false, reason: 'held', outcome: 'not-dispatched' })
+    );
+    await f.importTeam();
+    expect(existsSync(record(f.teamName))).toBe(true);
+    await f.owner.shutdown();
   });
 });

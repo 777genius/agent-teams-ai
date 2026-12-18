@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isCrossTeamHistoryWithoutRequiredRuntimeDelivery } from '@agent-teams/legacy-agent-host/cross-team';
@@ -357,9 +357,24 @@ export function createLegacyStoppedTeamSource(
                   : 'other-native';
               return blocked;
             }));
+        // The cold proof covers processes only: retained WorkSync must still be the exact empty census.
+        if (
+          nativeBlocked &&
+          config &&
+          emptyWorkSync === undefined &&
+          emptyWorkSyncStage === undefined &&
+          existsSync(join(team, '.member-work-sync'))
+        ) {
+          try {
+            emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+          } catch (error) {
+            emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
+            firstBlockingArtifact = 'work-sync';
+          }
+        }
         // An earlier app version's Stop has no in-session proof; prove process absence cold.
         const coldCustodyRelease: LegacyColdCustodyRelease | null =
-          nativeBlocked && config
+          nativeBlocked && config && emptyWorkSyncStage === undefined
             ? ensureLegacyColdCustodyRelease(team, binding.teamName, {
                 onHold: (reason) =>
                   createLogger('StoppedTeamImport').diagnostic('Cold custody release held', {

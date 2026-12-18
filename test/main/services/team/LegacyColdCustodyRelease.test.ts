@@ -11,25 +11,46 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  assertNoLegacyColdCustodyFence,
+  defaultLegacyColdCustodyProbe,
   ensureLegacyColdCustodyRelease,
   evaluateLegacyColdCustody,
-  hasLegacyColdCustodyFence,
   LEGACY_COLD_CUSTODY_RELEASE_FILE,
   type LegacyColdCustodyHoldReason,
-  type LegacyColdCustodyProcess,
   type LegacyColdCustodyProbe,
+  type LegacyColdCustodyProcess,
+  parseLegacyColdCustodyPsRows,
+  readLegacyColdCustodyNonce,
+  withdrawLegacyColdCustodyRelease,
 } from '../../../../src/main/services/team/provisioning/LegacyColdCustodyRelease';
+
+const spawned = vi.hoisted(() => ({
+  outputs: new Map<string, { status: number | null; stdout: string }>(),
+}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...original,
+    spawnSync: (command: string, ...rest: unknown[]) => {
+      const fake = spawned.outputs.get(command);
+      if (!fake) return (original.spawnSync as (...args: unknown[]) => unknown)(command, ...rest);
+      return { status: fake.status, stdout: fake.stdout, stderr: '', error: undefined };
+    },
+  };
+});
 
 const TEAM = 'desktop-e2e-20261024-cancel-fixed-ordinary';
 const STOPPED_AT = '2026-10-23T23:24:07.351Z';
 const STOPPED_MS = Date.parse(STOPPED_AT);
 const LEAD_PID = 30898;
 const MEMBER_PID = 31059;
+const SELF = 900_001;
 const roots: string[] = [];
 afterEach(() => {
+  spawned.outputs.clear();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -61,20 +82,25 @@ function stoppedTeam() {
   return { team, write, record: join(team, LEGACY_COLD_CUSTODY_RELEASE_FILE) };
 }
 
-const unrelated: LegacyColdCustodyProcess = {
-  pid: 1,
+const row = (value: Partial<LegacyColdCustodyProcess>): LegacyColdCustodyProcess => ({
+  pid: 4242,
+  parentPid: 1,
   startedAtMs: STOPPED_MS - 86_400_000,
-  command: '/sbin/launchd',
+  command: '/usr/bin/vim',
   cwd: '/',
-};
+  ...value,
+});
+const unrelated = row({ pid: 1, parentPid: 0, command: '/sbin/launchd' });
 function probe(
   rows: LegacyColdCustodyProcess[] | (() => LegacyColdCustodyProcess[]),
-  platform: NodeJS.Platform = 'darwin'
+  extra: Partial<LegacyColdCustodyProbe> = {}
 ): LegacyColdCustodyProbe {
   return {
-    platform,
-    selfPid: 999_999,
+    platform: 'darwin',
+    selfPid: SELF,
+    appExecutable: null,
     readProcessTable: typeof rows === 'function' ? rows : () => rows,
+    ...extra,
   };
 }
 function ensure(team: string, value: LegacyColdCustodyProbe) {
@@ -85,78 +111,124 @@ function ensure(team: string, value: LegacyColdCustodyProbe) {
   });
   return { release, holds };
 }
+const pendingOf = (nonce: string, ownerPid: number) =>
+  JSON.stringify({
+    version: 1,
+    kind: 'cold-process-absence',
+    state: 'pending',
+    teamName: TEAM,
+    nonce,
+    ownerPid,
+  });
 
 describe('cold custody release for teams stopped by an earlier app version', () => {
   it('releases when every recorded pid is dead, idempotently, and fences legacy Launch', () => {
     const f = stoppedTeam();
-    expect(hasLegacyColdCustodyFence(f.team)).toBe(false);
+    expect(() => assertNoLegacyColdCustodyFence(f.team)).not.toThrow();
     const first = ensure(f.team, probe([unrelated]));
     expect(first.holds).toEqual([]);
     expect(first.release).toMatchObject({
       state: 'released',
       teamName: TEAM,
       recordedPids: [LEAD_PID, MEMBER_PID],
+      ownerPid: process.pid,
     });
     const bytes = readFileSync(f.record, 'utf8');
-    expect(hasLegacyColdCustodyFence(f.team)).toBe(true);
-    const second = ensure(f.team, probe([unrelated]));
-    expect(second.release).toEqual(first.release);
+    expect(() => assertNoLegacyColdCustodyFence(f.team)).toThrow(
+      expect.objectContaining({ code: 'LEGACY_COLD_CUSTODY_FENCE', state: 'released' })
+    );
+    expect(ensure(f.team, probe([unrelated])).release).toEqual(first.release);
     expect(readFileSync(f.record, 'utf8')).toBe(bytes);
   });
 
-  it('accepts a reused pid only when the live process provably started after the Stop', () => {
+  it('accepts a reused pid only when it provably started more than 2 s after the Stop', () => {
     const f = stoppedTeam();
-    const reused = {
-      pid: LEAD_PID,
-      startedAtMs: STOPPED_MS + 60_000,
-      command: '/usr/bin/vim',
-      cwd: '/',
-    };
+    const reused = row({ pid: LEAD_PID, startedAtMs: STOPPED_MS + 2001 });
     expect(ensure(f.team, probe([unrelated, reused])).release).not.toBeNull();
     const g = stoppedTeam();
-    for (const startedAtMs of [STOPPED_MS - 1, STOPPED_MS + 1000, Number.NaN]) {
-      const result = ensure(g.team, probe([{ ...reused, startedAtMs }]));
-      expect(result).toEqual({ release: null, holds: ['recorded-pid-alive'] });
+    for (const startedAtMs of [STOPPED_MS - 1, STOPPED_MS + 2000, Number.NaN]) {
+      expect(ensure(g.team, probe([unrelated, { ...reused, startedAtMs }]))).toEqual({
+        release: null,
+        holds: ['recorded-pid-alive'],
+      });
       expect(existsSync(g.record)).toBe(false);
     }
   });
 
   it('holds while any process names the team in argv or works inside its directory', () => {
     const f = stoppedTeam();
-    for (const row of [
-      { command: `node cli.js --team-name ${TEAM} --agent-id alice@${TEAM}`, cwd: '/' },
-      { command: `opencode serve --dir ${f.team}/runtime`, cwd: '/' },
+    for (const value of [
+      { command: `node cli.js --team-name ${TEAM} --agent-id alice@${TEAM}` },
+      { command: `opencode serve --dir ${f.team}/runtime` },
       { command: '/bin/zsh', cwd: join(f.team, 'runtime') },
     ]) {
-      const result = ensure(
-        f.team,
-        probe([unrelated, { pid: 4242, startedAtMs: Date.now(), ...row }])
-      );
-      expect(result).toEqual({ release: null, holds: ['team-process'] });
-      expect(hasLegacyColdCustodyFence(f.team)).toBe(false);
+      expect(ensure(f.team, probe([unrelated, row(value)]))).toEqual({
+        release: null,
+        holds: ['team-process'],
+      });
+      expect(readLegacyColdCustodyNonce(f.team)).toBeNull();
     }
     // A longer name that only shares a prefix is not this team.
     expect(
-      ensure(
-        f.team,
-        probe([
-          unrelated,
-          { pid: 4242, startedAtMs: 0, command: `x --team-name ${TEAM}-copy`, cwd: '/' },
-        ])
-      ).release
+      ensure(f.team, probe([unrelated, row({ command: `x --team-name ${TEAM}-copy` })])).release
     ).not.toBeNull();
   });
 
-  it('holds without complete evidence: unreadable or empty table, missing or foreign markers, Windows', () => {
+  it('holds on an OpenCode serve host older than the Stop only for a team with OpenCode lanes', () => {
+    const host = row({ command: '/Users/u/.agent-teams/opencode serve --port 4096' });
     const f = stoppedTeam();
-    const table = (rows: () => LegacyColdCustodyProcess[]) => ensure(f.team, probe(rows)).holds;
+    expect(ensure(f.team, probe([unrelated, host])).release).not.toBeNull();
+    const g = stoppedTeam();
+    mkdirSync(join(g.team, '.opencode-runtime'));
+    expect(ensure(g.team, probe([unrelated, host])).holds).toEqual(['opencode-host']);
     expect(
-      table(() => {
+      ensure(g.team, probe([unrelated, { ...host, startedAtMs: STOPPED_MS + 60_000 }])).release
+    ).not.toBeNull();
+  });
+
+  it('holds on another instance of the app but not on this process or its children', () => {
+    const f = stoppedTeam();
+    const app = '/Applications/Agent Teams.app/Contents/MacOS/Agent Teams';
+    const self = row({ pid: SELF, command: app });
+    const child = row({ pid: 5000, parentPid: SELF, command: `${app} --type=renderer` });
+    const grandchild = row({ pid: 5001, parentPid: 5000, command: `${app} --type=gpu` });
+    const other = row({ pid: 6000, parentPid: 1, command: app });
+    const extra = { appExecutable: app };
+    expect(ensure(f.team, probe([unrelated, self, child, grandchild, other], extra)).holds).toEqual(
+      ['app-instance']
+    );
+    expect(
+      ensure(f.team, probe([unrelated, self, child, grandchild], extra)).release
+    ).not.toBeNull();
+  });
+
+  it('holds without complete evidence: ps/lsof failure or empty output, missing markers, Windows', () => {
+    const f = stoppedTeam();
+    const holdsWith = (rows: () => LegacyColdCustodyProcess[]) => ensure(f.team, probe(rows)).holds;
+    expect(
+      holdsWith(() => {
         throw new Error('TEST-ps-failed');
       })
     ).toEqual(['process-table']);
-    expect(table(() => [])).toEqual(['process-table']);
-    expect(ensure(f.team, probe([unrelated], 'win32')).holds).toEqual(['platform']);
+    expect(holdsWith(() => [])).toEqual(['process-table']);
+    expect(ensure(f.team, probe([unrelated], { platform: 'win32' })).holds).toEqual(['platform']);
+    // The real macOS reader: empty ps output, failed or empty lsof all refuse the table.
+    const real = defaultLegacyColdCustodyProbe('darwin');
+    spawned.outputs.set('ps', { status: 0, stdout: '' });
+    expect(() => real.readProcessTable()).toThrow();
+    spawned.outputs.set('ps', {
+      status: 0,
+      stdout: `  1 0 ${process.getuid!()} 01:00 /sbin/launchd\n`,
+    });
+    spawned.outputs.set('lsof', { status: 1, stdout: 'p1\nn/\n' });
+    expect(() => real.readProcessTable()).toThrow();
+    spawned.outputs.set('lsof', { status: 0, stdout: '' });
+    expect(() => real.readProcessTable()).toThrow();
+    spawned.outputs.set('lsof', { status: 0, stdout: 'p1\nfcwd\nn/\n' });
+    expect(real.readProcessTable()).toMatchObject([{ pid: 1, parentPid: 0, cwd: '/' }]);
+    expect(() =>
+      parseLegacyColdCustodyPsRows('garbage\n', { kind: 'elapsed', sampledBeforeMs: 0 })
+    ).toThrow();
     f.write(
       'launch-freshness.json',
       JSON.stringify({ version: 1, teamName: TEAM, kind: 'launch', runId: 'r' })
@@ -164,59 +236,75 @@ describe('cold custody release for teams stopped by an earlier app version', () 
     expect(ensure(f.team, probe([unrelated])).holds).toEqual(['stop-marker']);
     rmSync(join(f.team, 'launch-freshness.json'));
     expect(ensure(f.team, probe([unrelated])).holds).toEqual(['stop-marker']);
-    const g = stoppedTeam();
-    g.write(
-      'launch-stopped.json',
-      JSON.stringify({ version: 1, teamName: TEAM, stopId: 'TEST-other', stoppedAt: STOPPED_AT })
-    );
-    expect(ensure(g.team, probe([unrelated])).holds).toEqual(['stop-marker']);
-    expect(existsSync(f.record) || existsSync(g.record)).toBe(false);
+    expect(existsSync(f.record)).toBe(false);
   });
 
-  it('serializes two app instances and keeps the fence when a released team changes', () => {
+  it('elapsed start time sampled before ps is never later than the real start plus 1 s', () => {
+    const [parsed] = parseLegacyColdCustodyPsRows('  7 1 501 01-02:03:04 /bin/x\n', {
+      kind: 'elapsed',
+      sampledBeforeMs: 100_000_000,
+    });
+    expect(parsed.startedAtMs).toBe(100_000_000 - (((24 + 2) * 60 + 3) * 60 + 4) * 1000);
+  });
+
+  it('serializes instances by nonce: a live pending owner is busy, a dead one is reclaimed', () => {
     const f = stoppedTeam();
-    f.write(
-      LEGACY_COLD_CUSTODY_RELEASE_FILE,
-      JSON.stringify({
-        version: 1,
-        kind: 'cold-process-absence',
-        state: 'pending',
-        teamName: TEAM,
-        nonce: 'TEST-other',
-        ownerPid: process.pid,
-      })
-    );
+    f.write(LEGACY_COLD_CUSTODY_RELEASE_FILE, pendingOf('TEST-live', process.pid));
     expect(ensure(f.team, probe([unrelated])).holds).toEqual(['record-busy']);
-    // A pending record of a dead instance is reclaimed.
-    f.write(
-      LEGACY_COLD_CUSTODY_RELEASE_FILE,
-      JSON.stringify({
-        version: 1,
-        kind: 'cold-process-absence',
-        state: 'pending',
-        teamName: TEAM,
-        nonce: 'TEST-dead',
-        ownerPid: 2 ** 22 + 17,
-      })
-    );
+    expect(readLegacyColdCustodyNonce(f.team)).toBe('TEST-live');
+    f.write(LEGACY_COLD_CUSTODY_RELEASE_FILE, pendingOf('TEST-dead', 2 ** 22 + 17));
     expect(ensure(f.team, probe([unrelated])).release).not.toBeNull();
     // The pending fence is visible to legacy Launch before the process table is read.
     const g = stoppedTeam();
-    let fencedDuringRead = false;
+    let fencedDuringRead: unknown;
     ensure(
       g.team,
       probe(() => {
-        fencedDuringRead = hasLegacyColdCustodyFence(g.team);
+        try {
+          assertNoLegacyColdCustodyFence(g.team);
+        } catch (error) {
+          fencedDuringRead = (error as { state?: string }).state;
+        }
         return [unrelated];
       })
     );
-    expect(fencedDuringRead).toBe(true);
+    expect(fencedDuringRead).toBe('pending');
+  });
+
+  it('keeps the fence for a changed or torn record and gives legacy Launch a manual exit', () => {
+    const f = stoppedTeam();
+    expect(ensure(f.team, probe([unrelated])).release).not.toBeNull();
     f.write('runtime/bob.runtime.jsonl', `${JSON.stringify({ pid: 31500 })}\n`);
     expect(ensure(f.team, probe([unrelated])).holds).toEqual(['record-changed']);
-    expect(hasLegacyColdCustodyFence(f.team)).toBe(true);
-    f.write(LEGACY_COLD_CUSTODY_RELEASE_FILE, '{TEST-corrupt');
+    expect(readLegacyColdCustodyNonce(f.team)).toEqual(expect.any(String));
+    f.write(LEGACY_COLD_CUSTODY_RELEASE_FILE, '{"version":1,"kind":"cold-process-abs');
     expect(ensure(f.team, probe([unrelated])).holds).toEqual(['record-invalid']);
-    expect(hasLegacyColdCustodyFence(f.team)).toBe(true);
+    expect(() => assertNoLegacyColdCustodyFence(f.team)).toThrow(
+      expect.objectContaining({
+        state: 'unreadable',
+        message: expect.stringContaining(f.record),
+      })
+    );
+    // Deleting the record after checking for live processes is the documented exit.
+    rmSync(f.record);
+    expect(() => assertNoLegacyColdCustodyFence(f.team)).not.toThrow();
+  });
+
+  it('withdraws only a record this process created after the previous nonce', () => {
+    const f = stoppedTeam();
+    const previous = readLegacyColdCustodyNonce(f.team);
+    expect(previous).toBeNull();
+    const release = ensure(f.team, probe([unrelated])).release!;
+    // A record that existed before the import, or an unreadable baseline, stays.
+    expect(withdrawLegacyColdCustodyRelease(f.team, release.nonce)).toBe(false);
+    expect(withdrawLegacyColdCustodyRelease(f.team, undefined)).toBe(false);
+    expect(existsSync(f.record)).toBe(true);
+    expect(withdrawLegacyColdCustodyRelease(f.team, previous)).toBe(true);
+    expect(existsSync(f.record)).toBe(false);
+    // Another instance's record is never withdrawn.
+    f.write(LEGACY_COLD_CUSTODY_RELEASE_FILE, pendingOf('TEST-foreign', 2 ** 22 + 17));
+    expect(withdrawLegacyColdCustodyRelease(f.team, null)).toBe(false);
+    expect(readLegacyColdCustodyNonce(f.team)).toBe('TEST-foreign');
   });
 
   it('evaluation is read-only', () => {

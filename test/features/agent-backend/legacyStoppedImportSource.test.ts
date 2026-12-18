@@ -2116,16 +2116,23 @@ describe('actual legacy source owners and existing fences', () => {
       const stopId = 'TEST-earlier-app-stop';
       writeFileSync(
         join(f.team, 'launch-stopped.json'),
-        JSON.stringify({ version: 1, teamName: f.teamName, stopId, stoppedAt: '2026-10-23T23:24:07.351Z' })
+        JSON.stringify({
+          version: 1,
+          teamName: f.teamName,
+          stopId,
+          stoppedAt: '2026-10-23T23:24:07.351Z',
+        })
       );
       writeFileSync(
         join(f.team, 'launch-freshness.json'),
         JSON.stringify({ version: 1, teamName: f.teamName, kind: 'stop', stopId })
       );
       const record = join(f.team, 'stop-cold-custody-release.json');
-      const live = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName], {
-        stdio: 'ignore',
-      });
+      const live = spawn(
+        process.execPath,
+        ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName],
+        { stdio: 'ignore' }
+      );
       const exited = once(live, 'exit');
       try {
         await once(live, 'spawn');
@@ -2146,6 +2153,14 @@ describe('actual legacy source owners and existing fences', () => {
       expect(await f.source.describe()).toEqual(header);
       const snapshot = await exportStoppedTeam(f.source);
       expect(snapshot.header).toEqual(header);
+      // Unverified retained WorkSync keeps the original hold despite process absence.
+      rmSync(record);
+      mkdirSync(join(f.team, '.member-work-sync'));
+      writeFileSync(join(f.team, '.member-work-sync', 'TEST-unknown.json'), '{}');
+      await expect(f.source.describe()).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+      expect(existsSync(record)).toBe(false);
     }
   );
 });

@@ -10,7 +10,11 @@ import {
 } from '@features/agent-backend/main';
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { configureLegacyLaunchAdmission } from '@main/services/runtime/LegacyLaunchAdmission';
-import { hasLegacyColdCustodyFence } from '@main/services/team/provisioning/LegacyColdCustodyRelease';
+import {
+  assertNoLegacyColdCustodyFence,
+  readLegacyColdCustodyNonce,
+  withdrawLegacyColdCustodyRelease,
+} from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
 import { createLogger } from '@shared/utils/logger';
 
@@ -64,9 +68,9 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           throw new StoppedSourceRefusal('not-eligible');
         if (!source.isCurrent() || legacyStoppedSourceOperationKey(source) !== key)
           throw new StoppedSourceRefusal('source-changed');
-        // A cold custody record (pending or released) hands this Team to the Host.
-        if (!team || hasLegacyColdCustodyFence(team))
-          throw new StoppedSourceRefusal('not-eligible');
+        if (!team) throw new StoppedSourceRefusal('source-changed');
+        // A cold custody record (pending, released or unreadable) hands this Team to the Host.
+        assertNoLegacyColdCustodyFence(team);
       };
       assertCurrent();
       return operation(assertCurrent);
@@ -141,7 +145,17 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
           phase = 'application';
-          return run();
+          // A cold custody record this import publishes must not outlive a refused import.
+          const team = source.roots.find((root) => root.category === 'team')?.path;
+          const previousColdCustody = team ? readLegacyColdCustodyNonce(team) : undefined;
+          let result: StoppedTeamImportResult | undefined;
+          try {
+            result = await run();
+            return result;
+          } finally {
+            if (team && (!result || (!result.ok && result.outcome === 'not-dispatched')))
+              withdrawLegacyColdCustodyRelease(team, previousColdCustody);
+          }
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');
