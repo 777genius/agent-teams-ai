@@ -405,7 +405,12 @@ export async function prepareDesktopMixedNativeFixture(
   }
   // Metadata-only TEST rows feed the ordinary project picker before any app exists.
   // These are neither native history nor an imported product corpus.
-  for (const name of ['workspace', 'workspace-other']) {
+  // Live membership owns exactly one project. Production writes one OpenCode management
+  // profile per account; a second project profile on the same account makes every OpenCode
+  // member capture ambiguous (held by the Host), and a second listed project becomes the app's
+  // most recent default whose passive catalog read publishes that project's own source.
+  const projects = options.models.membership ? ['workspace'] : ['workspace', 'workspace-other'];
+  for (const name of projects) {
     const cwd = join(base.root, name);
     await mkdir(cwd, { recursive: true, mode: 0o700 });
     const discovery = join(base.root, 'claude/projects', cwd.replace(/[/\\]/g, '-'));
@@ -643,7 +648,7 @@ stream_max_retries = 0
   ];
   for (const item of management) {
     for (const projectPath of item.provider === 'opencode'
-      ? [null, join(base.root, 'workspace'), join(base.root, 'workspace-other')] : [null]) {
+      ? [null, ...projects.map(name => join(base.root, name))] : [null]) {
       const profileId = projectPath !== null && projectPath !== item.cwd
         ? `${item.profileId}:${basename(projectPath)}` : item.profileId;
       if (projectPath !== item.cwd)
