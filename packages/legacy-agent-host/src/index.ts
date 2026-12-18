@@ -21,13 +21,20 @@ import type {
   HostHandshake,
   HostReviewTransportProfile,
   HostLimits,
+  HostTransportFailure,
   JsonValue,
   RpcId,
   RpcRequest,
 } from './contracts.js';
 import type { Readable, Writable } from 'node:stream';
 
-export type { HostCloseResult, HostHandshake, HostLimits, JsonValue } from './contracts.js';
+export type {
+  HostCloseResult,
+  HostHandshake,
+  HostLimits,
+  HostTransportFailure,
+  JsonValue,
+} from './contracts.js';
 
 export interface HostHandlerContext {
   requestId: RpcId;
@@ -57,6 +64,8 @@ export interface HostServerOptions {
   onSeal?(): void;
   /** Caller must retain durable obligations; called once even after transport failure. */
   onDispose?(reason: HostCloseReason, deadlineMs: number): void | Promise<void>;
+  /** Private diagnostic of the output guard that closes the Host; never changes the outcome. */
+  onTransportFailure?(failure: HostTransportFailure): void;
 }
 
 export interface HostServer {
@@ -116,7 +125,14 @@ export function createHostServer(options: HostServerOptions): HostServer {
   const closed = new Promise<HostCloseResult>((resolve) => {
     finish = resolve;
   });
-  const fail = (reason: HostCloseReason): void => {
+  const fail = (reason: HostCloseReason, failure?: HostTransportFailure): void => {
+    if (!closing && failure) {
+      try {
+        options.onTransportFailure?.(failure);
+      } catch {
+        /* Diagnostics never change the original disposal. */
+      }
+    }
     void dispose(reason);
   };
   const output: HostOutput = new HostOutput(options.output, limits, fail, () => nativeCustody?.resumeAdmission());
