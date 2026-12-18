@@ -869,7 +869,13 @@ import { sanitizeProviderStatusAuthority } from '@main/services/runtime/provider
 import { api } from '@renderer/api';
 import { CreateTeamDialog } from '@renderer/components/team/dialogs/CreateTeamDialog';
 import { LaunchTeamDialog } from '@renderer/components/team/dialogs/LaunchTeamDialog';
-import { HOST_LAUNCH_NOTICES } from '@renderer/components/team/dialogs/useHostTeamResume';
+import { HostTeamResumeUnavailable } from '@renderer/components/team/dialogs/createHostTeamResume';
+import {
+  decideHostTeamLaunchPlan,
+  HOST_CHECKPOINT_WAIT_LIMIT_MS,
+  HOST_LAUNCH_NOTICES,
+  nextHostCheckpointWaitStep,
+} from '@renderer/components/team/dialogs/useHostTeamResume';
 import { runProviderPrepareDiagnostics } from '@renderer/components/team/dialogs/providerPrepareDiagnostics';
 import { computeEffectiveTeamModel as computeModelMock } from '@renderer/components/team/dialogs/TeamModelSelector';
 import { computeEffectiveTeamModel } from '@renderer/components/team/dialogs/teamModelSummary';
@@ -985,6 +991,55 @@ function createAuthoritativeProviderStatus(
     },
   };
 }
+
+describe('Host Launch wait for a stopping teammate', () => {
+  const decide = (waitExpired: boolean) =>
+    decideHostTeamLaunchPlan({
+      visible: true,
+      settled: true,
+      readFailed: false,
+      continuation: { kind: 'wait' },
+      committed: false,
+      refused: false,
+      waitExpired,
+      hydrated: true,
+      changed: false,
+    });
+
+  it('waits, then allows an ordinary launch with a visible note once the stop is stuck', () => {
+    expect(decide(false)).toEqual({ plan: 'pending', notice: HOST_LAUNCH_NOTICES.waiting });
+    expect(decide(true)).toEqual({ plan: 'fresh', notice: HOST_LAUNCH_NOTICES.stuck });
+  });
+
+  it('bounds the re-reads and tolerates a few failed ones', () => {
+    const limit = HOST_CHECKPOINT_WAIT_LIMIT_MS;
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 2_000, failures: 0 })).toBe('poll');
+    expect(nextHostCheckpointWaitStep({ elapsedMs: limit, failures: 0 })).toBe('expired');
+    const failed = new Error('TEST read failed');
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 2_000, failures: 1, error: failed })).toBe(
+      'poll'
+    );
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 4_000, failures: 2, error: failed })).toBe(
+      'poll'
+    );
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 6_000, failures: 3, error: failed })).toBe(
+      'blocked'
+    );
+    expect(nextHostCheckpointWaitStep({ elapsedMs: limit, failures: 1, error: failed })).toBe(
+      'expired'
+    );
+  });
+
+  it('treats history that disappeared during the wait as an ordinary launch, not a block', () => {
+    expect(
+      nextHostCheckpointWaitStep({
+        elapsedMs: 2_000,
+        failures: 5,
+        error: new HostTeamResumeUnavailable('No original launch checkpoint exists.'),
+      })
+    ).toBe('history-gone');
+  });
+});
 
 describe('LaunchTeamDialog', () => {
   it.each([

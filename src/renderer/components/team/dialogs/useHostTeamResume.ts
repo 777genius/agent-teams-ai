@@ -24,9 +24,28 @@ export type HostTeamLaunchPlan = 'pending' | 'blocked' | 'fresh' | 'resume';
 
 /** Re-read cadence while a stopping member has not released its newest checkpoint yet. */
 const HOST_CHECKPOINT_WAIT_POLL_MS = 2_000;
+/** After this the stop is treated as stuck and Launch may start without the saved history. */
+export const HOST_CHECKPOINT_WAIT_LIMIT_MS = 60_000;
+/** Consecutive failed re-reads tolerated inside the wait limit before Launch stays blocked. */
+const HOST_CHECKPOINT_WAIT_READ_ATTEMPTS = 3;
+
+/** What one finished re-read while waiting means for the next step. */
+export function nextHostCheckpointWaitStep(input: {
+  elapsedMs: number;
+  failures: number;
+  error?: unknown;
+}): 'poll' | 'expired' | 'history-gone' | 'blocked' {
+  // The launch history disappeared, exactly as on the first read: an ordinary launch.
+  if (input.error instanceof HostTeamResumeUnavailable) return 'history-gone';
+  if (input.error !== undefined && input.failures >= HOST_CHECKPOINT_WAIT_READ_ATTEMPTS)
+    return 'blocked';
+  if (input.elapsedMs >= HOST_CHECKPOINT_WAIT_LIMIT_MS) return 'expired';
+  return 'poll';
+}
 
 export const HOST_LAUNCH_NOTICES = {
   waiting: 'A teammate is still stopping. Launch will be ready in a moment.',
+  stuck: 'A teammate is still stopping. Launch will start the team without its saved history.',
   unavailable: 'Saved history is unavailable. Launch will start the team without it.',
   edited: 'Changes apply through a regular launch. Saved history will not be continued.',
 } as const;
@@ -44,6 +63,8 @@ export function decideHostTeamLaunchPlan(input: {
   continuation: HostCheckpointContinuation | undefined;
   committed: boolean;
   refused: boolean;
+  /** The stop did not finish within the wait limit. */
+  waitExpired: boolean;
   hydrated: boolean;
   changed: boolean;
 }): HostTeamLaunchDecision {
@@ -56,7 +77,10 @@ export function decideHostTeamLaunchPlan(input: {
   if (input.committed) return decide('resume');
   // The refusal itself is reported as the launch error.
   if (input.refused) return decide('fresh');
-  if (input.continuation.kind === 'wait') return decide('pending', HOST_LAUNCH_NOTICES.waiting);
+  if (input.continuation.kind === 'wait')
+    return input.waitExpired
+      ? decide('fresh', HOST_LAUNCH_NOTICES.stuck)
+      : decide('pending', HOST_LAUNCH_NOTICES.waiting);
   if (input.continuation.kind === 'unavailable')
     return decide('fresh', HOST_LAUNCH_NOTICES.unavailable);
   if (!input.hydrated) return decide('pending');
@@ -105,6 +129,13 @@ export function useHostTeamResume(input: {
   const busy = useRef<ReturnType<typeof createHostTeamResume> | null>(null);
   // The plan derives from the form in render; fresh preflight follows its committed value.
   const [committedPlan, setCommittedPlan] = useState<HostTeamLaunchPlan>('pending');
+  const waitSince = useRef<{ scope: string; at: number } | null>(null);
+  const waitFailures = useRef(0);
+  const [waitTick, setWaitTick] = useState(0);
+  const [waitOutcome, setWaitOutcome] = useState<{
+    scope: string;
+    step: 'expired' | 'history-gone';
+  } | null>(null);
 
   useEffect(() => {
     baseline.current = null;
@@ -113,6 +144,9 @@ export function useHostTeamResume(input: {
     setReadError(null);
     setSettledScope(null);
     setRefusedScope(null);
+    waitSince.current = null;
+    waitFailures.current = 0;
+    setWaitOutcome(null);
     setLoading(false);
     if (!input.open || !visible) return;
     let cancelled = false;
@@ -159,27 +193,47 @@ export function useHostTeamResume(input: {
   const refused = refusedScope === scope;
   const committed =
     submitted || unresolved || (!refused && Boolean(active?.controller.hasIntent()));
-  const continuation = active ? latestHostCheckpointContinuation(active.source) : undefined;
-  const waiting = Boolean(active && !readError && !committed && continuation?.kind === 'wait');
+  const historyGone = waitOutcome?.scope === scope && waitOutcome.step === 'history-gone';
+  const waitExpired = waitOutcome?.scope === scope && waitOutcome.step === 'expired';
+  const continuation: HostCheckpointContinuation | undefined = !active
+    ? undefined
+    : historyGone
+      ? { kind: 'unavailable' }
+      : latestHostCheckpointContinuation(active.source);
+  const waiting = Boolean(
+    active && !readError && !committed && !waitExpired && continuation?.kind === 'wait'
+  );
 
-  // A stopping member releases its newest checkpoint shortly; re-read the owner until it does.
+  // A stopping member releases its newest checkpoint shortly; re-read the owner until it does,
+  // tolerating a few failed reads, and never longer than the wait limit.
   useEffect(() => {
     if (!waiting || !active) return;
+    if (waitSince.current?.scope !== scope) waitSince.current = { scope, at: Date.now() };
+    const startedAt = waitSince.current.at;
+    const settle = (error?: unknown) => {
+      if (!active.current()) return;
+      waitFailures.current = error === undefined ? 0 : waitFailures.current + 1;
+      const step = nextHostCheckpointWaitStep({
+        elapsedMs: Date.now() - startedAt,
+        failures: waitFailures.current,
+        error,
+      });
+      if (step === 'blocked')
+        setReadError(error instanceof Error ? error.message : 'Team launch status unavailable.');
+      else if (step !== 'poll') setWaitOutcome({ scope, step });
+      else if (error !== undefined) setWaitTick((tick) => tick + 1);
+    };
     const timer = setTimeout(() => {
       void active.controller
         .read()
         .then((source) => {
           if (active.current()) setObservation({ ...active, source });
+          settle();
         })
-        .catch((error: unknown) => {
-          if (active.current())
-            setReadError(
-              error instanceof Error ? error.message : 'Team launch status unavailable.'
-            );
-        });
+        .catch((error: unknown) => settle(error));
     }, HOST_CHECKPOINT_WAIT_POLL_MS);
     return () => clearTimeout(timer);
-  }, [waiting, active]);
+  }, [waiting, active, scope, waitTick]);
 
   return {
     canFreshPreflight: !visible || committedPlan === 'fresh',
@@ -209,6 +263,7 @@ export function useHostTeamResume(input: {
         continuation,
         committed,
         refused,
+        waitExpired,
         hydrated: form.hydrated,
         changed,
       });
