@@ -581,7 +581,7 @@ export class CapturedWindowsRuntimeSources {
       const timing = startMainSelectionTiming();
       const work = Promise.resolve().then(async () => {
         const association = original.association ?? unavailable();
-        // One pass over source and BASE; the preparing() after it is a physical closing check.
+        // One read-only pass over source and BASE; it ends with its own physical closing check.
         const [source, narrow] = await materialCheck.pass(async () => {
           preparing();
           return Promise.allSettled([

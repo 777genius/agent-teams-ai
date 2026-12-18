@@ -154,12 +154,13 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
     origin: { kind: 'runtime', scope: scope(name), projectPath: seed.cwd, teamId: scope(name).teamId,
       memberId: 'TEST-member', recipeIdentity: runtimeSourceRecipeIdentity(member(name)) } });
   // TEST observation points: Main's physical original check and the custody request waiter.
-  const hooks: { original?: () => void; waiter?: () => void } = {};
+  const hooks: { original?: () => void; header?: () => void; waiter?: () => void } = {};
   // Each cold Main has its own read-only reader of the actual existing TEST Header.
   const identities = new WeakMap<CapturedWindowsRuntimeSources, () => CapturedHostFingerprintIdentity>();
   const createMain = (profiles: SelectedWindowsProcessProfile[], source: unknown = context,
     grants: ConstructorParameters<typeof CapturedWindowsRuntimeSources>[1] = [input.grant]) => {
-    const reader = captureExistingHostFingerprintIdentityReader(root, expected, () => {});
+    // As in production, the Header reader checks the same raw profile original on each read.
+    const reader = captureExistingHostFingerprintIdentityReader(root, expected, () => hooks.header?.());
     const readIdentity = () => {
       const identity = reader.readExisting();
       if (!identity) throw new Error('TEST original Header missing');
@@ -226,13 +227,14 @@ it('a launcher selection stays current when its grant is found without the unmar
 it('one launcher preparation pass reads the captured profile a bounded number of times', async () => {
   const f = await fixture({ openCode: true, creation: true, sameHome: true });
   let reads = 0;
-  f.hooks.original = () => {
+  f.hooks.original = f.hooks.header = () => {
     reads++;
   };
   await f.prepare(f.main, f.origin('A'), 'member', 0, f.member('A'));
-  // Every nested Host history read used to re-read the whole profile (3336 reads here before).
-  // Measured: 44 for capture, preparation pass, its closing check and both custody checks after it.
-  expect(reads).toBeLessThanOrEqual(64);
+  // Profile and Header-reader checks together; every nested Host history read used to re-read the
+  // whole profile (5496 here before). Measured 490 for capture, the preparation pass, its closing
+  // checks and both custody checks after it; most of the rest are Header reads of Host guards.
+  expect(reads).toBeLessThanOrEqual(640);
 });
 
 it('a profile substituted after the first check of a preparation pass is refused by its closing check', async () => {
@@ -246,8 +248,22 @@ it('a profile substituted after the first check of a preparation pass is refused
   f.hooks.waiter = () => {
     if (started) substituted = true;
   };
-  await expect(f.prepare(f.main, f.origin('A'), 'member', 0, f.member('A'))).rejects.toThrow();
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 40;
+  let refusal: unknown;
+  try {
+    await f.prepare(f.main, f.origin('A'), 'member', 0, f.member('A'));
+  } catch (error) {
+    refusal = error;
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
   expect(substituted).toBe(true);
+  // Refused by the pass's own closing check, before the launcher and the prepared value.
+  expect(refusal).toBeInstanceOf(Error);
+  expect((refusal as Error).message).toBe('TEST substituted profile');
+  expect((refusal as Error).stack).toMatch(/\bpass\b/);
+  expect((refusal as Error).stack).not.toMatch(/captureWindowsLauncher|assertPreparedSelection/);
 });
 
 it('same original image cannot transfer A source authority to B account and Team', async () => {
