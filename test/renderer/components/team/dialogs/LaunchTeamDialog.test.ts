@@ -44,6 +44,22 @@ vi.mock('@renderer/components/team/dialogs/stoppedTeamLaunch', () => ({
   stoppedTeamScheduleSelection: stoppedScheduleSelection.prepare,
 }));
 const teamRosterEditorSectionMock = vi.hoisted(() => ({ lastProps: null as any }));
+const providerActivityStrip = vi.hoisted(() => ({ forceLoading: undefined as unknown }));
+vi.mock('@renderer/components/common/ProviderActivityStatusStrip', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@renderer/components/common/ProviderActivityStatusStrip')
+    >();
+  return {
+    ...actual,
+    ProviderActivityStatusStrip: (
+      props: Parameters<typeof actual.ProviderActivityStatusStrip>[0]
+    ) => {
+      providerActivityStrip.forceLoading = props.forceLoadingProviderIds;
+      return actual.ProviderActivityStatusStrip(props);
+    },
+  };
+});
 const provisioningActivity = vi.hoisted(() => ({ active: false }));
 const projectPathSelectorMock = vi.hoisted(() => ({
   onSelect: (_path: string) => {},
@@ -1832,6 +1848,8 @@ describe('LaunchTeamDialog', () => {
         expect(plan()).toBe('resume');
         expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.edited);
         expect(launchButton().disabled).toBe(false);
+        // No fresh provider check runs for the continued checkpoint, so no badge waits for one.
+        expect(providerActivityStrip.forceLoading).toEqual([]);
         if (outcome === 'edited') {
           await act(async () => {
             teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
