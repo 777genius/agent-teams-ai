@@ -153,6 +153,8 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
     ...(transport ? { runtimeTransport: transport.reference } : {}),
     origin: { kind: 'runtime', scope: scope(name), projectPath: seed.cwd, teamId: scope(name).teamId,
       memberId: 'TEST-member', recipeIdentity: runtimeSourceRecipeIdentity(member(name)) } });
+  // TEST observation points: Main's physical original check and the custody request waiter.
+  const hooks: { original?: () => void; waiter?: () => void } = {};
   // Each cold Main has its own read-only reader of the actual existing TEST Header.
   const identities = new WeakMap<CapturedWindowsRuntimeSources, () => CapturedHostFingerprintIdentity>();
   const createMain = (profiles: SelectedWindowsProcessProfile[], source: unknown = context,
@@ -163,7 +165,7 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
       if (!identity) throw new Error('TEST original Header missing');
       return identity;
     };
-    const main = new CapturedWindowsRuntimeSources(source, grants, profiles, () => {}, undefined, readIdentity);
+    const main = new CapturedWindowsRuntimeSources(source, grants, profiles, () => hooks.original?.(), undefined, readIdentity);
     identities.set(main, readIdentity);
     return main;
   };
@@ -185,7 +187,10 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
         memberId: origin.origin.memberId, scope: origin.origin.scope, projectPath: origin.origin.projectPath };
     const request = {
       deadline: performance.now() + HOST_CUSTODY_LAUNCH_MS,
-      assertCurrent: () => identity.assertCurrent(),
+      assertCurrent: () => {
+        hooks.waiter?.();
+        identity.assertCurrent();
+      },
     };
     // The Host-side BASE proof is independently derived from the same original material.
     const qualified = origin.origin.kind === 'runtime' && recipe?.provider === 'opencode'
@@ -205,7 +210,7 @@ async function fixture(options: { allowB?: boolean; sameHome?: boolean; creation
   };
   const main = createMain([profile('A'), profile('B')]);
   const admit = (name: 'A' | 'B') => ({ capability: `TEST-${name}`, phase: 'prepare' as const, runtimeSourceOrigin: origin(name) });
-  return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed, createMain, prepare, transport };
+  return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed, createMain, prepare, transport, hooks };
 }
 
 it('a launcher selection stays current when its grant is found without the unmarked legacy branch', async () => {
@@ -216,6 +221,33 @@ it('a launcher selection stays current when its grant is found without the unmar
     return [f.input.grant];
   });
   await f.prepare(main, f.origin('A'));
+});
+
+it('one launcher preparation pass reads the captured profile a bounded number of times', async () => {
+  const f = await fixture({ openCode: true, creation: true, sameHome: true });
+  let reads = 0;
+  f.hooks.original = () => {
+    reads++;
+  };
+  await f.prepare(f.main, f.origin('A'), 'member', 0, f.member('A'));
+  // Every nested Host history read used to re-read the whole profile (3336 reads here before).
+  // Measured: 44 for capture, preparation pass, its closing check and both custody checks after it.
+  expect(reads).toBeLessThanOrEqual(64);
+});
+
+it('a profile substituted after the first check of a preparation pass is refused by its closing check', async () => {
+  const f = await fixture({ openCode: true, creation: true, sameHome: true });
+  let started = false, substituted = false;
+  f.hooks.original = () => {
+    started = true;
+    if (substituted) throw new Error('TEST substituted profile');
+  };
+  // The first in-pass waiter runs right after the pass's first physical check.
+  f.hooks.waiter = () => {
+    if (started) substituted = true;
+  };
+  await expect(f.prepare(f.main, f.origin('A'), 'member', 0, f.member('A'))).rejects.toThrow();
+  expect(substituted).toBe(true);
 });
 
 it('same original image cannot transfer A source authority to B account and Team', async () => {
