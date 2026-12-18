@@ -1570,16 +1570,38 @@ for (const fileVersion of [1, 2] as const)
       return prepared;
     });
     markPhase('restore-start');
+    // The restore preparation keeps the member -> Team lock order of runtime.open: a Runtime member
+    // lock is never requested under a Team lock taken outside it.
+    let tracking = true, memberDepth = 0;
+    const teamLocks: number[] = [], inversions: string[] = [];
+    const memberFenced = FileRuntimeStore.prototype.fenced;
+    t.mock.method(FileRuntimeStore.prototype, 'fenced', function <T>(
+      this: FileRuntimeStore, ...args: Parameters<typeof memberFenced>
+    ): T {
+      if (tracking && teamLocks.some(depth => depth === memberDepth)) inversions.push('member lock under a Team lock');
+      memberDepth++;
+      try { return memberFenced.apply(this, args) as T; } finally { memberDepth--; }
+    });
+    for (const name of ['holdAuthority', 'fenced'] as const) {
+      const original = TeamOwnerStore.prototype[name];
+      t.mock.method(TeamOwnerStore.prototype, name, function <T>(this: TeamOwnerStore, run: () => T): T {
+        teamLocks.push(memberDepth);
+        try { return original.call(this, run) as T; } finally { teamLocks.pop(); }
+      });
+    }
     const locksBefore = teamAuthorityCounters().locks;
     const resumed = await f.rpc('runtime.restore', { ...f.target,
       expectedGeneration: originalContext.endpoint.binding.generation, reference: checkpoint.value.reference,
     }, { commandId: 'TEST-file-original-restore' }) as { ok: boolean };
     markPhase('restore-returned');
+    tracking = false;
+    assert.deepEqual(inversions, [], 'member -> Team lock order during restore');
     // Each nested owner check of the V2 account, credential and configuration reads used to take
-    // its own Team authority lock (2,189 for this restore; about 34 ms each on Windows CI). One
-    // observation per synchronous account read brings it to 1,686; more is an N x M regression.
+    // its own Team authority lock: 2,189 for this V2 restore on Linux and 2,309 on macOS (about
+    // 34 ms each on Windows CI). One observation per synchronous account read brings it to 1,686
+    // and 1,806 (V1 about 1,556). The budget leaves platform headroom and stays below the old count.
     const restoreLocks = teamAuthorityCounters().locks - locksBefore;
-    assert.ok(restoreLocks <= 1800, `${restoreLocks} Team authority locks for one restore`);
+    assert.ok(restoreLocks <= 2000, `${restoreLocks} Team authority locks for one restore`);
     assert.equal(completedAccounts, 1, 'the protected file leaf remains valid in either historical transport');
     if (fileVersion === 1) {
       const launch = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName, { createNamespace: false })
