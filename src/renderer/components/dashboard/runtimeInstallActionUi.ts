@@ -77,8 +77,7 @@ export function getRuntimeInstallLabel(
   if (status?.state === 'failed') return t('cliStatus.runtimeInstall.retryInstall');
   if (
     status &&
-    ((!status.installed && 'compatibleV2Version' in status) ||
-      isOpenCodeV1CliMissing(status))
+    ((!status.installed && 'compatibleV2Version' in status) || isOpenCodeV1CliMissing(status))
   )
     return `${t('cliStatus.runtimeInstall.install')} OpenCode V1`;
   if (status?.updateAvailable && status.latestVersion) {
