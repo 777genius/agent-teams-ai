@@ -193,7 +193,14 @@ export class TeamOwnerStore implements TeamStore {
       // acquires the lock, minus the acquisition. Its namespace check is the nested one against the
       // hold's snapshot (fresh identities of every observed directory, a census on any change), and
       // its body still starts without the outer pass (verificationFence).
-      const snapshot = this.validateNamespace(hold.snapshot, true);
+      let snapshot: NamespaceSnapshot;
+      try {
+        snapshot = this.validateNamespace(hold.snapshot, true);
+      } catch (error) {
+        // This check runs before the fence boundary: its refusal still ends every shared verdict.
+        noteVerificationFailure();
+        throw error;
+      }
       hold.snapshot = snapshot;
       return verificationFence(() => this.body(snapshot, action, hold));
     }
@@ -227,6 +234,12 @@ export class TeamOwnerStore implements TeamStore {
    * change). The hold shares no observation or verdict: it opens no pass and no frame, bounds the
    * memo of an enclosing pass on both sides and ends when `run` returns or throws. `run` must be
    * synchronous. Inside a fence body or another hold of this namespace it only runs `run`.
+   *
+   * Inside a fence body of another store of this namespace (`bodies`) it also only runs `run`: a
+   * fence of this store there finds no hold, tries the non-reentrant lock that body holds and is
+   * refused after the acquisition timeout, as before. The namespace key is the exact `root` and
+   * Team name strings. A differently spelled alias of the same directory (case on NTFS or APFS,
+   * 8.3 names) never joins: its fence waits for the lock and is refused, which fails closed.
    */
   holdAuthority<T>(run: () => T): T {
     const key = this.namespaceKey;
