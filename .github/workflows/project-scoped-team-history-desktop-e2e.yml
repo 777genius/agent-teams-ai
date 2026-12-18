@@ -143,6 +143,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node ./scripts/ensure-terminal-platform-runtime.mjs
+      # dev-with-runtime builds the Windows Host broker before it opens CDP. A cold CMake
+      # configure and native build takes about 48s inside the same timed startup.
+      - name: Stage Windows Host broker before Electron startup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Exercise real desktop project history isolation
         shell: bash
         env:
