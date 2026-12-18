@@ -116,7 +116,10 @@ export class WindowsCapturedProcess {
       throw new Error('Windows native custody unavailable');
     // The staged-artifact check reads and hashes the image once inside this lstat bracket; its
     // digest of those exact bytes is also the captured broker identity.
-    if (verifyStagedBroker(broker.path, broker.arch, broker.capability ?? 'whole-job-v1') !== broker.sha256)
+    if (
+      verifyStagedBroker(broker.path, broker.arch, broker.capability ?? 'whole-job-v1') !==
+      broker.sha256
+    )
       throw new Error('Windows native custody unavailable');
     const after = lstatSync(broker.path, { bigint: true });
     if (
