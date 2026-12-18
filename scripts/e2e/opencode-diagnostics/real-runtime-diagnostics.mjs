@@ -518,6 +518,10 @@ const desktopFailures =
 const selectionPhases = new Set([
   'assert-original',
   'descriptor-check',
+  'claude-connection',
+  'claude-connection-proof',
+  'runtime-transport',
+  'verify-file',
   'read-identity',
   'material-current',
   'preparing',
@@ -526,6 +530,26 @@ const selectionPhases = new Set([
   'launcher',
 ]);
 const integer = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2 ** 40;
+const callerFrame = /^(?:<anon>|<other>|[A-Za-z_$][\w$.<>]{0,79})$/;
+/** Closed sampled guard call sites: a known phase, plain function names and a sample count. */
+function projectCallers(raw) {
+  if (!Array.isArray(raw) || raw.length > 3) return;
+  const callers = [];
+  for (const value of raw) {
+    if (
+      !value ||
+      Object.keys(value).sort().join(',') !== 'frames,phase,samples' ||
+      !['assert-original', 'descriptor-check'].includes(value.phase) ||
+      !Array.isArray(value.frames) ||
+      value.frames.length > 12 ||
+      !value.frames.every((frame) => typeof frame === 'string' && callerFrame.test(frame)) ||
+      !integer(value.samples)
+    )
+      return;
+    callers.push({ phase: value.phase, frames: [...value.frames], samples: value.samples });
+  }
+  return callers;
+}
 /** Closed phase totals keyed by a known phase label, or undefined when any entry is foreign. */
 function projectPhases(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
@@ -556,10 +580,12 @@ function projectMainTiming(row) {
   if (row.namespace === 'Host:MainTiming') {
     const stall = parse('Main event loop stall ');
     const stallPhases = projectPhases(stall?.phases);
+    const stallCallers = projectCallers(stall?.callers);
     if (
       stall &&
       stallPhases &&
-      Object.keys(stall).sort().join(',') === 'blockedMs,custody,phases,uptimeMs' &&
+      stallCallers &&
+      Object.keys(stall).sort().join(',') === 'blockedMs,callers,custody,phases,uptimeMs' &&
       ms(stall.blockedMs) &&
       integer(stall.uptimeMs) &&
       Array.isArray(stall.custody) &&
@@ -573,6 +599,7 @@ function projectMainTiming(row) {
         uptimeMs: stall.uptimeMs,
         custody: stall.custody,
         phases: stallPhases,
+        callers: stallCallers,
       };
     const selection = parse('Main launcher selection timing ');
     const phases = projectPhases(selection?.phases);
@@ -589,6 +616,23 @@ function projectMainTiming(row) {
         state: selection.state,
         elapsedMs: selection.elapsedMs,
         phases,
+      };
+    const overdue = parse('Main custody operation overdue ');
+    if (
+      overdue &&
+      Object.keys(overdue).sort().join(',') === 'executedMs,operation,pendingPhases' &&
+      custodyOperations.has(overdue.operation) &&
+      ms(overdue.executedMs) &&
+      Array.isArray(overdue.pendingPhases) &&
+      overdue.pendingPhases.length <= 16 &&
+      overdue.pendingPhases.every((name) => selectionPhases.has(name))
+    )
+      return {
+        kind: 'overdue',
+        at,
+        operation: overdue.operation,
+        executedMs: overdue.executedMs,
+        pendingPhases: [...overdue.pendingPhases],
       };
     const timing = parse('Main custody operation timing ');
     if (
