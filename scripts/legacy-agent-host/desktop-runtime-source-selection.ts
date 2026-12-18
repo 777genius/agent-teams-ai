@@ -148,7 +148,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  const { original, next, versionA, versionB, versionC, digestA, release } = sourceSelectionReleases(inputs, v2);
+  const { original, next, versionA, versionB, versionC, digestA, digestB, release } = sourceSelectionReleases(inputs, v2);
   const engine = v2 ? record(inputs.engine) : undefined, bun = engine && record(engine.bun);
   if (engine) assert.equal(engine.version, '2.1.4');
   const aPath = text(original.path), packages = text(original.packageDirectory);
@@ -641,7 +641,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           value.maintenance != null && record(value.maintenance).kind === 'missing' &&
           record(value.maintenance).generation === (v2 ? 'v2' : 'v1'), 'original stock discovery is missing before Install');
         phase.before = missing; await observe();
-        if (v2) await assertOpenCodeV2NextCliCurrent(versionB);
+        if (v2) await assertOpenCodeNpmLatestCurrent('@opencode/cli', versionB);
         await maintenance(v2 ? 'Install V2 2.1.4' : 'Install OpenCode V1');
         const selected = await selection(versionB, v2 ? 2 : 1); phase.publication = selected;
         const team = await create('test-source-install-b', SOURCE_SELECTION_MARKERS[0], selected.selected);

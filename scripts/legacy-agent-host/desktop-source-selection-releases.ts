@@ -28,5 +28,5 @@ export function sourceSelectionReleases(inputs: Row, v2: boolean) {
     : { digest: digestC, integrity: text(latest.integrity) };
   assert.equal(next.packageName, v2 ? '@opencode/cli-linux-x64' : 'opencode-linux-x64');
   assert.match(text(next.integrity), INTEGRITY);
-  return { original, next, versionA, versionB, versionC, digestA, release };
+  return { original, next, versionA, versionB, versionC, digestA, digestB, release };
 }
