@@ -203,7 +203,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $nativeIdentity -cne $env:NATIVE_PLATFORM) { throw 'Pinned Node native Windows architecture mismatch' }
           if ($env:NATIVE_ARCH -eq 'arm64' -and $env:V2_SUPPORT_REPAIR -ne 'true') { throw 'ARM64 published diagnostics require explicit V2 support repair qualification' }
           if ($env:NATIVE_ARCH -eq 'arm64' -and ($env:SELECT_V1 -eq 'true' -or $env:SELECT_V2 -ne 'true')) { throw 'ARM64 requires effective V2-only selection' }
-          if (($env:NATIVE_ARCH -eq 'arm64' -or $env:V2_SUPPORT_REPAIR -eq 'true') -and ($env:CANDIDATE_RUN -or $env:CANDIDATE_SHA)) { throw 'ARM64 candidate teams use the native SDK workflow; published diagnostics accept no candidate fixture' }
+          if (($env:NATIVE_ARCH -eq 'arm64' -or $env:SELECT_V2 -eq 'true') -and ($env:CANDIDATE_RUN -or $env:CANDIDATE_SHA)) { throw 'ARM64 candidate teams use the native SDK workflow; published diagnostics accept no candidate fixture' }
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'

@@ -72,6 +72,7 @@ test('the sole PR trigger covers the union of the original two qualification sco
   assert.match(workflow, /if \(\$failed\) \{ exit 1 \}/);
   assert.match(workflow, /A nonzero exit does not prove process retirement[^\n]*\n\s+break/);
   assert.match(workflow, /ARM64 requires effective V2-only selection/);
+  assert.match(workflow, /\$env:SELECT_V2 -eq 'true'\) -and \(\$env:CANDIDATE_RUN/);
   assert.match(
     workflow,
     /\$receipt = Join-Path \$env:RUNNER_TEMP 'selected-identity-diagnostic\.json'/

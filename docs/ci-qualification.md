@@ -49,6 +49,10 @@ A diff that cannot be read or contains an unclassified path runs both; manual an
 their explicit mode. The old V2 wrapper is retired, but its original paths,
 V2 scenario and failure evidence remain. This reduces duplicate packaging and
 runner allocation; sequential scenarios can take longer than parallel runners.
+If the first scenario fails, the job reports that failure and does not start the
+next scenario: process retirement is then not proven. A hung scenario can also
+prevent the next one from starting; a passing job still requires every selected
+scenario to pass.
 For example, PR #982 [V1](https://github.com/777genius/agent-teams-ai/actions/runs/49618396979)
 and [V2](https://github.com/777genius/agent-teams-ai/actions/runs/49618395488)
 packaged separately for 6m24s and 8m49s respectively; both runs later failed
