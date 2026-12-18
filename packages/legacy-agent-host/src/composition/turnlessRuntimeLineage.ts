@@ -53,8 +53,7 @@ export function turnlessRuntimeLineage(
     if (!parent) return links;
     if (
       ['backendId', 'teamId', 'runId', 'memberId'].some(
-        (field) =>
-          parent.sourceBinding[field as 'memberId'] !== record.binding[field as 'memberId']
+        (field) => parent.sourceBinding[field as 'memberId'] !== record.binding[field as 'memberId']
       )
     )
       return undefined;

@@ -71,7 +71,10 @@ export function decideHostTeamLaunchPlan(input: {
   hydrated: boolean;
   changed: boolean;
 }): HostTeamLaunchDecision {
-  const decide = (plan: HostTeamLaunchPlan, notice: HostLaunchNotice | null = null) => ({ plan, notice });
+  const decide = (plan: HostTeamLaunchPlan, notice: HostLaunchNotice | null = null) => ({
+    plan,
+    notice,
+  });
   if (!input.visible) return decide('fresh');
   if (!input.settled) return decide('pending');
   if (input.readFailed) return decide('blocked');

@@ -114,7 +114,8 @@ export async function allocateRuntimeSession(
         current.sealed = true;
         current.nativeReady = false;
         current.diagnostic = 'open-refused';
-        for (const input of current.inputs) if (input.phase === 'admitted') input.phase = 'cancelled';
+        for (const input of current.inputs)
+          if (input.phase === 'admitted') input.phase = 'cancelled';
         for (const interaction of current.interactions)
           if (interaction.phase === 'pending') interaction.phase = 'unknown';
       });

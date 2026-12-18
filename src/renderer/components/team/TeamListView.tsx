@@ -645,7 +645,8 @@ export const TeamListView = memo(function TeamListView({
   useBranchSync(teamPaths, { live: false });
 
   const displayNameFor = useCallback(
-    (teamName: string): string => resolveTeamDisplayName(teamName, teams.find((x) => x.teamName === teamName)?.displayName),
+    (teamName: string): string =>
+      resolveTeamDisplayName(teamName, teams.find((x) => x.teamName === teamName)?.displayName),
     [teams]
   );
 
