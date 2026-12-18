@@ -104,15 +104,19 @@ async function handleGetStatus(
             : packageOnlyStatus(status),
       };
     }
-    const captured = await (options === undefined
+    // Status and V2 maintenance read the same account, even when several accounts are connected.
+    const token = installation.kind === 'captured' ? await installation.readAccount() : undefined;
+    const readOptions =
+      token === undefined ? options : { ...options, connectionContextToken: token };
+    const captured = await (readOptions === undefined
       ? native.readOpenCodeRuntimeStatus()
-      : native.readOpenCodeRuntimeStatus(options));
+      : native.readOpenCodeRuntimeStatus(readOptions));
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
     if (captured === null)
       return { success: false, error: 'Native runtime status could not be confirmed' };
     const status = captured;
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
-    const result = await withV2Maintenance(_event, current, status, options);
+    const result = await withV2Maintenance(_event, current, status, readOptions);
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
     return { success: true, data: result };
   } catch (error) {

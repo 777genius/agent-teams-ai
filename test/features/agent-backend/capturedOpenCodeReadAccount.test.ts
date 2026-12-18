@@ -1,0 +1,156 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { DesktopBackendManagementTargets } from '../../../src/features/agent-backend/main/composition/DesktopBackendManagementTargets';
+import { loadRetainedDesktopBackendDescriptor } from '../../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import {
+  buildHostDescriptor,
+  buildHostProfile,
+} from '../../../src/main/composition/buildHostProfile';
+import { createDesktopProviderStatusPort } from '../../../src/main/composition/createDesktopProviderStatusPort';
+
+import type { DesktopBackendCompositionContext } from '../../../src/features/agent-backend/main/composition/DesktopBackendCompositionContext';
+import type { HostProfileFacts } from '../../../src/main/composition/buildHostProfile';
+
+const roots: string[] = [];
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+/** Real retained profile/descriptor with the computer account plus the Agent Teams saved account. */
+async function twoConnectedAccounts() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-opencode-read-account-')));
+  roots.push(root);
+  const account = (kind: 'native' | 'managed') => ({
+    executable: { path: join(root, 'opencode'), sha256: '4'.repeat(64) },
+    protocolRevision: '1.19.5',
+    environment: {
+      HOME: root,
+      PATH: '/TEST/bin',
+      XDG_CONFIG_HOME: join(root, kind, 'config'),
+      XDG_DATA_HOME: join(root, kind, 'data'),
+      XDG_CACHE_HOME: join(root, kind, 'cache'),
+    },
+    providerId: 'TEST-provider',
+    model: 'TEST-model',
+    accountBinding: `TEST-${kind}-account`,
+    profileId: `TEST-${kind}-management`,
+    label: kind === 'native' ? 'OpenCode on this computer' : 'Saved in Agent Teams',
+    connected: true,
+    credentialSource: kind === 'native' ? ('native' as const) : ('app-managed' as const),
+    memberEndpoint: `http://127.0.0.1:${kind === 'native' ? 41001 : 41003}`,
+    managementEndpoint: `http://127.0.0.1:${kind === 'native' ? 41002 : 41004}`,
+  });
+  const accounts = [account('native'), account('managed')];
+  const facts: HostProfileFacts = {
+    ownerId: 'TEST-owner',
+    ownerRevision: 'TEST-revision',
+    storageRoot: root,
+    profileId: 'TEST-profile',
+    buildId: 'TEST-build',
+    principalId: 'TEST-human',
+    node: { path: join(root, 'node'), sha256: '1'.repeat(64), version: 'v24.21.0' },
+    hostEntry: { path: join(root, 'cli.js'), sha256: '2'.repeat(64) },
+    cwd: root,
+    contextIds: ['local'],
+    // Same shape as prepareHostSelection: the first discovered account is the profile default.
+    opencode: accounts[0],
+    opencodeAccounts: accounts,
+  };
+  const profileBytes = JSON.stringify(teamHostProfileSchema.parse(buildHostProfile(facts)));
+  const profilePath = join(root, 'profile.json');
+  await writeFile(profilePath, profileBytes, { mode: 0o600 });
+  const descriptorBytes = JSON.stringify(
+    buildHostDescriptor(facts, { path: profilePath, sha256: hash(profileBytes) })
+  );
+  const descriptorPath = join(root, 'descriptor.json');
+  await writeFile(descriptorPath, descriptorBytes, { mode: 0o600 });
+  const selection = { path: descriptorPath, sha256: hash(descriptorBytes) };
+  const retained = await loadRetainedDesktopBackendDescriptor(selection);
+  const context: DesktopBackendCompositionContext = {
+    descriptor: retained.descriptor,
+    retainedDescriptor: retained,
+    state: 'ready',
+    sealed: false,
+    router: undefined,
+    clients: new Map(),
+    options: { descriptor: selection, bindingDirectory: join(root, 'bindings') },
+    hostClientOptions: () => ({}),
+    initialize: () => Promise.resolve(),
+    definitions: () => [],
+    authorizeHandle: () => false,
+  };
+  const targets = new DesktopBackendManagementTargets(context);
+  const selected = (row: { profileId: string } | undefined) => {
+    throw new Error(`TEST-selected:${row?.profileId}`);
+  };
+  vi.spyOn(targets, 'captureSourceTarget').mockImplementation((row) =>
+    Promise.resolve().then(() => selected(row))
+  );
+  vi.spyOn(targets, 'captureCurrentManagementTarget').mockImplementation((row) =>
+    Promise.resolve().then(() => selected(row))
+  );
+  const port = createDesktopProviderStatusPort({
+    feature: {
+      captureProviderManagement: (...args) => targets.captureSelectedManagement(...args),
+      captureRuntimeSources: (...args) => targets.captureRuntimeSources(...args),
+      captureOpenCodeReadAccount: (...args) => targets.accounts.readToken(...args),
+      readRuntimeHealth: () => Promise.resolve({ buildId: 'TEST-build' }),
+    },
+    captureSelection: () => ({ contextId: 'local', isCurrent: () => true }),
+    isCurrent: () => true,
+  });
+  return { targets, port };
+}
+
+it('reads status and models through the default account when two OpenCode accounts are connected', async () => {
+  const { targets, port } = await twoConnectedAccounts();
+  const guard = { isCurrent: () => true };
+  const choices = await targets.accounts.list('local', null, guard);
+  expect(choices.map((choice) => [choice.label, choice.connected])).toEqual([
+    ['OpenCode on this computer', true],
+    ['Saved in Agent Teams', true],
+  ]);
+  // Read-only status and catalog reads follow the profile default instead of refusing.
+  await expect(port.readOpenCodeRuntimeStatus!()).rejects.toThrow(
+    'TEST-selected:TEST-native-management'
+  );
+  // Model catalog failures are reported as a provider failure; the selected account is the proof.
+  await port.getProviderStatus('opencode');
+  expect(targets.captureCurrentManagementTarget).toHaveBeenLastCalledWith(
+    expect.objectContaining({ profileId: 'TEST-native-management' }),
+    expect.anything()
+  );
+  // Binding paths still refuse to guess between the two accounts.
+  await expect(targets.accounts.select('local', null, guard)).rejects.toMatchObject({
+    code: 'binding-conflict',
+  });
+  await expect(
+    targets.captureRuntimeSources('local', null, 'opencode', guard)
+  ).rejects.toMatchObject({ code: 'binding-conflict' });
+  await expect(
+    targets.creationAccounts.bind(
+      'local',
+      'TEST-create',
+      {
+        teamName: 'TEST-team',
+        providerId: 'opencode',
+        cwd: join(tmpdir(), 'TEST-project'),
+        members: [],
+      },
+      guard
+    )
+  ).rejects.toMatchObject({ code: 'binding-conflict' });
+  // An explicit account choice still wins over the default.
+  const saved = choices.find((choice) => choice.label === 'Saved in Agent Teams')!;
+  await expect(
+    port.readOpenCodeRuntimeStatus!({ connectionContextToken: saved.connectionContextToken })
+  ).rejects.toThrow('TEST-selected:TEST-managed-management');
+});

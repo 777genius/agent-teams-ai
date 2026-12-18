@@ -57,6 +57,8 @@ vi.mock('./agentBackend', () => ({
     return {
       kind: 'captured',
       isCurrent: selected.current,
+      readAccount: async () =>
+        (args[2] as { connectionContextToken?: string } | undefined)?.connectionContextToken,
       captureSources: async () => {
         selected.sourceCaptures();
         if (selected.captureError) throw selected.captureError;

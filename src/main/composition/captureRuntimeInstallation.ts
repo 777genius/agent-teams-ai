@@ -26,7 +26,10 @@ export function captureRuntimeSource(
 export async function captureRuntimeInstallation(
   feature: Pick<
     DesktopBackendFeature,
-    'runtimeInstallationMode' | 'captureRuntimeSources' | 'initializeFirstSelection'
+    | 'runtimeInstallationMode'
+    | 'captureRuntimeSources'
+    | 'captureOpenCodeReadAccount'
+    | 'initializeFirstSelection'
   >,
   context: { contextId: string; isCurrent(): boolean },
   current: (() => boolean) | null,
@@ -65,5 +68,14 @@ export async function captureRuntimeInstallation(
     if (!isCurrent()) throw new Error('Runtime installation context changed');
     return sources;
   };
-  return { kind: 'captured' as const, captureSources, isCurrent };
+  // Read-only status follows the same account as the status port; binding paths keep `token`.
+  const readAccount = async () => {
+    if (token !== undefined || runtimeId !== 'opencode') return token;
+    const selected = await feature.captureOpenCodeReadAccount(context.contextId, projectPath, {
+      isCurrent,
+    });
+    if (!isCurrent()) throw new Error('Runtime installation context changed');
+    return selected;
+  };
+  return { kind: 'captured' as const, captureSources, readAccount, isCurrent };
 }

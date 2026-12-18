@@ -3,7 +3,6 @@ import { isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
-import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { captureProviderOAuthIntent } from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
 
 import {
@@ -18,10 +17,7 @@ import {
   capturedRuntimeSourceGrant,
 } from '../infrastructure/capturedRuntimeSourceGrant';
 import { captureRuntimeSources } from '../infrastructure/CapturedRuntimeSources';
-import {
-  assertRetainedDesktopBackendDescriptor,
-  readRetainedDesktopOwnerOriginal,
-} from '../infrastructure/loadDesktopBackendDescriptor';
+import { assertRetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import { CapturedCreationAccounts } from './CapturedCreationAccounts';
 import {
@@ -673,27 +669,8 @@ export class DesktopBackendManagementTargets {
     const openCodeRows = selected.filter(
       (entry) => entry.runtimeId === 'opencode' && !this.accountIsBlocked(entry)
     );
-    const defaultOpenCode = (): (typeof openCodeRows)[number] | undefined => {
-      if (openCodeRows.length === 1) return openCodeRows[0];
-      const descriptor = this.context.descriptor;
-      const retained = this.context.retainedDescriptor;
-      if (!descriptor || !retained) return undefined;
-      const owner = descriptor.owners.find(
-        (candidate) => ownerKey(candidate) === ownerKey(descriptor.defaultOwner)
-      );
-      if (!owner) return undefined;
-      const original = readRetainedDesktopOwnerOriginal(retained, owner);
-      if (!original) return undefined;
-      const profile = teamHostProfileSchema.parse(original.profile.value);
-      const template = profile.runtime?.providerTemplates?.find(
-        (row) => row.provider === 'opencode'
-      );
-      if (!template) return undefined;
-      const seed = profile.management?.find(
-        (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding
-      );
-      return openCodeRows.find((row) => row.profileId === seed?.profileId);
-    };
+    const defaultOpenCode = () =>
+      openCodeRows.length === 1 ? openCodeRows[0] : this.accounts.defaultRow(openCodeRows);
     const common = claude ?? codex ?? defaultOpenCode();
     if (!common)
       throw new BackendRoutingError(openCodeRows.length > 1 ? 'invalid-binding' : 'unavailable');
