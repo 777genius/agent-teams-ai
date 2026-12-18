@@ -522,14 +522,6 @@ export class TeamOwner {
     });
   }
 
-  /**
-   * One synchronous authority check acquires this Team's authority lock once: its Team fences
-   * join the held lock and remain boundaries of their own (TeamOwnerStore.holdAuthority).
-   */
-  holdAuthority<T>(check: () => T): T {
-    return this.store.holdAuthority ? this.store.holdAuthority(check) : check();
-  }
-
   /** Trusted aggregate lifecycle composition only; no async work is allowed inside this fence. */
   withLaunchAuthority<T>(
     principalId: string,

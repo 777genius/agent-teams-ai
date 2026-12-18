@@ -30,7 +30,8 @@ import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
-import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { noteVerificationFailure, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { createHostPreparationTiming } from '../diagnostics/preparationTiming.js';
 import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';
 import { prepareRetainedHostLauncher } from './prepareRetainedHostLauncher.js';
@@ -50,6 +51,7 @@ export interface PreparedRuntimeMemberProvider {
 
 interface PreparationOptions {
   entries: ReadonlyMap<string, MemberEntry>;
+  storageRoot: string;
   profileId: string;
   hostIncarnation: string;
   retainedWindowsLaunch?: HostWindowsLaunch;
@@ -136,7 +138,35 @@ export function prepareRuntimeOpenCodeMember(
       : {}),
   });
   let lost = false,
-    observing = 0;
+    observing = 0,
+    authorityStore: TeamOwnerStore | undefined;
+  // One synchronous check acquires this Team's authority lock once; each of its Team fences joins
+  // the held lock and stays a physical boundary of its own (TeamOwnerStore.holdAuthority).
+  const holdAuthority = <T>(check: () => T): T => {
+    let checking = false;
+    try {
+      try {
+        authorityStore ??= new TeamOwnerStore(
+          options.storageRoot,
+          team.definition.binding.teamName,
+          {
+            createNamespace: false,
+          }
+        );
+      } catch (error) {
+        noteVerificationFailure(); // holdAuthority notes its own refusals
+        throw error;
+      }
+      return authorityStore.holdAuthority(() => {
+        checking = true;
+        return check();
+      });
+    } catch (error) {
+      // A store or lock refusal before the check loses the preparation as its first Team fence did.
+      if (!checking) lost = true;
+      throw error;
+    }
+  };
   const assertCurrent = () => {
     if (lost) throw new RuntimeOwnerError('hold');
     const finishTiming = timing?.beginAuthority();
@@ -160,9 +190,8 @@ export function prepareRuntimeOpenCodeMember(
       // One read-only observation checks the actual profile originals and Team authority at both
       // boundaries. Nested source checks still validate every live in-memory input above and their
       // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
-      // Both checks acquire the Team authority lock once; each of their Team fences stays physical.
       if (!observing)
-        owner.holdAuthority(() => {
+        holdAuthority(() => {
           const finishPairs = timing?.beginAuthorityPart(0);
           try {
             if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
@@ -216,44 +245,38 @@ export function prepareRuntimeOpenCodeMember(
   };
   // True means the original pending Runtime was also checked by the Launch attempt guard.
   let assertReadinessOriginal: (joinRuntime?: true) => boolean = () => false;
-  const checkPreparation = () => {
-    assertCurrent();
-    const finishLaunch = timing?.beginAuthorityPart(2);
-    try {
-      if (
-        preparation.launch !== launchAdmission ||
-        preparation.assertLaunchAttempt !== assertLaunchAttempt ||
-        launchAdmission?.deadlineMs !== originalDeadlineMs
-      )
-        throw new RuntimeOwnerError('hold');
-      if (!assertReadinessOriginal(true)) preparation.assertCurrent();
-    } finally {
-      finishLaunch?.();
-    }
-  };
+  // The whole step acquires the Team authority lock once; its Team fences join it and stay
+  // boundaries of their own.
+  const checkPreparation = () =>
+    holdAuthority(() => {
+      assertCurrent();
+      const finishLaunch = timing?.beginAuthorityPart(2);
+      try {
+        if (
+          preparation.launch !== launchAdmission ||
+          preparation.assertLaunchAttempt !== assertLaunchAttempt ||
+          launchAdmission?.deadlineMs !== originalDeadlineMs
+        )
+          throw new RuntimeOwnerError('hold');
+        if (!assertReadinessOriginal(true)) preparation.assertCurrent();
+      } finally {
+        finishLaunch?.();
+      }
+    });
   // Only the OpenCode preparation shares capture checks; a non-OpenCode member prepares only the
   // retained Windows launcher, where every check stays physical (prepareRetainedHostLauncher.ts).
   const shared = originalProfile.provider === 'opencode';
   const assertPreparationCurrent = () => {
     const finishTiming = timing?.beginAuthority();
-    let checking = false;
     try {
       // A retained launch loads its record before, inside and after the body of each Team fence
       // this step opens. Inside one fence body those loads share one physical capture check;
-      // every other fence, the closing checks and the next step check again. The step acquires
-      // the Team authority lock once; its Team fences join it and stay boundaries of their own.
-      return owner.holdAuthority(() => {
-        checking = true;
-        return withVerificationPass(() =>
-          shared
-            ? withOriginalCheckRegion(checkPreparation)
-            : withPhysicalOriginalChecks(checkPreparation)
-        );
-      });
-    } catch (error) {
-      // A Team lock or namespace refusal before the check is lost as its first Team fence was.
-      if (!checking) lost = true;
-      throw error;
+      // every other fence, the closing checks and the next step check again.
+      return withVerificationPass(() =>
+        shared
+          ? withOriginalCheckRegion(checkPreparation)
+          : withPhysicalOriginalChecks(checkPreparation)
+      );
     } finally {
       finishTiming?.();
     }
@@ -408,9 +431,10 @@ export function prepareRuntimeOpenCodeMember(
     const originalProbe = reference
       ? management.probes.readRetainedProbe(reference.commandId, reference.context)
       : undefined;
-    const originalSource = originalProbe && reference
-      ? PreparedModelReadinessSource.read(management, originalProfile, originalProbe)
-      : undefined;
+    const originalSource =
+      originalProbe && reference
+        ? PreparedModelReadinessSource.read(management, originalProfile, originalProbe)
+        : undefined;
     if (originalSource && reference) {
       const source = originalSource;
       assertProbeOriginal = () =>

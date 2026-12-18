@@ -132,9 +132,11 @@ const holds = new Map<string, { snapshot: NamespaceSnapshot }>();
 const bodies = new Map<string, number>();
 
 function synchronousHold<T>(value: T): T {
+  // A thenable result means `run` did not finish synchronously.
+  const result: unknown = value;
   if (
-    ((typeof value === 'object' && value !== null) || typeof value === 'function') &&
-    typeof (value as { then?: unknown }).then === 'function'
+    ((typeof result === 'object' && result !== null) || typeof result === 'function') &&
+    typeof (result as { then?: unknown }).then === 'function'
   ) {
     void Promise.resolve(value).catch(() => undefined);
     throw new TeamOwnerError('hold');
