@@ -34,11 +34,7 @@ export function stoppedTeamImportRoutes(
     },
     list(raw: unknown) {
       const { contextId, teamName } = listQuery.parse(raw);
-      return {
-        entries: publisher
-          .listImports(contextId)
-          .filter((entry) => teamName === undefined || entry.record.teamName === teamName),
-      };
+      return { entries: publisher.listImports(contextId, teamName) };
     },
   };
 }

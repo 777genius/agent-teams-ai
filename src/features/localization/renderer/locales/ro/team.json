@@ -3441,5 +3441,24 @@
       "objectiveExists": "Această echipă are deja un obiectiv. Închide-l mai întâi sau dezactivează această opțiune.",
       "needsLead": "Este nevoie de o echipă pornită și de un mesaj direct către liderul ei."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Mutarea echipei în Host a fost întreruptă",
+    "retryMessage": "Mutarea acestei echipe în Host s-a oprit înainte de final. Încerci din nou? Fișierele echipei rămân neschimbate.",
+    "retryConfirm": "Încearcă din nou",
+    "retryCancel": "Închide",
+    "outcomeUnknown": "Nu s-a putut confirma dacă echipa a fost mutată în Host. Nu s-a lansat nimic. Deschide din nou Lansare pentru a verifica.",
+    "liveProcess": "Această echipă nu poate fi mutată încă în Host: rularea anterioară poate fi încă activă, poate fi deschisă o altă fereastră Agent Teams sau procesele în execuție nu au putut fi verificate. Așteaptă ca echipa să termine, închide celelalte ferestre ale aplicației, apoi lansează-o din nou.",
+    "held": {
+      "unsupported": "Această echipă nu poate fi mutată în Host deoarece unele dintre datele ei nu sunt încă acceptate. Fișierele echipei rămân neschimbate.",
+      "invalid": "Această echipă nu poate fi mutată în Host deoarece unele dintre fișierele ei sunt deteriorate sau incomplete. Fișierele echipei rămân neschimbate.",
+      "sourceChanged": "Fișierele echipei s-au schimbat în timpul mutării în Host. Deschide din nou Lansare pentru a reîncerca.",
+      "ownerActive": "Host încă finalizează o altă operațiune pentru această echipă. Așteaptă puțin, apoi deschide din nou Lansare.",
+      "commandUnknown": "Host nu a găsit mutarea anterioară a acestei echipe. Deschide din nou Lansare pentru a-i verifica starea.",
+      "sourceUnreadable": "Fișierele echipei nu au putut fi citite. Asigură-te că sunt accesibile, apoi deschide din nou Lansare.",
+      "deliveryUnknown": "Această echipă are mesaje între echipe a căror livrare nu este confirmată, așa că nu poate fi mutată încă în Host. Fișierele echipei rămân neschimbate.",
+      "paused": "Mutarea acestei echipe în Host este întreruptă temporar. Deschide din nou Lansare pentru a-i verifica starea.",
+      "unknown": "A apărut o problemă la mutarea acestei echipe în Host. Fișierele echipei rămân neschimbate. Deschide din nou Lansare pentru a reîncerca."
+    }
   }
 }

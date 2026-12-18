@@ -10,11 +10,13 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { dirname, join, parse, sep } from 'node:path';
+import { z } from 'zod';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
-import { MAX_HOST_TEAMS } from '../team-registry/contracts.js';
-import type { ImportIntent } from './prepareStoppedImport.js';
+import { MAX_HOST_TEAMS, teamRegistryRecordSchema } from '../team-registry/contracts.js';
+import type { ImportIntent, ProductFile } from './prepareStoppedImport.js';
 import { prepareImportedProjectFamily, importedProducts, sameImportedProducts } from '../team-project-context/importedProjectFamily.js';
 import { createFilesystemTeamOwner } from '../adapters/team/createFilesystemTeamOwner.js';
 import { withTeamFileFence, writeTeamJson } from '../adapters/team/ControllerAdapter.js';
@@ -71,9 +73,68 @@ const hold = (): never => {
 };
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
+/** What list reads need from one import record; file bodies and snapshot files stay on disk. */
+interface ImportSummary {
+  commandId: string;
+  phase: ImportIntent['phase'];
+  fingerprint: string;
+  request: StoppedTeamImportRequest;
+  definition: HostedTeamDefinition;
+  record: TeamRegistryRecord;
+  familyCommandId?: string;
+  snapshot: Pick<StoppedTeamSnapshot, 'header' | 'references' | 'digest'>;
+  origin?: Pick<ProductFile, 'path' | 'sha256'>;
+  children?: ImportSummary[];
+}
+/** A record that no longer verifies: listed held by name, never installed or reused. */
+interface BrokenImport {
+  commandId: string;
+  record: TeamRegistryRecord;
+}
+const ORIGIN_SUFFIX = '/.host-owner/import/source.json';
+const originOf = (intent: ImportSummary & { files?: ProductFile[] }) =>
+  intent.origin ?? intent.files?.find((file) => file.path.endsWith(ORIGIN_SUFFIX));
+function summarize(intent: ImportIntent): ImportSummary {
+  const origin = originOf(intent);
+  return {
+    commandId: intent.commandId,
+    phase: intent.phase,
+    fingerprint: intent.fingerprint,
+    request: intent.request,
+    definition: intent.definition,
+    record: intent.record,
+    ...(intent.familyCommandId ? { familyCommandId: intent.familyCommandId } : {}),
+    snapshot: {
+      header: intent.snapshot.header,
+      references: intent.snapshot.references,
+      digest: intent.snapshot.digest,
+    },
+    ...(origin ? { origin: { path: origin.path, sha256: origin.sha256 } } : {}),
+    ...(intent.children ? { children: intent.children.map(summarize) } : {}),
+  };
+}
+/** A defect of one record's own bytes or shape, as opposed to authority or I/O failures. */
+const isRecordDefect = (error: unknown) =>
+  error instanceof SyntaxError ||
+  error instanceof TypeError ||
+  error instanceof z.ZodError ||
+  (error instanceof TeamOwnerError && ['hold', 'invalid', 'conflict'].includes(error.code));
+const summaryProducts = (intent: ImportSummary): ImportSummary[] => [
+  intent,
+  ...(intent.children ?? []),
+];
+/** Physical identity of one record file; any rewrite (atomic rename) changes it. */
+const statKey = (info: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) =>
+  `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+
 /** Detached import only. Original immutable intent includes every byte/map before destination writes. */
 export class FileStoppedTeamImport {
   private readonly directory: string;
+  /**
+   * Verified summaries by record path, valid only while the file keeps the same physical
+   * identity: every read stats the file again, and a failed record is never kept.
+   */
+  private readonly summaries = new Map<string, { key: string; summary: ImportSummary }>();
   constructor(private readonly options: StoppedImportOptions) {
     plainImportAncestors(options.root);
     this.directory = join(options.root, '.host-team-registry', 'imports');
@@ -117,7 +178,16 @@ export class FileStoppedTeamImport {
     return join(this.directory, `${digest(commandId)}.json`);
   }
   private read(commandId: string, retained = false): ImportIntent | undefined {
-    const path = this.path(commandId);
+    return this.load(this.path(commandId), retained, commandId);
+  }
+  /** Without `commandId` the file name must be the digest of the record's own. */
+  private isRecordAt(value: ImportIntent | null, path: string, commandId?: string): boolean {
+    if (!value || typeof value !== 'object' || typeof value.commandId !== 'string') return false;
+    return commandId === undefined ? path === this.path(value.commandId) : value.commandId === commandId;
+  }
+  /** One full verified read of a record file. */
+  private load(path: string, retained: boolean, commandId?: string): ImportIntent | undefined {
+    this.summaries.delete(path);
     try {
       plainImportAncestors(this.directory);
     } catch (error) {
@@ -136,7 +206,7 @@ export class FileStoppedTeamImport {
       readImportBytes(path, 192 * 1024 * 1024).toString('utf8')
     ) as ImportIntent;
     if (
-      value.commandId !== commandId ||
+      !this.isRecordAt(value, path, commandId) ||
       (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3) ||
       value.ownerId !== this.options.ownerId ||
       value.profileId !== this.options.profileId ||
@@ -147,7 +217,7 @@ export class FileStoppedTeamImport {
     this.authorize(value.request.contextId, retained);
     if (value.children !== undefined && (!Array.isArray(value.children) || value.children.length > 128)) hold();
     const expected = prepareImportedProjectFamily(this.options,
-      commandId,
+      value.commandId,
       value.request,
       validateStoppedSnapshot(value.snapshot),
       value.children?.map(child => validateStoppedSnapshot(child.snapshot))
@@ -170,9 +240,35 @@ export class FileStoppedTeamImport {
             )))
     )
       hold();
+    // The stat precedes the read, so a concurrent replacement only causes a later re-read.
+    this.summaries.set(path, { key: statKey(info), summary: structuredClone(summarize(value)) });
     return value;
   }
-  private receipt(intent: ImportIntent, held = false): StoppedImportReceipt {
+  /** Cached summary while the record file is physically unchanged; otherwise one full verified read. */
+  private summary(commandId: string, retained = false): ImportSummary | undefined {
+    const path = this.path(commandId);
+    const cached = this.summaries.get(path);
+    if (cached) {
+      let info;
+      try {
+        info = lstatSync(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      if (info?.isFile() && !info.isSymbolicLink() && statKey(info) === cached.key) {
+        this.authorize(cached.summary.request.contextId, retained);
+        return cached.summary;
+      }
+    }
+    return this.read(commandId, retained) && this.summaries.get(path)?.summary;
+  }
+  /** Full verified record of one listed product, for operations that need its files. */
+  private full(found: ImportSummary, retained = false): ImportIntent {
+    const root = this.read(found.familyCommandId ?? found.commandId, retained);
+    const intent = root && importedProducts(root).find((row) => row.commandId === found.commandId);
+    return intent ?? hold();
+  }
+  private receipt(intent: ImportSummary, held = false): StoppedImportReceipt {
     return structuredClone({
       commandId: intent.commandId,
       phase: held ? 'held' : 'published',
@@ -184,7 +280,7 @@ export class FileStoppedTeamImport {
           sourceTeamName: child.snapshot.header.sourceTeamName } })) } : {}),
     });
   }
-  private bindOrigin(intent: ImportIntent): void {
+  private bindOrigin(intent: ImportSummary): void {
     const { header, references, digest: snapshotDigest } = intent.snapshot;
     this.options.bindOrigin(
       structuredClone(intent.record),
@@ -203,30 +299,29 @@ export class FileStoppedTeamImport {
     );
   }
   /** Post-publication state may evolve, but loss/replacement never authorizes recreation. */
-  private verifyPublished(intent: ImportIntent): void {
+  private verifyPublished(intent: ImportSummary & { files?: ProductFile[] }): void {
     const team = join(this.options.root, 'teams', intent.record.teamName);
     plainImportAncestors(join(team, '.host-owner', 'import'));
     const state = JSON.parse(
       readImportBytes(join(team, '.host-owner/state.json'), 1024 * 1024).toString('utf8')
     ) as { binding?: unknown; ready?: unknown };
     if (state.ready !== true || digest(state.binding) !== digest(intent.definition.binding)) hold();
-    const origin =
-      intent.files.find((file) => file.path.endsWith('/.host-owner/import/source.json')) ?? hold();
+    const origin = originOf(intent) ?? hold();
     if (
       sha(readImportBytes(join(this.options.root, origin.path), 20 * 1024 * 1024)) !== origin.sha256
     )
       hold();
   }
-  private isPublished(intent: ImportIntent): boolean {
+  private isPublished(intent: ImportSummary): boolean {
     try {
       if (!intent.children && !intent.familyCommandId) {
         if (intent.phase !== 'published') return false;
         this.verifyPublished(intent);
         return true;
       }
-      const original = intent.familyCommandId ? this.read(intent.familyCommandId) : intent;
-      if (!original || importedProducts(original).some(product => product.phase !== 'published')) return false;
-      for (const product of importedProducts(original))
+      const original = intent.familyCommandId ? this.summary(intent.familyCommandId) : intent;
+      if (!original || summaryProducts(original).some(product => product.phase !== 'published')) return false;
+      for (const product of summaryProducts(original))
         if (!this.options.isRetired?.(product.definition)) this.verifyPublished(product);
       return true;
     } catch {
@@ -246,6 +341,13 @@ export class FileStoppedTeamImport {
       this.installProduct(product, persist);
     }
   }
+  /** A published product only reconnects; it is never recreated. */
+  private reconnect(intent: ImportSummary): void {
+    if (this.options.isRetired?.(intent.definition)) hold();
+    this.verifyPublished(intent);
+    this.bindOrigin(intent);
+    this.options.attach(structuredClone(intent.definition));
+  }
   private installProduct(intent: ImportIntent, persist: () => void): void {
     if (this.options.isRetired?.(intent.definition)) hold();
     const root = this.options.root,
@@ -261,12 +363,7 @@ export class FileStoppedTeamImport {
               )
             );
     const marker = join(root, 'teams', definition.binding.teamName, '.host-owner/state.json');
-    if (intent.phase === 'published') {
-      this.verifyPublished(intent);
-      this.bindOrigin(intent);
-      this.options.attach(structuredClone(definition));
-      return;
-    }
+    if (intent.phase === 'published') return this.reconnect(intent);
     admitRegistryTeamNamespace(root, definition.binding, false, false);
     createFilesystemTeamOwner({
       root,
@@ -392,8 +489,9 @@ export class FileStoppedTeamImport {
       if (!existing) {
         const products = importedProducts(intent);
         for (const product of products) this.options.validateConfiguration(structuredClone(product.definition));
+        const broken: BrokenImport[] = [];
         const existingRecords = this.options.existingRecords(),
-          imports = this.readAll();
+          imports = [...this.readAll(false, broken), ...broken];
         if (existingRecords.length + imports.length + products.length > MAX_HOST_TEAMS) hold();
         for (const product of products) {
           if (existingRecords.some(row => row.teamName.toLowerCase() === product.record.teamName.toLowerCase() ||
@@ -435,7 +533,11 @@ export class FileStoppedTeamImport {
     for (const intent of this.readAll())
       if (!intent.familyCommandId && this.isPublished(intent)) {
         try {
-          this.install(intent);
+          for (const product of summaryProducts(intent)) {
+            // Existing family purge retires children first; reconnect survivors only.
+            if (product.familyCommandId && this.options.isRetired?.(product.definition)) continue;
+            this.reconnect(product);
+          }
         } catch {
           /* Retain debt; catalog reports held without recreation. */
         }
@@ -467,7 +569,7 @@ export class FileStoppedTeamImport {
     const found = this.readAll(true).filter((intent) => intent.record.teamId === teamId);
     if (!found.length) return undefined;
     if (found.length !== 1 || found[0]!.phase !== 'published') return hold();
-    const intent = found[0]!;
+    const intent = this.full(found[0]!, true);
     return createImportPublication({
       root: this.options.root,
       binding: intent.definition.binding,
@@ -479,8 +581,8 @@ export class FileStoppedTeamImport {
       assertCurrent: () => {
         if (this.options.assertLifecycleWriter) this.options.assertLifecycleWriter();
         else this.options.assertWriter();
-        const root = this.read(intent.familyCommandId ?? intent.commandId, true);
-        const retained = root && importedProducts(root).find(product => product.commandId === intent.commandId);
+        const root = this.summary(intent.familyCommandId ?? intent.commandId, true);
+        const retained = root && summaryProducts(root).find(product => product.commandId === intent.commandId);
         if (
           !retained ||
           retained.phase !== 'published' ||
@@ -501,7 +603,7 @@ export class FileStoppedTeamImport {
   readTaskAttachment(teamId: string, currentTask: unknown, payload: unknown) {
     const found = this.readAll().filter((intent) => intent.record.teamId === teamId);
     if (found.length !== 1) return hold();
-    const intent = found[0]!;
+    const intent = this.full(found[0]!);
     const assertCurrent = () => {
       this.authorize(intent.request.contextId);
       if (!this.isPublished(intent)) hold();
@@ -521,28 +623,37 @@ export class FileStoppedTeamImport {
     }
     return readImportedTaskAttachment(authority, payload);
   }
-  listImports(contextId: string): StoppedImportReceipt[] {
+  listImports(contextId: string, teamName?: string): StoppedImportReceipt[] {
     this.authorize(contextId);
     return this.readAll()
-      .filter((row) => row.request.contextId === contextId)
+      .filter(
+        (row) =>
+          row.request.contextId === contextId &&
+          (teamName === undefined || row.record.teamName === teamName)
+      )
       .map((row) => this.receipt(row, !this.isPublished(row)));
   }
   catalog() {
-    const intents = this.readAll();
+    const broken: BrokenImport[] = [];
+    const rows = this.readAll(false, broken).map((row) => ({
+      row,
+      listed: this.options.isRetired?.(row.definition) || this.isPublished(row),
+    }));
+    const held = (row: { commandId: string; record: TeamRegistryRecord }) => ({
+      commandId: row.commandId,
+      phase: 'held' as const,
+      record: structuredClone(row.record),
+    });
     return {
-      teams: intents
-        .filter((row) => this.options.isRetired?.(row.definition) || this.isPublished(row))
-        .map((row) => structuredClone(row.record)),
-      held: intents
-        .filter((row) => !this.options.isRetired?.(row.definition) && !this.isPublished(row))
-        .map((row) => ({
-          commandId: row.commandId,
-          phase: 'held' as const,
-          record: structuredClone(row.record),
-        })),
+      teams: rows.filter(({ listed }) => listed).map(({ row }) => structuredClone(row.record)),
+      held: [...rows.filter(({ listed }) => !listed).map(({ row }) => held(row)), ...broken.map(held)],
     };
   }
-  private readAll(retained = false): ImportIntent[] {
+  /**
+   * All listed products. A record that fails verification is isolated: it goes to `broken`
+   * (when its registry record is still readable) and the other Teams keep working.
+   */
+  private readAll(retained = false, broken?: BrokenImport[]): ImportSummary[] {
     if (retained && this.options.assertLifecycleWriter) this.options.assertLifecycleWriter();
     else this.options.assertWriter();
     plainImportAncestors(this.options.root);
@@ -555,23 +666,46 @@ export class FileStoppedTeamImport {
       throw error;
     }
     plainImportAncestors(this.directory);
+    const infos = new Map<string, Stats>();
     for (const name of names) {
       const info = lstatSync(join(this.directory, name));
       if (!info.isFile() || info.isSymbolicLink()) hold();
+      infos.set(name, info);
     }
     const records = names.filter(
       (name) => !name.startsWith('.candidate-') && !name.startsWith('.tmp.')
     );
     if (records.length > MAX_HOST_TEAMS || names.length > 2 * MAX_HOST_TEAMS) hold();
+    const present = new Set(records.map((name) => join(this.directory, name)));
+    for (const path of this.summaries.keys()) if (!present.has(path)) this.summaries.delete(path);
     const products = records.flatMap((name) => {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) return hold();
-      const record = JSON.parse(
-        readImportBytes(join(this.directory, name), 192 * 1024 * 1024).toString('utf8')
-      ) as ImportIntent;
-      if (`${digest(record.commandId)}.json` !== name) return hold();
-      return importedProducts(this.read(record.commandId, retained)!);
+      const path = join(this.directory, name),
+        cached = this.summaries.get(path);
+      if (cached?.key === statKey(infos.get(name)!)) {
+        this.authorize(cached.summary.request.contextId, retained);
+        return summaryProducts(cached.summary);
+      }
+      try {
+        if (!this.load(path, retained)) return [];
+        return summaryProducts(this.summaries.get(path)?.summary ?? hold());
+      } catch (error) {
+        // Writer, authority and filesystem failures still refuse the whole read.
+        if (!isRecordDefect(error)) throw error;
+        let raw: unknown;
+        try {
+          raw = JSON.parse(readImportBytes(path, 192 * 1024 * 1024).toString('utf8'));
+        } catch {
+          return [];
+        }
+        const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+        const record = teamRegistryRecordSchema.safeParse(row.record);
+        if (record.success && typeof row.commandId === 'string')
+          broken?.push({ commandId: row.commandId, record: record.data });
+        return [];
+      }
     });
-    if (products.length > MAX_HOST_TEAMS) hold();
+    if (products.length + (broken?.length ?? 0) > MAX_HOST_TEAMS) hold();
     return products;
   }
   lookup(

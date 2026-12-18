@@ -3441,5 +3441,24 @@
       "objectiveExists": "Dieses Team hat bereits ein Ziel. Schließe es zuerst oder schalte diese Option aus.",
       "needsLead": "Dafür braucht es ein laufendes Team und eine direkte Nachricht an seinen Lead."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Verschieben des Teams zu Host wurde unterbrochen",
+    "retryMessage": "Das Verschieben dieses Teams zu Host wurde vor dem Abschluss angehalten. Erneut versuchen? Die Dateien des Teams bleiben unverändert.",
+    "retryConfirm": "Erneut versuchen",
+    "retryCancel": "Schließen",
+    "outcomeUnknown": "Es konnte nicht bestätigt werden, ob das Team zu Host verschoben wurde. Es wurde nichts gestartet. Öffne den Start-Dialog erneut, um es zu prüfen.",
+    "liveProcess": "Dieses Team kann noch nicht zu Host verschoben werden: Der vorherige Lauf ist möglicherweise noch aktiv, ein anderes Agent Teams-Fenster ist geöffnet oder laufende Prozesse konnten nicht geprüft werden. Warte, bis das Team fertig ist, schließe andere App-Fenster und starte es dann erneut.",
+    "held": {
+      "unsupported": "Dieses Team kann nicht zu Host verschoben werden, da einige seiner Daten noch nicht unterstützt werden. Die Dateien des Teams bleiben unverändert.",
+      "invalid": "Dieses Team kann nicht zu Host verschoben werden, da einige seiner Dateien beschädigt oder unvollständig sind. Die Dateien des Teams bleiben unverändert.",
+      "sourceChanged": "Die Dateien des Teams haben sich während des Verschiebens zu Host geändert. Öffne den Start-Dialog erneut, um es noch einmal zu versuchen.",
+      "ownerActive": "Host schließt noch einen anderen Vorgang für dieses Team ab. Warte einen Moment und öffne dann den Start-Dialog erneut.",
+      "commandUnknown": "Host konnte das frühere Verschieben dieses Teams nicht finden. Öffne den Start-Dialog erneut, um den Status zu prüfen.",
+      "sourceUnreadable": "Die Dateien des Teams konnten nicht gelesen werden. Stelle sicher, dass sie zugänglich sind, und öffne dann den Start-Dialog erneut.",
+      "deliveryUnknown": "Dieses Team hat teamübergreifende Nachrichten, deren Zustellung nicht bestätigt ist, daher kann es noch nicht zu Host verschoben werden. Die Dateien des Teams bleiben unverändert.",
+      "paused": "Das Verschieben dieses Teams zu Host ist pausiert. Öffne den Start-Dialog erneut, um den Status zu prüfen.",
+      "unknown": "Beim Verschieben dieses Teams zu Host ist ein Fehler aufgetreten. Die Dateien des Teams bleiben unverändert. Öffne den Start-Dialog erneut, um es noch einmal zu versuchen."
+    }
   }
 }

@@ -514,9 +514,10 @@ original-runtime Launch choice was removed.
 
 Ordinary stopped Launch of a raw legacy Team uses the detached import conversation
 (`stoppedImport` / `importStoppedLegacyTeam`) and then opens the imported Host Team.
-If that Team is still running under the legacy runtime, or import refuses with
-`native-custody-unverified`, the Launch dialog shows a hold that asks the user to
-stop the Team first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. A
+If that Team is still running under the legacy runtime, the Launch dialog asks the
+user to stop it first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. Import
+holds are shown in plain language from the `team:stoppedImport` catalog; reason codes
+stay in diagnostics only. A
 member-settings relaunch of a not yet imported legacy Team holds the same way and
 asks for one ordinary Launch first. None of these holds dispatches a Launch. Stop
 of a live legacy Team remains available in Host mode.
@@ -528,11 +529,17 @@ import holds with `native-custody-unverified` while a process carries
 `--team-name <team>`, while another instance of this app runs (it may own the
 lead, whose argv does not name the Team), or while the process table cannot be
 read. It only reads the process table, asynchronously and once per import; it never
-starts, signals or writes. After a published import Main records the move in its own app
-data (`stopped-import-published/`, never in the Team's files), and a later legacy Launch
-with `AGENT_TEAMS_BACKEND=legacy` refuses that Team with `imported-to-host`, so the
-original and its Host copy do not run side by side. Task attachments the controller
-stored inside the Team directory (`task-attachments/`) import like the app-data ones. Launch
+starts, signals or writes. Before an import runs Main records the move in its own app
+data (`stopped-import-published/`, never in the Team's files) and removes the note only
+when the import certainly did not dispatch, so a crash or an unknown outcome keeps it. A
+later legacy Launch with `AGENT_TEAMS_BACKEND=legacy` refuses a noted Team with
+`imported-to-host`, so the original and its Host copy do not run side by side. There is
+no UI to remove the note: returning a Team to the legacy runtime means deleting its
+file by hand. Task attachments the controller stored inside the Team directory
+(`task-attachments/`) import like the app-data ones, and every attachment keeps its exact
+bytes (a `.json` attachment is never parsed or rewritten). Cross-team history rows
+written before `runtimeDeliveryRequired` existed are inbox-only sends and archive as
+history. Launch
 state, stop markers, WorkSync files, a missing `team.meta.json` or
 `members.meta.json` (settings then come from `config.json`) and a missing tasks
 directory do not hold. Unknown Team files stay in the source and are not
@@ -541,6 +548,14 @@ reparented to init, or helpers that do not descend from the main process
 (AppImage launchers). Known gap: the app takes no single-instance lock, so a
 second install with another executable is not recognised; a lead it runs is not
 detected, its teammates are.
+
+Host keeps every import record and every staged snapshot (`FileStoppedSnapshotResolver`);
+nothing deletes them, so their count is bounded by `MAX_HOST_TEAMS`. List reads keep
+an in-memory summary per record keyed by its file identity (device, inode, size,
+mtime, ctime): the file is stat'ed on every read, a changed file is verified in full
+again, refusals are never kept, and only operations that need the files (attachment
+reads, publication) read a record in full. One record that no longer verifies is listed
+held by its name; the other Teams keep working.
 
 `StoppedSourceOperationQueue` serializes import publication per physical source and
 seals at shutdown. Direct legacy service launches pass through

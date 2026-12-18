@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -31,7 +31,9 @@ import type {
 /**
  * App-owned note that a legacy Team now lives in Host, kept in app data and never in the
  * Team's own files. Legacy Launch refuses such a Team, so the original and its imported
- * copy never run side by side.
+ * copy never run side by side. It is written before the import runs and removed only when
+ * the import certainly did not dispatch, so a crash or an unknown outcome keeps the refusal.
+ * There is no UI to remove it: rolling a Team back to legacy means deleting this file.
  */
 function importedToHostMarker(teamDir: string): string {
   const key = createHash('sha256').update(teamDir).digest('hex');
@@ -165,14 +167,18 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
         return await queue.run(key, async () => {
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
+          const team = source.roots.find((root) => root.category === 'team')?.path;
+          const marker = team ? importedToHostMarker(team) : undefined;
+          const ownMarker = team !== undefined && !existsSync(marker!);
+          // Without the note a later legacy Launch could run the original next to its Host copy.
+          if (ownMarker) await recordImportedToHost(team, input.teamName);
           phase = 'application';
           const result = await run();
-          const team = source.roots.find((root) => root.category === 'team')?.path;
-          if (result.ok && team) {
+          if (ownMarker && !result.ok && result.outcome === 'not-dispatched') {
             try {
-              await recordImportedToHost(team, input.teamName);
+              unlinkSync(marker!);
             } catch {
-              // The import itself succeeded; a missing note only loses the legacy-mode refusal.
+              // A note left behind only keeps refusing legacy Launch, which is the safe side.
             }
           }
           return result;

@@ -3954,5 +3954,24 @@
       "objectiveExists": "This team already has an objective. Close it first, or turn this option off.",
       "needsLead": "Continue until done needs a running team and a direct message to its lead."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Moving the team to Host was interrupted",
+    "retryMessage": "Moving this team to Host stopped before it finished. Try again? The team's files stay unchanged.",
+    "retryConfirm": "Try again",
+    "retryCancel": "Close",
+    "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
+    "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+    "held": {
+      "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged.",
+      "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
+      "sourceChanged": "The team's files changed while it was being moved to Host. Open Launch again to retry.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a moment, then open Launch again.",
+      "commandUnknown": "Host couldn't find the earlier move of this team. Open Launch again to check its state.",
+      "sourceUnreadable": "The team's files couldn't be read. Make sure they're accessible, then open Launch again.",
+      "deliveryUnknown": "This team has cross-team messages whose delivery isn't confirmed, so it can't be moved to Host yet. The team's files stay unchanged.",
+      "paused": "Moving this team to Host is paused. Open Launch again to check its state.",
+      "unknown": "Something went wrong while moving this team to Host. The team's files stay unchanged. Open Launch again to retry."
+    }
   }
 }

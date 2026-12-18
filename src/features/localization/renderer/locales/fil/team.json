@@ -3441,5 +3441,24 @@
       "objectiveExists": "May layunin na ang team na ito. Isara muna ito, o i-off ang opsyong ito.",
       "needsLead": "Kailangan ng tumatakbong team at direktang mensahe sa lead nito."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Naantala ang paglipat ng team sa Host",
+    "retryMessage": "Huminto ang paglipat ng team na ito sa Host bago ito natapos. Subukan ulit? Hindi nagbabago ang mga file ng team.",
+    "retryConfirm": "Subukan ulit",
+    "retryCancel": "Isara",
+    "outcomeUnknown": "Hindi makumpirma kung nailipat na ang team sa Host. Walang inilunsad. Buksan muli ang Ilunsad para tingnan.",
+    "liveProcess": "Hindi pa maililipat sa Host ang team na ito: maaaring aktibo pa ang dati nitong pagtakbo, maaaring may iba pang bukas na window ng Agent Teams, o hindi masuri ang mga tumatakbong proseso. Hintaying matapos ang team, isara ang ibang window ng app, at saka ito ilunsad muli.",
+    "held": {
+      "unsupported": "Hindi maililipat sa Host ang team na ito dahil may bahagi ng data nito na hindi pa suportado. Hindi nagbabago ang mga file ng team.",
+      "invalid": "Hindi maililipat sa Host ang team na ito dahil may mga file nito na sira o kulang. Hindi nagbabago ang mga file ng team.",
+      "sourceChanged": "Nagbago ang mga file ng team habang inililipat ito sa Host. Buksan muli ang Ilunsad para subukan ulit.",
+      "ownerActive": "Tinatapos pa ng Host ang ibang operasyon para sa team na ito. Maghintay sandali, at saka buksan muli ang Ilunsad.",
+      "commandUnknown": "Hindi mahanap ng Host ang naunang paglipat ng team na ito. Buksan muli ang Ilunsad para tingnan ang estado nito.",
+      "sourceUnreadable": "Hindi mabasa ang mga file ng team. Tiyaking naa-access ang mga ito, at saka buksan muli ang Ilunsad.",
+      "deliveryUnknown": "May mga mensahe sa pagitan ng mga team ang team na ito na hindi pa kumpirmado ang paghahatid, kaya hindi pa ito maililipat sa Host. Hindi nagbabago ang mga file ng team.",
+      "paused": "Naka-pause ang paglipat ng team na ito sa Host. Buksan muli ang Ilunsad para tingnan ang estado nito.",
+      "unknown": "Nagkaproblema habang inililipat ang team na ito sa Host. Hindi nagbabago ang mga file ng team. Buksan muli ang Ilunsad para subukan ulit."
+    }
   }
 }

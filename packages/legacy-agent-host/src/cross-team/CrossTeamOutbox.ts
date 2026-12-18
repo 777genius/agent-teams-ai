@@ -158,14 +158,20 @@ function normalizePersistedMessage(value: unknown): CrossTeamOutboxMessage | nul
   };
 }
 
-/** Strict stopped-import fact; normal display reads may sanitize rows, this check cannot. */
+/**
+ * Strict stopped-import fact; normal display reads may sanitize rows, this check cannot.
+ * Rows written before `runtimeDeliveryRequired` existed were inbox-only sends: the row was
+ * persisted only after its inbox write, so they are history too.
+ */
 export function isCrossTeamHistoryWithoutRequiredRuntimeDelivery(value: unknown, fromTeam: string): boolean {
   return Array.isArray(value) && value.every((raw) => {
-    if (!isRecord(raw) || raw.runtimeDeliveryRequired !== false ||
-        Object.hasOwn(raw, 'runtimeDeliveryAcceptedAt') || Object.hasOwn(raw, 'authorityFingerprint'))
+    if (!isRecord(raw) || Object.hasOwn(raw, 'runtimeDeliveryAcceptedAt') || Object.hasOwn(raw, 'authorityFingerprint'))
       return false;
+    const legacy = !Object.hasOwn(raw, 'runtimeDeliveryRequired');
+    if (!legacy && raw.runtimeDeliveryRequired !== false) return false;
     const row = normalizePersistedMessage(raw);
-    if (!row || row.fromTeam !== fromTeam || row.toMember === undefined || row.conversationId === undefined)
+    if (!row || row.fromTeam !== fromTeam ||
+        (!legacy && (row.toMember === undefined || row.conversationId === undefined)))
       return false;
     const comparable = { ...raw };
     if (Object.hasOwn(raw, 'taskRefs')) {

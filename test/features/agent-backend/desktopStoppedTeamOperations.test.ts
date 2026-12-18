@@ -1,13 +1,11 @@
 // @vitest-environment node
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -218,6 +216,26 @@ describe('legacy Launch admission versus stopped import', () => {
     });
     expect(launch).toHaveBeenCalledOnce();
     await f.owner.shutdown();
+  });
+
+  it('keeps refusing legacy Launch when the import outcome is unknown or the import crashes', async () => {
+    const published = () =>
+      readdirSync(join(state.root, 'app', 'stopped-import-published'), { withFileTypes: true });
+    for (const outcome of ['unknown', 'throws'] as const) {
+      const f = fixture(),
+        launch = vi.fn(() => Promise.resolve('TEST'));
+      if (outcome === 'throws') state.import.mockRejectedValueOnce(new Error('TEST-crash'));
+      else state.import.mockResolvedValueOnce({ ok: false, reason: 'unknown', outcome: 'unknown' });
+      await f.importTeam();
+      // The note was written before the import ran; only a certain not-dispatched removes it.
+      expect(published().length).toBeGreaterThan(0);
+      f.selectLegacy();
+      await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+        reason: 'imported-to-host',
+      });
+      expect(launch).not.toHaveBeenCalled();
+      await f.owner.shutdown();
+    }
   });
 
   it('keeps the existing direct service API when Host is not selected', async () => {

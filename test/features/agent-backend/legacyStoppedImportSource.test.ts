@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import fs, {
+import {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,10 +11,8 @@ import fs, {
   realpathSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -476,20 +474,24 @@ function inboxOnlyCrossTeamRow(fromTeam: string) {
 describe('actual legacy source owners and existing fences', () => {
   it('archives explicit inbox-only CrossTeam history unchanged while retaining ambiguous and required delivery HOLD', async () => {
     const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = inboxOnlyCrossTeamRow(f.teamName);
-    const contents = JSON.stringify([row], null, 2);
-    writeFileSync(file, contents);
-    const snapshot = await exportStoppedTeam(f.source);
-    const archived = snapshot.files.find(entry => entry.category === 'team' && entry.path === 'sent-cross-team.json');
-    expect(archived?.disposition).toBe('archive');
-    expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(contents);
-    expect(readFileSync(file, 'utf8')).toBe(contents);
+    // Rows written before the delivery flag existed have neither the flag nor toMember.
     const legacy: Record<string, unknown> = { ...row };
     delete legacy.runtimeDeliveryRequired;
-    for (const rows of [[legacy], [{ ...row, runtimeDeliveryRequired: true }],
+    delete legacy.toMember;
+    for (const rows of [[row], [legacy], [row, legacy]]) {
+      const contents = JSON.stringify(rows, null, 2);
+      writeFileSync(file, contents);
+      const snapshot = await exportStoppedTeam(f.source);
+      const archived = snapshot.files.find(entry => entry.category === 'team' && entry.path === 'sent-cross-team.json');
+      expect(archived?.disposition).toBe('archive');
+      expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(contents);
+      expect(readFileSync(file, 'utf8')).toBe(contents);
+    }
+    for (const rows of [[{ ...legacy, unknownDebt: true }], [{ ...row, runtimeDeliveryRequired: true }],
       [{ ...row, runtimeDeliveryRequired: true, runtimeDeliveryAcceptedAt: row.timestamp }],
       [{ ...row, runtimeDeliveryAcceptedAt: row.timestamp }], [{ ...row, runtimeDeliveryRequired: 'false' }],
       [{ ...row, fromTeam: 'foreign-team' }], [{ ...row, authorityFingerprint: 'a'.repeat(64) }],
-      [{ ...row, unknownDebt: true }], [{ runtimeDeliveryRequired: false }], [row, legacy]]) {
+      [{ ...row, unknownDebt: true }], [{ runtimeDeliveryRequired: false }], [{ ...row, runtimeDeliveryRequired: null }]]) {
       const before = JSON.stringify(rows);
       writeFileSync(file, before);
       await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'delivery-unknown' });
@@ -1007,23 +1009,31 @@ describe('actual legacy source owners and existing fences', () => {
   it('imports task attachments the controller stored inside the team directory', async () => {
     const f = fixture();
     const stored = join(f.team, 'task-attachments', 'TEST-task', 'TEST-att--notes.txt');
+    // A .json attachment is opaque user bytes: kept exactly, even when it is not valid JSON.
+    const raw = join(f.team, 'task-attachments', 'TEST-task', 'TEST-raw--data.json');
+    const rawBytes = '{ "TEST": [1,\n  2 ';
     mkdirSync(join(stored, '..'), { recursive: true });
     writeFileSync(stored, 'TEST attachment bytes');
+    writeFileSync(raw, rawBytes);
     const attachment = { id: 'TEST-att', filename: 'notes.txt', mimeType: 'text/plain', size: 21,
       addedAt: '2026-10-01T00:00:00.000Z', filePath: stored };
+    const rawAttachment = { id: 'TEST-raw', filename: 'data.json', mimeType: 'application/json',
+      size: Buffer.byteLength(rawBytes), addedAt: '2026-10-01T00:00:00.000Z', filePath: raw };
     writeFileSync(join(f.root, 'claude/tasks', f.teamName, 'TEST-task.json'), JSON.stringify({
-      id: 'TEST-task', subject: 'TEST', status: 'pending', attachments: [attachment] }));
+      id: 'TEST-task', subject: 'TEST', status: 'pending', attachments: [attachment, rawAttachment] }));
     const snapshot = await exportStoppedTeam(f.source);
     expect(snapshot.blobs).toEqual([{ originalPath: stored, category: 'team',
-      path: 'task-attachments/TEST-task/TEST-att--notes.txt' }]);
+      path: 'task-attachments/TEST-task/TEST-att--notes.txt' }, { originalPath: raw, category: 'team',
+      path: 'task-attachments/TEST-task/TEST-raw--data.json' }]);
     expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
     const destination = join(f.root, 'TEST-destination');
     mkdirSync(destination);
-    const receipt = new FileStoppedTeamImport({
+    const host = new FileStoppedTeamImport({
       root: destination, ownerId: 'TEST-host', profileId: 'TEST-profile', principalId: 'TEST-human',
       contextIds: ['TEST-context'], assertWriter() {}, existingRecords: () => [], bindOrigin() {},
       validateConfiguration() {}, attach() {},
-    }).import('TEST-import-team-attachment', { contextId: 'TEST-context',
+    });
+    const receipt = host.import('TEST-import-team-attachment', { contextId: 'TEST-context',
       sourceId: 'TEST-source-identity', snapshotDigest: snapshot.digest, teamName: 'TEST-imported' }, snapshot);
     expect(receipt.phase).toBe('published');
     const task = JSON.parse(readFileSync(join(destination, 'tasks/TEST-imported/TEST-task.json'), 'utf8'));
@@ -1031,7 +1041,15 @@ describe('actual legacy source owners and existing fences', () => {
     expect(imported).toBe(join(destination,
       'teams/TEST-imported/.host-owner/import/blobs/team/task-attachments/TEST-task/TEST-att--notes.txt'));
     expect(readFileSync(imported, 'utf8')).toBe('TEST attachment bytes');
+    expect(readFileSync(task.attachments[1].filePath, 'utf8')).toBe(rawBytes);
     expect(readFileSync(stored, 'utf8')).toBe('TEST attachment bytes');
+    expect(readFileSync(raw, 'utf8')).toBe(rawBytes);
+    // Host serves both in-team attachments byte-for-byte.
+    for (const [attachmentId, bytes] of [['TEST-att', 'TEST attachment bytes'], ['TEST-raw', rawBytes]]) {
+      const read = host.readTaskAttachment(receipt.record.teamId, task, {
+        taskId: 'TEST-task', attachmentId, offset: 0 }) as { base64: string } | null;
+      expect(Buffer.from(read!.base64, 'base64').toString('utf8')).toBe(bytes);
+    }
   });
 
   it('holds a Team whose process is still alive and imports it once the process exits', async () => {

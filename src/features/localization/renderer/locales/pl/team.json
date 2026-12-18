@@ -3441,5 +3441,24 @@
       "objectiveExists": "Ten zespół ma już cel. Najpierw go zamknij lub wyłącz tę opcję.",
       "needsLead": "Potrzebny jest działający zespół i bezpośrednia wiadomość do jego lidera."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Przenoszenie zespołu do Host zostało przerwane",
+    "retryMessage": "Przenoszenie tego zespołu do Host zatrzymało się przed zakończeniem. Spróbować ponownie? Pliki zespołu pozostają bez zmian.",
+    "retryConfirm": "Spróbuj ponownie",
+    "retryCancel": "Zamknij",
+    "outcomeUnknown": "Nie udało się potwierdzić, czy zespół został przeniesiony do Host. Nic nie zostało uruchomione. Otwórz ponownie okno uruchamiania, aby sprawdzić.",
+    "liveProcess": "Tego zespołu nie można jeszcze przenieść do Host: poprzednie uruchomienie może być nadal aktywne, może być otwarte inne okno Agent Teams albo nie udało się sprawdzić działających procesów. Poczekaj, aż zespół zakończy pracę, zamknij inne okna aplikacji i uruchom go ponownie.",
+    "held": {
+      "unsupported": "Tego zespołu nie można przenieść do Host, ponieważ część jego danych nie jest jeszcze obsługiwana. Pliki zespołu pozostają bez zmian.",
+      "invalid": "Tego zespołu nie można przenieść do Host, ponieważ niektóre jego pliki są uszkodzone lub niekompletne. Pliki zespołu pozostają bez zmian.",
+      "sourceChanged": "Pliki zespołu zmieniły się podczas przenoszenia do Host. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz.",
+      "ownerActive": "Host wciąż kończy inną operację dla tego zespołu. Poczekaj chwilę, a następnie ponownie otwórz okno uruchamiania.",
+      "commandUnknown": "Host nie znalazł wcześniejszego przenoszenia tego zespołu. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
+      "sourceUnreadable": "Nie udało się odczytać plików zespołu. Upewnij się, że są dostępne, a następnie ponownie otwórz okno uruchamiania.",
+      "deliveryUnknown": "Ten zespół ma wiadomości między zespołami, których dostarczenie nie zostało potwierdzone, więc nie można go jeszcze przenieść do Host. Pliki zespołu pozostają bez zmian.",
+      "paused": "Przenoszenie tego zespołu do Host jest wstrzymane. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
+      "unknown": "Podczas przenoszenia tego zespołu do Host coś poszło nie tak. Pliki zespołu pozostają bez zmian. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz."
+    }
   }
 }

@@ -3441,5 +3441,24 @@
       "objectiveExists": "Cette équipe a déjà un objectif. Fermez-le d'abord, ou désactivez cette option.",
       "needsLead": "Il faut une équipe en cours d'exécution et un message direct à son lead."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Le transfert de l'équipe vers Host a été interrompu",
+    "retryMessage": "Le transfert de cette équipe vers Host s'est arrêté avant la fin. Réessayer ? Les fichiers de l'équipe restent inchangés.",
+    "retryConfirm": "Réessayer",
+    "retryCancel": "Fermer",
+    "outcomeUnknown": "Impossible de confirmer si l'équipe a été transférée vers Host. Rien n'a été lancé. Rouvrez Lancer pour vérifier.",
+    "liveProcess": "Cette équipe ne peut pas encore être transférée vers Host : son exécution précédente est peut-être encore active, une autre fenêtre Agent Teams est peut-être ouverte, ou les processus en cours n'ont pas pu être vérifiés. Attendez que l'équipe ait terminé, fermez les autres fenêtres de l'application, puis relancez-la.",
+    "held": {
+      "unsupported": "Cette équipe ne peut pas être transférée vers Host, car certaines de ses données ne sont pas encore prises en charge. Les fichiers de l'équipe restent inchangés.",
+      "invalid": "Cette équipe ne peut pas être transférée vers Host, car certains de ses fichiers sont endommagés ou incomplets. Les fichiers de l'équipe restent inchangés.",
+      "sourceChanged": "Les fichiers de l'équipe ont changé pendant son transfert vers Host. Rouvrez Lancer pour réessayer.",
+      "ownerActive": "Host termine encore une autre opération pour cette équipe. Patientez un instant, puis rouvrez Lancer.",
+      "commandUnknown": "Host n'a pas trouvé le transfert précédent de cette équipe. Rouvrez Lancer pour vérifier son état.",
+      "sourceUnreadable": "Impossible de lire les fichiers de l'équipe. Vérifiez qu'ils sont accessibles, puis rouvrez Lancer.",
+      "deliveryUnknown": "Cette équipe a des messages inter-équipes dont la livraison n'est pas confirmée ; elle ne peut donc pas encore être transférée vers Host. Les fichiers de l'équipe restent inchangés.",
+      "paused": "Le transfert de cette équipe vers Host est en pause. Rouvrez Lancer pour vérifier son état.",
+      "unknown": "Un problème est survenu lors du transfert de cette équipe vers Host. Les fichiers de l'équipe restent inchangés. Rouvrez Lancer pour réessayer."
+    }
   }
 }

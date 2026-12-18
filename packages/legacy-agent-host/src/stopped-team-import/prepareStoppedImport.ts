@@ -5,7 +5,7 @@ import { digest, effectId } from '../team/identity.js';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
 import { teamRegistryRecordSchema } from '../team-registry/contracts.js';
 import { importedReferenceTeam, qualifyImportReferences } from './references.js';
-import { safeImportPath, snapshotJson } from './snapshot.js';
+import { isStoppedAttachment, safeImportPath, snapshotJson } from './snapshot.js';
 import type { StoppedTeamSnapshot, StoppedTeamImportRequest } from './contracts.js';
 import type { HostedTeamDefinition } from '../team-registry/definition.js';
 import type { TeamRegistryRecord } from '../team-registry/contracts.js';
@@ -144,20 +144,16 @@ export function prepareStoppedImport(
   for (const file of snapshot.files) {
     if (file.disposition === 'excluded') continue;
     const bytes = Buffer.from(file.base64!, 'base64');
+    const attachment = isStoppedAttachment(file);
     let target: string;
     if (file.category === 'tasks' && file.disposition === 'product')
       target = `tasks/${request.teamName}/${file.path}`;
-    else if (
-      file.category === 'attachments' ||
-      file.category === 'task-attachments' ||
-      (file.category === 'team' && file.path.startsWith('task-attachments/'))
-    )
-      target = `${metadata}/blobs/${file.category}/${file.path}`;
+    else if (attachment) target = `${metadata}/blobs/${file.category}/${file.path}`;
     else if (file.category === 'team' && file.disposition === 'product')
       target = `${team}/${file.path}`;
     else target = `${metadata}/archive/${file.category}/${file.path}`;
     let product =
-      file.disposition === 'product' && file.path.endsWith('.json')
+      file.disposition === 'product' && file.path.endsWith('.json') && !attachment
         ? rewriteBlobs(qualifyImportReferences(snapshotJson(file), snapshot, request.teamName))
         : undefined;
     if (file.category === 'team' && file.path === 'kanban-state.json') {

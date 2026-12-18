@@ -94,6 +94,14 @@ export function readImportBytes(path: string, limit: number): Buffer {
 function isTeamTaskAttachment(category: ImportCategory, path: string): boolean {
   return category === 'team' && path.startsWith('task-attachments/');
 }
+/** User attachment bytes are opaque: never parsed or rewritten, whatever their extension. */
+export function isStoppedAttachment(file: Pick<SnapshotFile, 'category' | 'path'>): boolean {
+  return (
+    file.category === 'attachments' ||
+    file.category === 'task-attachments' ||
+    isTeamTaskAttachment(file.category, file.path)
+  );
+}
 function disposition(category: ImportCategory, path: string): SnapshotFile['disposition'] {
   const name = path.split('/').at(-1)!;
   if (
@@ -150,7 +158,8 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
   return 'excluded';
 }
 function json(file: SnapshotFile): unknown[] {
-  if (file.base64 === undefined || !/\.jsonl?$/.test(file.path)) return [];
+  if (file.base64 === undefined || !/\.jsonl?$/.test(file.path) || isStoppedAttachment(file))
+    return [];
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(
       Buffer.from(file.base64, 'base64')
@@ -341,11 +350,7 @@ function validateProduct(
     }
   const blobs = new Map<string, StoppedTeamSnapshot['blobs'][number]>();
   const attachments = snapshot.files.filter(
-    (file) =>
-      file.disposition !== 'excluded' &&
-      (file.category === 'attachments' ||
-        file.category === 'task-attachments' ||
-        isTeamTaskAttachment(file.category, file.path))
+    (file) => file.disposition !== 'excluded' && isStoppedAttachment(file)
   );
   const visit = (value: unknown, depth = 0): void => {
     if (depth > 64) hold();
