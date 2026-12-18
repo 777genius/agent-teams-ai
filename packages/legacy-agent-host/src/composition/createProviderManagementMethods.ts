@@ -13,7 +13,6 @@ import {
 } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { readOpenCodeCatalog, readOpenCodeRuntimeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
-import { createOpenCodeCatalogDiagnostic } from '../adapters/providers/createClaudeCloseDiagnostic.js';
 import { readOpenCodeV2CatalogLane } from './readOpenCodeV2CatalogLane.js';
 import { createCatalogFailureDiagnostic, type CatalogFailurePhase } from '../diagnostics/catalogFailure.js';
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
