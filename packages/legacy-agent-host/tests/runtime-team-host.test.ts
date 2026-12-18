@@ -30,6 +30,7 @@ import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.j
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { RuntimeOpenPreparation, RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { noteOriginalWrite } from '../dist/adapters/fs/verificationPass.js';
+import { teamAuthorityCounters } from '../dist/diagnostics/teamAuthorityCounters.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamOwner } from '../dist/team/TeamOwner.js';
 import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
@@ -1281,6 +1282,44 @@ test('a synchronous OpenCode observation keeps physical profile proof reads at i
     } finally { fs.renameSync(headerPath + '.TEST-retained', headerPath); }
     assert.deepEqual(readFileSync(headerPath), header);
     assert.equal(context.isCurrent(), false, 'restored bytes cannot revive an observed lost Header');
+  });
+
+test('one OpenCode preparation check acquires the Team authority lock once for all of its Team fences',
+  { timeout: 30000 }, async t => {
+    // Each Team fence of one synchronous check stays a physical boundary of its own (namespace
+    // identities, verification frame); only the lock acquisition and its full census are shared.
+    let fences = 0, measured: Record<'step' | 'member', ReturnType<typeof count>> | undefined;
+    const count = (check: () => void) => {
+      const before = { fences, ...teamAuthorityCounters() };
+      check();
+      const after = teamAuthorityCounters();
+      return { fences: fences - before.fences, locks: after.locks - before.locks, scans: after.scans - before.scans };
+    };
+    const fenced = TeamOwnerStore.prototype.fenced;
+    t.mock.method(TeamOwnerStore.prototype, 'fenced', function <T>(this: TeamOwnerStore, action: () => T): T {
+      fences++;
+      return fenced.call(this, action) as T;
+    });
+    const prepare = PreparedOpenCodeV2MemberBinding.prepare;
+    t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
+      this: typeof PreparedOpenCodeV2MemberBinding, ...args: Parameters<typeof prepare>
+    ) {
+      const { assertPreparationCurrent, assertCurrent } = args[0];
+      assert.ok(assertPreparationCurrent && assertCurrent);
+      measured ??= { step: count(assertPreparationCurrent), member: count(assertCurrent) };
+      return prepare.apply(this, args);
+    });
+    const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+    const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    assert.ok(measured, 'the preparation step was measured');
+    t.diagnostic('authority check: ' + JSON.stringify(measured));
+    assert.ok(measured.step.fences >= 10, 'a preparation step still opens each of its Team fences');
+    assert.equal(measured.step.locks, 1, 'all Team fences of one preparation step share one lock');
+    assert.equal(measured.step.scans, 2, 'one census and one locked owner rescan per step');
+    assert.ok(measured.member.fences >= 2, 'a member check opens its profile and authority fences');
+    assert.equal(measured.member.locks, 1, 'the member check shares one lock');
+    assert.equal(measured.member.scans, 2);
   });
 
 for (const fault of ['base proof', 'effective proof', 'base profile', 'pair reader', 'original reader',
