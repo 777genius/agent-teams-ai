@@ -89,6 +89,24 @@ describe('captured Team readiness in the original launch guard', () => {
   });
 });
 
+describe('captured Team proof renewal', () => {
+  it('renews an expired proof under a new preparation the Host can admit', async () => {
+    vi.useFakeTimers(); const f = mount(); await f.settle();
+    expect(f.output().preparationId).toBe(proof.preparationId);
+    // The Host answers "previous check expired" for a renewal under the same preparation.
+    act(() => { vi.advanceTimersByTime(60_002); });
+    f.render();
+    const renewed = f.output().preparationId;
+    expect(renewed).not.toBe(proof.preparationId);
+    f.render();
+    expect(f.output().preparationId).toBe(renewed);
+    const renewedProof = { ...proof, preparationId: renewed, expiresAt: Date.now() + 60_000 };
+    f.input.checks = [{ providerId: 'anthropic', status: 'ready', details: [], capturedTeamReadiness: renewedProof, capturedTeamDraftSignature: f.output().draftSignature }];
+    f.render();
+    expect(f.output().permits('anthropic', Date.now())).toBe(true);
+  });
+});
+
 describe('diagnostics scope survives only actual current Host evidence', () => {
   const input = { cwd: '/TEST', providerId: 'anthropic' as const, selectedModelIds: ['opus'], selectedModelChecks: [check], limitContext: true };
   it('passes typed successful evidence, never synthesizes it from ready text or cached model results', async () => {
@@ -363,7 +381,8 @@ it.each([false, true])(
       });
       expect(f.output()).not.toBe(initial);
       expect(f.output().permits('anthropic', Date.now())).toBe(false);
-      expect(f.output().permits('codex', Date.now())).toBe(true);
+      // The first expiry renews every check under a new preparation; older proofs no longer apply.
+      expect(f.output().permits('codex', Date.now())).toBe(false);
     }
     const beforeLastExpiry = f.output();
     await act(async () => {
