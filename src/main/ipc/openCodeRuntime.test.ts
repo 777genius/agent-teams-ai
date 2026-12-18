@@ -465,6 +465,16 @@ it('offers the OpenCode V1 install only while the embedded V1 engine has no inst
     version: '1.19.4',
   });
   await expect(f.invoke()).resolves.toEqual({ success: true, data: v1 });
+  // A failed optional CLI discovery keeps the engine status without an install offer.
+  f.getReadinessStatus.mockRejectedValueOnce(new Error('TEST discovery unavailable'));
+  await expect(f.invoke()).resolves.toEqual({ success: true, data: v1 });
+  // A stale configuration is refreshed first; it never gets an install offer beside it.
+  (s.sources.current as ReturnType<typeof vi.fn>).mockImplementation(async () => ({
+    ...v1Summary,
+    nativeGeneration: 'v1',
+    configurationCurrent: false,
+  }));
+  await expect(f.invoke()).resolves.toEqual({ success: true, data: v1 });
   // A selected V1 CLI already owns its update path.
   (s.sources.current as ReturnType<typeof vi.fn>).mockImplementation(async () => ({
     ...v1Summary,
@@ -472,7 +482,7 @@ it('offers the OpenCode V1 install only while the embedded V1 engine has no inst
     cliVersion: '1.19.4',
   }));
   await expect(f.invoke()).resolves.toEqual({ success: true, data: v1 });
-  expect(f.getReadinessStatus).toHaveBeenCalledTimes(2);
+  expect(f.getReadinessStatus).toHaveBeenCalledTimes(3);
   expect(f.install).not.toHaveBeenCalled();
   expectNoSourceMutation(s.sources);
 });

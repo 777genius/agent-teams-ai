@@ -1,9 +1,11 @@
 /** Resolve immutable TEST inputs for one Host OpenCode source-selection Desktop proof; no session is launched. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { assertNativeV1Source } from '../../packages/legacy-agent-host/tests/opencode-v1-version-source.ts';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 
 const repo = resolve(import.meta.dirname, '../..');
 assert.equal(process.platform, 'linux'); assert.equal(process.arch, 'x64');
@@ -15,6 +17,46 @@ async function pin(file: string) {
   const path = await realpath(file), stat = await lstat(path);
   assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size > 0 && stat.size <= 256 * 1024 * 1024);
   return { path, sha256: createHash('sha256').update(await readFile(path)).digest('hex') };
+}
+
+async function boundedRegistryBytes(url: string, limit: number) {
+  const parsed = new URL(url);
+  assert.equal(parsed.protocol, 'https:'); assert.equal(parsed.hostname, 'registry.npmjs.org');
+  const response = await fetch(parsed, { redirect: 'error', signal: AbortSignal.timeout(60000) });
+  assert.ok(response.ok && response.body, 'npm registry read failed');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const bytes of response.body) {
+    size += bytes.byteLength; assert.ok(size <= limit, 'bounded npm registry read');
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The current npm latest V1 native package, with its verified executable digest. */
+async function latestV1(pinned: { version: string; integrity: string; executableSha256: string }) {
+  const tags = JSON.parse((await boundedRegistryBytes('https://registry.npmjs.org/-/package/opencode-ai/dist-tags',
+    1024 * 1024)).toString('utf8')) as { latest?: unknown };
+  const version = tags.latest;
+  assert.ok(typeof version === 'string' && /^1\.\d+\.\d+$/.test(version), 'npm latest OpenCode is a stable V1');
+  if (version === pinned.version)
+    return { version, integrity: pinned.integrity, executableSha256: pinned.executableSha256 };
+  const metadata = JSON.parse((await boundedRegistryBytes('https://registry.npmjs.org/opencode-linux-x64/' +
+    encodeURIComponent(version), 1024 * 1024)).toString('utf8')) as { version?: string; dist?: { integrity?: string; tarball?: string } };
+  assert.equal(metadata.version, version);
+  const integrity = metadata.dist?.integrity ?? '';
+  assert.match(integrity, /^sha512-[A-Za-z0-9+/]+={0,2}$/);
+  const tarball = await boundedRegistryBytes(metadata.dist?.tarball ?? '', 256 * 1024 * 1024);
+  assert.equal('sha512-' + createHash('sha512').update(tarball).digest('base64'), integrity, 'latest V1 tarball integrity');
+  const executable = createHash('sha256');
+  await new Promise<void>((done, fail) => {
+    const tar = spawn('tar', ['-xzOf', '-', 'package/bin/opencode'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    tar.stdout.on('data', (bytes: Buffer) => executable.update(bytes));
+    tar.on('error', fail);
+    tar.on('close', code => code === 0 ? done() : fail(new Error('latest V1 executable extraction failed')));
+    tar.stdin.end(tarball);
+  });
+  return { version, integrity, executableSha256: executable.digest('hex') };
 }
 
 const v1SourceSelection = process.env.OPENCODE_V1_UI_SOURCE_SELECTION_GO === '1';
@@ -140,16 +182,11 @@ try {
     assert.match(rootIntegrity ?? '', /^sha512-[A-Za-z0-9+/]+={0,2}$/);
     const selector = await loadNativeV1InstallSelector(repo, sourceHead);
     const requests: { name: string; version: string | null; sha256: string }[] = [];
-    // Captured Desktop Install/Update resolves npm latest like main; B is that exact release, checked once here.
-    const nextV1 = '1.19.6';
-    const tags = await fetch('https://registry.npmjs.org/-/package/opencode-ai/dist-tags',
-      { redirect: 'error', signal: AbortSignal.timeout(15000) });
-    assert.ok(tags.ok, 'npm dist-tags lookup failed');
-    assert.equal((await tags.json() as { latest?: unknown }).latest, nextV1,
-      'npm latest OpenCode V1 moved; repin the B input and its executable digest');
+    // Desktop Install/Update resolves the exact bootstrap pin, never the moving npm latest tag.
+    assert.equal(DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION, '1.19.5', 'qualified Desktop V1 bootstrap pin');
     const selected = await selector.select('v1', null, [{ packageName: 'opencode-linux-x64' }], async (name, version) => {
       assert.ok(['opencode-ai', 'opencode-linux-x64'].includes(name));
-      assert.equal(version, nextV1, 'only exact pinned V1 metadata reads');
+      assert.equal(version, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION, 'only exact pinned V1 metadata reads');
       assert.ok(requests.length < 8, 'finite original package-selector metadata reads');
       const url = 'https://registry.npmjs.org/' + encodeURIComponent(name) + '/' + encodeURIComponent(version);
       const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
@@ -164,10 +201,10 @@ try {
       const bytes = Buffer.concat(chunks);
       requests.push({ name, version, sha256: createHash('sha256').update(bytes).digest('hex') });
       return JSON.parse(bytes.toString('utf8'));
-    }, nextV1);
+    }, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION);
     assert.equal(selected.generation, 'v1');
     assert.equal(selected.packageName, 'opencode-linux-x64');
-    assert.equal(selected.metadata.version, nextV1, 'only the qualified A1.19.4 to B1.19.6 transition');
+    assert.equal(selected.metadata.version, '1.19.5', 'only the qualified A1.19.4 to B1.19.5 transition');
     assert.match(selected.metadata.dist?.integrity ?? '', /^sha512-[A-Za-z0-9+/]+={0,2}$/);
     const tarball = new URL(selected.metadata.dist!.tarball!);
     assert.equal(tarball.protocol, 'https:'); assert.equal(tarball.hostname, 'registry.npmjs.org');
@@ -181,8 +218,10 @@ try {
     evidence.corepack = { version: '0.36.0', ...corepack };
     evidence.next = { version: selected.metadata.version, packageName: selected.packageName,
       integrity: selected.metadata.dist!.integrity, tarball: tarball.href,
-      executableSha256: 'aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173',
+      executableSha256: '7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c',
       selectorSourceSha256: selector.sourceSha256, selectorBundleSha256: selector.bundleSha256, requests };
+    // Install uses the pin above; Update of the PATH CLI follows npm latest like main, recorded here once per run.
+    evidence.latest = await latestV1(evidence.next as { version: string; integrity: string; executableSha256: string });
   }
   evidence.status = 'READY';
 } catch (error) {

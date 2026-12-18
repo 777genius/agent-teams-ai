@@ -4,8 +4,8 @@ import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from './hostBootstrapVersion
 
 import type { OpenCodeInstallGeneration, OpenCodeRuntimeInstallOptions } from '../../contracts';
 
-/** Resolve the latest stable V1 CLI to exact verified bytes before a fresh install. */
-export const DEFAULT_OPENCODE_V1_INSTALL_VERSION = 'latest';
+/** A first V1 install gets the qualified pin, as on main; updates of an installed V1 follow latest. */
+export const DEFAULT_OPENCODE_V1_INSTALL_VERSION = DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
 
 /** Main captures this target; it is never accepted in renderer install options. */
 export type OpenCodeInstallTarget =
@@ -21,14 +21,16 @@ export const isSupportedDefaultHostOpenCodeVersion = isCanonicalOpenCodeV1Versio
 export function requestedOpenCodeInstallVersion(
   generation: OpenCodeInstallGeneration,
   qualifiedV2Version: string | null,
-  target: OpenCodeInstallTarget
+  target: OpenCodeInstallTarget,
+  freshDefaultV1 = false
 ): string {
   if (target === 'desktop-support')
     throw new Error('Support-only repair cannot select or download a native OpenCode CLI.');
   if (target === 'desktop-bootstrap' && generation === 'v1') {
     return DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
   }
-  if (generation !== 'v2' || target === 'captured-host') return 'latest';
+  if (generation === 'v1') return freshDefaultV1 ? DEFAULT_OPENCODE_V1_INSTALL_VERSION : 'latest';
+  if (target === 'captured-host') return 'latest';
   if (!qualifiedV2Version)
     throw new Error(
       'No compatible OpenCode V2 is qualified for this platform. Install V1 instead.'

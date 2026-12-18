@@ -813,8 +813,10 @@ jobs:
           assert.equal(r.inputs.kind, 'TEST_DESKTOP_V1_SOURCE_INPUTS'); assert.equal(r.inputs.status, 'READY');
           assert.equal(r.inputs.v1.version, '1.19.4');
           assert.equal(r.inputs.v1.sha256, '538fcb1b6408c8d4608822acee19f7ff5b3a3eb3383c0633c4f06170857312a7');
-          assert.equal(r.inputs.next.version, '1.19.6');
-          assert.equal(r.inputs.next.executableSha256, 'aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173');
+          assert.equal(r.inputs.next.version, '1.19.5');
+          assert.equal(r.inputs.next.executableSha256, '7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c');
+          assert.match(r.inputs.latest.version, /^1\.\d+\.\d+$/); assert.notEqual(r.inputs.latest.version, '1.19.4');
+          assert.match(r.inputs.latest.executableSha256, /^[a-f0-9]{64}$/);
           const markers = ['TEST_SOURCE_INSTALL_B', 'TEST_SOURCE_PATH_A', 'TEST_SOURCE_LIVE_A', 'TEST_SOURCE_UPDATE_B'];
           assert.deepEqual(r.businessInputs, markers);
           assert.deepEqual(r.modelObservations.filter(row => row.marker).map(row => row.marker), markers);
@@ -825,7 +827,7 @@ jobs:
           const [install, update] = r.namespaces;
           assert.equal(install.before.installed, true); assert.equal(install.before.source, 'captured-host');
           assert.deepEqual(install.before.maintenance, { generation: 'v1', kind: 'missing' });
-          assert.equal(install.publication.selected.candidate.nativeCli.version, '1.19.6');
+          assert.equal(install.publication.selected.candidate.nativeCli.version, '1.19.5');
           assert.equal(install.publication.selected.candidate.sourceKind, 'app-managed');
           assert.equal(install.teams.length, 1); assert.equal(install.appEpochs.length, 1);
           assert.equal(update.before.source, 'captured-host'); assert.equal(update.before.version, null);
@@ -833,7 +835,7 @@ jobs:
           assert.equal(update.publicationA.selected.candidate.sourceKind, 'path');
           assert.equal(update.publicationA.selected.candidate.nativeCli.version, '1.19.4');
           assert.equal(update.publicationB.selected.candidate.sourceKind, 'app-managed');
-          assert.equal(update.publicationB.selected.candidate.nativeCli.version, '1.19.6');
+          assert.equal(update.publicationB.selected.candidate.nativeCli.version, r.inputs.latest.version);
           assert.equal(update.publicationB.selected.previousRevision, update.publicationA.selected.revision);
           assert.equal(update.teams.length, 2); assert.equal(update.appEpochs.length, 2);
           assert.equal(update.retainedAAfterUpdate.runtime.inputs.length, 2);
