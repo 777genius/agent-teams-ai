@@ -1,14 +1,15 @@
+import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
+
 /**
  * Observation-only call-site samples for hot Main guard phases. One call in SAMPLE_EVERY records
- * the function names of its callers (code identifiers only: a frame without a plain name, such as
- * an anonymous function shown by its file path, becomes `<anon>`), so a stall row can name the
- * path that issued thousands of physical checks without carrying paths, arguments or values.
+ * the function names of its callers (readStackFunctionNames: plain names only, anonymous frames
+ * skipped), so a stall row can name the path that issued thousands of physical checks without
+ * carrying paths, arguments or values. Samples are kept per stall-sampling window only.
  */
 const SAMPLE_EVERY = 64;
 const MAX_SITES = 24;
 const FRAMES = 12;
 const MAX_REPORTED = 3;
-const FRAME_NAME = /^[A-Za-z_$][\w$.<>]{0,79}$/;
 const OTHER = '<other>';
 
 const calls = new Map<string, number>();
@@ -17,20 +18,16 @@ const sites = new Map<string, number>();
 
 function callerNames(): string[] {
   const limit = Error.stackTraceLimit;
-  let stack = '';
+  let error: Error;
   try {
     Error.stackTraceLimit = FRAMES + 3;
-    stack = new Error().stack ?? '';
+    error = new Error();
   } finally {
     Error.stackTraceLimit = limit;
   }
-  return stack
-    .split('\n')
-    .slice(3, 3 + FRAMES)
-    .map((line) => {
-      const name = /^\s*at (?:async )?(\S+)/.exec(line)?.[1] ?? '';
-      return FRAME_NAME.test(name) ? name : '<anon>';
-    });
+  return readStackFunctionNames(error, FRAMES + 3)
+    .filter((name) => name !== 'callerNames' && name !== 'sampleMainCallSite')
+    .slice(0, FRAMES);
 }
 
 /** Count one call of `phase`; every SAMPLE_EVERY-th call also records its callers. */
@@ -47,20 +44,12 @@ export function sampleMainCallSite(phase: string): void {
   }
 }
 
-export function callSiteSnapshot(): Map<string, number> {
-  return new Map(sites);
-}
-
-/** The most sampled call sites since `before`. */
-export function callSiteDelta(
-  before: Map<string, number>
-): { phase: string; frames: string[]; samples: number }[] {
-  const rows: { phase: string; frames: string[]; samples: number }[] = [];
-  for (const [key, total] of sites) {
-    const samples = total - (before.get(key) ?? 0);
-    if (samples <= 0) continue;
+/** The most sampled call sites since the previous take; the window starts empty again. */
+export function takeCallSites(): { phase: string; frames: string[]; samples: number }[] {
+  const rows = [...sites].map(([key, samples]) => {
     const [phase = '', ...frames] = key.split('\n');
-    rows.push({ phase, frames, samples });
-  }
+    return { phase, frames, samples };
+  });
+  sites.clear();
   return rows.sort((a, b) => b.samples - a.samples).slice(0, MAX_REPORTED);
 }

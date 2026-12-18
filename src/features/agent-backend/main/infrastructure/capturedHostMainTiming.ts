@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 
 import { createLogger } from '@shared/utils/logger';
 
-import { callSiteDelta, callSiteSnapshot, sampleMainCallSite } from './capturedHostMainCallSites';
+import { sampleMainCallSite, takeCallSites } from './capturedHostMainCallSites';
 
 import type {
   HostCustodyCall,
@@ -56,15 +56,13 @@ export function observeMainEventLoopStalls(): void {
   if (stallObserver) return;
   let last = performance.now();
   let lastPhases = snapshot();
-  let lastSites = callSiteSnapshot();
   stallObserver = setInterval(() => {
     const now = performance.now();
     const blockedMs = Math.round(now - last - MAIN_STALL_SAMPLE_MS);
     last = now;
-    const since = lastPhases,
-      sitesSince = lastSites;
+    const since = lastPhases;
     lastPhases = snapshot();
-    lastSites = callSiteSnapshot();
+    const callers = takeCallSites();
     if (blockedMs < MAIN_STALL_REPORT_MS || stallRows >= MAX_STALL_ROWS) return;
     stallRows++;
     diagnostic('Main event loop stall', {
@@ -72,7 +70,7 @@ export function observeMainEventLoopStalls(): void {
       uptimeMs: Math.round(process.uptime() * 1000),
       custody: [...new Set(active.values())].slice(0, 8),
       phases: phaseDelta(since),
-      callers: callSiteDelta(sitesSince),
+      callers,
     });
   }, MAIN_STALL_SAMPLE_MS);
   stallObserver.unref?.();
