@@ -28,6 +28,7 @@ import {
 import { createLogger } from '@shared/utils/logger';
 import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
 
+import { timeMainCustodyPort, timeMainPhase } from './capturedHostMainTiming';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import {
   bindMainWindowsRuntimeSources,
@@ -168,7 +169,7 @@ export function readMainWindowsCustodySource(
       )
         continue;
       const parsed = nativeProcessProfileSchema.parse(member);
-      if (!parsed.windowsBroker || parsed.windowsBroker.arch !== process.arch) unavailable();
+      if (parsed.windowsBroker?.arch !== process.arch) unavailable();
       const association = captureWindowsSourceAssociation(kind, member, index);
       const environmentRecipe = captureWindowsEnvironmentRecipe(kind, member);
       selected.push({
@@ -227,7 +228,9 @@ export function captureMainWindowsCustody(
 ): RetainedWindowsCustody | undefined {
   const captured = readMainWindowsCustodySource(profile, retained);
   if (!captured) return;
-  const { source, selected, rawOwner, assertOriginal } = captured;
+  const { source, selected, rawOwner } = captured;
+  // Same physical check on every call; only its Main time is observed.
+  const assertOriginal = timeMainPhase('assert-original', captured.assertOriginal);
   if (captureNativePromptSettings(nativePromptSettings).providers.includes('claude'))
     for (const value of selected)
       if (
@@ -237,7 +240,7 @@ export function captureMainWindowsCustody(
       )
         value.claudePromptSuggestions = true;
   let identityReader: ReturnType<typeof captureExistingHostFingerprintIdentityReader> | undefined;
-  const readFingerprintIdentity = () => {
+  const readFingerprintIdentity = timeMainPhase('read-identity', () => {
     assertOriginal();
     identityReader ??= captureExistingHostFingerprintIdentityReader(
       rawOwner.storageRoot,
@@ -245,7 +248,7 @@ export function captureMainWindowsCustody(
       assertOriginal
     );
     return identityReader.readExisting() ?? unavailable();
-  };
+  });
   const plugin = selected.some((value) => {
     const recipe = value.environmentRecipe;
     return (
@@ -381,6 +384,8 @@ export function captureMainWindowsCustody(
     },
   });
   if (sources) bindMainWindowsRuntimeSources(owner, sources);
+  const attach = owner.attach.bind(owner);
+  owner.attach = (context) => timeMainCustodyPort(attach(context));
   return owner;
 }
 
