@@ -7,7 +7,7 @@ import {
   prepareMainWindowsRuntimeSource,
   prepareMainWindowsRuntimeSourceRecovery,
   prepareMainWindowsRuntimeConfiguration,
-} from '../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources';
+} from '../../src/features/agent-backend/main/infrastructure/capturedWindowsRuntimeSourceOwners';
 import { capturedRuntimeSourceGrant } from '../../src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant';
 import { sameOwner } from '@agent-teams/legacy-agent-host/owned-process';
 import type {

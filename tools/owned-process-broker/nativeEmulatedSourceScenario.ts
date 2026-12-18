@@ -17,7 +17,7 @@ import { readScheduledRunCapture } from '../../packages/legacy-agent-host/dist/c
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
 import { resolveRuntimeRecipe } from '../../packages/legacy-agent-host/dist/composition/runtimeRecipe.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
-import { prepareMainWindowsRuntimeSource } from '../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources';
+import { prepareMainWindowsRuntimeSource } from '../../src/features/agent-backend/main/infrastructure/capturedWindowsRuntimeSourceOwners';
 import { capturedRuntimeSourceGrant } from '../../src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant';
 import { loadDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import { createNativeGateEvents } from './nativeGateEvents';
