@@ -18,8 +18,10 @@ export function applyGoalControl(goal: GoalRecord, control: GoalControl, ready: 
     // Close only dismisses a goal that no longer works on its own. An active one is stopped first.
     if (goal.disposition === 'finalizing' || (goal.disposition === 'accepted' && !goal.published))
       throw new TeamOwnerError('hold');
+    if (goal.disposition === 'active' && !exhausted(goal)) throw new TeamOwnerError('invalid');
+    // The original human request must reach Runtime's final state before a successor may start.
+    if (!ready) throw new TeamOwnerError('hold');
     if (goal.disposition === 'active') {
-      if (!exhausted(goal)) throw new TeamOwnerError('invalid');
       goal.reason = goalExpired(goal) ? 'deadline-reached' : 'attempt-limit-reached';
       goal.disposition = 'stopped';
     }

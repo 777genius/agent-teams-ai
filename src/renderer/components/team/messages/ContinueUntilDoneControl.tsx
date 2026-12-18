@@ -231,7 +231,12 @@ export const AutonomousGoalStatusNotice = ({
       if (refused) original.current = null;
       if (current() || !refused)
         setError(
-          refused ? t('autonomousGoal.errors.refused') : t('autonomousGoal.errors.unconfirmed')
+          refused
+            ? t('autonomousGoal.errors.refused')
+            : request.action === 'close'
+              ? // The Host holds Close until the original request is delivered and finished.
+                t('autonomousGoal.errors.closeWaiting')
+              : t('autonomousGoal.errors.unconfirmed')
         );
     } finally {
       active.current = false;

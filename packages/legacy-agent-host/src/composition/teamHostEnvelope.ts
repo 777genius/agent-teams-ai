@@ -350,7 +350,7 @@ function projectTeamHostReadNow(
                 ...goal,
                 canResume:
                   goal.canResume === true &&
-                  !!runtime?.goalReadyForResume(selected.definition.binding.teamId),
+                  !!runtime?.goalReadyFor(selected.definition.binding.teamId, 'resume', selected.owner.goals),
               },
             }
           : {}),

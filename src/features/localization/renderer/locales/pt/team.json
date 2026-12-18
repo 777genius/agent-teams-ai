@@ -3426,7 +3426,8 @@
       "refreshFailed": "Não foi possível atualizar o status da equipe. Tente novamente.",
       "appliedRefreshFailed": "A alteração foi aplicada, mas o status da equipe não pôde ser atualizado.",
       "refused": "Não foi possível aplicar a alteração. Atualize o status antes de tentar novamente.",
-      "unconfirmed": "A alteração não foi confirmada. Verifique a solicitação original antes de fazer outra alteração."
+      "unconfirmed": "A alteração não foi confirmada. Verifique a solicitação original antes de fazer outra alteração.",
+      "closeWaiting": "O fechamento ainda não foi confirmado. Se a solicitação original ainda estiver sendo enviada ou processada, aguarde terminar e verifique novamente."
     },
     "restriction": {
       "restoreOriginal": "Restaure o objetivo original sem alterações para verificar a entrega.",

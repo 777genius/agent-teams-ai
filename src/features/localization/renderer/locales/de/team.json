@@ -3426,7 +3426,8 @@
       "refreshFailed": "Der Teamstatus konnte nicht aktualisiert werden. Versuche es erneut.",
       "appliedRefreshFailed": "Die Änderung wurde übernommen, aber der Teamstatus konnte nicht aktualisiert werden.",
       "refused": "Die Änderung konnte nicht übernommen werden. Aktualisiere den Status, bevor du es erneut versuchst.",
-      "unconfirmed": "Die Änderung ist nicht bestätigt. Prüfe die ursprüngliche Anfrage, bevor du eine weitere Änderung machst."
+      "unconfirmed": "Die Änderung ist nicht bestätigt. Prüfe die ursprüngliche Anfrage, bevor du eine weitere Änderung machst.",
+      "closeWaiting": "Das Schließen ist noch nicht bestätigt. Wenn die ursprüngliche Anfrage noch gesendet oder bearbeitet wird, warte, bis sie fertig ist, und prüfe dann erneut."
     },
     "restriction": {
       "restoreOriginal": "Stelle das unveränderte ursprüngliche Ziel wieder her, um seine Zustellung zu prüfen.",

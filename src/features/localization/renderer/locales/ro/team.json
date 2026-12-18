@@ -3426,7 +3426,8 @@
       "refreshFailed": "Starea echipei nu a putut fi reîmprospătată. Încearcă din nou.",
       "appliedRefreshFailed": "Modificarea a fost aplicată, dar starea echipei nu a putut fi reîmprospătată.",
       "refused": "Modificarea nu a putut fi aplicată. Reîmprospătează starea înainte de a încerca din nou.",
-      "unconfirmed": "Modificarea nu este confirmată. Verifică cererea inițială înainte de a face altă modificare."
+      "unconfirmed": "Modificarea nu este confirmată. Verifică cererea inițială înainte de a face altă modificare.",
+      "closeWaiting": "Închiderea nu este încă confirmată. Dacă cererea inițială încă se trimite sau se procesează, așteaptă să se termine, apoi verifică din nou."
     },
     "restriction": {
       "restoreOriginal": "Restaurează obiectivul inițial nemodificat pentru a-i verifica livrarea.",

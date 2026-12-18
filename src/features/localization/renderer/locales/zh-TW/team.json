@@ -3878,7 +3878,8 @@
       "refreshFailed": "無法重新整理團隊狀態。請再試一次。",
       "appliedRefreshFailed": "變更已套用，但無法重新整理團隊狀態。",
       "refused": "無法套用此變更。請先重新整理狀態再試一次。",
-      "unconfirmed": "變更尚未確認。進行其他變更前，請先檢查原始請求。"
+      "unconfirmed": "變更尚未確認。進行其他變更前，請先檢查原始請求。",
+      "closeWaiting": "關閉尚未確認。如果原始請求仍在傳送或處理中，請等待其完成後再檢查。"
     },
     "restriction": {
       "restoreOriginal": "請還原未修改的原始目標以檢查其傳送情況。",

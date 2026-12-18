@@ -478,8 +478,7 @@ export function createTeamHost(
             const value = selected.owner.goals.control(
               profile.principalId,
               control,
-              payload.action === 'resume' &&
-                !!runtime?.goalReadyForResume(selected.definition.binding.teamId)
+              !!runtime?.goalReadyFor(selected.definition.binding.teamId, payload.action, selected.owner.goals)
             );
             runtime?.kick();
             return { ok: true, value: json(value) };

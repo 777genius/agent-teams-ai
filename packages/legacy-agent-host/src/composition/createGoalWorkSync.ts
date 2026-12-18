@@ -9,6 +9,8 @@ import { readGoalProgressEvidence } from './readGoalProgressEvidence.js';
 import { captureGoalCompletionEvidence } from './captureGoalCompletionEvidence.js';
 import { assertGoalWorkspaceIsolation } from './assertGoalWorkspaceIsolation.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
+import type { TeamGoals } from '../team/TeamGoals.js';
+import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { RuntimeBinding, RuntimeInput, RuntimeSessionRecord } from '../runtime/contracts.js';
 import type { ImmutableDelivery, TeamRuntimeDeliveryPort } from '../team/contracts.js';
@@ -84,6 +86,20 @@ export function createGoalWorkSync(options: {
     const entries = teamEntries(teamId), goal = entries[0]?.team.owner.goals.snapshot();
     return !!goal && entries.every(entry => entry.binding.runId === goal.rootBinding.runId) &&
       entries.some(entry => entry.binding.memberId === goal.rootBinding.memberId && originalGoalLead(entry, goal));
+  }
+
+  /** Resume needs the original lead. Close needs the original human request settled first,
+   * otherwise a successor goal would refuse its still-queued delivery. */
+  function readyFor(teamId: string, action: string, goals: Pick<TeamGoals, 'rootIntake'>): boolean {
+    if (action === 'resume') return readyForResume(teamId);
+    if (action !== 'close') return false;
+    try {
+      const root = goals.rootIntake();
+      if (!root?.admitted) return true;
+      const input = options.readRuntime(root.binding).record?.inputs
+        .find(row => row.intent.inputId === root.inputId);
+      return !!input && settledRuntimeInput(input);
+    } catch { return false; } // An unreadable original keeps Close on hold, never drops it.
   }
 
   function originalGoalLead(entry: MemberEntry, goal: GoalRecord,
@@ -340,7 +356,7 @@ export function createGoalWorkSync(options: {
     goals.markAttention(attention ?? waiting);
   }
 
-  return { available, intake, readyForResume, authorizeWorkspace,
+  return { available, intake, readyForResume, readyFor, authorizeWorkspace,
     settle(team: HostedTeam): Promise<void> {
       const key = team.definition.binding.teamId, current = running.get(key);
       if (current) return current;

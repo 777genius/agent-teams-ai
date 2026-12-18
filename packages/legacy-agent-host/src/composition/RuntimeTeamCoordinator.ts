@@ -517,8 +517,8 @@ export class RuntimeTeamCoordinator {
   goalAvailable(teamId: string): boolean {
     return this.goalWorkSync.available(teamId);
   }
-  goalReadyForResume(teamId: string): boolean {
-    return this.goalWorkSync.readyForResume(teamId);
+  goalReadyFor(teamId: string, action: string, goals: import('../team/TeamGoals.js').TeamGoals): boolean {
+    return this.goalWorkSync.readyFor(teamId, action, goals);
   }
 
   readLaunchAdmission(teamId: string, launchId: string, commandId: string) {

@@ -163,6 +163,24 @@ export class TeamGoals {
     return this.reads.objective();
   }
 
+  /** The original human request of the current goal. Close waits until Runtime settles it. */
+  rootIntake(): { inputId: string; binding: RuntimeMemberBinding; admitted: boolean } | undefined {
+    return this.options.store.fenced(() => {
+      const goal = this.state().autonomousGoal;
+      if (!goal) return undefined;
+      const root = readProductCommand(this.options.store, goal.rootCommandId);
+      const deliveryId = root?.effects.deliveryId;
+      const intent =
+        deliveryId && this.options.store.read<DeliveryIntent>(`outbox/${deliveryId}.json`);
+      if (!intent) throw new TeamOwnerError('hold');
+      return {
+        inputId: intent.inputId,
+        binding: memberBinding(intent.binding),
+        admitted: intent.phase !== 'not_admitted',
+      };
+    });
+  }
+
   /** Immutable original association remains readable after expiry, Stop or finalization. */
   association(raw: ImmutableDelivery): GoalAssociation | undefined {
     return this.options.store.fenced(() => {
@@ -375,7 +393,7 @@ export class TeamGoals {
     // Mutating an already scoped task keeps its notification provenance even for human review.
     if ('taskId' in command.payload) {
       const goal = this.state().autonomousGoal;
-      if (goal && this.taskIds(goal).has(command.payload.taskId))
+      if (goal && !goal.closed && this.taskIds(goal).has(command.payload.taskId))
         return { goalId: goal.goalId, revision: goal.revision, kind: 'task' };
     }
     return undefined;
@@ -550,6 +568,11 @@ export class TeamGoals {
     });
   }
 
+  /**
+   * `ready` is the composition's proof for the action: the original lead for Resume, the settled
+   * original human request for Close. Replays read the current goal only: once a successor goal
+   * replaced a closed one, an old control receipt is gone and its replay is a conflict.
+   */
   control(principalId: string, control: GoalControl, ready = false): GoalStatus {
     validateGoalControl(control);
     return this.options.store.fenced(() => {

@@ -3939,7 +3939,8 @@
       "refreshFailed": "Team status could not be refreshed. Try again.",
       "appliedRefreshFailed": "The change was applied, but team status could not be refreshed.",
       "refused": "The change could not be applied. Refresh the current status before trying again.",
-      "unconfirmed": "The change is not confirmed. Check the original request before making another change."
+      "unconfirmed": "The change is not confirmed. Check the original request before making another change.",
+      "closeWaiting": "Close is not confirmed yet. If the original request is still being sent or worked on, wait for it to finish, then check again."
     },
     "restriction": {
       "restoreOriginal": "Restore the unchanged original objective to check its delivery.",

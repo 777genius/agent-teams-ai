@@ -3426,7 +3426,8 @@
       "refreshFailed": "Impossibile aggiornare lo stato del team. Riprova.",
       "appliedRefreshFailed": "La modifica è stata applicata, ma non è stato possibile aggiornare lo stato del team.",
       "refused": "Impossibile applicare la modifica. Aggiorna lo stato prima di riprovare.",
-      "unconfirmed": "La modifica non è confermata. Controlla la richiesta originale prima di fare un'altra modifica."
+      "unconfirmed": "La modifica non è confermata. Controlla la richiesta originale prima di fare un'altra modifica.",
+      "closeWaiting": "La chiusura non è ancora confermata. Se la richiesta originale è ancora in invio o in lavorazione, attendi che finisca e poi controlla di nuovo."
     },
     "restriction": {
       "restoreOriginal": "Ripristina l'obiettivo originale senza modifiche per verificarne la consegna.",

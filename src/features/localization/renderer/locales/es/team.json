@@ -3426,7 +3426,8 @@
       "refreshFailed": "No se pudo actualizar el estado del equipo. Inténtalo de nuevo.",
       "appliedRefreshFailed": "El cambio se aplicó, pero no se pudo actualizar el estado del equipo.",
       "refused": "No se pudo aplicar el cambio. Actualiza el estado antes de volver a intentarlo.",
-      "unconfirmed": "El cambio no está confirmado. Comprueba la solicitud original antes de hacer otro cambio."
+      "unconfirmed": "El cambio no está confirmado. Comprueba la solicitud original antes de hacer otro cambio.",
+      "closeWaiting": "El cierre aún no está confirmado. Si la solicitud original todavía se está enviando o procesando, espera a que termine y vuelve a comprobarlo."
     },
     "restriction": {
       "restoreOriginal": "Restaura el objetivo original sin cambios para comprobar su entrega.",

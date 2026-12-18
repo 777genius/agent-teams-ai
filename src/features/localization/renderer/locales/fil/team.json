@@ -3426,7 +3426,8 @@
       "refreshFailed": "Hindi ma-refresh ang status ng team. Subukang muli.",
       "appliedRefreshFailed": "Nailapat ang pagbabago, pero hindi ma-refresh ang status ng team.",
       "refused": "Hindi mailapat ang pagbabago. I-refresh ang status bago subukang muli.",
-      "unconfirmed": "Hindi pa kumpirmado ang pagbabago. Suriin ang orihinal na request bago gumawa ng ibang pagbabago."
+      "unconfirmed": "Hindi pa kumpirmado ang pagbabago. Suriin ang orihinal na request bago gumawa ng ibang pagbabago.",
+      "closeWaiting": "Hindi pa kumpirmado ang pagsasara. Kung ipinapadala o ginagawa pa ang orihinal na request, hintaying matapos ito, saka suriin muli."
     },
     "restriction": {
       "restoreOriginal": "Ibalik ang hindi binagong orihinal na layunin para suriin ang pagpapadala nito.",
