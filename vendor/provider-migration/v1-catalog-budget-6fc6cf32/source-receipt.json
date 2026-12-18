@@ -30,38 +30,41 @@
     {
       "file": "provider-v1-stale-socket-read.patch",
       "sha256": "368faba9a20e118f72a9e1acbd4324b367ca5eac4ecfc983f110c43f53bcde15"
+    },
+    {
+      "file": "provider-v1-catalog-budget.patch",
+      "sha256": "edfec434f7daf57ab0c5cbf913e7e03309635ef99bf41f952542c8350c1a2521"
     }
   ],
-  "artifactSha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd",
-  "qualification": "pnpm check passed on linux-x64 Node24.21.0/pnpm11.18.0: both builds/typechecks,651 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive. stale-socket-read, client-read-recovery and v1-wire-recovery also passed on linux-x64 Node26.12.1; stale-socket-read passed 10/10 on linux-x64 Node24.21.0 sharing one core with a busy loop and 10/10 on darwin-arm64 Node26.11.0, and failed on the six-patch base on both",
+  "artifactSha256": "6fc6cf3246cee3b2eb71592e22b507f48915d27cd648864fe78249b969ecccd2",
+  "qualification": "pnpm check passed on linux-x64 Node24.21.0/pnpm11.18.0: both builds/typechecks,655 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive. catalog-read-budget fails on the seven-patch base with the metadata token budget and passes with this patch; a real OpenCode 1.19.4 /provider response (327 providers, 9853 models) measured 8166834 bytes, 978529 JSON tokens, depth 9",
   "normalPack": true,
   "packedJsPatched": false,
   "toolchain": {
     "node": "24.21.0",
     "pnpm": "11.18.0"
   },
-  "sourceManifestSha256": "7cb40c97093f11cbf5ed78e61fd807a80255b25677c02bf840b7d49fcfe63e25",
+  "sourceManifestSha256": "cc7f930b0d20f8c01631401f16354e1ff453e08c148282c04f8cd319f5020514",
   "packages": {
     "provider-implementations": {
       "file": "agent-teams-provider-implementations-0.0.0.tgz",
-      "sha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd",
-      "bytes": 198436
+      "sha256": "6fc6cf3246cee3b2eb71592e22b507f48915d27cd648864fe78249b969ecccd2",
+      "bytes": 198711
     }
   },
   "payloadDelta": [
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.d.ts",
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.js",
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.js",
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.d.ts",
-    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.js"
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/OpenCodeBoundedHttpResponse.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/OpenCodeBoundedHttpResponse.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/catalog-operations.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.d.ts"
   ],
   "supersedes": {
-    "directory": "v1-read-timeout-bd7483eb",
-    "artifactSha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5"
+    "directory": "v1-stale-read-8adac8b1",
+    "artifactSha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd"
   },
   "sourceReplay": {
-    "matchedTrackedFiles": 279,
+    "matchedTrackedFiles": 280,
     "mismatches": []
   },
-  "observedAt": "2026-12-17T21:55:00+00:00"
+  "observedAt": "2026-12-18T05:40:00+00:00"
 }

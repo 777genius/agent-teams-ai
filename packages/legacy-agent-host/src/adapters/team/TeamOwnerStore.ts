@@ -14,14 +14,21 @@ import {
 import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 
 import { beginModelReadinessNamespaceTiming } from '../../diagnostics/modelReadinessTiming.js';
+import {
+  noteTeamAuthorityLock,
+  noteTeamNamespaceScan,
+} from '../../diagnostics/teamAuthorityCounters.js';
 import { TeamOwnerError } from '../../team/contracts.js';
 import { digest, safeSegment } from '../../team/identity.js';
 
 import type { TeamStore } from '../../team/ports.js';
-import { withTeamFileFence, writeTeamJson } from './ControllerAdapter.js';
+import { withTeamFileFence, withTeamFileLock, writeTeamJson } from './ControllerAdapter.js';
 import {
   noteOriginalWrite,
+  noteVerificationFailure,
   passObservation,
+  verificationFence,
+  verificationInterval,
   withVerificationFrame,
 } from '../fs/verificationPass.js';
 
@@ -116,6 +123,27 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
 
 const namespaceWalks = {};
 
+/**
+ * Team authority locks this process holds, by namespace, shared by every store of that namespace.
+ * `holds` are the snapshots of open authority holds (TeamOwnerStore.holdAuthority); `bodies`
+ * counts fence bodies running under a lock a store acquired itself.
+ */
+const holds = new Map<string, { snapshot: NamespaceSnapshot }>();
+const bodies = new Map<string, number>();
+
+function synchronousHold<T>(value: T): T {
+  // A thenable result means `run` did not finish synchronously.
+  const result: unknown = value;
+  if (
+    ((typeof result === 'object' && result !== null) || typeof result === 'function') &&
+    typeof (result as { then?: unknown }).then === 'function'
+  ) {
+    void Promise.resolve(value).catch(() => undefined);
+    throw new TeamOwnerError('hold');
+  }
+  return value;
+}
+
 export class TeamOwnerStore implements TeamStore {
   readonly directory: string;
   private readonly teamName: string;
@@ -159,6 +187,23 @@ export class TeamOwnerStore implements TeamStore {
       this.validateCurrentNamespace();
       return withVerificationFrame(action);
     }
+    const hold = holds.get(this.namespaceKey);
+    if (hold) {
+      // The lock is already held by an authority hold: this fence is the same boundary as one that
+      // acquires the lock, minus the acquisition. Its namespace check is the nested one against the
+      // hold's snapshot (fresh identities of every observed directory, a census on any change), and
+      // its body still starts without the outer pass (verificationFence).
+      let snapshot: NamespaceSnapshot;
+      try {
+        snapshot = this.validateNamespace(hold.snapshot, true);
+      } catch (error) {
+        // This check runs before the fence boundary: its refusal still ends every shared verdict.
+        noteVerificationFailure();
+        throw error;
+      }
+      hold.snapshot = snapshot;
+      return verificationFence(() => this.body(snapshot, action, hold));
+    }
     // Full preflight remains before lock publication. Lock-owned changes rescan
     // only the owner directory; other Team/Tasks changes trigger a full census.
     // Outside ancestors keep fresh identity checks without treating sibling churn as an owned-tree change.
@@ -166,19 +211,83 @@ export class TeamOwnerStore implements TeamStore {
     return withTeamFileFence(
       join(this.directory, 'authority'),
       () => {
-        const snapshot = this.validateNamespace(preflight, true);
-        const previous = this.activeNamespaceSnapshot;
-        this.activeNamespaceSnapshot = snapshot;
-        this.fenceDepth++;
+        noteTeamAuthorityLock();
+        const key = this.namespaceKey;
+        bodies.set(key, (bodies.get(key) ?? 0) + 1);
         try {
-          return withVerificationFrame(action);
+          return this.body(this.validateNamespace(preflight, true), action);
         } finally {
-          this.fenceDepth--;
-          this.activeNamespaceSnapshot = previous;
+          const left = bodies.get(key)! - 1;
+          if (left) bodies.set(key, left);
+          else bodies.delete(key);
         }
       },
       { createParent: false }
     );
+  }
+
+  /**
+   * Hold this Team's authority lock for one synchronous check: every Team fence of this namespace
+   * inside `run` (through any store) joins the held lock instead of acquiring it again. Each such
+   * fence stays a boundary of its own: its body starts without the outer verification pass, opens
+   * its own verification frame and checks the namespace identities again (a full census on any
+   * change). The hold shares no observation or verdict: it opens no pass and no frame, bounds the
+   * memo of an enclosing pass on both sides and ends when `run` returns or throws. `run` must be
+   * synchronous. Inside a fence body or another hold of this namespace it only runs `run`.
+   *
+   * Inside a fence body of another store of this namespace (`bodies`) it also only runs `run`: a
+   * fence of this store there finds no hold, tries the non-reentrant lock that body holds and is
+   * refused after the acquisition timeout, as before. The namespace key is the exact `root` and
+   * Team name strings. A differently spelled alias of the same directory (case on NTFS or APFS,
+   * 8.3 names) never joins: its fence waits for the lock and is refused, which fails closed.
+   */
+  holdAuthority<T>(run: () => T): T {
+    const key = this.namespaceKey;
+    if (this.fenceDepth || holds.has(key) || bodies.has(key)) return run();
+    try {
+      const preflight = this.validateNamespace();
+      return withTeamFileLock(
+        join(this.directory, 'authority'),
+        () => {
+          noteTeamAuthorityLock();
+          holds.set(key, { snapshot: this.validateNamespace(preflight, true) });
+          verificationInterval();
+          try {
+            return synchronousHold(run());
+          } finally {
+            holds.delete(key);
+            verificationInterval();
+          }
+        },
+        { createParent: false }
+      );
+    } catch (error) {
+      // A refusal of the hold itself, before any pass of `run`, still ends every shared verdict.
+      noteVerificationFailure();
+      throw error;
+    }
+  }
+
+  private get namespaceKey(): string {
+    return this.root + '\0' + this.teamName;
+  }
+
+  private body<T>(
+    snapshot: NamespaceSnapshot,
+    action: () => T,
+    hold?: { snapshot: NamespaceSnapshot }
+  ): T {
+    const previous = this.activeNamespaceSnapshot;
+    this.activeNamespaceSnapshot = snapshot;
+    this.fenceDepth++;
+    try {
+      return withVerificationFrame(action);
+    } finally {
+      this.fenceDepth--;
+      // Later fences of a hold compare against the latest identities this body observed.
+      if (hold && this.activeNamespaceSnapshot) hold.snapshot = this.activeNamespaceSnapshot;
+      this.activeNamespaceSnapshot = previous;
+    }
   }
 
   private validateCurrentNamespace(): void {
@@ -269,6 +378,7 @@ export class TeamOwnerStore implements TeamStore {
             return { ...previous, lockHeld };
           }
           timing?.tree();
+          noteTeamNamespaceScan();
           const ownerDirectories = scanDirectoryTree(this.directory, true);
           assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
           const outsideDirectories = previous.directories.filter(row => !isOwnerPath(row.path));
@@ -328,6 +438,7 @@ export class TeamOwnerStore implements TeamStore {
           }
         }
       };
+      noteTeamNamespaceScan();
       directoryPath(this.directory, true);
       directoryPath(tasks);
       timing?.tree();

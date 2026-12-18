@@ -502,10 +502,10 @@ try {
   proof.counts.refreshClicks++;
   await ui.click(surface + ' button', 'explicit original metadata Refresh', 'Refresh');
   proof.readError = await ui.waitRead('(() => { const surface=document.querySelector(' + desktopJsLiteral(surface) + ');' +
-    'if(!surface)return null; const errors=[...surface.querySelectorAll(\'[role="alert"] p\')].map(node=>node.textContent?.trim())' +
-    '.filter(text=>text==="Host team read unavailable"||text==="Host teams unavailable");' +
+    'if(!surface)return null; const errors=[...surface.querySelectorAll(\'[role="alert"][data-host-state]\')].map(node=>node.getAttribute("data-host-state"))' +
+    '.filter(state=>state==="host-unavailable");' +
     'const buttons=[...surface.querySelectorAll("button")]; if(errors.length!==1||!buttons.some(b=>b.textContent.trim()==="Refresh"&&!b.disabled)' +
-    '||!buttons.some(b=>b.textContent.trim()==="Retry"&&!b.disabled))return null;return errors[0];})()',
+    '||!buttons.some(b=>b.textContent.trim()==="Restart"&&!b.disabled))return null;return errors[0];})()',
   'genuine closed Host read marker with separate controls', remaining());
   const retainedRows = await ui.waitRead('(() => { const rows=[' +
     original.rows.map(row => processOwner(row)).join(',') +
@@ -543,7 +543,7 @@ try {
   };
   publishRetryUi();
   proof.counts.retryClicks++;
-  await ui.click(surface + ' button', 'explicit product Retry once', 'Retry');
+  await ui.click(surface + ' button', 'explicit product Retry once', 'Restart');
   recordRetryUi('clickReturnedMs');
   const successorWriter = await poll(async () => {
     const writer = readWriter();
@@ -562,7 +562,7 @@ try {
     'const b=[...s.querySelectorAll("button")];refresh="absent";' +
     'const ready=b.some(x=>{if(x.textContent.trim()!=="Refresh")return false;if(!firstRefresh)firstRefresh=x;' +
     'const enabled=!x.disabled;refresh=enabled?"enabled":"disabled";return enabled;})' +
-    '&&!(retryPresent=b.some(x=>x.textContent.trim()==="Retry"))&&!(alertPresent=!!s.querySelector(\'[role="alert"]\'));' +
+    '&&!(retryPresent=b.some(x=>x.textContent.trim()==="Restart"))&&!(alertPresent=!!s.querySelector(\'[role="alert"]\'));' +
     'let firstRefreshBusy=null;try{if(firstRefresh){const busy=firstRefresh.getAttribute("aria-busy");' +
     'firstRefreshBusy=busy==="true"?true:busy==="false"?false:null;}}catch{}' +
     'return {surfacePresent:true,refresh,firstRefreshBusy,retryPresent,alertPresent,ready};})()',

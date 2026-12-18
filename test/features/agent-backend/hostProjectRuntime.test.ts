@@ -99,6 +99,30 @@ function fixture() {
 }
 
 describe('logical Host runtime controls retain original physical histories', () => {
+  it('reports a stopped Host family as not running and refuses Stop before any dispatch', async () => {
+    const f = fixture();
+    const standalone: BackendConnectionSnapshot['bindings'][number] = {
+      handle: { handleId: 'TEST-other' }, label: 'TEST other', members: [],
+      ownerResourceRef: 'TEST-other-owner', teamResourceRef: 'TEST-other-ref',
+    };
+    f.launches.set('TEST-other', { ...f.launches.get(f.children[1])!, launchId: 'TEST-launch-other' });
+    f.sessions.set('TEST-other', structuredClone(f.sessions.get(f.children[1])!));
+    f.bindings.push(standalone);
+    for (const binding of f.bindings)
+      if (binding.handle.handleId !== 'TEST-other') binding.hostState = 'host-unavailable';
+    // Another owner's team keeps its real status; the stopped family is never Running.
+    expect(await f.api.aliveList()).toEqual([hostTeamSelectionKey('TEST-other')]);
+    expect(f.events.some(event => !event.endsWith(':TEST-other'))).toBe(false);
+    const stopped = { code: 'host-unavailable', outcome: 'not-dispatched' };
+    await expect(f.api.stop(f.key)).rejects.toMatchObject(stopped);
+    await expect(f.api.processAlive(f.key)).rejects.toMatchObject(stopped);
+    expect(f.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
+    // After the explicit restart the same Stop reaches the Host normally.
+    for (const binding of f.bindings) delete binding.hostState;
+    await f.api.stop(f.key);
+    expect(f.events.filter(event => event.startsWith('runtime.stop:'))).toHaveLength(2);
+  });
+
   it('folds child liveness into the logical selection without inventing a logical native run', async () => {
     const f = fixture();
     f.sessions.get(f.children[0])!.attached = false;

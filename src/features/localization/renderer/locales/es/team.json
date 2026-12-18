@@ -442,6 +442,12 @@
       "title": "No se pudo confirmar la detención",
       "message": "No se recibió respuesta del entorno de ejecución. Actualiza el estado del equipo antes de volver a intentarlo."
     },
+    "hostUnavailable": {
+      "title": "El servicio de equipos en segundo plano se detuvo",
+      "message": "Pulsa «Reiniciar» para recuperarlo. Los equipos no se reanudan solos: vuelve a iniciarlos después del reinicio. Los agentes iniciados antes pueden seguir terminando su trabajo.",
+      "restart": "Reiniciar",
+      "restartFailed": "No se pudo reiniciar el servicio en segundo plano. Inténtalo de nuevo o reinicia la aplicación."
+    },
     "invalidTab": "Tapa de equipo inválido",
     "kanbanSafeData": "Failed to fully load kanban. Mostrando datos seguros.",
     "loadFailed": "Failed to load team",
@@ -3427,7 +3433,7 @@
       "appliedRefreshFailed": "El cambio se aplicó, pero no se pudo actualizar el estado del equipo.",
       "refused": "No se pudo aplicar el cambio. Actualiza el estado antes de volver a intentarlo.",
       "unconfirmed": "El cambio no está confirmado. Comprueba la solicitud original antes de hacer otro cambio.",
-      "closeWaiting": "El cierre aún no está confirmado. Si la solicitud original todavía se está enviando o procesando, espera a que termine y vuelve a comprobarlo."
+      "closeWaiting": "El cierre espera a que termine la solicitud original. Si el equipo está detenido y la solicitud aún no le ha llegado, inicia el equipo para que se entregue y vuelve a comprobarlo."
     },
     "restriction": {
       "restoreOriginal": "Restaura el objetivo original sin cambios para comprobar su entrega.",

@@ -1,3 +1,5 @@
+import { HostTeamOperationError } from './taskSubmission';
+
 import type { BackendHandle } from './index';
 import type { TeamReadUnavailable } from '@shared/types/team';
 
@@ -42,8 +44,37 @@ export interface BackendConnectionSnapshot {
     ownerResourceRef?: string;
     projectContextMode?: 'shared' | 'per_project';
     projectContext?: { logicalHandleId: string; projectPath: string; workContextId: string };
+    /**
+     * The owner's Host process closed unexpectedly. Its runtime state is unknown until the user
+     * explicitly restarts it; this is display state only and grants no dispatch authority.
+     */
+    hostState?: 'host-unavailable';
     members: { memberId: string; label: string }[];
   }[];
+}
+
+const HOST_UNAVAILABLE = 'host-unavailable';
+/** Stable marker kept by every renderer error wrapper that preserves the original message. */
+const HOST_UNAVAILABLE_MESSAGE = 'Host team operation host-unavailable (not-dispatched)';
+
+export function isHostUnavailableBinding(binding: { hostState?: string }): boolean {
+  return binding.hostState === HOST_UNAVAILABLE;
+}
+
+/** Pre-dispatch refusal: nothing was sent to the stopped Host. */
+export function hostUnavailableError(): HostTeamOperationError {
+  return new HostTeamOperationError(
+    HOST_UNAVAILABLE,
+    'not-dispatched',
+    undefined,
+    HOST_UNAVAILABLE_MESSAGE
+  );
+}
+
+export function isHostUnavailableError(error: unknown): boolean {
+  const message =
+    typeof error === 'string' ? error : error instanceof Error ? error.message : undefined;
+  return message?.includes(HOST_UNAVAILABLE_MESSAGE) === true;
 }
 
 /**

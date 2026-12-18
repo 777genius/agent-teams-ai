@@ -44,12 +44,14 @@ import {
   acceptCapturedHostFrame,
   isHostProtocolRecord as isRecord,
 } from './acceptCapturedHostFrame';
+import { capturedHostEnded } from './CapturedHostClientState';
 import { CapturedHostNotificationBuffer } from './CapturedHostNotificationBuffer';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import { captureReviewFlowDefaultsEnvironment } from './CapturedReviewFlowOptions';
 import {
   createCapturedHostDiagnostics,
   observeCapturedCatalogRequest,
+  observeCapturedHostRpcSettled,
   observeCapturedHostStartup,
 } from './createCapturedHostDiagnostics';
 import { createCapturedHostExitObserver } from './observeCapturedHostExit';
@@ -108,6 +110,8 @@ export class CapturedHostClient {
   private diagnosticTail = Buffer.alloc(0);
   private readonly retainCloseDiagnostic = createCapturedHostDiagnostics(() => this.child?.pid);
   private readonly exitObserver = createCapturedHostExitObserver();
+  private readonly failClosed = (): void =>
+    this.fail(new HostClientError('transport-closed', 'unknown'));
 
   constructor(
     profile: SelectedHostProfile,
@@ -129,10 +133,11 @@ export class CapturedHostClient {
     );
   }
 
-  recoveryState(owner: HostCustodyOwner): 'ready' | 'closed' | 'held' {
-    if (this.nativeOwner !== owner || (this.child?.pid ?? 0) <= 0) return 'held';
+  recoveryState(owner: HostCustodyOwner | undefined): 'ready' | 'closed' | 'held' {
+    if (this.nativeOwner !== owner) return 'held';
     if (this.ready && !this.sealed && !this.quiescing) return 'ready';
-    return this.exited && this.sealed && this.nativeAbort.signal.aborted ? 'closed' : 'held';
+    const ended = capturedHostEnded(this.child, !!this.startPromise, this.exited, this.quiescing);
+    return ended && this.sealed && this.nativeAbort.signal.aborted ? 'closed' : 'held';
   }
 
   start(): Promise<HostHandshake> {
@@ -165,14 +170,12 @@ export class CapturedHostClient {
           resolve();
         });
       });
-      child.once('error', () => this.fail(new HostClientError('transport-closed', 'unknown')));
-      observeLinuxChildLaunchFailure(child, () =>
-        this.fail(new HostClientError('transport-closed', 'unknown'))
-      );
-      child.stdin.on('error', () => this.fail(new HostClientError('transport-closed', 'unknown')));
-      child.stdout.on('error', () => this.fail(new HostClientError('transport-closed', 'unknown')));
+      child.once('error', this.failClosed);
+      observeLinuxChildLaunchFailure(child, this.failClosed);
+      child.stdin.on('error', this.failClosed);
+      child.stdout.on('error', this.failClosed);
       child.stdout.on('data', (chunk: Buffer) => this.decode(chunk));
-      child.stdout.once('end', () => this.fail(new HostClientError('transport-closed', 'unknown')));
+      child.stdout.once('end', this.failClosed);
       child.stderr.on('error', () => {
         /* Diagnostics never determine command outcomes. */
       });
@@ -193,7 +196,8 @@ export class CapturedHostClient {
         true,
         handshakeRemaining
       );
-      const handshake = this.validateHandshake(result);
+      const { handshake, limits } = validateCapturedHostHandshake(result, this.profile);
+      this.limits = limits;
       if (this.nativeOwner) await this.bindNative(handshake);
       remainingHostStartup(this.profile, this.startupRemainingMs);
       if (this.sealed || this.quiescing)
@@ -207,12 +211,6 @@ export class CapturedHostClient {
       this.fail(safe);
       throw safe;
     }
-  }
-
-  private validateHandshake(result: JsonValue): HostHandshake {
-    const { handshake, limits } = validateCapturedHostHandshake(result, this.profile);
-    this.limits = limits;
-    return handshake;
   }
 
   request(
@@ -290,16 +288,20 @@ export class CapturedHostClient {
       return Promise.reject(new HostClientError('capacity-exceeded', 'not-dispatched'));
     }
     const kind = method === 'host.handshake' ? 'handshake' : 'rpc';
+    const admittedAt = performance.now(),
+      backlog = this.pending.size;
     return new Promise<JsonValue>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         observeCapturedHostStartup('request-timeout', kind, method);
+        observeCapturedHostRpcSettled(method, admittedAt, backlog, 'timeout');
         reject(new HostClientError('request-timeout', 'unknown'));
       }, timeoutMs);
       observeCapturedHostStartup('request-admitted', kind, method);
       this.pending.set(id, {
         resolve: (value) => {
           observeCapturedHostStartup('response-accepted', kind, method);
+          observeCapturedHostRpcSettled(method, admittedAt, backlog, 'answered');
           resolve(value);
         },
         reject,
@@ -356,9 +358,7 @@ export class CapturedHostClient {
       return false;
     }
     // One rule with the Host writer: a stall is no write progress in Main's responsive time.
-    this.writeStall ??= watchWriteStall(child.stdin, this.profile.writeTimeoutMs, () =>
-      this.fail(new HostClientError('transport-closed', 'unknown'))
-    );
+    this.writeStall ??= watchWriteStall(child.stdin, this.profile.writeTimeoutMs, this.failClosed);
     this.writeStall.observe(false);
     return true;
   }

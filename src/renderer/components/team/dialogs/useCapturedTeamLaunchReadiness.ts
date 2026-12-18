@@ -93,6 +93,13 @@ export function useCapturedTeamLaunchReadiness(input: {
     expiresAt: expiry,
     resetKey: draftSignature,
   });
+  // The Host keeps one check per preparation and never renews a completed one for the same ID
+  // (it answers "previous check expired"), so a renewal is a new explicit preparation.
+  const renewed = useRef({ key: '', id: '' });
+  const renewalKey = JSON.stringify([input.preparationId, draftSignature, renewal]);
+  if (renewal > 0 && renewed.current.key !== renewalKey)
+    renewed.current = { key: renewalKey, id: crypto.randomUUID() };
+  const preparationId = renewal > 0 ? renewed.current.id : input.preparationId;
   const qualifyPlan = useCallback(
     (plan: ProviderPreparePlan): ProviderPreparePlan =>
       draftSignature
@@ -137,6 +144,7 @@ export function useCapturedTeamLaunchReadiness(input: {
     hasCapturedTeamLaunchReadiness(
       {
         ...scope,
+        preparationId,
         selectionSignature: capturedTeamSelectionSignature({
           cwd: input.cwd,
           limitContext: input.limitContext,
@@ -152,6 +160,7 @@ export function useCapturedTeamLaunchReadiness(input: {
   return {
     // Prompt edits retire readiness, but must not cancel an unchanged active model check.
     queueKey: preparationScope,
+    preparationId,
     draftSignature,
     qualifyPlan,
     runPreflight,
@@ -191,7 +200,7 @@ export function useCapturedTeamLaunchReadiness(input: {
       }
       if (!selections.length || selections.length > 256)
         throw new Error('The original model check selections are unavailable.');
-      return { ...request, modelPreparation: { preparationId: input.preparationId, selections } };
+      return { ...request, modelPreparation: { preparationId, selections } };
     },
   };
 }

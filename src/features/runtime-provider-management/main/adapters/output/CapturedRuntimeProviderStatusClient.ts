@@ -190,7 +190,11 @@ export function createCapturedRuntimeProviderStatusClient(
         : deps.capture(projectPath));
       // The original capture may publish its first configuration before selecting the target.
       const selection = await sources?.current();
-      const runtime = parseManagementRuntime(await target.request('catalog', {}), target);
+      // Runtime identity only: the full provider directory is read once, by the model status.
+      const runtime = parseManagementRuntime(
+        await target.request('catalog', { runtimeOnly: true }),
+        target
+      );
       if (!target.isCurrent() || !current()) throw new Error('Native status context changed');
       if (
         selection &&

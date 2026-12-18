@@ -442,6 +442,12 @@
       "title": "Hindi makumpirma ang paghinto",
       "message": "Walang natanggap na tugon mula sa runtime. I-refresh ang status ng team bago subukang muli."
     },
+    "hostUnavailable": {
+      "title": "Huminto ang background na serbisyo ng mga team",
+      "message": "Pindutin ang “I-restart” para ibalik ito. Hindi kusang magpapatuloy ang mga team: patakbuhin muli ang mga ito pagkatapos ng restart. Maaaring tinatapos pa ng mga naunang sinimulang agent ang kanilang trabaho.",
+      "restart": "I-restart",
+      "restartFailed": "Hindi ma-restart ang background na serbisyo. Subukan muli o i-restart ang app."
+    },
     "invalidTab": "Invalid na team tab",
     "kanbanSafeData": "Nabigong ganap na i-load ang kanban. Ipinapakita ang safe na data.",
     "loadFailed": "Nabigong i-load ang team",
@@ -3427,7 +3433,7 @@
       "appliedRefreshFailed": "Nailapat ang pagbabago, pero hindi ma-refresh ang status ng team.",
       "refused": "Hindi mailapat ang pagbabago. I-refresh ang status bago subukang muli.",
       "unconfirmed": "Hindi pa kumpirmado ang pagbabago. Suriin ang orihinal na request bago gumawa ng ibang pagbabago.",
-      "closeWaiting": "Hindi pa kumpirmado ang pagsasara. Kung ipinapadala o ginagawa pa ang orihinal na request, hintaying matapos ito, saka suriin muli."
+      "closeWaiting": "Hinihintay ng pagsasara na matapos ang orihinal na request. Kung nakahinto ang team at hindi pa ito naaabot ng request, simulan ang team para maipadala ito, saka suriin muli."
     },
     "restriction": {
       "restoreOriginal": "Ibalik ang hindi binagong orihinal na layunin para suriin ang pagpapadala nito.",

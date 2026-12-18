@@ -4,6 +4,7 @@ import { constants, realpathSync } from 'node:fs';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
+import { macCdpListenerSources, observeCdpListenerHolders, soleCdpListener, type CdpListenerHolder } from './desktop-relaunch-cdp-listener.ts';
 import { assertDesktopMembershipProjectBindings, readDesktopProjectExecutionState, type DesktopProjectBindingCapture } from './desktop-created-project-selection.ts';
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -302,12 +303,9 @@ export async function observePackedAppRelaunch(options: {
       assert.ok(match); return { pid: Number(match[1]), token: match[3]!, dev: info.dev, ino: info.ino };
     } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
   };
-  const listener = () => {
-    try {
-      const rows = execFileSync('/usr/sbin/lsof', ['-nP', `-iTCP:${selectedCdpPort}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 3000 }).trim().split('\n');
-      assert.ok(rows.every(row => /^[1-9][0-9]*$/.test(row))); const pids = [...new Set(rows.map(Number))]; assert.equal(pids.length, 1); return pids[0]!;
-    } catch (error) { const e = error as { status?: number; stdout?: string; stderr?: string }; if (e.status === 1 && !e.stdout?.trim() && !e.stderr?.trim()) return undefined; throw error; }
-  };
+  const holderCensus: CdpListenerHolder[][] = []; proof.listenerHolderCensus = holderCensus; const cdpSources = macCdpListenerSources(selectedCdpPort);
+  const recordHolders = (holders: CdpListenerHolder[]) => { if (holderCensus.length < 8) holderCensus.push(holders); };
+  const listener = () => soleCdpListener(cdpSources, recordHolders);
   const identity = () => {
     const pid = listener(); assert.ok(pid && pid !== app.pid);
     const executablePath = execFileSync('/bin/ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 3000 }).trim();
@@ -333,7 +331,8 @@ export async function observePackedAppRelaunch(options: {
     assert.ok(!processTable().some(row => row.pid === options.hostPid), 'original Host must retire before successor qualification');
     const boundaryLease = await lease(); proof.leaseAfterOriginalExit = boundaryLease;
     assert.notEqual(boundaryLease?.token, originalLease.token, 'original writer token still published after shutdown; retain debt');
-    while (listener() === undefined && Date.now() < until) await tick();
+    // The successor is qualified only once it alone holds the port; extra holders are recorded.
+    while (observeCdpListenerHolders(cdpSources, recordHolders).length !== 1 && Date.now() < until) await tick();
     assert.equal(await fileDigest(packed.executable), packed.executableSha256); assert.equal(await fileDigest(packed.appAsar), packed.appAsarSha256);
     const observed = identity(); proof.successorIdentity = { ...observed, observationOnly: true };
     const current = () => assert.deepEqual(identity(), observed, 'current successor listener remains the observed TEST process');

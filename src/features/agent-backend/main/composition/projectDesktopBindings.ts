@@ -35,6 +35,9 @@ export function projectDesktopBindings(input: {
                 router.ownerDisplayRef(entry.owner),
                 entry.scope
               ),
+              ...(router.ownerAvailability(entry.owner) === 'host-unavailable'
+                ? { hostState: 'host-unavailable' as const }
+                : {}),
               members: entry.members.map((member) => ({
                 memberId: member.memberId,
                 label: member.label,

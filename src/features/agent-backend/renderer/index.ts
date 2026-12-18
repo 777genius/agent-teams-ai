@@ -1,3 +1,4 @@
+export { isHostUnavailableError } from '../contracts/connections';
 export {
   type AgentBackendHttpGet,
   type AgentBackendHttpPost,
@@ -28,7 +29,9 @@ export {
 export {
   HostBackendRetryAction,
   isHostReadUnavailable,
-  isWindowsHostTeamSelection,
+  isHostTeamSelection,
+  withoutStoppedHostCache,
+  withoutStoppedHostRuntime,
 } from './HostBackendRetryAction';
 export { captureHostProjectFamily } from './hostProjectBindings';
 export { hostProjectProgressOwners } from './hostProjectProvisioningOwner';

@@ -17,6 +17,7 @@ import {
   capturedRuntimeSourceGrant,
 } from '../infrastructure/capturedRuntimeSourceGrant';
 import { captureRuntimeSources } from '../infrastructure/CapturedRuntimeSources';
+import { beginManagementCaptureTiming } from '../infrastructure/createCapturedHostDiagnostics';
 import { assertRetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import { CapturedCreationAccounts } from './CapturedCreationAccounts';
@@ -478,11 +479,17 @@ export class DesktopBackendManagementTargets {
     projectPath?: string | null
   ): Promise<CapturedProviderManagement> {
     if (this.accountIsBlocked(selected)) throw new BackendRoutingError('hold');
+    const mark = beginManagementCaptureTiming();
     const sources = await this.captureSourceTarget(selected, guard, projectPath);
+    mark?.('sources');
+    const configuration = sources
+      ? await refreshCapturedRuntimeConfiguration(sources, selected)
+      : undefined;
+    mark?.('configuration');
     return this.captureManagementTarget(
       selected,
       guard,
-      sources ? await refreshCapturedRuntimeConfiguration(sources, selected) : undefined,
+      configuration,
       sources?.readClaudeConnection?.(),
       sources
     );

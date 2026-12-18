@@ -1,3 +1,4 @@
+import { isHostUnavailableBinding, isHostUnavailableError } from '../contracts/connections';
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
@@ -152,15 +153,23 @@ export function createHostProjectRuntimeApi(options: {
       const current = options.captureScope(),
         snapshot = await catalog(current, true);
       const observations = new Map<string, Awaited<ReturnType<typeof observe>>>();
+      // A stopped Host has no readable runtime: its teams are not reported as running.
       for (const binding of snapshot.bindings)
-        observations.set(binding.handle.handleId, await observe(binding, current));
+        if (!isHostUnavailableBinding(binding))
+          observations.set(binding.handle.handleId, await observe(binding, current));
       const latest: BackendConnectionSnapshot = await catalog(current, true),
         result: string[] = [];
       if (latest.state !== snapshot.state)
         throw new HostTeamOperationError('unavailable', 'not-dispatched');
       for (const binding of snapshot.bindings) {
-        const key = hostTeamSelectionKey(binding.handle.handleId),
+        const key = hostTeamSelectionKey(binding.handle.handleId);
+        let family: ReturnType<typeof captureHostProjectFamily>;
+        try {
           family = captureHostProjectFamily(snapshot, key);
+        } catch (error) {
+          if (isHostUnavailableError(error)) continue;
+          throw error;
+        }
         family.assertSame(latest);
         const states = family.targets.map((target) => {
           const selected = observations.get(target.handle.handleId);

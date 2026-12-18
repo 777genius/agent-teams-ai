@@ -17,6 +17,7 @@ const inputs = [
   [{ providerId: 'TEST-private-provider', includeModels: true }, 'explicit-provider'],
   [{ includeModels: true }, 'include-models'],
   [{ includeModels: false }, 'directory'],
+  [{ runtimeOnly: true }, 'runtime'],
 ] as const;
 
 for (const [input, inputKind] of inputs) it(`joins the original ${inputKind} RPC through the actual collector`, () => {
@@ -80,6 +81,7 @@ it('keeps catalog framing closed, bounded and separate from all custody/lifecycl
   await Promise.resolve(); expect(failedSinks).toBe(2); expect(otherCalls).toBe(0);
 });
 
+const failureInputs = inputs.filter(([, inputKind]) => inputKind !== 'runtime');
 const preparationPhases = ['prepare-source-failed', 'prepare-target-profile-failed',
   'prepare-win-launcher-failed', 'prepare-final-current-failed'] as const;
 const failurePhases = ['capture-failed', 'initialize-failed', 'prepare-failed',
@@ -102,17 +104,29 @@ for (const [name, selectedPhases] of [
   vi.stubEnv('LEGACY_DESKTOP_STARTUP_DIAGNOSTICS', '1');
   try {
     const collect = createCapturedHostDiagnostics(() => 42);
-    for (const [input, inputKind] of inputs) {
+    // The Host failure collector keeps 32 lines; the runtime kind is covered separately below.
+    for (const [input, inputKind] of failureInputs) {
       const observe = createCatalogFailureDiagnostic(requestId, input, line => {
         lines.push(line); collect(Buffer.from(line));
       });
       for (const phase of selectedPhases) observe(phase);
       expect(records.slice(-selectedPhases.length)).toEqual(selectedPhases.map(phase => ({ requestIdHash, inputKind, phase, hostPid: 42 })));
     }
-    expect(records).toHaveLength(inputs.length * selectedPhases.length);
+    expect(records).toHaveLength(failureInputs.length * selectedPhases.length);
     expect(lines.every(line => Buffer.byteLength(line, 'utf8') <= 193)).toBe(true);
     expect(JSON.stringify(records)).not.toMatch(/12345678|TEST-private/);
   } finally { remove(); vi.unstubAllEnvs(); }
+});
+
+it('names a runtime identity read in Host failure diagnostics', async () => {
+  vi.resetModules();
+  const { createCatalogFailureDiagnostic } = await import('../../../packages/legacy-agent-host/src/diagnostics/catalogFailure');
+  const lines: string[] = [];
+  vi.stubEnv('LEGACY_DESKTOP_STARTUP_DIAGNOSTICS', '1');
+  try {
+    createCatalogFailureDiagnostic(requestId, { runtimeOnly: true }, line => { lines.push(line); })('v1-read-failed');
+    expect(lines).toEqual([`${prefix}${JSON.stringify({ requestIdHash, inputKind: 'runtime', phase: 'v1-read-failed' })}\n`]);
+  } finally { vi.unstubAllEnvs(); }
 });
 
 it('requires the exact TEST flag and skips accessor or proxy inputs without inspecting them', async () => {

@@ -333,7 +333,8 @@ it('leaves unconfigured mode empty and initializes configured handles without st
     operation: 'host.recovery.capture', payload: {},
   };
   const current = { isCurrent: () => true };
-  const noCustody = process.platform === 'win32' ? 'hold' : 'unavailable';
+  // Recovery has one rule on every platform: a never-started client is held, not unavailable.
+  const noCustody = 'hold';
   expect(desktop.facade.validate(recovery)).toEqual(recovery);
   expect(await desktop.facade.invoke(recovery, current)).toEqual({
     ok: false, code: noCustody, outcome: 'not-dispatched',
@@ -1312,7 +1313,10 @@ it('keeps healthy owner discovery available after original transport loss', asyn
 
   await writeFile(join(a.storageRoot, 'disconnect-registry'), 'TEST original transport close');
   const partial = await invoke({});
-  expect(partial.bindings).toEqual(before.bindings);
+  // The lost owner's binding stays listed and says its Host is unavailable.
+  const afterLoss = before.bindings.map(row =>
+    row.handle.handleId === 'opaque-A' ? { ...row, hostState: 'host-unavailable' } : row);
+  expect(partial.bindings).toEqual(afterLoss);
   expect(partial).toMatchObject({ state: 'ready', unavailableOwners: [{
     kind: 'owner', ownerResourceRef: targetA.ownerResourceRef,
     code: 'unavailable', outcome: 'unknown',
@@ -1334,7 +1338,7 @@ it('keeps healthy owner discovery available after original transport loss', asyn
     .toMatchObject({ ok: true });
   await expect(access(join(a.storageRoot, 'effects'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await readFile(join(b.storageRoot, 'effects'), 'utf8')).toBe('TEST-original-healthy-B\n');
-  expect(desktop.listBindings(contextId).bindings).toEqual(before.bindings);
+  expect(desktop.listBindings(contextId).bindings).toEqual(afterLoss);
   expect(vi.mocked(console.warn).mock.calls).toEqual([]);
 });
 

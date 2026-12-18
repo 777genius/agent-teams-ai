@@ -328,20 +328,38 @@ it('forwards captured preferences, original custody and the same remaining funct
   expect(f.allocate).not.toHaveBeenCalled();
 });
 
-it.each(['feature', 'platform', 'duplicate-handle', 'custody', 'profile', 'storage-root'] as const)(
+it('uses the same rule for an owner without Windows custody (macOS and Linux)', async () => {
+  const f = await fixture();
+  const plain: CapturedBackendOwner = {
+    ...f.owner,
+    storageRoot: f.original.storageRoot,
+    client: new CapturedHostClient(f.original.client.profile, undefined, undefined, f.firstOptions),
+  };
+  f.clients.set(ownerKey(f.owner), plain);
+  await expect(recoverCapturedHost(f.request, f.guard, f.options)).resolves.toMatchObject({
+    phase: 'captured',
+  });
+  const source = f.route.mock.calls[0]?.[1];
+  if (!source) throw new Error('TEST recovery source missing');
+  expect(source).not.toHaveProperty('nativeCustody');
+  await source.verify(() => {
+    if (!source.isCurrent(plain.client)) throw new BackendRoutingError('hold');
+  });
+  // Windows custody evidence is consulted only where custody exists.
+  expect(probes.source).not.toHaveBeenCalled();
+  const candidate = source.create(() => 1475);
+  expect(probes.created.mock.calls.at(-1)?.[1][1]).toBeUndefined();
+  source.install(plain.client, candidate);
+  expect(f.clients.get(ownerKey(f.owner))?.client).toBe(candidate);
+  expect(f.starts).not.toHaveBeenCalled();
+});
+
+it.each(['feature', 'duplicate-handle', 'profile', 'storage-root'] as const)(
   'refuses stale %s recovery before creating options, a successor or a Host start',
   async (reason) => {
     const f = await fixture();
     if (reason === 'feature') f.state.current = false;
-    else if (reason === 'platform')
-      Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
     else if (reason === 'duplicate-handle') f.state.definitions = [f.definition, f.definition];
-    else if (reason === 'custody')
-      f.clients.set(ownerKey(f.owner), {
-        ...f.owner,
-        storageRoot: f.original.storageRoot,
-        client: f.original.client,
-      });
     else if (reason === 'profile')
       f.state.descriptor = {
         ...f.descriptor,
@@ -358,7 +376,7 @@ it.each(['feature', 'platform', 'duplicate-handle', 'custody', 'profile', 'stora
         storageRoot: join(f.original.storageRoot, 'changed'),
       });
     await expect(recoverCapturedHost(f.request, f.guard, f.options)).rejects.toMatchObject({
-      code: reason === 'feature' || reason === 'platform' ? 'unavailable' : 'hold',
+      code: reason === 'feature' ? 'unavailable' : 'hold',
       outcome: 'not-dispatched',
     });
     expect(f.options.clientOptions).not.toHaveBeenCalled();

@@ -152,9 +152,20 @@ export const AutonomousGoalStatusNotice = ({
   const [limits, setLimits] = useState<AutonomousGoalOptions>(() => defaultGoalExtension(goal));
   const active = useRef(false);
   const original = useRef<{ commandId: string; request: AutonomousGoalControl } | null>(null);
+  // A Close the Host holds keeps its own original command, so a later Stop or Extend never loses
+  // it: clicking Close again or "Check original request" re-sends exactly that command.
+  const heldClose = useRef<{ commandId: string; request: AutonomousGoalControl } | null>(null);
+  const slot = (action: AutonomousGoalControl['action']) =>
+    action === 'close' ? heldClose : original;
   const currentGoal = useRef(goal);
   currentGoal.current = goal;
+  // A held Close belongs to the goal it was sent for; a replaced goal starts clean.
+  if (heldClose.current && heldClose.current.request.goalId !== goal.goalId)
+    heldClose.current = null;
   const view = describeGoal(goal);
+  // An unconfirmed Stop, Resume or Extend must be checked before another change. A held Close
+  // is only waiting for the original request, so the other controls stay usable meanwhile.
+  const blocking = () => original.current !== null;
   const openExtend = (open: boolean) => {
     // Recompute from the displayed goal so an earlier extension never leaves stale defaults.
     if (open) setLimits(defaultGoalExtension(currentGoal.current));
@@ -184,8 +195,10 @@ export const AutonomousGoalStatusNotice = ({
       setPending(false);
     }
   };
-  const run = async (action: AutonomousGoalControl['action'], retry = false) => {
-    if (active.current || (!retry && original.current)) return;
+  const run = async (action: AutonomousGoalControl['action'], again = false) => {
+    if (active.current || (!again && blocking())) return;
+    const held = slot(action);
+    const retry = again || held.current !== null;
     const captured = goal;
     const store = useStore.getState();
     const contextId = store.activeContextId;
@@ -202,14 +215,14 @@ export const AutonomousGoalStatusNotice = ({
     };
     if (!current()) return;
     let request: AutonomousGoalControl;
-    if (retry && original.current) request = original.current.request;
+    if (retry && held.current) request = held.current.request;
     else if (action === 'extend') {
       const next = isAutonomousGoalOptions(limits) ? goalExtensionRequest(captured, limits) : null;
       if (!next) return;
       request = next;
     } else request = { goalId: captured.goalId, expectedRevision: captured.revision, action };
-    if (!retry || !original.current) original.current = { commandId: crypto.randomUUID(), request };
-    const commandId = original.current.commandId;
+    held.current ??= { commandId: crypto.randomUUID(), request };
+    const commandId = held.current.commandId;
     active.current = true;
     setPending(true);
     setError(null);
@@ -221,14 +234,14 @@ export const AutonomousGoalStatusNotice = ({
         request,
         isCurrent: current,
       });
-      original.current = null;
+      held.current = null;
       if (request.action === 'extend') setExtendOpen(false);
       if (current()) {
         await refreshTeamStatus(current, true);
       }
     } catch (failure) {
       const refused = failure instanceof HostTeamOperationError && failure.outcome !== 'unknown';
-      if (refused) original.current = null;
+      if (refused) held.current = null;
       if (current() || !refused)
         setError(
           refused
@@ -243,7 +256,10 @@ export const AutonomousGoalStatusNotice = ({
       setPending(false);
     }
   };
-  const locked = pending || error !== null;
+  const locked = pending || blocking();
+  const unresolved = original.current ?? heldClose.current;
+  // Another action clears its own error, but a still-held Close keeps its notice and check.
+  const notice = error ?? (heldClose.current ? t('autonomousGoal.errors.closeWaiting') : null);
   const actions = [
     ['stop', view.canStop, t('autonomousGoal.actions.stop')],
     ['resume', view.canResume, t('autonomousGoal.actions.resume')],
@@ -310,21 +326,19 @@ export const AutonomousGoalStatusNotice = ({
           ) : null}
         </div>
       ) : null}
-      {error ? (
+      {notice ? (
         <div role="alert" className="space-y-2">
-          <p>{error}</p>
+          <p>{notice}</p>
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={pending}
             onClick={
-              original.current
-                ? () => void run(original.current!.request.action, true)
-                : () => void refresh()
+              unresolved ? () => void run(unresolved.request.action, true) : () => void refresh()
             }
           >
-            {original.current
+            {unresolved
               ? t('autonomousGoal.actions.checkOriginal')
               : t('autonomousGoal.actions.refreshStatus')}
           </Button>

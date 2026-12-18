@@ -67,7 +67,7 @@ export interface RuntimeOpenDiagnostic {
 }
 const metadataPrefix = 'legacy-agent-host: opencode-metadata ';
 const catalogPrefix = 'legacy-agent-host: opencode-catalog ';
-const catalogInputKinds = new Set(['explicit-provider', 'include-models', 'directory']);
+const catalogInputKinds = new Set(['explicit-provider', 'include-models', 'directory', 'runtime']);
 export interface OpenCodeCatalogDiagnostic {
   readonly requestIdHash: string;
   readonly inputKind: string;
@@ -297,6 +297,7 @@ const nativeFailureCodes = new Set([
   'body_byte_limit',
   'json_depth_token_limit',
   'json_list_limit',
+  'catalog_model_limit',
 ]);
 const metadataReadStages = new Set([
   'admission',

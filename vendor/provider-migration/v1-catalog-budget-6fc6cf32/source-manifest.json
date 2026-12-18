@@ -349,7 +349,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/OpenCodeBoundedHttpResponse.ts",
-    "sha256": "d87df768ad7b851ba1386f04758037e741c370fb1a3dc2736bc9339285b6fd90"
+    "sha256": "e77ebbcfbafb92e51c53ef3afc4ff6a32683d39eb2ff48a87ddbbf808f3ac571"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/OpenCodeClientFactory.ts",
@@ -381,7 +381,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/catalog-operations.ts",
-    "sha256": "c531cc8a95e13c5ddd90e12fbbc1565fc54f688a0084a6f386d54003ad24c169"
+    "sha256": "af3241ebcbcf2d8d5a184ed87bc47de2fed075183262a3ae6a19e80516757b2a"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/client-types.ts",
@@ -397,7 +397,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts",
-    "sha256": "6bb54aa8cac1174459343d53844f2425e2416b53ac9cb2b22113d7f6a8f01954"
+    "sha256": "3e04754f3fc1211f8aac340c82db3f45cab55d755760f17509435a06d8f06fde"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/input-window-capture.ts",
@@ -818,6 +818,10 @@
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/subprocess-fixture.ts",
     "sha256": "c2f846702a5c19251ed1a95c796aa31cadaefc99463a4a110eec5ca689dfaebb"
+  },
+  {
+    "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/catalog-read-budget.test.ts",
+    "sha256": "e46db4e5a9efecaeff1a0becc131fa60d95641ae9b9ded25852dabf4f1c90071"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts",

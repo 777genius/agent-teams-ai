@@ -2,14 +2,14 @@
 
 ## Current Host inputs
 
-The package/lockfile select [v1-stale-read-8adac8b1](v1-stale-read-8adac8b1/README.md). Its exact standalone source base and reproducible patches are retained beside the archive.
+The package/lockfile select [v1-catalog-budget-6fc6cf32](v1-catalog-budget-6fc6cf32/README.md). Its exact standalone source base and reproducible patches are retained beside the archive.
 
 | Package | SHA-256 |
 | --- | --- |
-| Provider implementations, `v1-stale-read-8adac8b1` | `8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd` |
+| Provider implementations, `v1-catalog-budget-6fc6cf32` | `6fc6cf3246cee3b2eb71592e22b507f48915d27cd648864fe78249b969ecccd2` |
 | Session SPI, `v2-media-aad5c2f8` | `0ea08bacd3f19a54c065cfaebbe8ae0fb3a8e6770886402f435a96e97867d2bc` |
 
-Final producer qualification passed on Node 24.21.0/pnpm 11.18.0: both builds/types, 651 source tests and both packed-consumer fixtures. Real OpenCode and joined Desktop E2E qualification are separate.
+Final producer qualification passed on Node 24.21.0/pnpm 11.18.0: both builds/types, 655 source tests and both packed-consumer fixtures. Real OpenCode and joined Desktop E2E qualification are separate.
 
 ## Historical Stage1 selections
 

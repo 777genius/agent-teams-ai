@@ -99,6 +99,12 @@ export const withTeamFileFence = <T>(
   action: () => T,
   options?: { createParent?: boolean }
 ): T => lock.withFileLockSync(scope, () => verificationFence(action), options);
+/** The same lock without a verification boundary: the caller bounds what runs under it. */
+export const withTeamFileLock = <T>(
+  scope: string,
+  action: () => T,
+  options?: { createParent?: boolean }
+): T => lock.withFileLockSync(scope, action, options);
 export const writeTeamJson = atomic.writeJsonFileSync;
 
 export function createTeamPolicy(root: string, teamName: string, reviewFlowDefaultsDirectory = root): TeamPolicyPort {

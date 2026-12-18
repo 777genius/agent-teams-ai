@@ -173,9 +173,10 @@ export function verificationEpoch(): number {
   return writes + originalWrites + boundaries + failures;
 }
 
-/** A refused check outside a pass: nothing verified before it is reused after it. */
+/** A refused check: nothing verified before it is reused after it, in the epoch or in a pass. */
 export function noteVerificationFailure(): void {
   failures++;
+  if (memo !== undefined) memo = new Map();
 }
 
 /** Team fence bodies running on the current synchronous call, outermost first. */
