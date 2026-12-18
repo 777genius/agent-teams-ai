@@ -66,3 +66,31 @@ it('a synchronous region refuses a substitution between its first and closing ch
   original.current();
   expect(state.reads).toBe(3);
 });
+
+it('a keyed check is shared inside a pass and refused by the closing check after a change', async () => {
+  const { check } = physicalOriginal();
+  const original = createOriginalRegionCheck(check, refuse);
+  const grant = { reads: 0, changed: false };
+  const grantCheck = () => {
+    grant.reads++;
+    if (grant.changed) throw new Error('TEST changed grant');
+  };
+  await original.pass(async () => {
+    for (let index = 0; index < 10; index++) {
+      original.guard('TEST-grant', grantCheck);
+      await Promise.resolve();
+    }
+  });
+  // Once inside the pass and once more by its closing check.
+  expect(grant.reads).toBe(2);
+  original.guard('TEST-grant', grantCheck);
+  expect(grant.reads).toBe(3);
+  await expect(
+    original.pass(async () => {
+      original.guard('TEST-grant', grantCheck);
+      grant.changed = true;
+      await Promise.resolve();
+      original.guard('TEST-grant', grantCheck);
+    })
+  ).rejects.toThrow('TEST changed grant');
+});
