@@ -7,6 +7,7 @@ import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { historyDigest, idle } from '../runtime/sessionState.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
+import { provesTurnlessLineage } from './turnlessRuntimeLineage.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { MemberEntry } from './MemberEntry.js';
@@ -125,14 +126,14 @@ export function createClaudeCheckpointSource(options: {
       selectedExecutable: Object.freeze({ path: selectedExecutable.path, sha256: selectedExecutable.sha256 }),
     });
   };
-  // The published checkpoint matches this exact source history (checked above). A source that
-  // was never restored and never admitted any input has no history beyond its configuration.
+  // The selected source and its whole restore lineage never admitted an input, so neither the
+  // checkpoint nor any baseline behind it carries conversation history (e.g. a lead resumed
+  // fresh and stopped again before its first turn).
   const turnless = (reference: string, selected: OpenConfig): boolean => {
     try {
       const { selection, sourceRecord } = validated(reference, selected);
-      const empty = sourceRecord.inputs.length === 0 && !sourceRecord.restoredFrom &&
-        (sourceRecord.conversation?.sequence ?? 0) === 0;
-      if (!empty || runtimeDigest(select(reference)) !== runtimeDigest(selection)) return false;
+      if (!provesTurnlessLineage(sourceRecord, reference, options.readRuntime) ||
+          runtimeDigest(select(reference)) !== runtimeDigest(selection)) return false;
       current();
       return true;
     } catch {

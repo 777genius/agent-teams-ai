@@ -9516,3 +9516,51 @@ test('private original-source RPC reads cold member metadata before native initi
     assert.equal((await f.rpc('runtime.read', { memberId: 'bob-id' }, { runtimeSourceOriginals: query }) as { ok: boolean }).ok, false);
     assert.equal(f.opens(), 0);
   });
+
+for (const history of [false, true] as const)
+  test(`composed turnless proof follows the restore lineage across two cycles (history: ${history})`, { timeout: 180000 }, async (t) => {
+    const settleLaunch = observeLaunchPreparations(t);
+    const proofs: (boolean | undefined)[] = [];
+    const f = await fixture(t, {
+      checkpointHistory: true,
+      requireCheckpointSource: true,
+      onCheckpointSource(context) {
+        proofs.push(context.proveTurnlessCheckpoint?.(context.request.checkpointRef!, context.request));
+      },
+    });
+    await prepareInitialLaunch(f);
+    const scope = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+    assert.equal((await f.rpc('team.launch.start', { launchId: scope.value.launchId,
+      rosterRevision: scope.value.rosterRevision }, { commandId: 'TEST-turnless-launch' }) as { ok: boolean }).ok, true);
+    await settleLaunch();
+    const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean; value: { generation: string } };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    if (history) {
+      await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'alice', text: 'TEST_TURN' } },
+        { commandId: 'TEST-turnless-history' });
+      await eventually(() => f.session().submits.length === 1, 'the source accepted one turn');
+      f.session().finish(0);
+      await eventually(() => new FileRuntimeStore(f.root).fenced(f.runtimeBinding,
+        (tx) => tx.get()?.inputs[0]?.phase === 'terminal'), 'the source turn is terminal');
+    }
+    let generation = opened.value.generation;
+    for (const cycle of [1, 2]) {
+      // The real Stop publishes the checkpoint the Resume UI selects.
+      const stopped = await f.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generation }) as { ok: boolean };
+      assert.equal(stopped.ok, true, `cycle ${cycle} stop: ${JSON.stringify(stopped)}`);
+      const available = await f.rpc('runtime.checkpoints.read', { memberId: 'alice-id', expectedGeneration: generation }) as {
+        ok: boolean; value?: { checkpoints: { reference: string; status: string }[] } };
+      const eligible = available.value?.checkpoints.filter((row) => row.status === 'owner-eligible') ?? [];
+      assert.equal(eligible.length > 0, true, `cycle ${cycle}: ${JSON.stringify(available)}`);
+      const captured = { value: { reference: eligible.at(-1)!.reference } };
+      const resumed = await f.rpc('runtime.restore', { memberId: 'alice-id', reference: captured.value.reference,
+        expectedGeneration: generation }, { commandId: `TEST-turnless-restore-${cycle}` }) as {
+          ok: boolean; value: { generation: string } };
+      assert.equal(resumed.ok, true, JSON.stringify(resumed));
+      assert.notEqual(resumed.value.generation, generation);
+      generation = resumed.value.generation;
+      await settleLaunch();
+    }
+    // Cycle 2 restores a generation that was itself restored; its baseline adds no history.
+    assert.deepEqual(proofs, history ? [false, false] : [true, true]);
+  });
