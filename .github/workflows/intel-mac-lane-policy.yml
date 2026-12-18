@@ -1,0 +1,49 @@
+name: Intel macOS lane policy
+
+# The single decision point for macos-15-intel (darwin-x64) lanes.
+# Policy and coverage: docs/ci-qualification.md#intel-macos-lanes.
+# Reusable workflows declare no workflow-level concurrency group: they see the
+# caller's github context and would cancel or block the caller.
+on:
+  workflow_call:
+    inputs:
+      matrix-include:
+        description: JSON array of matrix include entries, each with string platform and runner
+        type: string
+        required: false
+        default: ''
+    outputs:
+      required:
+        description: "'true' when Intel lanes must run and pass for this event"
+        value: ${{ jobs.decide.outputs.required }}
+      matrix:
+        description: Selected matrix object for fromJSON, when matrix-include was given
+        value: ${{ jobs.decide.outputs.matrix }}
+      platforms:
+        description: JSON array of selected platforms, when matrix-include was given
+        value: ${{ jobs.decide.outputs.platforms }}
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    name: decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.policy.outputs.required }}
+      matrix: ${{ steps.policy.outputs.matrix }}
+      platforms: ${{ steps.policy.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/intel-mac-lane-policy.mjs
+          sparse-checkout-cone-mode: false
+      - name: Decide Intel macOS lanes
+        id: policy
+        env:
+          INTEL_MAC_MATRIX_INCLUDE: ${{ inputs.matrix-include }}
+        run: node scripts/ci/intel-mac-lane-policy.mjs

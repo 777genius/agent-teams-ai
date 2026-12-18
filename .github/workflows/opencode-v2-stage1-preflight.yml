@@ -40,6 +40,10 @@ on:
       - scripts/ci/install-dependencies-with-retry.mjs
       - test/scripts/installDependenciesWithRetry.test.mjs
       - .github/workflows/opencode-v2-stage1-preflight.yml
+  workflow_dispatch:
+  # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
+  schedule:
+    - cron: '23 2 * * *'
 
 # Canonical PR supersession; never cancel main/tag/manual evidence.
 concurrency:
@@ -67,12 +71,12 @@ jobs:
         run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Require immutable PR source HEAD
         shell: bash
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
@@ -121,7 +125,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         timeout-minutes: 20
         env:
-          OPENCODE_V1_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V1_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           AGENT_TEAMS_INSTALL_PROFILE: desktop
           ELECTRON_SKIP_BINARY_DOWNLOAD: ''
         run: |
@@ -148,12 +152,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Require immutable PR native source HEAD
         shell: bash
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
@@ -187,13 +191,13 @@ jobs:
       - name: Confirm native ELF interruption and original process identity
         env:
           OPENCODE_V2_TEST_NPM_ROOT: ${{ runner.temp }}/opencode-v2-host-cli/node_modules/@opencode
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test packages/legacy-agent-host/tests/opencode-v2-http-interrupt-negative.test.mjs
       - name: Exercise real pinned native server against existing Host Session SPI
         env:
           OPENCODE_V2_TEST_NPM_ROOT: ${{ runner.temp }}/opencode-v2-host-cli/node_modules/@opencode
           OPENCODE_V2_HOST_NATIVE_RECEIPT: ${{ github.workspace }}/opencode-v2-host-native-instructions.json
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node packages/legacy-agent-host/tests/opencode-v2-native-instructions.mjs
       # Passing the native runner alone is not evidence: a missing receipt must
       # fail this job even when the pinned npm lockfile still uploads successfully.
@@ -201,7 +205,7 @@ jobs:
       - name: Require complete native TEST receipt before success
         shell: bash
         env:
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test -s opencode-v2-host-native-instructions.json
@@ -228,12 +232,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Require immutable PR source HEAD
         shell: bash
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
@@ -258,7 +262,7 @@ jobs:
         run: node --test packages/legacy-agent-host/tests/opencode-v2-shell-flag-policy-probe.test.mjs
       - name: Negative SDK setup cleanup and HOLD receipt (no worker launch)
         env:
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test packages/legacy-agent-host/tests/opencode-v2-http-setup-negative.test.mjs
       - name: Install official pinned SDK without scripts in TEST-owned npm prefix
         shell: bash
@@ -271,23 +275,23 @@ jobs:
       - name: Negative valid-SDK post-copy cleanup cannot touch shared package prefix
         env:
           OPENCODE_V2_TEST_SDK_PREFIX: ${{ runner.temp }}/opencode-v2-http-test
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test packages/legacy-agent-host/tests/opencode-v2-http-setup-negative.test.mjs
       - name: Negative owned-worker cleanup on parent SIGINT and SIGTERM
         env:
           OPENCODE_V2_TEST_SDK_PREFIX: ${{ runner.temp }}/opencode-v2-http-test
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test packages/legacy-agent-host/tests/opencode-v2-http-interrupt-negative.test.mjs
       - name: Probe actual published server HTTP durable-log and cold restart
         env:
           OPENCODE_V2_TEST_SDK_PREFIX: ${{ runner.temp }}/opencode-v2-http-test
-          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           OPENCODE_V2_TEST_HTTP_RECEIPT: ${{ github.workspace }}/opencode-v2-http-persist.json
         run: node packages/legacy-agent-host/tests/opencode-v2-published-http-persist.mjs
       - name: Require exact-HEAD TEST receipt (never a Host/model certificate)
         shell: bash
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test -s opencode-v2-http-persist.json
@@ -341,38 +345,36 @@ jobs:
           if-no-files-found: warn
           path: opencode-v2-http-persist.json
 
+  intel-policy:
+    uses: ./.github/workflows/intel-mac-lane-policy.yml
+    with:
+      matrix-include: |
+        [
+          {"runner": "ubuntu-24.04", "platform": "linux-x64", "candidate-build": ""},
+          {"runner": "macos-15", "platform": "darwin-arm64", "candidate-build": "24H241"},
+          {"runner": "macos-15-intel", "platform": "darwin-x64", "candidate-build": "24H241"},
+          {"runner": "windows-2022", "platform": "win32-x64", "candidate-build": ""},
+          {"runner": "windows-11-arm", "platform": "win32-arm64", "candidate-build": ""}
+        ]
+
   embedded-v2-native-host:
     name: Embedded V2.1.4 original Host (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    needs: intel-policy
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     defaults:
       run:
         shell: bash
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux-x64
-            candidate-build: ''
-          - os: macos-15
-            platform: darwin-arm64
-            candidate-build: 24H241
-          - os: macos-15-intel
-            platform: darwin-x64
-            candidate-build: 24H241
-          - os: windows-2022
-            platform: win32-x64
-            candidate-build: ''
-          - os: windows-11-arm
-            platform: win32-arm64
-            candidate-build: ''
+      # Entries: intel-policy.with.matrix-include.
+      matrix: ${{ fromJSON(needs.intel-policy.outputs.matrix) }}
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       npm_config_audit: 'false'
       npm_config_fund: 'false'
-      OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+      OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: ${{ matrix.platform }}
       OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: ${{ matrix.candidate-build }}
       OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT: ${{ github.workspace }}/opencode-v2-embedded-inputs.json
@@ -386,7 +388,7 @@ jobs:
         run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Require immutable source HEAD and record actual runner tuple
         shell: bash
