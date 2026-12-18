@@ -134,3 +134,48 @@ test('a hold inside a fence body or another hold acquires nothing', (t) => {
   assert.equal(inside.value, 1);
   assert.equal(inside.locks, 1, 'only the outer fence acquires the lock');
 });
+
+test('a joined fence refused by its namespace check ends the verdicts of the pass around it', (t) => {
+  const { root, first, second, lock } = stores(t, 'TEST-team-hold-refusal-');
+  const team = join(root, 'teams', 'test-hold');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(ambient);
+  const past = new Date(Date.now() - 60_000);
+  utimesSync(team, past, past);
+  const owner = {};
+  let observed = 0;
+  const observe = () => passObservation(owner, 'TEST', () => ++observed);
+  first.holdAuthority(() =>
+    withVerificationPass(() => {
+      assert.equal(observe(), 1);
+      assert.equal(observe(), 1);
+      symlinkSync(ambient, join(team, 'TEST-foreign'), process.platform === 'win32' ? 'junction' : 'dir');
+      const epoch = verificationEpoch();
+      assert.throws(() => second.fenced(() => assert.fail('the body never runs')), { code: 'hold' });
+      assert.ok(verificationEpoch() > epoch, 'the refusal before the fence boundary moves the epoch');
+      assert.equal(observe(), 2, 'nothing observed before the refusal is reused after it');
+    })
+  );
+  assert.equal(existsSync(lock), false);
+});
+
+test('a hold inside another store fence body joins nothing: that store fence is refused', (t) => {
+  const { first, second } = stores(t, 'TEST-team-hold-foreign-body-');
+  let entered = false;
+  const nested = counted(() =>
+    first.fenced(() => {
+      assert.throws(() =>
+        second.holdAuthority(() =>
+          second.fenced(() => {
+            entered = true;
+          })
+        )
+      );
+      return true;
+    })
+  );
+  assert.equal(nested.value, true);
+  assert.equal(nested.locks, 1, 'the hold acquires nothing inside the other store body');
+  assert.equal(entered, false, 'the non-reentrant lock of the other store is never shared');
+  assert.equal(counted(() => second.fenced(() => true)).locks, 1, 'the outer lock was released');
+});
