@@ -111,8 +111,18 @@ export function decodeWindowsPreallocationTiming(
         'target-verified',
         'spec-created',
         'allocated',
+        'prepare-entered',
+        'prepare-verified',
         'process-prepared',
         'owner-installed',
+        'remote-capture',
+        'remote-staging',
+        'remote-allocate',
+        'remote-launch-chunk',
+        'remote-launch-commit',
+        'remote-post-commit',
+        'remote-prepare',
+        'remote-post-prepare',
       ].includes(v.phase as string) ||
       !Number.isSafeInteger(v.elapsedMs) ||
       (v.elapsedMs as number) < 0 ||
