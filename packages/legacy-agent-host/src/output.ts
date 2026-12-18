@@ -3,11 +3,15 @@ import { HOST_GAP_METHOD } from './contracts.js';
 import type {
   HostCloseReason,
   HostLimits,
+  HostTransportFailure,
   RpcNotification,
   RpcRequest,
   RpcResponse,
 } from './contracts.js';
 import type { Writable } from 'node:stream';
+
+/** Upper bound of Host event-loop time one stall check may charge to the reader. */
+const READER_STALL_TICK_MS = 250;
 
 /** One in-flight write; bounded priority/data budgets never await a producer. */
 export class HostOutput {
@@ -23,7 +27,7 @@ export class HostOutput {
   constructor(
     private readonly output: Writable,
     private readonly limits: HostLimits,
-    private readonly fail: (reason: HostCloseReason) => void,
+    private readonly fail: (reason: HostCloseReason, failure?: HostTransportFailure) => void,
     private readonly privateCapacity?: () => void
   ) {}
 
@@ -38,7 +42,7 @@ export class HostOutput {
       this.priority.length >= this.limits.maxPriorityMessages ||
       this.priorityBytes + frame.length > this.limits.maxPriorityBytes
     ) {
-      this.fail('priority_overflow');
+      this.failPriority(frame);
       return false;
     }
     this.priority.push({ frame, control: true });
@@ -64,7 +68,7 @@ export class HostOutput {
       this.limits.maxPriorityMessages - (control ? 0 : this.limits.reservedControlRequests);
     const bytes = this.limits.maxPriorityBytes - (control ? 0 : this.limits.maxFrameBytes);
     if (!frame || this.priority.length >= count || this.priorityBytes + frame.length > bytes) {
-      if (control) this.fail('priority_overflow');
+      if (control) this.failPriority(frame);
       return false;
     }
     this.priority.push({ frame, control });
@@ -115,6 +119,41 @@ export class HostOutput {
     }
   }
 
+  private failPriority(frame: Buffer | undefined): void {
+    this.failWith('priority_overflow', !frame ? 'unencodable-frame'
+      : this.priority.length >= this.limits.maxPriorityMessages ? 'priority-count' : 'priority-bytes',
+    frame ? { frameBytes: frame.length } : {});
+  }
+
+  private failWith(reason: HostTransportFailure['reason'], cause: HostTransportFailure['cause'],
+    extra: Pick<HostTransportFailure, 'frameBytes' | 'stalledMs'> = {}): void {
+    this.fail(reason, { reason, cause, queuedFrames: this.priority.length + this.data.length,
+      queuedBytes: this.priorityBytes + this.dataBytes, ...extra });
+  }
+
+  /**
+   * A reader stall is charged only in this Host's own responsive time. A late tick means our
+   * event loop was blocked (synchronous durable I/O), and the libuv write could not progress
+   * meanwhile, so that block must never close the Host as if the reader had stopped.
+   */
+  private watchReaderStall(frameBytes: number): void {
+    // One late tick charges at most a quarter of the budget, never the whole timeout.
+    const tickMs = Math.max(1, Math.min(READER_STALL_TICK_MS, Math.floor(this.limits.writeTimeoutMs / 4)));
+    let last = performance.now();
+    let stalledMs = 0;
+    const check = (): void => {
+      this.timer = undefined;
+      if (this.stopped || !this.writing) return;
+      const now = performance.now();
+      stalledMs += Math.min(now - last, tickMs);
+      last = now;
+      if (stalledMs >= this.limits.writeTimeoutMs)
+        this.failWith('write_timeout', 'reader-stalled', { frameBytes, stalledMs: Math.round(stalledMs) });
+      else this.timer = setTimeout(check, tickMs);
+    };
+    this.timer = setTimeout(check, tickMs);
+  }
+
   private pump(): void {
     if (this.stopped || this.writing) return;
     const control = this.priority.findIndex((entry) => entry.control);
@@ -133,21 +172,21 @@ export class HostOutput {
     }
     if (!frame) return;
     this.writing = true;
-    this.timer = setTimeout(() => this.fail('write_timeout'), this.limits.writeTimeoutMs);
+    this.watchReaderStall(frame.length);
     try {
       this.output.write(frame, (error) => {
         if (this.timer) clearTimeout(this.timer);
         this.timer = undefined;
         this.writing = false;
         if (this.stopped) return;
-        if (error) this.fail('output_error');
+        if (error) this.failWith('output_error', 'stream-error');
         else {
           this.pump();
           this.privateCapacity?.();
         }
       });
     } catch {
-      this.fail('output_error');
+      this.failWith('output_error', 'stream-error');
     }
   }
 }

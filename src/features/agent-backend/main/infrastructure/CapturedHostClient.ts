@@ -51,6 +51,7 @@ import {
   observeCapturedCatalogRequest,
   observeCapturedHostStartup,
 } from './createCapturedHostDiagnostics';
+import { createCapturedHostExitObserver } from './observeCapturedHostExit';
 import {
   captureHostLaunchEnvironment,
   captureHostLauncherSource,
@@ -105,6 +106,7 @@ export class CapturedHostClient {
   private readonly originalLauncherSource: unknown;
   private diagnosticTail = Buffer.alloc(0);
   private readonly retainCloseDiagnostic = createCapturedHostDiagnostics(() => this.child?.pid);
+  private readonly exitObserver = createCapturedHostExitObserver();
 
   constructor(
     profile: SelectedHostProfile,
@@ -155,8 +157,9 @@ export class CapturedHostClient {
       this.child = child;
       observeCapturedHostStartup('child-captured');
       this.exitPromise = new Promise<void>((resolve) => {
-        child.once('close', () => {
+        child.once('close', (code, signal) => {
           this.exited = true;
+          this.exitObserver.closed(code, signal, child.pid);
           this.fail(new HostClientError('transport-closed', 'unknown'));
           resolve();
         });
@@ -176,6 +179,7 @@ export class CapturedHostClient {
         // Kept private, bounded, and deliberately excluded from exceptions/public DTOs.
         this.diagnosticTail = Buffer.concat([this.diagnosticTail, chunk]).subarray(-8192);
         this.retainCloseDiagnostic(chunk);
+        this.exitObserver.stderr(chunk);
       });
       const handshakeRemaining = remainingLinuxChildLaunchTime(
         child,
@@ -693,6 +697,7 @@ export class CapturedHostClient {
   }
 
   private fail(error: HostClientError): void {
+    this.exitObserver.failed(error.code);
     this.sealed = true;
     this.sealNative();
     this.ready = false;
@@ -711,6 +716,7 @@ export class CapturedHostClient {
   }
 
   shutdown(): Promise<CapturedHostShutdown> {
+    this.exitObserver.shutdownRequested();
     this.quiescing = true; // Public/launch/input fence; original cleanup keeps its private channel.
     this.nativePort?.sealInput?.();
     this.pumpNative();
