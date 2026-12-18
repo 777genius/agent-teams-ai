@@ -65,7 +65,7 @@ called through `.github/workflows/intel-mac-lane-policy.yml`:
 | `pull_request` without label                 | Not scheduled    |
 | `pull_request` with `ci:intel`               | Run and required |
 | `schedule` (nightly), `workflow_dispatch`    | Run and required |
-| `push` (main) and any other or unknown event | Run and required |
+| Any other or unknown event                   | Run and required |
 
 Affected lanes: packaged smoke, Host process fixtures, Embedded V2.1.4
 original Host, public runtime bootstrap and native OpenCode app lifecycle.
@@ -74,10 +74,16 @@ platforms, so a required Intel lane can never be dropped silently. Adding
 `ci:intel` re-runs Electron packaged CI at once; the other workflows read the
 label on the next push or can be dispatched manually. Release and signing
 builds (`release.yml`, `macos-signing-qualification.yml`) and the manual Mac
-updater workflows keep darwin-x64 unconditionally. Before a release, the latest
-nightly or a manual run of these workflows on the release commit should be
-green for darwin-x64. `test/workflows/intelMacLanePolicy.test.ts` fails if a
-PR workflow schedules an Intel job outside this policy.
+updater workflows keep darwin-x64 unconditionally. Of the five Intel workflows only
+`runtime-bootstrap-smoke.yml` also runs on a path-filtered `push` to main.
+
+`release.yml` does not build until each of the five workflows has a green
+`schedule` or `workflow_dispatch` run on the release commit
+(`scripts/ci/intel-mac-release-coverage.mjs`). Nightly runs cover only the main
+head, so for any other release commit run them with
+`gh workflow run <workflow>.yml --ref release/macos-signing` first.
+`test/workflows/intelMacLanePolicy.test.ts` fails if a PR workflow schedules an
+Intel job outside this policy or the release gate misses one of them.
 
 ## Run supersession
 

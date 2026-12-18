@@ -14,12 +14,18 @@ import {
   selectIntelMacMatrix,
 } from '../../scripts/ci/intel-mac-lane-policy.mjs';
 import {
+  findMissingIntelMacCoverage,
+  INTEL_MAC_WORKFLOWS,
+} from '../../scripts/ci/intel-mac-release-coverage.mjs';
+import {
   INTEL_PACKAGED_PLATFORM,
   PACKAGED_PLATFORMS,
 } from '../../scripts/ci/packaged-ci-policy.mts';
 
 interface Job {
   uses?: string;
+  permissions?: unknown;
+  steps?: { run?: string }[];
   needs?: string | string[];
   if?: string;
   'runs-on'?: unknown;
@@ -149,5 +155,46 @@ describe('Intel macOS lane wiring', () => {
       expect(text, name).toContain(INTEL_MAC_RUNNER);
       expect(text, name).not.toContain('intel-mac-lane-policy');
     }
+  });
+
+  it('gates release builds on green Intel runs of every Intel workflow', () => {
+    expect([...INTEL_MAC_WORKFLOWS]).toEqual(
+      intelPrWorkflows.map(([name]) => `${name}.yml`).sort()
+    );
+    const jobs = workflows.get('release')!.jobs;
+    const gate = jobs['intel-mac-coverage']!;
+    expect(gate.permissions).toEqual({ actions: 'read', contents: 'read' });
+    expect(gate.steps?.some((step) => step.run === 'node scripts/ci/intel-mac-release-coverage.mjs')).toBe(
+      true
+    );
+    expect(needsOf(jobs.build!)).toContain('intel-mac-coverage');
+  });
+});
+
+describe('Intel macOS release coverage', () => {
+  const sha = 'a'.repeat(40);
+  const green = (event: string, head = sha) => ({ head_sha: head, conclusion: 'success', event });
+  const all = (runs: unknown) =>
+    Object.fromEntries(INTEL_MAC_WORKFLOWS.map((workflow) => [workflow, runs]));
+
+  it('accepts only green schedule or manual runs on the release commit', () => {
+    expect(findMissingIntelMacCoverage(all([green('schedule')]), sha)).toEqual([]);
+    expect(findMissingIntelMacCoverage(all([green('push'), green('workflow_dispatch')]), sha)).toEqual(
+      []
+    );
+    for (const runs of [
+      [],
+      [green('push')],
+      [green('pull_request')],
+      [green('schedule', 'b'.repeat(40))],
+      [{ ...green('schedule'), conclusion: 'failure' }],
+      undefined,
+    ])
+      expect(findMissingIntelMacCoverage(all(runs), sha)).toEqual([...INTEL_MAC_WORKFLOWS]);
+  });
+
+  it('reports each workflow that lacks coverage', () => {
+    const runs = { ...all([green('schedule')]), [INTEL_MAC_WORKFLOWS[0]!]: [] };
+    expect(findMissingIntelMacCoverage(runs, sha)).toEqual([INTEL_MAC_WORKFLOWS[0]]);
   });
 });
