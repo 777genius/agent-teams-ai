@@ -187,8 +187,11 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
       );
     },
   };
-  const authorize: RuntimeOwnerOptions['authorize'] = (_binding, action) =>
-    action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted;
+  let authorizations = 0;
+  const authorize: RuntimeOwnerOptions['authorize'] = (_binding, action) => {
+    authorizations++;
+    return action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted;
+  };
   const options: RuntimeOwnerOptions = {
     store,
     checkpoints: files,
@@ -233,6 +236,7 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
     openEntered: () => openEntered.promise,
     releaseOpen: () => openBarrier?.resolve(),
     count: () => ({ prepares, opens }),
+    authorizations: () => authorizations,
     opaque: () => ({ preclaimOpaque, postclaimOpaque }),
     admit: (value: boolean) => {
       admitted = value;
@@ -1105,6 +1109,31 @@ test(
     assert.equal((await b).phase, 'allocated');
     await aRejected;
     assert.deepEqual(f.count(), { prepares: 1, opens: 1 });
+  }
+);
+
+// A provider may retain a preparation step that checks this context. After its first await the
+// allocation runs outside any physical original check scope, so the claimed preparation must refuse
+// there by itself, without losing the allocation it already owns.
+test(
+  'a claimed preparation context holds during its allocation and after it',
+  { timeout: 10000 },
+  async (t) => {
+    const f = fixture(t);
+    f.arm();
+    f.holdOpen();
+    const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+    const context = await f.entered();
+    f.release();
+    await f.openEntered();
+    assert.equal(f.owner.readCapturedSession(binding()).record?.phase, 'opening');
+    const authorized = f.authorizations();
+    assert.throws(() => context.assertCurrent(), held, 'refused while its allocation runs');
+    assert.equal(f.authorizations(), authorized, 'as claimed, before reading any authority');
+    f.releaseOpen();
+    assert.equal((await opening).phase, 'allocated', 'the refusal never fails the claimed allocation');
+    assert.throws(() => context.assertCurrent(), held);
+    await f.owner.stopSession(binding());
   }
 );
 

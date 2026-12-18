@@ -447,7 +447,8 @@ export class ProviderManagementCoordinator {
       getHost: (profile, selection) => this.getHost(profile, selection),
       retireHost: (id, host) => this.retireHost(id, host),
       withV1Host: (profile, operation, action) => this.withV1Host(profile, operation, action),
-      readV2Catalog: (profile, input, deadline) => this.readV2Catalog(profile, input, deadline),
+      readV2Catalog: (profile, input, deadline, observe) =>
+        this.readV2Catalog(profile, input, deadline, observe),
     };
   }
 

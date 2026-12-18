@@ -31,6 +31,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { fileIdentity, readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
 import { passObservation, verificationBarrier, verificationInterval } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -78,7 +79,8 @@ const indexSchema = z
       .max(256),
   })
   .strict();
-const mixedIndexSchema = indexSchema
+/** The generation the Host writes once a protected source exists; legacy rows stay as they were. */
+export const mixedRuntimeSourceIndexSchema = indexSchema
   .extend({
     schemaVersion: z.literal(2),
     records: z
@@ -86,7 +88,7 @@ const mixedIndexSchema = indexSchema
       .max(1024),
   })
   .strict();
-type SourceIndex = z.infer<typeof indexSchema> | z.infer<typeof mixedIndexSchema>;
+type SourceIndex = z.infer<typeof indexSchema> | z.infer<typeof mixedRuntimeSourceIndexSchema>;
 type DecodedIndex = { bytes: Buffer; digest: string; value: SourceIndex };
 const maximumBytes = 8 * 1024 * 1024;
 const held = (): never => {
@@ -104,7 +106,7 @@ function publication(record: ProtectedRuntimeSourceRecord): ProtectedRuntimeSour
 
 /** One ordered graph over actual rows; the returned tails are only a validation view. */
 function validateMixedGraph(
-  index: z.infer<typeof mixedIndexSchema>,
+  index: z.infer<typeof mixedRuntimeSourceIndexSchema>,
   visit?: (record: ProtectedRuntimeSourceRecord, previous: RuntimeSourceRecord | undefined) => void
 ): void {
   const tails = new Map<string, RuntimeSourceRecord>();
@@ -199,7 +201,7 @@ function validateMixedHistoryWith(
     typeof createStoredRuntimeSourcePublicationChecks
   >['validateProtectedRelation']
 ): void {
-  const index = mixedIndexSchema.parse(raw);
+  const index = mixedRuntimeSourceIndexSchema.parse(raw);
   const receipts = new Map(
     index.records.map((record) => [record.commandId, commands.read(record.commandId)])
   );
@@ -237,6 +239,44 @@ function validateMixedHistoryWith(
   });
 }
 
+/**
+ * The Host's complete check of one parsed index document: body digest, the schema of its
+ * declared generation, unique rows, the revision graph and every current pointer. Pure, with no
+ * file or store access, so a bounded external reader applies exactly the Host rules.
+ */
+export function decodeRuntimeSourceIndex(document: unknown): { digest: string; value: SourceIndex } {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) held();
+  const { digest, ...body } = document as Record<string, unknown>;
+  const bodyDigest = runtimeDigest(body);
+  if (digest !== bodyDigest) held();
+  const parsed =
+    body.schemaVersion === 2
+      ? mixedRuntimeSourceIndexSchema.parse(body)
+      : indexSchema.parse(body);
+  if (
+    new Set(parsed.records.map((row) => row.revision)).size !== parsed.records.length ||
+    new Set(parsed.records.map((row) => row.commandId)).size !== parsed.records.length ||
+    new Set(parsed.current.map((row) => row.sourceId)).size !== parsed.current.length
+  )
+    held();
+  if (parsed.schemaVersion === 2) validateMixedGraph(parsed);
+  else
+    for (const record of parsed.records) {
+      const { revision, ...selection } = record;
+      if (revision !== runtimeDigest(selection)) held();
+    }
+  for (const pointer of parsed.current) {
+    const record = parsed.records.find((row) => row.revision === pointer.revision);
+    if (
+      !record ||
+      record.grant.targetId !== pointer.sourceId ||
+      record.commandId !== pointer.commandId
+    )
+      held();
+  }
+  return { digest: bodyDigest, value: parsed };
+}
+
 /** A file changed this recently could change again inside one timestamp tick. */
 const SIGNATURE_RACY_WINDOW_MS = 1000;
 
@@ -248,7 +288,8 @@ export class FileRuntimeSourceIndex {
   private readonly directory: string;
   private readonly identity: { dev: number; ino: number };
   private observedDigest: string | undefined;
-  // One bounded decode only. Every use still opens and reads the original file.
+  // One bounded decode only, of the last completed read. Every use still opens and reads the
+  // original file and compares its bytes.
   private decoded: DecodedIndex | undefined;
 
   constructor(
@@ -275,16 +316,27 @@ export class FileRuntimeSourceIndex {
     this.identity = { dev: stat.dev, ino: stat.ino };
   }
 
-  /** Identity of the index file as it is now, or undefined when it was touched within the racy window. */
+  /**
+   * Identity of the index file as it is now (with its mode and links), or undefined when it was
+   * touched within the racy window and does not still hold exactly the bytes of the last completed
+   * read.
+   */
   stateSignature(): string | undefined {
     try {
       this.check();
-      const stat = lstatSync(join(this.directory, 'index.json'), { bigint: true });
+      const path = join(this.directory, 'index.json');
+      const stat = lstatSync(path, { bigint: true });
       if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
-      if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < SIGNATURE_RACY_WINDOW_MS)
-        return undefined;
+      let content = '';
+      if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < SIGNATURE_RACY_WINDOW_MS) {
+        // Its timestamps cannot show a same-tick rewrite yet; only its exact decoded bytes can.
+        const decoded = this.decoded;
+        const bytes = decoded && readUnchangedFileBytes(path, stat, maximumBytes);
+        if (!decoded || !bytes?.equals(decoded.bytes)) return undefined;
+        content = `:${decoded.digest}`;
+      }
       this.check();
-      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+      return `${fileIdentity(stat)}${content}`;
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : undefined;
     }
@@ -347,35 +399,8 @@ export class FileRuntimeSourceIndex {
   }
 
   private decode(bytes: Buffer): DecodedIndex {
-    const { digest, ...body } = JSON.parse(
-      new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    ) as Record<string, unknown>;
-    const bodyDigest = runtimeDigest(body);
-    if (digest !== bodyDigest) held();
-    const parsed =
-      body.schemaVersion === 2 ? mixedIndexSchema.parse(body) : indexSchema.parse(body);
-    if (
-      new Set(parsed.records.map((row) => row.revision)).size !== parsed.records.length ||
-      new Set(parsed.records.map((row) => row.commandId)).size !== parsed.records.length ||
-      new Set(parsed.current.map((row) => row.sourceId)).size !== parsed.current.length
-    )
-      held();
-    if (parsed.schemaVersion === 2) validateMixedGraph(parsed);
-    else
-      for (const record of parsed.records) {
-        const { revision, ...selection } = record;
-        if (revision !== runtimeDigest(selection)) held();
-      }
-    for (const pointer of parsed.current) {
-      const record = parsed.records.find((row) => row.revision === pointer.revision);
-      if (
-        !record ||
-        record.grant.targetId !== pointer.sourceId ||
-        record.commandId !== pointer.commandId
-      )
-        held();
-    }
-    return { bytes, digest: bodyDigest, value: parsed };
+    const document: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return { bytes, ...decodeRuntimeSourceIndex(document) };
   }
 
   publish(record: RuntimeSourceRecord, seedRevision: string): void {
@@ -400,7 +425,7 @@ export class FileRuntimeSourceIndex {
         ? record.predecessor.sourceId
         : undefined;
     const schemaVersion = index.schemaVersion === 2 || protectedInput ? 2 : 1;
-    const next = (schemaVersion === 2 ? mixedIndexSchema : indexSchema).parse({
+    const next = (schemaVersion === 2 ? mixedRuntimeSourceIndexSchema : indexSchema).parse({
       schemaVersion,
       records: [...index.records, selected],
       current: [
@@ -674,6 +699,9 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       );
       const index = ports.read();
       for (const row of rows) {
+        // Load-bearing for the memo: the after-signature names the bytes this read decodes last, so
+        // a receipt that changed and came back between list and read (P, X, P) must hold here
+        // instead of remembering the listed X under P's signature.
         if (!isDeepStrictEqual(ports.commands.read(row.commandId), row)) held();
         if (row.selectionFingerprintKdf !== undefined) ports.validatePublication(row);
         if (

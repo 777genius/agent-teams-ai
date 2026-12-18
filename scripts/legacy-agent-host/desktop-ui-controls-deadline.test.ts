@@ -1284,7 +1284,7 @@ async function withResumeUiFixture(t: TestContext, phases: ResumeUiPhase[], body
     afterStateRead?(): void; afterSend?(type: unknown): void;
   } = {};
   const button = {
-    get textContent() { return phase === 'busy' ? 'Launching team' : phase === 'admission' ? 'Resume selected checkpoints' : 'Check Resume status'; },
+    get textContent() { return phase === 'busy' ? 'Launching team' : 'Launch team'; },
     get disabled() { return phase === 'busy' || phase === 'disabled'; },
     tagName: 'BUTTON',
     getBoundingClientRect() { return { x: 20, y: 20, width: 100, height: 40 }; },
@@ -1294,11 +1294,15 @@ async function withResumeUiFixture(t: TestContext, phases: ResumeUiPhase[], body
   };
   const buttons = () => phase === 'closed' ? [] : phase === 'ambiguous' ? [button, button] : [button];
   const dialog = {
+    // 'admission' is a continued Launch that is not admitted yet: only the first, explicit click admits it.
+    getAttribute(name: string) {
+      if (name === 'data-host-launch-plan') return 'resume';
+      assert.equal(name, 'data-host-launch-admitted'); return phase === 'admission' ? null : 'true';
+    },
     querySelectorAll(selector: string) { assert.equal(selector, 'button'); return buttons(); },
     getBoundingClientRect() { return { x: 0, y: 0, width: 600, height: 400 }; },
     getAnimations() { return []; },
   };
-  const mode = { closest(selector: string) { assert.equal(selector, '[role="dialog"]'); return dialog; } };
   const reports = readWaitReports(t);
   try {
     t.mock.timers.enable({ apis: ['Date'], now: 0 });
@@ -1309,14 +1313,14 @@ async function withResumeUiFixture(t: TestContext, phases: ResumeUiPhase[], body
     });
     const cdp = {
       async evaluate(expression: string) {
-        const stateRead = expression.includes('const modes=');
+        const stateRead = expression.includes('const dialogs=');
         if (stateRead) { phase = pending.shift() ?? phase; stateReads++; readTimes.push(Date.now()); }
         const value: unknown = runInNewContext(expression, {
           document: {
             querySelectorAll(selector: string) {
-              if (selector === '[role="dialog"] #launch-continuation-mode') return phase === 'closed' ? [] : [mode];
-              assert.equal(selector, '[role="dialog"]:has(#launch-continuation-mode) button');
-              return buttons();
+              if (selector === '[role="dialog"][data-host-launch-plan]') return phase === 'closed' ? [] : [dialog];
+              assert.equal(selector, '[role="dialog"][data-host-launch-plan="resume"][data-host-launch-admitted="true"] button');
+              return phase === 'admission' ? [] : buttons();
             },
             elementFromPoint() { return button; }, fonts: { status: 'loaded' },
           }, innerWidth: 1024, innerHeight: 768,
@@ -1352,7 +1356,7 @@ for (const phases of [['closed'], ['busy', 'query', 'closed'], ['query', 'query'
       const queries = phases.filter(phase => phase === 'query').length;
       assert.equal(f.queries(), queries); assert.equal(f.stateReads(), phases.length);
       assert.deepEqual(f.steps.filter(step => step.action === 'mouseClick').map(step => step.expectedText),
-        Array.from({ length: queries }, () => 'Check Resume status'));
+        Array.from({ length: queries }, () => ['Launch team', 'Relaunch team']));
       const released = f.sends.filter(send => send.type === 'mouseReleased');
       let checked = 0;
       for (const [index, phase] of phases.entries()) if (phase === 'query')

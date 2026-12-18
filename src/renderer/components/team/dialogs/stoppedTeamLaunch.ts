@@ -1,14 +1,7 @@
 import {
-  isHostTeamRunId,
   isHostTeamSelectionKey,
   parseHostTeamSelectionKey,
 } from '@features/agent-backend/contracts';
-import {
-  closeRetainedLegacyLaunch,
-  openRetainedLegacyLaunch,
-  type RetainedLegacyLaunchChoice,
-} from '@features/agent-backend/renderer';
-import { assertMemberSettingsRelaunchRoster } from '@features/team-provisioning/renderer';
 import { api } from '@renderer/api';
 import { confirm } from '@renderer/components/common/ConfirmDialog';
 import { useStore } from '@renderer/store';
@@ -16,6 +9,7 @@ import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
+import { SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 
 import {
   resolveTeamLaunchDefaultProjectPath,
@@ -25,15 +19,19 @@ import {
 import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
 import type { ResolvedTeamMember, TeamMemberSnapshot } from '@shared/types';
-import type { TeamsAPI } from '@shared/types/api';
 
-type OriginalTeamData = Awaited<ReturnType<TeamsAPI['getData']>>;
-interface OriginalLaunchOptions {
+interface StoppedTeamLaunchOptions {
   mode?: TeamLaunchDialogMode;
   memberSettingsDraft?: MemberSettingsRelaunchDraft;
-  baselineMembers?: ResolvedTeamMember[];
-  onOriginalData?: (data: OriginalTeamData) => void;
 }
+
+/** Host mode never launches a legacy team with the legacy runtime; these holds explain the way out. */
+export const LEGACY_TEAM_RUNNING_HOLD_MESSAGE =
+  'This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.';
+export const LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE =
+  "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
+export const LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE =
+  "This team's legacy processes are not confirmed stopped, so it can't be moved to Host yet. Stop the team or wait for its processes to exit, then try again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
 
 export function resolveLaunchDialogMembers(
   members: readonly TeamMemberSnapshot[]
@@ -47,111 +45,7 @@ export function resolveLaunchDialogMembers(
 }
 
 export class StoppedTeamLaunchHold extends Error {}
-class StoppedTeamLaunchCancelled extends Error {}
 
-/** Explicit original-runtime transition, before any Launch model or preflight reads. */
-async function chooseOriginalRuntime(
-  teamName: string,
-  alive: boolean,
-  current: () => boolean,
-  retain: (choice: RetainedLegacyLaunchChoice) => void,
-  signal: AbortSignal | undefined,
-  options: OriginalLaunchOptions
-): Promise<boolean> {
-  const teams = api.teams;
-  const originalRun = () => {
-    const state = useStore.getState();
-    return (
-      state.currentRuntimeRunIdByTeam?.[teamName] ??
-      state.currentProvisioningRunIdByTeam?.[teamName]
-    );
-  };
-  const runId = alive ? originalRun() : undefined;
-  const assertCurrent = () => {
-    if (!current()) throw new StoppedTeamLaunchHold('Team context changed. Reopen Launch.');
-  };
-  const validateDraft = async (data: OriginalTeamData) => {
-    const draft = options.memberSettingsDraft;
-    if (!draft) return;
-    if (!options.baselineMembers)
-      throw new StoppedTeamLaunchHold(
-        'Original member settings are unavailable. Reopen member settings.'
-      );
-    assertMemberSettingsRelaunchRoster(teamName, data.members, options.baselineMembers, draft);
-    assertCurrent();
-    const saved = await teams.getSavedRequest(teamName);
-    assertCurrent();
-    if (
-      !saved ||
-      saved.teamName !== teamName ||
-      saved.savedSettingsFingerprint !== draft.expectedTeamSettingsFingerprint
-    )
-      throw new StoppedTeamLaunchHold(
-        'Team settings changed. Close Launch and reopen member settings.'
-      );
-  };
-  const accepted = await confirm({
-    title: alive ? 'Stop and use the original runtime?' : 'Use the original runtime?',
-    message: alive
-      ? 'Stop this team’s current run, then configure its next launch with the original runtime and connection settings.'
-      : options.memberSettingsDraft
-        ? 'Keep this team’s existing settings and configure this launch with its original runtime and connection settings.'
-        : 'This team cannot be moved to Host yet. You can launch it with its original runtime and connection settings.',
-    confirmLabel: alive
-      ? 'Stop and configure original runtime'
-      : 'Use original runtime for this team',
-    cancelLabel: 'Close',
-  });
-  if (!accepted) return false;
-  assertCurrent();
-  if (alive || options.memberSettingsDraft) {
-    let data = await teams.getData(teamName, { includeMemberBranches: false });
-    assertCurrent();
-    if (data.teamName !== teamName)
-      throw new StoppedTeamLaunchHold('Original team changed. Reopen Launch.');
-    await validateDraft(data);
-    assertCurrent();
-    if (alive && data.isAlive === true) {
-      if (
-        !runId ||
-        runId.startsWith('pending:') ||
-        isHostTeamRunId(runId) ||
-        originalRun() !== runId
-      )
-        throw new StoppedTeamLaunchHold(
-          'Original team run is unavailable or changed. Reopen Launch.'
-        );
-      const progress = await teams.getProvisioningStatus(runId);
-      assertCurrent();
-      if (progress.runId !== runId || progress.teamName !== teamName || originalRun() !== runId)
-        throw new StoppedTeamLaunchHold('Original team run changed. Reopen Launch.');
-      try {
-        await teams.cancelProvisioning(runId);
-      } catch {
-        throw new StoppedTeamLaunchHold(
-          'Original Stop outcome is unknown. Check the team before reopening Launch.'
-        );
-      }
-      assertCurrent();
-      data = await teams.getData(teamName, { includeMemberBranches: false });
-      assertCurrent();
-    }
-    if (data.teamName !== teamName || data.isAlive !== false)
-      throw new StoppedTeamLaunchHold(
-        'Original team Stop is not confirmed. Check the team before reopening Launch.'
-      );
-    if (alive) await validateDraft(data);
-    options.onOriginalData?.(data);
-  }
-  assertCurrent();
-  const choice = await openRetainedLegacyLaunch(teamName, signal, () => api.agentBackend);
-  if (!current()) {
-    await closeRetainedLegacyLaunch(choice);
-    throw new StoppedTeamLaunchHold('Team context changed. Reopen Launch.');
-  }
-  retain(choice);
-  return true;
-}
 async function loadImportedDialog(teamName: string, projectPath: string) {
   try {
     const data = await api.teams.getData(teamName, { includeMemberBranches: false });
@@ -184,7 +78,6 @@ export async function loadExistingTeamLaunchDialog(
     mode: TeamLaunchDialogMode;
     members: ResolvedTeamMember[];
     projectPath: string;
-    retainedLegacyLaunch?: RetainedLegacyLaunchChoice;
   }) => {
     check();
     const hintedMode = useStore.getState().teamByName[target.teamName]?.projectContextMode;
@@ -199,7 +92,7 @@ export async function loadExistingTeamLaunchDialog(
     let projectPermissionTeamName: string | null | undefined;
     if (mode === 'per_project') {
       if (!saved || saved.teamName !== target.teamName)
-        throw new StoppedTeamLaunchHold('Saved team configuration unavailable. Reopen Launch.');
+        throw new StoppedTeamLaunchHold(SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE);
       target.members = saved.members.map((member) => ({
         ...member,
         joinedAt: 0,
@@ -228,11 +121,7 @@ export async function loadExistingTeamLaunchDialog(
       projectPermissionTeamName,
     };
   };
-  let retainedLegacyLaunch: RetainedLegacyLaunchChoice | undefined;
   try {
-    const retain = (choice: RetainedLegacyLaunchChoice) => {
-      retainedLegacyLaunch = choice;
-    };
     let data;
     try {
       data = await api.teams.getData(teamName, { includeMemberBranches: false });
@@ -240,7 +129,7 @@ export async function loadExistingTeamLaunchDialog(
     } catch (error) {
       if (!(error instanceof Error && error.message.includes('TEAM_DRAFT'))) throw error;
       check();
-      const target = await stoppedTeamLaunchSelection(teamName, false, retain, signal, { mode });
+      const target = await stoppedTeamLaunchSelection(teamName, false, signal, { mode });
       check();
       if (target !== teamName) return await qualify(await loadImportedDialog(target, projectPath));
       return await qualify({
@@ -248,26 +137,18 @@ export async function loadExistingTeamLaunchDialog(
         mode,
         members: [] as ResolvedTeamMember[],
         projectPath,
-        retainedLegacyLaunch,
       });
     }
-    const target = await stoppedTeamLaunchSelection(teamName, data.isAlive, retain, signal, {
-      mode,
-      onOriginalData: (original) => {
-        data = original;
-      },
-    });
+    const target = await stoppedTeamLaunchSelection(teamName, data.isAlive, signal, { mode });
     check();
     if (target !== teamName) return await qualify(await loadImportedDialog(target, projectPath));
     return await qualify({
       teamName,
-      mode: retainedLegacyLaunch ? ('launch' as const) : mode,
-      retainedLegacyLaunch,
+      mode,
       members: resolveLaunchDialogMembers(data.members ?? []),
       projectPath: data.config.projectPath ?? projectPath,
     });
   } catch (error) {
-    if (retainedLegacyLaunch) void closeRetainedLegacyLaunch(retainedLegacyLaunch);
     if (!signal?.aborted) showStoppedTeamLaunchHold(error);
     return null;
   }
@@ -276,9 +157,8 @@ export async function loadExistingTeamLaunchDialog(
 export async function stoppedTeamLaunchSelection(
   teamName: string,
   isAlive: boolean | undefined,
-  retain?: (choice: RetainedLegacyLaunchChoice) => void,
   signal?: AbortSignal,
-  options: OriginalLaunchOptions = {}
+  options: StoppedTeamLaunchOptions = {}
 ): Promise<string> {
   if (isHostTeamSelectionKey(teamName) || isAlive === undefined || !api.agentBackend)
     return teamName;
@@ -294,13 +174,10 @@ export async function stoppedTeamLaunchSelection(
   }
   if (!current()) throw new StoppedTeamLaunchHold('Team context changed. Reopen Launch.');
   if (state.state === 'unconfigured') return teamName;
-  if (isAlive || options.memberSettingsDraft) {
-    if (!retain || (isAlive && options.mode !== 'relaunch'))
-      throw new StoppedTeamLaunchHold('Team is already running. Reopen its Relaunch action.');
-    if (await chooseOriginalRuntime(teamName, isAlive, current, retain, signal, options))
-      return teamName;
-    throw new StoppedTeamLaunchCancelled();
-  }
+  // Host mode: only a stopped legacy team can move to Host. The legacy runtime is never started.
+  if (isAlive) throw new StoppedTeamLaunchHold(LEGACY_TEAM_RUNNING_HOLD_MESSAGE);
+  if (options.memberSettingsDraft)
+    throw new StoppedTeamLaunchHold(LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE);
   if (!api.agentBackend.stoppedImport)
     throw new StoppedTeamLaunchHold('Stopped Team import is unavailable in this context.');
   let result;
@@ -330,19 +207,10 @@ export async function stoppedTeamLaunchSelection(
     throw new StoppedTeamLaunchHold(
       'Team context changed. Reopen Launch to recover the original import.'
     );
-  if (
-    !result.ok &&
-    result.reason === 'native-custody-unverified' &&
-    result.outcome === 'not-dispatched' &&
-    retain
-  ) {
-    if (await chooseOriginalRuntime(teamName, false, current, retain, signal, options))
-      return teamName;
-  }
   if (!result.ok)
     throw new StoppedTeamLaunchHold(
       result.reason === 'native-custody-unverified'
-        ? 'Legacy native ownership is not proven released. This Team cannot be imported yet.'
+        ? LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE
         : `Stopped Team import held: ${result.reason}. Reopen Launch to recover the original import.`
     );
   try {
@@ -353,7 +221,6 @@ export async function stoppedTeamLaunchSelection(
   return result.selection;
 }
 export function showStoppedTeamLaunchHold(error: unknown): void {
-  if (error instanceof StoppedTeamLaunchCancelled) return;
   void confirm({
     title: 'Team Launch unavailable',
     message: error instanceof Error ? error.message : 'Stopped Team import is unavailable.',
@@ -362,7 +229,7 @@ export function showStoppedTeamLaunchHold(error: unknown): void {
   });
 }
 
-/** Schedule is an explicit stopped-product handoff; it never acquires an original-runtime choice. */
+/** Schedule is an explicit stopped-product handoff to Host. */
 export async function stoppedTeamScheduleSelection(
   teamName: string,
   action: 'prepare' | 'lookup' = 'prepare',
@@ -392,7 +259,7 @@ export async function stoppedTeamScheduleSelection(
     alive = false;
   }
   check();
-  const selected = await stoppedTeamLaunchSelection(teamName, alive, undefined, signal);
+  const selected = await stoppedTeamLaunchSelection(teamName, alive, signal);
   check();
   if (selected !== teamName) {
     await useStore.getState().fetchTeams();

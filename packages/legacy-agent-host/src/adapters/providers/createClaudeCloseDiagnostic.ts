@@ -19,6 +19,7 @@ const writeDiagnostic = (line: string): void => {
 };
 
 const catalogRequestPhases = new Set(['queued', 'started', 'returned']);
+export type OpenCodeCatalogPhase = 'queued' | 'started' | 'returned' | `v2-${MetadataReadStage}`;
 /** Only joins the original RPC to its existing catalog queue; never grants custody. */
 export function createOpenCodeCatalogDiagnostic(requestId: unknown,
   input: { providerId?: string | undefined; includeModels?: boolean | undefined },
@@ -30,9 +31,11 @@ export function createOpenCodeCatalogDiagnostic(requestId: unknown,
       inputKind: input.providerId !== undefined ? 'explicit-provider' : input.includeModels === true ? 'include-models' : 'directory',
     };
   } catch { /* A diagnostic construction failure cannot reject the catalog. */ }
-  return (phase: 'queued' | 'started' | 'returned'): void => {
+  return (phase: OpenCodeCatalogPhase): void => {
     try {
-      if (identity && catalogRequestPhases.has(phase))
+      // Read stages are named only for include-models, the bounded request that stalls a cold Dashboard.
+      if (identity && (catalogRequestPhases.has(phase) || (identity.inputKind === 'include-models' &&
+          phase.startsWith('v2-') && metadataReadStages.has(phase.slice(3) as MetadataReadStage))))
         write(`legacy-agent-host: opencode-catalog ${JSON.stringify({ ...identity, phase })}\n`);
     } catch { /* Observations never change the original queue or read outcome. */ }
   };
@@ -147,6 +150,8 @@ const nativeFailureMessages = new Map([
   ['V1 terminal JSON depth/token budget exceeded', 'json_depth_token_limit'],
   ['V1 terminal list count budget exceeded', 'json_list_limit'],
 ]);
+/** This realm's own Error.stack accessor, shared by every native error and its subclasses. */
+const nativeStackGetter = Object.getOwnPropertyDescriptor(new Error(), 'stack')?.get;
 export interface OpenCodeNativeFailure {
   phase: OpenCodeNativeFailurePhase; code: string | null; status: number | null;
   source: 'OpenCodeManagementHost' | 'readOpenCodeCatalog' | null;
@@ -168,10 +173,11 @@ export function projectOpenCodeNativeFailure(phase: OpenCodeNativeFailurePhase, 
     const status = own(error, 'status');
     let stack = own(error, 'stack');
     // Node 24 may expose Error.stack as an own native accessor rather than a data property.
-    // Invoke only that accessor on an unproxied plain Error; never arbitrary getters.
-    if (stack === undefined && types.isNativeError(error) && Object.getPrototypeOf(error) === Error.prototype) {
-      const nativeStack = Object.getOwnPropertyDescriptor(error, 'stack');
-      if (typeof nativeStack?.get === 'function') stack = nativeStack.get.call(error);
+    // Invoke only that shared accessor on an unproxied native error, so client-deadline
+    // subclasses keep their frame; any other getter, including a subclass override, is skipped.
+    if (stack === undefined && nativeStackGetter && types.isNativeError(error) &&
+        Object.getOwnPropertyDescriptor(error, 'stack')?.get === nativeStackGetter) {
+      stack = nativeStackGetter.call(error);
     }
     if (typeof code === 'string') result.code = code;
     if (typeof status === 'number' && Number.isSafeInteger(status) && status >= 100 && status <= 599) result.status = status;

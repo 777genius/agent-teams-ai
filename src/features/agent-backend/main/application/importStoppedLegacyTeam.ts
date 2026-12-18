@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
+
 import { hostTeamSelectionKey } from '../../contracts';
 import { LegacyStoppedImportHold } from '../infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createStoppedImportDiagnostic } from '../infrastructure/stopped-import/createStoppedImportDiagnostic';
 import { prepareStoppedLegacyImport } from '../infrastructure/stopped-import/prepareStoppedLegacyImport';
 
 import { assertBackendRequestGuard } from './backendBinding';
-import { stoppedLegacyImportCommandId } from './createRetainedLegacyLaunchScope';
 
 import type {
   StoppedTeamImportAction,
@@ -26,6 +27,17 @@ import type {
   StoppedImportFamilyEntry,
   StoppedImportReceipt,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
+
+/** Stable import command ID for one physical source snapshot in one context. */
+export function stoppedLegacyImportCommandId(
+  source: Pick<CapturedLegacyStoppedSource, 'sourceOwnerId' | 'sourceId'> | undefined,
+  contextId: string,
+  teamName: string
+): string {
+  return `stopped-import-${createHash('sha256')
+    .update(JSON.stringify([source?.sourceOwnerId, source?.sourceId, contextId, teamName]))
+    .digest('hex')}`;
+}
 
 /** Retry carries the same immutable children; it never recaptures a newer source family. */
 function retainedFamilyRequest(

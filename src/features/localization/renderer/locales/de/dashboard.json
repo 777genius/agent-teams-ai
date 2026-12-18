@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Die Einrichtung von OpenCode V2 fehlt oder ist beschädigt, daher können Teams nicht starten. Klicken Sie im Bereich OpenCode auf „Finish OpenCode V2 setup“ oder „Reinstall V2 support“ und starten Sie dann die App neu. Ihre Teams sind nicht betroffen.",
+      "accountSettingsChanged": "Ihre Anbieterkonten haben sich nach der Einrichtung dieser Teams geändert, daher können sie nicht starten. Melden Sie sich wieder mit den zuvor verwendeten Konten an und starten Sie dann die App neu. Ihre Teams sind nicht betroffen.",
+      "missingComponents": "Einige App-Dateien fehlen, daher können Teams nicht starten. Laden Sie die neueste Version der App herunter und installieren Sie sie. Ihre Teams sind nicht betroffen.",
+      "preparationFailed": "Teams konnten nicht starten. Starten Sie die App neu, um es erneut zu versuchen. Ihre Teams sind nicht betroffen.",
+      "downloadApp": "Neueste Version herunterladen",
+      "restartApp": "App neu starten",
+      "restarting": "Wird neu gestartet…",
+      "restartFailed": "Die App konnte nicht neu gestartet werden. Schließen Sie sie und öffnen Sie sie erneut."
+    },
     "actions": {
       "alreadyLoggedIn": "Schon eingeloggt?",
       "becomeSponsor": "Werde Sponsor",

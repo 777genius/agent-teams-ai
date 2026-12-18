@@ -2,6 +2,8 @@
 
 Исторический checkpoint от **22 ноября 2026**. Не текущий рабочий план #982. Актуальные scope и приёмка — [Stage 1 §0](../stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026) и [recovery ledger](../e2e-recovery-2026-12-04.md). [Архивные evidence и манифесты](ARCHIVED-CONTINUATION-EVIDENCE.md) доступны на неизменяемом ref; [оригинальный STATUS](https://github.com/777genius/agent-teams-ai/blob/9aa4a7bb75821e9bb707dac39f7f2acf81c45202/docs/plans/provider-migration/frontend-parity-2026-11-12/STATUS.md) сохранён без изменений.
 
+Пометка от 17 декабря 2026: по [решению владельца](../stage-1-legacy-host.md#старый-fork-только-по-флагу--решение-владельца-от-17-декабря-2026) путь retained launch (выбор «Use original runtime»), CI job retained V1/V2 coexistence и lane retained-original удалены. Упоминания ниже описывают историю, а не поддерживаемый путь.
+
 ## Original E2E на `06842c53`, 22 ноября
 
 Восстановленный кандидат опубликован обычным non-force synchronize: commit

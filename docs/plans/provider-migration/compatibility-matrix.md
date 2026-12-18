@@ -11,7 +11,7 @@ M19 добавлена после проверки существующего pr
 поведения, а не новый supervisor. Детали M03/M04/M10/M13/M15 и cutover находятся
 в [§8–§11 протоколов](stage-1-contracts.md#8-mcp-и-полный-cutover-владельцев).
 
-**OpenCode в этой матрице означает только V1;** см. [границу приёмки](#как-закрывать-строки).
+**OpenCode в строках M01–M19 означает V1 (Host-драйвер, native profile 1.19.4); V2 (embedded) в scope #982 по [§0](stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026), см. [границу приёмки](#как-закрывать-строки).**
 
 | ID  | Сохраняемое поведение                                        | Owner / фаза                                      | Oracle или seam                                                                          | Критерий приёмки                                                                                                                                                           |
 | --- | ------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,26 +23,27 @@ M19 добавлена после проверки существующего pr
 | M06 | Technical permissions/questions + product approvals          | Runtime / Team соответственно; P3/P4              | Codex approval fixtures, existing approval transports/UI                                 | Pending request не заблокирован prompt queue; late/revoked/post-abort decision не выдаёт grant; product decision отдельно                                                  |
 | M07 | Targeted interrupt, cancel, team/member stop                 | Runtime + Team policy; P3/P4                      | `TeamProvisioningProcessExit`, provider control tests                                    | Late interrupt A не отменяет B; close seal/drain/custody, shared backing не убивается целиком                                                                              |
 | M08 | Input ordering, unknown effects и restart reconciliation     | Runtime; P3/P8                                    | Existing command ledger/recovery, native handoff fixtures                                | Durable identity до handoff; lost ACK/crash не дублирует submit/create; stop/revoke/discard завершает unclaimed not-sent, UNKNOWN held, restart не оживляет очередь        |
-| M09 | Explicit resume выбранной session                            | Runtime + Driver; P3/P4                           | Existing checkpoint/session fixtures                                                     | Успешный compatible selected restore каждого profile после host restart с native history; missing/incompatible negatives; no continue-latest/fresh-as-resume               |
+| M09 | Resume последнего checkpoint при Launch                      | Runtime + Driver; P3/P4                           | Existing checkpoint/session fixtures                                                     | Restore newest eligible checkpoint каждого profile после host restart; missing/incompatible negatives; без тихого отката на старый и тихого fresh                          |
 | M10 | Context/compaction, project instructions, skills/hooks/tools | Team config + Driver; P4/P6                       | `TeamProvisioningServicePostCompact`, selected config/briefing builders                  | Role/team instructions и разрешённые settings сохраняются после compaction; конфликты не маскируются                                                                       |
 | M11 | Logs/deltas/complete/chunks/internal + subagent execution    | Driver + Host + Desktop; P4/P6                    | `TeamProvisioningPromptBuilders`, SDK Agent, member-log-stream/chunk tests               | Solo DO subagent выполняется; parent/child provenance/control, isMeta/filtering и отсутствие дублей blocks сохранены; Team grants не расширяются; source gap виден         |
 | M12 | Structured TaskRef и переходы по ссылкам                     | Team + Desktop; P2/P5/P6                          | `taskReferenceUtils`, request/ref fields из CLAUDE.md                                    | Exact task/team + owner qualification, structured и encoded refs; imported internal refs идут destination, внешние остаются original owner/gap, без lookup по имени        |
 | M13 | Task changes, Git evidence/review/apply/reject/comments      | Team evidence/review; P6                          | `taskChangeLedger`, `review.test`, `ReviewMutationCrash.safe-e2e`                        | Доказанные before/final/failed/background; mixed-hunk Apply сохраняет bytes/decisions/history после restart; guards и gap без backfill/fake attribution                    |
 | M14 | Tokens/cost/context usage и уведомления/quick actions        | Projections + Desktop; P5/P6                      | Existing usage/context/notification features                                             | Реальные units/fields и фильтры; unknown не 0; action идёт original owner/task, нет выдуманных usage/results                                                               |
 | M15 | Provider detection/config/auth UI, profiles/extensions       | Host adapters + Desktop; P5/P6                    | Existing runtime-provider-management, extension/runtime paths                            | Предыдущий user workflow имеет работающего преемника; required settings не теряются; secrets остаются private                                                              |
-| M16 | Saved teams/archive/import/relaunch и legacy obligations     | Team + Desktop + exact old owner; P2/P5/P7        | launch/bootstrap/lane/stop/recovery records                                              | Archive/receipts read-only; stopped relaunch сохраняет data/refs в новом run; backup/restore/prune owner-scoped, debt/retained refs не теряются, legacy writer выключен    |
+| M16 | Saved teams/archive/import/relaunch и legacy obligations     | Team + Desktop + exact old owner; P2/P5/P7        | launch/bootstrap/lane/stop/recovery records                                              | Archive/receipts read-only; stopped relaunch сохраняет data/refs в новом run; backup/restore/prune owner-scoped, debt/retained refs не теряются, legacy writer выключен; команды, остановленные ранней версией, импортируются по холодному доказательству отсутствия процессов (Windows = hold), его запись закрывает legacy Launch |
 | M17 | Packed install/bootstrap и supported OS tuples               | Composition/package; P7                           | Existing dist/ASAR/native executable checks                                              | Host-owned flows без fork/sibling/system Node; bundled pinned Node/SDK/CLI разрешаются из candidate artifacts; stdout чистый, cleanup scoped                               |
 | M18 | Desktop routing/feeds, IPC/HTTP, target и Quit/Relaunch      | Desktop; P1/P5/P8                                 | Existing app API/provisioning/ledger и shutdown-order/MCP transport tests                | Original owner/generation; snapshot/replay без lost update/cache rollback; Quit/Relaunch seals ingress без host restart, сохраняет debt; нет legacy fallback               |
 | M19 | Фоновые services: registry, health/history и scoped UI stop  | Team registry + runtime process adapter; P2/P5/P6 | `processTools`, `processStore`, `TeamDataService`, `ProcessesSection`                    | Register/list/restart/UI stop своего captured process; metadata-only stop отдельно; stale/чужой binding не даёт OS kill или teammate ready                                 |
 
 ## Как закрывать строки
 
-**OpenCode V1-only:** по указанию владельца от 25 октября все OpenCode acceptance
-в M01–M19 относятся только к интеграции V1 (выбранный native profile 1.19.4).
-V2 не является отдельным обязательным tuple, fallback, блокером или частью оценки
-готовности и оставшегося LOC; его интеграцию/исправление и отдельные E2E здесь
-не выполняем. Отсутствие интеграции V2 не считается незакрытым gap этапа 1.
-Сохранённые V2 source references/exports не квалифицируют поддержку V2 в Host.
+**OpenCode V1 / V2:** acceptance M01–M19 для OpenCode исторически снят на V1
+(выбранный native profile 1.19.4, `createOpenCodeV1DriverFactory`, Host-драйвер).
+Решением владельца от 10 декабря 2026 ([§0](stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026))
+в scope также V2: он остаётся embedded-путём и проверяется по
+[плану V2](opencode-v2-stage1-forkfree-plan-2026-11-10.md), без нового denominator
+и без ослабления принятых gates. V1-only receipts ниже сохраняют собственный scope
+и V2 не квалифицируют. Прежняя запись от 25 октября («V2 не обязателен») заменена.
 
 Для M06 выбраны Claude permissions/questions, Codex approval/userInput и OpenCode V1
 permissions. Native OpenCode questions — unsupported/unqualified; generic Host MCP
@@ -81,7 +82,7 @@ mixed-hunk review/warm/cold readback. Итоговые gates/review M13 и Stage
 partial rows не становятся writable. Исторические GAP/`fullM13: false` ниже относятся
 к отдельным сохранённым snapshots и не требуют универсального tool coverage.
 Vendor auth, SDK cleanup и full Stage1 не заявлены, original M19 SDK HOLD не снят.
-Этап 2 исключён, доставка только draft; merge/release не разрешены.
+Этап 2 исключён. Прежнее «только draft; merge/release не разрешены» заменено [§0](stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026): #982 не draft, merge допустим при применимых проверках и branch protection; production rollout и релиз не поручены.
 
 [M03: Task/comment blobs после actual Host replacement](evidence/m03-actual-host-replacement-blobs-handoff.json):
 public RPC загрузил/опубликовал два файла; после exit0 исходного captured child
@@ -223,6 +224,7 @@ qualification — разные поля: native CLI с localhost API доказ�
 | Claude SDK | Native/Host и отдельные existing UI scoped proofs; полная приёмка впереди | Native SDK/CLI + local API + authoritative MCP; serial turns/control/restore/context/config; real auth отдельно                     |
 | Codex      | Native/Host и отдельный Question UI proof; полная приёмка впереди | Actual app-server + выбранная configuration + MCP/control/history/usage/evidence; mock transport не заменяет native path            |
 | OpenCode V1 | Native/Host V1 и shared public-D proof; Host dedicated, полная приёмка впереди | Actual выбранный V1 HTTP profile, config/MCP, shared-host stop, checkpoint/recovery; dialect/profile pin проверяется отдельно |
+| OpenCode V2 | Embedded-путь; проверка по [плану V2](opencode-v2-stage1-forkfree-plan-2026-11-10.md) | В пределах ранее согласованного объёма; V1 receipts V2 не квалифицируют |
 
 Минимальная обязательная mixed-provider композиция: один TEST team с A=Claude,
 B=Codex, C=OpenCode; Human→B→human, A↔B/B↔C/C↔A, group, task effect каждого

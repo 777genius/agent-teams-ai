@@ -10,7 +10,6 @@ import { tmpdir } from 'os';
 import path from 'path';
 
 import { resolveGeminiRuntimeAuth } from './geminiRuntimeAuth';
-import { originalRuntimeCacheKey } from './OriginalRuntimeScope';
 import {
   buildPassiveProviderStatusCliEnv,
   buildProviderAwareCliEnv,
@@ -1258,7 +1257,7 @@ export class ClaudeMultimodelBridgeService {
     options: { summary?: boolean; timeoutMs?: number; projectPath?: string | null } = {}
   ): Promise<CliProviderStatus> {
     const projectPath = getProviderStatusCommandCwd(options.projectPath) ?? '';
-    const requestKey = originalRuntimeCacheKey([
+    const requestKey = JSON.stringify([
       path.resolve(binaryPath),
       providerId,
       options.summary === true,

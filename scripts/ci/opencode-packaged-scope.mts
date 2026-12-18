@@ -13,6 +13,11 @@ const defaultScopes = JSON.parse(
 // An unknown diff never suppresses an existing native qualification.
 export function selectPackagedScopes(paths: string[] | null, scopes: Scopes = defaultScopes) {
   if (!Array.isArray(paths) || paths.length === 0) return { v1: true, v2: true };
+  const knownPatterns = [...scopes.v1, ...scopes.v2];
+  if (
+    paths.some((path) => !knownPatterns.some((pattern) => posix.matchesGlob(path, pattern)))
+  )
+    return { v1: true, v2: true };
   const matches = (patterns: string[]) =>
     paths.some((path) => patterns.some((pattern) => posix.matchesGlob(path, pattern)));
   const result = { v1: matches(scopes.v1), v2: matches(scopes.v2) };

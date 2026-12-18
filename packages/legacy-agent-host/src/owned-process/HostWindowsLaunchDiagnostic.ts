@@ -63,7 +63,14 @@ export function createWindowsLaunchRefusalDiagnostic(
 export function createWindowsPreallocationDiagnostic() {
   const start = performance.now();
   return (
-    phase: 'admitted' | 'broker-verified' | 'target-verified' | 'spec-created' | 'allocated'
+    phase:
+      | 'admitted'
+      | 'broker-verified'
+      | 'target-verified'
+      | 'spec-created'
+      | 'allocated'
+      | 'process-prepared'
+      | 'owner-installed'
   ): void => {
     try {
       if (!stderrObserved) {

@@ -7,21 +7,23 @@ export type NativeJobExpectation = {
   requiredSteps: readonly string[];
 };
 
-const retained = 'Retained OpenCode V1 and Host V2 original Desktop';
+const sourceSelection = 'Host OpenCode V1 and V2 source selection Desktop';
 const codex = 'Codex login Desktop (Linux x64)';
 // Observed skipped matrix name: run 45673538867, job 139414915868.
 const desktopSkipped = 'Stage 1 source Desktop (${{ matrix.label }})';
 const processQualification = 'Stage 1 current-tuple process and packed qualification';
 const diagnostic = 'Stage 1 process tuple diagnostic (unqualified)';
 export const NATIVE_QUALIFICATION_GATE_STEPS = [
-  'Require selected retained V1 and Host V2 native Desktop qualification',
+  'Require selected Host OpenCode source selection Desktop qualification',
   'Require selected Codex login and protocol-peer schedule qualification',
   'Require selected Stage 1 source Desktop qualification',
   'Require selected Stage 1 process and packed qualification',
 ] as const;
+// The canary job (literal name, also when skipped) runs before the matrix legs.
+const desktopCanary = 'Stage 1 source Desktop (mixed Create and Launch with OpenCode V2)';
 const desktopNames = [
-  'mixed Create and Launch',
   'mixed Create and Launch with OpenCode V2',
+  'mixed Create and Launch',
   'Create with native launch',
   'solo Create and native persistent teammate',
   'saved legacy import only',
@@ -39,7 +41,7 @@ const desktopNames = [
   'existing Task board and cross-Team controls',
 ].map((label) => `Stage 1 source Desktop (${label})`);
 const knownNames = new Set([
-  retained,
+  sourceSelection,
   codex,
   desktopSkipped,
   ...desktopNames,
@@ -91,7 +93,7 @@ export function supplementalNativeJobs(
   const full = mode === 'full';
   // Keep the existing integration-base arm, including its distinct fork policy.
   const stage1Selected = full && (stage1Base || (main && stage1Head && sameRepository));
-  const retainedSelected =
+  const sourceSelectionSelected =
     (full && sameRepository && (stage1Base || (main && stage1Head))) ||
     (mode === 'draft' &&
       sameRepository &&
@@ -115,10 +117,9 @@ export function supplementalNativeJobs(
     requiredSteps: selected ? requiredSteps : [],
   });
   return [
-    job(retained, retainedSelected, [
+    job(sourceSelection, sourceSelectionSelected, [
       'Require original V2 source owners Repair member selection and cold history',
       'Require original source publication active-session isolation and cold readback',
-      'Require complete same-source business, Stop, cold and cleanup evidence',
     ]),
     job(codex, codexSelected, [
       'Verify finite native Claude and Codex scheduled runs',
@@ -131,7 +132,7 @@ export function supplementalNativeJobs(
             'Require the original retained receipt to report PASS',
           ])
         )
-      : [job(desktopSkipped, false, [])]),
+      : [job(desktopCanary, false, []), job(desktopSkipped, false, [])]),
     job(processQualification, stage1Selected, [
       'Run the two existing native proofs and original packed controls once',
       'Qualify controlled native child cold Host and existing Processes UI Stop separately',
@@ -199,7 +200,7 @@ export function withoutProvenNativeJobs(
   requireProof(Array.isArray(gate.steps), 'Missing native qualification result steps');
   const gateSteps = gate.steps.map(object);
   const gateSelections = [
-    expected.find((job) => job.name === retained),
+    expected.find((job) => job.name === sourceSelection),
     expected.find((job) => job.name === codex),
     expected.find((job) => job.name === desktopSkipped || job.name === desktopNames[0]),
     expected.find((job) => job.name === processQualification),

@@ -487,7 +487,7 @@ export async function readProviderCatalog(
           const current = ports.select(input.profileId, input.configRevision);
           assertManagementTarget(target, ports.credentialTarget(current));
           if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-          return ports.readV2Catalog(current, input, deadline);
+          return ports.readV2Catalog(current, input, deadline, observe);
         });
       ports.v2CatalogReads.set(profile.profileId, pending);
       observe('queued');
@@ -532,7 +532,8 @@ export async function readProviderV2Catalog(
     providerId?: string | undefined;
     includeModels?: boolean | undefined;
   },
-  deadline: number
+  deadline: number,
+  observe?: ReturnType<typeof createOpenCodeCatalogDiagnostic>
 ): Promise<ProviderManagementCatalog> {
   if (ports.replacing.has(profile.profileId)) throw new OpenCodeManagementError('held');
   const target = ports.credentialTarget(profile);
@@ -587,7 +588,7 @@ export async function readProviderV2Catalog(
     ports.v2Hosts.set(profile.profileId, host);
   }
   try {
-    const result = await host.catalog(input.providerId, input.includeModels, deadline);
+    const result = await host.catalog(input.providerId, input.includeModels, deadline, observe);
     ports.assertCurrent();
     return result;
   } catch (error) {

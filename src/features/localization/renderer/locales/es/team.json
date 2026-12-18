@@ -125,7 +125,7 @@
       "creating": "Creando...",
       "openExisting": "Equipo existente abierto",
       "skipPreflightAndCreate": "Skip preflight y crear",
-      "queued": "Se creará cuando pasen las comprobaciones..."
+      "queued": "Comprobando la configuración, luego se creará..."
     },
     "conflict": {
       "description": "Ejecutar dos equipos en el mismo directorio es arriesgado - pueden entrar en conflicto editando los mismos archivos. Considere usar un directorio diferente o un git worktree para el aislamiento.",
@@ -140,7 +140,8 @@
       "nameExists": "Nombre del equipo ya existe",
       "nameLaunching": "Un equipo con este nombre está lanzando",
       "createConfigFailed": "Failed to create team config",
-      "loadProjectsFailed": "Failed to load projects"
+      "loadProjectsFailed": "Failed to load projects",
+      "contextChanged": "Cambiaste de espacio de trabajo mientras se creaba el equipo. Vuelve a él y revisa la lista de equipos antes de intentarlo de nuevo."
     },
     "fields": {
       "color": "Color (opcional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Equipo guardado",
+      "message": "El equipo se guardó, pero no se confirmó su inicio. Abre el equipo para revisar su estado e inícialo si hace falta.",
+      "open": "Abrir equipo"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Todavía no se admiten ediciones en vivo para compañeros de equipo de propiedad primaria en equipos mixtos OpenCode. Para el equipo, edita la lista, luego relanza. Afectado: {{names}}",
       "refusedProjectCopy": "Esta es una copia de proyecto de un equipo. Cambia su configuración en el propio equipo.",
       "refusedProjectUnreconciled": "Un proyecto de este equipo aún se está preparando o su último inicio se interrumpió. Vuelve a iniciar el equipo en ese proyecto y luego edítalo.",
-      "refusedTeamUnreadable": "No se puede leer la configuración guardada de este equipo, así que no se cambió nada."
+      "refusedTeamUnreadable": "No se puede leer la configuración guardada de este equipo, así que no se cambió nada.",
+      "savedSettingsUnavailable": "No se pudo cargar la configuración guardada de este equipo. Cierra esta ventana y ábrela de nuevo."
     },
     "fields": {
       "colorOptional": "Color (opcional)",
@@ -738,7 +745,8 @@
         "medium": "Confianza mediana",
         "low": "Baja confianza",
         "bestEffort": "Mejor esfuerzo"
-      }
+      },
+      "changesMayBeIncomplete": "Los cambios pueden estar incompletos"
     },
     "shortcuts": {
       "title": "Atajos de teclado",
@@ -1459,8 +1467,8 @@
       "saveChanges": "Guardar cambios",
       "saving": "Salvando...",
       "skipPreflightAndLaunch": "Omitir comprobación e iniciar",
-      "queuedLaunch": "Se iniciará cuando pasen las comprobaciones...",
-      "queuedRelaunch": "Se reiniciará cuando pasen las comprobaciones..."
+      "queuedLaunch": "Comprobando la configuración, luego se iniciará...",
+      "queuedRelaunch": "Comprobando la configuración, luego se reiniciará..."
     },
     "workspaceTrust": {
       "description": "Al iniciar el equipo, pueden ejecutarse comandos del proyecto y servidores MCP."
@@ -1554,7 +1562,10 @@
       "loadProjectsFailed": "Failed to load projects",
       "saveScheduleFailed": "Failed to save schedule",
       "relaunchFailed": "Failed to relaunch team",
-      "launchFailed": "Failed to launch team"
+      "launchFailed": "Failed to launch team",
+      "launchUnconfirmed": "El equipo se guardó, pero no se confirmó su inicio. Abre el equipo y revisa su estado antes de iniciarlo de nuevo.",
+      "savedSettingsUnavailable": "No se pudo cargar la configuración guardada de este equipo. Cierra esta ventana y vuelve a abrir Iniciar.",
+      "stoppedTeamUnavailable": "No se pudo cargar este equipo. Intenta seleccionarlo de nuevo."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode plomo requiere un modelo seleccionado.",
@@ -1568,6 +1579,12 @@
       "title": "Ajustes opcionales de lanzamiento",
       "relaunchDescription": "Revise la lista y el tiempo de ejecución principal antes de reiniciar el equipo.",
       "description": "Mantenga el flujo de lanzamiento enfocado en la ruta del proyecto y sólo expanda esto cuando desee control adicional."
+    },
+    "hostResume": {
+      "waiting": "Un miembro del equipo todavía se está deteniendo. Podrás iniciar en unos segundos.",
+      "stuck": "Un miembro del equipo tarda demasiado en detenerse. El equipo empezará de nuevo, sin su conversación anterior.",
+      "unavailable": "No se pudo cargar la conversación anterior del equipo. El equipo empezará de nuevo.",
+      "edited": "Cambiaste la configuración, así que el equipo empezará de nuevo, sin su conversación anterior."
     }
   },
   "teamImport": {
@@ -1701,6 +1718,21 @@
       "title": "No se pudo eliminar el equipo",
       "fallbackMessage": "Un error inesperado ocurrió",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "No se cargó todo",
+      "teamsDescription": "Algunos equipos no se pudieron cargar, así que la lista y los números pueden estar incompletos. Haz clic en Actualizar para intentarlo de nuevo.",
+      "tasksDescription": "Algunas tareas no se pudieron cargar, así que la lista y los números pueden estar incompletos. Haz clic en Actualizar para intentarlo de nuevo.",
+      "staleDescription": "No se pudo actualizar. Ves los últimos datos cargados, que pueden estar desactualizados. Haz clic en Actualizar para intentarlo de nuevo.",
+      "unavailableTeams": "Estos equipos no se cargaron:",
+      "loadedCount": "{{count}} cargados",
+      "loadedTasks": "Tareas cargadas",
+      "unknown": "Desconocido",
+      "unknownTasks": "Tareas no cargadas",
+      "emptyTeams": "Ningún equipo cargado coincide con esta vista.",
+      "emptyTasks": "Ninguna tarea cargada coincide con esta vista.",
+      "openTeam": "Abrir {{name}}",
+      "refresh": "Actualizar"
     }
   },
   "messageComposer": {
@@ -1987,7 +2019,11 @@
       "footer_one": "{{count}}sesión · computación{{computedAgo}}",
       "footer_few": "{{count}}sesiones · sesiones computadas{{computedAgo}}",
       "footer_many": "{{count}}sesiones · sesiones computadas{{computedAgo}}",
-      "footer_other": "{{count}}sesiones · sesiones computadas{{computedAgo}}"
+      "footer_other": "{{count}}sesiones · sesiones computadas{{computedAgo}}",
+      "tokensIn": "Tokens de entrada",
+      "tokensOut": "Tokens de salida",
+      "cost": "Costo",
+      "messages": "Mensajes"
     },
     "logs": {
       "searching": "Buscar registros...",
@@ -2194,7 +2230,9 @@
     "removeFilter": "Remove filter",
     "filterBySession": "Filtro de esta sesión",
     "openSession": "Sesión abierta",
-    "title": "Período de sesiones"
+    "title": "Período de sesiones",
+    "previous": "Anterior",
+    "next": "Siguiente"
   },
   "provisioning": {
     "pid": "PID{{pid}}",
@@ -2605,7 +2643,8 @@
     "openInBrowser": "Abrir en el navegador",
     "open": "Abierto",
     "pid": "PID{{pid}}",
-    "title": "CLI Procesos"
+    "title": "CLI Procesos",
+    "checkingStop": "Comprobando detención..."
   },
   "taskActivity": {
     "loadingDetails": "Cargando detalles de actividad...",
@@ -3330,7 +3369,71 @@
     "openProject": "Abrir proyecto"
   },
   "queuedSubmit": {
-    "draftChanged": "El formulario cambió, así que se canceló la acción en espera. Haz clic de nuevo para continuar.",
-    "timeout": "Las comprobaciones tardaron demasiado, así que se canceló la acción en espera. Haz clic de nuevo para reintentar."
+    "draftChanged": "Cambiaste el formulario, así que dejamos de esperar. Vuelve a hacer clic cuando estés listo.",
+    "timeout": "La comprobación de la configuración tardó demasiado, así que dejamos de esperar. Vuelve a hacer clic para reintentar."
+  },
+  "hostActivity": {
+    "partial": "Parte del historial no está disponible",
+    "changed": "El historial cambió. Actualiza para ver lo más reciente.",
+    "unavailable": "Esta actividad ya no está disponible."
+  },
+  "autonomousGoal": {
+    "toggle": "Continuar hasta terminar",
+    "toggleOn": "Continuar hasta terminar · Activado",
+    "description": "Seguir trabajando en esta solicitud hasta que esté terminada, necesite tu respuesta o alcance un límite.",
+    "limitsInvalid": "Elige de 1 a {{maxHours}} horas y de 1 a {{maxAttempts}} intentos automáticos.",
+    "sharedNote": "Los límites son compartidos por todo el equipo. Mantén la aplicación abierta. Los permisos de herramientas y proveedores siguen aplicándose.",
+    "fields": {
+      "hours": "Horas",
+      "attempts": "Intentos automáticos",
+      "hoursFromNow": "Horas desde ahora",
+      "totalAttempts": "Total de intentos automáticos"
+    },
+    "state": {
+      "active": "Trabajo en curso",
+      "finalizing": "Comprobando el resultado",
+      "publishing": "Publicando el resultado",
+      "stopped": "Continuación detenida",
+      "completed": "Completado",
+      "timeUp": "Límite de tiempo alcanzado",
+      "attemptsUsedUp": "Intentos automáticos agotados"
+    },
+    "attempts": "Intentos automáticos: {{used}}/{{limit}}",
+    "until": "Hasta {{time}}",
+    "reason": {
+      "deadlineReached": "Se alcanzó el límite de tiempo. Amplíalo para continuar o cierra este objetivo.",
+      "attemptLimitReached": "Se usaron todos los intentos automáticos. Amplía el límite para continuar o cierra este objetivo.",
+      "stoppedByUser": "Detuviste el trabajo automático. Reanúdalo o cierra el objetivo para empezar uno nuevo.",
+      "runtimeStopped": "El equipo se detuvo. Vuelve a iniciar el equipo para reanudar o cierra este objetivo.",
+      "verificationChanged": "El trabajo cambió durante las comprobaciones finales. El equipo lo está revisando de nuevo.",
+      "verificationWaiting": "Esperando una comprobación obligatoria antes de aceptar el resultado.",
+      "waitingForInputSettlement": "Esperando a que termine el trabajo en curso antes de aceptar el resultado.",
+      "other": "El equipo necesita atención antes de continuar. Revisa los mensajes del equipo para ver los detalles."
+    },
+    "updating": "Actualizando…",
+    "actions": {
+      "stop": "Detener continuación",
+      "resume": "Reanudar continuación",
+      "close": "Cerrar",
+      "extend": "Ampliar límites",
+      "applyExtension": "Aplicar",
+      "checkOriginal": "Comprobar la solicitud original",
+      "refreshStatus": "Actualizar estado"
+    },
+    "extendHint": "Define una fecha límite posterior y un límite total de intentos mayor. Los intentos usados se conservan.",
+    "extendNoChange": "Elige más horas o más intentos que los límites actuales para aplicar.",
+    "errors": {
+      "refreshFailed": "No se pudo actualizar el estado del equipo. Inténtalo de nuevo.",
+      "appliedRefreshFailed": "El cambio se aplicó, pero no se pudo actualizar el estado del equipo.",
+      "refused": "No se pudo aplicar el cambio. Actualiza el estado antes de volver a intentarlo.",
+      "unconfirmed": "El cambio no está confirmado. Comprueba la solicitud original antes de hacer otro cambio.",
+      "closeWaiting": "El cierre aún no está confirmado. Si la solicitud original todavía se está enviando o procesando, espera a que termine y vuelve a comprobarlo."
+    },
+    "restriction": {
+      "restoreOriginal": "Restaura el objetivo original sin cambios para comprobar su entrega.",
+      "chooseMode": "Elige Do o Delegate para continuar hasta terminar.",
+      "objectiveExists": "Este equipo ya tiene un objetivo. Ciérralo primero o desactiva esta opción.",
+      "needsLead": "Hace falta un equipo en marcha y un mensaje directo a su líder."
+    }
   }
 }

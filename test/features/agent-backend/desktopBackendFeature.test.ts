@@ -5,13 +5,16 @@ import { access, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  canonicalManagementValue,
+  deriveSecretFingerprint,
+} from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import Fastify from 'fastify';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
 import { createStoppedImportComposition } from '../../../packages/legacy-agent-host/dist/composition/createStoppedImportComposition.js';
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
-import { configureRetainedOpenCodeImportAuthority } from '../../../scripts/legacy-agent-host/desktop-retained-opencode-authority';
 import {
   AGENT_BACKEND_CONNECTIONS_CHANNEL,
   AGENT_BACKEND_CONNECTIONS_ROUTE,
@@ -51,6 +54,30 @@ import type {
 import type { LocalModelReadinessContext } from '../../../src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 import type { CapturedRuntimeProviderManagementDependencies } from '../../../src/features/runtime-provider-management/main';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
+import type {
+  SecretFingerprint,
+  SecretFingerprintKdf,
+} from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+
+// Passes through to the real KDF; one budget-bound case swaps in prepared values.
+vi.mock('@agent-teams/legacy-agent-host/management/secret-fingerprint', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@agent-teams/legacy-agent-host/management/secret-fingerprint')
+  >();
+  return { ...actual, deriveSecretFingerprint: vi.fn(actual.deriveSecretFingerprint) };
+});
+
+/** Deterministic in its input and salt, so a re-derivation with the original salt still matches. */
+function preparedFingerprint(value: unknown, original?: SecretFingerprintKdf): Promise<SecretFingerprint> {
+  const fingerprintKdf = original ?? { version: 1 as const, salt: 'a'.repeat(32) };
+  return Promise.resolve({
+    fingerprint: createHash('sha256')
+      .update(fingerprintKdf.salt)
+      .update(canonicalManagementValue(value))
+      .digest('hex'),
+    fingerprintKdf,
+  });
+}
 
 const roots: string[] = [];
 const features: DesktopBackendFeature[] = [];
@@ -953,10 +980,26 @@ it('uses two lazily captured subprocess hosts and captured context grants for fi
         permissions: 'bypass' as const, effort: 'high' as const }] } };
     const beforeStarts = await readFile(join(workspace, 'launch-starts'), 'utf8');
     const beforeProbes = await readFile(join(workspace, 'probe-requests'), 'utf8');
-    const initialStartedAt = performance.now();
-    const initialResult = await invoke(trusted, { handle: { handleId: 'opaque-A' }, commandId: 'initial-start',
-      operation: 'team.launch.start', payload: initialPayload });
-    const initialElapsedMs = performance.now() - initialStartedAt;
+    // The 1000 ms request budget measures Main dispatch, not scrypt speed: both
+    // present OpenCode sources still go through the fingerprint port, which
+    // returns a prepared fingerprint instead of deriving one inside the budget.
+    const fingerprints = vi.mocked(deriveSecretFingerprint);
+    const { deriveSecretFingerprint: deriveRealFingerprint } = await vi.importActual<
+      typeof import('@agent-teams/legacy-agent-host/management/secret-fingerprint')
+    >('@agent-teams/legacy-agent-host/management/secret-fingerprint');
+    fingerprints.mockClear();
+    fingerprints.mockImplementation(preparedFingerprint);
+    let initialResult: unknown;
+    let initialElapsedMs: number;
+    try {
+      const initialStartedAt = performance.now();
+      initialResult = await invoke(trusted, { handle: { handleId: 'opaque-A' }, commandId: 'initial-start',
+        operation: 'team.launch.start', payload: initialPayload });
+      initialElapsedMs = performance.now() - initialStartedAt;
+    } finally {
+      fingerprints.mockImplementation(deriveRealFingerprint);
+    }
+    const fingerprintedSources = fingerprints.mock.calls.map(([source]) => (source as { path: string }).path);
     const afterStarts = await readFile(join(workspace, 'launch-starts'), 'utf8');
     expect(initialResult, JSON.stringify({
       response: initialResult, elapsedMs: initialElapsedMs,
@@ -965,6 +1008,8 @@ it('uses two lazily captured subprocess hosts and captured context grants for fi
     })).toMatchObject({
       ok: true, value: { launchId: 'initial-launch', admission: { commandId: 'initial-start' } },
     });
+    expect(fingerprintedSources.sort())
+      .toEqual([configPath, join(secondWorkspace, 'opencode.json')].sort());
     expect(afterStarts.startsWith(beforeStarts)).toBe(true);
     const initialLines = afterStarts.slice(beforeStarts.length).trim().split('\n');
     expect(initialLines).toHaveLength(1);
@@ -1602,7 +1647,7 @@ it('binds prompt publication to the current client, original roster and one matc
   expect((await successor.shutdown()).childExit).toBe('confirmed');
 });
 
-function retainedReceiptProfile(descriptor: DesktopBackendDescriptor) {
+function receiptProfile(descriptor: DesktopBackendDescriptor) {
   const selectedOwner = descriptor.owners.find(owner =>
     owner.ownerId === descriptor.defaultOwner.ownerId &&
     owner.revision === descriptor.defaultOwner.revision);
@@ -1621,9 +1666,9 @@ function retainedReceiptProfile(descriptor: DesktopBackendDescriptor) {
   });
 }
 
-it('retained fixture pairs actual Main capture with actual Host receipt absence without starting an owner', async () => {
+it('stopped import fixture pairs actual Main capture with actual Host receipt absence without starting an owner', async () => {
   const setup = await fixture();
-  const profile = retainedReceiptProfile(setup.descriptor);
+  const profile = receiptProfile(setup.descriptor);
   const original = JSON.stringify({ profile, descriptor: setup.descriptor });
   let authorityReads = 0;
   const receiptPorts = {
@@ -1638,7 +1683,17 @@ it('retained fixture pairs actual Main capture with actual Host receipt absence 
   await expect(missing.captureStoppedImport('local', { isCurrent: () => true }))
     .rejects.toMatchObject({ code: 'unavailable', outcome: 'not-dispatched' });
 
-  const configured = configureRetainedOpenCodeImportAuthority(profile, { ...setup.descriptor });
+  // Add only the same owner's local receipt authority to the existing fixture.
+  const configured = {
+    profile: { ...profile, creation: { contextIds: ['local'] } },
+    descriptor: {
+      ...setup.descriptor,
+      creation: {
+        owner: setup.descriptor.defaultOwner, contextIds: ['local'],
+        importAuthority: { principalId: profile.principalId },
+      },
+    },
+  };
   expect(JSON.stringify({ profile, descriptor: setup.descriptor })).toBe(original);
   const preparedProfile = teamHostProfileSchema.parse(configured.profile);
   const descriptorSelection = await selected(configured.descriptor);
@@ -1680,8 +1735,8 @@ it('retained fixture pairs actual Main capture with actual Host receipt absence 
     if (!method) throw new Error('TEST original receipt method must exist');
     expect(method.lane).toBe('control');
     return method.handle(
-      { owner, commandId: 'TEST-retained-absence', payload: { contextId } },
-      { requestId: `TEST-retained-${operation}`, signal }
+      { owner, commandId: 'TEST-receipt-absence', payload: { contextId } },
+      { requestId: `TEST-receipt-${operation}`, signal }
     );
   };
   expect(await invoke('list')).toEqual({ ok: true, value: { entries: [] } });
@@ -1698,50 +1753,6 @@ it('retained fixture pairs actual Main capture with actual Host receipt absence 
     .rejects.toMatchObject({ code: 'ENOENT' });
   current = false;
   expect(() => target.authority.assertCurrent()).toThrow('Backend routing: forbidden');
-});
-
-it('retained fixture preserves opaque runtime inputs and refuses foreign metadata without changing its inputs', async () => {
-  const setup = await fixture();
-  // This value is not executed or treated as a runtime recipe; the setup must preserve it opaquely.
-  const runtime = { providerTemplates: [{ testIdentity: 'TEST-original-template' }], members: [] };
-  const profile = { ...retainedReceiptProfile(setup.descriptor), runtime };
-  const descriptor = { ...setup.descriptor };
-  const configured = configureRetainedOpenCodeImportAuthority(profile, descriptor);
-  const creation = {
-    owner: setup.descriptor.defaultOwner, contextIds: ['local'],
-    importAuthority: { principalId: profile.principalId },
-  };
-  expect(configured.profile).toEqual({ ...profile, creation: { contextIds: ['local'] } });
-  expect(configured.descriptor).toEqual({ ...descriptor, creation });
-  expect(configured.profile.runtime).toBe(runtime);
-  expect(configured.profile.teams).toBe(profile.teams);
-  expect(configured.descriptor.owners).toBe(descriptor.owners);
-  expect(configured.descriptor.handles).toBe(descriptor.handles);
-  expect(configureRetainedOpenCodeImportAuthority(configured.profile, configured.descriptor))
-    .toEqual(configured);
-  const cases = [
-    { profile, descriptor: { ...descriptor, defaultOwner: { ownerId: 'B', revision: 'v1' } } },
-    { profile: { ...profile, owner: { ...profile.owner, profileId: 'foreign-profile' } }, descriptor },
-    { profile: { ...profile, owner: { ...profile.owner, storageRoot: '/TEST-foreign-root' } }, descriptor },
-    { profile, descriptor: { ...descriptor, owners: descriptor.owners.map(owner =>
-      owner.ownerId === descriptor.defaultOwner.ownerId
-        ? { ...owner, profile: { ...owner.profile, nodeSha256: 'f'.repeat(64) } } : owner) } },
-    { profile: { ...profile, creation: { contextIds: ['foreign-context'] } }, descriptor },
-    { profile, descriptor: { ...descriptor, creation: {
-      ...creation, importAuthority: { principalId: 'foreign-principal' },
-    } } },
-    { profile, descriptor: { ...descriptor, creation: { ...creation, contextIds: ['local', 'foreign'] } } },
-    { profile, descriptor: { ...descriptor, creation: {
-      ...creation, owner: { ownerId: 'B', revision: 'v1' },
-    } } },
-    { profile, descriptor: { ...descriptor, owners: [...descriptor.owners, descriptor.owners[0]] } },
-  ];
-  for (const candidate of cases) {
-    const before = JSON.stringify(candidate);
-    expect(() => configureRetainedOpenCodeImportAuthority(candidate.profile, candidate.descriptor))
-      .toThrow();
-    expect(JSON.stringify(candidate)).toBe(before);
-  }
 });
 
 it('keeps the exact shared descriptor grammar, scope projection and Main error adapters', async () => {

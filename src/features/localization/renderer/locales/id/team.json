@@ -125,7 +125,7 @@
       "creating": "Membuat...",
       "openExisting": "Buka Tim Yang Telah Ada",
       "skipPreflightAndCreate": "Lewati sebelum penerbangan dan buat",
-      "queued": "Dibuat setelah pemeriksaan lolos..."
+      "queued": "Memeriksa pengaturan, lalu membuat..."
     },
     "conflict": {
       "description": "Menjalankan dua tim dalam direktori yang sama berisiko - mereka mungkin konflik menyunting file yang sama. Pertimbangkan menggunakan direktori berbeda atau pohon kerja git untuk isolasi.",
@@ -140,7 +140,8 @@
       "nameExists": "Nama tim sudah ada",
       "nameLaunching": "Sebuah tim dengan nama ini saat ini meluncurkan",
       "createConfigFailed": "Gagal membuat konfigurasi tim",
-      "loadProjectsFailed": "Gagal memuat proyek"
+      "loadProjectsFailed": "Gagal memuat proyek",
+      "contextChanged": "Anda berpindah ruang kerja saat tim sedang dibuat. Kembali ke sana dan periksa daftar tim sebelum mencoba lagi."
     },
     "fields": {
       "color": "Warna (opsional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Tim disimpan",
+      "message": "Tim sudah disimpan, tetapi peluncurannya tidak terkonfirmasi. Buka tim untuk memeriksa statusnya dan luncurkan jika perlu.",
+      "open": "Buka tim"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Langsung edits untuk primary-dimiliki rekan tim dalam tim OpenCode campuran belum didukung. Menghentikan tim, mengedit daftar, kemudian bersantai. Terpengaruh: {{names}}",
       "refusedProjectCopy": "Ini adalah salinan proyek dari sebuah tim. Ubah pengaturannya di tim itu sendiri.",
       "refusedProjectUnreconciled": "Sebuah proyek tim ini masih disiapkan, atau peluncuran terakhirnya terputus. Luncurkan tim di proyek itu lagi, lalu edit.",
-      "refusedTeamUnreadable": "Pengaturan tersimpan tim ini tidak dapat dibaca, jadi tidak ada yang diubah."
+      "refusedTeamUnreadable": "Pengaturan tersimpan tim ini tidak dapat dibaca, jadi tidak ada yang diubah.",
+      "savedSettingsUnavailable": "Pengaturan tersimpan tim ini tidak dapat dimuat. Tutup jendela ini lalu buka lagi."
     },
     "fields": {
       "colorOptional": "Warna (opsional)",
@@ -738,7 +745,8 @@
         "medium": "Kepercayaan sedang",
         "low": "Percaya diri rendah",
         "bestEffort": "Usaha terbaik"
-      }
+      },
+      "changesMayBeIncomplete": "Perubahan mungkin belum lengkap"
     },
     "shortcuts": {
       "title": "Pintas Papan Ketik",
@@ -1459,8 +1467,8 @@
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan...",
       "skipPreflightAndLaunch": "Lewati pemeriksaan awal dan mulai",
-      "queuedLaunch": "Dijalankan setelah pemeriksaan lolos...",
-      "queuedRelaunch": "Dijalankan ulang setelah pemeriksaan lolos..."
+      "queuedLaunch": "Memeriksa pengaturan, lalu meluncurkan...",
+      "queuedRelaunch": "Memeriksa pengaturan, lalu meluncurkan ulang..."
     },
     "workspaceTrust": {
       "description": "Perintah proyek dan server MCP dapat berjalan saat tim dimulai."
@@ -1554,7 +1562,10 @@
       "loadProjectsFailed": "Gagal memuat proyek",
       "saveScheduleFailed": "Gagal menyimpan jadwal",
       "relaunchFailed": "Gagal menjalankan tim",
-      "launchFailed": "Gagal meluncurkan tim"
+      "launchFailed": "Gagal meluncurkan tim",
+      "launchUnconfirmed": "Tim sudah disimpan, tetapi peluncurannya tidak terkonfirmasi. Buka tim dan periksa statusnya sebelum meluncurkannya lagi.",
+      "savedSettingsUnavailable": "Pengaturan tersimpan tim ini tidak dapat dimuat. Tutup jendela ini lalu buka Luncurkan lagi.",
+      "stoppedTeamUnavailable": "Tim ini tidak dapat dimuat. Coba pilih lagi."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode memimpin membutuhkan model yang dipilih.",
@@ -1568,6 +1579,12 @@
       "title": "Pengaturan peluncuran opsional",
       "relaunchDescription": "Tinjau daftar dan memimpin runtime sebelum memulai kembali tim.",
       "description": "Menjaga aliran peluncuran fokus pada jalur projek dan hanya memperluas ini ketika Anda ingin ekstra kontrol."
+    },
+    "hostResume": {
+      "waiting": "Seorang anggota tim masih berhenti. Anda bisa memulai dalam beberapa detik.",
+      "stuck": "Seorang anggota tim terlalu lama berhenti. Tim akan mulai dari awal, tanpa percakapan sebelumnya.",
+      "unavailable": "Percakapan tim sebelumnya tidak dapat dimuat. Tim akan mulai dari awal.",
+      "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya."
     }
   },
   "teamImport": {
@@ -1701,6 +1718,21 @@
       "title": "Gagal menghapus tim",
       "fallbackMessage": "Terjadi galat yang tak diharapkan",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Tidak semua berhasil dimuat",
+      "teamsDescription": "Beberapa tim tidak dapat dimuat, jadi daftar dan angka mungkin tidak lengkap. Klik Segarkan untuk mencoba lagi.",
+      "tasksDescription": "Beberapa tugas tidak dapat dimuat, jadi daftar dan angka mungkin tidak lengkap. Klik Segarkan untuk mencoba lagi.",
+      "staleDescription": "Gagal memuat ulang. Anda melihat data terakhir yang dimuat, yang mungkin sudah usang. Klik Segarkan untuk mencoba lagi.",
+      "unavailableTeams": "Tim berikut tidak termuat:",
+      "loadedCount": "{{count}} dimuat",
+      "loadedTasks": "Tugas yang dimuat",
+      "unknown": "Tidak diketahui",
+      "unknownTasks": "Tugas tidak dimuat",
+      "emptyTeams": "Tidak ada tim yang dimuat yang cocok dengan tampilan ini.",
+      "emptyTasks": "Tidak ada tugas yang dimuat yang cocok dengan tampilan ini.",
+      "openTeam": "Buka {{name}}",
+      "refresh": "Segarkan"
     }
   },
   "messageComposer": {
@@ -1987,7 +2019,11 @@
       "footer_one": "{{count}} sesi dihitung {{computedAgo}}",
       "footer_few": "{{count}} sesi dihitung {{computedAgo}}",
       "footer_many": "{{count}} sesi dihitung {{computedAgo}}",
-      "footer_other": "{{count}} sesi dihitung {{computedAgo}}"
+      "footer_other": "{{count}} sesi dihitung {{computedAgo}}",
+      "tokensIn": "Token masuk",
+      "tokensOut": "Token keluar",
+      "cost": "Biaya",
+      "messages": "Pesan"
     },
     "logs": {
       "searching": "Mencari log...",
@@ -2194,7 +2230,9 @@
     "removeFilter": "Hapus filter",
     "filterBySession": "Filter menurut sesi ini",
     "openSession": "Buka sesi",
-    "title": "Sesi"
+    "title": "Sesi",
+    "previous": "Sebelumnya",
+    "next": "Berikutnya"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2643,8 @@
     "openInBrowser": "Buka dalam peramban",
     "open": "Buka",
     "pid": "PID{{pid}}",
-    "title": "CLI Proses"
+    "title": "CLI Proses",
+    "checkingStop": "Memeriksa penghentian..."
   },
   "taskActivity": {
     "loadingDetails": "Memuat rincian aktivitas...",
@@ -3330,7 +3369,71 @@
     "openProject": "Buka proyek"
   },
   "queuedSubmit": {
-    "draftChanged": "Formulir berubah, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk melanjutkan.",
-    "timeout": "Pemeriksaan terlalu lama, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk mencoba ulang."
+    "draftChanged": "Anda mengubah formulir, jadi kami berhenti menunggu. Klik lagi saat Anda siap.",
+    "timeout": "Pemeriksaan pengaturan terlalu lama, jadi kami berhenti menunggu. Klik lagi untuk mencoba ulang."
+  },
+  "hostActivity": {
+    "partial": "Sebagian riwayat tidak tersedia",
+    "changed": "Riwayat berubah. Muat ulang untuk melihat yang terbaru.",
+    "unavailable": "Aktivitas ini sudah tidak tersedia."
+  },
+  "autonomousGoal": {
+    "toggle": "Lanjutkan sampai selesai",
+    "toggleOn": "Lanjutkan sampai selesai · Aktif",
+    "description": "Terus kerjakan permintaan ini sampai selesai, membutuhkan masukan Anda, atau mencapai batas.",
+    "limitsInvalid": "Pilih 1–{{maxHours}} jam dan 1–{{maxAttempts}} percobaan otomatis.",
+    "sharedNote": "Batas berlaku untuk seluruh tim. Biarkan aplikasi tetap berjalan. Izin alat dan penyedia tetap berlaku.",
+    "fields": {
+      "hours": "Jam",
+      "attempts": "Percobaan otomatis",
+      "hoursFromNow": "Jam dari sekarang",
+      "totalAttempts": "Total percobaan otomatis"
+    },
+    "state": {
+      "active": "Pekerjaan berlanjut",
+      "finalizing": "Memeriksa hasil",
+      "publishing": "Menerbitkan hasil",
+      "stopped": "Kelanjutan dihentikan",
+      "completed": "Selesai",
+      "timeUp": "Batas waktu tercapai",
+      "attemptsUsedUp": "Percobaan otomatis habis"
+    },
+    "attempts": "Percobaan otomatis: {{used}}/{{limit}}",
+    "until": "Sampai {{time}}",
+    "reason": {
+      "deadlineReached": "Batas waktu tercapai. Perpanjang untuk melanjutkan, atau tutup tujuan ini.",
+      "attemptLimitReached": "Semua percobaan otomatis sudah dipakai. Naikkan batas untuk melanjutkan, atau tutup tujuan ini.",
+      "stoppedByUser": "Anda menghentikan pekerjaan otomatis. Lanjutkan, atau tutup tujuan ini untuk memulai yang baru.",
+      "runtimeStopped": "Tim dihentikan. Jalankan tim lagi untuk melanjutkan, atau tutup tujuan ini.",
+      "verificationChanged": "Pekerjaan berubah saat pemeriksaan akhir. Tim sedang memeriksanya lagi.",
+      "verificationWaiting": "Menunggu pemeriksaan wajib sebelum menerima hasil.",
+      "waitingForInputSettlement": "Menunggu pekerjaan yang berjalan selesai sebelum menerima hasil.",
+      "other": "Tim memerlukan perhatian sebelum bisa melanjutkan. Lihat pesan tim untuk detailnya."
+    },
+    "updating": "Memperbarui…",
+    "actions": {
+      "stop": "Hentikan kelanjutan",
+      "resume": "Lanjutkan kembali",
+      "close": "Tutup",
+      "extend": "Naikkan batas",
+      "applyExtension": "Terapkan",
+      "checkOriginal": "Periksa permintaan asli",
+      "refreshStatus": "Segarkan status"
+    },
+    "extendHint": "Tetapkan tenggat yang lebih lama dan batas total percobaan yang lebih besar. Percobaan yang sudah dipakai tetap dihitung.",
+    "extendNoChange": "Pilih lebih banyak jam atau percobaan daripada batas saat ini untuk menerapkan.",
+    "errors": {
+      "refreshFailed": "Status tim tidak dapat disegarkan. Coba lagi.",
+      "appliedRefreshFailed": "Perubahan sudah diterapkan, tetapi status tim tidak dapat disegarkan.",
+      "refused": "Perubahan tidak dapat diterapkan. Segarkan status sebelum mencoba lagi.",
+      "unconfirmed": "Perubahan belum dikonfirmasi. Periksa permintaan asli sebelum membuat perubahan lain.",
+      "closeWaiting": "Penutupan belum dikonfirmasi. Jika permintaan asli masih dikirim atau dikerjakan, tunggu sampai selesai, lalu periksa lagi."
+    },
+    "restriction": {
+      "restoreOriginal": "Pulihkan tujuan asli tanpa perubahan untuk memeriksa pengirimannya.",
+      "chooseMode": "Pilih Do atau Delegate untuk melanjutkan sampai selesai.",
+      "objectiveExists": "Tim ini sudah memiliki tujuan. Tutup dulu, atau matikan opsi ini.",
+      "needsLead": "Diperlukan tim yang sedang berjalan dan pesan langsung ke pemimpinnya."
+    }
   }
 }

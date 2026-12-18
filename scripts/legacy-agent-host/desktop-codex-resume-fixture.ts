@@ -5,7 +5,8 @@ import { lstat, mkdir, readFile, readdir, readlink, realpath, symlink, writeFile
 import { basename, dirname, join } from 'node:path';
 import { CapturedProcess, type CapturedProcessPort, type CapturedProcessProfile } from '../../packages/legacy-agent-host/dist/adapters/providers/CapturedProcess.js';
 import { captureDesktopNativeExecutable, selectedDesktopRuntime } from './desktop-captured-app.ts';
-import { processTable } from './desktop-backend-observations.ts';
+import { exitedDirectNativeChildRemains, processTable, readExitedDirectNativeChild } from './desktop-backend-observations.ts';
+import type { ExitedDirectNativeChild, ProcessIdentity } from './desktop-backend-observations.ts';
 import { CodexManagementHost } from '../../packages/legacy-agent-host/dist/adapters/providers/CodexManagementHost.js';
 import { readCodexMcpCatalog } from '../../packages/legacy-agent-host/dist/adapters/providers/readCodexMcpCatalog.js';
 import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
@@ -115,6 +116,8 @@ stream_max_retries = 0
     const census = captureDesktopNativeExecutable(options.executable, runner[0]!.pgid);
     assert.deepEqual(selectedDesktopRuntime(options.executable), [], 'no prior native child is adopted');
     const ports: { custody: CapturedProcess; close(): Promise<boolean>; launches: number }[] = [];
+    // A finite catalog child may finish before the path census; only its unreaped kernel identity remains.
+    const exited: ExitedDirectNativeChild[] = [];
     try {
       return await action((selected, current) => {
         assert.deepEqual(selected.executable, { path: options.executable, sha256: CODEX_SHA256 });
@@ -129,7 +132,11 @@ stream_max_retries = 0
             try {
               census.observe();
               observationStage = 'same-child';
-              const found = census.captured().filter(row => row.pid === child.pid);
+              const found: (ProcessIdentity & { birth: string; ancestry: number[] })[] =
+                census.captured().filter(row => row.pid === child.pid);
+              const finished = found.length === 0 && purpose === 'catalog'
+                ? readExitedDirectNativeChild(child.pid, options.executable) : null;
+              if (finished) { exited.push(finished); found.push(finished); }
               assert.equal(found.length, 1, 'same returned native child, observed before caller input');
               observationStage = 'birth-ancestry';
               assert.ok(found[0]!.birth && found[0]!.ancestry.length > 0);
@@ -157,10 +164,12 @@ stream_max_retries = 0
       assert.ok(settled.every(value => value.status === 'fulfilled' && value.value === true),
         'same original disposal must establish cleanup, including observer failure');
       assert.equal(ports.length, 1); assert.equal(ports[0]!.launches, 1);
-      assert.equal(census.captured().length, 1);
+      assert.equal(census.captured().length + exited.length, 1);
       assert.deepEqual(census.remaining(), []);
+      assert.ok(exited.every(child => !exitedDirectNativeChildRemains(child)),
+        'the finished catalog child is reaped by the same original disposal');
       assert.deepEqual(selectedDesktopRuntime(options.executable), []);
-      preApp.push({ purpose, children: census.captured(), cleanup: true });
+      preApp.push({ purpose, children: [...census.captured(), ...exited], cleanup: true });
     }
   };
   const isCurrent = () => { try { assertCurrent(); return true; } catch { return false; } };

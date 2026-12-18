@@ -20,6 +20,7 @@ on:
       - 'scripts/e2e/teams-create-page-owned-processes.test.mjs'
       - 'scripts/e2e/teams-create-page-schedule-observation.mjs'
       - 'scripts/e2e/teams-create-page-schedule-observation.test.mjs'
+      - 'scripts/legacy-agent-host/stage-windows-broker.ts'
       - 'src/renderer/components/team/**'
       # Task-board presentation has its own Linux/native Kanban E2E.
       - '!src/renderer/components/team/kanban/**'
@@ -47,6 +48,7 @@ on:
       - 'scripts/e2e/teams-create-page-owned-processes.test.mjs'
       - 'scripts/e2e/teams-create-page-schedule-observation.mjs'
       - 'scripts/e2e/teams-create-page-schedule-observation.test.mjs'
+      - 'scripts/legacy-agent-host/stage-windows-broker.ts'
       - 'src/renderer/components/team/**'
       # Task-board presentation has its own Linux/native Kanban E2E.
       - '!src/renderer/components/team/kanban/**'
@@ -103,7 +105,9 @@ jobs:
       # Electron main bundle; installing alone does not produce dist/lifecycle.
       - name: Build isolated Host before Electron startup
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # Types do not depend on the runner OS; the Linux leg is the case-sensitive one.
       - name: Typecheck application before Electron startup
+        if: runner.os == 'Linux'
         run: node ./node_modules/@typescript/native/bin/tsc --noEmit
       # dev:mcp bootstraps terminal-platform before opening CDP. Stage the exact
       # lockfile-pinned and checksum-verified runtime with Actions credentials,
@@ -118,6 +122,13 @@ jobs:
       - name: Ensure Electron binary before UI E2E
         timeout-minutes: 10
         run: node ./scripts/ensure-electron-install.cjs --strict
+      # dev:mcp also builds and stages the Windows Host broker before it opens CDP. A cold
+      # CMake configure and native build takes about 48s on windows-latest, inside the same
+      # 90s UI startup deadline. Stage it here so startup only reuses the existing build.
+      - name: Stage Windows Host broker before Electron startup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Verify owned Windows process census and fail-closed teardown invariants
         run: node --test scripts/e2e/teams-create-page-owned-processes.test.mjs scripts/e2e/teams-create-page-schedule-observation.test.mjs
       - name: Exercise actual Electron Create/Back/Resume/Copy/Launch

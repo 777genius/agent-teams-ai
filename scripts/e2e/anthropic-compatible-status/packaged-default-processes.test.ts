@@ -300,6 +300,32 @@ test('a lingering descendant cannot qualify through a late quiet census', async 
   assert.deepEqual(f.signals, []);
 });
 
+test('a missed natural quit names the lingering census without paths', async (t) => {
+  const f = naturalQuitFixture();
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const lingering = { ...child, executable: 'C:\\private\\profile\\tool.exe' };
+  await assert.rejects(
+    f.ledger.quitNaturally(
+      f.ownedChild,
+      async () => {
+        f.handle.exitCode = 0;
+        f.rows([lingering, other]);
+        f.onRead(() => {
+          now = 1001;
+        });
+      },
+      1000
+    ),
+    (error: Error) =>
+      error.message.startsWith('Native app quit census exceeded its deadline ') &&
+      error.message.includes('"census":[{"pid":43,"parent":42,"executable":"tool.exe"}]') &&
+      error.message.includes('"rootExitCode":0') &&
+      !error.message.includes('private')
+  );
+  assert.deepEqual(f.signals, []);
+});
+
 for (const termination of [
   { exitCode: 1, signalCode: null },
   { exitCode: null, signalCode: 'SIGTERM' as const },
@@ -373,4 +399,28 @@ test('an independent final quiet census cannot qualify after the same quit deadl
   );
   assert.equal(reads, 2);
   assert.deepEqual(f.signals, []);
+});
+
+// Regression: the Windows 1 Hz census ran PowerShell synchronously and blocked the harness event loop.
+test('async timer census keeps one query in flight and ignores a result after stop', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const calls: { required: number[]; signal: AbortSignal; resolve(rows: ProcessIdentity[]): void }[] = [];
+  const ledger = new DefaultProcessLedger(() => [], () => true, (required, signal) =>
+    new Promise((resolve) => calls.push({ required, signal, resolve })));
+  ledger.roots.push(root);
+  ledger.start();
+  t.mock.timers.tick(1000);
+  t.mock.timers.tick(1000);
+  assert.equal(calls.length, 1, 'A slow census is never overlapped');
+  calls[0]!.resolve([root, child, other]);
+  await new Promise(setImmediate);
+  assert.deepEqual([...ledger.observed.values()], [root, child]);
+  t.mock.timers.tick(1000);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]!.required, [root.pid, child.pid]);
+  await ledger.stop();
+  assert.equal(calls[1]!.signal.aborted, true, 'stop() kills the in-flight census');
+  calls[1]!.resolve([root, child, { pid: 45, parent: child.pid, birth: '2026-09-10T01:00:03.0000000Z' }]);
+  await new Promise(setImmediate);
+  assert.deepEqual([...ledger.observed.values()], [root, child]);
 });

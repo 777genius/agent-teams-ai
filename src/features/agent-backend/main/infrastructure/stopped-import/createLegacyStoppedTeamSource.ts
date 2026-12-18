@@ -12,23 +12,25 @@ import {
   isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
+import {
+  ensureLegacyColdCustodyRelease,
+  type LegacyColdCustodyRelease,
+} from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
 import {
   readLegacyEmptyWorkSyncCensus,
   readLegacyEmptyWorkSyncFailureStage,
 } from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
+import { createLogger } from '@shared/utils/logger';
 
 import { rosterSettings } from '../../adapters/rosterValues';
 import { captureConfiguredHostTeamDraft } from '../../application/createConfiguredHostTeam';
 
-import {
-  rememberLegacyStoppedOwnerFacts,
-  rememberLegacyStoppedSourceBoundary,
-} from './legacyStoppedSourceDiagnostic';
+import { rememberLegacyStoppedSourceBoundary } from './legacyStoppedSourceDiagnostic';
 
 import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic';
-import type { LegacyStoppedSourceDiagnosticBoundary } from './retainedLegacyOpenDiagnosticContract';
+import type { LegacyStoppedSourceDiagnosticBoundary } from './legacyStoppedSourceDiagnosticContract';
 import type {
   SnapshotHeader,
   StoppedTeamSource,
@@ -300,11 +302,8 @@ export function createLegacyStoppedTeamSource(
           Object.values(facts).some((group) =>
             Object.values(group).some((count) => !Number.isSafeInteger(count) || count !== 0)
           )
-        ) {
-          const error = new LegacyStoppedImportHold('owner-active');
-          rememberLegacyStoppedOwnerFacts(error, facts);
-          throw error;
-        }
+        )
+          return hold('owner-active');
         boundary = 'notification-facts';
         const notifications = await owners.data.readStoppedTeamImportNotificationFacts(
           binding.teamName
@@ -332,33 +331,62 @@ export function createLegacyStoppedTeamSource(
         const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
         let emptyWorkSync: unknown;
         let emptyWorkSyncStage: LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
+        // Explicit census outcome; the diagnostic stage above may be absent for any failure.
+        let workSyncCensus: 'unread' | 'absent' | 'empty' | 'failed' = 'unread';
         let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
           'not-read';
-        if (
-          launch.status !== 'absent' ||
-          (!nativeRelease &&
-            (nativeIdentity !== 'empty' ||
-              readdirSync(team).some((name) => {
-                const blocked =
-                  /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
-                    name
-                  );
-                if (name === '.member-work-sync') {
-                  try {
-                    emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
-                    return false;
-                  } catch (error) {
-                    emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
-                    // Unknown or changed WorkSync remains the original native custody refusal.
-                  }
+        const nativeBlocked =
+          launch.status === 'absent' &&
+          !nativeRelease &&
+          (nativeIdentity !== 'empty' ||
+            readdirSync(team).some((name) => {
+              const blocked =
+                /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
+                  name
+                );
+              if (name === '.member-work-sync') {
+                try {
+                  emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+                  workSyncCensus = 'empty';
+                  return false;
+                } catch (error) {
+                  workSyncCensus = 'failed';
+                  emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
+                  // Unknown or changed WorkSync remains the original native custody refusal.
                 }
-                if (blocked)
-                  firstBlockingArtifact = name.startsWith('.member-work-sync')
-                    ? 'work-sync'
-                    : 'other-native';
-                return blocked;
-              })))
-        ) {
+              }
+              if (blocked)
+                firstBlockingArtifact = name.startsWith('.member-work-sync')
+                  ? 'work-sync'
+                  : 'other-native';
+              return blocked;
+            }));
+        // The cold proof covers processes only: retained WorkSync must still be the exact empty census.
+        if (nativeBlocked && config && workSyncCensus === 'unread') {
+          // lstat: a dangling symlink is not an absent WorkSync and holds.
+          if (!lstatSync(join(team, '.member-work-sync'), { throwIfNoEntry: false }))
+            workSyncCensus = 'absent';
+          else
+            try {
+              emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+              workSyncCensus = 'empty';
+            } catch (error) {
+              workSyncCensus = 'failed';
+              emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
+              firstBlockingArtifact = 'work-sync';
+            }
+        }
+        // An earlier app version's Stop has no in-session proof; prove process absence cold.
+        const coldCustodyRelease: LegacyColdCustodyRelease | null =
+          nativeBlocked && config && (workSyncCensus === 'absent' || workSyncCensus === 'empty')
+            ? ensureLegacyColdCustodyRelease(team, binding.teamName, {
+                onHold: (reason) =>
+                  createLogger('StoppedTeamImport').diagnostic('Cold custody release held', {
+                    reason,
+                  }),
+              })
+            : null;
+        if (launch.status !== 'absent' || (nativeBlocked && !coldCustodyRelease)) {
           nativeCustody = {
             launchAbsent: launch.status === 'absent',
             nativeIdentityEmpty: nativeIdentity === 'empty',
@@ -396,6 +424,7 @@ export function createLegacyStoppedTeamSource(
             command,
             launch,
             nativeRelease,
+            ...(coldCustodyRelease ? { coldCustodyRelease } : {}),
             ...(emptyWorkSync === undefined ? {} : { emptyWorkSync }),
           }),
           ...(config === null ? { sourceKind: 'saved-draft' as const } : {}),

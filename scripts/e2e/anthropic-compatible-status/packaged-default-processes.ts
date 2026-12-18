@@ -1,15 +1,37 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readlink } from 'node:fs/promises';
+import path from 'node:path';
 import { pause } from './packaged-default-cdp.ts';
 // @ts-expect-error Existing shared JavaScript process-identity helpers have no declarations.
-import { ownedTree, processes, sameIdentity } from '../opencode-diagnostics/platform.mjs';
+import { ownedTree, processes, sameIdentity, windowsProcessesAsync } from '../opencode-diagnostics/platform.mjs';
 
 export interface ProcessIdentity {
   pid: number;
   parent: number;
   birth: string;
   executable?: string;
+}
+/**
+ * A missed natural quit names what still blocks retirement: the root exit state and the
+ * last owned census as pid, parent and executable basename. Paths and arguments stay out.
+ */
+function retirementFailure(
+  message: string,
+  child: ChildProcess,
+  remaining: ProcessIdentity[] | undefined
+) {
+  const census = remaining?.slice(0, 16).map(({ pid, parent, executable }) => ({
+    pid,
+    parent,
+    executable: executable ? path.win32.basename(executable) : null,
+  }));
+  return `${message} ${JSON.stringify({
+    rootExitCode: child.exitCode,
+    rootSignal: child.signalCode,
+    remaining: remaining?.length ?? null,
+    census: census ?? null,
+  })}`;
 }
 /** Inventory failure grants fallback authority only over our own spawned handle. */
 export async function stopUnregisteredApp(child: ChildProcess) {
@@ -33,6 +55,7 @@ export async function stopUnregisteredApp(child: ChildProcess) {
     clearTimeout(timeout);
   }
 }
+type AsyncProcessCensus = (requiredPids: number[], signal: AbortSignal) => Promise<ProcessIdentity[]>;
 export class DefaultProcessLedger {
   readonly observed = new Map<string, ProcessIdentity>();
   readonly roots: ProcessIdentity[] = [];
@@ -46,16 +69,24 @@ export class DefaultProcessLedger {
     stderr?: string;
   }[] = [];
   private timer?: NodeJS.Timeout;
+  private timerCensus?: AbortController;
   private samplingError?: unknown;
   private failureCleanupDeadline?: number;
   private readonly readProcesses: (requiredPids?: number[]) => ProcessIdentity[];
   private readonly killProcess: (pid: number, signal: NodeJS.Signals) => boolean;
+  private readonly readProcessesAsync?: AsyncProcessCensus;
   constructor(
     readProcesses: (requiredPids?: number[]) => ProcessIdentity[] = processes,
-    killProcess: (pid: number, signal: NodeJS.Signals) => boolean = process.kill
+    killProcess: (pid: number, signal: NodeJS.Signals) => boolean = process.kill,
+    // A Windows census starts PowerShell; the 1 Hz timer must not block the harness event loop.
+    readProcessesAsync: AsyncProcessCensus | undefined = readProcesses === processes &&
+      process.platform === 'win32'
+      ? windowsProcessesAsync
+      : undefined
   ) {
     this.readProcesses = readProcesses;
     this.killProcess = killProcess;
+    this.readProcessesAsync = readProcessesAsync;
   }
   private key(p: ProcessIdentity) {
     return `${p.pid}:${p.birth}`;
@@ -74,12 +105,17 @@ export class DefaultProcessLedger {
     }
     throw new Error('Owned process identity unavailable');
   }
+  private requiredPids() {
+    return [...new Set([...this.observed.values()].map((p) => p.pid))];
+  }
   sample() {
-    const requiredPids = [...new Set([...this.observed.values()].map((p) => p.pid))];
-    return this.sampleObserved(requiredPids);
+    return this.sampleObserved(this.requiredPids());
   }
   private sampleObserved(requiredPids: number[]) {
-    const snapshot = this.readProcesses(requiredPids);
+    return this.observe(this.readProcesses(requiredPids));
+  }
+  /** Ownership only grows by exact pid+birth, so an older snapshot cannot remove or misattribute. */
+  private observe(snapshot: ProcessIdentity[]) {
     for (const root of [...this.roots, ...this.observed.values()]) {
       if (!snapshot.some((p) => this.key(p) === this.key(root))) continue;
       for (const p of ownedTree(snapshot, root) as ProcessIdentity[])
@@ -88,6 +124,30 @@ export class DefaultProcessLedger {
     return snapshot.filter((p) => this.observed.has(this.key(p)));
   }
   start() {
+    const readAsync = this.readProcessesAsync;
+    if (readAsync) {
+      // At most one census in flight; stop() kills it and ignores its late result.
+      const census = new AbortController();
+      let inFlight = false;
+      this.timerCensus = census;
+      this.timer = setInterval(() => {
+        if (inFlight) return;
+        inFlight = true;
+        readAsync(this.requiredPids(), census.signal)
+          .then(
+            (snapshot) => {
+              if (!census.signal.aborted) this.observe(snapshot);
+            },
+            (error: unknown) => {
+              if (!census.signal.aborted) this.samplingError = error;
+            }
+          )
+          .finally(() => {
+            inFlight = false;
+          });
+      }, 1000);
+      return;
+    }
     this.timer = setInterval(() => {
       try {
         this.sample();
@@ -216,10 +276,22 @@ export class DefaultProcessLedger {
     } finally {
       clearTimeout(requestTimer);
     }
+    let remaining: ProcessIdentity[] | undefined;
     for (;;) {
-      assert(Date.now() < deadline, 'Native app did not retire naturally before its deadline');
+      if (Date.now() >= deadline)
+        assert.fail(
+          retirementFailure(
+            'Native app did not retire naturally before its deadline',
+            child,
+            remaining
+          )
+        );
       const current = this.sample();
-      assert(Date.now() < deadline, 'Native app quit census exceeded its deadline');
+      remaining = current;
+      if (Date.now() >= deadline)
+        assert.fail(
+          retirementFailure('Native app quit census exceeded its deadline', child, current)
+        );
       if (current.length === 0 && (child.exitCode !== null || child.signalCode !== null)) {
         assert.equal(child.exitCode, 0, 'Native app root did not exit successfully');
         assert.equal(child.signalCode, null, 'Native app root exited through a signal');
@@ -233,6 +305,7 @@ export class DefaultProcessLedger {
   }
   async stop({ requireQuiet = false }: { requireQuiet?: boolean } = {}) {
     if (this.timer) clearInterval(this.timer);
+    this.timerCensus?.abort();
     if (requireQuiet) {
       const current = this.sample();
       // Qualification may only observe natural retirement. Ordinary failure

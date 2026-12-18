@@ -22,12 +22,14 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createTeamHost, teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { hasRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
-import { RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import { RuntimeOpenPreparation, RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import { noteOriginalWrite } from '../dist/adapters/fs/verificationPass.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamOwner } from '../dist/team/TeamOwner.js';
 import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
@@ -1545,6 +1547,242 @@ for (const fileVersion of [1, 2] as const)
   });
 
 
+
+/**
+ * A retained launch loads its record before, inside and after the body of each Team fence it opens,
+ * and every load checks its retained captures before and after reading the record
+ * (TeamLaunchOwner.load). Inside one OpenCode preparation step (assertPreparationCurrent) the loads
+ * of one fence body share one physical check (originalCheckRegion.ts); nothing else shares.
+ */
+const CHECKS_PER_STEP_FENCE = 1;
+/** A step joined to its launch attempt reads readiness, then the attempt's activity and launch. */
+const CHECKS_PER_PREPARATION_STEP = 3;
+/** Every Team fence outside a step, including each closing check before claim, checks every load. */
+const CHECKS_PER_UNSHARED_LOAD = 2;
+
+/** Open, checkpoint and Stop the actual inline-key OpenCode member, then restart the Host: its launch
+ * is retained, so the cold restore prepares against the retained launch record. */
+async function retainedOpenCodeRestore(t: TestContext) {
+  const f = await openCodeInitialFixture(t, {
+    key: 'TEST-retained-step-inline-key',
+    onOpen(context) {
+      assert.ok(context.preparedOpenCodeAccount?.configuration);
+      context.preparedOpenCodeAccount.configuration.bindRunningSession();
+    },
+  });
+  const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const context = f.contexts[0]!, account = context.preparedOpenCodeAccount, binding = context.preparedOpenCodeBinding;
+  const scopeDigest = account?.nativeCredentialScopeDigest, credential = account?.credential;
+  assert.ok(binding); assert.ok(scopeDigest); assert.ok(credential);
+  const native = controlledOpenCodeCheckpoint();
+  f.session().checkpoint = () => captureOpenCodeV2EmbeddedCheckpoint({ result: { ok: true, value: native },
+    binding, credential, nativeSessionId: native.nativeSessionId, scopeDigest });
+  const checkpoint = await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-retained-step' }) as {
+    ok: boolean; value: { status: string; reference: string } };
+  assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');
+  assert.equal((await f.rpc('runtime.stop', f.target) as { ok: boolean }).ok, true);
+  const launch = await f.rpc('team.launch.read', {}) as { ok: boolean; value: { launchId: string } };
+  assert.equal(launch.ok, true);
+  await f.restart();
+  const sourceRecords = () => new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
+  return { f, retained: launch.value.launchId, sourceRecords,
+    restore: () => f.rpc('runtime.restore', { ...f.target, expectedGeneration: f.runtimeBinding.generation,
+      reference: checkpoint.value.reference }, { commandId: 'TEST-retained-step-restore' }) as Promise<{ ok: boolean }> };
+}
+
+type RetainedFence = { loads: number; checks: number; step: boolean; commit: boolean; readiness: boolean };
+/**
+ * Count the guarded record loads and physical capture checks of one retained launch per outermost
+ * Team fence (its launch authority), noting whether a preparation step or the Runtime claim commit
+ * opened that fence. Steps are counted by their single pending Runtime check, `attempt` when joined
+ * to the launch; a step run inside the claim commit is a closing check, not a preparation step.
+ */
+function observeRetainedChecks(t: TestContext, retained: string,
+  afterCheck?: (fence: RetainedFence | undefined, index: number) => void, lost?: () => boolean) {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  t.after(() => { Error.stackTraceLimit = limit; });
+  // Only the step of prepareRuntimeOpenCodeMember, however a source names it: V8 writes a call
+  // through an options object as `Object.assertPreparationCurrent [as assertOperationOriginal]`.
+  const inStep = (stack: string) =>
+    /\bat (?:\S+\.)?assertPreparationCurrent(?: \[as [^\]\n]+\])? \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u
+      .test(stack);
+  const inCommit = (stack: string) => /\bat RuntimeOpenPreparation\.commit \(/u.test(stack);
+  const fences: RetainedFence[] = [], steps: { attempt: boolean }[] = [];
+  const refusals: { fence: RetainedFence | undefined; index: number; step: boolean }[] = [];
+  let fence: RetainedFence | undefined, checking = 0;
+  const withLaunchAuthority = TeamOwner.prototype.withLaunchAuthority;
+  t.mock.method(TeamOwner.prototype, 'withLaunchAuthority', function (
+    this: TeamOwner, ...args: Parameters<TeamOwner['withLaunchAuthority']>
+  ) {
+    if (fence) return withLaunchAuthority.apply(this, args);
+    const stack = new Error().stack ?? '';
+    const opened: RetainedFence = fence = { loads: 0, checks: 0, step: inStep(stack), commit: inCommit(stack),
+      readiness: /\bat TeamLaunchOwner\.readModelReadiness \(/u.test(stack) };
+    try {
+      return withLaunchAuthority.apply(this, args);
+    } finally {
+      fence = undefined;
+      // A fence that loads the record without any physical check stays observed.
+      if (opened.loads || opened.checks) fences.push(opened);
+    }
+  });
+  const path = 'launches/' + runtimeDigest(retained) + '.json';
+  const launchPrototype = TeamLaunchOwner.prototype as unknown as { load(...args: unknown[]): unknown };
+  const load = launchPrototype.load;
+  t.mock.method(launchPrototype, 'load', function (
+    this: { originalGuard?: unknown; path?: unknown }, ...args: unknown[]
+  ) {
+    // Every guarded load calls the capture guard before and after reading the record.
+    if (fence && this.originalGuard !== undefined && this.path === path) fence.loads++;
+    return load.apply(this, args);
+  });
+  const assertOriginals = RuntimeTeamCaptures.prototype.assertOriginals;
+  t.mock.method(RuntimeTeamCaptures.prototype, 'assertOriginals', function (
+    this: RuntimeTeamCaptures, ...args: Parameters<RuntimeTeamCaptures['assertOriginals']>
+  ) {
+    if (args[1] !== retained) return assertOriginals.apply(this, args);
+    if (fence) fence.checks++;
+    try {
+      // A lost capture is found by the physical check; a shared verdict never reaches it.
+      if (lost?.()) throw new TeamLaunchError('hold', 'original-lost');
+      checking++;
+      try {
+        assertOriginals.apply(this, args);
+      } finally {
+        checking--;
+      }
+    } catch (error) {
+      refusals.push({ fence: fence && { ...fence }, index: fences.length, step: inStep(new Error().stack ?? '') });
+      throw error;
+    }
+    afterCheck?.(fence, fences.length);
+  });
+  const prototype = RuntimeOpenPreparation.prototype as unknown as { assertPending(...args: unknown[]): unknown };
+  const assertPending = prototype.assertPending;
+  t.mock.method(prototype, 'assertPending', function (this: unknown, ...args: unknown[]) {
+    const stack = new Error().stack ?? '';
+    if (inStep(stack) && !inCommit(stack)) steps.push({ attempt: args[1] !== undefined });
+    return assertPending.apply(this, args);
+  });
+  return { fences, steps, refusals, current: () => fence, checking: () => checking > 0 };
+}
+
+test('a retained OpenCode restore checks captures once per step fence and fully before claim',
+  // One Open, Checkpoint, Stop, cold restart and one restore under its own 30s operation budget.
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const observed = observeRetainedChecks(t, r.retained);
+    // A prepared source that retained the step rechecks it in the closing check of the claim commit,
+    // where a provider may recheck its preclaim context: that check must still check every load.
+    // This pins only the union of the two physical scopes around it, the claim's
+    // (createRuntimeLifecyclePorts.ts) and the prepared closing check's
+    // (prepareRuntimeOpenCodeMember.ts); the allow-list test pins each of them.
+    // Once claimed, the step itself holds (checked last: a refusal loses the preparation).
+    let retainedStep: (() => void) | undefined, rechecked = 0;
+    const prepareBinding = PreparedOpenCodeV2MemberBinding.prepare;
+    t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
+      this: typeof PreparedOpenCodeV2MemberBinding, ...args: Parameters<typeof prepareBinding>
+    ) {
+      retainedStep = args[0].assertPreparationCurrent;
+      return prepareBinding.apply(this, args);
+    });
+    const accountCurrent = PreparedOpenCodeAccount.prototype.assertCurrent;
+    t.mock.method(PreparedOpenCodeAccount.prototype, 'assertCurrent', function (this: PreparedOpenCodeAccount) {
+      const stack = new Error().stack ?? '';
+      if (retainedStep && rechecked === 0 && /\bat RuntimeOpenPreparation\.commit \(/u.test(stack) &&
+          !/\bat RuntimeOwner\.allocate \(/u.test(stack)) {
+        rechecked++;
+        retainedStep();
+      }
+      return accountCurrent.call(this);
+    });
+    const resumed = await r.restore();
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(r.f.opens(), 2);
+    assert.equal(rechecked, 1, 'the claim commit rechecked the retained step');
+    const { fences, steps } = observed;
+    const stepFences = fences.filter(row => row.step && !row.commit), closing = fences.filter(row => row.commit);
+    const joined = steps.filter(row => row.attempt).length;
+    const unshared = fences.filter(row => !row.step || row.commit);
+    t.diagnostic('retained restore: ' + JSON.stringify({ steps: steps.length, joined, stepFences: stepFences.length,
+      closing: closing.map(row => `${row.checks}/${row.loads}`), other: fences.length - stepFences.length - closing.length,
+      unequal: unshared.filter(row => row.checks !== CHECKS_PER_UNSHARED_LOAD * row.loads) }));
+    // Loads are seen through a private member; a renamed one must not empty the checks below.
+    assert.ok(stepFences.every(row => row.loads > 0) && closing.every(row => row.loads > 0),
+      'the guarded loads of the retained launch are observed');
+    assert.ok(fences.every(row => row.loads === 0 || row.checks > 0),
+      'every Team fence that loads the retained record checks its captures physically at least once');
+    assert.ok(joined >= 10, 'the cold restore runs its preparation steps against the retained launch');
+    assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE],
+      'every Team fence body of a step checks the retained captures physically exactly once');
+    // A step before the readiness original is captured has no readiness read: one fence fewer.
+    assert.equal(stepFences.reduce((sum, row) => sum + row.checks, 0),
+      CHECKS_PER_PREPARATION_STEP * joined + (CHECKS_PER_PREPARATION_STEP - 1) * (steps.length - joined),
+      'one preparation step checks the retained captures once per Team fence it opens');
+    assert.ok(closing.some(row => row.step), 'the retained step ran inside the claim commit');
+    assert.ok(closing.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
+      'each closing check before claim checks the captures at every load, unshared');
+    assert.ok(unshared.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
+      'no Team fence outside a preparation step shares a capture check');
+    assert.throws(() => retainedStep!(), (error: unknown) => (error as { code?: unknown }).code === 'hold',
+      'a retained step run after the claim holds');
+  });
+
+test('a retained capture lost inside a preparation step is refused by that step before claim',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const before = r.sourceRecords();
+    // Lose the retained captures right after the physical check that opens the readiness read of
+    // a steady step: the rest of that fence body shares it, the next fence must check again.
+    let lost = false, readiness = 0, lostAt: number | undefined;
+    const observed = observeRetainedChecks(t, r.retained, (fence, index) => {
+      if (!lost && fence?.step && fence.readiness && fence.checks === 1 && ++readiness === 10) {
+        lost = true;
+        lostAt = index;
+      }
+    }, () => lost);
+    const resumed = await r.restore() as { ok: boolean; value?: { phase: string; nativeReady: boolean } };
+    assert.equal(lost, true);
+    // The acknowledged restore projects the refused preparation as an unopened member.
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(resumed.value?.phase, 'unopened'); assert.equal(resumed.value?.nativeReady, false);
+    const [refusal] = observed.refusals;
+    assert.ok(refusal, 'a physical check refuses the lost captures');
+    assert.equal(refusal.index, lostAt! + 1, 'the next Team fence of the launch checks physically');
+    assert.equal(refusal.step, true, 'the same preparation step refuses');
+    assert.equal(refusal.fence?.readiness, false, 'before any later step reads readiness again');
+    assert.equal(r.f.opens(), 1, 'no native factory is reached');
+    assert.deepEqual(r.sourceRecords(), before, 'no Runtime intent or generation is published');
+  });
+
+test('an effect between two capture checks of one step fence forces the next check physically',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const observed = observeRetainedChecks(t, r.retained);
+    // One in-process authority write between the two checks of the first record load of each step
+    // fence; the physical check reads that record too, so a write there would only test publication.
+    const path = 'launches/' + runtimeDigest(r.retained) + '.json', written = new WeakSet<RetainedFence>();
+    const read = TeamOwnerStore.prototype.read;
+    t.mock.method(TeamOwnerStore.prototype, 'read', function (
+      this: TeamOwnerStore, ...args: Parameters<TeamOwnerStore['read']>
+    ) {
+      const fence = observed.current();
+      if (args[0] === path && fence?.step && fence.checks === 1 && !observed.checking() && !written.has(fence)) {
+        written.add(fence);
+        noteOriginalWrite();
+      }
+      return read.apply(this, args);
+    } as TeamOwnerStore['read']);
+    const resumed = await r.restore();
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    const stepFences = observed.fences.filter(row => row.step);
+    assert.ok(stepFences.length >= 30);
+    assert.ok(stepFences.every(row => written.has(row)));
+    assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE + 1],
+      'the check after the write checks physically; only the loads after it share again');
+  });
 
 test('a cold protected absent-key consumer reaches the actual Runtime factory without new readiness admission',
   { timeout: 30000 }, async t => {
@@ -3142,6 +3380,77 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   assert.equal(preparations, 1); assert.equal(runs, 1); assert.equal(closes, 1);
 });
 
+test('configured OpenCode Launch adopts its selected profile before its local model preparation', async t => {
+  let preparations = 0, runs = 0;
+  const originalPrepare = ProviderManagementCoordinator.prototype.prepareTeamProbeAdmission;
+  const prepare: ProviderManagementCoordinator['prepareTeamProbeAdmission'] = async function (
+    this: ProviderManagementCoordinator, selected, input, assertOriginal, processOrigin, purpose, origin,
+    launcherSource, parentDeadlineMs
+  ) {
+    assert.equal(selected.provider, 'opencode');
+    const admitted = await originalPrepare.call(
+      this, selected, input, assertOriginal, processOrigin, purpose, origin, launcherSource, parentDeadlineMs
+    );
+    const prepareProbe: typeof admitted.prepare = (input, isCurrent, purpose, origin) => {
+      const native = admitted.prepare(input, isCurrent, purpose, origin);
+      preparations++;
+      assert.equal(isCurrent(), true);
+      assert.equal(input.providerId, 'test-local');
+      assert.equal(input.modelId, 'TEST-model');
+      assert.equal(purpose, 'native-local-readiness-v1');
+      assert.equal(origin?.workspaces[0]?.path, selected.cwd);
+      return { timeoutMs: 30000,
+        run: async () => { runs++; assert.equal(isCurrent(), true); return false; },
+        close: async originalDeadline => native.close(originalDeadline) };
+    };
+    return { ...admitted, prepare: bindPreparedReadinessOrigin(prepareProbe, preparedReadinessOrigin(admitted.prepare)) };
+  };
+  t.mock.method(ProviderManagementCoordinator.prototype, 'prepareTeamProbeAdmission', prepare);
+  const f = await openCodeInitialFixture(t, { initial: false, providerId: 'test-local' });
+  await prepareInitialLaunch(f);
+  const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+  const commandId = 'TEST-configured-local-launch';
+  const payload = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
+    configuration: { members: [{ memberId: 'alice-id', model: 'test-local/TEST-model', permissions: 'bypass' }] } };
+  const reference = (path: string): ReadinessSourceReference => {
+    const directories: unknown[] = [];
+    let directory = parsePath(path).root;
+    const missing = (value: string) => ({ root: f.root, path, present: false,
+      digest: managementDigest({ path, root: f.root, directories, missing: value }) });
+    for (const part of ['', ...dirname(path).slice(directory.length).split(sep).filter(Boolean)]) {
+      if (part) directory = join(directory, part);
+      let stat;
+      try { stat = lstatSync(directory); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing(directory); throw error; }
+      assert.ok(stat.isDirectory() && !stat.isSymbolicLink());
+      directories.push([directory, stat.dev, stat.ino, stat.mode, stat.uid]);
+    }
+    let stat;
+    try { stat = lstatSync(path); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing(path); throw error; }
+    assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    return { root: f.root, path, present: true, digest: managementDigest({ path, root: f.root, directories,
+      file: [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink],
+      bytes: createHash('sha256').update(readFileSync(path)).digest('hex') }) };
+  };
+  const legacyOrigin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team',
+    ownerDigest: managementDigest(f.binding.owner), contextId: 'TEST-context', commandId,
+    selectionDigest: managementDigest({ handleId: f.binding.handleId, scope: f.binding.scope, payload }),
+    workspaces: [{ path: f.root, project: { selectedPath: join(f.root, 'opencode.json'), invalid: false,
+      providers: [{ providerId: 'test-local', baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: false }],
+      sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map(name => reference(join(f.root, name))) },
+      global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' } };
+  const origin = await protectRetainedReadinessOrigin(legacyOrigin, () => {});
+  const started = await f.rpc('team.launch.start', payload,
+    { commandId, localModelReadinessOrigin: { origin, remainingMs: 60_000 } }) as Record<string, unknown>;
+  // The adopted configured profile must reach the one original model preparation, not a reasonless hold.
+  assert.equal(preparations, 1, JSON.stringify(started));
+  assert.equal(runs, 1);
+  assert.deepEqual(started, { ok: false, code: 'hold', outcome: 'unknown' },
+    'the controlled failed probe keeps the original unknown refusal');
+  assert.equal(f.opens(), 0, 'a failed model preparation cannot allocate the configured Runtime');
+});
+
 for (const outcome of ['confirmed', 'readiness-held', 'native-unknown'] as const)
   test(`live OpenCode Remove starts physical Stop before joining original readiness cleanup: ${outcome}`, async (t) => {
     const live = await openCodeInitialFixture(t, { key: 'TEST-key', liveRemove: true });
@@ -3643,8 +3952,11 @@ async function openCodeInitialFixture(t: TestContext, options: {
   key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
   liveRemove?: boolean;
   liveRestore?: boolean;
+  /** Local readiness origins accept only lowercase native provider IDs. */
+  providerId?: string;
 } = {}) {
   const commandId = 'TEST-runtime-preparation-original';
+  const providerId = options.providerId ?? 'TEST-provider';
   const f = await fixture(t, { independentProviders: true,
     ...(options.freshRoot ? { freshRoot: options.freshRoot } : {}),
     ...(options.onOpen ? { onOpen: options.onOpen } : {}), async changeProfile(selected) {
@@ -3656,7 +3968,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         XDG_DATA_HOME: join(root, 'data'), XDG_CACHE_HOME: join(root, 'cache'),
         ...(process.platform === 'win32' ? { USERPROFILE: join(root, 'home') } : {}) };
       for (const directory of new Set(Object.values(environment))) mkdirSync(directory);
-      writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { 'TEST-provider': {
+      writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { [providerId]: {
         npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:9/v1',
           ...(options.key === undefined ? {} : { apiKey: options.key }) },
         models: { 'TEST-model': { name: 'TEST original model' } },
@@ -3668,7 +3980,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         teamId: original.teamId, memberId: original.memberId, principalId: original.principalId,
         sessionId: original.sessionId, generation: original.generation, configRevision: original.configRevision,
         cwd: root, model: 'TEST-model', accountBinding: 'TEST-account', executable: original.executable,
-        environment, endpoint: 'http://127.0.0.1:19181', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+        environment, endpoint: 'http://127.0.0.1:19181', nativeOptions: { providerId, agent: 'build' },
         limits: { ...original.limits, timeoutMs: 30000 },
         embedded: { directory: join(root, 'engine'), manifestSha256: 'e'.repeat(64), version: '2.1.4',
           platform, arch, externalDirectory: 'deny' },
@@ -4889,6 +5201,147 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   assert.throws(() => admission.admitProbeProfile({ ...expected, accountBinding: 'TEST-other-account' }), { code: 'conflict' });
   admission.seal();
   assert.throws(() => admission.admitProbeProfile(expected), { code: 'held' });
+});
+
+/** One captured lead whose Team model probe runs until `finish`, then closes through `close`. */
+async function waitingProbeFixture(t: TestContext, close: () => Promise<boolean> = async () => true) {
+  const settleLaunch = observeLaunchPreparations(t);
+  let release: ((ok: boolean) => void) | undefined;
+  t.mock.method(ClaudeManagementCoordinator.prototype, 'prepareProbe', () => ({
+    timeoutMs: 10000,
+    run: () => new Promise<boolean>((resolve) => { release = resolve; }),
+    close,
+  }));
+  const f = await fixture(t, {
+    changeProfile(profile) {
+      profile.teams[0]!.members = profile.teams[0]!.members.slice(0, 1);
+      profile.teams[0]!.members[0]!.role = 'lead';
+    },
+  });
+  const roster = (await f.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+  assert.equal((await f.rpc('team.roster.replace', {
+    expectedRevision: roster.value.revision,
+    members: [],
+    savedSettings: { cwd: f.root, providerId: 'anthropic', model: 'TEST-fresh-model', effort: 'medium', limitContext: true },
+  }, { commandId: 'TEST-status-source' }) as { ok: boolean }).ok, true);
+  const captured = (await f.rpc('team.launch.capture', { rosterCommandId: 'TEST-status-source' }, {
+    commandId: 'TEST-status-capture',
+  })) as { ok: boolean; value: { launch: { launchId: string; rosterRevision: string } } };
+  assert.equal(captured.ok, true);
+  assert.equal((await f.rpc('team.launch.start', {
+    launchId: captured.value.launch.launchId, rosterRevision: captured.value.launch.rosterRevision,
+  }, { commandId: 'TEST-status-launch' }) as { ok: boolean }).ok, true);
+  await settleLaunch();
+  await eventually(() => f.opens() === 1 && f.contexts[0]!.isCurrent(), 'fresh captured runtime opens');
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { value: { custody: string } }).value.custody, 'released');
+  const selection = {
+    launchId: captured.value.launch.launchId,
+    rosterRevision: captured.value.launch.rosterRevision,
+    memberId: 'alice-id', model: 'TEST-fresh-model', effort: 'medium', context: 'model-default',
+  };
+  const original = { commandId: 'TEST-status-original' };
+  const status = (overrides: Record<string, unknown> = {}, command = original) =>
+    f.rpc('team.launch.probe.status', { ...selection, ...overrides }, command);
+  const running = { ok: true, value: { commandId: original.commandId, running: true } };
+  const waiting = { ok: true, value: { commandId: original.commandId, running: false } };
+  const finish = (ok: boolean) => {
+    assert.ok(release, 'the original probe runs');
+    release(ok);
+  };
+  return { f, selection, original, status, running, waiting, finish };
+}
+
+test('a waiting probe status reports only the running original and never an outcome', async (t) => {
+  const { f, selection, original, status, running, waiting, finish } = await waitingProbeFixture(t);
+  assert.deepEqual(await status(), waiting, 'an absent original is never running');
+  const probeNow = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: probeNow });
+  assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
+  // The waiting read captures only the cleanup locator; it never prepares a profile or provider target,
+  // and its own opening never competes with runtime control of the same Team.
+  const captures: string[] = [];
+  const competing: boolean[] = [];
+  const capture = RuntimeTeamCoordinator.prototype.captureLaunchModelProbe;
+  t.mock.method(RuntimeTeamCoordinator.prototype, 'captureLaunchModelProbe', function (
+    this: RuntimeTeamCoordinator, ...args: Parameters<typeof capture>
+  ) {
+    captures.push(args[2]);
+    const pending = capture.apply(this, args);
+    const opening = (this as unknown as { opening: ReadonlySet<Promise<unknown>> }).opening;
+    assert.ok(opening.has(pending));
+    competing.push(hasRuntimeOpening(opening, args[0]));
+    return pending;
+  });
+  const prepareTarget = t.mock.method(ProviderManagementCoordinator.prototype, 'prepareProfileTarget');
+  assert.deepEqual(await status(), running);
+  assert.deepEqual(captures, ['status']);
+  assert.deepEqual(competing, [false]);
+  assert.equal(prepareTarget.mock.callCount(), 0);
+  assert.deepEqual(await status({ model: 'TEST-other-model' }), { ok: false, code: 'conflict', outcome: 'rejected' },
+    'another selection cannot observe this original');
+  assert.deepEqual(await status({}, { commandId: 'TEST-status-other' }),
+    { ok: true, value: { commandId: 'TEST-status-other', running: false } });
+  // Past its own lease the original needs the full read, without changing the running check.
+  t.mock.timers.setTime(probeNow + 10000);
+  assert.deepEqual(await status(), waiting);
+  t.mock.timers.setTime(probeNow + 1);
+  assert.deepEqual(await status(), running);
+  finish(true);
+  // The owner finishing its original ends the wait; only the full read then projects the outcome.
+  let settled: unknown;
+  for (let count = 0; count < 200 && (settled = await status(), isDeepStrictEqual(settled, running)); count++)
+    await tick();
+  assert.deepEqual(settled, waiting);
+  const completed = await f.rpc('team.launch.probe.read', selection, original) as {
+    ok: boolean; value: { phase: string; ok: boolean };
+  };
+  assert.equal(completed.value.phase, 'completed', JSON.stringify(completed));
+  assert.equal(completed.value.ok, true);
+  assert.deepEqual(await status(), waiting, 'a finished original stays a full-read outcome');
+  // The waiting read keeps the full read's operator read authority.
+  const store = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName);
+  store.fenced(() => {
+    const state = store.read<OwnerState>('state.json')!;
+    const row = state.grants.find((value) => value.principalId === f.selected.principalId)!;
+    row.revoked = true;
+    row.revision = (row.revision ?? 1) + 1;
+    store.write('state.json', state);
+  });
+  assert.deepEqual(await status(), { ok: false, code: 'forbidden', outcome: 'rejected' });
+});
+
+test('a waiting probe status never undoes uncertainty its owner observed', async (t) => {
+  const closing = Promise.withResolvers<void>(), closed = Promise.withResolvers<boolean>();
+  const { f, selection, original, status, running, waiting, finish } = await waitingProbeFixture(t, () => {
+    closing.resolve();
+    return closed.promise;
+  });
+  assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
+  assert.deepEqual(await status(), running);
+  const commands = new FileManagementCommandStore(f.root);
+  const row = commands.read(original.commandId);
+  assert.ok(row?.kind === 'model.probe' && row.phase === 'running');
+  commands.write({ ...row, expiresAt: row.expiresAt + 1 });
+  // A replaced durable original is not the row this owner runs; only the full read may judge it.
+  assert.deepEqual(await status(), waiting);
+  const refused = await f.rpc('team.launch.probe.read', selection, original) as { ok: boolean };
+  assert.equal(refused.ok, false, JSON.stringify(refused));
+  // The owner ends its run on the replaced row, keeps the loss and waits for its physical cleanup.
+  finish(true);
+  await closing.promise;
+  // A later identical row cannot undo that uncertainty while the original is still closing.
+  commands.write(row);
+  assert.deepEqual(await status(), waiting);
+  closed.resolve(true);
+  let settled: { ok: boolean; value?: { phase: string; ok: boolean } } | undefined;
+  for (let count = 0; count < 200; count++) {
+    settled = await f.rpc('team.launch.probe.read', selection, original) as typeof settled;
+    if (settled!.ok && settled!.value?.phase !== 'running') break;
+    await tick();
+  }
+  assert.equal(settled!.value?.phase, 'held', JSON.stringify(settled));
+  assert.equal(settled!.value?.ok, false);
+  assert.deepEqual(await status(), waiting);
 });
 
 test('Team model preflight requires current control authority and exact launch selection before any provider allocation', async (t) => {
@@ -9062,4 +9515,60 @@ test('private original-source RPC reads cold member metadata before native initi
     assert.equal(before.mock.callCount(), 0, 'the private field cannot authorize a native route');
     assert.equal((await f.rpc('runtime.read', { memberId: 'bob-id' }, { runtimeSourceOriginals: query }) as { ok: boolean }).ok, false);
     assert.equal(f.opens(), 0);
+  });
+
+for (const history of [false, true] as const)
+  test(`composed turnless proof follows the restore lineage across two cycles (history: ${history})`, { timeout: 180000 }, async (t) => {
+    const settleLaunch = observeLaunchPreparations(t);
+    const proofs: (readonly string[] | undefined)[] = [];
+    const f = await fixture(t, {
+      checkpointHistory: true,
+      requireCheckpointSource: true,
+      onOpen(context) {
+        // Each generation reports its own native session, as a fresh Claude open does.
+        const session = f.session(), native = `TEST-native-${context.request.generation}`;
+        session.checkpoint = () => ({ ok: true,
+          value: { nativeSession: native, history: session.submits.map((item) => item.content) } });
+      },
+      onCheckpointSource(context) {
+        proofs.push(context.proveTurnlessCheckpoint?.(context.request.checkpointRef!, context.request));
+      },
+    });
+    await prepareInitialLaunch(f);
+    const scope = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+    assert.equal((await f.rpc('team.launch.start', { launchId: scope.value.launchId,
+      rosterRevision: scope.value.rosterRevision }, { commandId: 'TEST-turnless-launch' }) as { ok: boolean }).ok, true);
+    await settleLaunch();
+    const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean; value: { generation: string } };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    if (history) {
+      await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'alice', text: 'TEST_TURN' } },
+        { commandId: 'TEST-turnless-history' });
+      await eventually(() => f.session().submits.length === 1, 'the source accepted one turn');
+      f.session().finish(0);
+      await eventually(() => new FileRuntimeStore(f.root).fenced(f.runtimeBinding,
+        (tx) => tx.get()?.inputs[0]?.phase === 'terminal'), 'the source turn is terminal');
+    }
+    let generation = opened.value.generation;
+    for (const cycle of [1, 2]) {
+      // The real Stop publishes the checkpoint the Resume UI selects.
+      const stopped = await f.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generation }) as { ok: boolean };
+      assert.equal(stopped.ok, true, `cycle ${cycle} stop: ${JSON.stringify(stopped)}`);
+      const available = await f.rpc('runtime.checkpoints.read', { memberId: 'alice-id', expectedGeneration: generation }) as {
+        ok: boolean; value?: { checkpoints: { reference: string; status: string }[] } };
+      const eligible = available.value?.checkpoints.filter((row) => row.status === 'owner-eligible') ?? [];
+      assert.equal(eligible.length > 0, true, `cycle ${cycle}: ${JSON.stringify(available)}`);
+      const captured = { value: { reference: eligible.at(-1)!.reference } };
+      const resumed = await f.rpc('runtime.restore', { memberId: 'alice-id', reference: captured.value.reference,
+        expectedGeneration: generation }, { commandId: `TEST-turnless-restore-${cycle}` }) as {
+          ok: boolean; value: { generation: string } };
+      assert.equal(resumed.ok, true, JSON.stringify(resumed));
+      assert.notEqual(resumed.value.generation, generation);
+      generation = resumed.value.generation;
+      await settleLaunch();
+    }
+    // Cycle 2 restores a generation that was itself restored; its baseline adds no history and
+    // every link's native session is returned for the transcript-absence proof.
+    const native = (generation: number) => `TEST-native-${generation}`;
+    assert.deepEqual(proofs, history ? [undefined, undefined] : [[native(1)], [native(2), native(1)]]);
   });

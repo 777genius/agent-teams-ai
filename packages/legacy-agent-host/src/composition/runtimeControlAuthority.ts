@@ -22,7 +22,7 @@ import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { inDisplayRead } from './displayReadCache.js';
 import { captureRuntimeReleaseCensus } from './runtimeReleaseCensus.js';
-import { withReleaseProofRegion } from './releaseProofRegion.js';
+import { withOriginalCheckRegion } from './originalCheckRegion.js';
 import type { CapturedProviderCurrent, TeamOwner } from '../team/TeamOwner.js';
 
 /**
@@ -623,7 +623,7 @@ export function assertRuntimeRosterReleased(
     const record = read();
     // The region covers the whole read. Only the record loads inside the read's own Team fence
     // share one capture check; its closing guard and Runtime reads after that fence check physically.
-    withReleaseProofRegion(() => row.launch.assertControlOriginal());
+    withOriginalCheckRegion(() => row.launch.assertControlOriginal());
     if (
       record.memberActions?.some((action) => !['selected', 'refused'].includes(action.phase)) ||
       record.liveMembership?.some(

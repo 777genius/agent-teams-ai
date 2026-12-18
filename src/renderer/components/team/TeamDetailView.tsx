@@ -83,6 +83,7 @@ import {
   buildTaskChangeRequestOptions,
   type TaskChangeRequestOptions,
 } from '@renderer/utils/taskChangeRequest';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { deriveTaskDisplayId, formatTaskDisplayLabel } from '@shared/utils/taskIdentity';
 import {
@@ -3439,7 +3440,14 @@ export const TeamDetailView = memo(function TeamDetailView({
                     <DialogHeader>
                       <DialogTitle>{t('list.moveToTrash.title')}</DialogTitle>
                       <DialogDescription>
-                        {t('list.moveToTrash.message', { teamName: data.config.name })}
+                        {t('list.moveToTrash.message', {
+                          teamName: resolveTeamDisplayName(
+                            teamName,
+                            teamDisplayName,
+                            teamSummaryDisplayName,
+                            data.config.name
+                          ),
+                        })}
                       </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -3654,7 +3662,6 @@ export const TeamDetailView = memo(function TeamDetailView({
             onLaunch={handleLaunchDialogSubmit}
             onRelaunch={handleRelaunchDialogSubmit}
             memberSettingsDraft={launchDialogState.memberSettingsDraft}
-            retainedLegacyLaunch={launchDialogState.retainedLegacyLaunch}
             validateMemberSettings={validateMemberSettingsRelaunch}
           />
         </Suspense>

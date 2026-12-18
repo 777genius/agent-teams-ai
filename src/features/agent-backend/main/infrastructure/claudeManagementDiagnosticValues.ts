@@ -1,7 +1,24 @@
+// Host V2 metadata read stages, named only for include-models catalog requests.
+const openCodeV2ReadStages = [
+  'admission',
+  'native-client',
+  'identity',
+  'plugins',
+  'permissions',
+  'mcp',
+  'credential',
+  'directory',
+  'activation-wait',
+  'current',
+  'projection',
+  'dispose',
+  'result-current',
+];
 const openCodeCatalogPhases = new Set([
   'queued',
   'started',
   'returned',
+  ...openCodeV2ReadStages.map((stage) => `v2-${stage}`),
   'capture-failed',
   'initialize-failed',
   'prepare-failed',

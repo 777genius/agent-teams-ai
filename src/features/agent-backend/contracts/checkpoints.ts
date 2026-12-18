@@ -22,6 +22,7 @@ export interface BackendMemberCheckpoints {
   status: 'owner-eligible' | 'unavailable';
   reason: BackendCheckpointAvailabilityReason;
   nativeBacking: 'unverified';
+  /** Capture order, oldest first: the last owner-eligible entry is the newest restorable state. */
   checkpoints: {
     checkpointId: string;
     reference: string;

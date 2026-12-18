@@ -301,7 +301,7 @@ function runtimeReadObservation(sessions: Record<string, unknown>[], runId: stri
         nativeReady: bool(selected.nativeReady),
         sealed: bool(selected.sealed),
         diagnostic: selected.diagnostic === undefined ? null : choice(selected.diagnostic,
-          ['open-unknown', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown'] as const),
+          ['open-unknown', 'open-refused', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown'] as const),
         inputCount: inputs?.length ?? null,
         inputs: inputs ? inputs.slice(0, 4).map(value => {
           const input = row(value);

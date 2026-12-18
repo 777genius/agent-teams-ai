@@ -37,6 +37,10 @@ test('selects native qualifications independently and retains both on shared inp
 test('unknown or unavailable diffs require both qualifications', () => {
   assert.deepEqual(selectPackagedScopes([]), { v1: true, v2: true });
   assert.deepEqual(selectPackagedScopes(['an/unexpected/path']), { v1: true, v2: true });
+  assert.deepEqual(
+    selectPackagedScopes(['src/renderer/store/index.ts', 'an/unexpected/path']),
+    { v1: true, v2: true }
+  );
   assert.deepEqual(selectPrDiff('invalid', 'invalid'), { v1: true, v2: true });
   assert.deepEqual(selectPrDiff('a'.repeat(40), 'b'.repeat(40)), { v1: true, v2: true });
 });

@@ -1,11 +1,14 @@
 import { useId, useRef, useState } from 'react';
 
 import {
+  AUTONOMOUS_GOAL_MAX_ATTEMPTS,
+  AUTONOMOUS_GOAL_MAX_HOURS,
   DEFAULT_AUTONOMOUS_GOAL_OPTIONS,
   HostTeamOperationError,
   isAutonomousGoalOptions,
 } from '@features/agent-backend/contracts';
 import { controlAutonomousGoal } from '@features/agent-backend/renderer';
+import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
@@ -19,6 +22,12 @@ import {
 } from '@renderer/store/utils/contextScopedRequestEpoch';
 
 import { ActionModeSelector } from './ActionModeSelector';
+import {
+  defaultGoalExtension,
+  describeGoal,
+  goalExtensionRequest,
+  goalLimitBounds,
+} from './autonomousGoalView';
 
 import type {
   AutonomousGoalControl,
@@ -40,12 +49,17 @@ const Limits = ({
   extending?: boolean;
 }) => {
   const id = useId();
+  const { t } = useAppTranslation('team');
   return (
     <div className="grid grid-cols-2 gap-3">
       {(
         [
-          ['hours', 'Hours', 'Hours from now'],
-          ['attempts', 'Automatic attempts', 'Total automatic attempts'],
+          ['hours', t('autonomousGoal.fields.hours'), t('autonomousGoal.fields.hoursFromNow')],
+          [
+            'attempts',
+            t('autonomousGoal.fields.attempts'),
+            t('autonomousGoal.fields.totalAttempts'),
+          ],
         ] as const
       ).map(([name, label, extensionLabel]) => {
         const field = name === 'hours' ? 'durationHours' : 'maxAttempts';
@@ -56,7 +70,7 @@ const Limits = ({
               id={`${id}-${name}`}
               type="number"
               min={1}
-              max={name === 'hours' ? 24 : 1000}
+              max={name === 'hours' ? AUTONOMOUS_GOAL_MAX_HOURS : AUTONOMOUS_GOAL_MAX_ATTEMPTS}
               step={1}
               value={value[field]}
               disabled={disabled}
@@ -80,6 +94,7 @@ export const ContinueUntilDoneControl = ({
   disabled: boolean;
 }) => {
   const id = useId();
+  const { t, resolvedLanguage } = useAppTranslation('team');
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -90,7 +105,7 @@ export const ContinueUntilDoneControl = ({
           disabled={disabled}
           className="h-7 text-xs"
         >
-          Continue until done{value ? ' · On' : ''}
+          {value ? t('autonomousGoal.toggleOn') : t('autonomousGoal.toggle')}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="space-y-3 text-xs">
@@ -103,43 +118,23 @@ export const ContinueUntilDoneControl = ({
               onChange(checked === true ? { ...DEFAULT_AUTONOMOUS_GOAL_OPTIONS } : undefined)
             }
           />
-          <Label htmlFor={id}>Continue until done</Label>
+          <Label htmlFor={id}>{t('autonomousGoal.toggle')}</Label>
         </div>
-        <p>
-          Keep working on this request until it is finished, needs your input, or reaches a limit.
-        </p>
+        <p>{t('autonomousGoal.description')}</p>
         {value ? (
           <>
             <Limits value={value} onChange={onChange} disabled={disabled} />
             {!isAutonomousGoalOptions(value) ? (
-              <p role="alert">Choose 1–24 hours and 1–1,000 automatic attempts.</p>
+              <p role="alert">
+                {t('autonomousGoal.limitsInvalid', goalLimitBounds(resolvedLanguage))}
+              </p>
             ) : null}
           </>
         ) : null}
-        <p className="text-[var(--color-text-muted)]">
-          Limits are shared by the whole team. Keep the app running. Tool and provider permissions
-          still apply.
-        </p>
+        <p className="text-[var(--color-text-muted)]">{t('autonomousGoal.sharedNote')}</p>
       </PopoverContent>
     </Popover>
   );
-};
-
-const labels: Record<AutonomousGoalStatus['disposition'], string> = {
-  active: 'Continuing work',
-  finalizing: 'Checking the result',
-  accepted: 'Publishing the result',
-  stopped: 'Continuation stopped',
-};
-
-const reasons: Record<string, string> = {
-  'deadline-reached': 'The time limit was reached. Extend it to allow more automatic work.',
-  'attempt-limit-reached': 'The automatic attempt limit was reached. Extend it to allow more work.',
-  'stopped-by-user': 'You stopped automatic continuation.',
-  'runtime-stopped': 'The team was stopped. Resume the team before continuing this objective.',
-  'verification-changed': 'The work changed during final checks. The team is checking it again.',
-  'verification-waiting': 'Waiting for a required check before accepting the result.',
-  'waiting-for-input-settlement': 'Waiting for running work to finish before accepting the result.',
 };
 
 /** Existing Team surface only; every control captures the displayed goal and revision. */
@@ -150,20 +145,26 @@ export const AutonomousGoalStatusNotice = ({
   teamName: string;
   goal: AutonomousGoalStatus;
 }) => {
+  const { t, resolvedLanguage } = useAppTranslation('team');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [limits, setLimits] = useState<AutonomousGoalOptions>({
-    durationHours: 12,
-    maxAttempts: goal.attemptLimit,
-  });
+  const [extendOpen, setExtendOpen] = useState(false);
+  const [limits, setLimits] = useState<AutonomousGoalOptions>(() => defaultGoalExtension(goal));
   const active = useRef(false);
   const original = useRef<{ commandId: string; request: AutonomousGoalControl } | null>(null);
   const currentGoal = useRef(goal);
   currentGoal.current = goal;
+  const view = describeGoal(goal);
+  const openExtend = (open: boolean) => {
+    // Recompute from the displayed goal so an earlier extension never leaves stale defaults.
+    if (open) setLimits(defaultGoalExtension(currentGoal.current));
+    setExtendOpen(open);
+  };
+  const extension = isAutonomousGoalOptions(limits) ? goalExtensionRequest(goal, limits) : null;
   const refreshTeamStatus = async (current: () => boolean, changeApplied = false) => {
     const message = changeApplied
-      ? 'The change was applied, but team status could not be refreshed.'
-      : 'Team status could not be refreshed. Try again.';
+      ? t('autonomousGoal.errors.appliedRefreshFailed')
+      : t('autonomousGoal.errors.refreshFailed');
     try {
       await useStore.getState().refreshTeamData(teamName);
       if (current() && (!changeApplied || useStore.getState().selectedTeamError))
@@ -199,26 +200,14 @@ export const AutonomousGoalStatusNotice = ({
         currentGoal.current.goalId === captured.goalId
       );
     };
-    if (!current() || (!retry && action === 'extend' && !isAutonomousGoalOptions(limits))) return;
-    const request: AutonomousGoalControl =
-      retry && original.current
-        ? original.current.request
-        : {
-            goalId: captured.goalId,
-            expectedRevision: captured.revision,
-            action,
-            ...(action === 'extend'
-              ? {
-                  deadlineAt: new Date(
-                    Math.max(
-                      Date.parse(captured.deadlineAt),
-                      Date.now() + limits.durationHours * 3_600_000
-                    )
-                  ).toISOString(),
-                  attemptLimit: Math.max(captured.attemptLimit, limits.maxAttempts),
-                }
-              : {}),
-          };
+    if (!current()) return;
+    let request: AutonomousGoalControl;
+    if (retry && original.current) request = original.current.request;
+    else if (action === 'extend') {
+      const next = isAutonomousGoalOptions(limits) ? goalExtensionRequest(captured, limits) : null;
+      if (!next) return;
+      request = next;
+    } else request = { goalId: captured.goalId, expectedRevision: captured.revision, action };
     if (!retry || !original.current) original.current = { commandId: crypto.randomUUID(), request };
     const commandId = original.current.commandId;
     active.current = true;
@@ -233,6 +222,7 @@ export const AutonomousGoalStatusNotice = ({
         isCurrent: current,
       });
       original.current = null;
+      if (request.action === 'extend') setExtendOpen(false);
       if (current()) {
         await refreshTeamStatus(current, true);
       }
@@ -242,15 +232,23 @@ export const AutonomousGoalStatusNotice = ({
       if (current() || !refused)
         setError(
           refused
-            ? 'The change could not be applied. Refresh the current status before trying again.'
-            : 'The change is not confirmed. Check the original request before making another change.'
+            ? t('autonomousGoal.errors.refused')
+            : request.action === 'close'
+              ? // The Host holds Close until the original request is delivered and finished.
+                t('autonomousGoal.errors.closeWaiting')
+              : t('autonomousGoal.errors.unconfirmed')
         );
     } finally {
       active.current = false;
       setPending(false);
     }
   };
-  const editable = goal.disposition !== 'accepted';
+  const locked = pending || error !== null;
+  const actions = [
+    ['stop', view.canStop, t('autonomousGoal.actions.stop')],
+    ['resume', view.canResume, t('autonomousGoal.actions.resume')],
+    ['close', view.canClose, t('autonomousGoal.actions.close')],
+  ] as const;
   return (
     <div
       className="space-y-2 rounded-md border border-[var(--color-border)] p-2 text-xs"
@@ -258,64 +256,58 @@ export const AutonomousGoalStatusNotice = ({
       aria-busy={pending}
     >
       <p>
-        {goal.disposition === 'accepted' && goal.published ? 'Completed' : labels[goal.disposition]}{' '}
-        · {goal.attemptsUsed}/{goal.attemptLimit} automatic attempts
+        {t(`autonomousGoal.state.${view.state}`)} ·{' '}
+        {t('autonomousGoal.attempts', { used: goal.attemptsUsed, limit: goal.attemptLimit })}
       </p>
       <p className="text-[var(--color-text-muted)]">
-        Until {new Date(goal.deadlineAt).toLocaleString()}
+        {t('autonomousGoal.until', { time: new Date(goal.deadlineAt).toLocaleString() })}
       </p>
-      {goal.reason ? <p>{reasons[goal.reason] ?? goal.reason}</p> : null}
-      {pending ? <p>Updating continuation…</p> : null}
-      {editable ? (
+      {view.reason ? <p>{t(`autonomousGoal.reason.${view.reason}`)}</p> : null}
+      {pending ? <p>{t('autonomousGoal.updating')}</p> : null}
+      {view.canStop || view.canResume || view.canExtend || view.canClose ? (
         <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ['stop', goal.disposition !== 'stopped', 'Stop continuation'],
-              ['resume', goal.canResume, 'Resume continuation'],
-            ] as const
-          ).map(([action, visible, label]) =>
+          {actions.map(([action, visible, label]) =>
             visible ? (
               <Button
                 key={action}
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={pending || error !== null}
+                disabled={locked}
                 onClick={() => void run(action)}
               >
                 {label}
               </Button>
             ) : null
           )}
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pending || error !== null}
-              >
-                Extend limits
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="space-y-3 text-xs">
-              <p>Set a later deadline and a larger total attempt limit. Used attempts are kept.</p>
-              <Limits
-                value={limits}
-                onChange={setLimits}
-                disabled={pending || error !== null}
-                extending
-              />
-              <Button
-                type="button"
-                size="sm"
-                disabled={pending || error !== null || !isAutonomousGoalOptions(limits)}
-                onClick={() => void run('extend')}
-              >
-                Apply extension
-              </Button>
-            </PopoverContent>
-          </Popover>
+          {view.canExtend ? (
+            <Popover open={extendOpen} onOpenChange={openExtend}>
+              <PopoverTrigger asChild>
+                <Button type="button" variant="outline" size="sm" disabled={locked}>
+                  {t('autonomousGoal.actions.extend')}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="space-y-3 text-xs">
+                <p>{t('autonomousGoal.extendHint')}</p>
+                <Limits value={limits} onChange={setLimits} disabled={locked} extending />
+                {!isAutonomousGoalOptions(limits) ? (
+                  <p role="alert">
+                    {t('autonomousGoal.limitsInvalid', goalLimitBounds(resolvedLanguage))}
+                  </p>
+                ) : !extension ? (
+                  <p>{t('autonomousGoal.extendNoChange')}</p>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={locked || !extension}
+                  onClick={() => void run('extend')}
+                >
+                  {t('autonomousGoal.actions.applyExtension')}
+                </Button>
+              </PopoverContent>
+            </Popover>
+          ) : null}
         </div>
       ) : null}
       {error ? (
@@ -332,7 +324,9 @@ export const AutonomousGoalStatusNotice = ({
                 : () => void refresh()
             }
           >
-            {original.current ? 'Check original request' : 'Refresh status'}
+            {original.current
+              ? t('autonomousGoal.actions.checkOriginal')
+              : t('autonomousGoal.actions.refreshStatus')}
           </Button>
         </div>
       ) : null}

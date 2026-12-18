@@ -53,7 +53,7 @@ test('offline Desktop admission refuses inherited native selections before prepa
   });
   Object.assign(process.env, { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
     LEGACY_DESKTOP_TEST_DISPLAY: ':97', LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/Xauthority' });
-  for (const mode of ['team-ui', 'task-board-ui', 'task-board-cross-team-ui', 'skills-ui', 'emulated-management-ui', 'emulated-codex-login-ui', 'emulated-codex-runtime-ui', 'emulated-claude-runtime-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui', 'emulated-extensions-ui', 'emulated-import-ui', 'emulated-import-lifecycle-ui', 'emulated-retained-original-ui', 'emulated-opencode-runtime-ui', 'emulated-selection-ui', 'emulated-installer-ui', 'review-ui', 'review-readback-ui']) {
+  for (const mode of ['team-ui', 'task-board-ui', 'task-board-cross-team-ui', 'skills-ui', 'emulated-management-ui', 'emulated-codex-login-ui', 'emulated-codex-runtime-ui', 'emulated-claude-runtime-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui', 'emulated-extensions-ui', 'emulated-import-ui', 'emulated-import-lifecycle-ui', 'emulated-opencode-runtime-ui', 'emulated-selection-ui', 'emulated-installer-ui', 'review-ui', 'review-readback-ui']) {
     process.env.LEGACY_DESKTOP_PROOF_MODE = mode;
     if (process.platform === 'darwin' || process.platform === 'linux' && process.arch === 'x64')
       assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
@@ -129,7 +129,7 @@ test('Linux TEST display admission accepts only the original local form or canon
     Object.assign(process.env, original);
   });
   Object.assign(process.env, { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
-    LEGACY_DESKTOP_PROOF_MODE: 'emulated-retained-original-ui', LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/Xauthority' });
+    LEGACY_DESKTOP_PROOF_MODE: 'emulated-import-lifecycle-ui', LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/Xauthority' });
   for (const display of [':0', ':97', ':001', ':59536', '127.0.0.1:0', '127.0.0.1:120', '127.0.0.1:59535']) {
     process.env.LEGACY_DESKTOP_TEST_DISPLAY = display;
     assert.doesNotThrow(() => assertDesktopProofEnvironment(false), display);
@@ -218,13 +218,13 @@ test('the real Skills session entrypoint rejects competing targets and incomplet
 });
 
 const finiteEmulatedUiModes = [
-  'emulated-retained-original-ui', 'emulated-import-lifecycle-ui', 'task-board-cross-team-ui',
-  'emulated-selection-ui', 'emulated-import-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui',
+  'emulated-import-lifecycle-ui', 'task-board-cross-team-ui', 'emulated-selection-ui',
+  'emulated-import-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui',
 ] as const;
 
 test('finite TEST heap selector admits only the exact Linux x64 emulated UI modes', () => {
   const admitted = { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
-    LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1', LEGACY_DESKTOP_PROOF_MODE: 'emulated-retained-original-ui' };
+    LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1', LEGACY_DESKTOP_PROOF_MODE: 'emulated-import-lifecycle-ui' };
   for (const mode of finiteEmulatedUiModes)
     assert.equal(desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode }, 'linux', 'x64'),
       '--max-old-space-size=1536');
@@ -247,7 +247,7 @@ test('finite TEST heap selector admits only the exact Linux x64 emulated UI mode
       'linux', 'x64'), /provider emulation/);
   }
   for (const mode of [undefined, '', 'task-board-ui', 'task-board-cross-team-ui ', 'team-ui', 'process-cold-ui', 'native-launch-ui', 'emulated-management-ui', 'emulated-installer-ui', 'emulated-import-ui ',
-    'emulated-claude-runtime-ui', 'emulated-codex-runtime-ui', 'emulated-retained-original-ui '])
+    'emulated-claude-runtime-ui', 'emulated-codex-runtime-ui', 'emulated-import-lifecycle-ui '])
     assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode },
       'linux', 'x64'), /exact finite UI mode/);
 });
@@ -420,7 +420,7 @@ test('the real fixture and original dev normalizer retain the selected finite he
 test('dev startup refuses incomplete finite context and arbitrary Node flags before invoking its normalizer', () => {
   const admitted: Record<string, string | undefined> = {
     LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
-    LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1', LEGACY_DESKTOP_PROOF_MODE: 'emulated-retained-original-ui',
+    LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1', LEGACY_DESKTOP_PROOF_MODE: 'emulated-import-lifecycle-ui',
     NODE_OPTIONS: '--max-old-space-size=1536',
   };
   let calls = 0;
@@ -494,7 +494,7 @@ test('4096 MiB finite TEST heap admits only the four original Linux x64 emulated
       'linux', 'x64'), /provider emulation/);
   }
   for (const mode of [undefined, '', 'team-ui ', 'team-ui\n', 'task-board-cross-team-ui', 'emulated-installer-ui',
-    'emulated-retained-original-ui', 'emulated-claude-runtime-ui', 'emulated-codex-runtime-ui',
+    'emulated-import-lifecycle-ui', 'emulated-claude-runtime-ui', 'emulated-codex-runtime-ui',
     'opencode-v2-management-ui', 'native-mixed-create-launch-ui', 'emulated-management-ui ', 'emulated-selection-ui\n'])
     assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode },
       'linux', 'x64'), /exact original finite UI mode/);
@@ -3228,26 +3228,14 @@ test('actual native Review summary leaves success other modes and the original s
   assert.equal(reads, 2, 'only the two pre-existing summary reads execute; diagnostic correlation is unavailable');
 });
 
-type RetainedFailureMode = 'emulated-retained-original-ui' | 'native-resume-ui';
+type RetainedFailureMode = 'native-resume-ui';
 
 function retainedModeFailureProjection(mode: RetainedFailureMode, evidence: Record<string, unknown>): Record<string, unknown> {
   const summary = projectDesktopProofReceiptSummary(evidence,
     { receiptPath: '/TEST/receipt.json', mode, mixedMode: false });
-  const result = summary[mode === 'native-resume-ui' ? 'nativeResumeFailure' : 'retainedOriginalFailure'];
+  const result = summary.nativeResumeFailure;
   assert.ok(result && typeof result === 'object');
   return result as Record<string, unknown>;
-}
-
-function originalRuntimeFailureMarkers(): Record<string, unknown> {
-  return { status: 'INCOMPLETE', failureSource: { kind: 'error', frames: [] },
-    retainedOriginalUiProof: { status: 'INCOMPLETE', steps: [{ label: 'TEST-private-step' }],
-      choiceScreenshot: { path: 'TEST-private-path' }, readyScreenshot: { account: 'TEST-private-account' } },
-    rendererFailureSnapshot: { dialogs: [{
-      text: 'TEST-private-team Use the original runtime? TEST-private-token',
-      buttons: [{ text: 'Use original runtime for this team', disabled: false },
-        { text: 'Use original runtime for this team', disabled: true },
-        { text: 'TEST-private-button', disabled: false }],
-    }] } };
 }
 
 function resumeFailureMarkers(): Record<string, unknown> {
@@ -3271,97 +3259,6 @@ function resumeFailureMarkers(): Record<string, unknown> {
       recoveryReferences: { intent: 'TEST-private-intent' }, recoverySnapshotFailure: 'TEST-private-recovery-error' },
     rendererFailureSnapshot: { unavailable: true } };
 }
-
-test('actual retained-original failure summary reports only saved occurrence flags and marker presence', () => {
-  const evidence = originalRuntimeFailureMarkers(), before = JSON.stringify(evidence);
-  const summary = projectDesktopProofReceiptSummary(evidence,
-    { receiptPath: '/TEST/receipt.json', mode: 'emulated-retained-original-ui', mixedMode: false });
-  assert.equal(summary.failureSource, evidence.failureSource);
-  const result = summary.retainedOriginalFailure as Record<string, unknown>;
-  assert.deepEqual(result, {
-    schemaVersion: 1, status: 'available', source: 'retained-original-proof-markers',
-    atomicWithFailure: false, identifiesTimedOutCall: false, establishesCauseOrEffects: false,
-    original: { recorded: true, status: 'INCOMPLETE', stepCount: 1,
-      choiceScreenshotRecorded: true, readyScreenshotRecorded: true, replyScreenshotRecorded: false,
-      launchRecorded: false, stopRecorded: false },
-    postFailureDialogs: { source: 'retained-post-failure-partial-dialog-sample',
-      snapshotRecorded: true, unavailable: null, completeDom: false, actualTruncationKnown: false,
-      count: 1, atCaptureLimit: false, items: [{
-        textAtCaptureLimit: false,
-        textOccurrences: { useOriginalQuestion: true, stopOriginalQuestion: false, importHeld: false, launchUnavailable: false },
-        buttons: { count: 3, atCaptureLimit: false, buttonTextAtCaptureLimit: false, matches: {
-          useOriginal: { count: 2, enabled: 1, disabled: 1 }, stopOriginal: { count: 0, enabled: 0, disabled: 0 },
-          retryImport: { count: 0, enabled: 0, disabled: 0 }, close: { count: 0, enabled: 0, disabled: 0 },
-        } },
-      }] },
-  });
-  assert.equal(JSON.stringify(evidence), before);
-  assert.doesNotMatch(JSON.stringify(result), /TEST-private|\/TEST|token|account|expression/);
-  assert.ok(JSON.stringify(result).length <= 4096);
-  (result.original as Record<string, unknown>).status = 'TEST-output-only';
-  assert.equal(JSON.stringify(evidence), before, 'returned markers never alias the retained proof');
-});
-
-test('retained-original summary distinguishes missing partial samples from fixed alternate dialog occurrences', () => {
-  const missing = retainedModeFailureProjection('emulated-retained-original-ui', { status: 'INCOMPLETE' });
-  assert.deepEqual(missing.original, { recorded: false, status: null, stepCount: null,
-    choiceScreenshotRecorded: false, readyScreenshotRecorded: false, replyScreenshotRecorded: false,
-    launchRecorded: false, stopRecorded: false });
-  assert.deepEqual(missing.postFailureDialogs, { source: 'retained-post-failure-partial-dialog-sample',
-    snapshotRecorded: false, unavailable: null, completeDom: false, actualTruncationKnown: false,
-    count: null, atCaptureLimit: null, items: [] });
-  const partial = retainedModeFailureProjection('emulated-retained-original-ui', {
-    status: 'INCOMPLETE', retainedOriginalUiProof: { status: 'INCOMPLETE' },
-    rendererFailureSnapshot: { unavailable: true },
-  });
-  assert.equal((partial.original as Record<string, unknown>).stepCount, null);
-  assert.equal((partial.postFailureDialogs as Record<string, unknown>).unavailable, true);
-  const alternatives = retainedModeFailureProjection('emulated-retained-original-ui', {
-    status: 'INCOMPLETE', rendererFailureSnapshot: { dialogs: [{
-      text: 'Stop and use the original runtime? Stopped Team import held Team Launch unavailable',
-      buttons: [{ text: 'Stop and configure original runtime', disabled: false },
-        { text: 'Retry original import', disabled: true }, { text: 'Close', disabled: false }],
-    }] },
-  });
-  const dialogs = alternatives.postFailureDialogs as Record<string, unknown>;
-  const item = (dialogs.items as Record<string, unknown>[])[0]!;
-  assert.deepEqual(item.textOccurrences,
-    { useOriginalQuestion: false, stopOriginalQuestion: true, importHeld: true, launchUnavailable: true });
-  assert.deepEqual((item.buttons as Record<string, unknown>).matches, {
-    useOriginal: { count: 0, enabled: 0, disabled: 0 }, stopOriginal: { count: 1, enabled: 1, disabled: 0 },
-    retryImport: { count: 1, enabled: 0, disabled: 1 }, close: { count: 1, enabled: 1, disabled: 0 },
-  });
-  assert.equal(dialogs.completeDom, false); assert.equal(dialogs.actualTruncationKnown, false);
-});
-
-test('retained-original summary exposes capture limits and refuses overflow before array access', () => {
-  const button = { text: 'x'.repeat(160), disabled: false };
-  const dialog = { text: 'x'.repeat(8000), buttons: Array.from({ length: 24 }, () => button) };
-  const limited = retainedModeFailureProjection('emulated-retained-original-ui', {
-    status: 'INCOMPLETE', retainedOriginalUiProof: { status: 'INCOMPLETE', steps: new Array(256) },
-    rendererFailureSnapshot: { dialogs: [dialog, dialog, dialog] },
-  });
-  assert.equal((limited.original as Record<string, unknown>).stepCount, 256);
-  const sample = limited.postFailureDialogs as Record<string, unknown>;
-  assert.equal(sample.atCaptureLimit, true);
-  const item = (sample.items as Record<string, unknown>[])[0]!;
-  assert.equal(item.textAtCaptureLimit, true);
-  assert.equal((item.buttons as Record<string, unknown>).atCaptureLimit, true);
-  assert.equal((item.buttons as Record<string, unknown>).buttonTextAtCaptureLimit, true);
-  let accessed = 0;
-  const overflow = (length: number) => Object.defineProperty(new Array(length), '0', {
-    get() { accessed++; throw new Error('TEST-private-overflow'); },
-  });
-  for (const patch of [
-    { rendererFailureSnapshot: { dialogs: overflow(4) } },
-    { rendererFailureSnapshot: { dialogs: [{ text: '', buttons: overflow(25) }] } },
-    { rendererFailureSnapshot: { dialogs: [{ text: 'x'.repeat(8001), buttons: [] }] } },
-    { rendererFailureSnapshot: { dialogs: [{ text: '', buttons: [{ text: 'x'.repeat(161), disabled: false }] }] } },
-    { retainedOriginalUiProof: { status: 'INCOMPLETE', steps: overflow(257) } },
-  ]) assert.deepEqual(retainedModeFailureProjection('emulated-retained-original-ui', { status: 'INCOMPLETE', ...patch }),
-    unavailableNativeReviewMarkers);
-  assert.equal(accessed, 0);
-});
 
 test('actual native Resume summary keeps first and cold-successor startup and recovery markers separate', () => {
   const evidence = resumeFailureMarkers(), before = JSON.stringify(evidence);
@@ -3482,18 +3379,6 @@ test('new mode projections refuse selected accessors and array holes without rea
   const withGetter = (key: string, base: Record<string, unknown> = {}) =>
     Object.defineProperty(base, key, { get: accessor });
   const indexed = Object.defineProperty([{}], '0', { get: accessor });
-  const retainedCases: Record<string, unknown>[] = [
-    withGetter('retainedOriginalUiProof', { status: 'INCOMPLETE' }),
-    { status: 'INCOMPLETE', retainedOriginalUiProof: withGetter('status') },
-    { status: 'INCOMPLETE', rendererFailureSnapshot: withGetter('dialogs') },
-    { status: 'INCOMPLETE', rendererFailureSnapshot: { dialogs: indexed } },
-    { status: 'INCOMPLETE', rendererFailureSnapshot: { dialogs: new Array(1) } },
-    { status: 'INCOMPLETE', rendererFailureSnapshot: { dialogs: [withGetter('text', { buttons: [] })] } },
-    { status: 'INCOMPLETE', rendererFailureSnapshot: { dialogs: [{ text: '', buttons: indexed }] } },
-    { status: 'INCOMPLETE', rendererFailureSnapshot: { dialogs: [{ text: '', buttons: [withGetter('disabled', { text: 'Close' })] }] } },
-  ];
-  for (const evidence of retainedCases)
-    assert.deepEqual(retainedModeFailureProjection('emulated-retained-original-ui', evidence), unavailableNativeReviewMarkers);
   const resumeCases: Record<string, unknown>[] = [
     withGetter('coldResumeBoundary', { status: 'INCOMPLETE' }),
     { status: 'INCOMPLETE', coldResumeBoundary: withGetter('secondEpoch', { provider: 'opencode', status: 'INCOMPLETE' }) },
@@ -3506,13 +3391,6 @@ test('new mode projections refuse selected accessors and array holes without rea
   ];
   for (const evidence of resumeCases)
     assert.deepEqual(retainedModeFailureProjection('native-resume-ui', evidence), unavailableNativeReviewMarkers);
-  const privateOnly = originalRuntimeFailureMarkers();
-  Object.defineProperty(privateOnly.rendererFailureSnapshot as object, 'store', { get: accessor });
-  Object.defineProperty(privateOnly.retainedOriginalUiProof as object, 'cleanupFailure', { get: accessor });
-  assert.equal(retainedModeFailureProjection('emulated-retained-original-ui', privateOnly).status, 'available');
-  const nested = new Proxy({ status: 'INCOMPLETE', steps: [] }, { get: accessor });
-  assert.equal(retainedModeFailureProjection('emulated-retained-original-ui',
-    { status: 'INCOMPLETE', retainedOriginalUiProof: nested }).status, 'available');
   assert.equal(reads, 0);
   let descriptorTraps = 0;
   assert.deepEqual(retainedModeFailureProjection('native-resume-ui', { status: 'INCOMPLETE',
@@ -3524,17 +3402,17 @@ test('new mode projections refuse selected accessors and array holes without rea
 test('actual new mode gates leave success unrelated modes and pre-existing status reads unchanged', () => {
   const primary = { kind: 'error', frames: [] };
   for (const [mode, status] of [
-    ['emulated-retained-original-ui', 'PASS'], ['native-resume-ui', 'PASS'],
+    ['native-resume-ui', 'PASS'],
     ['native-review-readback-ui', 'INCOMPLETE'], ['team-ui', 'INCOMPLETE'],
   ]) {
     const evidence = { status, failureSource: primary };
-    for (const key of ['retainedOriginalUiProof', 'coldResumeBoundary', 'resumeDialogProof'])
+    for (const key of ['coldResumeBoundary', 'resumeDialogProof'])
       Object.defineProperty(evidence, key, { get() { assert.fail('unselected marker getter'); } });
     assert.deepEqual(projectDesktopProofReceiptSummary(evidence,
       { receiptPath: '/TEST/receipt.json', mode: mode!, mixedMode: false }),
     { status, receipt: '/TEST/receipt.json', ...(status === 'PASS' ? {} : { failureSource: primary }) });
   }
-  for (const mode of ['emulated-retained-original-ui', 'native-resume-ui'] as const) {
+  for (const mode of ['native-resume-ui'] as const) {
     let reads = 0;
     const evidence = Object.defineProperty({ failureSource: primary }, 'status',
       { get() { reads++; return 'INCOMPLETE'; } });

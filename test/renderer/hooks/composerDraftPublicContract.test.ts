@@ -102,12 +102,13 @@ interface PublishedGoalStatus {
   resultMessageId?: string;
   published?: boolean;
   canResume?: boolean;
+  closed?: boolean;
 }
 
 interface PublishedGoalControl {
   goalId: string;
   expectedRevision: number;
-  action: 'stop' | 'resume' | 'extend';
+  action: 'stop' | 'resume' | 'extend' | 'close';
   deadlineAt?: string;
   attemptLimit?: number;
 }

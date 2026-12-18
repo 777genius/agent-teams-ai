@@ -1,7 +1,9 @@
 import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   createHostTeamResume,
+  HostTeamResumeRefused,
   HostTeamResumeUnavailable,
+  latestHostCheckpointContinuation,
 } from '@renderer/components/team/dialogs/createHostTeamResume';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -195,6 +197,81 @@ function fixture() {
   };
 }
 
+describe('latest Host checkpoint continuation', () => {
+  type Reason = BackendMemberCheckpoints['reason'];
+  // Each entry is the owner reason of one checkpoint, in capture order (oldest first).
+  const member = (memberId: string, reasons: Reason[], memberReason?: Reason) => {
+    const eligible = reasons.includes('native-backing-unverified');
+    return {
+      memberId,
+      label: memberId,
+      availability: {
+        memberId,
+        sourceGeneration: `${memberId}-generation`,
+        status: eligible ? ('owner-eligible' as const) : ('unavailable' as const),
+        reason: memberReason ?? (eligible ? 'native-backing-unverified' : 'checkpoint-unavailable'),
+        nativeBacking: 'unverified' as const,
+        checkpoints: reasons.map((reason, index) => ({
+          checkpointId: `${memberId}-${index}`,
+          reference: `${memberId}-${index}`,
+          status:
+            reason === 'native-backing-unverified'
+              ? ('owner-eligible' as const)
+              : ('unavailable' as const),
+          reason,
+        })),
+      },
+    };
+  };
+  const eligible = 'native-backing-unverified' as const;
+
+  it("continues each member's newest checkpoint", () => {
+    expect(
+      latestHostCheckpointContinuation({
+        members: [member('lead', [eligible, eligible, eligible]), member('alice', [eligible])],
+      })
+    ).toEqual({ kind: 'resume', selections: { lead: 'lead-2', alice: 'alice-0' } });
+  });
+
+  it.each(['payload-unavailable', 'configuration-changed', 'checkpoint-invalid'] as const)(
+    'never falls back to an older checkpoint when the newest is %s',
+    (reason) => {
+      expect(
+        latestHostCheckpointContinuation({
+          members: [member('lead', [eligible]), member('alice', [eligible, reason])],
+        })
+      ).toEqual({ kind: 'unavailable' });
+    }
+  );
+
+  it.each(['custody-unreleased', 'sibling-unreleased', 'generation-conflict'] as const)(
+    'waits while a member is still stopping (%s)',
+    (reason) => {
+      expect(
+        latestHostCheckpointContinuation({
+          members: [member('lead', [eligible]), member('alice', [eligible, reason])],
+        })
+      ).toEqual({ kind: 'wait' });
+      // Custody is reported for the member before any checkpoint is listed.
+      expect(
+        latestHostCheckpointContinuation({
+          members: [member('lead', [eligible]), member('alice', [], reason)],
+        })
+      ).toEqual({ kind: 'wait' });
+    }
+  );
+
+  it('is an ordinary launch without any restorable history', () => {
+    expect(
+      latestHostCheckpointContinuation({ members: [member('lead', [], 'unsupported')] })
+    ).toEqual({ kind: 'unavailable' });
+    expect(latestHostCheckpointContinuation({ members: [member('lead', [])] })).toEqual({
+      kind: 'unavailable',
+    });
+    expect(latestHostCheckpointContinuation({ members: [] })).toEqual({ kind: 'unavailable' });
+  });
+});
+
 describe('Host team Resume source', () => {
   it('publishes all explicit member choices before effects and resumes each original command', async () => {
     vi.stubGlobal('crypto', webcrypto);
@@ -209,13 +286,7 @@ describe('Host team Resume source', () => {
       label: 'TEST-second',
     });
     const source = await f.controller.read();
-    const selections = Object.fromEntries(
-      source.members.map((member) => [
-        member.memberId,
-        member.availability.checkpoints[0].reference,
-      ])
-    );
-    const result = await f.controller.submit(source, selections);
+    const result = await f.controller.submit(source);
     expect(result.ready).toBe(true);
     const commands = f.invoke.mock.calls.map(([request]) => request);
     const prepareIndex = commands.findIndex(
@@ -239,9 +310,7 @@ describe('Host team Resume source', () => {
     const f = fixture();
     f.fault.advanceRevision = true;
     const source = await f.controller.read();
-    const result = await f.controller.submit(source, {
-      'TEST-member': source.members[0].availability.checkpoints[0].reference,
-    });
+    const result = await f.controller.submit(source);
     expect(result.ready).toBe(true);
     expect(result.restorations.rosterRevision).toBe('TEST-live-restored-roster');
     expect(result.restorations.preparations[0].rosterRevision).toBe('TEST-roster');
@@ -259,23 +328,45 @@ describe('Host team Resume source', () => {
       f.fault.advanceRevision = true;
       f.fault.proofMismatch = field;
       const source = await f.controller.read();
-      await expect(
-        f.controller.submit(source, {
-          'TEST-member': source.members[0].availability.checkpoints[0].reference,
-        })
-      ).rejects.toThrow('Original Resume status unavailable');
+      await expect(f.controller.submit(source)).rejects.toThrow(
+        'Saved team state status unavailable'
+      );
       expect(
         f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
       ).toHaveLength(1);
     }
   );
 
-  it('requires explicit checkpoint selection for every member before even prepare', async () => {
+  it('continues the latest owner-eligible checkpoint of every member without a choice', async () => {
+    vi.stubGlobal('crypto', webcrypto);
     const f = fixture();
+    const [first] = f.availability.checkpoints;
+    const reference = (digit: string) => `cp1-${digit.repeat(64)}`;
+    f.availability.checkpoints = [
+      first,
+      { ...first, checkpointId: 'TEST-middle', reference: reference('d') },
+      { ...first, checkpointId: 'TEST-newest', reference: reference('c') },
+    ];
     const source = await f.controller.read();
-    await expect(f.controller.submit(source, {})).rejects.toThrow(
-      'Select an available saved checkpoint'
+    expect(await f.controller.submit(source)).toMatchObject({ ready: true });
+    const restored = f.invoke.mock.calls.flatMap(([request]) =>
+      request.operation === 'runtime.restore' ? [request.payload.reference] : []
     );
+    expect(restored).toEqual([reference('c')]);
+    expect(f.ledger.preparations[0].members.map((member) => member.reference)).toEqual([
+      reference('c'),
+    ]);
+  });
+
+  it('starts no effect when a member has no restorable checkpoint', async () => {
+    const f = fixture();
+    f.availability.status = 'unavailable';
+    f.availability.reason = 'checkpoint-unavailable';
+    f.availability.checkpoints[0].status = 'unavailable';
+    f.availability.checkpoints[0].reason = 'payload-unavailable';
+    const source = await f.controller.read();
+    expect(latestHostCheckpointContinuation(source)).toEqual({ kind: 'unavailable' });
+    await expect(f.controller.submit(source)).rejects.toThrow('Saved team state is unavailable');
     expect(
       f.invoke.mock.calls.some(
         ([request]) =>
@@ -285,13 +376,30 @@ describe('Host team Resume source', () => {
     ).toBe(false);
   });
 
+  it('reports a definitive prepare refusal so Launch can fall back to an ordinary start', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    const invoke = f.invoke.getMockImplementation()!;
+    f.invoke.mockImplementation(
+      async (request): Promise<BackendOperationResult> =>
+        request.operation === 'team.launch.resume.prepare'
+          ? { ok: false, outcome: 'rejected', code: 'hold' }
+          : invoke(request)
+    );
+    const source = await f.controller.read();
+    await expect(f.controller.submit(source)).rejects.toBeInstanceOf(HostTeamResumeRefused);
+    expect(f.controller.hasSubmitted()).toBe(false);
+    expect(f.invoke.mock.calls.some(([request]) => request.operation === 'runtime.restore')).toBe(
+      false
+    );
+  });
+
   it('recovers a lost prepare ACK with the same immutable map before native effects', async () => {
     vi.stubGlobal('crypto', webcrypto);
     const f = fixture();
     f.fault.prepareAck = true;
     const source = await f.controller.read();
-    const selections = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
-    expect((await f.controller.submit(source, selections)).ready).toBe(false);
+    expect((await f.controller.submit(source)).ready).toBe(false);
     expect(f.ledger.preparations[0].members[0].requested).toBe(false);
     const original = structuredClone(f.ledger.preparations[0]);
     const reopened = createHostTeamResume({
@@ -301,7 +409,7 @@ describe('Host team Resume source', () => {
       getSavedRequest: f.getSavedRequest,
     });
     const renewed = await reopened.read();
-    expect((await reopened.submit(renewed, selections)).ready).toBe(true);
+    expect((await reopened.submit(renewed)).ready).toBe(true);
     const preparations = f.invoke.mock.calls.filter(
       ([request]) => request.operation === 'team.launch.resume.prepare'
     );
@@ -314,22 +422,25 @@ describe('Host team Resume source', () => {
     vi.stubGlobal('crypto', webcrypto);
     const f = fixture();
     const source = await f.controller.read();
-    const selections = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
     let preparedReads = 0;
     source.assertExecution = async () => {
       if (f.ledger.preparations.length && ++preparedReads === 2)
         throw new Error('TEST project read failed before dispatch');
     };
-    await expect(f.controller.submit(source, selections)).rejects.toThrow(
+    await expect(f.controller.submit(source)).rejects.toThrow(
       'TEST project read failed before dispatch'
     );
     expect(f.controller.hasSubmitted()).toBe(false);
-    expect(f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')).toHaveLength(0);
+    expect(
+      f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+    ).toHaveLength(0);
     const original = f.ledger.preparations[0].members[0].commandId;
 
-    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
+    expect(await f.controller.submit(source)).toMatchObject({ ready: true });
     expect(f.ledger.preparations).toHaveLength(1);
-    const restores = f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore');
+    const restores = f.invoke.mock.calls.filter(
+      ([request]) => request.operation === 'runtime.restore'
+    );
     expect(restores).toHaveLength(1);
     expect(restores[0][0].commandId).toBe(original);
   });
@@ -347,12 +458,6 @@ describe('Host team Resume source', () => {
       label: 'TEST-second',
     });
     const source = await f.controller.read();
-    const selections = Object.fromEntries(
-      source.members.map((member) => [
-        member.memberId,
-        member.availability.checkpoints[0].reference,
-      ])
-    );
     source.assertExecution = async () => {
       if (
         f.ledger.restorations.some(
@@ -366,16 +471,23 @@ describe('Host team Resume source', () => {
       )
         throw new Error('TEST second member read failed before dispatch');
     };
-    await expect(f.controller.submit(source, selections)).rejects.toThrow(
+    await expect(f.controller.submit(source)).rejects.toThrow(
       'TEST second member read failed before dispatch'
     );
     expect(f.controller.hasSubmitted()).toBe(true);
-    expect(f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')).toHaveLength(1);
-    expect(f.ledger.preparations[0].members.map((member) => member.requested)).toEqual([true, false]);
+    expect(
+      f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+    ).toHaveLength(1);
+    expect(f.ledger.preparations[0].members.map((member) => member.requested)).toEqual([
+      true,
+      false,
+    ]);
 
     source.assertExecution = async () => {};
-    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
-    const restores = f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore');
+    expect(await f.controller.submit(source)).toMatchObject({ ready: true });
+    const restores = f.invoke.mock.calls.filter(
+      ([request]) => request.operation === 'runtime.restore'
+    );
     expect(restores).toHaveLength(2);
     expect(new Set(restores.map(([request]) => request.commandId)).size).toBe(2);
     expect(f.ledger.preparations).toHaveLength(1);
@@ -395,25 +507,19 @@ describe('Host team Resume source', () => {
       label: 'TEST-second',
     });
     const source = await f.controller.read();
-    const selections = Object.fromEntries(
-      source.members.map((member) => [
-        member.memberId,
-        member.availability.checkpoints[0].reference,
-      ])
-    );
-    expect((await f.controller.submit(source, selections)).ready).toBe(false);
+    expect((await f.controller.submit(source)).ready).toBe(false);
     expect(f.ledger.preparations[0].members.map((member) => member.requested)).toEqual([
       true,
       false,
     ]);
-    await f.controller.submit(source, selections);
+    await f.controller.submit(source);
     const reopened = createHostTeamResume({
       backend: f.backend,
       teamName: f.teamName,
       current: () => true,
       getSavedRequest: f.getSavedRequest,
     });
-    await reopened.submit(await reopened.read(), {});
+    await reopened.submit(await reopened.read());
     expect(
       f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
     ).toHaveLength(1);
@@ -482,7 +588,7 @@ describe('Host team Resume source', () => {
   it('refuses a mismatched member checkpoint generation', async () => {
     const f = fixture();
     f.availability.sourceGeneration = 'TEST-other-generation';
-    await expect(f.controller.read()).rejects.toThrow('Original checkpoint availability changed');
+    await expect(f.controller.read()).rejects.toThrow('Saved team state changed');
   });
 
   it('does not cross a context switch after an awaited owner read', async () => {
@@ -537,14 +643,13 @@ describe('Host Resume selected but not opened', () => {
         };
       });
       const source = await f.controller.read();
-      const choices = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
-      const result = await f.controller.submit(source, choices);
+      const result = await f.controller.submit(source);
       expect(result).toMatchObject({
         ready: false,
         failed: selection === 'original',
         queryOnly: true,
       });
-      expect(await f.controller.submit(source, choices)).toMatchObject({
+      expect(await f.controller.submit(source)).toMatchObject({
         ready: false,
         failed: selection === 'original',
         queryOnly: true,
@@ -568,7 +673,10 @@ describe('Host Resume selected but not opened', () => {
 });
 
 describe('Host Resume project execution routing', () => {
-  function projectFixture(requestedPath = '/TEST-project-B', state: 'ready' | 'pending' | 'empty' = 'ready') {
+  function projectFixture(
+    requestedPath = '/TEST-project-B',
+    state: 'ready' | 'pending' | 'empty' = 'ready'
+  ) {
     const f = fixture();
     const logical = {
       handle: { handleId: 'TEST-resume-handle' },
@@ -657,7 +765,9 @@ describe('Host Resume project execution routing', () => {
   it('does not authorize Fresh Launch when project history is pending', async () => {
     const f = projectFixture('/TEST-project-B', 'pending');
     await expect(f.controller.read()).rejects.not.toBeInstanceOf(HostTeamResumeUnavailable);
-    expect(f.invoke.mock.calls.every(([request]) => request.operation.endsWith('.read'))).toBe(true);
+    expect(f.invoke.mock.calls.every(([request]) => request.operation.endsWith('.read'))).toBe(
+      true
+    );
   });
 
   it('recognizes only explicit empty project history as unavailable for Resume', async () => {
@@ -672,9 +782,8 @@ describe('Host Resume project execution routing', () => {
     expect(source.handle.handleId).toBe('TEST-child-B');
     expect(source.savedRequest.teamName).toBe(f.teamName);
     expect(f.getSavedRequest).toHaveBeenCalledWith(f.teamName);
-    const selections = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
-    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
-    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
+    expect(await f.controller.submit(source)).toMatchObject({ ready: true });
+    expect(await f.controller.submit(source)).toMatchObject({ ready: true });
     expect(
       f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
     ).toHaveLength(1);
@@ -693,11 +802,7 @@ describe('Host Resume project execution routing', () => {
       const source = await f.controller.read();
       if (change === 'project') f.switchProject();
       else f.children[1].projectContext.workContextId = 'TEST-replaced-history';
-      await expect(
-        f.controller.submit(source, {
-          'TEST-member': source.members[0].availability.checkpoints[0].reference,
-        })
-      ).rejects.toThrow();
+      await expect(f.controller.submit(source)).rejects.toThrow();
       expect(f.invoke.mock.calls.every(([request]) => request.operation.endsWith('.read'))).toBe(
         true
       );

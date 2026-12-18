@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Configurarea OpenCode V2 lipsește sau este deteriorată, așa că echipele nu pot porni. În secțiunea OpenCode, apasă „Finish OpenCode V2 setup” sau „Reinstall V2 support”, apoi repornește aplicația. Echipele tale nu sunt afectate.",
+      "accountSettingsChanged": "Conturile furnizorilor s-au schimbat după configurarea acestor echipe, așa că nu pot porni. Conectează-te din nou cu conturile folosite înainte, apoi repornește aplicația. Echipele tale nu sunt afectate.",
+      "missingComponents": "Lipsesc unele fișiere ale aplicației, așa că echipele nu pot porni. Descarcă și instalează cea mai nouă versiune a aplicației. Echipele tale nu sunt afectate.",
+      "preparationFailed": "Echipele nu au putut porni. Repornește aplicația pentru a încerca din nou. Echipele tale nu sunt afectate.",
+      "downloadApp": "Descarcă cea mai nouă versiune",
+      "restartApp": "Repornește aplicația",
+      "restarting": "Se repornește…",
+      "restartFailed": "Aplicația nu a putut fi repornită. Închide-o și deschide-o din nou."
+    },
     "actions": {
       "alreadyLoggedIn": "Ești deja autentificat?",
       "becomeSponsor": "Devino sponsor",

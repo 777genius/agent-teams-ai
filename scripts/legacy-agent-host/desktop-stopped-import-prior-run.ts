@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import {
   LEGACY_IMPORT_TEAM,
   CURRENT_LEGACY_SOURCE_PROMPT,
@@ -37,8 +36,8 @@ import {
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { desktopProofSources } from './desktop-proof-sources.ts';
-import { fileDigest } from './desktop-backend-fixture.ts';
-import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
+import { fileDigest, type prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
+import { observeDesktopGroupLiveness } from './desktop-group-liveness.ts';
 import type { startNativeTeamModel } from '../../packages/legacy-agent-host/tests/fixtures/native-claude-team/model.ts';
 
 // These are existing Main owners, loaded by the installed tsx source loader only for fixture setup.
@@ -519,6 +518,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
         model, captured: native.captured(), steps,
       });
     } catch { failureObservation = { phase, source: { kind: 'unclassified', frames: [] } }; }
+    if (/^Error: CDP command timed out: /u.test(String(error))) proof.failureLiveness = await observeDesktopGroupLiveness(group);
     proof.failure = error instanceof Error ? error.message.slice(0, 4000) : 'current source failed';
     throw error;
   } finally {

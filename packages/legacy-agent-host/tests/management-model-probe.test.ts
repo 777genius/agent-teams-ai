@@ -21,7 +21,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Event, Input, Session } from '@agent-teams/provider-session-contracts';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
-import type { ManagementCommandStore, NativeLocalReadinessEvidence } from '../src/management/commandRecords.ts';
+import { createRunningProbeObserver } from '../dist/management/commandRecords.js';
+import type { ManagementCommandStore, NativeLocalReadinessEvidence, StoredModelProbe } from '../src/management/commandRecords.ts';
 import type { OpenCodeManagementProfile } from '../src/management/profile.ts';
 import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
 
@@ -44,6 +45,48 @@ const lookup = {
   profileId: start.profileId,
   configRevision: start.configRevision,
 };
+
+// Through ModelProbeOwner today two refusals below cannot be told apart from their absence, so only
+// this test pins them:
+// - terminal row: an entry enters `active` running (admit) and `finish` replaces `saved` with the
+//   terminal row or marks it held, then releases the fence and deletes the entry with no await in
+//   between (ModelProbeOwner `finish`), so no other call sees a terminal row in `active`;
+// - cleanup debt: `debt` is set only for a command without an entry or right before that same
+//   synchronous delete, is never cleared, and its durable row is never deleted, so a later start of
+//   that command is a replay (`admit` returns the stored snapshot) and adds no entry.
+// The observer still refuses both, so a later await in those paths cannot turn status "running".
+test('the waiting status observer answers running only for the exact live original in its lease', () => {
+  const row = {
+    ...start, schemaVersion: 1, kind: 'model.probe', resourceId: 'TEST-resource', fingerprint: 'TEST-fingerprint',
+    phase: 'running', resourceHeld: true, ok: false, expiresAt: Date.now() + 60_000,
+  } as unknown as StoredModelProbe;
+  const active = new Map<string, { saved: StoredModelProbe; originalLost?: true }>();
+  const debt = new Set<string>();
+  let admitted = true;
+  const running = createRunningProbeObserver(active, () => {
+    if (!admitted) throw new Error('TEST sealed');
+  }, (id) => debt.has(id));
+  const live = (saved: Partial<StoredModelProbe> = {}, originalLost = false) =>
+    active.set(row.commandId, { saved: { ...structuredClone(row), ...saved }, ...(originalLost ? { originalLost: true as const } : {}) });
+  assert.equal(running(row), false, 'no live owner');
+  live();
+  assert.equal(running(row), true);
+  assert.equal(running({ ...row, expiresAt: row.expiresAt + 1 }), false, 'replaced durable row');
+  live({ phase: 'completed', ok: true, resourceHeld: false });
+  assert.equal(running({ ...row, phase: 'completed', ok: true, resourceHeld: false }), false, 'terminal row');
+  live({}, true);
+  assert.equal(running(row), false, 'lost original');
+  live();
+  debt.add(row.commandId);
+  assert.equal(running(row), false, 'cleanup debt');
+  debt.clear();
+  const expired = Date.now() - 1;
+  live({ expiresAt: expired });
+  assert.equal(running({ ...row, expiresAt: expired }), false, 'past its lease');
+  live();
+  admitted = false;
+  assert.throws(() => running(row), /TEST sealed/);
+});
 
 test('a Team model probe binds its context and cannot publish a result after its captured authority is revoked', async (t) => {
   const f = fixture();

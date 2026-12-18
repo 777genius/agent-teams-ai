@@ -186,6 +186,10 @@ export class RuntimeOwner {
   readCheckpoint(reference: string, request: OpenConfig): Promise<unknown> {
     return this.checkpoints.readCheckpoint(reference, request);
   }
+  /** Trusted composition read of a released restore ancestor; never expose over RPC. */
+  readLineageCheckpoint(sourceBinding: RuntimeBinding, reference: string): unknown {
+    return this.checkpoints.readLineageCheckpoint(sourceBinding, reference);
+  }
   validateRestoreSource(request: RestoreSessionRequest): void {
     this.checkpoints.validateRestoreSource(request);
   }

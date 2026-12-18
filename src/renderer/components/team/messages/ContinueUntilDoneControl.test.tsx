@@ -23,6 +23,18 @@ vi.mock('@features/agent-backend/renderer', async () => ({
 vi.mock('@renderer/store', () => ({
   useStore: { getState: () => ({ ...harness.state, refreshTeamData: harness.refresh }) },
 }));
+// Real English catalog: a missing key fails the test instead of rendering a raw key path.
+vi.mock('@features/localization/renderer', async () => {
+  const team = (await import('@features/localization/renderer/locales/en/team.json')).default;
+  const t = (key: string, values: Record<string, unknown> = {}) => {
+    const text = key
+      .split('.')
+      .reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], team);
+    if (typeof text !== 'string') throw new Error(`Missing English text: ${key}`);
+    return text.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => String(values[name]));
+  };
+  return { useAppTranslation: () => ({ t }) };
+});
 
 import { AutonomousGoalStatusNotice } from './ContinueUntilDoneControl';
 
@@ -36,14 +48,17 @@ const goal: AutonomousGoalStatus = {
   attemptsUsed: 4,
 };
 
-function render() {
+function render(shown: AutonomousGoalStatus = goal) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   act(() =>
-    root.render(<AutonomousGoalStatusNotice teamName="host-team:TEST-handle" goal={goal} />)
+    root.render(<AutonomousGoalStatusNotice teamName="host-team:TEST-handle" goal={shown} />)
   );
   return { host, root };
+}
+function buttons(host: HTMLElement) {
+  return [...host.querySelectorAll('button')].map((candidate) => candidate.textContent);
 }
 function button(host: HTMLElement, text: string) {
   const found = [...host.querySelectorAll('button')].find(
@@ -118,6 +133,67 @@ describe('original continuation controls', () => {
       await act(async () => button(host, 'Refresh status').click());
       expect(harness.invoke).toHaveBeenCalledTimes(1);
       expect(button(host, 'Stop continuation').disabled).toBe(false);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('closes a stopped goal through the same original control path', async () => {
+    harness.invoke.mockResolvedValue({
+      ok: true,
+      value: { ...goal, disposition: 'stopped', closed: true },
+    });
+    const stopped = {
+      ...goal,
+      disposition: 'stopped',
+      reason: 'stopped-by-user',
+      canResume: true,
+    } as const;
+    const { host, root } = render(stopped);
+    try {
+      expect(buttons(host)).toEqual(['Resume continuation', 'Close', 'Extend limits']);
+      expect(host.textContent).toContain('close this objective to start a new one');
+      await act(async () => button(host, 'Close').click());
+      expect(harness.invoke.mock.calls[0]?.[0]).toMatchObject({
+        operation: 'goal.control',
+        payload: { goalId: 'TEST-goal', expectedRevision: 3, action: 'close' },
+      });
+      expect(harness.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('keeps a held Close recoverable and says to wait for the original request', async () => {
+    harness.invoke.mockResolvedValueOnce({ ok: false, code: 'hold', outcome: 'unknown' });
+    const { host, root } = render({ ...goal, disposition: 'stopped', reason: 'stopped-by-user' });
+    try {
+      await act(async () => button(host, 'Close').click());
+      expect(host.textContent).toContain('wait for it to finish, then check again');
+      await act(async () => button(host, 'Check original request').click());
+      expect(harness.invoke.mock.calls[1]).toEqual(harness.invoke.mock.calls[0]);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('shows one limit state for an exhausted goal and offers Extend or Close instead of Stop', () => {
+    const exhausted = { ...goal, attemptsUsed: 100, reason: 'attempt-limit-reached' } as const;
+    const { host, root } = render(exhausted);
+    try {
+      expect(host.textContent).toContain('Automatic attempts used up');
+      expect(host.textContent).not.toContain('Continuing work');
+      expect(buttons(host)).toEqual(['Close', 'Extend limits']);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('explains an unknown reason in plain words instead of its internal code', () => {
+    const { host, root } = render({ ...goal, reason: 'proposal-authority-changed' });
+    try {
+      expect(host.textContent).not.toContain('proposal-authority-changed');
+      expect(host.textContent).toContain('The team needs attention before it can continue.');
     } finally {
       act(() => root.unmount());
     }

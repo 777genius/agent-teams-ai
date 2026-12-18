@@ -26,6 +26,7 @@ import {
   PreparedRuntimeTransport,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { createLogger } from '@shared/utils/logger';
+import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
 
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import {
@@ -62,6 +63,41 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : unavailable();
 const assertPhysicalOriginal = CapturedProfileOriginal.prototype.assertCurrent;
+/** Process-local budget for refused launcher qualification rows. */
+let qualificationObservations = 0;
+/** Closed function tokens that locate a refused qualification; other frames never leave Main. */
+export const QUALIFICATION_FRAME =
+  /(?:^|\.)(prepareLauncherSelection|captureRetainedRuntimeSourceOriginal|originalGrant|selectWindowsSourceOriginal|prepareRetainedRuntimeSourceSelection|applyWindowsEnvironmentSource|captureWindowsLauncher|materialCurrent|preparing|waiter|readFingerprintIdentity|assertLauncherOriginal|assertLauncher|material|assertCurrent|current|parse)$/;
+/**
+ * A refused qualify-launcher reports the guard that was running, elapsed time, whether its
+ * request deadline had passed and the closed function tokens of the original failure stack.
+ * The sink never changes the refusal.
+ */
+function observeQualification(
+  stage: string,
+  startedAt: number,
+  deadline?: number,
+  failure?: unknown
+): void {
+  try {
+    if (qualificationObservations++ >= 16) return;
+    const now = performance.now();
+    const frames: string[] = [];
+    for (const name of readStackFunctionNames(failure, 32)) {
+      const token = QUALIFICATION_FRAME.exec(name)?.[1];
+      if (token && frames.length < 6) frames.push(token);
+    }
+    createLogger('Host:WindowsAllocation').diagnostic('Windows launcher qualification refusal', {
+      stage,
+      elapsedMs: Math.round(now - startedAt),
+      deadlineExpired:
+        typeof deadline === 'number' && Number.isFinite(deadline) ? now >= deadline : null,
+      frames,
+    });
+  } catch {
+    // A failed diagnostic sink cannot replace the original unavailable qualification.
+  }
+}
 
 /** Composition-only opt-in read from the very file/hash passed to the original Host. */
 export function readMainWindowsCustodySource(
@@ -245,6 +281,7 @@ export function captureMainWindowsCustody(
     })
   );
   const owner = new RetainedWindowsCustody({
+    observeQualification,
     observeAllocation: (phase, elapsedMs) =>
       createLogger('Host:WindowsAllocation').diagnostic('Windows Main allocation timing', {
         phase,

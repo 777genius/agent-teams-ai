@@ -309,6 +309,30 @@ export class CheckpointCoordinator {
     });
   }
 
+  /**
+   * Trusted composition read of one released lineage link's published native checkpoint,
+   * validated against that exact source record; never a restore target or RPC surface.
+   */
+  readLineageCheckpoint(sourceBinding: RuntimeBinding, reference: string): unknown {
+    if (!this.options.storage) throw new RuntimeOwnerError('hold');
+    const binding = normalizeBinding(sourceBinding);
+    const payload = this.options.storage.readCheckpointPayload(reference);
+    const { digest, ...body } = payload;
+    if (
+      checkpointPayloadDigest(body) !== digest ||
+      payload.reference !== reference ||
+      runtimeDigest(payload.sourceBinding) !== runtimeDigest(binding)
+    )
+      throw new RuntimeOwnerError('hold');
+    let opaque: unknown;
+    this.options.store.fenced(binding, (tx) => {
+      this.authorize(binding, 'read');
+      this.source(tx, payload);
+      opaque = checkpointJson(payload.opaque);
+    });
+    return opaque;
+  }
+
   private captureNow(
     binding: RuntimeBinding,
     checkpointId: string,

@@ -61,12 +61,14 @@ jobs:
             candidate-build: 24H241
             runner: ${{ vars.CI_MACOS_ARM_RUNNER || 'namespace-profile-macos-15' }}
             pack: pack:mac:arm64
+            installer-compression: --config.compression=store
             bundle: release/mac-arm64/Agent Teams AI.app
           - platform: darwin-x64
             arch: x64
             os: darwin
             runner: macos-15-intel
             pack: pack:mac:x64
+            installer-compression: --config.compression=store
             bundle: release/mac/Agent Teams AI.app
           - platform: win32-x64
             arch: x64
@@ -85,6 +87,7 @@ jobs:
             os: linux
             runner: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
             pack: pack:linux
+            installer-compression: --config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd
             bundle: release/linux-unpacked
 
     env:
@@ -222,7 +225,12 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # Only the two macOS commands omit DMG/ZIP in the intermediate draft lane.
         # Native rebuild, staging and every bundle smoke below remain mandatory.
-        run: pnpm ${{ matrix.pack }} --publish never --config.mac.identity=null --config.mac.forceCodeSigning=false --config.mac.notarize=false ${{ matrix.os == 'darwin' && needs.packaged-scope.outputs.scope == 'app' && '--dir' || '' }}
+        # PR-only fast installer compression: every DMG/ZIP and AppImage/deb/rpm/pacman
+        # target is still built here; release workflows keep the default xz/UDZO.
+        run: pnpm ${{ matrix.pack }} --publish never --config.mac.identity=null --config.mac.forceCodeSigning=false --config.mac.notarize=false ${{ matrix.installer-compression }} ${{ matrix.os == 'darwin' && needs.packaged-scope.outputs.scope == 'app' && '--dir' || '' }}
+      - name: Verify Linux deb installer contents
+        if: matrix.os == 'linux'
+        run: node ./scripts/electron-builder/verifyLinuxInstallers.cjs release
       - name: Verify bundle native architecture
         run: node ./scripts/electron-builder/verifyBundle.cjs "${{ matrix.bundle }}" ${{ matrix.os }} ${{ matrix.arch }}
       - name: Smoke packaged SQLite and PTY modules

@@ -13,14 +13,15 @@ const ADMISSION_MAX_AGE_MS = 60_000;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const fail = stage => { throw new Error(`Genuine-free admission failed: ${stage}`); };
 
+// No project `agent` block: the runtime owns the effective agent config and refuses launch
+// readiness when the live config differs (selected_config_match:agent). The single enabled
+// provider, its one-model whitelist and the pinned model/small_model keep every agent on the
+// free model.
 export function genuineFreeProjectConfig() {
   return {
     model: GENUINE_FREE_MODEL, small_model: GENUINE_FREE_MODEL,
     enabled_providers: ['opencode'], provider: { opencode: { whitelist: ['big-pickle'] } },
     autoupdate: false, share: 'disabled', plugin: [],
-    agent: Object.fromEntries(Object.entries({ teammate: 32, 'teammate-bootstrap': 8,
-      'teammate-model-probe': 2, build: 32, plan: 32, general: 32, explore: 32 })
-      .map(([name, steps]) => [name, { model: GENUINE_FREE_MODEL, steps }])),
   };
 }
 
@@ -64,16 +65,8 @@ export async function preflightGenuineFreeNative(input, { spawn = spawnSync } = 
   const resolvedText = run(['debug', 'config']);
   let resolved;
   try { resolved = JSON.parse(resolvedText); } catch { fail('native-config-json'); }
-  const required = genuineFreeProjectConfig();
-  for (const [key, value] of Object.entries(required)) {
-    if (key === 'agent') {
-      for (const [name, bounded] of Object.entries(value)) {
-        if (resolved.agent?.[name]?.model !== bounded.model ||
-            resolved.agent?.[name]?.steps !== bounded.steps || resolved.agent?.[name]?.disable === true)
-          fail('native-agent-bounds');
-      }
-    } else if (!isDeepStrictEqual(resolved[key], value)) fail('native-config');
-  }
+  for (const [key, value] of Object.entries(genuineFreeProjectConfig()))
+    if (!isDeepStrictEqual(resolved[key], value)) fail('native-config');
   const binaryHash = createHash('sha256');
   for await (const chunk of fs.createReadStream(binary)) binaryHash.update(chunk);
   return { model: GENUINE_FREE_MODEL, nativeVersion: GENUINE_FREE_VERSION,

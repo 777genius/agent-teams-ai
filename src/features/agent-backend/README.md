@@ -161,8 +161,8 @@ joins a connection read already in flight from the same context and receives its
 own copy. Nothing is cached after a read settles. An observer never inherits
 another caller's failure or `hold`/`shutting-down` refusal, and never joins a read
 that started before a write: every renderer write (an `invoke` operation outside
-`BACKEND_READ_OPERATIONS`, a Team write method, a retained launch choice or a
-stopped import) invalidates the shared read before and after it runs. Action
+`BACKEND_READ_OPERATIONS`, a Team write method or a stopped import)
+invalidates the shared read before and after it runs. Action
 targets and checks after a read never observe; they call `getConnections()`.
 Main mirrors this with `CoalescedBindingDiscovery`: renderer discovery stays
 fresh and joinable, the attention poll observes, and facade writes and newly
@@ -301,18 +301,22 @@ durable business log, Native identity or source of business authority.
 cannot replace accepted state, including a Team read awaiting Runtime observations.
 Local mutations and Stop invalidate reads crossing dispatch/outcome boundaries;
 unknown outcomes are never replayed. An operation counts as a read only if
-`BACKEND_READ_OPERATIONS` lists it, meaning it changes nothing on Desktop Main
-or the Host. Lookups and reads that can finish, settle or prepare work are
-effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few effects that end
-connection reads but keep Team read ordering. The classification test keeps the
-reviewed effect list and fails typechecking for an unclassified operation. Merged list/task responses check their original
-observations again before returning. Subscribers deduplicate source events, preserve
-current-context/unsubscribe fences and rehydrate a new listener without discarding
-the existing source cursor. Independent handles keep working through a read outage.
-Rehydration is per subscriber: a new `onTeamChange` listener receives its own
-`resync` invalidation for every handle, and a new `onProvisioningProgress`
-listener its own current projection. The running cycle continues, and existing
-subscribers are neither re-notified nor forced to resynchronize.
+`BACKEND_READ_OPERATIONS` lists it, meaning its own request changes nothing on
+Desktop Main or the Host; the contract names the exceptions, such as recovery
+an Owner read finishes first. Lookups and reads that can finish, settle or
+prepare work are effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few
+effects that end connection reads but keep Team read ordering. The
+classification test keeps the reviewed effect list and fails typechecking for an
+unclassified operation. Merged list/task responses check their original
+observations again before returning. Subscribers deduplicate source events,
+preserve current-context/unsubscribe fences and rehydrate a new listener without
+discarding the existing source cursor. Independent handles keep working through
+a read outage. Rehydration is per subscriber: a new `onTeamChange` listener
+receives its own `resync` invalidation for every handle, and a new
+`onProvisioningProgress` listener its own current projection on the next cycle,
+without the idle wait of unlaunched handles, even if it joined during their
+configuration read. The running cycle continues, and existing subscribers are
+neither re-notified nor forced to resynchronize.
 
 [Native v3 proof](../../../docs/plans/provider-migration/evidence/p5-team-read-feed-handoff.json)
 qualifies this Team product conversation and the ordinary Claude Composer/Task/
@@ -500,53 +504,62 @@ private paths, while canonical product metadata retains paths for existing
 archive/import support. D receives ordered references and resolves exact bytes
 through its private attachment port; storage alone is not native delivery.
 
-## Explicit original runtime for existing legacy Teams
+## Existing legacy Teams in Host mode
 
-An existing raw legacy Team can retain its original runtime while a Host is
-configured. Ordinary stopped Launch first uses the detached import conversation.
-A known `native-custody-unverified` refusal can offer the visible **Use original
-runtime for this team** choice. That choice grants no import or native release
-proof. A member-settings relaunch draft explicitly selects its original runtime
-before import so its original member and saved-settings fingerprints remain valid.
-A live legacy relaunch first confirms **Stop and configure original runtime**,
-stops the captured original run once, then rereads stopped Team data and unchanged
-draft fingerprints before opening the existing Launch dialog.
+Owner decision of 2026-12-17: the legacy fork orchestrator runs only when the app
+starts with explicit `AGENT_TEAMS_BACKEND=legacy`. By default, and in every CI,
+E2E and test run, Teams launch only through the selected Host. Host mode never
+starts the fork, including for an existing legacy Team; the former temporary
+original-runtime Launch choice was removed.
 
-`RetainedLegacyLaunchCoordinator` binds an ephemeral opaque choice to the physical
-source, original service/data context, account, environment and configuration.
-Detached import publication and final original Launch admission use the same
-source queue, including direct service entry points. Private original installer,
-account, model and management ports supply dialog readiness and preparation;
-failed original reads clear readiness instead of consulting the selected Host.
-The capability is never stored in Team settings, roster data or launch history.
+Ordinary stopped Launch of a raw legacy Team uses the detached import conversation
+(`stoppedImport` / `importStoppedLegacyTeam`) and then opens the imported Host Team.
+If that Team is still running under the legacy runtime, or import refuses with
+`native-custody-unverified`, the Launch dialog shows a hold that asks the user to
+stop the Team first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. A
+member-settings relaunch of a not yet imported legacy Team holds the same way and
+asks for one ordinary Launch first. None of these holds dispatches a Launch. Stop
+of a live legacy Team remains available in Host mode.
 
-Project changes require the visible **Use this project** action. `rebind` captures
-fresh original ports under the same source fence and projects the new working
-directory into the saved request without changing the archive. Owned roster and
-Launch operations retain the original compare-and-swap checks and exact Main
-write witnesses. Connection/authentication mutations remain outside this temporary
-Launch choice; its captured management port exposes the original read/cancel work.
+A Team stopped by an earlier app version has stop markers but no in-session
+native release proof. For it the import consults the cold custody owner
+(`src/main/services/team/provisioning/LegacyColdCustodyRelease.ts`) after every
+other import fact has passed and retained WorkSync is the exact empty census.
+It only reads files and the process table and never starts or signals a
+process. It releases only when the stop markers agree, no recorded pid is alive
+unless it provably started more than 2 s after the Stop, no process names the
+Team in argv or works in its directory, no OpenCode serve host older than the
+Stop runs for a Team with OpenCode lanes, and no other instance of this app runs.
+Windows always holds. The decision is persisted as
+`<team>/stop-cold-custody-release.json` (pending before the table read, then
+released with a digest of the checked evidence). That record fences legacy
+Launch, including each child spawn. Each import operation registers in process
+every record it relies on, published or re-verified, for the parent and every
+saved project family child. A record this process published is withdrawn only
+when the last operation relying on it has finished and none of them finished
+with an outcome the Host may have received: all were `not-dispatched` or threw.
+An `unknown` or accepted outcome of any relying operation keeps it, and a record
+that existed before this process started is never withdrawn by an import.
 
-The app shell supplies the original API getter to the public renderer
-`openRetainedLegacyLaunch` entrypoint. It runs only when creating a new intent;
-recovery and cleanup keep the captured transport.
+Known false holds (safe, but the Team stays held): an orphaned process of this
+app's executable reparented to init (ppid 1), AppImage or other launchers where
+helper processes do not descend from the main process, a user-run OpenCode
+serve host older than the Stop for a Team with OpenCode lanes, a Team name that
+appears as a word in an unrelated command line, and `record-busy` when the pid
+of an interrupted pending record has been reused by another process. Recovery
+when legacy Launch or import reports the fence: open the Team without the
+legacy flag; if that import was abandoned, check that no process of the Team
+runs and delete `<team>/stop-cold-custody-release.json`. Known gap: the app
+takes no single-instance lock, and a second install with another executable is
+not recognised as an app instance (its Team processes are still caught by argv,
+cwd and recorded pids).
 
-Open and rebind requests carry stable renderer intent IDs. A lost response retains
-the same transport and intent for explicit recovery. `closeIntent` can cancel an
-allocation whose scope ID was never received, while closing an old choice cannot
-close its replacement. Unknown candidate cleanup and unknown Team effects retain
-their Main reservation independently of the bounded cancellation-history cache.
-Context changes, dialog unmount and stale completions use the captured cleanup
-owner. They never switch to ambient transport or retry a native dispatch.
-
-The Electron `emulated-retained-original-ui` lane starts with an explicitly labeled
-TEST archive that has no native release receipt. It exercises the visible original
-choice, private readiness, one finite Launch/reply, original Main Stop and process
-absence. Main alone writes its lifecycle metadata. The fixture and validator do
-not qualify a historical donor frontend, real Claude/Codex execution, native session
-adoption, Windows release or multi-member migration. Unit and transport tests cover
-scope replacement, cancellation, source/account races and stale settings; actual
-Desktop acceptance requires a successful artifact from the current commit.
+`StoppedSourceOperationQueue` serializes import publication per physical source and
+seals at shutdown. Direct legacy service launches pass through
+`LegacyLaunchAdmission` (`src/main/services/runtime/LegacyLaunchAdmission.ts`):
+while a Host is selected it refuses them with reason `not-eligible`, and in the
+explicit legacy mode child spawns of an admitted launch stop once its admission is
+no longer current.
 
 ## Team session history
 

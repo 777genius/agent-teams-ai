@@ -1,5 +1,15 @@
 import { MEMBER_LAUNCH_GRACE_TIMEOUT_REASON } from '@shared/utils/teamLaunchFailureReason';
 
+/**
+ * Fixed renderer-side launch errors. They travel as plain English through the
+ * store and dialogs (which have no translator), and are translated here, where
+ * every launch error is shown.
+ */
+export const TEAM_LAUNCH_UNCONFIRMED_MESSAGE =
+  "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.";
+export const SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE =
+  "Couldn't load this team's saved settings. Close this window and open Launch again.";
+
 interface LaunchFailureReasonDisplayText {
   readonly key: string;
   readonly fallback: string;
@@ -26,6 +36,17 @@ const DISPLAY_TEXT_BY_REASON_IDENTIFIER: ReadonlyMap<string, LaunchFailureReason
       {
         key: 'members.launchFailure.graceTimeout',
         fallback: 'Teammate did not join within the launch grace window.',
+      },
+    ],
+    [
+      TEAM_LAUNCH_UNCONFIRMED_MESSAGE,
+      { key: 'launch.errors.launchUnconfirmed', fallback: TEAM_LAUNCH_UNCONFIRMED_MESSAGE },
+    ],
+    [
+      SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE,
+      {
+        key: 'launch.errors.savedSettingsUnavailable',
+        fallback: SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE,
       },
     ],
   ]);

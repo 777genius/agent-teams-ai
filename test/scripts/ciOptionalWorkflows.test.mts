@@ -145,15 +145,26 @@ test('Host Review verifies the complete real sentinel journal even with no provi
   const verify = (mode: string, value: ReturnType<typeof receipt>) => compileFunction(branch,
     ['mode', 'receipt', 'root', 'assert', 'join', 'lstatSync', 'realpathSync', 'readFileSync']
   )(mode, value, root, assert, join, lstatSync, realpathSync, readFileSync);
-  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui'];
+  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui', 'team-ui'];
+  const collaboration = 'emulated-collaboration-ui';
+  const descriptor = join(root, 'desktop-descriptor.json');
+  const managing = (...runtimeIds: string[]) =>
+    writeFileSync(descriptor, JSON.stringify({ management: runtimeIds.flatMap(runtimeId => [{ runtimeId }, { runtimeId }]) }));
   try {
     writeFileSync(log, '');
     for (const mode of providerFree) verify(mode, receipt([]));
-    for (const mode of ['team-ui', 'emulated-management-ui', 'native-review-ui']) {
+    for (const mode of ['emulated-management-ui', 'native-review-ui']) {
       assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
     }
+    assert.throws(() => verify(collaboration, receipt([])), { code: 'ENOENT' });
+    managing('claude', 'codex', 'opencode');
+    verify(collaboration, receipt([]));
+    managing('claude', 'codex');
+    assert.throws(() => verify(collaboration, receipt([])), { code: 'ERR_ASSERTION' });
+    managing('claude', 'codex', 'opencode');
     const rows = [{ executable: 'opencode', allowed: true }, { executable: 'shell-env', allowed: true }];
     writeFileSync(log, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    assert.throws(() => verify(collaboration, receipt(rows, 1)), { code: 'ERR_ASSERTION' });
     for (const mode of providerFree) {
       verify(mode, receipt(rows, 1));
       assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
@@ -218,6 +229,7 @@ test('policy tests run before main CI planning, without dependency installation'
 });
 
 for (const [name, dispatchInput] of [
+  ['stage1-desktop-canary', 'stage1_desktop'],
   ['stage1-desktop', 'stage1_desktop'],
   ['stage1-process-qualification', 'stage1_process_qualification'],
 ] as const) {
@@ -251,7 +263,9 @@ for (const [name, dispatchInput] of [
     assert.equal(selected({ full: 'true', metadata: 'true' }), false);
     assert.equal(selected({ full: 'false', metadata: 'false' }), false);
     assert.equal(selected({}), false, 'missing planning output cannot admit native work');
-    assert.match(body, /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
+    assert.match(body, name === 'stage1-desktop'
+      ? /^ {4}needs: \[plan, stage1-desktop-canary\]$/m
+      : /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
     for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']) {
       assert.equal(selected(full, {
         github: { ...github, event: { ...github.event, action } },
@@ -281,6 +295,25 @@ for (const [name, dispatchInput] of [
     assert.equal(selected(full, { ...dispatch, inputs: { [dispatchInput]: true } }), true);
   });
 }
+
+test('Stage 1 Desktop canary is one existing leg with the same selection and steps', () => {
+  const source = workflow('ci');
+  const section = (key: string) => source.split(`\n  ${key}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0] ?? '';
+  const legs = (body: string) => [...body.matchAll(/^ {12}label: (.+)$/gm)].map((match) => match[1]);
+  const canary = section('stage1-desktop-canary');
+  const desktop = section('stage1-desktop');
+  const header = (body: string, from: RegExp) => body.split('    strategy:\n')[0]!.split(from)[1];
+  assert.equal(header(canary, /^ {4}needs: plan\n/m), header(desktop, /^ {4}needs: \[plan, stage1-desktop-canary\]\n/m),
+    'canary must keep the original selection, runner and timeout');
+  assert.match(canary, /^ {4}name: Stage 1 source Desktop \(mixed Create and Launch with OpenCode V2\)$/m);
+  assert.deepEqual(legs(canary), ['mixed Create and Launch with OpenCode V2']);
+  assert.equal(legs(desktop).length, 16);
+  assert.ok(!legs(desktop).includes('mixed Create and Launch with OpenCode V2'), 'no duplicate leg');
+  assert.match(desktop, /^ {4}env: &stage1_desktop_env$/m);
+  assert.match(desktop, /^ {4}steps: &stage1_desktop_steps$/m);
+  assert.match(canary, /^ {4}env: \*stage1_desktop_env\n {4}steps: \*stage1_desktop_steps$/m);
+  assert.doesNotMatch(canary, /fail-fast|continue-on-error/);
+});
 
 test('native proof roster matches actual PR selectors and original receipt steps', () => {
   const repository = '777genius/agent-teams-ai';
@@ -329,41 +362,49 @@ test('native proof roster matches actual PR selectors and original receipt steps
 
 test('selected native Desktop acceptance is required by the existing Full qualification', () => {
   const source = workflow('ci');
-  const job = source.split('\n  retained-opencode-coexistence:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
+  assert.doesNotMatch(source, /retained-opencode-coexistence|TEST-retained-release-158|OPENCODE_V1_V2_RETAINED_/,
+    'Host-only CI never stages the legacy fork release');
+  const job = source.split('\n  opencode-source-selection-desktop:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
   const gate = source.split('\n  full-qualification:\n')[1];
   assert.ok(job && gate);
   const selectedJob = job.match(/\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/)?.[1].trim();
-  const selectedGate = gate.match(/Require selected retained V1 and Host V2 native Desktop qualification\n {8}if: >-\n([\s\S]*?)\n {8}env:/)?.[1].trim();
+  const selectedGate = gate.match(/Require selected Host OpenCode source selection Desktop qualification\n {8}if: >-\n([\s\S]*?)\n {8}env:/)?.[1].trim();
   assert.ok(selectedJob && selectedGate);
   assert.equal(selectedJob.replace(/\s+/g, ' '), selectedGate.replace(/\s+/g, ' '),
     'job selection and required-outcome selection cannot diverge');
   assert.match(selectedJob, /needs\.plan\.outputs\.full == 'true'/);
   assert.match(selectedJob, /needs\.plan\.outputs\.reuse == 'false'/);
   assert.match(selectedJob, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(gate, /needs:\s*\[[\s\S]*?retained-opencode-coexistence[\s\S]*?\]/);
-  assert.match(gate, /RETAINED_COEXISTENCE_RESULT: \$\{\{ needs\.retained-opencode-coexistence\.result \}\}/);
-  assert.match(gate, /run: test "\$RETAINED_COEXISTENCE_RESULT" = success/);
+  assert.match(gate, /needs:\s*\[[\s\S]*?opencode-source-selection-desktop[\s\S]*?\]/);
+  assert.match(gate, /SOURCE_SELECTION_RESULT: \$\{\{ needs\.opencode-source-selection-desktop\.result \}\}/);
+  assert.match(gate, /run: test "\$SOURCE_SELECTION_RESULT" = success/);
   assert.doesNotMatch(job.split('\n    steps:\n')[0], /\$\{\{\s*runner\./,
     'runner context is unavailable before a job is allocated');
   assert.match(job, /printf 'TMPDIR=%s\\n' "\$RUNNER_TEMP" >> "\$GITHUB_ENV"/);
   assert.doesNotMatch(job, /continue-on-error:/);
-  assert.match(job, /OPENCODE_V1_V2_COEXISTENCE_GO: '1'/);
-  assert.match(job, /dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --retained-opencode-coexistence/);
-  const retainedSession = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
-  assert.match(retainedSession, /const retainedOpenCode = process\.argv\.includes\('--retained-opencode-coexistence'\);/);
-  assert.match(retainedSession,
-    /if \(retainedOpenCode\) \{\s*assert\.equal\(process\.env\.OPENCODE_V1_V2_COEXISTENCE_GO, '1'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--retained-opencode-coexistence'\]\);/);
-  assert.match(retainedSession,
-    /const harness = start\(process\.execPath, hostSkills \? \[\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-backend-smoke\.ts', import\.meta\.url\)\),\s*\] : retainedOpenCode \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
-  assert.match(retainedSession,
+  assert.doesNotMatch(job, /\.runtime-download\/|agent_teams_orchestrator|COEXISTENCE/,
+    'source selection uses no fork release, donor or helper checkout');
+  for (const generation of ['V1', 'V2']) {
+    assert.match(job, new RegExp(`OPENCODE_${generation}_UI_SOURCE_SELECTION_GO: '1'`));
+    assert.match(job, new RegExp(`OPENCODE_${generation}_UI_SOURCE_INPUTS_RECEIPT: \\$\\{\\{ runner\\.temp \\}\\}/opencode-source-selection-${generation.toLowerCase()}-inputs\\.json`));
+  }
+  assert.equal(job.match(/node scripts\/legacy-agent-host\/prepare-opencode-source-selection\.ts/g)?.length, 2);
+  assert.equal(job.match(/dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --opencode-source-selection/g)?.length, 2);
+  const session = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
+  assert.match(session, /const sourceSelection = process\.argv\.includes\('--opencode-source-selection'\);/);
+  assert.match(session,
+    /if \(sourceSelection\) \{\s*assert\.equal\(\[process\.env\.OPENCODE_V1_UI_SOURCE_SELECTION_GO, process\.env\.OPENCODE_V2_UI_SOURCE_SELECTION_GO\]\s*\.filter\(\(value\) => value === '1'\)\.length, 1, '[^']+'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--opencode-source-selection'\]\);/);
+  assert.match(session,
+    /const harness = start\(process\.execPath, hostSkills \? \[\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-backend-smoke\.ts', import\.meta\.url\)\),\s*\] : sourceSelection \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-runtime-source-selection\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
+  assert.match(session,
     /const exitCode = await new Promise<number>\(\(resolve\) => \{\s*harness\.once\('error', \(\) => resolve\(1\)\);\s*harness\.once\('exit', \(code\) => resolve\(code \?\? 1\)\);\s*\}\);\s*process\.exitCode = exitCode;/);
-  assert.match(job, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);
-  assert.match(job, /path: \.runtime-download\/TEST-retained-runtime-source/);
-  assert.match(job, /repository: 777genius\/agent_teams_orchestrator\n {10}ref: f5c69c2e9024ffc36a5db5eafe30f53539b52f62/);
-  assert.match(job, /assert\.equal\(commit, 'f5c69c2e9024ffc36a5db5eafe30f53539b52f62'\)/);
-  assert.match(job, /assert\.equal\(commit, lock\.opencodeV2Delivery\['linux-x64'\]\.sourceCommit\)/);
-  assert.doesNotMatch(job, /steps\.retained-source\.outputs\./,
-    'the stock helper checkout must never accept a source-derived repository or ref');
+  for (const step of ['Require original V2 source owners Repair member selection and cold history',
+    'Require original source publication active-session isolation and cold readback']) {
+    const body = job.split(`      - name: ${step}\n`)[1]?.split('\n      - name:')[0];
+    assert.ok(body, step);
+    assert.match(body, /^ {8}if: always\(\)\n/, `${step} runs after a failed producer`);
+    assert.match(body, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);
+  }
   const sqlite = job.split('      - name: Rebuild original SQLite for the pinned Electron ABI\n')[1]?.split('\n      - name:')[0];
   assert.ok(sqlite);
   assert.match(sqlite, /require\('electron\/package\.json'\)\.version, '44\.10\.1'/);
@@ -499,6 +540,34 @@ test('heavy team-history and template E2E defer Draft but run on Ready/main/manu
   assert.match(workflow('project-scoped-team-history-desktop-e2e'), /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
 });
 
+
+test('PR packaged smoke uses fast installer compression while release keeps defaults', () => {
+  const source = workflow('electron-packaged-ci');
+  const trigger = source.split('\njobs:')[0];
+  assert.match(trigger, /^ {2}pull_request:$/m);
+  assert.doesNotMatch(trigger, /^ {2}(push|workflow_dispatch|workflow_call|release|schedule|merge_group):/m,
+    'fast compression must stay limited to pull_request runs');
+  const pack = source.split('      - name: Package unsigned test bundle\n')[1]?.split('\n      - name:')[0] ?? '';
+  assert.match(pack, /run: pnpm \$\{\{ matrix\.pack \}\} .*\$\{\{ matrix\.installer-compression \}\}/);
+  assert.match(pack, /needs\.packaged-scope\.outputs\.scope == 'app' && '--dir'/, 'installers still built in full scope');
+  const rows = source.split(/\n {10}- platform: /).slice(1);
+  const option = (platform: string) => rows.find((row) => row.startsWith(platform + '\n'))
+    ?.match(/^ {12}installer-compression: (.+)$/m)?.[1];
+  assert.equal(option('linux-x64'),
+    '--config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd');
+  assert.equal(option('darwin-x64'), '--config.compression=store');
+  assert.equal(option('darwin-arm64'), '--config.compression=store');
+  assert.equal(option('win32-x64'), undefined);
+  assert.equal(option('win32-arm64'), undefined);
+  assert.match(source, /- name: Verify Linux deb installer contents\n {8}if: matrix\.os == 'linux'\n {8}run: node \.\/scripts\/electron-builder\/verifyLinuxInstallers\.cjs release\n/);
+  const build = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).build;
+  for (const section of [build, build.mac, build.dmg, build.linux, build.deb, build.rpm, build.pacman, build.appImage]) {
+    assert.equal(section?.compression, undefined, 'release packaging keeps electron-builder default compression');
+  }
+  for (const name of ['release', 'build-linux-windows-draft', 'publish-carried-release']) {
+    assert.doesNotMatch(workflow(name), /compression/, name + ': release path must keep default compression');
+  }
+});
 
 test('packaged policy selection and result gate free native Linux runner capacity', () => {
   const source = workflow('electron-packaged-ci');

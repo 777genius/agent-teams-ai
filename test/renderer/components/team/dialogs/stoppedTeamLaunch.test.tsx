@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE,
   loadExistingTeamLaunchDialog,
   stoppedTeamLaunchSelection,
   stoppedTeamScheduleSelection,
@@ -80,7 +81,7 @@ describe('existing stopped Team Launch dialog handoff', () => {
       outcome: 'not-dispatched',
     });
     await expect(stoppedTeamScheduleSelection('TEST-legacy')).rejects.toThrow(
-      'not proven released'
+      LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE
     );
     expect(f.confirm).not.toHaveBeenCalled();
   });
@@ -131,7 +132,7 @@ describe('existing stopped Team Launch dialog handoff', () => {
     });
     expect(await loadExistingTeamLaunchDialog('TEST-legacy', '/TEST/source', 'launch')).toBeNull();
     expect(f.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('not proven released') })
+      expect.objectContaining({ message: LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE })
     );
   });
   it('verified metadata-only Detail draft binds imported dialog and never opens a held legacy fallback', async () => {

@@ -1,5 +1,9 @@
 import type { CommandReceipt, RuntimeMemberBinding, TeamCommand } from './contracts.js';
 
+/** One bound for the Host validation, the transport schemas and the composer inputs. */
+export const AUTONOMOUS_GOAL_MAX_HOURS = 24;
+export const AUTONOMOUS_GOAL_MAX_ATTEMPTS = 1000;
+
 export interface AutonomousGoalOptions {
   durationHours: number;
   maxAttempts: number;
@@ -68,6 +72,8 @@ export interface GoalRecord extends GoalAssociation {
   proposal?: GoalProposal;
   published?: boolean;
   reason?: string;
+  /** Explicitly dismissed by the user after it stopped; a new goal may replace it. */
+  closed?: boolean;
   /** Original controls only, for immutable replay; bounded by the existing owner state limit. */
   controls?: Record<string, { fingerprint: string; result: GoalStatus }>;
   proposals?: Record<string, { fingerprint: string; result: GoalStatus }>;
@@ -81,13 +87,14 @@ export interface GoalStatus
   resultMessageId?: string;
   published?: boolean;
   canResume?: boolean;
+  closed?: boolean;
 }
 
 export interface GoalControl {
   commandId: string;
   goalId: string;
   expectedRevision: number;
-  action: 'stop' | 'resume' | 'extend';
+  action: 'stop' | 'resume' | 'extend' | 'close';
   deadlineAt?: string;
   attemptLimit?: number;
 }

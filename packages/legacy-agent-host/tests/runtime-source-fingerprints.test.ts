@@ -4266,6 +4266,9 @@ test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} prese
     reads++;
     return list.call(this);
   });
+  // Every observation takes the full read, as for any unprovable file state, however long ago the
+  // receipt was written; the unchanged-state shortcut is covered by runtime-source-history-memo.
+  t.mock.method(FileManagementCommandStore.prototype, 'stateSignature', () => undefined);
   try {
     for (let observation = 0; observation < 2; observation++) {
       reads = 0;

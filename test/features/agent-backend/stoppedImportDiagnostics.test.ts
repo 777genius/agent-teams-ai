@@ -217,7 +217,7 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     expect(f.client.publish).not.toHaveBeenCalled();
   });
 
-  it('preserves the expected native-custody refusal that offers the original runtime', async () => {
+  it('preserves the expected native-custody refusal for the Launch hold', async () => {
     const f = fixture();
     prepared.mockRejectedValue(new LegacyStoppedImportHold('native-custody-unverified'));
     expect(await importStoppedLegacyTeam(f.options)).toEqual({

@@ -255,13 +255,13 @@ export async function runDesktopEmulatedCollaborationUi(cdp: UiCdpPort, options:
   if (await cdp.evaluate(`Boolean(document.querySelector(${literal(expandLogs)}))`)) {
     await ui.scrollTo(expandLogs, 'original collaboration Logs'); await ui.click(expandLogs, 'expand original collaboration Logs');
   }
-  await ui.waitRead(`document.querySelector(${literal(logs)})?.textContent.includes('alice · Captured runtime activity')`, 'original default Lead Logs');
+  await ui.waitRead(`Boolean(document.querySelector(${literal(logs + ' [data-host-log-member="alice"]')}))`, 'original default Lead Logs');
   const beforeLogCommands = await records.commands(), beforeLogEffects = await effects();
   await ui.scrollTo(logs + ' button[aria-label="Log source"]', 'original log source selector');
   await ui.click(logs + ' button[aria-label="Log source"]', 'open original log source selector');
   await ui.click('[data-radix-popper-content-wrapper] [role="option"] > span.font-medium', 'select original Bob Logs', 'bob');
-  await ui.waitRead(`(()=>{const e=document.querySelector(${literal(logs)});return e?.textContent.includes('bob · Captured runtime activity')&&
-    !e.textContent.includes('alice · Captured runtime activity')})()`, 'only selected actual member Logs');
+  await ui.waitRead(`(()=>{const e=document.querySelector(${literal(logs)});return Boolean(e?.querySelector('[data-host-log-member="bob"]'))&&
+    !e.querySelector('[data-host-log-member="alice"]')})()`, 'only selected actual member Logs');
   const bobSession = byMember(beforeRemoveSessions, 'bob-id');
   const bobActivity = await json(join(fixture.root, 'hoststore/runtime-events', runtimeDigest(bobSession.binding) + '.json'));
   const bobReply = array(bobActivity.events).filter(event => record(event.data).kind === 'text' &&
@@ -280,7 +280,7 @@ export async function runDesktopEmulatedCollaborationUi(cdp: UiCdpPort, options:
   await ui.scrollTo(logs + ' button[aria-label="Log source"]', 'original Lead source selector');
   await ui.click(logs + ' button[aria-label="Log source"]', 'reopen original log sources');
   await ui.click('[data-radix-popper-content-wrapper] [role="option"] > span.font-medium', 'restore original Lead Logs', 'Lead');
-  await ui.waitRead(`document.querySelector(${literal(logs)})?.textContent.includes('alice · Captured runtime activity')`, 'original Lead route restored');
+  await ui.waitRead(`Boolean(document.querySelector(${literal(logs + ' [data-host-log-member="alice"]')}))`, 'original Lead route restored');
   assert.deepEqual(await records.commands(), beforeLogCommands, 'member log selection adds no command');
   assert.deepEqual(await effects(), beforeLogEffects, 'member log selection adds no provider action');
   assert.deepEqual(await sessions(), beforeRemoveSessions, 'member log selection cannot allocate or alter Runtime inputs');

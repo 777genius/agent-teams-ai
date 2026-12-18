@@ -64,8 +64,8 @@ describe('HostRuntimeSetupNotice', () => {
       unavailableReason: 'node-missing',
     });
     await render('idle');
-    expect(host.textContent).toContain('Reinstall the app');
-    expect(host.textContent).toContain('saved teams remain unchanged');
+    expect(host.textContent).toContain('install the latest version of the app');
+    expect(host.textContent).toContain('Your teams are not affected');
     expect(host.textContent).not.toMatch(/install node/i);
     await act(async () => host.querySelector('button')!.click());
     expect(mocks.open).toHaveBeenCalledWith(
@@ -80,7 +80,7 @@ describe('HostRuntimeSetupNotice', () => {
       unavailableReason: 'initialization-failed',
     });
     await render('idle');
-    expect(host.textContent).toContain('Restart the app to retry');
+    expect(host.textContent).toContain('Restart the app to try again');
     await act(async () => host.querySelector('button')!.click());
     expect(mocks.restart).toHaveBeenCalledTimes(1);
     expect(mocks.open).not.toHaveBeenCalled();
@@ -93,10 +93,8 @@ describe('HostRuntimeSetupNotice', () => {
       unavailableReason: 'account-settings-changed',
     });
     await render('changed');
-    expect(host.textContent).toContain(
-      'Restore the previous account folder and provider connections'
-    );
-    expect(host.textContent).toContain('saved teams have not been changed');
+    expect(host.textContent).toContain('Sign back in with the accounts you used before');
+    expect(host.textContent).toContain('Your teams are not affected');
     await act(async () => host.querySelector('button')!.click());
     expect(mocks.restart).toHaveBeenCalledTimes(1);
   });
@@ -130,7 +128,7 @@ describe('HostRuntimeSetupNotice', () => {
     mocks.context.isContextSwitching = false;
     await render('application-startup');
     expect(mocks.read).toHaveBeenCalledTimes(2);
-    expect(host.textContent).toContain('Restart the app to retry');
+    expect(host.textContent).toContain('Restart the app to try again');
   });
 
   it('drops a result invalidated before its effect cleanup runs', async () => {
@@ -151,7 +149,7 @@ describe('HostRuntimeSetupNotice', () => {
       unavailableReason: 'node-missing',
     });
     await render('application-startup');
-    expect(host.textContent).toContain('Reinstall the app');
+    expect(host.textContent).toContain('install the latest version of the app');
 
     const pending = Promise.withResolvers<BackendConnectionSnapshot>();
     mocks.read.mockReturnValueOnce(pending.promise);

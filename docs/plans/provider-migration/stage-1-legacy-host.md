@@ -28,6 +28,46 @@ Stop/cleanup сохраняются. Новый явный запуск с пр�
 [плане J117](private-secret-proof-retirement-2026-12-12.md) и PRE J117 recovery ledger.
 Это уточнение не расширяет Stage 1 и не означает, что security/E2E уже пройдены.
 
+### Старый fork только по флагу — решение владельца от 17 декабря 2026
+
+Старый fork-оркестратор остаётся только явной опцией запуска с
+`AGENT_TEAMS_BACKEND=legacy`. Без флага Desktop, все CI-проверки, E2E и
+тесты работают только через новый Host; тесты и CI этот флаг не передают.
+Решение принял владелец репозитория. Критерий удаления: код, который без
+флага недостижим и флагу не нужен, удаляется малыми коммитами с
+доказательством (поиск вызовов или покрытие). Код, нужный флагу, остаётся
+за ним. Места, которые сейчас работают со старым fork без флага (например,
+запуск сохранённой fork-команды в Host-режиме или CI-проверки, запускающие
+fork), выносятся на отдельное решение владельца и меняются без потери
+данных пользователей.
+
+Решение владельца по запуску сохранённой fork-команды (вариант A, 17 декабря
+2026): путь retained launch в Host-режиме удалён целиком. Это выбор «Use
+original runtime», `retainedLegacyLaunch` в preload/IPC/HTTP,
+`RetainedLegacyLaunchCoordinator`, `OriginalRuntimeScope`, CI job «Retained
+OpenCode V1 and Host V2 original Desktop» и HEA lane
+`emulated-retained-original-ui`. Остаются legacy Stop живой fork-команды в
+Host-режиме, импорт остановленной legacy-команды в Host (`stoppedImport`,
+`importStoppedLegacyTeam`) и весь режим с флагом. Если в Host-режиме
+legacy-команда ещё жива или импорт отказал с `native-custody-unverified`,
+диалог Launch просит остановить команду или перезапустить приложение с
+`AGENT_TEAMS_BACKEND=legacy` и ничего не запускает. Для команды, остановленной
+более ранней версией приложения (есть маркеры Stop, нет in-session доказательства
+освобождения), импорт применяет холодное доказательство
+`LegacyColdCustodyRelease`: только чтение файлов и таблицы процессов, hold при
+любом живом записанном pid без доказанного старта после Stop, процессе с именем
+или каталогом команды в argv/cwd, OpenCode serve старше Stop у команды с
+OpenCode-лентами, другом экземпляре приложения, непроверенном WorkSync и на
+Windows. Запись `stop-cold-custody-release.json` закрывает legacy Launch.
+Запись, созданная в этом процессе (у родителя и детей семейства), снимается,
+только когда все опиравшиеся на неё импорты завершились без отправки в Host;
+импорт с неизвестным или принятым исходом её сохраняет. Ручной выход описан
+в README agent-backend. Прогоны Install/Update/Repair
+источников OpenCode V1/V2 перенесены в Host-only job «Host OpenCode V1 and V2
+source selection Desktop» (`opencode-source-selection-desktop`), от которого
+зависит Full qualification. Открытый ниже parity gap «retained Launch для
+`per_project`» закрыт удалением пути, а не исправлением.
+
 ### Как использовать main: эталон результата, а не реализации
 
 - Для спорного или падающего сценария зафиксировать SHA актуального main и

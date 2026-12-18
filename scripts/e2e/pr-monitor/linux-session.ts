@@ -14,11 +14,12 @@ import { ownedKeyringReady } from './keyring-readiness.ts';
 const exec = promisify(execFile);
 const deviceFlow = process.argv.includes('--device-flow');
 const projectHistory = process.argv.includes('--project-team-history');
-const retainedOpenCode = process.argv.includes('--retained-opencode-coexistence');
+const sourceSelection = process.argv.includes('--opencode-source-selection');
 const hostSkills = process.argv.includes('--host-emulated-skills');
-if (retainedOpenCode) {
-  assert.equal(process.env.OPENCODE_V1_V2_COEXISTENCE_GO, '1');
-  assert.deepEqual(process.argv.slice(2), ['--retained-opencode-coexistence']);
+if (sourceSelection) {
+  assert.equal([process.env.OPENCODE_V1_UI_SOURCE_SELECTION_GO, process.env.OPENCODE_V2_UI_SOURCE_SELECTION_GO]
+    .filter((value) => value === '1').length, 1, 'Source-selection session requires exactly one OpenCode generation.');
+  assert.deepEqual(process.argv.slice(2), ['--opencode-source-selection']);
 }
 if (hostSkills) {
   assert.deepEqual(
@@ -55,7 +56,7 @@ const env = {
   XDG_DATA_HOME: path.join(root, 'data'),
   XDG_CONFIG_HOME: path.join(root, 'config'),
   XDG_CURRENT_DESKTOP: 'GNOME',
-  ...(retainedOpenCode || hostSkills ? { DESKTOP_SESSION: 'gnome' } : {}),
+  ...(sourceSelection || hostSkills ? { DESKTOP_SESSION: 'gnome' } : {}),
   GNOME_KEYRING_CONTROL: path.join(root, 'runtime'),
   DISPLAY: process.env.DISPLAY,
 };
@@ -146,9 +147,9 @@ try {
   if (!ready) throw new Error('Private system keyring was not ready.');
   const harness = start(process.execPath, hostSkills ? [
     fileURLToPath(new URL('../../legacy-agent-host/desktop-backend-smoke.ts', import.meta.url)),
-  ] : retainedOpenCode ? [
+  ] : sourceSelection ? [
     '--test',
-    fileURLToPath(new URL('../../legacy-agent-host/desktop-retained-opencode-coexistence.native.ts', import.meta.url)),
+    fileURLToPath(new URL('../../legacy-agent-host/desktop-runtime-source-selection.native.ts', import.meta.url)),
   ] : [
     ...(projectHistory ? ['--import', 'tsx'] : []),
     fileURLToPath(new URL(projectHistory ? '../project-scoped-team-history-desktop.ts' : '../pr-monitor-desktop.ts', import.meta.url)),

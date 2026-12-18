@@ -8,6 +8,7 @@ import {
 } from '../../../src/features/agent-backend/main';
 import * as accountPreparation from '../../../src/features/agent-backend/main/composition/prepareCreatedAccountTeam';
 import {
+  createDesktopCapturedTeam,
   prepareDesktopCapturedTeam,
   prepareDesktopCreatedTeam,
   registerDesktopAgentBackend,
@@ -422,6 +423,37 @@ describe('captured Create preparation exception diagnostics', () => {
       }
     }
   );
+
+  it('records a Create refused before its Host submit as closed create codes only', async () => {
+    const f = fixture();
+    const submit = vi.fn();
+    vi.spyOn(DesktopBackendFeature.prototype, 'captureTeamCreation').mockResolvedValue({
+      prepare: vi.fn(),
+      submit,
+    } as never);
+    const entries: logger.LogSinkEntry[] = [];
+    const remove = logger.addLogSink((entry) => {
+      if (entry.namespace === 'IPC:AgentBackend') entries.push(entry);
+    });
+    try {
+      // A Create without the Host model proof (e.g. skipped preflight) never reaches submit.
+      const command = { commandId: 'TEST-private-command', idempotencyKey: 'TEST-private-command' };
+      await expect(createDesktopCapturedTeam(f.event, { ...draft, command })).rejects.toMatchObject(
+        { code: 'unavailable', outcome: 'not-dispatched' }
+      );
+      expect(submit).not.toHaveBeenCalled();
+      expect(entries.map((entry) => entry.args)).toEqual([
+        ['Create check', { stage: 'create', reason: 'unavailable' }],
+        [
+          'Create check detail',
+          { stage: 'create', reason: 'invalid-binding', site: 'create-request', elapsedMs: null },
+        ],
+      ]);
+      expect(JSON.stringify(entries)).not.toContain('TEST-private');
+    } finally {
+      remove();
+    }
+  });
 
   it('keeps the original refusal when the diagnostic logger itself throws', async () => {
     const f = fixture();

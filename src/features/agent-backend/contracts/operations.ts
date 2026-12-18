@@ -26,6 +26,7 @@ import type {
   BackendLaunchModelConfigurationView,
   BackendLaunchModelPreparation,
   BackendLaunchModelProbe,
+  BackendLaunchModelProbeStatus,
   BackendLaunchModelSelection,
   BackendLaunchSnapshot,
 } from './launch';
@@ -52,7 +53,6 @@ import type {
   BackendResumePreparation,
   BackendResumePrepareRequest,
 } from './restorations';
-import type { RetainedLegacyLaunchApi } from './retainedLegacyLaunch';
 import type { BackendReviewOperationPayloads, BackendReviewValue } from './review';
 import type { BackendReviewFlowView } from './reviewFlow';
 import type { AgentBackendReviewWatchApi } from './reviewWatch';
@@ -241,6 +241,8 @@ export interface BackendOperationPayloads
   'team.launch.probe.start': BackendLaunchModelSelection;
   'team.launch.probe.read': BackendLaunchModelSelection;
   'team.launch.probe.cancel': BackendLaunchModelSelection;
+  /** Waiting observation only; the outcome is always read through `team.launch.probe.read`. */
+  'team.launch.probe.status': BackendLaunchModelSelection;
   'team.launch.start': {
     launchId: string;
     rosterRevision: string;
@@ -566,6 +568,7 @@ export type BackendOperationResult =
         | BackendLaunchModelConfigurationView
         | BackendLaunchConfigurationView
         | BackendLaunchModelProbe
+        | BackendLaunchModelProbeStatus
         | BackendTask
         | BackendTask[]
         | import('./taskInventory').BackendTaskInventory
@@ -598,11 +601,7 @@ export type BackendOperationResult =
     };
 
 export interface AgentBackendApi
-  extends
-    AgentBackendConnectionsApi,
-    Partial<AgentBackendReviewWatchApi>,
-    StoppedTeamImportApi,
-    RetainedLegacyLaunchApi {
+  extends AgentBackendConnectionsApi, Partial<AgentBackendReviewWatchApi>, StoppedTeamImportApi {
   invoke(request: BackendOperationRequest): Promise<BackendOperationResult>;
 }
 

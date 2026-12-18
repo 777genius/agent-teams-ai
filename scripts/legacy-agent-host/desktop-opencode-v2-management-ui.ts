@@ -11,6 +11,7 @@ import { verifyDesktopV2ManagementFixture } from './desktop-opencode-v2-manageme
 import { desktopV2ProviderId, desktopV2RejectedKey, desktopV2SelectedKey } from './desktop-opencode-v2-management-model.ts';
 import { assertDesktopV2ManagementSourceHistory, bindDesktopV2ManagementReceipt, captureDesktopV2ManagementAuthority,
   prepareDesktopV2ManagementSourceProofs, readDesktopV2ManagementCommands, readDesktopV2ManagementJson } from './desktop-opencode-v2-management-records.ts';
+import { OPENCODE_SETTINGS_MODELS_TAB, waitOpenCodeProjectScopeReady, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 
 import type { DesktopV2ManagementFixture } from './desktop-opencode-v2-management-fixture.ts';
@@ -141,7 +142,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   const dialog = '[role="dialog"]';
   const directoryRow = `${dialog} [data-testid="runtime-provider-directory-row-${desktopV2ProviderId}"]`;
   const modelsTab = async () => {
-    const selector = `${dialog} [role="tab"][id$="-trigger-models"]`;
+    const selector = OPENCODE_SETTINGS_MODELS_TAB;
     await ui.scrollTo(selector, 'original Models tab'); await ui.click(selector, 'original Models tab');
     let last: Record<string, boolean> | null = null;
     try {
@@ -178,6 +179,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     await ui.scrollTo(selector, 'original project context'); await ui.click(selector, 'original project context');
     await ui.click('[role="option"]', 'select original TEST project', name);
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(selector)})?.textContent.trim()===${desktopJsLiteral(name)}`, 'selected project retained');
+    await waitOpenCodeProjectScopeReady(ui, name);
   };
   const defaultId = (type: 'base' | 'project', value: string, project: 'workspace' | 'workspace-other' = 'workspace') => ui.waitRead(
     `(() => {
@@ -204,11 +206,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     await ui.click('[data-testid="settings-nav-providers"]', 'original Providers settings');
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage'); await ui.click(manage, 'original OpenCode Manage');
-    await ui.waitRead(`(() => { const tab = document.querySelector('${dialog} [data-testid="runtime-provider-tab-providers"]');
-      const accountsPending = [...document.querySelectorAll('${dialog} [role="status"]')]
-        .some(status => status.textContent?.trim() === 'Checking OpenCode accounts...');
-      return Boolean(tab) && !tab.matches(':disabled') && !accountsPending;
-    })()`, 'original OpenCode settings ready', 150_000);
+    await waitOpenCodeSettingsReady(ui, `${dialog} [data-testid="runtime-provider-tab-providers"]`, 'original OpenCode settings ready');
   };
   await ui.observeInput(); await openSettings();
   await ui.click(`${dialog} [data-testid="runtime-provider-tab-providers"]`, 'original provider directory');
@@ -229,7 +227,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   await ui.waitRead(`!document.querySelector('${directoryRow} form')&&document.querySelector('${directoryRow}')?.textContent.includes('Connected')`, 'original successful connection visible', 150_000);
   // The row shows Connected before the credential write settles. The original Models tab stays disabled
   // until the write is released, so a slow runner must not spend the click's 30s read budget waiting for it.
-  const modelsTabSelector = `${dialog} [role="tab"][id$="-trigger-models"]`;
+  const modelsTabSelector = OPENCODE_SETTINGS_MODELS_TAB;
   await ui.waitRead(`(() => { const tab = document.querySelector(${desktopJsLiteral(modelsTabSelector)});
     return Boolean(tab) && !tab.matches(':disabled') && !document.querySelector('${directoryRow} button .animate-spin'); })()`,
     'original credential write settled', 150_000);

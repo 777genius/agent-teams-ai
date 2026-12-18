@@ -288,7 +288,7 @@ test('genuine-free admission rejects absent, paid and unrecognized raw price dim
   }
 });
 
-test('genuine-free requires native pinned ELF, exact inventory and effective model/step restrictions', async () => {
+test('genuine-free requires native pinned ELF, exact inventory and effective model restrictions', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'free-native-TEST-'));
   const binary = path.join(root, 'synthetic-native');
   fs.writeFileSync(binary, Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
@@ -311,15 +311,17 @@ test('genuine-free requires native pinned ELF, exact inventory and effective mod
       await assert.rejects(run({ version }), /native-version/);
     await assert.rejects(run({ inventory: `${GENUINE_FREE_MODEL}\nopencode/paid-model\n` }), /native-inventory/);
     for (const mutate of [
+      config => { config.model = 'opencode/paid-model'; },
       config => { config.small_model = 'opencode/paid-model'; },
       config => { config.provider.opencode.options = { apiKey: 'synthetic-must-be-rejected' }; },
+      config => { config.provider.opencode.whitelist.push('paid-model'); },
       config => { config.enabled_providers.push('other'); },
-      config => { delete config.agent.teammate.steps; },
-      config => { config.agent.build.steps = 999; },
     ]) {
       const config = genuineFreeProjectConfig(); mutate(config);
-      await assert.rejects(run({ config }), /native-(config|agent-bounds)/);
+      await assert.rejects(run({ config }), /native-config/);
     }
+    // The runtime refuses launch readiness when a project agent block changes its managed agents.
+    assert.equal(Object.hasOwn(genuineFreeProjectConfig(), 'agent'), false);
     fs.mkdirSync(path.join(root, 'opencode'));
     fs.writeFileSync(path.join(root, 'opencode/auth.json'), '{}');
     await assert.rejects(run(), /auth-present/);

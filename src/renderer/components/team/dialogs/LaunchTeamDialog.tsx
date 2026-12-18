@@ -3,11 +3,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
-  RetainedLegacyLaunchScope,
-  useRetainedLegacyLaunch,
-  useRetainedLegacyRuntimeStatus,
-} from '@features/agent-backend/renderer';
-import {
   reconcileAnthropicRuntimeSelections,
   resolveAnthropicFastMode,
   resolveAnthropicRuntimeSelection,
@@ -67,6 +62,7 @@ import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthro
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { normalizePath } from '@renderer/utils/pathNormalize';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
@@ -98,7 +94,6 @@ import { shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { collectDialogMemberProviderIds } from './defaultModelSelection';
 import { EffortLevelSelector } from './EffortLevelSelector';
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
-import { HostTeamResumeSection } from './HostTeamResumeSection';
 import {
   isHostSavedRequest,
   normalizeSavedBackendId,
@@ -223,35 +218,17 @@ function isManagedOpenCodeRoute(model: string | undefined): boolean {
   return Boolean(route && isManagedOpenCodeGatewayProviderId(route.sourceId));
 }
 
-export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Element => (
-  <RetainedLegacyLaunchScope
-    choice={props.mode === 'schedule' ? undefined : props.retainedLegacyLaunch}
-  >
-    <LaunchTeamDialogContent {...props} />
-  </RetainedLegacyLaunchScope>
-);
-const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Element => {
+export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Element => {
   const { open, onClose } = props;
-  const retained = useRetainedLegacyLaunch();
-  const originalStatus = useRetainedLegacyRuntimeStatus(
-    retained?.choice.projectPath ?? (props.mode === 'schedule' ? null : props.defaultProjectPath),
-    open
-  );
   const { isLight } = useTheme();
   const { t } = useAppTranslation('team');
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
   const anthropicProviderFastModeDefault = useStore(
     (s) => s.appConfig?.providerConnections?.anthropic.fastModeDefault ?? false
   );
-  const storedCliStatus = useStore((s) => s.cliStatus);
-  const cliStatus = retained ? originalStatus.status : storedCliStatus;
-  const storedCliStatusLoading = useStore((s) => s.cliStatusLoading);
-  const cliStatusLoading = retained ? originalStatus.loading : storedCliStatusLoading;
-  const storedProviderLoading = useStore((s) => s.cliProviderStatusLoading);
-  const cliProviderStatusLoading = useMemo(
-    () => (retained ? {} : storedProviderLoading),
-    [retained, storedProviderLoading]
-  );
+  const cliStatus = useStore((s) => s.cliStatus);
+  const cliStatusLoading = useStore((s) => s.cliStatusLoading);
+  const cliProviderStatusLoading = useStore((s) => s.cliProviderStatusLoading);
   const isLaunchMode = props.mode === 'launch' || props.mode === 'relaunch';
   const isRelaunch = props.mode === 'relaunch';
   const loadingCliStatus = useMemo(
@@ -284,6 +261,10 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
   const openTeamTab = useStore((s) => s.openTeamTab);
   const effectiveTeamName = propsTeamName || selectedTeamName;
+  const effectiveTeamDisplayName = resolveTeamDisplayName(
+    effectiveTeamName,
+    teamByName[effectiveTeamName]?.displayName
+  );
   const hydrationSourceRevision = useRef<string | undefined>(undefined);
   const projectPermissionTeamName =
     props.mode === 'schedule' ? undefined : props.projectPermissionTeamName;
@@ -321,7 +302,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const [projectsLoadRequested, setProjectsLoadRequested] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [continuationMode, setContinuationMode] = useState<'fresh' | 'resume'>('fresh');
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
   const { captureSource, submit: submitTeam } = useLaunchDialogRosterSubmission(
     effectiveTeamName,
@@ -475,8 +455,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     enabled: isLaunchMode,
     teamName: effectiveTeamName,
     projectPath: effectiveCwd,
-    mode: continuationMode,
-    onModeChange: setContinuationMode,
   });
   const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded:
@@ -489,7 +467,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     defaultProjectPath,
     appliedDefaultProjectPath: appliedDefaultProjectPathRef.current,
   });
-  const providerControlsReady = !retained || (open && launchPreflightSelectionReady);
   const { scope: openCodeLocalModelScope, gatewayBindings } = useDialogMemberModelScope({
     enabled: open,
     teamName: isLaunchMode ? effectiveTeamName : undefined,
@@ -509,7 +486,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const codexAccount = useCodexAccountSnapshot({
     enabled:
       multimodelEnabled &&
-      (!retained || (providerControlsReady && requestedMemberProviders.includes('codex'))) &&
       loadingCliStatus?.flavor === 'agent_teams_orchestrator' &&
       Boolean(loadingCliStatus?.providers.some((provider) => provider.providerId === 'codex')),
   });
@@ -858,7 +834,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     hydrationRef.current = { key: null, dirty: false, rosterDirty: false };
     setLocalError(null);
     setIsSubmitting(false);
-    setContinuationMode('fresh');
     setPrepareState('idle');
     setPrepareMessage(null);
     setPrepareWarnings([]);
@@ -1486,7 +1461,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       !open ||
       !isLaunchMode ||
       !resumeSource.canFreshPreflight ||
-      continuationMode === 'resume' ||
       !launchPreflightSelectionReady
     ) {
       prepareRequestSeqRef.current += 1;
@@ -1508,7 +1482,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       return;
     }
 
-    if (typeof (retained?.prepareProvisioning ?? api.teams.prepareProvisioning) !== 'function') {
+    if (typeof api.teams.prepareProvisioning !== 'function') {
       prepareRequestSeqRef.current += 1;
       lastPrepareProviderSignatureByIdRef.current.clear();
       prepareProviderRequestSeqByIdRef.current.clear();
@@ -1656,15 +1630,12 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
               providerId: plan.providerId,
               selectedModelIds: plan.selectedModelIds,
               selectedModelChecks: plan.selectedModelChecks,
-              prepareProvisioning: bindTeamProvisioningContext(
-                retained?.prepareProvisioning ?? api.teams.prepareProvisioning,
-                {
-                  kind: 'team',
-                  teamName: effectiveTeamName,
-                  selectedModelChecks: plan.selectedModelChecks,
-                  preparationId: plan.preparationId,
-                }
-              ),
+              prepareProvisioning: bindTeamProvisioningContext(api.teams.prepareProvisioning, {
+                kind: 'team',
+                teamName: effectiveTeamName,
+                selectedModelChecks: plan.selectedModelChecks,
+                preparationId: plan.preparationId,
+              }),
               limitContext: effectiveAnthropicRuntimeLimitContext,
               cachedModelResultsById: plan.cachedModelResultsById,
               onModelProgress: ({ status, details }) => {
@@ -1735,10 +1706,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       );
     })();
   }, [
-    retained,
     open,
     isLaunchMode,
-    continuationMode,
     resumeSource.canFreshPreflight,
     prepareState,
     launchPreflightSelectionReady,
@@ -2035,6 +2004,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const provisioningError = isLaunchMode ? props.provisioningError : null;
   const activeError =
     localError ??
+    resumeSource.error ??
     (!isSchedule || isEditing || scheduleFormTouched ? validationErrors[0] : null) ??
     (usesSavedTeamRuntime || hostVerifiedSelection ? null : modelValidationError) ??
     provisioningError;
@@ -2089,13 +2059,12 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     // A launch started elsewhere moves to its tab. This dialog's own submit closes the dialog itself on
     // success and keeps it open with the error on failure, so a failed Host start is never hidden.
     if (!open || !effectiveTeamName || !launchInFlight || isSubmitting) return;
-    if (continuationMode === 'resume' || !resumeSource.canFreshPreflight) return;
+    if (!resumeSource.canFreshPreflight) return;
 
     openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
     closeDialog();
   }, [
     closeDialog,
-    continuationMode,
     defaultProjectPath,
     effectiveCwd,
     effectiveTeamName,
@@ -2138,6 +2107,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     formSignature: JSON.stringify(launchSubmission),
     onReady: closeDialog,
   });
+  const commitHostLaunchPlan = resumeSource.commitPlan;
+  useEffect(() => commitHostLaunchPlan(resume.plan), [commitHostLaunchPlan, resume.plan]);
 
   const handleSubmit = (): void => {
     if (gatewayBindings.error) {
@@ -2147,12 +2118,14 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
     if (resume.selected) {
+      setLocalError(null);
       void resume
         .submit()
+        .then(({ message }) => {
+          if (message) setLocalError(message);
+        })
         .catch((error: unknown) =>
-          setLocalError(
-            error instanceof Error ? error.message : 'Original Resume status unavailable.'
-          )
+          setLocalError(error instanceof Error ? error.message : 'Team launch status unavailable.')
         );
       return;
     }
@@ -2515,20 +2488,20 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isRelaunch ? (
       <>
         {t('launch.description.relaunchPrefix')}{' '}
-        <span className="font-mono font-medium">{effectiveTeamName}</span>{' '}
+        <span className="font-mono font-medium">{effectiveTeamDisplayName}</span>{' '}
         {t('launch.description.relaunchSuffix')}
       </>
     ) : (
       <>
         {t('launch.description.launchPrefix')}{' '}
-        <span className="font-mono font-medium">{effectiveTeamName}</span>{' '}
+        <span className="font-mono font-medium">{effectiveTeamDisplayName}</span>{' '}
         {t('launch.description.launchSuffix')}
       </>
     )
   ) : isEditing ? (
-    t('launch.description.editSchedule', { team: effectiveTeamName })
+    t('launch.description.editSchedule', { team: effectiveTeamDisplayName })
   ) : effectiveTeamName ? (
-    t('launch.description.createScheduleForTeam', { team: effectiveTeamName })
+    t('launch.description.createScheduleForTeam', { team: effectiveTeamDisplayName })
   ) : (
     t('launch.description.createSchedule')
   );
@@ -2549,6 +2522,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       >
         <DialogContent
           className={isSchedule ? 'max-h-[90vh] max-w-[52rem] overflow-y-auto' : 'max-w-[52rem]'}
+          data-host-launch-plan={isLaunchMode ? resume.plan : undefined}
+          data-host-launch-admitted={isLaunchMode && resume.admitted ? 'true' : undefined}
         >
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           <DialogHeader>
@@ -2556,7 +2531,11 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <DialogDescription className="text-xs">{dialogDescription}</DialogDescription>
           </DialogHeader>
           {isRelaunch ? <TeamRelaunchNotice /> : null}
-          <HostTeamResumeSection controls={resume.controls} />
+          {isLaunchMode && resume.notice ? (
+            <p role="status" className="text-xs text-[var(--color-text-muted)]">
+              {t(resume.notice)}
+            </p>
+          ) : null}
 
           {/* Launch-only: Conflict warning */}
           {isLaunchMode && conflictingTeam && !conflictDismissed ? (
@@ -2592,7 +2571,9 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                     .catch((error) => {
                       if (!controller.signal.aborted)
                         setLocalError(
-                          error instanceof Error ? error.message : 'Stopped team import unavailable'
+                          error instanceof Error
+                            ? error.message
+                            : t('launch.errors.stoppedTeamUnavailable')
                         );
                     })
                     .finally(() => {
@@ -2695,7 +2676,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 summary={launchOptionalSummary}
               >
                 <div className="space-y-4">
-                  {providerControlsReady && selectedProviderId === 'anthropic' ? (
+                  {selectedProviderId === 'anthropic' ? (
                     <div className="space-y-2">
                       <AnthropicFastModeSelector
                         value={selectedFastMode}
@@ -2714,7 +2695,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                       ) : null}
                     </div>
                   ) : null}
-                  {providerControlsReady && selectedProviderId === 'codex' ? (
+                  {selectedProviderId === 'codex' ? (
                     <div className="space-y-2">
                       <CodexFastModeSelector
                         value={selectedFastMode}
@@ -2740,7 +2721,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                       {t('launch.projectScopedRosterReadOnly')}
                     </p>
                   )}
-                  {providerControlsReady && !props.rosterReadOnly ? (
+                  {!props.rosterReadOnly ? (
                     <TeamRosterEditorSection
                       runtimeSelectionUnresolved={runtimeSelectionUnresolved}
                       members={membersDrafts}
@@ -3129,15 +3110,13 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
               busy={
                 isSubmitting ||
                 queuedLaunch.queued ||
-                (resume.selected ? resume.controls.loading : launchInFlight)
+                (resume.selected ? resume.loading : launchInFlight)
               }
               submittingLabel={queuedLaunch.queued ? queuedLaunchLabel : submittingLabel}
               submitLabel={
-                resume.selected
-                  ? resume.label
-                  : canSkipPreflight()
-                    ? t('launch.actions.skipPreflightAndLaunch')
-                    : submitLabel
+                !resume.selected && canSkipPreflight()
+                  ? t('launch.actions.skipPreflightAndLaunch')
+                  : submitLabel
               }
               onClick={handleSubmitClick}
             />
@@ -3145,7 +3124,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
         </DialogContent>
       </OpenCodeSourceDirectoryProvider>
       <ProvisioningProviderRuntimeSettingsDialog
-        openProviderId={retained ? null : providerSettingsProviderId}
+        openProviderId={providerSettingsProviderId}
         onOpenProviderIdChange={(providerId) => setProviderSettingsProviderId(providerId)}
         providers={effectiveCliStatus?.providers ?? []}
         projectPath={effectiveCwd || null}

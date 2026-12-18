@@ -4,6 +4,7 @@ import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadines
 
 import type {
   AgentBackendApi,
+  BackendCheckpointAvailabilityReason,
   BackendHandle,
   BackendLaunchConfigurationView,
   BackendLaunchRestorations,
@@ -24,7 +25,47 @@ export interface HostTeamResumeSource {
   members: { memberId: string; label: string; availability: BackendMemberCheckpoints }[];
 }
 
+/** No restorable launch history exists: the ordinary launch path applies. */
 export class HostTeamResumeUnavailable extends Error {}
+
+/** The original owner definitively refused the prepared map; nothing was allocated. */
+export class HostTeamResumeRefused extends Error {}
+
+/** Owner reasons that clear once the stopping agents release their custody. */
+const TRANSIENT_CHECKPOINT_REASONS: ReadonlySet<BackendCheckpointAvailabilityReason> = new Set([
+  'custody-unreleased',
+  'sibling-unreleased',
+  'generation-conflict',
+]);
+
+/**
+ * How Launch continues the saved team state. Host publishes each member's checkpoints in capture
+ * order (oldest first). Only the newest one is continued: an older checkpoint is never used in its
+ * place, because that would silently drop the latest turns.
+ * - `resume`: every member's newest checkpoint is owner-eligible
+ * - `wait`: a member is still stopping; its newest checkpoint is not settled yet
+ * - `unavailable`: a member has no restorable newest checkpoint; Launch is an ordinary start
+ */
+export type HostCheckpointContinuation =
+  | { kind: 'resume'; selections: Record<string, string> }
+  | { kind: 'wait' }
+  | { kind: 'unavailable' };
+
+export function latestHostCheckpointContinuation(
+  source: Pick<HostTeamResumeSource, 'members'>
+): HostCheckpointContinuation {
+  if (!source.members.length) return { kind: 'unavailable' };
+  const selections: Record<string, string> = {};
+  let unavailable = false;
+  for (const { memberId, availability } of source.members) {
+    const newest = availability.checkpoints.at(-1);
+    const reason = newest ? newest.reason : availability.reason;
+    if (newest?.status === 'owner-eligible') selections[memberId] = newest.reference;
+    else if (TRANSIENT_CHECKPOINT_REASONS.has(reason)) return { kind: 'wait' };
+    else unavailable = true;
+  }
+  return unavailable ? { kind: 'unavailable' } : { kind: 'resume', selections };
+}
 
 export function pendingHostResume(
   rows: BackendLaunchRestorations
@@ -98,7 +139,7 @@ export function createHostTeamResume(input: {
       request.teamName !== input.teamName ||
       !/^[a-f0-9]{64}$/.test(request.savedSettingsFingerprint ?? '')
     )
-      throw new Error('Saved team settings unavailable. Use a fresh Launch.');
+      throw new Error('Saved team settings unavailable. Reopen launch.');
     return structuredClone(request);
   }
   async function readLaunch(
@@ -129,7 +170,7 @@ export function createHostTeamResume(input: {
     await source.assertExecution?.();
     const request = await saved();
     if (savedSignature(request) !== savedSignature(source.savedRequest))
-      throw new Error('Saved settings changed. Use a fresh Launch.');
+      throw new Error('Saved settings changed. Reopen launch.');
     const launch = await readLaunch(source.handle, source.configuration.launch.launchId);
     const original = source.configuration.launch;
     if (launchSignature(launch) === launchSignature(original)) return;
@@ -212,7 +253,7 @@ export function createHostTeamResume(input: {
       (result.value.rosterRevision !== source.configuration.launch.rosterRevision &&
         !originalPreparation(source, result.value))
     )
-      throw new Error('Original Resume status unavailable. No new launch was submitted.');
+      throw new Error('Saved team state status unavailable. No new launch was submitted.');
     return result.value;
   }
   async function progress(source: HostTeamResumeSource, restorations: BackendLaunchRestorations) {
@@ -289,7 +330,7 @@ export function createHostTeamResume(input: {
     let assertExecution: (() => Promise<void>) | undefined;
     if (binding.projectContextMode === 'per_project' && !binding.projectContext) {
       const projectPath = input.projectPath?.trim();
-      if (!projectPath) throw new Error('Select a project before reading Resume history.');
+      if (!projectPath) throw new Error('Select a project before launching.');
       const family = captureHostProjectFamily(connections, input.teamName);
       const { view } = await readHostProjectContext(
         input.backend,
@@ -299,9 +340,7 @@ export function createHostTeamResume(input: {
       );
       assertCurrent();
       if (view.mode === 'per_project' && view.state === 'empty')
-        throw new HostTeamResumeUnavailable(
-          'No launch history exists in this project. Use Fresh Launch.'
-        );
+        throw new HostTeamResumeUnavailable('No launch history exists in this project.');
       if (view.mode !== 'per_project' || view.state !== 'ready')
         throw new Error('Original project history unavailable. Refresh its status.');
       const child = family.children.find(
@@ -339,11 +378,9 @@ export function createHostTeamResume(input: {
     });
     assertCurrent();
     if (result.ok && result.value === null)
-      throw new HostTeamResumeUnavailable(
-        'No original launch checkpoint exists. Use Fresh Launch.'
-      );
+      throw new HostTeamResumeUnavailable('No original launch checkpoint exists.');
     if (!result.ok || !result.value || !('launch' in result.value) || !('members' in result.value))
-      throw new Error('Original launch settings unavailable. Use a fresh Launch.');
+      throw new Error('Original launch settings unavailable. Reopen launch.');
     const configuration = result.value;
     const request = await saved();
     const members: HostTeamResumeSource['members'] = [];
@@ -368,12 +405,8 @@ export function createHostTeamResume(input: {
       if (member.status === 'skipped') continue;
       if (!member.generation) {
         if (!hasUnresolvedHostResume(source.restorations))
-          throw new HostTeamResumeUnavailable(
-            'No started agent checkpoint exists. Use Fresh Launch.'
-          );
-        throw new Error(
-          'Original Resume status is unavailable. Check its status before launching.'
-        );
+          throw new HostTeamResumeUnavailable('No started agent checkpoint exists.');
+        throw new Error('Saved team state status unavailable. Reopen launch to check it.');
       }
       assertCurrent();
       const response = await input.backend.invoke({
@@ -390,7 +423,7 @@ export function createHostTeamResume(input: {
         response.value.memberId !== member.memberId ||
         response.value.sourceGeneration !== member.generation
       )
-        throw new Error('Original checkpoint availability changed. Refresh its status.');
+        throw new Error('Saved team state changed. Reopen launch.');
       members.push({
         memberId: member.memberId,
         label:
@@ -399,13 +432,14 @@ export function createHostTeamResume(input: {
         availability: response.value,
       });
     }
-    if (!members.length) throw new Error('No original member checkpoints available.');
+    if (!members.length) throw new Error('No saved team state is available.');
     // The initial query is the original owner's restoration ledger. Pass it through so
     // a later read can validate already-restored generations against their exact receipt.
     await assertSource(source, source.restorations);
     return source;
   }
-  async function submit(source: HostTeamResumeSource, selections: Record<string, string>) {
+  /** Continues the prepared map if one exists, otherwise each member's latest checkpoint. */
+  async function submit(source: HostTeamResumeSource) {
     const observed = await query(source);
     const pending = pendingHostResume(observed);
     // A requested command alone is not an acknowledged restore. Keep its whole
@@ -433,6 +467,12 @@ export function createHostTeamResume(input: {
       return progress(source, observed);
     if (!pending && hasUnresolvedHostResume(observed)) return progress(source, observed);
     await assertSource(source, observed);
+    const continuation = latestHostCheckpointContinuation(source);
+    const selections = pending
+      ? Object.fromEntries(pending.members.map((member) => [member.memberId, member.reference]))
+      : continuation.kind === 'resume'
+        ? continuation.selections
+        : {};
     if (pending) {
       intent = {
         launchId: source.configuration.launch.launchId,
@@ -452,7 +492,7 @@ export function createHostTeamResume(input: {
               checkpoint.reference === reference && checkpoint.status === 'owner-eligible'
           )
         )
-          throw new Error('Select an available saved checkpoint for every teammate.');
+          throw new Error('Saved team state is unavailable. Reopen launch.');
         return {
           memberId: member.memberId,
           sourceGeneration: member.availability.sourceGeneration,
@@ -489,7 +529,7 @@ export function createHostTeamResume(input: {
           )
       )
     )
-      throw new Error('The original Resume selection changed. Reopen launch to query its status.');
+      throw new Error('Saved team state changed. Reopen launch.');
     await assertSource(source, observed);
     let preparation: BackendResumePreparation;
     try {
@@ -503,8 +543,8 @@ export function createHostTeamResume(input: {
       assertCurrent();
       if (!result.ok) {
         if (result.outcome === 'unknown') return progress(source, await query(source));
-        throw new Error(
-          `Resume preparation refused (${result.code}). No new launch was submitted.`
+        throw new HostTeamResumeRefused(
+          `Saved team state could not be restored (${result.code}). Launch again to start the team without it.`
         );
       }
       if (
@@ -518,21 +558,22 @@ export function createHostTeamResume(input: {
           )
         ) !== JSON.stringify(captured.members)
       )
-        throw new Error('Original Resume preparation is unverified. Query its status.');
+        throw new Error(
+          'Saved team state restore is unverified. Launch again to check its status.'
+        );
       preparation = result.value;
     } catch (error) {
       assertCurrent();
       // A prepare may be replayed with this immutable map; it cannot allocate.
       // The original member commands are never regenerated after a lost ACK.
-      if (error instanceof Error && error.message.startsWith('Resume preparation refused'))
-        throw error;
+      if (error instanceof HostTeamResumeRefused) throw error;
       return progress(source, await query(source));
     }
     await assertSource(source, observed);
     for (const member of captured.members) {
       const preparedMember = preparation.members.find((row) => row.memberId === member.memberId);
       if (!preparedMember)
-        throw new Error('Original Resume member is unavailable. Query its status.');
+        throw new Error('A teammate saved state is unavailable. Launch again to check its status.');
       if (preparedMember.requested || preparedMember.refused) continue;
       await source.assertExecution?.();
       assertCurrent();

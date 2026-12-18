@@ -5,6 +5,7 @@ import type { JsonValue } from '../contracts.js';
 export { modelSelectionSchema } from '../modelSelection.js';
 export { taskInventorySchema } from './readContracts.js';
 export type { AutonomousGoalOptions, GoalControl, GoalStatus } from './goalContracts.js';
+export { AUTONOMOUS_GOAL_MAX_ATTEMPTS, AUTONOMOUS_GOAL_MAX_HOURS } from './goalContracts.js';
 export type {
   ReplaceTeamRoster,
   TeamRosterConfiguration,

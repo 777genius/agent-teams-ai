@@ -103,7 +103,13 @@ export const MemberStatsTab = ({
     );
   }
 
-  if ('kind' in stats) return <HostMemberStats stats={stats} />;
+  if ('kind' in stats)
+    return (
+      <div className="max-h-[400px] space-y-3 overflow-y-auto pr-1">
+        <HostMemberStats stats={stats} />
+        <ToolUsageBars toolUsage={stats.toolUsage} />
+      </div>
+    );
 
   const totalTokens = stats.inputTokens + stats.outputTokens;
   const totalToolCalls = Object.values(stats.toolUsage).reduce((sum, c) => sum + c, 0);

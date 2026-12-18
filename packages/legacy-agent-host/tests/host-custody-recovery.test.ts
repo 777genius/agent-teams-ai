@@ -1367,3 +1367,42 @@ test('allocation checkpoints identify original owner refusal before any native p
     launcher.close();
   }
 });
+
+test('a refused qualification reports only the guard that was running and its request deadline', async (t) => {
+  const f = launcherFixture();
+  t.after(() => f.close());
+  const observed: [string, number, number | undefined, unknown][] = [];
+  const owner = new RetainedWindowsCustody({
+    ...f.options,
+    observeQualification: (stage, startedAt, deadline, failure) =>
+      observed.push([stage, startedAt, deadline, failure]),
+    selectBroker: () => assert.fail('Qualification cannot select a native broker'),
+    verifyLaunch: async () => assert.fail('Qualification cannot prepare a native process'),
+  });
+  const attached = owner.attach({
+    profileId: 'TEST-profile',
+    originalLauncherSource: f.originalLauncherSource,
+    binding: { ...binding, mainEpoch: owner.mainEpoch },
+    signal: new AbortController().signal,
+    hostExited: new Promise<void>(() => {}),
+  });
+  const call = { operation: 'qualify-launcher' as const, capability: 'TEST-q', header: f.identity.value };
+  const refused = { operation: call.operation, outcome: { state: 'unavailable' } };
+  const context = f.context();
+  assert.deepEqual(await attached.handle(call), refused);
+  assert.deepEqual(
+    await attached.handle({ ...call, header: { ...call.header, ownerId: 'TEST-foreign' } }, context),
+    refused
+  );
+  assert.deepEqual(
+    observed.map(([stage, , deadline]) => [stage, deadline]),
+    [
+      ['admission', undefined],
+      ['header', context.deadline],
+    ]
+  );
+  assert.ok(observed.every(([, startedAt]) => startedAt <= performance.now()));
+  // The original failure reaches the observer, so Main can name its closed stack frames.
+  assert.ok(observed.every(([, , , failure]) => failure instanceof Error));
+  assert.equal(await owner.close(), true);
+});

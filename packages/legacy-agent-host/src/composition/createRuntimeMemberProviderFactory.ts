@@ -1,10 +1,8 @@
 import type { TeamMcpGroupPort } from '../mcp/groupChatTools.js';
 import { createMemberAttachmentPort } from './createMemberAttachmentPort.js';
 import { prepareRuntimeOpenCodeMember } from './prepareRuntimeOpenCodeMember.js';
-import type {
-  PreparedRuntimeMemberProvider,
-  PreparedRuntimeMemberLaunch,
-} from './prepareRuntimeOpenCodeMember.js';
+import type { PreparedRuntimeMemberProvider } from './prepareRuntimeOpenCodeMember.js';
+import type { PreparedRuntimeMemberLaunch } from './prepareRetainedHostLauncher.js';
 import { createCapturedPromptSuggestionBinding } from './createCapturedPromptSuggestionBinding.js';
 import type {
   CapturedPromptSuggestionNotice,
@@ -118,6 +116,8 @@ export function createRuntimeMemberProviderFactory(options: {
   captureInteractions(entry: MemberEntry): void;
   readRuntime: RuntimeOwner['readCapturedSession'];
   readCheckpoint: RuntimeOwner['readCheckpoint'];
+  /** Required for the Claude turnless proof; absent means no fresh fallback. */
+  readLineageCheckpoint?: RuntimeOwner['readLineageCheckpoint'];
   observe: RuntimeOwner['observeProviderActivity'];
   observeProcessOutput?: RuntimeOwner['observeProcessOutput'];
   onProgress(entry: MemberEntry): void;
@@ -450,6 +450,23 @@ export function createRuntimeMemberProviderFactory(options: {
         const processOrigin = launchPreparation
           ? launchPreparation.processOrigin
           : options.captureProcessOrigin?.(entry);
+        const claudeCheckpointSource =
+          entry.profile.provider === 'claude' && request.checkpointRef !== undefined
+            ? createClaudeCheckpointSource({
+                entry,
+                request,
+                profileId: options.profileId,
+                hostIncarnation: options.hostIncarnation,
+                readRuntime: options.readRuntime,
+                readLineageCheckpoint:
+                  options.readLineageCheckpoint ??
+                  (() => {
+                    throw new RuntimeOwnerError('hold');
+                  }),
+                assertCurrent: authority.assertCurrent,
+                assertAllocation,
+              })
+            : undefined;
         openPhase = 'provider-create';
         const provider = (
           options.createProvider ??
@@ -524,17 +541,10 @@ export function createRuntimeMemberProviderFactory(options: {
                 },
               }
             : {}),
-          ...(entry.profile.provider === 'claude' && request.checkpointRef !== undefined
+          ...(claudeCheckpointSource
             ? {
-                readCheckpointSource: createClaudeCheckpointSource({
-                  entry,
-                  request,
-                  profileId: options.profileId,
-                  hostIncarnation: options.hostIncarnation,
-                  readRuntime: options.readRuntime,
-                  assertCurrent: authority.assertCurrent,
-                  assertAllocation,
-                }),
+                readCheckpointSource: claudeCheckpointSource.read,
+                proveTurnlessCheckpoint: claudeCheckpointSource.turnless,
               }
             : {}),
           onProgress: () => {

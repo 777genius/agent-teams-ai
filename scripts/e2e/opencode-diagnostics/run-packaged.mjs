@@ -14,6 +14,7 @@ import {
 } from './packaged.mjs';
 import { settingsRefreshFailureSummary } from './packaged-verify.mjs';
 import { readColdDashboardManagementOutcomes } from './real-runtime.mjs';
+import { readManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 import { retainV1ColdInstallation, retainV2ColdInstallation } from './packaged-installation.mjs';
 import { assertV2SupportWarmReuse, prepareV2SupportRepair } from './v2-support-repair.mjs';
 import {
@@ -132,6 +133,15 @@ for (const run of runs) {
           records: await readColdDashboardManagementOutcomes(root),
         });
         if (Buffer.byteLength(marker + '\n', 'utf8') <= 4096) console.error(marker);
+      } catch {
+        // Retained profile history cannot replace the original verification failure.
+      }
+      try {
+        // Closed projection of the profile's app-errors log; the raw log carries paths and arguments.
+        await writeFile(
+          path.join(root, `management-diagnostics-${run}.json`),
+          JSON.stringify(await readManagementDiagnostics(root), null, 2)
+        );
       } catch {
         // Retained profile history cannot replace the original verification failure.
       }

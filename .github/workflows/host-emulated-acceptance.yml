@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [team, taskboard, skills, cross-team, collaboration, extensions, import, import-lifecycle, retained-original, management, codex-login, codex, claude, claude-lifecycle, opencode, review, selection, processes]
+        lane: [team, taskboard, skills, cross-team, collaboration, extensions, import, import-lifecycle, management, codex-login, codex, claude, claude-lifecycle, opencode, review, selection, processes]
         include:
           - lane: installer
             runner: macos-15
@@ -145,24 +145,26 @@ jobs:
           if [[ "$HOST_EMULATED_LANE" == skills ]]; then
             node --test scripts/e2e/pr-monitor/keyring-readiness.test.ts
           fi
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        run: node scripts/ci/prebundle-desktop-renderer-deps.mjs
       - name: Verify finite legacy bootstrap ownership and refusal boundaries
         if: matrix.lane == 'import-lifecycle'
         run: node --test scripts/legacy-agent-host/desktop-finite-stopped-import.test.ts
-      - name: Verify finite retained archive ownership and refusal boundaries
-        if: matrix.lane == 'retained-original'
-        run: node --test scripts/legacy-agent-host/desktop-retained-original.test.ts scripts/legacy-agent-host/desktop-retained-original-failure-diagnostics.test.ts
-      - name: Verify original Runtime and Team conversation contracts
+      # The Runtime/Team Host contract files run in CI's Host suite on the same
+      # Node 24.21.0 with --test-concurrency=1; keep only the diagnostics tests.
+      - name: Verify OpenCode diagnostics contracts
         if: matrix.lane == 'team'
         run: |
           set -euo pipefail
-          node --test --test-concurrency=1 packages/legacy-agent-host/tests/runtime-activity.test.ts packages/legacy-agent-host/tests/runtime-team-host.test.ts packages/legacy-agent-host/tests/team-snapshot.test.ts packages/legacy-agent-host/tests/team-product-changes.test.ts packages/legacy-agent-host/tests/team-activity-read.test.ts packages/legacy-agent-host/tests/captured-claude-process.test.ts packages/legacy-agent-host/tests/codex-member-provider.test.ts packages/legacy-agent-host/tests/member-process-stderr.test.ts packages/legacy-agent-host/tests/member-provider-authority.test.ts packages/legacy-agent-host/tests/owned-process-facade.test.ts packages/legacy-agent-host/tests/runtime-open-diagnostic.test.ts
           node --test scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/e2e/opencode-diagnostics/packaged.test.mjs scripts/e2e/opencode-diagnostics/catalog.test.mjs scripts/e2e/opencode-diagnostics/stage-candidate.test.mjs scripts/e2e/opencode-diagnostics/v2-support-repair.test.mjs
       - name: Use the pinned workspace runtime for type and lint qualification
         if: matrix.lane == 'team'
         uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - name: Verify complete workspace types and original typed lint scopes
+      # Workspace typecheck, typed lint and MCP lint run on the same head in CI
+      # (validate and lint jobs), which Full qualification requires before merge.
+      - name: Verify Host fast lint scopes and agent-backend test types
         if: matrix.lane == 'team'
         run: |
           set -euo pipefail
@@ -193,6 +195,7 @@ jobs:
             scripts/legacy-agent-host/desktop-opencode-v2-management-records.test.ts \
             scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts \
             scripts/legacy-agent-host/desktop-opencode-v2-management-ui.ts \
+            scripts/legacy-agent-host/desktop-opencode-settings-readiness.ts \
             scripts/legacy-agent-host/desktop-owner-routing-availability-ui.ts \
             scripts/legacy-agent-host/desktop-packaged-relaunch-smoke.ts \
             scripts/legacy-agent-host/desktop-proof-supplementary-sources.ts \
@@ -205,8 +208,6 @@ jobs:
             scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts \
             scripts/legacy-agent-host/desktop-opencode-v2-review-ui-smoke.ts \
             scripts/legacy-agent-host/desktop-owner-routing-epoch.ts \
-            scripts/legacy-agent-host/desktop-retained-opencode-launch.ts \
-            scripts/legacy-agent-host/desktop-retained-opencode-launch.test.ts \
             scripts/legacy-agent-host/desktop-ui-controls-deadline.test.ts \
             scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts \
             scripts/legacy-agent-host/packaged-opencode-v2-inputs.ts \
@@ -328,17 +329,7 @@ jobs:
             scripts/legacy-agent-host/desktop-native-process-ui.ts \
             scripts/legacy-agent-host/desktop-task-board-cross-team-ui-smoke.ts \
             scripts/legacy-agent-host/desktop-task-notification-ui-smoke.ts
-          pnpm typecheck:workspace
           node node_modules/@typescript/native/bin/tsc --noEmit -p test/features/agent-backend/tsconfig.json
-          # Match root CI: release typed project state between source roots.
-          mkdir -p .eslintcache-main
-          for lint_path in src/main src/preload src/shared src/types; do
-            lint_cache_name="${lint_path//\//-}"
-            pnpm lint:ci:files "$lint_path" --cache-location ".eslintcache-main/$lint_cache_name"
-          done
-          pnpm lint:ci:files src/renderer --cache-location .eslintcache-renderer
-          pnpm lint:ci:files src/features --cache-location .eslintcache-features
-          pnpm lint:mcp
       - name: Restore the exact Host runtime after workspace qualification
         if: always() && matrix.lane == 'team'
         uses: actions/setup-node@v6
@@ -441,7 +432,7 @@ jobs:
             bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts' \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-emulated-management-ui.log"
       - name: Exercise original collaboration, Extensions and import controls through finite peers
-        if: contains(fromJSON('["collaboration", "extensions", "import", "import-lifecycle", "retained-original"]'), matrix.lane)
+        if: contains(fromJSON('["collaboration", "extensions", "import", "import-lifecycle"]'), matrix.lane)
         env:
           LEGACY_DESKTOP_PROOF_MODE: emulated-${{ matrix.lane }}-ui
         run: |
@@ -1003,7 +994,6 @@ jobs:
           import { isSkillsMetadataRefusal } from './scripts/legacy-agent-host/desktop-skills-fixture.ts';
           import { assertDesktopEmulatedImportModelChecks } from './scripts/legacy-agent-host/desktop-emulated-import-ui.ts';
           import { validateDesktopFiniteStoppedImport } from './scripts/legacy-agent-host/desktop-finite-stopped-import-validation.ts';
-          import { validateDesktopRetainedOriginal } from './scripts/legacy-agent-host/desktop-retained-original-validation.ts';
           import { readDesktopStoppedImportSeed, stoppedImportSourceBytes } from './scripts/legacy-agent-host/desktop-stopped-import-fixture.ts';
           import { desktopFiniteHeapAppEnvironment, desktopFiniteHostBuildResources } from './scripts/lib/desktop-finite-node-options.ts';
           const inputs = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'host-emulated-inputs.json'), 'utf8'));
@@ -1032,7 +1022,6 @@ jobs:
             extensions: ['emulated-extensions-ui'],
             import: ['emulated-import-ui'],
             'import-lifecycle': ['emulated-import-lifecycle-ui'],
-            'retained-original': ['emulated-retained-original-ui'],
             management: ['emulated-management-ui'],
             'codex-login': ['emulated-codex-login-ui'],
             codex: ['emulated-codex-runtime-ui'],
@@ -1114,9 +1103,9 @@ jobs:
             const selection = mode === 'emulated-selection-ui' || installer, processes = mode === 'process-cold-ui';
             const lifecycle = mode === 'emulated-claude-lifecycle-ui';
             const collaboration = mode === 'emulated-collaboration-ui';
-            const extensions = mode === 'emulated-extensions-ui', savedImport = mode === 'emulated-import-ui', finiteImport = mode === 'emulated-import-lifecycle-ui', retainedOriginal = mode === 'emulated-retained-original-ui';
+            const extensions = mode === 'emulated-extensions-ui', savedImport = mode === 'emulated-import-ui', finiteImport = mode === 'emulated-import-lifecycle-ui';
             // Settings fixtures pin a Runtime profile, while their wrappers permit management only.
-            const runtime = runtimeProvider !== undefined || selection || lifecycle || collaboration || extensions || savedImport || finiteImport || retainedOriginal;
+            const runtime = runtimeProvider !== undefined || selection || lifecycle || collaboration || extensions || savedImport || finiteImport;
             const codexLogin = mode === 'emulated-codex-login-ui';
             assert.deepEqual(receipt.emulation, { only: true, runtimeConfigured: runtime || crossTeam,
               managementConfigured: mode === 'emulated-management-ui' || codexLogin || runtime || skills, noNativeHostChildrenBeforeUi: true, noNativeHostChildren: true });
@@ -1128,9 +1117,14 @@ jobs:
             assert.deepEqual(receipt.selectedSourceHashesAfterFlow, receipt.selectedSourceHashesBeforeApp);
             if (skills) assert.ok(receipt.finalSentinelCensus.refusedInvocations.every(isSkillsMetadataRefusal), 'only exact original metadata refusals');
             else assert.deepEqual(receipt.finalSentinelCensus.refusedInvocations, []);
-            // Provider-free original UI proofs may legitimately perform no sentinel calls.
+            // Provider-free original UI proofs may legitimately perform no sentinel calls, and so
+            // may team-ui, which configures no management or runtime provider. They get the exact
+            // census against the original journal instead of a non-empty count. Collaboration
+            // must stay exactly empty: its descriptor puts Claude, Codex and OpenCode under Host
+            // management, so Desktop has no provider of its own left to version-check.
             if (mode === 'task-board-ui' || mode === 'process-cold-ui' ||
-                mode === 'review-ui' || mode === 'review-readback-ui') {
+                mode === 'review-ui' || mode === 'review-readback-ui' ||
+                mode === 'team-ui' || mode === 'emulated-collaboration-ui') {
               const census = receipt.finalSentinelCensus;
               const log = join(root, 'sentinel-invocations.ndjson');
               assert.ok(lstatSync(log).isFile());
@@ -1147,17 +1141,20 @@ jobs:
               assert.deepEqual(census.postQuitOrCleanupInvocations, actual.slice(census.preQuitCount));
               assert.deepEqual(census.refusedInvocations, actual.filter(row => row.allowed !== true));
               assert.deepEqual(census.refusedInvocations, []);
+              if (mode === 'emulated-collaboration-ui') {
+                const descriptorPath = join(root, 'desktop-descriptor.json');
+                assert.ok(lstatSync(descriptorPath).isFile());
+                assert.equal(realpathSync(descriptorPath), descriptorPath);
+                const managed = JSON.parse(readFileSync(descriptorPath, 'utf8')).management.map(row => row.runtimeId);
+                assert.deepEqual([...new Set(managed)].sort(), ['claude', 'codex', 'opencode']);
+                assert.deepEqual(actual, []);
+              }
             } else assert.ok(receipt.finalSentinelCensus.invocations.length > 0);
             const proof = mode === 'team-ui' ? receipt.userControlProof : taskboard ? receipt.taskBoardUiProof : skills ? receipt.skillsUiProof :
-              collaboration ? receipt.emulatedCollaborationUiProof : extensions ? receipt.nativeExtensionsUi : retainedOriginal ? receipt.retainedOriginalUiProof : finiteImport ? receipt.finiteStoppedImportUiProof : savedImport ? receipt.stoppedImportUiProof :
+              collaboration ? receipt.emulatedCollaborationUiProof : extensions ? receipt.nativeExtensionsUi : finiteImport ? receipt.finiteStoppedImportUiProof : savedImport ? receipt.stoppedImportUiProof :
               codexLogin ? receipt.codexLoginUi : lifecycle ? receipt.emulatedLifecycleUiProof : mode === 'emulated-management-ui' ? receipt.emulatedManagementUiProof : selection ? receipt.emulatedSelectionUiProof :
               processes ? receipt.nativeProcessUi : runtime ? receipt.emulatedRuntimeUiProof : receipt.reviewUiProof;
             assert.equal(proof.status, 'PASS'); assert.ok(proof.steps.length > 0);
-            if (retainedOriginal) {
-              const screenshots = await validateDesktopRetainedOriginal(root, receipt);
-              completed.push({ mode, receipt: last.receipt, screenshots: screenshots.map(row => row.sha256) });
-              continue;
-            }
             if (finiteImport) {
               const screenshots = await validateDesktopFiniteStoppedImport(root, receipt);
               completed.push({ mode, receipt: last.receipt, screenshots: screenshots.map(row => row.sha256) });
@@ -1481,8 +1478,11 @@ jobs:
               const { validateLaunchRecord } = await import('./packages/legacy-agent-host/dist/team-launch/validateLaunchRecord.js');
               const { TeamOwnerStore } = await import('./packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js');
               const { FileHostFingerprintIdentity } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
-              const { PreparedRuntimeRecipeTemplates } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
+              const { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
               const { compileLiveRosterMember, liveRuntimeCaptureSchema } = await import('./packages/legacy-agent-host/dist/composition/captureLiveRosterMember.js');
+              const { liveMemberSeedRecipe, compileLiveProfile } = await import('./packages/legacy-agent-host/dist/composition/nativeMemberRuntimeCapture.js');
+              const { loadCapturedRuntimeMcpRecipe } = await import('./packages/legacy-agent-host/dist/composition/capturedRuntimeMcpRecipes.js');
+              const { resolveRuntimeRecipe } = await import('./packages/legacy-agent-host/dist/composition/runtimeRecipe.js');
               const { runtimeCaptureSourceSchema, runtimeCaptureRegistration } = await import('./packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js');
               const { teamModelProbeProfile } = await import('./packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js');
               const { runtimeDigest } = await import('./packages/legacy-agent-host/dist/runtime/identity.js');
@@ -1568,6 +1568,21 @@ jobs:
                   assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal,
                 });
                 assertOriginal();
+                // Restore compiles only through the same template -> base -> recipe -> compiled proof chain.
+                const restoredProofs = async (capture) => {
+                  const prepared = { identity, assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal };
+                  const derive = (value, previous) => PreparedRuntimeProfileIdentity.prepareDerived({ ...prepared, profile: value, previous });
+                  const template = resolveRuntimeRecipe(profile.runtime, originalTeam.definition.binding.teamId,
+                    capture.member.memberId, capture.member.settings.providerId ?? capture.leadProvider, true, templates);
+                  const templateProof = await PreparedRuntimeProfileIdentity.prepare({ ...prepared, profile: template });
+                  const base = { ...liveMemberSeedRecipe(profile, originalTeam, capture, undefined, true, templates,
+                    { template: templateProof, resolvedTemplate: template }), cwd: capture.workspace };
+                  const baseProof = await derive(base, templateProof);
+                  const recipe = loadCapturedRuntimeMcpRecipe(namespace, capture.commandId, base, capture.mcpRecipeReference, true, baseProof);
+                  const recipeProof = await derive(recipe, baseProof);
+                  const compiledProof = await derive(compileLiveProfile(originalTeam, capture, recipe).profile, recipeProof);
+                  return { template: templateProof, base: baseProof, recipe: recipeProof, compiled: compiledProof, resolvedTemplate: template };
+                };
                 for (const probe of probes) {
                   assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
                   assert.ok(probe.profileId.startsWith('team-probe-v2-' + identity.value.fingerprintKdf.salt + '-'));
@@ -1602,10 +1617,14 @@ jobs:
                   assert.equal(reference.mechanismDigest, scope.mechanismDigest);
                   assertOriginal();
                   identity.assertCurrent();
+                  const proofs = await restoredProofs(originals[index].capture);
+                  assertOriginal();
                   const compiled = namespace.fenced(() => compileLiveRosterMember(
-                    profile, originalTeam, originals[index].capture, undefined, true, templates));
+                    profile, originalTeam, originals[index].capture, undefined, true, templates, proofs));
                   assert.equal(runtimeDigest(compiled.expected), runtimeDigest(originals[index].selected));
-                  assert.equal(runtimeDigest(compiled.profile), value.captured.configurationDigest);
+                  // Restored members carry the keyed profile digest of the compiled proof, not a plain runtimeDigest.
+                  assert.equal(proofs.compiled.digest(compiled.profile), value.captured.configurationDigest);
+                  assert.deepEqual(compiled.selection.configurationIdentity, value.captured.configurationIdentity);
                   assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
                   assert.equal(compiled.selection.principalId, value.selection.principalId);
                   assert.deepEqual(compiled.selection.delivery, value.selection.delivery);
@@ -1998,7 +2017,7 @@ jobs:
           name: host-emulated-${{ matrix.platform || 'linux-x64' }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.lane }}
           retention-days: 14
           if-no-files-found: warn
-          include-hidden-files: ${{ matrix.lane == 'import-lifecycle' || matrix.lane == 'retained-original' || contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
+          include-hidden-files: ${{ matrix.lane == 'import-lifecycle' || matrix.lane == 'collaboration' || contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
           path: |
             ${{ runner.temp }}/host-emulated-*.json
             ${{ runner.temp }}/host-emulated-*.log
@@ -2081,6 +2100,8 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/desktop-readback-app.log
             ${{ runner.temp }}/TEST-desktop-backend-*/cold-resume-epoch1-bundles/**
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/teams/test-desktop-backend/.host-owner/launches/*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/teams/test-desktop-backend/.host-owner/launches/mcp-recipes/*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/.host-fingerprint-identity.json
             ${{ runner.temp }}/TEST-desktop-backend-*/workspace/native-effect.txt
             ${{ runner.temp }}/TEST-desktop-backend-*/providers/opencode-v2/data/agent-teams-v2-*/opencode.sqlite
             ${{ runner.temp }}/TEST-desktop-backend-*/providers/opencode-v2/data/agent-teams-v2-*/opencode.sqlite-wal

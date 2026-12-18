@@ -26,7 +26,10 @@ export function captureRuntimeSource(
 export async function captureRuntimeInstallation(
   feature: Pick<
     DesktopBackendFeature,
-    'runtimeInstallationMode' | 'captureRuntimeSources' | 'initializeFirstSelection'
+    | 'runtimeInstallationMode'
+    | 'captureRuntimeSources'
+    | 'captureOpenCodeReadAccount'
+    | 'initializeFirstSelection'
   >,
   context: { contextId: string; isCurrent(): boolean },
   current: (() => boolean) | null,
@@ -53,17 +56,28 @@ export async function captureRuntimeInstallation(
         ? { initializeFirstSelection: () => feature.initializeFirstSelection({ isCurrent }) }
         : {}),
     };
+  // Without an explicit account, status, Refresh and Install all act on the account the global
+  // status shows (the sole one, or the read default among several); never another account.
+  const readAccount = async () => {
+    if (token !== undefined || runtimeId !== 'opencode') return token;
+    const selected = await feature.captureOpenCodeReadAccount(context.contextId, projectPath, {
+      isCurrent,
+    });
+    if (!isCurrent()) throw new Error('Runtime installation context changed');
+    return selected;
+  };
   const captureSources = async () => {
     if (!isCurrent()) throw new Error('Runtime installation context changed');
+    const account = await readAccount();
     const sources = await feature.captureRuntimeSources(
       context.contextId,
       projectPath,
       runtimeId,
       { isCurrent },
-      token
+      account
     );
     if (!isCurrent()) throw new Error('Runtime installation context changed');
     return sources;
   };
-  return { kind: 'captured' as const, captureSources, isCurrent };
+  return { kind: 'captured' as const, captureSources, readAccount, isCurrent };
 }

@@ -76,6 +76,11 @@ const unavailable = (message: string): TeamProvisioningPrepareResult => ({
   ready: false,
   message,
 });
+/**
+ * Waits between two full reads of a running check (about 3 s at the 200 ms interval). The status
+ * skips the selection and configuration checks; this full read sees their change mid-check.
+ */
+export const STATUS_POLLS_PER_FULL_READ = 15;
 export function capturedTeamModelProbeRootId(
   handle: BackendHandle,
   selection: BackendLaunchModelSelection
@@ -138,7 +143,7 @@ export async function prepareCapturedTeamModels(options: {
   const completed: BackendLaunchModelProbe[] = [];
   const wait = options.wait ?? (() => delay(200));
   const invoke = (
-    action: 'start' | 'read' | 'cancel',
+    action: 'start' | 'read' | 'cancel' | 'status',
     selection: BackendLaunchModelSelection,
     id: string,
     readiness?: LocalModelReadinessContext
@@ -150,6 +155,21 @@ export async function prepareCapturedTeamModels(options: {
       payload: selection,
     };
     return readiness ? options.backend.invoke(input, readiness) : options.backend.invoke(input);
+  };
+  // The Host's lighter waiting read: no private recipe, fingerprint or provider target work.
+  // It only says "still running" and is never an outcome; anything else needs the full read.
+  const stillRunning = async (
+    selection: BackendLaunchModelSelection,
+    id: string
+  ): Promise<boolean> => {
+    const status = await invoke('status', selection, id).catch(() => null);
+    return (
+      status?.ok === true &&
+      status.value !== null &&
+      'running' in status.value &&
+      status.value.commandId === id &&
+      status.value.running === true
+    );
   };
   async function readConfiguration(): Promise<ModelView> {
     if (!alive()) throw new Error('Team context changed.');
@@ -524,8 +544,18 @@ export async function prepareCapturedTeamModels(options: {
         if (Date.now() >= deadline) {
           throw new Error('The original Team model check timed out.');
         }
-        await wait();
-        if (!alive()) throw new Error('Team context changed.');
+        // Between full reads only the status is polled, on the same interval. Its end, an
+        // unknown answer, every STATUS_POLLS_PER_FULL_READ-th wait or the unchanged deadline
+        // returns to the full verified read, which alone yields a phase, evidence or the timeout.
+        let polls = 0;
+        do {
+          await wait();
+          if (!alive()) throw new Error('Team context changed.');
+        } while (
+          Date.now() < deadline &&
+          ++polls < STATUS_POLLS_PER_FULL_READ &&
+          (await stillRunning(selection, id))
+        );
         result = await invoke('read', selection, id);
       }
     }
@@ -540,6 +570,10 @@ export async function prepareCapturedTeamModels(options: {
       );
     return {
       ready: true,
+      // The dialog treats this proof as final for every model it asked about and stops here.
+      // Later changes are not rechecked by the dialog: the Host refuses a probe whose roster
+      // revision, selection or cutoff no longer matches at Launch, and the dialog drops the
+      // proof once it expires.
       ...(request.preparationId && completed.length === selected.length
         ? {
             capturedTeamReadiness: {

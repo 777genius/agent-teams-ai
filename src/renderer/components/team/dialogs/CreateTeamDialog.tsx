@@ -1538,12 +1538,14 @@ export const CreateTeamDialog = ({
       customArgs,
     ]
   );
+  const hostBackendSelected = useHostBackendSelected(open);
   const createdReadiness = useCreatedTeamLaunchReadiness({
     connectionContextToken: openCodeAccounts.connectionContextToken,
     open: open && launchTeam,
     request,
     checks: prepareChecks,
     fence: submissionFence,
+    hostSelected: hostBackendSelected,
   });
   const createContext = createdReadiness.context;
   const qualifyCreatePlan = createdReadiness.qualifyPlan;
@@ -1933,7 +1935,6 @@ export const CreateTeamDialog = ({
   // On the Host path the captured Host checks every selected model itself (pending or proven), and the
   // launch guard stays blocked until that proof exists. The status-based availability check cannot know
   // model availability there, so it must not be shown or enforced.
-  const hostBackendSelected = useHostBackendSelected(open);
   const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
@@ -2233,7 +2234,7 @@ export const CreateTeamDialog = ({
         try {
           const epoch = captureContextScopedRequestEpoch();
           if (useStore.getState().isContextSwitching)
-            throw new Error('Team context changed before Create.');
+            throw new Error(t('create.errors.contextChanged'));
           if (!syncModelsWithLead) {
             persistCurrentMemberRuntimePreferences(members);
           }
@@ -2243,13 +2244,13 @@ export const CreateTeamDialog = ({
             projectFolder: api.projectFolder,
           });
           if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
-            throw new Error('Team context changed before Create.');
+            throw new Error(t('create.errors.contextChanged'));
           const assertCompletionCurrent = (): void => {
             if (
               !isContextScopedRequestEpochCurrent(epoch) ||
               useStore.getState().isContextSwitching
             )
-              throw new Error('Team context changed before finishing Create.');
+              throw new Error(t('create.errors.contextChanged'));
           };
           await gatewayBindings.run(async () => {
             const created = await createConfig(

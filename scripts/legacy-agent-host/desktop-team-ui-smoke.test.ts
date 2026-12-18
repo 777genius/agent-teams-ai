@@ -6292,7 +6292,7 @@ test('offline Runtime census treats only the absent store root as empty and reta
 test('History failure text projection is closed, bounded and preserves ambiguous observations', () => {
   const secret = 'TEST-private-value https://TEST-private.example/token /TEST-secret/path';
   const held = 'Stopped Team import held: source-unreadable. Reopen Launch to recover the original import.';
-  const native = 'Legacy native ownership is not proven released. This Team cannot be imported yet.';
+  const native = "This team's legacy processes are not confirmed stopped, so it can't be moved to Host yet. Stop the team or wait for its processes to exit, then try again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
   const body = 'Team Launch unavailable\n' + held + '\n' + secret;
   const original = body;
   const result = projectHistoryScheduleImportFailure(body);

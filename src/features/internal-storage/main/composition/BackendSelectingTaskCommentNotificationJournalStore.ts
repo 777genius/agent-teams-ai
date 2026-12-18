@@ -1,5 +1,8 @@
 import { getCommentNotificationJournalPath } from '@main/services/team/JsonTaskCommentNotificationJournalStore';
-import { unknownStoppedImportCommentFacts } from '@main/services/team/stopped-import/commentFacts';
+import {
+  stoppedImportCommentFacts,
+  unknownStoppedImportCommentFacts,
+} from '@main/services/team/stopped-import/commentFacts';
 import { sanitizeTaskCommentNotificationJournalEntries } from '@main/services/team/TaskCommentNotificationJournalStore';
 
 import { KeyedMutex } from '../../core/application/KeyedMutex';
@@ -146,9 +149,34 @@ export class BackendSelectingTaskCommentNotificationJournalStore implements Task
       return (
         this.sqliteStore.inspectStoppedImport?.(teamName) ?? unknownStoppedImportCommentFacts()
       );
-    if (kind === 'json-fallback' && (!this.replica || this.jsonHydratedTeams.has(teamName)))
-      return this.jsonStore.inspectStoppedImport?.(teamName) ?? unknownStoppedImportCommentFacts();
-    return unknownStoppedImportCommentFacts();
+    if (kind !== 'json-fallback') return unknownStoppedImportCommentFacts();
+    if (!this.replica || !this.options) return this.inspectJsonStoppedImport(teamName);
+    return this.mutex.run(teamName, async () => {
+      if (this.jsonHydratedTeams.has(teamName)) return this.inspectJsonStoppedImport(teamName);
+      // Fallback truth before hydration = last clean SQLite publication + the
+      // JSON file. Read both without hydrating: a dirty, invalid or required
+      // but missing replica throws (the same fence ordinary fallback access
+      // hits) and stays UNKNOWN. Pending counts are summed, never reconciled.
+      let snapshot: { entries: TaskCommentNotificationJournalEntry[] } | null;
+      try {
+        snapshot = await this.replica!.readClean(teamName, this.options!.fallbackRequiresReplica);
+      } catch {
+        return unknownStoppedImportCommentFacts();
+      }
+      const json = await this.inspectJsonStoppedImport(teamName);
+      if (!snapshot) return json;
+      const replica = stoppedImportCommentFacts(snapshot.entries);
+      if (!replica.known || !json.known) return unknownStoppedImportCommentFacts();
+      return {
+        known: true,
+        pending: replica.pending + json.pending,
+        revision: JSON.stringify(['json-fallback', replica.revision, json.revision]),
+      };
+    });
+  }
+
+  private async inspectJsonStoppedImport(teamName: string) {
+    return this.jsonStore.inspectStoppedImport?.(teamName) ?? unknownStoppedImportCommentFacts();
   }
 
   async exists(teamName: string): Promise<boolean> {

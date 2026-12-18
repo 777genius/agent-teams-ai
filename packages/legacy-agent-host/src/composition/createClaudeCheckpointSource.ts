@@ -7,6 +7,7 @@ import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { historyDigest, idle } from '../runtime/sessionState.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
+import { turnlessRuntimeLineage } from './turnlessRuntimeLineage.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { MemberEntry } from './MemberEntry.js';
@@ -21,17 +22,21 @@ const effective = (config: OpenConfig) => ({
   configRevision: config.configRevision, requiredCapabilities: config.requiredCapabilities,
 });
 
-/** Request/ref-local evidence for D's one omitted-path legacy hash candidate.
- * Existing Team reads retain their original authorized recovery semantics. */
+/** Request/ref-local evidence for D's one omitted-path legacy hash candidate, plus the
+ * turnless-source proof. Existing Team reads retain their original authorized recovery semantics. */
 export function createClaudeCheckpointSource(options: {
   entry: MemberEntry;
   request: OpenConfig;
   profileId: string;
   hostIncarnation: string;
   readRuntime: RuntimeOwner['readCapturedSession'];
+  readLineageCheckpoint: RuntimeOwner['readLineageCheckpoint'];
   assertCurrent(): void;
   assertAllocation(): void;
-}): SourceReader {
+}): {
+  read: SourceReader;
+  turnless: (reference: string, selected: OpenConfig) => readonly string[] | undefined;
+} {
   const { entry } = options, team = entry.team, owner = team.owner;
   const binding = normalizeBinding(entry.binding);
   const request = Object.freeze({
@@ -49,32 +54,32 @@ export function createClaudeCheckpointSource(options: {
         !isDeepStrictEqual(readMemberProfilePairs(entry), pairs))
       hold();
   };
-  return (reference, selected) => {
+  const select = (reference: string): SourceSelection => {
+    const value = owner.runtimeSelection(profile.principalId, profile.memberId, reference);
+    if (!value?.checkpointSource || !validProfileDigestPairs(value) ||
+        !validProfileDigestPairs(value.checkpointSource) || !value.restore || value.restore.reference !== reference ||
+        value.restore.commandId !== value.checkpointSource.commandId ||
+        value.checkpointSource.reference !== reference ||
+        runtimeDigest(value.binding) !== bindingDigest ||
+        !sameProfileDigestPair(value.baseConfigurationDigest, value.baseConfigurationIdentity,
+          pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
+        !sameProfileDigestPair(value.checkpointSource.baseConfigurationDigest, value.checkpointSource.baseConfigurationIdentity,
+          pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
+        !sameProfileDigestPair(value.configurationDigest, value.configurationIdentity,
+          pairs.configurationDigest, pairs.configurationIdentity) || value.generation !== request.generation ||
+        profile.generation !== request.generation ||
+        runtimeDigest(value.restore.sourceBinding) !== runtimeDigest(value.checkpointSource.sourceBinding))
+      return hold();
+    return { ...value, checkpointSource: value.checkpointSource };
+  };
+  const validated = (reference: string, selected: OpenConfig) => {
     if (reference !== request.checkpointRef || !/^cp1-[a-f0-9]{64}$/.test(reference) ||
         !isDeepStrictEqual(selected, request) || profile.provider !== 'claude' ||
         baseProfile.provider !== 'claude')
       return hold();
     current();
-    const select = (): SourceSelection => {
-      const value = owner.runtimeSelection(profile.principalId, profile.memberId, reference);
-      if (!value?.checkpointSource || !validProfileDigestPairs(value) ||
-          !validProfileDigestPairs(value.checkpointSource) || !value.restore || value.restore.reference !== reference ||
-          value.restore.commandId !== value.checkpointSource.commandId ||
-          value.checkpointSource.reference !== reference ||
-          runtimeDigest(value.binding) !== bindingDigest ||
-          !sameProfileDigestPair(value.baseConfigurationDigest, value.baseConfigurationIdentity,
-            pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
-          !sameProfileDigestPair(value.checkpointSource.baseConfigurationDigest, value.checkpointSource.baseConfigurationIdentity,
-            pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
-          !sameProfileDigestPair(value.configurationDigest, value.configurationIdentity,
-            pairs.configurationDigest, pairs.configurationIdentity) || value.generation !== request.generation ||
-          profile.generation !== request.generation ||
-          runtimeDigest(value.restore.sourceBinding) !== runtimeDigest(value.checkpointSource.sourceBinding))
-        return hold();
-      return { ...value, checkpointSource: value.checkpointSource };
-    };
     // Each projection uses its existing Team fence; Runtime reads are outside that fence.
-    const selection = select(), claim = selection.checkpointSource;
+    const selection = select(reference), claim = selection.checkpointSource;
     const target = options.readRuntime(binding);
     const source = options.readRuntime(claim.sourceBinding);
     const targetRecord = target.record, sourceRecord = source.record;
@@ -106,6 +111,10 @@ export function createClaudeCheckpointSource(options: {
           entry.profileIdentity.digest({ ...profile, generation: sourceRecord.config.generation }),
           entry.profileIdentity.identity))))
       return hold();
+    return { selection, sourceRecord };
+  };
+  const read: SourceReader = (reference, selected) => {
+    const { selection } = validated(reference, selected);
     const originalExecutable = baseProfile.executable, selectedExecutable = profile.executable;
     if (!isAbsolute(originalExecutable.path) || originalExecutable.path.includes('\0') ||
         !/^[a-f0-9]{64}$/.test(originalExecutable.sha256) ||
@@ -113,7 +122,7 @@ export function createClaudeCheckpointSource(options: {
         originalExecutable.sha256 !== selectedExecutable.sha256)
       return hold();
     // This is the second and last explicit projection, not an unbounded freshness loop.
-    if (runtimeDigest(select()) !== runtimeDigest(selection)) return hold();
+    if (runtimeDigest(select(reference)) !== runtimeDigest(selection)) return hold();
     current();
     return Object.freeze({
       reference, request,
@@ -121,4 +130,30 @@ export function createClaudeCheckpointSource(options: {
       selectedExecutable: Object.freeze({ path: selectedExecutable.path, sha256: selectedExecutable.sha256 }),
     });
   };
+  // The selected source and its whole restore lineage never admitted an input, so neither the
+  // checkpoint nor any baseline behind it carries Host history (e.g. a lead resumed fresh and
+  // stopped again before its first turn). Every link's native session is returned so the
+  // provider also proves none of them has a transcript; any doubt keeps the original path.
+  const turnless = (reference: string, selected: OpenConfig): readonly string[] | undefined => {
+    try {
+      const { selection, sourceRecord } = validated(reference, selected);
+      const links = turnlessRuntimeLineage(sourceRecord, reference, options.readRuntime);
+      if (!links || runtimeDigest(select(reference)) !== runtimeDigest(selection)) return undefined;
+      const sessions = links.map(({ binding: link, reference: published }) => {
+        const opaque = options.readLineageCheckpoint(link, published);
+        const nativeSession =
+          opaque && typeof opaque === 'object'
+            ? (opaque as { nativeSession?: unknown }).nativeSession
+            : undefined;
+        if (typeof nativeSession !== 'string' || !nativeSession)
+          throw new RuntimeOwnerError('hold');
+        return nativeSession;
+      });
+      current();
+      return Object.freeze(sessions);
+    } catch {
+      return undefined;
+    }
+  };
+  return { read, turnless };
 }

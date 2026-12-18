@@ -26,23 +26,15 @@ import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeOpenPreparationContext, RuntimePreparedOpen } from '../runtime/contracts.js';
 import type { CapturedProviderCurrent } from '../team/TeamOwner.js';
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
-import type {
-  HostWindowsLaunch,
-  PreparedHostLauncher,
-} from '../owned-process/HostWindowsLaunch.js';
+import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
-import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { createHostPreparationTiming } from '../diagnostics/preparationTiming.js';
-
-export interface PreparedRuntimeMemberLaunch {
-  readonly entry: MemberEntry;
-  readonly launcher: PreparedHostLauncher;
-  readonly processOrigin: RuntimeSourceProcessOrigin | undefined;
-  assertCurrent(): void;
-}
+import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';
+import { prepareRetainedHostLauncher } from './prepareRetainedHostLauncher.js';
+import type { PreparedRuntimeMemberLaunch } from './prepareRetainedHostLauncher.js';
 
 export interface PreparedRuntimeMemberProvider {
   readonly entry: MemberEntry;
@@ -222,24 +214,35 @@ export function prepareRuntimeOpenCodeMember(
   };
   // True means the original pending Runtime was also checked by the Launch attempt guard.
   let assertReadinessOriginal: (joinRuntime?: true) => boolean = () => false;
+  const checkPreparation = () => {
+    assertCurrent();
+    const finishLaunch = timing?.beginAuthorityPart(2);
+    try {
+      if (
+        preparation.launch !== launchAdmission ||
+        preparation.assertLaunchAttempt !== assertLaunchAttempt ||
+        launchAdmission?.deadlineMs !== originalDeadlineMs
+      )
+        throw new RuntimeOwnerError('hold');
+      if (!assertReadinessOriginal(true)) preparation.assertCurrent();
+    } finally {
+      finishLaunch?.();
+    }
+  };
+  // Only the OpenCode preparation shares capture checks; a non-OpenCode member prepares only the
+  // retained Windows launcher, where every check stays physical (prepareRetainedHostLauncher.ts).
+  const shared = originalProfile.provider === 'opencode';
   const assertPreparationCurrent = () => {
     const finishTiming = timing?.beginAuthority();
     try {
-      return withVerificationPass(() => {
-        assertCurrent();
-        const finishLaunch = timing?.beginAuthorityPart(2);
-        try {
-          if (
-            preparation.launch !== launchAdmission ||
-            preparation.assertLaunchAttempt !== assertLaunchAttempt ||
-            launchAdmission?.deadlineMs !== originalDeadlineMs
-          )
-            throw new RuntimeOwnerError('hold');
-          if (!assertReadinessOriginal(true)) preparation.assertCurrent();
-        } finally {
-          finishLaunch?.();
-        }
-      });
+      // A retained launch loads its record before, inside and after the body of each Team fence
+      // this step opens. Inside one fence body those loads share one physical capture check;
+      // every other fence, the closing checks and the next step check again.
+      return withVerificationPass(() =>
+        shared
+          ? withOriginalCheckRegion(checkPreparation)
+          : withPhysicalOriginalChecks(checkPreparation)
+      );
     } finally {
       finishTiming?.();
     }
@@ -248,54 +251,17 @@ export function prepareRuntimeOpenCodeMember(
     deadlineMs?: number
   ): Promise<PreparedRuntimeMemberLaunch | undefined> => {
     if (!needsLauncher || !options.retainedWindowsLaunch || !sourceOriginal) return undefined;
-    assertPreparationCurrent();
-    sourceOriginal.assertCurrent();
-    const identity = options.captureFingerprintIdentity?.(
-      originalPairs.configurationIdentity?.fingerprintKdf
-    );
-    if (!identity) throw new RuntimeOwnerError('hold');
-    const selected = sourceOriginal.prepare(identity, assertPreparationCurrent);
-    preparation.retainSettlement(selected.settlement);
-    const [result, settlement] = await Promise.allSettled([selected.result, selected.settlement]);
-    if (settlement.status !== 'fulfilled' || !settlement.value.confirmed)
-      throw new RuntimeOwnerError('hold');
-    if (result.status !== 'fulfilled') throw result.reason;
-    assertPreparationCurrent();
-    result.value.assertCurrent();
-    const stable = () => {
-      assertCurrent();
-      sourceOriginal.assertCurrent();
-      result.value.assertCurrent();
-      identity.assertCurrent();
-    };
-    const flight = options.retainedWindowsLaunch.prepareLauncher({
-      identity,
-      assertOriginal: stable,
-      assertPreparing: assertPreparationCurrent,
-      ...(sourceOriginal.selection === undefined ? {} : { selection: sourceOriginal.selection }),
-      ...(deadlineMs === undefined ? {} : { parentDeadlineMs: deadlineMs }),
-    });
-    preparation.retainSettlement(flight.settlement);
-    const [prepared, settled] = await Promise.allSettled([flight.result, flight.settlement]);
-    if (settled.status !== 'fulfilled' || !settled.value.confirmed)
-      throw new RuntimeOwnerError('hold');
-    if (prepared.status !== 'fulfilled') throw prepared.reason;
-    assertPreparationCurrent();
-    stable();
-    const origin = result.value.readProcessOrigin();
-    prepared.value.assertProcessOrigin(origin);
-    const check = () => {
-      stable();
-      prepared.value.assertProcessOrigin(origin);
-      if (!isDeepStrictEqual(result.value.readProcessOrigin(), origin))
-        throw new RuntimeOwnerError('hold');
-    };
-    check();
-    return Object.freeze({
+    return prepareRetainedHostLauncher({
       entry,
-      launcher: prepared.value,
-      processOrigin: origin,
-      assertCurrent: check,
+      windowsLaunch: options.retainedWindowsLaunch,
+      source: sourceOriginal,
+      ...(deadlineMs === undefined ? {} : { deadlineMs }),
+      captureIdentity: () =>
+        options.captureFingerprintIdentity?.(originalPairs.configurationIdentity?.fingerprintKdf),
+      retainSettlement: (settlement) => preparation.retainSettlement(settlement),
+      assertCurrent,
+      assertPreparationCurrent,
+      ...(timing ? { timing } : {}),
     });
   };
   return (async () => {
@@ -305,13 +271,16 @@ export function prepareRuntimeOpenCodeMember(
       if (!launch) throw new RuntimeOwnerError('hold');
       assertPreparationCurrent();
       launch.assertCurrent();
+      timing?.mark('prepared', 'return');
+      // The closing checks run in a physical scope, as those of the OpenCode preparation below.
       return Object.freeze({
-        assertCurrent: launch.assertCurrent,
-        open: (next: OpenConfig, assertAllocation?: () => void) => {
-          launch.assertCurrent();
-          if (!isDeepStrictEqual(next, originalRequest)) throw new RuntimeOwnerError('conflict');
-          return open(next, assertAllocation, undefined, launch);
-        },
+        assertCurrent: () => withPhysicalOriginalChecks(launch.assertCurrent),
+        open: (next: OpenConfig, assertAllocation?: () => void) =>
+          withPhysicalOriginalChecks(() => {
+            launch.assertCurrent();
+            if (!isDeepStrictEqual(next, originalRequest)) throw new RuntimeOwnerError('conflict');
+            return open(next, assertAllocation, undefined, launch);
+          }),
       });
     }
     if (!management) throw new RuntimeOwnerError('hold');
@@ -554,18 +523,24 @@ export function prepareRuntimeOpenCodeMember(
     });
     assertPrepared();
     timing?.mark('prepared', 'return');
+    // The closing check before claim (RuntimeOpenPreparation.commit) and the synchronous start of
+    // the allocation check every load, even of a step that a prepared source retained and calls
+    // there. After its first await the allocation runs unscoped: a step then holds, because the
+    // Runtime check of a claimed pending refuses (RuntimeOpenPreparation.check).
     return Object.freeze({
-      assertCurrent: () => {
-        assertReadinessOriginal();
-        assertPrepared();
-        launchPreparation?.assertCurrent();
-      },
-      open: (next: OpenConfig, assertAllocation?: () => void) => {
-        assertPrepared();
-        if (!isDeepStrictEqual(next, originalRequest)) throw new RuntimeOwnerError('conflict');
-        launchPreparation?.assertCurrent();
-        return open(next, assertAllocation, captured, launchPreparation);
-      },
+      assertCurrent: () =>
+        withPhysicalOriginalChecks(() => {
+          assertReadinessOriginal();
+          assertPrepared();
+          launchPreparation?.assertCurrent();
+        }),
+      open: (next: OpenConfig, assertAllocation?: () => void) =>
+        withPhysicalOriginalChecks(() => {
+          assertPrepared();
+          if (!isDeepStrictEqual(next, originalRequest)) throw new RuntimeOwnerError('conflict');
+          launchPreparation?.assertCurrent();
+          return open(next, assertAllocation, captured, launchPreparation);
+        }),
     });
   })();
 }

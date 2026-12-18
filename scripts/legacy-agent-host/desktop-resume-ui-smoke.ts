@@ -16,7 +16,11 @@ import type { startNativeTeamModel } from '../../packages/legacy-agent-host/test
 import type { startCodexModel } from '../../packages/legacy-agent-host/tests/fixtures/native-codex-team/model.ts';
 import type { startOpenCodeModel } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 
-/** Observe one admitted Resume through its existing status action, without repeating admission. */
+const launchLabels = ['Launch team', 'Relaunch team'] as const;
+
+const admittedDialog = '[role="dialog"][data-host-launch-plan="resume"][data-host-launch-admitted="true"]';
+
+/** Observe one admitted Resume through its status action; a not yet admitted Launch is never clicked here. */
 export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
   assertOwnedRenderer(): void;
   step(value: Record<string, unknown>): void;
@@ -29,19 +33,18 @@ export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
   const ui = createDesktopUiControls(cdp, { assertOwnedRenderer: current, step: options.step });
   for (;;) {
     const phase = await ui.waitRead(`(() => {
-      const modes=[...document.querySelectorAll('[role="dialog"] #launch-continuation-mode')];
-      if(modes.length===0)return 'closed';
-      if(modes.length!==1)return null;
-      const dialog=modes[0].closest('[role="dialog"]');
-      const checks=[...dialog.querySelectorAll('button')]
-        .filter(button=>button.textContent.trim()==='Check Resume status');
-      return checks.length===1&&!checks[0].disabled?'query':null;
+      const dialogs=[...document.querySelectorAll('[role="dialog"][data-host-launch-plan]')];
+      if(dialogs.length===0)return 'closed';
+      if(dialogs.length!==1||dialogs[0].getAttribute('data-host-launch-plan')!=='resume'
+        ||dialogs[0].getAttribute('data-host-launch-admitted')!=='true')return null;
+      const launches=[...dialogs[0].querySelectorAll('button')]
+        .filter(button=>${JSON.stringify(launchLabels)}.includes(button.textContent.trim()));
+      return launches.length===1&&!launches[0].disabled?'query':null;
     })()`, 'Resume dialog closes after ready', deadline - Date.now(),
     value => value === 'closed' || value === 'query', { deadline });
     current();
     if (phase === 'closed') return;
-    await ui.click('[role="dialog"]:has(#launch-continuation-mode) button',
-      'check original Resume status', 'Check Resume status');
+    await ui.click(`${admittedDialog} button`, 'check original Resume status', launchLabels);
     current();
     await new Promise<void>(resolve => setTimeout(resolve, Math.min(100, deadline - Date.now())));
     current();
@@ -91,7 +94,7 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   assert.equal(evidence.mode, 'native-resume-ui');
   const steps: Record<string, unknown>[] = [];
   const proof: Record<string, unknown> = { status: 'INCOMPLETE', provider, phase: 'source-released', steps,
-    scope: 'Original Launch/Stop/reload/Resume checkpoint controls; same product launch, exact native history, ordinary Composer/Send and second Stop',
+    scope: 'Original Launch/Stop/reload/Launch continuing the latest checkpoint; same product launch, exact native history, ordinary Composer/Send and second Stop',
     excluded: ['vendor inference/authentication', 'multi-member Resume', 'legacy namespace import', 'full Stage1'] };
   evidence.resumeDialogProof = proof;
   const step = (value: Record<string, unknown>) => steps.push({ monotonicMs: Math.round(performance.now()), ...value });
@@ -167,16 +170,13 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
     nativeHistoryPath: originalCheckpoint.historyPath, nativeHistoryBytes: originalCheckpoint.history.length,
     nativeHistorySha256: originalCheckpoint.historySha256, priorRequestHistoryMarker: marker, launch: sourceLaunch, availability };
   proof.staticPredecessors = staticPredecessors;
-  await ui.scrollTo('[role="dialog"] #launch-continuation-mode', 'visible original Launch mode');
-  await ui.click('[role="dialog"] #launch-continuation-mode', 'open original Launch mode Combobox');
-  await ui.click('[role="option"][data-value="resume"][aria-disabled="false"]', 'select original Resume checkpoint');
-  await ui.waitRead(`document.querySelector('#launch-continuation-mode')?.textContent.trim()==='Resume checkpoint'`, 'Resume mode selected');
-  await ui.scrollTo('#resume-checkpoint-alice-id', 'visible explicit alice checkpoint');
-  await ui.click('#resume-checkpoint-alice-id', 'open original checkpoint Combobox');
-  const option = `[role="option"][data-value=${JSON.stringify(available.reference)}][aria-disabled="false"]`;
-  await ui.click(option, 'explicitly select the exact available original checkpoint');
-  await ui.waitRead(`document.querySelector('#resume-checkpoint-alice-id')?.textContent.trim()==='Saved checkpoint 1'`, 'explicit checkpoint retained');
-  await ui.scrollTo('[role="dialog"] button', 'visible original Resume submit', 'Resume selected checkpoints');
+  // Launch continues the latest saved checkpoint by itself; the dialog offers no checkpoint choice.
+  await ui.waitRead(`(() => { const d=document.querySelector('[role="dialog"][data-host-launch-plan]');
+    return d?.getAttribute('data-host-launch-plan')==='resume'&&!d.hasAttribute('data-host-launch-admitted'); })()`,
+  'Launch continues the latest checkpoint before any admission');
+  assert.equal(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #launch-continuation-mode, [role="dialog"] [id^="resume-checkpoint-"]'))`), false,
+    'Launch offers no checkpoint choice');
+  await ui.scrollTo('[role="dialog"][data-host-launch-plan="resume"] button', 'visible original Launch submit', launchLabels);
   let metadataObservation: ReturnType<typeof readDesktopNativeHostProcesses> | undefined;
   if (opencode) {
     assert.ok(options.metadataGlobal);
@@ -189,7 +189,7 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
     members: [{ memberId: 'alice-id', sourceGeneration: sourceBinding.generation, reference: available.reference }] };
   proof.phase = 'resume-submit-attempted';
   try {
-  await ui.click('[role="dialog"] button', 'original Resume submit exactly once', 'Resume selected checkpoints');
+  await ui.click('[role="dialog"][data-host-launch-plan="resume"] button', 'original Launch submit exactly once', launchLabels);
   await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
   const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;

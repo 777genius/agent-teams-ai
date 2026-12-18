@@ -17,6 +17,7 @@ import {
 import { Brain, Info, MessageSquare, Users, Wrench } from 'lucide-react';
 
 import { DEFAULT_CLAUDE_LOGS_FILTER } from '../claudeLogsFilterState';
+import { PartialHistoryStatus } from '../HostPartialHistoryStatus';
 
 import type { ClaudeLogsFilterState } from '../claudeLogsFilterState';
 import type { ClaudeLogsViewerState } from '../CliLogsRichView';
@@ -319,18 +320,20 @@ export const HostMemberActivityLog = ({
       }}
       className="rounded-md border border-[var(--color-border)] text-xs"
     >
-      <CollapsibleTrigger className="w-full px-3 py-2 text-left">
-        {log.memberName || 'Task'} · Captured runtime activity{' '}
-        {log.generation ? '· generation ' + log.generation : ''}
-        <span className="ml-2 text-[var(--color-text-muted)]">
-          {log.messageCount} observed messages · timestamps unavailable
-        </span>
+      <CollapsibleTrigger
+        className="flex w-full items-center gap-2 px-3 py-2 text-left"
+        data-host-log-member={log.memberName}
+        data-host-log-generation={log.generation || undefined}
+      >
+        <span className="truncate">{log.memberName || 'Task'}</span>
+        {log.messageCount > 0 && (
+          <span className="flex items-center gap-0.5 text-[var(--color-text-muted)]">
+            <MessageSquare size={9} />
+            {log.messageCount}
+          </span>
+        )}
       </CollapsibleTrigger>
-      {gaps.length > 0 && (
-        <p role="status" className="px-3 pb-2 text-amber-500">
-          Partial activity: {gaps.join('; ')}
-        </p>
-      )}
+      {gaps.length > 0 && <PartialHistoryStatus gaps={gaps} className="px-3 pb-2 text-amber-500" />}
       <CollapsibleContent className="space-y-2 border-t border-[var(--color-border)] p-3">
         {visible.map((event) => {
           const child = childKey(event);
@@ -344,9 +347,7 @@ export const HostMemberActivityLog = ({
                 icon={<Users size={16} />}
                 label="Subagent"
                 summary={
-                  event.data.kind === 'subagent'
-                    ? (event.data.childId ?? event.data.reason ?? 'Unknown attribution')
-                    : undefined
+                  event.data.kind === 'subagent' ? (event.data.childId ?? undefined) : undefined
                 }
                 isExpanded={state.expandedSubagentIds.has(key)}
                 onClick={() =>
@@ -365,7 +366,7 @@ export const HostMemberActivityLog = ({
           <p>
             {log.events.length
               ? teamText('claudeLogs.noMatchingLogs')
-              : 'No retained content facts are available.'}
+              : teamText('claudeLogs.noLogsYet')}
           </p>
         )}
       </CollapsibleContent>

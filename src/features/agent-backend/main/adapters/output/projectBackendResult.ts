@@ -25,7 +25,7 @@ import {
   projectLaunchConfiguration,
   projectLaunchModelConfiguration,
 } from './projectLaunchConfiguration';
-import { projectLaunchModelProbe } from './projectLaunchModelProbe';
+import { projectLaunchModelProbe, projectLaunchModelProbeStatus } from './projectLaunchModelProbe';
 import { projectLaunchRestorations } from './projectLaunchRestorations';
 import { projectLaunchSnapshot } from './projectLaunchSnapshot';
 import { projectLeadObservation } from './projectLeadObservation';
@@ -317,6 +317,7 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
   if (source.diagnostic !== undefined)
     result.diagnostic = oneOf(source.diagnostic, [
       'open-unknown',
+      'open-refused',
       'observe-ended',
       'observe-failed',
       'readiness-unavailable',
@@ -446,6 +447,8 @@ export function projectBackendResult(
       ok: true,
       value: projectLaunchModelConfiguration(source.value, request.payload.projectPath),
     };
+  if (request.operation === 'team.launch.probe.status')
+    return { ok: true, value: projectLaunchModelProbeStatus(source.value, request) };
   if (request.operation.startsWith('team.launch.probe.'))
     return { ok: true, value: projectLaunchModelProbe(source.value, request) };
   if (isMemberActionRequest(request))

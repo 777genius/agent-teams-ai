@@ -605,9 +605,9 @@ test('postmerge metadata normalization refuses executed native work and missing 
   for (const change of ['executed job', 'job identity', 'missing gate', 'duplicate gate', 'executed gate']) {
     const data = metadataFixture();
     const rows = metadataJobs(data);
-    const native = rows.find((item) => item.name === 'Retained OpenCode V1 and Host V2 original Desktop')!;
+    const native = rows.find((item) => item.name === 'Host OpenCode V1 and V2 source selection Desktop')!;
     const steps = rows.find((item) => item.name === 'Metadata CI result')!.steps as JsonObject[];
-    const index = steps.findIndex((step) => step.name === 'Require selected retained V1 and Host V2 native Desktop qualification');
+    const index = steps.findIndex((step) => step.name === 'Require selected Host OpenCode source selection Desktop qualification');
     if (change === 'executed job') native.conclusion = 'success';
     if (change === 'job identity') native.run_attempt = 2;
     if (change === 'missing gate') steps.splice(index, 1);

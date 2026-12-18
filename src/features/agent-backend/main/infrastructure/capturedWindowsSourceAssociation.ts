@@ -9,6 +9,7 @@ import {
 } from '@agent-teams/legacy-agent-host/owned-process';
 
 import { createLogger } from '../../../../shared/utils/logger';
+import { readStackFunctionNames } from '../../../../shared/utils/stackFunctionNames';
 
 import type {
   CapturedHostFingerprintIdentity,
@@ -266,6 +267,8 @@ type SourceCheckSite =
   | 'host-header'
   | 'source-material'
   | 'prepared-references';
+/** Stack frames inspected for one guard category. */
+const MAX_SITE_FRAMES = 32;
 /** SourceRefusal contains only fixed comparison results, never private source material or raw errors. */
 type SourceRefusal =
   | {
@@ -274,6 +277,19 @@ type SourceRefusal =
       code: 'held' | 'unknown'; // normalized source refusal code
       /** Current retained recipe count, or null when the size lies outside the closed diagnostic bound. */
       recipeCount: number | null;
+    }
+  | {
+      stage: 'selection'; // no single original profile for a selected launcher source
+      provider: 'claude' | 'codex' | 'opencode'; // selected source provider
+      selectionKind: 'management-source' | 'runtime-source'; // selected source slot kind
+      providerProfiles: number; // original profiles of the selected provider
+      executableProfiles: number; // of those, profiles with the selected executable digest
+      matches: number; // of those, profiles accepted by the selection relation
+      sourceMatches: boolean | null; // first candidate: selected source id and revision
+      indexMatches: boolean | null; // first candidate: association slot index
+      contextMatches: boolean | null; // first management candidate: raw equals current slot
+      seedMatches: boolean | null; // first management candidate: raw equals selected seed
+      seedFields: string[]; // differing top-level schema field names, never values
     }
   | {
       stage: 'association'; // original association refusal
@@ -301,6 +317,64 @@ function observeSourceRefusal(value: SourceRefusal): void {
   } catch {
     // Logging follows a refused guard; it cannot admit work or replace the original exception.
   }
+}
+
+/**
+ * selectWindowsSourceOriginal keeps the original rule: exactly one profile with the
+ * selected provider and executable digest that the selection relation accepts. A miss
+ * reports only counts, closed relations and differing schema field names.
+ */
+export function selectWindowsSourceOriginal<T extends Original>(
+  profiles: readonly T[],
+  context: RuntimeSourceProcessContext,
+  selected: RetainedRuntimeSourceSelection,
+  selection: HostLauncherSourceSelection
+): T {
+  const { seed, record } = selected;
+  const executable = profiles.filter(
+    (profile) =>
+      profile.provider === seed.provider && profile.executable.sha256 === seed.executable.sha256
+  );
+  const matches = executable.filter((profile) =>
+    matchesWindowsSourceSelection(context, selected, profile, selection)
+  );
+  if (matches.length === 1) return matches[0];
+  try {
+    const association = executable[0]?.association;
+    const management = association?.kind === 'management' ? association : undefined;
+    const raw: Record<string, unknown> | undefined = management?.raw;
+    const original: Record<string, unknown> = seed;
+    const count = (value: number) => Math.min(value, 256);
+    observeSourceRefusal({
+      stage: 'selection',
+      provider: seed.provider,
+      selectionKind: selection.kind,
+      providerProfiles: count(
+        profiles.filter((profile) => profile.provider === seed.provider).length
+      ),
+      executableProfiles: count(executable.length),
+      matches: count(matches.length),
+      sourceMatches: association
+        ? selection.sourceId === record.grant.targetId && selection.revision === record.revision
+        : null,
+      indexMatches: association ? association.index === selection.index : null,
+      contextMatches: management
+        ? isDeepStrictEqual(management.raw, context.management?.[management.index])
+        : null,
+      seedMatches: raw ? isDeepStrictEqual(raw, original) : null,
+      seedFields: raw
+        ? [...new Set([...Object.keys(raw), ...Object.keys(original)])]
+            .filter(
+              (key) => /^[A-Za-z]{1,32}$/.test(key) && !isDeepStrictEqual(raw[key], original[key])
+            )
+            .sort()
+            .slice(0, 16)
+        : [],
+    });
+  } catch {
+    // A failed projection cannot replace the original refusal below.
+  }
+  throw new Error('Captured Main source custody unavailable');
 }
 
 /**
@@ -352,15 +426,7 @@ export function observeWindowsSourceSelection(run: () => unknown, recipeCount: n
   } catch (error) {
     let checkSite: SourceCheckSite = 'unknown';
     try {
-      const frames =
-        error instanceof Error
-          ? (error.stack ?? '')
-              .split('\n')
-              .slice(1)
-              .map(
-                (line) => /^\s*at (?:async )?([A-Za-z_$][\w.$<>]*)\s*(?:\(|$)/.exec(line)?.[1] ?? ''
-              )
-          : [];
+      const frames = readStackFunctionNames(error, MAX_SITE_FRAMES);
       if (
         frames.some((frame) =>
           /(?:^|[.$])(?:candidateIdentity|candidateCurrent)(?:[$\d_]+)?$/.test(frame)

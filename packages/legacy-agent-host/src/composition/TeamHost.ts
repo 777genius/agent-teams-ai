@@ -39,10 +39,10 @@ import { FileTeamRegistryStore } from '../adapters/team-registry/FileTeamRegistr
 import { TeamRegistry } from '../team-registry/TeamRegistry.js';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
 import { createHostServer } from '../index.js';
-import { installRuntimeSourceAuthority } from './readProfile.js';
+import { captureTeamHostSourceInstallation, installRuntimeSourceAuthority } from './readProfile.js';
 import type { HostSourceInstallation } from './readProfile.js';
 import { TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../contracts.js';
-import { TeamOwnerError } from '../team/contracts.js';
+import { AUTONOMOUS_GOAL_MAX_ATTEMPTS, TeamOwnerError } from '../team/contracts.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { RuntimeTeamCoordinator } from './RuntimeTeamCoordinator.js';
@@ -95,7 +95,7 @@ export function createTeamHost(
     promptSuggestionProviders?: readonly PromptSuggestionProvider[];
     reviewFlowDefaultsDirectory?: string;
   },
-  sourceInstallation?: HostSourceInstallation
+  sourceInstallation: HostSourceInstallation | undefined = captureTeamHostSourceInstallation(streams)
 ): HostServer {
   const profile = structuredClone(teamHostProfileSchema.parse(rawProfile));
   composition ??= captureTeamHostStartupOptions(streams);
@@ -462,9 +462,9 @@ export function createTeamHost(
               .strictObject({
                 goalId: id,
                 expectedRevision: z.number().int().positive(),
-                action: z.enum(['stop', 'resume', 'extend']),
+                action: z.enum(['stop', 'resume', 'extend', 'close']),
                 deadlineAt: z.string().optional(),
-                attemptLimit: z.number().int().min(1).max(1000).optional(),
+                attemptLimit: z.number().int().min(1).max(AUTONOMOUS_GOAL_MAX_ATTEMPTS).optional(),
               })
               .parse(input.payload);
             const control = {
@@ -478,8 +478,7 @@ export function createTeamHost(
             const value = selected.owner.goals.control(
               profile.principalId,
               control,
-              payload.action === 'resume' &&
-                !!runtime?.goalReadyForResume(selected.definition.binding.teamId)
+              !!runtime?.goalReadyFor(selected.definition.binding.teamId, payload.action, selected.owner.goals)
             );
             runtime?.kick();
             return { ok: true, value: json(value) };

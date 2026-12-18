@@ -4,8 +4,12 @@ import { constants } from 'node:fs';
 import { lstat, open, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseManagedPreferences } from '../../src/features/runtime-provider-management/core/domain/managedProviderPreferences.ts';
-import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import {
+  decodeRuntimeSourceIndex,
+  mixedRuntimeSourceIndexSchema,
+} from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
+import { protectedRuntimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
@@ -14,6 +18,7 @@ import { captureDesktopNativeExecutable, selectedDesktopRuntime } from './deskto
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { replace } from './desktop-mixed-dialog-settings.ts';
 import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { OPENCODE_SETTINGS_MODELS_TAB, waitOpenCodeProjectScopeReady, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { StoredModelProbe } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -115,27 +120,18 @@ async function journal(root: string, settled = false) {
 
 async function sourceIndex(root: string) {
   const file = (await snapshot(join(root, 'hoststore/runtime-sources/index.json'), 8 * 1024 * 1024))!;
-  const { digest, ...body } = file.value;
-  assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']);
-  assert.equal(body.schemaVersion, 1);
-  assert.equal(digest, runtimeDigest(body));
-  assert.ok(Array.isArray(body.records) && body.records.length <= 1024);
-  assert.ok(Array.isArray(body.current) && body.current.length <= 256);
-  const records = body.records.map(value => runtimeSourceRecordSchema.parse(value));
-  assert.equal(new Set(records.map(row => row.revision)).size, records.length);
-  assert.equal(new Set(records.map(row => row.commandId)).size, records.length);
-  for (const { revision, ...selection } of records) assert.equal(revision, runtimeDigest(selection));
-  const current = body.current.map(object);
-  assert.equal(new Set(current.map(row => row.sourceId)).size, current.length);
-  for (const pointer of current) {
-    assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
-    const selected = records.filter(row => row.revision === pointer.revision);
-    assert.equal(selected.length, 1);
-    assert.equal(selected[0]!.grant.targetId, pointer.sourceId);
-    assert.equal(selected[0]!.commandId, pointer.commandId);
-  }
+  // The Host decoder owns digest, row schemas, revision graph and current pointers. Desktop
+  // OpenCode grants carry source authority, so the Host writes only its mixed generation here.
+  const { records, current } = mixedRuntimeSourceIndexSchema.parse(decodeRuntimeSourceIndex(file.value).value);
   return { sha256: file.sha256, records, current };
 }
+
+/** Desktop OpenCode Settings and Launch bind only the protected rows the Host publishes for them. */
+const protectedDesktopSource = (record: RuntimeSourceRecord, label: string) => {
+  const parsed = protectedRuntimeSourceRecordSchema.safeParse(record);
+  assert.ok(parsed.success, label + ' is a protected Host source');
+  assert.deepEqual(parsed.data.grant.sourceAuthority, { version: 1, kind: 'desktop' }, label + ' has Desktop authority');
+};
 
 /** Extends the original mixed journey. Settings queries never become business input allowance. */
 export async function createMixedProviderSettingsProof(options: {
@@ -247,6 +243,7 @@ export async function createMixedProviderSettingsProof(options: {
       receipt.profileId === 'runtime-source:' + row.revision &&
       receipt.configRevision === 'runtime-source:' + row.revision);
     assert.equal(selected.length, 1, 'probe belongs to its original retained source');
+    protectedDesktopSource(selected[0]!, label + ' source');
     assert.equal(selected[0]!.grant.runtimeId, 'opencode');
     assert.equal(selected[0]!.grant.projectPath, step === 'global-default' ? null : join(root, 'workspace'),
       'global defaults use the global binding; project checks retain the explicitly selected workspace');
@@ -261,9 +258,8 @@ export async function createMixedProviderSettingsProof(options: {
       modelId: receipt.modelId, phase: receipt.phase, resourceHeld: receipt.resourceHeld });
   };
   const modelsTab = async (ui: Controls) => {
-    const selector = '[role="dialog"] [role="tab"][id$="-trigger-models"]';
-    await ui.scrollTo(selector, 'original Models tab');
-    await ui.click(selector, 'original Models tab');
+    await ui.scrollTo(OPENCODE_SETTINGS_MODELS_TAB, 'original Models tab');
+    await ui.click(OPENCODE_SETTINGS_MODELS_TAB, 'original Models tab');
     await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] [data-testid="opencode-default-inheritance"]'))`,
       'original default inheritance card');
   };
@@ -274,6 +270,7 @@ export async function createMixedProviderSettingsProof(options: {
     await ui.click('[role="option"]', 'select original TEST project', name);
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(selector)})?.textContent.trim()===${desktopJsLiteral(name)}`,
       'original project context retained');
+    await waitOpenCodeProjectScopeReady(ui, name);
   };
   const defaultId = (ui: Controls, type: 'base' | 'project', model: string) => ui.waitRead(
     `(document.querySelector('[role="dialog"] [data-testid="opencode-default-${type}-model-id"]') ??
@@ -309,6 +306,7 @@ export async function createMixedProviderSettingsProof(options: {
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage');
     await ui.click(manage, 'original OpenCode Manage');
+    await waitOpenCodeSettingsReady(ui, OPENCODE_SETTINGS_MODELS_TAB, 'original OpenCode settings ready');
     await modelsTab(ui);
     await selectProject(ui, 'workspace');
     await choose(cdp, ui, 'global');
@@ -482,6 +480,7 @@ export async function createMixedProviderSettingsProof(options: {
       row.grant.targetId === reference![0]!.sourceId);
     assert.equal(selected.length, 1);
     const original: RuntimeSourceRecord = selected[0]!;
+    protectedDesktopSource(original, 'Launch recipe source');
     assert.equal(original.grant.projectPath, join(root, 'workspace'));
     assert.equal(original.grant.runtimeId, 'opencode');
     assert.deepEqual(original.candidate.openCodePreferences, {

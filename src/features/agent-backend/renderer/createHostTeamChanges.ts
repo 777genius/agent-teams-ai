@@ -48,6 +48,11 @@ export function createHostTeamChanges(options: {
   let allProgressHints = 0;
   const progressHints = new Map<string, number>();
   const hintsFor = (handleId: string) => `${allProgressHints}:${progressHints.get(handleId) ?? 0}`;
+  // A read already in flight sees the changed hints and does not start a new idle wait.
+  const expediteAll = (): void => {
+    allProgressHints++;
+    progressIdleUntil.clear();
+  };
   const conversationSignatures = new Map<string, string>();
   const hasListeners = () => listeners.size > 0 || progressListeners.size > 0;
   const cursors = new Map<string, string>();
@@ -326,10 +331,8 @@ export function createHostTeamChanges(options: {
   return {
     /** A launch may have started: the next cycle reads its configuration without the idle wait. */
     expedite(handleId?: string): void {
-      if (handleId === undefined) {
-        allProgressHints++;
-        progressIdleUntil.clear();
-      } else {
+      if (handleId === undefined) expediteAll();
+      else {
         progressHints.set(handleId, (progressHints.get(handleId) ?? 0) + 1);
         progressIdleUntil.delete(handleId);
       }
@@ -338,9 +341,10 @@ export function createHostTeamChanges(options: {
       const token = Symbol();
       progressListeners.set(token, listener);
       // Only this subscriber is rehydrated: the running cycle, Team change subscribers and the
-      // other progress subscribers are untouched. Idle handles are read again for its first view.
+      // other progress subscribers are untouched. Idle handles are read again for its first view,
+      // including a handle whose configuration read was already running when it joined.
       progressJoining.add(token);
-      progressIdleUntil.clear();
+      expediteAll();
       startIfNeeded();
       let disposed = false;
       return () => {

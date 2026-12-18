@@ -380,15 +380,17 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
   function captureLaunchModelProbe(
     teamId: string,
     input: TeamModelProbeSelection,
-    action: 'start' | 'read' | 'cancel',
+    action: 'start' | 'read' | 'cancel' | 'status',
     assertPreparationCurrent?: () => void
   ) {
+    // A waiting status takes only the cleanup locator, never initialization or a fresh selection.
+    const captureAction = action === 'status' ? 'cancel' : action;
     const selected = structuredClone(input);
     const capturedTeam = context.capturedTeams.get(teamId),
       launch = context.launches.get(teamId);
     let pending: Promise<Awaited<ReturnType<typeof captureRuntimeTeamModelProbeSelection>>> | undefined = undefined;
     const run = async () => {
-      if (action !== 'cancel') {
+      if (captureAction !== 'cancel') {
         await context.initialize();
         context.assertAvailable(teamId);
       }
@@ -406,7 +408,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
           initialRuntimeEditable: () => context.initialRuntimeEditable(teamId, pending),
           assertCurrent: () => {
             context.options.assertWriter();
-            if (action !== 'cancel') {
+            if (captureAction !== 'cancel') {
               context.assertAvailable(teamId);
               if (
                 context.capturedTeams.get(teamId) !== capturedTeam ||
@@ -419,7 +421,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
         },
         teamId,
         selected,
-        action
+        captureAction
       );
     };
     pending = context.trackOpening(run, {

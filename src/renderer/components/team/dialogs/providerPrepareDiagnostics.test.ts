@@ -210,4 +210,52 @@ describe('runProviderPrepareDiagnostics', () => {
       experimentalOverrideAvailable: true,
     });
   });
+
+  describe('captured Launch proof', () => {
+    const modelId = 'TEST-provider/remote-model';
+    const capturedTeamReadiness = {
+      handleId: 'TEST-handle',
+      preparationId: 'TEST-preparation',
+      launchId: 'TEST-launch',
+      rosterRevision: 'TEST-roster',
+      selectionSignature: 'TEST-signature',
+      expiresAt: Date.now() + 60_000,
+    };
+    const run = (prepared: TeamProvisioningPrepareResult) => {
+      const prepareProvisioning = vi.fn(async () => prepared);
+      return runProviderPrepareDiagnostics({
+        cwd: '/workspace/test-project',
+        providerId: 'opencode',
+        selectedModelIds: [modelId],
+        prepareProvisioning,
+      }).then((result) => ({ result, prepareProvisioning }));
+    };
+
+    it('never turns a proof on a result that is not ready into a verified model', async () => {
+      const { result } = await run({
+        ready: false,
+        message: 'The requested model is not available.',
+        capturedTeamReadiness,
+      });
+      expect(result.modelResultsById[modelId]?.status).toBe('failed');
+      expect(result.status).toBe('failed');
+      expect(result.capturedTeamReadiness).toBeUndefined();
+    });
+
+    it('keeps a model warning visible next to a proof', async () => {
+      const { result, prepareProvisioning } = await run({
+        ready: true,
+        message: '',
+        details: [`Selected model ${modelId} could not be verified. TEST warning.`],
+        capturedTeamReadiness,
+      });
+      expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+      expect(result.modelResultsById[modelId]).toMatchObject({
+        status: 'notes',
+        line: expect.stringContaining('check failed'),
+      });
+      expect(result.warnings).toEqual([result.modelResultsById[modelId]?.line]);
+      expect(result.capturedTeamReadiness).toBeUndefined();
+    });
+  });
 });

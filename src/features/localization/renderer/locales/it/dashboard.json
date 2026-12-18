@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "La configurazione di OpenCode V2 manca o è danneggiata, quindi i team non possono avviarsi. Nella sezione OpenCode fai clic su «Finish OpenCode V2 setup» o «Reinstall V2 support», poi riavvia l'app. I tuoi team non sono interessati.",
+      "accountSettingsChanged": "I tuoi account dei provider sono cambiati dopo la configurazione di questi team, quindi non possono avviarsi. Accedi di nuovo con gli account usati prima, poi riavvia l'app. I tuoi team non sono interessati.",
+      "missingComponents": "Mancano alcuni file dell'app, quindi i team non possono avviarsi. Scarica e installa l'ultima versione dell'app. I tuoi team non sono interessati.",
+      "preparationFailed": "I team non sono riusciti ad avviarsi. Riavvia l'app per riprovare. I tuoi team non sono interessati.",
+      "downloadApp": "Scarica l'ultima versione",
+      "restartApp": "Riavvia l'app",
+      "restarting": "Riavvio…",
+      "restartFailed": "Impossibile riavviare l'app. Chiudila e riaprila."
+    },
     "actions": {
       "alreadyLoggedIn": "Hai già effettuato l'accesso?",
       "becomeSponsor": "Diventa sponsor",

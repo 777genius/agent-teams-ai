@@ -1,0 +1,67 @@
+{
+  "sourceBase": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "sourceBranch": "review/opencode-catalog-activation-20261123",
+  "patches": [
+    {
+      "file": "producer-reason.patch",
+      "sha256": "b587a7d0deacac3faffce6dd5a2e6cb0ac7d9fa9dfa976347f81a45a831cca80"
+    },
+    {
+      "file": "assistant-predicate-producer.patch",
+      "sha256": "5ae0bf9f2f0da9b4fa60d4d9c757c03ecdd81176c33da63db1320c858d0a868a"
+    },
+    {
+      "file": "provider-v1-payment-refusal.patch",
+      "sha256": "f54d412969bcd3817989f70a75af58e9aff015f4616a2f24c61b0cad9c7401fd"
+    },
+    {
+      "file": "provider-v1-socket-read.patch",
+      "sha256": "9485b0a1237e6a8de27b7f6222d45cd6ac53376e79cb847961e06639ea9f0ede"
+    },
+    {
+      "file": "provider-v1-close-proof.patch",
+      "sha256": "1a9edc99969a3ec1f7f3561256a9dbcbf98af7b6942733e7ef457d8c81f14e4b"
+    },
+    {
+      "file": "provider-v1-observation-read-timeout.patch",
+      "sha256": "bd9ebaa3f940c723850cf205531896f83d260d380f0318ee650843e75f986f0c"
+    },
+    {
+      "file": "provider-v1-stale-socket-read.patch",
+      "sha256": "368faba9a20e118f72a9e1acbd4324b367ca5eac4ecfc983f110c43f53bcde15"
+    }
+  ],
+  "artifactSha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd",
+  "qualification": "pnpm check passed on linux-x64 Node24.21.0/pnpm11.18.0: both builds/typechecks,651 source tests,contracts and provider packed-consumers1/1. The provider packed-consumer retained this exact normal-packed archive. stale-socket-read, client-read-recovery and v1-wire-recovery also passed on linux-x64 Node26.12.1; stale-socket-read passed 10/10 on linux-x64 Node24.21.0 sharing one core with a busy loop and 10/10 on darwin-arm64 Node26.11.0, and failed on the six-patch base on both",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.18.0"
+  },
+  "sourceManifestSha256": "7cb40c97093f11cbf5ed78e61fd807a80255b25677c02bf840b7d49fcfe63e25",
+  "packages": {
+    "provider-implementations": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "sha256": "8adac8b1fa51828747274d66b31731304552fb6b6816a7b4c569de6228c843fd",
+      "bytes": 198436
+    }
+  },
+  "payloadDelta": [
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.js"
+  ],
+  "supersedes": {
+    "directory": "v1-read-timeout-bd7483eb",
+    "artifactSha256": "bd7483eba6479f5824c4c3552c90a7e5b326e19c79f9db8321094674c68da3f5"
+  },
+  "sourceReplay": {
+    "matchedTrackedFiles": 279,
+    "mismatches": []
+  },
+  "observedAt": "2026-12-17T21:55:00+00:00"
+}

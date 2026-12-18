@@ -1,5 +1,7 @@
 // @vitest-environment node
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs, {
   existsSync,
   mkdirSync,
@@ -9,6 +11,7 @@ import fs, {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -25,14 +28,15 @@ import { createFilesystemTeamOwner } from '@agent-teams/legacy-agent-host/team/f
 import Database from 'better-sqlite3-node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { retainedLegacySourceOperationKey } from '../../../src/features/agent-backend/main/infrastructure/RetainedLegacyRuntimeScope';
 import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
 import {
   createLegacyStoppedTeamSource,
   LegacyStoppedImportHold,
 } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
-import { createRetainedLegacyOpenDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createRetainedLegacyOpenDiagnostic';
-import { readLegacyStoppedNativeCustody } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
+import {
+  readLegacyStoppedNativeCustody,
+  readLegacyStoppedSourceBoundary,
+} from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { prepareStoppedLegacyImport } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/prepareStoppedLegacyImport';
 import { ApplicationCommandRunner } from '../../../src/features/application-command-ledger';
 import { InternalStorageBackendSelector } from '../../../src/features/internal-storage/main/composition/InternalStorageBackendSelector';
@@ -54,7 +58,6 @@ import { TaskBoardCommandFacade } from '../../../src/features/task-board-command
 import { createDesktopAutomaticWorkSyncAdmission } from '../../../src/main/composition/createDesktopStoppedImportContext';
 import { createLegacySourceWriteAdmissionPolicy } from '../../../src/main/composition/legacySourceWriteAdmission';
 import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
-import { withOriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import { isLegacySavedTeamProductRecords } from '../../../src/main/services/team/LegacySavedTeamNativeIdentity';
 import {
   captureLegacyNativeStop,
@@ -81,16 +84,33 @@ import {
 import { InProcessGateway } from '../internal-storage/helpers/InProcessGateway';
 
 import type { StoppedImportPrepareObservation } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createStoppedImportDiagnostic';
-import type { RetainedLegacyOpenDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract';
 import type {
   ApplicationCommandLedgerRecord,
   ApplicationCommandLedgerStore,
 } from '../../../src/features/application-command-ledger';
 import type { ServiceContext } from '../../../src/main/services/infrastructure/ServiceContext';
-import type { OriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import type { ChildProcess } from 'node:child_process';
 
 const paths = vi.hoisted(() => ({ root: '/TEST-unconfigured-stopped-import' }));
+const workSyncCensus = vi.hoisted(() => ({ fail: undefined as (() => never) | undefined }));
+vi.mock(
+  '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus',
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import('../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus')
+      >();
+    return {
+      ...original,
+      readLegacyEmptyWorkSyncCensus: (
+        ...args: Parameters<typeof original.readLegacyEmptyWorkSyncCensus>
+      ) =>
+        workSyncCensus.fail
+          ? workSyncCensus.fail()
+          : original.readLegacyEmptyWorkSyncCensus(...args),
+    };
+  }
+);
 vi.mock('@main/utils/pathDecoder', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/utils/pathDecoder')>()),
   getClaudeBasePath: () => join(paths.root, 'claude'),
@@ -934,32 +954,6 @@ describe('actual legacy source owners and existing fences', () => {
     } finally { read.mockRestore(); await f.dispose(); }
   });
 
-  it('retains only the current exact physical original scope for a captured roster descendant', async () => {
-    const f = await automaticWorkSyncFixture();
-    let live = true;
-    const source = captureLegacyStoppedSource(f.teamName, 'local', () => live);
-    const scope = {
-      teamName: f.teamName, sourceKey: retainedLegacySourceOperationKey(source), operation: 'roster',
-      assertCurrent: () => { if (!source.isCurrent()) throw new Error('TEST original scope lost'); },
-    } as OriginalRuntimeScope;
-    try {
-      withOriginalRuntimeScope(scope, () => {
-        expect(f.allow(f.teamName)).toBe(true);
-        expect(f.allow('TEST-other-team')).toBe(false);
-        f.notify();
-      });
-      await f.drain();
-      f.expectConfigEventDrained();
-      withOriginalRuntimeScope({ ...scope, sourceKey: 'TEST-foreign-source' }, () => {
-        expect(f.allow(f.teamName)).toBe(false);
-      });
-      withOriginalRuntimeScope(scope, () => {
-        live = false;
-        expect(f.allow(f.teamName)).toBe(false);
-      });
-    } finally { await f.dispose(); }
-  });
-
   it('keeps explicit refresh persistence and its existing import HOLD while ignoring later automatic events', async () => {
     const f = await automaticWorkSyncFixture();
     try {
@@ -1234,27 +1228,7 @@ describe('actual legacy source owners and existing fences', () => {
       expect(error).toBeInstanceOf(LegacyStoppedImportHold);
       expect(error).toMatchObject({ reason: 'source-unreadable', message: 'source-unreadable' });
       expect(Object.hasOwn(error as object, 'sourceBoundary')).toBe(false);
-      const sink = vi.fn<(observation: RetainedLegacyOpenDiagnostic) => unknown>();
-      const observe = createRetainedLegacyOpenDiagnostic(
-        { action: 'open', teamName: f.teamName, intentId: 'TEST-original-source-once' },
-        1234,
-        sink
-      );
-      observe.remember('coordinator-admission', error);
-      expect(sink).not.toHaveBeenCalled();
-      const result = { ok: false, reason: 'not-eligible', outcome: 'not-dispatched' };
-      observe.finish('coordinator-admission', result);
-      expect(sink).toHaveBeenCalledExactlyOnceWith({
-        v: 1,
-        mainPid: 1234,
-        operationHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-        phase: 'coordinator-admission',
-        category: 'source-unreadable',
-        outcome: 'not-dispatched',
-        sourceBoundary,
-      });
-      expect(JSON.stringify(sink.mock.calls)).not.toContain('TEST-private');
-      expect(result).toEqual({ ok: false, reason: 'not-eligible', outcome: 'not-dispatched' });
+      expect(readLegacyStoppedSourceBoundary(error)).toBe(sourceBoundary);
       expect(readFileSync(join(f.team, file), 'utf8')).toBe(contents);
     }
   });
@@ -1265,36 +1239,17 @@ describe('actual legacy source owners and existing fences', () => {
     const notifications = vi
       .spyOn(f.data, 'readStoppedTeamImportNotificationFacts')
       .mockRejectedValue(original);
-    const observe = (error: unknown) => {
-      const sink = vi.fn<(observation: RetainedLegacyOpenDiagnostic) => unknown>();
-      const diagnostic = createRetainedLegacyOpenDiagnostic(
-        { action: 'open', teamName: f.teamName, intentId: 'TEST-original-source-once' },
-        1234,
-        sink
-      );
-      diagnostic.remember('coordinator-admission', error);
-      diagnostic.finish('coordinator-admission', {
-        ok: false,
-        reason: 'not-eligible',
-        outcome: 'not-dispatched',
-      });
-      return sink.mock.calls[0]![0];
-    };
     try {
       const first = await f.source
         .fenced(() => f.source.describe())
         .catch((error: unknown) => error);
       expect(first).toBe(original);
-      const firstObservation = observe(first);
-      expect(firstObservation).toMatchObject({ sourceBoundary: 'notification-facts' });
+      expect(readLegacyStoppedSourceBoundary(first)).toBe('notification-facts');
       const second = await f.source
         .fenced(() => f.source.describe())
         .catch((error: unknown) => error);
       expect(second).toBe(original);
-      expect(observe(second)).not.toHaveProperty('sourceBoundary');
-      expect(observe(first)).not.toHaveProperty('sourceBoundary');
-      expect(firstObservation).toMatchObject({ sourceBoundary: 'notification-facts' });
-      expect(Object.isFrozen(firstObservation)).toBe(true);
+      expect(readLegacyStoppedSourceBoundary(second)).toBeUndefined();
       expect(notifications).toHaveBeenCalledTimes(2);
       expect(Object.hasOwn(original, 'sourceBoundary')).toBe(false);
     } finally {
@@ -2174,4 +2129,86 @@ describe('actual legacy source owners and existing fences', () => {
     f.revoke();
     await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-changed' });
   });
+  it.runIf(process.platform !== 'win32')(
+    'imports a team stopped by an earlier app version only once no process names it',
+    async () => {
+      const f = fixture();
+      const stopId = 'TEST-earlier-app-stop';
+      writeFileSync(
+        join(f.team, 'launch-stopped.json'),
+        JSON.stringify({
+          version: 1,
+          teamName: f.teamName,
+          stopId,
+          stoppedAt: '2026-10-23T23:24:07.351Z',
+        })
+      );
+      writeFileSync(
+        join(f.team, 'launch-freshness.json'),
+        JSON.stringify({ version: 1, teamName: f.teamName, kind: 'stop', stopId })
+      );
+      const record = join(f.team, 'stop-cold-custody-release.json');
+      const live = spawn(
+        process.execPath,
+        ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName],
+        { stdio: 'ignore' }
+      );
+      const exited = once(live, 'exit');
+      try {
+        await once(live, 'spawn');
+        await expect(f.source.describe()).rejects.toMatchObject({
+          reason: 'native-custody-unverified',
+        });
+        expect(existsSync(record)).toBe(false);
+      } finally {
+        live.kill('SIGKILL');
+        await exited;
+      }
+      const header = await f.source.describe();
+      expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
+        state: 'released',
+        teamName: f.teamName,
+        stopId,
+      });
+      expect(await f.source.describe()).toEqual(header);
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header).toEqual(header);
+      // Unverified retained WorkSync keeps the original hold despite process absence.
+      rmSync(record);
+      mkdirSync(join(f.team, '.member-work-sync'));
+      writeFileSync(join(f.team, '.member-work-sync', 'TEST-unknown.json'), '{}');
+      await expect(f.source.describe()).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+      expect(existsSync(record)).toBe(false);
+      // Release needs explicit census success, not an absent diagnostic stage.
+      const rethrown = new Error('TEST-rethrown-census-failure');
+      for (const fail of [
+        () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a non-object failure is the case under test
+          throw 'TEST-non-object-census-failure';
+        },
+        () => {
+          throw rethrown;
+        },
+      ]) {
+        workSyncCensus.fail = fail as () => never;
+        try {
+          await expect(f.source.describe()).rejects.toMatchObject({
+            reason: 'native-custody-unverified',
+          });
+        } finally {
+          workSyncCensus.fail = undefined;
+        }
+        expect(existsSync(record)).toBe(false);
+      }
+      // A dangling WorkSync symlink is not an absent WorkSync.
+      rmSync(join(f.team, '.member-work-sync'), { recursive: true });
+      symlinkSync(join(f.team, 'TEST-missing-work-sync'), join(f.team, '.member-work-sync'));
+      await expect(f.source.describe()).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+      expect(existsSync(record)).toBe(false);
+    }
+  );
 });

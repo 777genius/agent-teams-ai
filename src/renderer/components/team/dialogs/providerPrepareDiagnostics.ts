@@ -7,7 +7,10 @@ import {
 } from '@shared/utils/openCodeWindowsAccessDenied';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
 
-import { hasExperimentalLocalModelOverride } from './providerPrepareDiagnosticsModels';
+import {
+  hasExperimentalLocalModelOverride,
+  LOCAL_TEAM_TOOLS_UNCONFIRMED,
+} from './providerPrepareDiagnosticsModels';
 import {
   getModelScopedEntries,
   getResultReason,
@@ -19,7 +22,7 @@ import {
   stripSelectedModelPrefix,
 } from './providerPrepareModelReasons';
 import { resolveScopedModelReason } from './providerPrepareReasonCodes';
-import { withCapturedTeamReadiness } from './withCapturedTeamReadiness';
+import { hasFinalCapturedProof, withCapturedTeamReadiness } from './withCapturedTeamReadiness';
 
 import type {
   ProviderPrepareCheckStatus,
@@ -165,13 +168,9 @@ function buildModelSuccessResult(
   localCoordinationVerified = false
 ): ProviderPrepareDiagnosticsModelResult {
   const line = buildModelSuccessLine(providerId, modelId, localCoordinationVerified);
-  const hasUnverifiedTeamTools =
-    isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified;
-  return {
-    status: hasUnverifiedTeamTools ? 'notes' : 'ready',
-    line,
-    warningLine: hasUnverifiedTeamTools ? line : null,
-  };
+  return isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified
+    ? { status: 'notes', line, warningLine: line, noteCode: LOCAL_TEAM_TOOLS_UNCONFIRMED }
+    : { status: 'ready', line, warningLine: null };
 }
 
 function normalizeSelectedModelChecks(
@@ -669,7 +668,7 @@ function resolveModelResultFromCompatibilityBatch(
       result: buildModelSuccessResult(providerId, modelId, true),
     };
   }
-  if (hasVerifiedLine) {
+  if (hasVerifiedLine || hasFinalCapturedProof(result, modelScopedEntries)) {
     return {
       kind: 'terminal',
       result: buildModelSuccessResult(providerId, modelId),

@@ -1825,3 +1825,14 @@ cases must therefore execute; an environment-based skip cannot qualify this
 step. Existing workflow-policy tests pass 31/31 with zero skips; the parsed
 original shell passes syntax validation. The existing job timeout, model oracle,
 original launch/Stop/cold-history assertions and source-freeze inputs stay intact.
+
+### Owner decision, 2026-12-17: retained launch removed
+
+Per the [owner decision](stage-1-legacy-host.md#старый-fork-только-по-флагу--решение-владельца-от-17-декабря-2026),
+the legacy fork runs only with explicit `AGENT_TEAMS_BACKEND=legacy`. The Host-mode
+retained launch path, the retained V1 + Host V2 coexistence CI job and the HEA
+`emulated-retained-original-ui` lane were removed. Earlier entries that require
+retained coexistence or retained-original verification are superseded and no
+longer gate this PR. OpenCode V1/V2 Install/Update/Repair source selection is
+verified by the Host-only `opencode-source-selection-desktop` job, which Full
+qualification requires.

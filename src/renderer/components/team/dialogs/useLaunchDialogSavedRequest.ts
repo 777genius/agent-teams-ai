@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 import {
@@ -29,7 +28,6 @@ export function useLaunchDialogSavedRequest(
   teamName: string,
   projectPermissionTeamName?: string | null
 ) {
-  const retained = useRetainedLegacyLaunch();
   const contextId = useStore((state) => state.activeContextId);
   const switching = useStore((state) => state.isContextSwitching);
   const epoch = useSyncExternalStore(
@@ -39,14 +37,7 @@ export function useLaunchDialogSavedRequest(
   );
   const scope =
     open && launch
-      ? JSON.stringify([
-          teamName,
-          projectPermissionTeamName,
-          contextId,
-          switching,
-          epoch,
-          retained?.choice.scopeId,
-        ])
+      ? JSON.stringify([teamName, projectPermissionTeamName, contextId, switching, epoch])
       : null;
   const lifetime = useRef({ scope: null as string | null, revision: 0 });
   if (lifetime.current.scope !== scope) {
@@ -54,12 +45,11 @@ export function useLaunchDialogSavedRequest(
   }
   const host = launch && isHostTeamSelectionKey(teamName);
   const identity = `${lifetime.current.revision}:${scope}`;
-  const key =
-    host || retained
-      ? identity
-      : projectPermissionTeamName === undefined
-        ? teamName
-        : JSON.stringify([teamName, projectPermissionTeamName]);
+  const key = host
+    ? identity
+    : projectPermissionTeamName === undefined
+      ? teamName
+      : JSON.stringify([teamName, projectPermissionTeamName]);
   const [source, setSource] = useState<Source>();
   const reset = useCallback(() => setSource(undefined), []);
 
@@ -78,7 +68,7 @@ export function useLaunchDialogSavedRequest(
       Promise.resolve().then(async () => {
         if (!current()) throw new Error('Saved source read retired');
         const [request, projectSkipPermissions] = await Promise.all([
-          retained ? retained.read() : teamName ? api.teams.getSavedRequest(teamName) : null,
+          teamName ? api.teams.getSavedRequest(teamName) : null,
           projectPermissionTeamName === undefined
             ? undefined
             : projectPermissionTeamName && projectPermissionTeamName !== teamName
@@ -106,7 +96,7 @@ export function useLaunchDialogSavedRequest(
           setSource({
             scope: identity,
             request: null,
-            ...(host || retained
+            ...(host
               ? { error: 'Saved Team configuration unavailable. Close and reopen Launch.' }
               : String(error).includes('RUNTIME_SELECTION_UNSUPPORTED')
                 ? {
@@ -121,19 +111,19 @@ export function useLaunchDialogSavedRequest(
       cancelled = true;
       clearTimeout(deadline);
     };
-  }, [scope, identity, teamName, projectPermissionTeamName, switching, epoch, host, retained]);
+  }, [scope, identity, teamName, projectPermissionTeamName, switching, epoch, host]);
 
   const current = open && !switching && source?.scope === identity;
   return useMemo(
     () => ({
       key,
-      host: host || !!retained,
+      host,
       ready: current && source !== undefined && !source.error,
       request: current ? (source?.request ?? null) : null,
       projectSkipPermissions: current ? source?.projectSkipPermissions : undefined,
       error: current ? source?.error : undefined,
       reset,
     }),
-    [key, host, retained, current, source, reset]
+    [key, host, current, source, reset]
   );
 }

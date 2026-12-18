@@ -238,6 +238,30 @@ export function createProbeReader(
   };
 }
 
+/**
+ * In-flight observation only. True while the live writer still runs this exact original row inside
+ * its lease. It never qualifies an outcome, evidence or readiness: every other answer, including a
+ * finished, replaced or uncertain original, requires the complete current read.
+ */
+export function createRunningProbeObserver(
+  active: ReadonlyMap<string, { saved: StoredModelProbe; originalLost?: true }>,
+  assertAdmission: () => void,
+  hasDebt: (commandId: string) => boolean
+) {
+  return (original: Readonly<StoredModelProbe>): boolean => {
+    assertAdmission();
+    const entry = active.get(original.commandId);
+    return (
+      entry !== undefined &&
+      !entry.originalLost &&
+      !hasDebt(original.commandId) &&
+      entry.saved.phase === 'running' &&
+      Date.now() < entry.saved.expiresAt &&
+      managementValuesEqual(entry.saved, original)
+    );
+  };
+}
+
 export function validateOriginalModelProbe(
   saved: StoredManagementCommand | undefined,
   input: Pick<ManagementTarget, 'profileId' | 'configRevision'>

@@ -4,17 +4,13 @@ import { api } from '@renderer/api';
 
 import type { RuntimeProviderManagementApi } from '../../contracts';
 
-/** Transient Create/Manage selection; a retained team API takes precedence over this context. */
+/** Transient Create/Manage selection for account-scoped runtime provider management. */
 export const RuntimeProviderAccountContext = createContext<string | undefined>(undefined);
 
-export function useAccountScopedRuntimeProviderManagement(
-  explicitToken?: string,
-  originalManagement?: RuntimeProviderManagementApi
-) {
+export function useAccountScopedRuntimeProviderManagement(explicitToken?: string) {
   const inheritedToken = useContext(RuntimeProviderAccountContext);
   const token = explicitToken ?? inheritedToken;
   return useMemo(() => {
-    if (originalManagement) return originalManagement;
     // Resolve the lazy HTTP client only when a management operation is actually used.
     // Rendering a stale/local model picker must not instantiate SSE in test or SSR contexts.
     return new Proxy({} as RuntimeProviderManagementApi, {
@@ -34,5 +30,5 @@ export function useAccountScopedRuntimeProviderManagement(
         return method.bind(management);
       },
     });
-  }, [token, originalManagement]);
+  }, [token]);
 }

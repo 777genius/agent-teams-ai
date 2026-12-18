@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 import {
+  readAppLogCensus,
   readCreateCheckDiagnostics,
   retainRealRuntimeManagementDiagnostics,
 } from './real-runtime-diagnostics.mjs';
@@ -221,6 +222,52 @@ const nativeStage = {
   column: 10,
   hostPid: 23,
 };
+
+// A Windows catalog refused by Main keeps the guard that was running and, for a selected source
+// without one original profile, only counts, relations and schema field names.
+test('retained management evidence projects closed Windows qualification and selection misses', async (t) => {
+  const { root, logs } = await logFixture(t);
+  const qualification = {
+    stage: 'settled:fulfilled,rejected',
+    elapsedMs: 9123,
+    deadlineExpired: false,
+    frames: ['materialCurrent', 'preparing'],
+  };
+  const miss = {
+    stage: 'selection',
+    provider: 'opencode',
+    selectionKind: 'management-source',
+    providerProfiles: 1,
+    executableProfiles: 1,
+    matches: 0,
+    sourceMatches: true,
+    indexMatches: true,
+    contextMatches: true,
+    seedMatches: false,
+    seedFields: ['executable'],
+  };
+  const row = (namespace, message, value) =>
+    outcomeLog(value, { namespace, message: message + ' ' + JSON.stringify(value) });
+  const qualify = (value) =>
+    row('Host:WindowsAllocation', 'Windows launcher qualification refusal', value);
+  const select = (value) =>
+    row('Host:WindowsSourceSelection', 'Windows source selection refusal', value);
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    qualify(qualification) +
+      qualify({ ...qualification, stage: 'TEST-private' }) +
+      qualify({ ...qualification, path: 'TEST-private' }) +
+      qualify({ ...qualification, frames: ['TEST-private-frame'] }) +
+      select(miss) +
+      select({ ...miss, seedFields: ['TEST-private value'] }) +
+      select({ ...miss, matches: -1 })
+  );
+  const receipt = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.windowsQualificationRefusals, [qualification]);
+  assert.deepEqual(receipt.windowsSelectionMisses, [miss]);
+  assert.equal(receipt.windowsTruncated, false);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
 
 test('retained Host stages preserve finite producer facts and original outcomes without identities', async (t) => {
   const { root, logs } = await logFixture(t);
@@ -1167,8 +1214,8 @@ test('compatible profile projects bounded source refusal relations without priva
 for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
   test(`Create details preserve authorization category and bound both log files: ${prefix}`, async (t) => {
     const { userData, logs } = await createCheckFixture(t, prefix);
-    const first = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
-    const last = { ...first, site: 'source-refresh' };
+    const first = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: null };
+    const last = { ...first, site: 'source-refresh', elapsedMs: 123_457 };
     const line = (value) =>
       createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) });
     await writeFile(path.join(logs, 'app-errors.1.ndjson'), line(first).repeat(8));
@@ -1181,7 +1228,7 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
 
   test(`Create detail rejects private fields and foreign rows: ${prefix}`, async (t) => {
     const { userData, logs } = await createCheckFixture(t, prefix);
-    const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+    const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
     const row = (value, overrides = {}) =>
       createCheckLog(value, {
         message: 'Create check detail ' + JSON.stringify(value),
@@ -1191,6 +1238,8 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
       row({ ...valid, stage: 'TEST-private' }),
       row({ ...valid, reason: 'TEST-private' }),
       row({ ...valid, site: 'TEST-private-path' }),
+      row({ ...valid, elapsedMs: 'TEST-private' }),
+      row({ ...valid, elapsedMs: -1 }),
       row({ ...valid, source: 'TEST-private' }),
       row(valid, { namespace: 'TEST-private' }),
       row(valid, { process: 'renderer' }),
@@ -1205,9 +1254,60 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
   });
 }
 
+test('Create action refusals before and after submit keep only closed codes', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const detail = (value) =>
+    createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) });
+  const create = { stage: 'create', reason: 'invalid-binding', site: 'create-request', elapsedMs: null };
+  const submit = { stage: 'submit', reason: 'request-timeout', site: 'unknown', elapsedMs: null };
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    createCheckLog({ stage: 'create', reason: 'unavailable' }) +
+      detail(create) +
+      createCheckLog({ stage: 'submit', reason: 'unavailable' }) +
+      detail(submit) +
+      detail({ ...create, site: 'TEST-private-site' }) +
+      detail({ ...submit, reason: 'TEST-private-reason' }) +
+      createCheckLog({ stage: 'TEST-private-stage', reason: 'unavailable' })
+  );
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.checks, [
+    { stage: 'create', reason: 'unavailable' },
+    { stage: 'submit', reason: 'unavailable' },
+  ]);
+  assert.deepEqual(receipt.createCheckDetails, [create, submit]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
+test('app log census keeps only counts, names and leading plain words', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const row = (message, overrides = {}) =>
+    JSON.stringify({ v: 1, process: 'main', level: 'error', namespace: 'IPC:teams', message,
+      t: '2026-12-17T10:00:00.000Z', ...overrides }) + '\n';
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    row('Failed to create team C:\\Users\\TEST-private\\x TOKEN=TEST-private') +
+      row('Failed to create team /home/TEST-private', { t: '2026-12-17T10:00:07.400Z' }) +
+      row('TEST-private-0123 secret', { namespace: 'TEST private/path', level: 'diagnostic' }) +
+      row('ignored', { process: 'TEST-private' }) +
+      '{broken TEST-private\n'
+  );
+  const receipt = await readAppLogCensus(userData);
+  assert.deepEqual(receipt.rows, [
+    { process: 'main', level: 'error', namespace: 'IPC:teams', label: 'Failed to create team',
+      count: 2, firstS: 0, lastS: 7 },
+    { process: 'main', level: 'diagnostic', namespace: '<other>', label: '<other>',
+      count: 1, firstS: 0, lastS: 0 },
+  ]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+  const other = await createCheckFixture(t, 'other-TEST-oc-');
+  await writeFile(path.join(other.logs, 'app-errors.ndjson'), row('Failed'));
+  assert.deepEqual((await readAppLogCensus(other.userData)).rows, []);
+});
+
 test('Create detail refuses unrelated profiles', async (t) => {
   const { userData, logs } = await createCheckFixture(t, 'other-TEST-oc-');
-  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
   await writeFile(
     path.join(logs, 'app-errors.ndjson'),
     createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) })
@@ -1220,6 +1320,26 @@ test('Create detail refuses unrelated profiles', async (t) => {
   ]);
 });
 
+test('history failure keeps closed Host request and preparation timing rows', async (t) => {
+  const { userData, logs } = await createCheckFixture(t, 'project-team-desktop-');
+  const host = (value) => createCheckLog(value, { namespace: 'TEST:HostStartup',
+    message: 'Host startup observation ' + JSON.stringify(value) });
+  const startup = { phase: 'ready', kind: 'handshake', observation: 3, elapsedMs: 900 };
+  const admitted = { phase: 'request-admitted', kind: 'rpc', method: 'team.launch.probe.start',
+    observation: 1, elapsedMs: 300000 };
+  const prepared = { ordinal: 1, stage: 'prepared', edge: 'return', atMs: 40, elapsedMs: 30 };
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    host(startup) + host(admitted) +
+      host({ ...admitted, method: 'TEST-private.method' }) +
+      host({ ...startup, path: 'TEST-private' }) +
+      createCheckLog({}, { namespace: 'Host:Preparation', message: 'Host preparation timing ' +
+        JSON.stringify({ ...prepared, authorityCount: 0, hostPid: 7 }) }));
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.hostRequests, [startup, admitted]);
+  assert.deepEqual(receipt.hostPreparation, [prepared]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
 // The history budget failure can stall before its original model checks return.
 // Only its exact disposable profile retains the existing closed stages and omits private join hashes.
 test('history budget failure admits only its exact TEST profile and projects private preflight logs', async (t) => {
@@ -1230,7 +1350,7 @@ test('history budget failure admits only its exact TEST profile and projects pri
       createCheckLog({ stage: 'prepare', reason: 'held' }) +
       createCheckLog({ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' },
         { message: 'Create check detail ' + JSON.stringify({
-          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation',
+          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation', elapsedMs: 9,
         }) });
     await writeFile(path.join(logs, 'app-errors.ndjson'), bytes);
     const receipt = await readCreateCheckDiagnostics(userData);
@@ -1239,7 +1359,8 @@ test('history budget failure admits only its exact TEST profile and projects pri
       ? [{ stage: 'host-probe-entry', code: 'claude.probe.started' }] : undefined);
     assert.deepEqual(receipt.checks, valid ? [{ stage: 'prepare', reason: 'held' }] : []);
     assert.deepEqual(receipt.createCheckDetails, valid
-      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' }] : undefined);
+      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation', elapsedMs: 9 }]
+      : undefined);
     assert.equal(receipt.observationOnly, true);
     assert(!JSON.stringify(receipt).includes(claudeStage.profileHash));
     assert(!JSON.stringify(receipt).includes(claudeStage.namespaceHash));

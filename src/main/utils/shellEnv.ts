@@ -9,7 +9,6 @@
  * and any other service that needs the user's shell environment.
  */
 
-import { readOriginalRuntimeScope } from '@main/services/runtime/OriginalRuntimeScope';
 import { getHomeDir } from '@main/utils/pathDecoder';
 import { createLogger } from '@shared/utils/logger';
 import { randomUUID } from 'crypto';
@@ -349,8 +348,6 @@ export async function resolveInteractiveShellEnv(
 export async function resolveInteractiveShellEnvBestEffort(
   options: ShellEnvBestEffortResolveOptions = {}
 ): Promise<NodeJS.ProcessEnv> {
-  const original = readOriginalRuntimeScope();
-  if (original) return { ...original.shellEnv };
   if (cachedInteractiveShellEnv) {
     emitProgress(options, 'shell-env-cached', 'Using cached shell environment...');
     return cachedInteractiveShellEnv;
@@ -414,8 +411,6 @@ export async function resolveInteractiveShellEnvBestEffort(
 
 /** Wait for an existing probe's successful cache result, or null when it fails. */
 export async function waitForPendingShellEnv(): Promise<NodeJS.ProcessEnv | null> {
-  const original = readOriginalRuntimeScope();
-  if (original) return { ...original.shellEnv };
   const pending = shellEnvResolvePromise;
   if (!pending) return cachedInteractiveShellEnv;
   const resolved = await pending;
@@ -441,11 +436,6 @@ export function clearShellEnvCache(): void {
  * (e.g. synchronous PATH enrichment with async pre-warming at startup).
  */
 export function getCachedShellEnv(): NodeJS.ProcessEnv | null {
-  return readOriginalRuntimeScope()?.shellEnv ?? cachedInteractiveShellEnv;
-}
-
-/** Main scope capture reads the ambient cache without re-entering its own freshness guard. */
-export function getAmbientCachedShellEnv(): NodeJS.ProcessEnv | null {
   return cachedInteractiveShellEnv;
 }
 

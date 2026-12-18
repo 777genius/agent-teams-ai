@@ -12,9 +12,9 @@
  * - a file-lock fence, and a bracket around other work inside a guard (verificationInterval), is a
  *   boundary: a fenced body never sees outer observations and after the boundary every check
  *   observes again, so both sides of such a bracket always observe the originals themselves. The
- *   one exception is the record load of a retained launch inside a release proof region: both
- *   sides of each load in the read's own Team fence share one successful capture verdict, keyed
- *   on verificationEpoch and bound to that fence (composition/releaseProofRegion.ts);
+ *   one exception is the record load of a retained launch inside an original check region: both
+ *   sides of each load in one Team fence body share one successful capture verdict, keyed on
+ *   verificationEpoch and bound to that fence body (composition/originalCheckRegion.ts);
  * - every write to an observed original calls verificationBarrier(), so a check placed after a
  *   write always observes again;
  * - only successful observations are shared; a failure is never remembered;

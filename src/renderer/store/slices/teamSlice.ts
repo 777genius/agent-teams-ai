@@ -28,6 +28,7 @@ import * as productAnalytics from '@renderer/analytics/productAnalytics';
 import { api, isElectronMode } from '@renderer/api';
 import { composerDraftRepository } from '@renderer/services/composerDraftRepository';
 import { isOrdinaryTeamTab } from '@renderer/types/tabs';
+import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 import {
   buildOpenCodeRuntimeDeliveryDiagnostics,
   isOpenCodeRuntimeDeliveryHardUxFailure,
@@ -4374,10 +4375,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         throw new Error('The project context changed or the launch was superseded. Try again.');
       }
       const response = await unwrapIpc('team:launch', () => launch(request));
-      if (response.launchStatus === 'unconfirmed')
-        throw new Error(
-          'Team saved. Launch was not confirmed. Check this team before launching again.'
-        );
+      if (response.launchStatus === 'unconfirmed') throw new Error(TEAM_LAUNCH_UNCONFIRMED_MESSAGE);
       responseRunId = response.runId;
       if (
         !isContextRequestScopeCurrent(get, requestScope) ||

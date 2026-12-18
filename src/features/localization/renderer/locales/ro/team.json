@@ -125,7 +125,7 @@
       "creating": "Se creează...",
       "openExisting": "Deschide o echipă existentă",
       "skipPreflightAndCreate": "Omite verificarea preliminară și creează",
-      "queued": "Se creează după verificări..."
+      "queued": "Se verifică configurarea, apoi se creează..."
     },
     "conflict": {
       "description": "Rularea a două echipe în același director este riscantă - pot intra în conflict editând aceleași fișiere. Ia în considerare folosirea unui director diferit sau a unui git worktree pentru izolare.",
@@ -140,7 +140,8 @@
       "nameExists": "Numele echipei există deja",
       "nameLaunching": "O echipă cu acest nume se lansează în prezent",
       "createConfigFailed": "Crearea configurației echipei a eșuat",
-      "loadProjectsFailed": "Încărcarea proiectelor a eșuat"
+      "loadProjectsFailed": "Încărcarea proiectelor a eșuat",
+      "contextChanged": "Ai schimbat spațiul de lucru în timp ce echipa era creată. Revino la el și verifică lista de echipe înainte de a încerca din nou."
     },
     "fields": {
       "color": "Culoare (opțional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Revizuieste fiecare sarcina finalizata din proiect. Citeste modificarile de cod, verifica corectitudinea, stilul si posibilele probleme. Aproba sarcina sau cere schimbari cu feedback clar."
     },
-    "memberModelLockReason": "Acest coechipier este sincronizat cu modelul leadului. Dezactiveaza sincronizarea pentru a seta un furnizor, model sau effort personalizat."
+    "memberModelLockReason": "Acest coechipier este sincronizat cu modelul leadului. Dezactiveaza sincronizarea pentru a seta un furnizor, model sau effort personalizat.",
+    "partial": {
+      "title": "Echipă salvată",
+      "message": "Echipa a fost salvată, dar pornirea ei nu a fost confirmată. Deschide echipa pentru a-i verifica starea și pornește-o dacă e nevoie.",
+      "open": "Deschide echipa"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Editările live ale coechipierilor deținuți de procesul primar în echipele OpenCode mixte nu sunt încă acceptate. Oprește echipa, editează lista, apoi relansează. Afectați: {{names}}",
       "refusedProjectCopy": "Aceasta este o copie de proiect a unei echipe. Modifică setările în echipa însăși.",
       "refusedProjectUnreconciled": "Un proiect al acestei echipe este încă în pregătire sau ultima lui pornire a fost întreruptă. Pornește din nou echipa în acel proiect, apoi editeaz-o.",
-      "refusedTeamUnreadable": "Setările salvate ale acestei echipe nu pot fi citite, așa că nu s-a schimbat nimic."
+      "refusedTeamUnreadable": "Setările salvate ale acestei echipe nu pot fi citite, așa că nu s-a schimbat nimic.",
+      "savedSettingsUnavailable": "Setările salvate ale acestei echipe nu au putut fi încărcate. Închide această fereastră și deschide-o din nou."
     },
     "fields": {
       "colorOptional": "Culoare (opțional)",
@@ -738,7 +745,8 @@
         "medium": "Încredere medie",
         "low": "Încredere scăzută",
         "bestEffort": "Cea mai bună estimare"
-      }
+      },
+      "changesMayBeIncomplete": "Modificările pot fi incomplete"
     },
     "shortcuts": {
       "title": "Scurtături de tastatură",
@@ -1459,8 +1467,8 @@
       "saveChanges": "Salvează modificările",
       "saving": "Se salvează...",
       "skipPreflightAndLaunch": "Omite verificarea și lansează",
-      "queuedLaunch": "Se pornește după verificări...",
-      "queuedRelaunch": "Se repornește după verificări..."
+      "queuedLaunch": "Se verifică configurarea, apoi se pornește...",
+      "queuedRelaunch": "Se verifică configurarea, apoi se repornește..."
     },
     "workspaceTrust": {
       "description": "La pornirea echipei se pot executa comenzi ale proiectului și servere MCP."
@@ -1554,7 +1562,10 @@
       "loadProjectsFailed": "Încărcarea proiectelor a eșuat",
       "saveScheduleFailed": "Salvarea programării a eșuat",
       "relaunchFailed": "Relansarea echipei a eșuat",
-      "launchFailed": "Lansarea echipei a eșuat"
+      "launchFailed": "Lansarea echipei a eșuat",
+      "launchUnconfirmed": "Echipa a fost salvată, dar pornirea ei nu a fost confirmată. Deschide echipa și verifică-i starea înainte de a o porni din nou.",
+      "savedSettingsUnavailable": "Setările salvate ale acestei echipe nu au putut fi încărcate. Închide această fereastră și deschide din nou Pornire.",
+      "stoppedTeamUnavailable": "Această echipă nu a putut fi încărcată. Încearcă să o selectezi din nou."
     },
     "validation": {
       "openCodeLeadModelRequired": "Liderul OpenCode necesită un model selectat.",
@@ -1568,6 +1579,12 @@
       "title": "Setări opționale de lansare",
       "relaunchDescription": "Revizuiește lista și runtime-ul liderului înainte de a reporni echipa.",
       "description": "Menține fluxul de lansare concentrat pe calea proiectului și extinde acest lucru doar când vrei control suplimentar."
+    },
+    "hostResume": {
+      "waiting": "Un membru al echipei încă se oprește. Vei putea porni în câteva secunde.",
+      "stuck": "Un membru al echipei se oprește prea greu. Echipa va porni de la zero, fără conversația anterioară.",
+      "unavailable": "Conversația anterioară a echipei nu a putut fi încărcată. Echipa va porni de la zero.",
+      "edited": "Ai modificat setările, așa că echipa va porni de la zero, fără conversația anterioară."
     }
   },
   "teamImport": {
@@ -1701,6 +1718,21 @@
       "title": "Ștergerea echipei a eșuat",
       "fallbackMessage": "A apărut o eroare neașteptată",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Nu s-a încărcat tot",
+      "teamsDescription": "Unele echipe nu au putut fi încărcate, așa că lista și numerele pot fi incomplete. Apasă Reîmprospătează pentru a încerca din nou.",
+      "tasksDescription": "Unele sarcini nu au putut fi încărcate, așa că lista și numerele pot fi incomplete. Apasă Reîmprospătează pentru a încerca din nou.",
+      "staleDescription": "Reîmprospătarea a eșuat. Vezi ultimele date încărcate, care pot fi învechite. Apasă Reîmprospătează pentru a încerca din nou.",
+      "unavailableTeams": "Aceste echipe nu s-au încărcat:",
+      "loadedCount": "{{count}} încărcate",
+      "loadedTasks": "Sarcini încărcate",
+      "unknown": "Necunoscut",
+      "unknownTasks": "Sarcini neîncărcate",
+      "emptyTeams": "Nicio echipă încărcată nu se potrivește cu această vizualizare.",
+      "emptyTasks": "Nicio sarcină încărcată nu se potrivește cu această vizualizare.",
+      "openTeam": "Deschide {{name}}",
+      "refresh": "Reîmprospătează"
     }
   },
   "messageComposer": {
@@ -1987,7 +2019,11 @@
       "footer_one": "{{count}} sesiune · calculat {{computedAgo}}",
       "footer_few": "{{count}} sesiuni · calculat {{computedAgo}}",
       "footer_many": "{{count}} sesiuni · calculat {{computedAgo}}",
-      "footer_other": "{{count}} sesiuni · calculat {{computedAgo}}"
+      "footer_other": "{{count}} sesiuni · calculat {{computedAgo}}",
+      "tokensIn": "Tokenuri de intrare",
+      "tokensOut": "Tokenuri de ieșire",
+      "cost": "Cost",
+      "messages": "Mesaje"
     },
     "logs": {
       "searching": "Se caută jurnalele...",
@@ -2194,7 +2230,9 @@
     "removeFilter": "Elimină filtrul",
     "filterBySession": "Filtrează după această sesiune",
     "openSession": "Deschide sesiunea",
-    "title": "Sesiuni"
+    "title": "Sesiuni",
+    "previous": "Înapoi",
+    "next": "Înainte"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2643,8 @@
     "openInBrowser": "Deschide în browser",
     "open": "Deschide",
     "pid": "PID{{pid}}",
-    "title": "Procese CLI"
+    "title": "Procese CLI",
+    "checkingStop": "Se verifică oprirea..."
   },
   "taskActivity": {
     "loadingDetails": "Se încarcă detaliile activității...",
@@ -3330,7 +3369,71 @@
     "openProject": "Deschide proiectul"
   },
   "queuedSubmit": {
-    "draftChanged": "Formularul s-a schimbat, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a continua.",
-    "timeout": "Verificările au durat prea mult, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a reîncerca."
+    "draftChanged": "Ai modificat formularul, așa că am oprit așteptarea. Apasă din nou când ești gata.",
+    "timeout": "Verificarea configurării a durat prea mult, așa că am oprit așteptarea. Apasă din nou pentru a reîncerca."
+  },
+  "hostActivity": {
+    "partial": "O parte din istoric nu este disponibilă",
+    "changed": "Istoricul s-a schimbat. Reîmprospătează pentru a vedea cea mai recentă versiune.",
+    "unavailable": "Această activitate nu mai este disponibilă."
+  },
+  "autonomousGoal": {
+    "toggle": "Continuă până la final",
+    "toggleOn": "Continuă până la final · Activat",
+    "description": "Continuă să lucreze la această cerere până când este gata, are nevoie de răspunsul tău sau atinge o limită.",
+    "limitsInvalid": "Alege între 1 și {{maxHours}} ore și între 1 și {{maxAttempts}} încercări automate.",
+    "sharedNote": "Limitele sunt comune pentru toată echipa. Ține aplicația deschisă. Permisiunile pentru instrumente și furnizori se aplică în continuare.",
+    "fields": {
+      "hours": "Ore",
+      "attempts": "Încercări automate",
+      "hoursFromNow": "Ore de acum",
+      "totalAttempts": "Total încercări automate"
+    },
+    "state": {
+      "active": "Lucrul continuă",
+      "finalizing": "Se verifică rezultatul",
+      "publishing": "Se publică rezultatul",
+      "stopped": "Continuare oprită",
+      "completed": "Finalizat",
+      "timeUp": "Limita de timp a fost atinsă",
+      "attemptsUsedUp": "Încercările automate s-au epuizat"
+    },
+    "attempts": "Încercări automate: {{used}}/{{limit}}",
+    "until": "Până la {{time}}",
+    "reason": {
+      "deadlineReached": "Limita de timp a fost atinsă. Prelungește-o pentru a continua sau închide acest obiectiv.",
+      "attemptLimitReached": "Toate încercările automate au fost folosite. Mărește limita pentru a continua sau închide acest obiectiv.",
+      "stoppedByUser": "Ai oprit lucrul automat. Reia-l sau închide obiectivul pentru a începe unul nou.",
+      "runtimeStopped": "Echipa a fost oprită. Pornește din nou echipa pentru a relua sau închide acest obiectiv.",
+      "verificationChanged": "Lucrarea s-a schimbat în timpul verificărilor finale. Echipa o verifică din nou.",
+      "verificationWaiting": "Se așteaptă o verificare obligatorie înainte de acceptarea rezultatului.",
+      "waitingForInputSettlement": "Se așteaptă terminarea lucrului în curs înainte de acceptarea rezultatului.",
+      "other": "Echipa are nevoie de atenție înainte de a continua. Vezi mesajele echipei pentru detalii."
+    },
+    "updating": "Se actualizează…",
+    "actions": {
+      "stop": "Oprește continuarea",
+      "resume": "Reia continuarea",
+      "close": "Închide",
+      "extend": "Mărește limitele",
+      "applyExtension": "Aplică",
+      "checkOriginal": "Verifică cererea inițială",
+      "refreshStatus": "Reîmprospătează starea"
+    },
+    "extendHint": "Setează un termen mai târziu și o limită totală de încercări mai mare. Încercările folosite se păstrează.",
+    "extendNoChange": "Alege mai multe ore sau mai multe încercări decât limitele actuale pentru a aplica.",
+    "errors": {
+      "refreshFailed": "Starea echipei nu a putut fi reîmprospătată. Încearcă din nou.",
+      "appliedRefreshFailed": "Modificarea a fost aplicată, dar starea echipei nu a putut fi reîmprospătată.",
+      "refused": "Modificarea nu a putut fi aplicată. Reîmprospătează starea înainte de a încerca din nou.",
+      "unconfirmed": "Modificarea nu este confirmată. Verifică cererea inițială înainte de a face altă modificare.",
+      "closeWaiting": "Închiderea nu este încă confirmată. Dacă cererea inițială încă se trimite sau se procesează, așteaptă să se termine, apoi verifică din nou."
+    },
+    "restriction": {
+      "restoreOriginal": "Restaurează obiectivul inițial nemodificat pentru a-i verifica livrarea.",
+      "chooseMode": "Alege Do sau Delegate pentru a continua până la final.",
+      "objectiveExists": "Această echipă are deja un obiectiv. Închide-l mai întâi sau dezactivează această opțiune.",
+      "needsLead": "Este nevoie de o echipă pornită și de un mesaj direct către liderul ei."
+    }
   }
 }

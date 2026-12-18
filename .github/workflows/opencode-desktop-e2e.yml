@@ -104,6 +104,10 @@ jobs:
         run: |
           node scripts/e2e/opencode-diagnostics/run.mjs --startup-cleanup
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Exact user-data paths only. A recursive glob also walks the sandbox HOME,
+      # where Windows can create ACL-protected profile folders (INetCache) that
+      # make the artifact scan fail with EPERM after a passing E2E. The app error log
+      # keeps one rotated generation next to it (app-errors.1.ndjson).
       - name: Preserve diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -118,6 +122,6 @@ jobs:
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/*.ndjson
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/manifest.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/desktop.log
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/**/app-errors.ndjson
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/**/opencode-bridge/diagnostics/latest.json
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/**/opencode-bridge/diagnostics/events.ndjson
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/user-data/logs/app-errors*.ndjson
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/user-data/opencode-bridge/diagnostics/latest.json
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/user-data/opencode-bridge/diagnostics/events.ndjson

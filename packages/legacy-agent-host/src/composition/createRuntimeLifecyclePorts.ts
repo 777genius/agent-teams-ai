@@ -18,6 +18,7 @@ import {
   readMemberProfilePairs,
 } from './createMemberEntry.js';
 import { readRuntimeCaptureRecord } from './retainedRuntimeCapture.js';
+import { withPhysicalOriginalChecks } from './originalCheckRegion.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
@@ -90,8 +91,8 @@ export function registerRuntimeOpening<T>(
 
 /**
  * Unknown work conservatively belongs to every Team; an explicit read excludes only itself.
- * A model-probe status read never changes runtime custody, so a caller polling a running probe
- * must not make that same probe look like a competing opening.
+ * A model-probe read or waiting status never changes runtime custody, so a caller polling a
+ * running probe must not make that same probe look like a competing opening.
  */
 export function hasRuntimeOpening(
   opening: ReadonlySet<Promise<unknown>>,
@@ -101,7 +102,7 @@ export function hasRuntimeOpening(
   for (const pending of opening) {
     if (pending === exclude) continue;
     const scope = (pending as ScopedOpening)[openingScope];
-    if (scope?.operation === 'probe.read') continue;
+    if (scope?.operation === 'probe.read' || scope?.operation === 'probe.status') continue;
     if (!scope || scope.teamId === teamId) return true;
   }
   return false;
@@ -470,9 +471,10 @@ export function createRuntimeLaunchOpeningPorts(
           assertAuthority?.();
           const entry = selected(memberId);
           if (!(prepared instanceof RuntimeSessionPreparation)) throw new RuntimeOwnerError('hold');
-          return RuntimeSessionPreparation.prototype.open.call(
-            prepared,
-            request(entry, readLaunch())
+          // The prepared original check, the claim commit and the synchronous start of the
+          // allocation check every retained capture physically, whatever they call.
+          return withPhysicalOriginalChecks(() =>
+            RuntimeSessionPreparation.prototype.open.call(prepared, request(entry, readLaunch()))
           );
         },
         {

@@ -125,7 +125,7 @@
       "creating": "Erschafft...",
       "openExisting": "Open Existing Team",
       "skipPreflightAndCreate": "Vorflug überspringen und erstellen",
-      "queued": "Wird nach den Prüfungen erstellt..."
+      "queued": "Einrichtung wird geprüft, dann wird erstellt..."
     },
     "conflict": {
       "description": "Zwei Teams im gleichen Verzeichnis zu führen ist riskant - sie können gegen die Bearbeitung der gleichen Dateien. Betrachten Sie die Verwendung eines anderen Verzeichnisses oder eines Git-Worktree zur Isolierung.",
@@ -140,7 +140,8 @@
       "nameExists": "Teamname existiert bereits",
       "nameLaunching": "Ein Team mit diesem Namen startet derzeit",
       "createConfigFailed": "Versäumt, Team config zu erstellen",
-      "loadProjectsFailed": "Projekte nicht geladen"
+      "loadProjectsFailed": "Projekte nicht geladen",
+      "contextChanged": "Sie haben während der Teamerstellung den Arbeitsbereich gewechselt. Wechseln Sie zurück und prüfen Sie die Teamliste, bevor Sie es erneut versuchen."
     },
     "fields": {
       "color": "Farbe (optional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Team gespeichert",
+      "message": "Das Team wurde gespeichert, aber sein Start wurde nicht bestätigt. Öffnen Sie das Team, prüfen Sie den Status und starten Sie es bei Bedarf.",
+      "open": "Team öffnen"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Live-Editionen zu primären Teamkollegen in gemischten OpenCode-Teams werden noch nicht unterstützt. Stoppen Sie das Team, bearbeiten Sie den Rouster, dann relaunch. Betroffen: {{names}}",
       "refusedProjectCopy": "Dies ist eine Projektkopie eines Teams. Ändere die Einstellungen im Team selbst.",
       "refusedProjectUnreconciled": "Ein Projekt dieses Teams wird noch vorbereitet oder sein letzter Start wurde unterbrochen. Starte das Team in diesem Projekt erneut und bearbeite es danach.",
-      "refusedTeamUnreadable": "Die gespeicherten Einstellungen dieses Teams können nicht gelesen werden, daher wurde nichts geändert."
+      "refusedTeamUnreadable": "Die gespeicherten Einstellungen dieses Teams können nicht gelesen werden, daher wurde nichts geändert.",
+      "savedSettingsUnavailable": "Die gespeicherten Einstellungen dieses Teams konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie es erneut."
     },
     "fields": {
       "colorOptional": "Farbe (optional)",
@@ -738,7 +745,8 @@
         "medium": "Mittleres Vertrauen",
         "low": "Niedriges Vertrauen",
         "bestEffort": "Beste Anstrengung"
-      }
+      },
+      "changesMayBeIncomplete": "Änderungen sind möglicherweise unvollständig"
     },
     "shortcuts": {
       "title": "Keyboard Shortcuts",
@@ -1459,8 +1467,8 @@
       "saveChanges": "Änderungen speichern",
       "saving": "Sparen...",
       "skipPreflightAndLaunch": "Vorprüfung überspringen und starten",
-      "queuedLaunch": "Wird nach den Prüfungen gestartet...",
-      "queuedRelaunch": "Wird nach den Prüfungen neu gestartet..."
+      "queuedLaunch": "Einrichtung wird geprüft, dann wird gestartet...",
+      "queuedRelaunch": "Einrichtung wird geprüft, dann wird neu gestartet..."
     },
     "workspaceTrust": {
       "description": "Beim Start des Teams können Projektbefehle und MCP-Server ausgeführt werden."
@@ -1554,7 +1562,10 @@
       "loadProjectsFailed": "Projekte nicht geladen",
       "saveScheduleFailed": "Nicht verfügbar",
       "relaunchFailed": "Versäumt, Team neu zu starten",
-      "launchFailed": "Versäumt, Team zu starten"
+      "launchFailed": "Versäumt, Team zu starten",
+      "launchUnconfirmed": "Das Team wurde gespeichert, aber sein Start wurde nicht bestätigt. Öffnen Sie das Team und prüfen Sie den Status, bevor Sie es erneut starten.",
+      "savedSettingsUnavailable": "Die gespeicherten Einstellungen dieses Teams konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie „Starten“ erneut.",
+      "stoppedTeamUnavailable": "Dieses Team konnte nicht geladen werden. Wählen Sie es erneut aus."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode Blei erfordert ein ausgewähltes Modell.",
@@ -1568,6 +1579,12 @@
       "title": "Optionale Starteinstellungen",
       "relaunchDescription": "Überprüfen Sie die Roster und Lead-Laufzeit, bevor Sie das Team neu starten.",
       "description": "Halten Sie den Startfluss auf den Projektpfad konzentriert und erweitern Sie diese nur, wenn Sie zusätzliche Kontrolle wünschen."
+    },
+    "hostResume": {
+      "waiting": "Ein Teammitglied wird noch gestoppt. Sie können in wenigen Sekunden starten.",
+      "stuck": "Ein Teammitglied braucht zu lange zum Stoppen. Das Team startet neu, ohne seine bisherige Unterhaltung.",
+      "unavailable": "Die bisherige Unterhaltung des Teams konnte nicht geladen werden. Das Team startet neu.",
+      "edited": "Sie haben die Einstellungen geändert, daher startet das Team neu, ohne seine bisherige Unterhaltung."
     }
   },
   "teamImport": {
@@ -1701,6 +1718,21 @@
       "title": "Team konnte nicht gelöscht werden",
       "fallbackMessage": "Ein unerwarteter Fehler ist aufgetreten",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Nicht alles wurde geladen",
+      "teamsDescription": "Einige Teams konnten nicht geladen werden, daher sind Liste und Zahlen eventuell unvollständig. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
+      "tasksDescription": "Einige Aufgaben konnten nicht geladen werden, daher sind Liste und Zahlen eventuell unvollständig. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
+      "staleDescription": "Aktualisierung fehlgeschlagen. Sie sehen die zuletzt geladenen Daten, die veraltet sein können. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
+      "unavailableTeams": "Diese Teams wurden nicht geladen:",
+      "loadedCount": "{{count}} geladen",
+      "loadedTasks": "Geladene Aufgaben",
+      "unknown": "Unbekannt",
+      "unknownTasks": "Aufgaben nicht geladen",
+      "emptyTeams": "Keine geladenen Teams passen zu dieser Ansicht.",
+      "emptyTasks": "Keine geladenen Aufgaben passen zu dieser Ansicht.",
+      "openTeam": "{{name}} öffnen",
+      "refresh": "Aktualisieren"
     }
   },
   "messageComposer": {
@@ -1987,7 +2019,11 @@
       "footer_one": "{{count}} Sitzung · berechnet {{computedAgo}}",
       "footer_few": "{{count}} Sitzungen · berechnet {{computedAgo}}",
       "footer_many": "{{count}} Sitzungen · berechnet {{computedAgo}}",
-      "footer_other": "{{count}} Sitzungen · berechnet {{computedAgo}}"
+      "footer_other": "{{count}} Sitzungen · berechnet {{computedAgo}}",
+      "tokensIn": "Token (Eingabe)",
+      "tokensOut": "Token (Ausgabe)",
+      "cost": "Kosten",
+      "messages": "Nachrichten"
     },
     "logs": {
       "searching": "Logs suchen...",
@@ -2194,7 +2230,9 @@
     "removeFilter": "Filter entfernen",
     "filterBySession": "Filtern nach dieser Sitzung",
     "openSession": "Open Session",
-    "title": "Sitzungen"
+    "title": "Sitzungen",
+    "previous": "Zurück",
+    "next": "Weiter"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2643,8 @@
     "openInBrowser": "Öffnen im Browser",
     "open": "Öffnen",
     "pid": "PID{{pid}}",
-    "title": "CLI Verfahren"
+    "title": "CLI Verfahren",
+    "checkingStop": "Stopp wird geprüft..."
   },
   "taskActivity": {
     "loadingDetails": "Belastung Aktivitätsdetails...",
@@ -3330,7 +3369,71 @@
     "openProject": "Projekt öffnen"
   },
   "queuedSubmit": {
-    "draftChanged": "Das Formular wurde geändert, daher wurde die wartende Aktion abgebrochen. Zum Fortfahren erneut klicken.",
-    "timeout": "Die Prüfungen dauerten zu lange, daher wurde die wartende Aktion abgebrochen. Zum Wiederholen erneut klicken."
+    "draftChanged": "Sie haben das Formular geändert, daher wurde das Warten beendet. Klicken Sie erneut, wenn Sie bereit sind.",
+    "timeout": "Die Prüfung der Einrichtung hat zu lange gedauert, daher wurde das Warten beendet. Klicken Sie erneut, um es noch einmal zu versuchen."
+  },
+  "hostActivity": {
+    "partial": "Ein Teil des Verlaufs ist nicht verfügbar",
+    "changed": "Der Verlauf hat sich geändert. Aktualisieren, um den neuesten Stand zu sehen.",
+    "unavailable": "Diese Aktivität ist nicht mehr verfügbar."
+  },
+  "autonomousGoal": {
+    "toggle": "Bis zur Fertigstellung fortsetzen",
+    "toggleOn": "Bis zur Fertigstellung fortsetzen · An",
+    "description": "An dieser Anfrage weiterarbeiten, bis sie erledigt ist, deine Eingabe braucht oder ein Limit erreicht.",
+    "limitsInvalid": "Wähle 1–{{maxHours}} Stunden und 1–{{maxAttempts}} automatische Versuche.",
+    "sharedNote": "Die Limits gelten für das ganze Team. Lass die App geöffnet. Berechtigungen für Tools und Anbieter gelten weiterhin.",
+    "fields": {
+      "hours": "Stunden",
+      "attempts": "Automatische Versuche",
+      "hoursFromNow": "Stunden ab jetzt",
+      "totalAttempts": "Automatische Versuche insgesamt"
+    },
+    "state": {
+      "active": "Arbeit läuft weiter",
+      "finalizing": "Ergebnis wird geprüft",
+      "publishing": "Ergebnis wird veröffentlicht",
+      "stopped": "Fortsetzung gestoppt",
+      "completed": "Fertig",
+      "timeUp": "Zeitlimit erreicht",
+      "attemptsUsedUp": "Automatische Versuche aufgebraucht"
+    },
+    "attempts": "Automatische Versuche: {{used}}/{{limit}}",
+    "until": "Bis {{time}}",
+    "reason": {
+      "deadlineReached": "Das Zeitlimit ist erreicht. Verlängere es, um weiterzumachen, oder schließe dieses Ziel.",
+      "attemptLimitReached": "Alle automatischen Versuche sind aufgebraucht. Erhöhe das Limit, um weiterzumachen, oder schließe dieses Ziel.",
+      "stoppedByUser": "Du hast die automatische Arbeit gestoppt. Setze sie fort oder schließe das Ziel, um ein neues zu beginnen.",
+      "runtimeStopped": "Das Team wurde gestoppt. Starte das Team erneut, um fortzufahren, oder schließe dieses Ziel.",
+      "verificationChanged": "Die Arbeit hat sich während der Endprüfung geändert. Das Team prüft sie erneut.",
+      "verificationWaiting": "Warten auf eine erforderliche Prüfung, bevor das Ergebnis angenommen wird.",
+      "waitingForInputSettlement": "Warten, bis laufende Arbeit fertig ist, bevor das Ergebnis angenommen wird.",
+      "other": "Das Team braucht Aufmerksamkeit, bevor es weitermachen kann. Details stehen in den Team-Nachrichten."
+    },
+    "updating": "Wird aktualisiert…",
+    "actions": {
+      "stop": "Fortsetzung stoppen",
+      "resume": "Fortsetzung wieder aufnehmen",
+      "close": "Schließen",
+      "extend": "Limits erhöhen",
+      "applyExtension": "Übernehmen",
+      "checkOriginal": "Ursprüngliche Anfrage prüfen",
+      "refreshStatus": "Status aktualisieren"
+    },
+    "extendHint": "Lege eine spätere Frist und ein höheres Gesamtlimit für Versuche fest. Genutzte Versuche bleiben erhalten.",
+    "extendNoChange": "Wähle mehr Stunden oder mehr Versuche als die aktuellen Limits, um sie zu übernehmen.",
+    "errors": {
+      "refreshFailed": "Der Teamstatus konnte nicht aktualisiert werden. Versuche es erneut.",
+      "appliedRefreshFailed": "Die Änderung wurde übernommen, aber der Teamstatus konnte nicht aktualisiert werden.",
+      "refused": "Die Änderung konnte nicht übernommen werden. Aktualisiere den Status, bevor du es erneut versuchst.",
+      "unconfirmed": "Die Änderung ist nicht bestätigt. Prüfe die ursprüngliche Anfrage, bevor du eine weitere Änderung machst.",
+      "closeWaiting": "Das Schließen ist noch nicht bestätigt. Wenn die ursprüngliche Anfrage noch gesendet oder bearbeitet wird, warte, bis sie fertig ist, und prüfe dann erneut."
+    },
+    "restriction": {
+      "restoreOriginal": "Stelle das unveränderte ursprüngliche Ziel wieder her, um seine Zustellung zu prüfen.",
+      "chooseMode": "Wähle Do oder Delegate, um bis zur Fertigstellung fortzusetzen.",
+      "objectiveExists": "Dieses Team hat bereits ein Ziel. Schließe es zuerst oder schalte diese Option aus.",
+      "needsLead": "Dafür braucht es ein laufendes Team und eine direkte Nachricht an seinen Lead."
+    }
   }
 }

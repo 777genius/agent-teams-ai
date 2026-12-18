@@ -11,6 +11,7 @@ import {
 import { teamHostProfileSchema } from './teamHostProfile.js';
 
 import type { ProfileWriterLease } from '../adapters/profile/ProfileWriterLease.js';
+import type { HostServerOptions } from '../index.js';
 import type { CapturedProfileOriginal } from '../owned-process/readCapturedProfile.js';
 import type { RuntimeSourceInstallationView } from './runtimeSourceGrantAuthority.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
@@ -55,6 +56,38 @@ const installationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file-host-profile'), profile: fileSelectionSchema }).strict(),
   z.object({ kind: z.literal('programmatic-host-profile') }).strict(),
 ]);
+/**
+ * Only the original process transport receives Main's captured source installation.
+ * The stable Host entry stays byte-identical across Host builds, so the selection is
+ * read here at construction instead of in cli.ts; every refusal happens before any
+ * Host effect.
+ */
+export function captureTeamHostSourceInstallation(
+  streams: Pick<HostServerOptions, 'input' | 'output'>,
+  env: NodeJS.ProcessEnv = process.env
+): HostSourceInstallation | undefined {
+  if (streams.input !== process.stdin || streams.output !== process.stdout) return undefined;
+  const path = env.LEGACY_AGENT_HOST_PROFILE_PATH;
+  const sha256 = env.LEGACY_AGENT_HOST_PROFILE_SHA256;
+  const kind = env.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND;
+  const descriptorPath = env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH;
+  const descriptorSha256 = env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256;
+  if (kind === undefined && descriptorPath === undefined && descriptorSha256 === undefined)
+    return undefined;
+  if (!path || !sha256) throw new Error('Invalid host profile');
+  if (kind === 'desktop') {
+    if (!descriptorPath || !descriptorSha256) throw new Error('Invalid source installation');
+    return {
+      kind: 'file-desktop',
+      profile: { path, sha256 },
+      descriptor: { path: descriptorPath, sha256: descriptorSha256 },
+    };
+  }
+  if (kind === 'host-profile' && descriptorPath === undefined && descriptorSha256 === undefined)
+    return { kind: 'file-host-profile', profile: { path, sha256 } };
+  throw new Error('Invalid source installation');
+}
+
 const installationToken = Symbol('installed-runtime-source-authority');
 const held = (): never => {
   throw new ManagementCommandError('held');

@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import { assertBackendRequestGuard, BackendRoutingError } from '../application/backendBinding';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+
+import {
+  assertBackendRequestGuard,
+  BackendRoutingError,
+  ownerKey,
+} from '../application/backendBinding';
+import { readRetainedDesktopOwnerOriginal } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
@@ -102,9 +109,8 @@ export class CapturedManagementAccounts {
     const choices = await this.list(contextId, projectPath, guard);
     const path = projectPath === null ? null : resolve(projectPath);
     if (!token) {
-      const available = choices.filter((choice) => !choice.unavailable);
-      const connected = available.filter((choice) => choice.connected);
-      const candidates = connected.length ? connected : available;
+      // Binding paths (Create, install, provider changes) never guess between several accounts.
+      const candidates = this.candidates(choices);
       if (candidates.length !== 1) throw new BackendRoutingError('binding-conflict');
       token = candidates[0].connectionContextToken;
     }
@@ -128,5 +134,56 @@ export class CapturedManagementAccounts {
     assertBackendRequestGuard(captured);
     if (this.isBlocked(original.row)) throw new BackendRoutingError('hold');
     return { row: original.row, guard: captured };
+  }
+
+  /**
+   * Account for tokenless read-only status and catalog reads: the sole usable account; with
+   * several, the one saved in Agent Teams (the data home the legacy runtime used), else the
+   * profile's default. Undefined keeps the strict tokenless refusal of `select`. Skills keep the
+   * profile default: their user roots follow that account's real HOME.
+   */
+  async readToken(
+    contextId: string,
+    projectPath: string | null,
+    guard: BackendRequestGuard
+  ): Promise<string | undefined> {
+    const choices = await this.list(contextId, projectPath, guard);
+    const candidates = this.candidates(choices);
+    if (candidates.length < 2) return candidates[0]?.connectionContextToken;
+    const rows = candidates.flatMap((choice) => {
+      const row = this.selections.get(choice.connectionContextToken)?.row;
+      return row ? [{ token: choice.connectionContextToken, row }] : [];
+    });
+    const saved = rows.filter((entry) => entry.row.accountScoped === true);
+    if (saved.length === 1) return saved[0].token;
+    const fallback = this.defaultRow(rows.map((entry) => entry.row));
+    return rows.find((entry) => entry.row === fallback)?.token;
+  }
+
+  /** The OpenCode account the default owner's profile launches by default, among `rows`. */
+  defaultRow(rows: readonly Row[]): Row | undefined {
+    const descriptor = this.context.descriptor;
+    const retained = this.context.retainedDescriptor;
+    if (!descriptor || !retained) return undefined;
+    const owner = descriptor.owners.find(
+      (candidate) => ownerKey(candidate) === ownerKey(descriptor.defaultOwner)
+    );
+    const original = owner && readRetainedDesktopOwnerOriginal(retained, owner);
+    if (!original) return undefined;
+    const profile = teamHostProfileSchema.parse(original.profile.value);
+    const template = profile.runtime?.providerTemplates?.find((row) => row.provider === 'opencode');
+    if (!template) return undefined;
+    const seed = profile.management?.find(
+      (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding
+    );
+    return seed ? rows.find((row) => row.profileId === seed.profileId) : undefined;
+  }
+
+  private candidates(
+    choices: RuntimeProviderAccountChoiceDto[]
+  ): RuntimeProviderAccountChoiceDto[] {
+    const available = choices.filter((choice) => !choice.unavailable);
+    const connected = available.filter((choice) => choice.connected);
+    return connected.length ? connected : available;
   }
 }

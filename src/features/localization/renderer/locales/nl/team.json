@@ -125,7 +125,7 @@
       "creating": "Aanmaken...",
       "openExisting": "Bestaand team openen",
       "skipPreflightAndCreate": "Pre-flight overslaan en aanmaken",
-      "queued": "Wordt gemaakt zodra de controles slagen..."
+      "queued": "Instellingen controleren, daarna aanmaken..."
     },
     "conflict": {
       "description": "Het uitvoeren van twee teams in dezelfde directory is riskant - ze kunnen conflicteren bij het bewerken van dezelfde bestanden. Overweeg een andere directory of een git-worktree voor isolatie te gebruiken.",
@@ -140,7 +140,8 @@
       "nameExists": "Teamnaam bestaat al",
       "nameLaunching": "Een team met deze naam is momenteel aan het starten",
       "createConfigFailed": "Kon teamconfiguratie niet aanmaken",
-      "loadProjectsFailed": "Kon projecten niet laden"
+      "loadProjectsFailed": "Kon projecten niet laden",
+      "contextChanged": "Je bent van werkruimte gewisseld terwijl het team werd aangemaakt. Ga terug en controleer de teamlijst voordat je het opnieuw probeert."
     },
     "fields": {
       "color": "Kleur (optioneel)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Team opgeslagen",
+      "message": "Het team is opgeslagen, maar de start is niet bevestigd. Open het team om de status te controleren en start het indien nodig.",
+      "open": "Team openen"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Live bewerkingen van door primair beheerde teamleden in gemengde OpenCode-teams worden nog niet ondersteund. Stop het team, bewerk de samenstelling en start opnieuw. Betrokken: {{names}}",
       "refusedProjectCopy": "Dit is een projectkopie van een team. Wijzig de instellingen in het team zelf.",
       "refusedProjectUnreconciled": "Een project van dit team wordt nog voorbereid of de laatste start is onderbroken. Start het team opnieuw in dat project en bewerk het daarna.",
-      "refusedTeamUnreadable": "De opgeslagen instellingen van dit team kunnen niet worden gelezen, dus er is niets gewijzigd."
+      "refusedTeamUnreadable": "De opgeslagen instellingen van dit team kunnen niet worden gelezen, dus er is niets gewijzigd.",
+      "savedSettingsUnavailable": "De opgeslagen instellingen van dit team konden niet worden geladen. Sluit dit venster en open het opnieuw."
     },
     "fields": {
       "colorOptional": "Kleur (optioneel)",
@@ -738,7 +745,8 @@
         "medium": "Gemiddelde betrouwbaarheid",
         "low": "Lage betrouwbaarheid",
         "bestEffort": "Best effort"
-      }
+      },
+      "changesMayBeIncomplete": "Wijzigingen zijn mogelijk onvolledig"
     },
     "shortcuts": {
       "title": "Sneltoetsen",
@@ -1459,8 +1467,8 @@
       "saveChanges": "Wijzigingen opslaan",
       "saving": "Opslaan...",
       "skipPreflightAndLaunch": "Voorcontrole overslaan en starten",
-      "queuedLaunch": "Wordt gestart zodra de controles slagen...",
-      "queuedRelaunch": "Wordt herstart zodra de controles slagen..."
+      "queuedLaunch": "Instellingen controleren, daarna starten...",
+      "queuedRelaunch": "Instellingen controleren, daarna opnieuw starten..."
     },
     "workspaceTrust": {
       "description": "Projectopdrachten en MCP-servers kunnen worden uitgevoerd wanneer het team start."
@@ -1554,7 +1562,10 @@
       "loadProjectsFailed": "Kon projecten niet laden",
       "saveScheduleFailed": "Kon planning niet opslaan",
       "relaunchFailed": "Kon team niet opnieuw starten",
-      "launchFailed": "Kon team niet starten"
+      "launchFailed": "Kon team niet starten",
+      "launchUnconfirmed": "Het team is opgeslagen, maar de start is niet bevestigd. Open het team en controleer de status voordat je het opnieuw start.",
+      "savedSettingsUnavailable": "De opgeslagen instellingen van dit team konden niet worden geladen. Sluit dit venster en open Starten opnieuw.",
+      "stoppedTeamUnavailable": "Dit team kon niet worden geladen. Probeer het opnieuw te selecteren."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode-lead vereist een geselecteerd model.",
@@ -1568,6 +1579,12 @@
       "title": "Optionele startinstellingen",
       "relaunchDescription": "Controleer de samenstelling en lead-runtime voordat je het team opnieuw start.",
       "description": "Houd de startflow gericht op het projectpad en klap dit alleen uit wanneer je extra controle wilt."
+    },
+    "hostResume": {
+      "waiting": "Een teamlid wordt nog gestopt. Je kunt over een paar seconden starten.",
+      "stuck": "Een teamlid doet er te lang over om te stoppen. Het team begint opnieuw, zonder het eerdere gesprek.",
+      "unavailable": "Het eerdere gesprek van het team kon niet worden geladen. Het team begint opnieuw.",
+      "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek."
     }
   },
   "teamImport": {
@@ -1701,6 +1718,21 @@
       "title": "Kon team niet verwijderen",
       "fallbackMessage": "Er is een onverwachte fout opgetreden",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Niet alles is geladen",
+      "teamsDescription": "Sommige teams konden niet worden geladen, dus de lijst en aantallen kunnen onvolledig zijn. Klik op Vernieuwen om het opnieuw te proberen.",
+      "tasksDescription": "Sommige taken konden niet worden geladen, dus de lijst en aantallen kunnen onvolledig zijn. Klik op Vernieuwen om het opnieuw te proberen.",
+      "staleDescription": "Vernieuwen is mislukt. Je ziet de laatst geladen gegevens, die verouderd kunnen zijn. Klik op Vernieuwen om het opnieuw te proberen.",
+      "unavailableTeams": "Deze teams zijn niet geladen:",
+      "loadedCount": "{{count}} geladen",
+      "loadedTasks": "Geladen taken",
+      "unknown": "Onbekend",
+      "unknownTasks": "Taken niet geladen",
+      "emptyTeams": "Geen geladen teams passen bij deze weergave.",
+      "emptyTasks": "Geen geladen taken passen bij deze weergave.",
+      "openTeam": "{{name}} openen",
+      "refresh": "Vernieuwen"
     }
   },
   "messageComposer": {
@@ -1987,7 +2019,11 @@
       "footer_one": "{{count}} sessie · berekend {{computedAgo}}",
       "footer_few": "{{count}} sessies · berekend {{computedAgo}}",
       "footer_many": "{{count}} sessies · berekend {{computedAgo}}",
-      "footer_other": "{{count}} sessies · berekend {{computedAgo}}"
+      "footer_other": "{{count}} sessies · berekend {{computedAgo}}",
+      "tokensIn": "Tokens in",
+      "tokensOut": "Tokens uit",
+      "cost": "Kosten",
+      "messages": "Berichten"
     },
     "logs": {
       "searching": "Logboeken doorzoeken...",
@@ -2194,7 +2230,9 @@
     "removeFilter": "Filter verwijderen",
     "filterBySession": "Filteren op deze sessie",
     "openSession": "Sessie openen",
-    "title": "Sessies"
+    "title": "Sessies",
+    "previous": "Vorige",
+    "next": "Volgende"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2605,7 +2643,8 @@
     "openInBrowser": "Openen in browser",
     "open": "Openen",
     "pid": "PID{{pid}}",
-    "title": "CLI-processen"
+    "title": "CLI-processen",
+    "checkingStop": "Stoppen controleren..."
   },
   "taskActivity": {
     "loadingDetails": "Activiteitsdetails laden...",
@@ -3330,7 +3369,71 @@
     "openProject": "Project openen"
   },
   "queuedSubmit": {
-    "draftChanged": "Het formulier is gewijzigd, dus de wachtende actie is geannuleerd. Klik opnieuw om door te gaan.",
-    "timeout": "De controles duurden te lang, dus de wachtende actie is geannuleerd. Klik opnieuw om het opnieuw te proberen."
+    "draftChanged": "Je hebt het formulier gewijzigd, dus het wachten is gestopt. Klik opnieuw wanneer je klaar bent.",
+    "timeout": "Het controleren van de instellingen duurde te lang, dus het wachten is gestopt. Klik opnieuw om het nogmaals te proberen."
+  },
+  "hostActivity": {
+    "partial": "Een deel van de geschiedenis is niet beschikbaar",
+    "changed": "De geschiedenis is gewijzigd. Vernieuw om de nieuwste te zien.",
+    "unavailable": "Deze activiteit is niet meer beschikbaar."
+  },
+  "autonomousGoal": {
+    "toggle": "Doorgaan tot het klaar is",
+    "toggleOn": "Doorgaan tot het klaar is · Aan",
+    "description": "Blijf aan dit verzoek werken tot het klaar is, jouw input nodig heeft of een limiet bereikt.",
+    "limitsInvalid": "Kies 1–{{maxHours}} uur en 1–{{maxAttempts}} automatische pogingen.",
+    "sharedNote": "De limieten gelden voor het hele team. Houd de app open. Machtigingen voor tools en providers blijven gelden.",
+    "fields": {
+      "hours": "Uren",
+      "attempts": "Automatische pogingen",
+      "hoursFromNow": "Uren vanaf nu",
+      "totalAttempts": "Totaal automatische pogingen"
+    },
+    "state": {
+      "active": "Werk gaat door",
+      "finalizing": "Resultaat wordt gecontroleerd",
+      "publishing": "Resultaat wordt gepubliceerd",
+      "stopped": "Voortzetting gestopt",
+      "completed": "Voltooid",
+      "timeUp": "Tijdslimiet bereikt",
+      "attemptsUsedUp": "Automatische pogingen op"
+    },
+    "attempts": "Automatische pogingen: {{used}}/{{limit}}",
+    "until": "Tot {{time}}",
+    "reason": {
+      "deadlineReached": "De tijdslimiet is bereikt. Verleng die om door te gaan, of sluit dit doel.",
+      "attemptLimitReached": "Alle automatische pogingen zijn gebruikt. Verhoog de limiet om door te gaan, of sluit dit doel.",
+      "stoppedByUser": "Je hebt het automatische werk gestopt. Hervat het, of sluit het doel om een nieuw doel te starten.",
+      "runtimeStopped": "Het team is gestopt. Start het team opnieuw om te hervatten, of sluit dit doel.",
+      "verificationChanged": "Het werk is tijdens de eindcontrole gewijzigd. Het team controleert het opnieuw.",
+      "verificationWaiting": "Wachten op een verplichte controle voordat het resultaat wordt geaccepteerd.",
+      "waitingForInputSettlement": "Wachten tot lopend werk klaar is voordat het resultaat wordt geaccepteerd.",
+      "other": "Het team heeft aandacht nodig voordat het verder kan. Bekijk de teamberichten voor details."
+    },
+    "updating": "Bijwerken…",
+    "actions": {
+      "stop": "Voortzetting stoppen",
+      "resume": "Voortzetting hervatten",
+      "close": "Sluiten",
+      "extend": "Limieten verhogen",
+      "applyExtension": "Toepassen",
+      "checkOriginal": "Oorspronkelijk verzoek controleren",
+      "refreshStatus": "Status vernieuwen"
+    },
+    "extendHint": "Stel een latere deadline en een hogere totale limiet voor pogingen in. Gebruikte pogingen blijven meetellen.",
+    "extendNoChange": "Kies meer uren of meer pogingen dan de huidige limieten om toe te passen.",
+    "errors": {
+      "refreshFailed": "De teamstatus kon niet worden vernieuwd. Probeer het opnieuw.",
+      "appliedRefreshFailed": "De wijziging is toegepast, maar de teamstatus kon niet worden vernieuwd.",
+      "refused": "De wijziging kon niet worden toegepast. Vernieuw de status voordat je het opnieuw probeert.",
+      "unconfirmed": "De wijziging is niet bevestigd. Controleer het oorspronkelijke verzoek voordat je nog iets wijzigt.",
+      "closeWaiting": "Sluiten is nog niet bevestigd. Als het oorspronkelijke verzoek nog wordt verzonden of verwerkt, wacht tot het klaar is en controleer het dan opnieuw."
+    },
+    "restriction": {
+      "restoreOriginal": "Herstel het ongewijzigde oorspronkelijke doel om de bezorging te controleren.",
+      "chooseMode": "Kies Do of Delegate om door te gaan tot het klaar is.",
+      "objectiveExists": "Dit team heeft al een doel. Sluit het eerst, of zet deze optie uit.",
+      "needsLead": "Hiervoor zijn een draaiend team en een direct bericht aan de lead nodig."
+    }
   }
 }

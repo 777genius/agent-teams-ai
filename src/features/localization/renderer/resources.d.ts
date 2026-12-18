@@ -1106,6 +1106,16 @@ export default interface Resources {
         "loginRequiredForTeams": "Browsing sessions and projects works without login. Login is only needed to run agent teams.",
         "troubleshootTitle": "If you're sure you're logged in, try these steps:"
       },
+      "hostSetup": {
+        "accountSettingsChanged": "Your provider accounts changed after these teams were set up, so they can't start. Sign back in with the accounts you used before, then restart the app. Your teams are not affected.",
+        "downloadApp": "Download latest version",
+        "missingComponents": "Some app files are missing, so teams can't start. Download and install the latest version of the app to fix this. Your teams are not affected.",
+        "opencodeSupportMissing": "OpenCode V2 setup is missing or broken, so teams can't start. In the OpenCode section, click \"Finish OpenCode V2 setup\" or \"Reinstall V2 support\", then restart the app. Your teams are not affected.",
+        "preparationFailed": "Teams couldn't start. Restart the app to try again. Your teams are not affected.",
+        "restartApp": "Restart app",
+        "restartFailed": "Couldn't restart the app. Close it and open it again.",
+        "restarting": "Restarting…"
+      },
       "installer": {
         "checkingLatest": "Checking latest version...",
         "downloading": "Downloading {{runtime}}...",
@@ -4030,6 +4040,65 @@ export default interface Resources {
         "launchDetailsDescription": "Detailed team launch progress, live output and CLI logs."
       }
     },
+    "autonomousGoal": {
+      "actions": {
+        "applyExtension": "Apply extension",
+        "checkOriginal": "Check original request",
+        "close": "Close",
+        "extend": "Extend limits",
+        "refreshStatus": "Refresh status",
+        "resume": "Resume continuation",
+        "stop": "Stop continuation"
+      },
+      "attempts": "Automatic attempts: {{used}}/{{limit}}",
+      "description": "Keep working on this request until it is finished, needs your input, or reaches a limit.",
+      "errors": {
+        "appliedRefreshFailed": "The change was applied, but team status could not be refreshed.",
+        "closeWaiting": "Close is not confirmed yet. If the original request is still being sent or worked on, wait for it to finish, then check again.",
+        "refreshFailed": "Team status could not be refreshed. Try again.",
+        "refused": "The change could not be applied. Refresh the current status before trying again.",
+        "unconfirmed": "The change is not confirmed. Check the original request before making another change."
+      },
+      "extendHint": "Set a later deadline and a larger total attempt limit. Used attempts are kept.",
+      "extendNoChange": "Choose more hours or more attempts than the current limits to apply.",
+      "fields": {
+        "attempts": "Automatic attempts",
+        "hours": "Hours",
+        "hoursFromNow": "Hours from now",
+        "totalAttempts": "Total automatic attempts"
+      },
+      "limitsInvalid": "Choose 1–{{maxHours}} hours and 1–{{maxAttempts}} automatic attempts.",
+      "reason": {
+        "attemptLimitReached": "All automatic attempts were used. Extend the limit to keep going, or close this objective.",
+        "deadlineReached": "The time limit was reached. Extend it to keep going, or close this objective.",
+        "other": "The team needs attention before it can continue. Check the team messages for details.",
+        "runtimeStopped": "The team was stopped. Start the team again to resume, or close this objective.",
+        "stoppedByUser": "You stopped automatic work. Resume it, or close this objective to start a new one.",
+        "verificationChanged": "The work changed during final checks. The team is checking it again.",
+        "verificationWaiting": "Waiting for a required check before accepting the result.",
+        "waitingForInputSettlement": "Waiting for running work to finish before accepting the result."
+      },
+      "restriction": {
+        "chooseMode": "Choose Do or Delegate to continue until done.",
+        "needsLead": "Continue until done needs a running team and a direct message to its lead.",
+        "objectiveExists": "This team already has an objective. Close it first, or turn this option off.",
+        "restoreOriginal": "Restore the unchanged original objective to check its delivery."
+      },
+      "sharedNote": "Limits are shared by the whole team. Keep the app running. Tool and provider permissions still apply.",
+      "state": {
+        "active": "Continuing work",
+        "attemptsUsedUp": "Automatic attempts used up",
+        "completed": "Completed",
+        "finalizing": "Checking the result",
+        "publishing": "Publishing the result",
+        "stopped": "Continuation stopped",
+        "timeUp": "Time limit reached"
+      },
+      "toggle": "Continue until done",
+      "toggleOn": "Continue until done · On",
+      "until": "Until {{time}}",
+      "updating": "Updating…"
+    },
     "claudeLogs": {
       "clearSearch": "Clear search",
       "emptyRawLogs": "{{count}}; none are assistant/tool output yet.",
@@ -4104,7 +4173,7 @@ export default interface Resources {
         "creating": "Creating...",
         "finishSetup": "Finish team setup",
         "openExisting": "Open Existing Team",
-        "queued": "Creating when checks pass...",
+        "queued": "Checking the setup, then creating...",
         "skipPreflightAndCreate": "Skip preflight and create"
       },
       "conflict": {
@@ -4129,6 +4198,7 @@ export default interface Resources {
         "replaceConfirmation": "You have an unfinished team draft. Starting this action will replace it. Continue?"
       },
       "errors": {
+        "contextChanged": "You switched workspaces while the team was being created. Switch back and check the team list before trying again.",
         "createConfigFailed": "Failed to create team config",
         "loadProjectsFailed": "Failed to load projects",
         "nameExists": "Team name already exists",
@@ -4184,6 +4254,11 @@ export default interface Resources {
         "organizationLabel": "Organization",
         "organizationPlaceholder": "Organization",
         "title": "Organization placement"
+      },
+      "partial": {
+        "message": "The team was saved, but its start wasn't confirmed. Open the team to check its status and launch it if needed.",
+        "open": "Open team",
+        "title": "Team saved"
       },
       "placeholders": {
         "description": "Brief description of the team purpose",
@@ -4619,6 +4694,7 @@ export default interface Resources {
         "restartFailedMany": "Team saved, but failed to restart these teammates: {{failures}}",
         "restartFailedOne": "Team saved, but failed to restart this teammate: {{failures}}",
         "saveFailed": "Failed to save",
+        "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open it again.",
         "settingsChanged": "Team settings changed while this dialog was open. Reopen it and review the latest state before saving.",
         "settingsSavedMembersAndRefreshFailed": "Team settings were saved, but member changes failed: {{message}}. Refresh also failed: {{refreshError}}",
         "settingsSavedMembersFailed": "Team settings were saved, but member changes failed: {{message}}",
@@ -4891,6 +4967,11 @@ export default interface Resources {
       "title": "Manage with a prompt",
       "trashAvailable": "Reversible trash for draft/stopped teams is available."
     },
+    "hostActivity": {
+      "changed": "History changed. Refresh to see the latest.",
+      "partial": "Part of the history is unavailable",
+      "unavailable": "This activity is no longer available."
+    },
     "kanban": {
       "board": {
         "addTask": "Add task",
@@ -4998,8 +5079,8 @@ export default interface Resources {
         "goToDashboard": "Go to Dashboard",
         "launchTeam": "Launch team",
         "launching": "Launching...",
-        "queuedLaunch": "Launching when checks pass...",
-        "queuedRelaunch": "Relaunching when checks pass...",
+        "queuedLaunch": "Checking the setup, then launching...",
+        "queuedRelaunch": "Checking the setup, then relaunching...",
         "relaunchTeam": "Relaunch team",
         "relaunching": "Relaunching...",
         "saveChanges": "Save Changes",
@@ -5027,9 +5108,18 @@ export default interface Resources {
       },
       "errors": {
         "launchFailed": "Failed to launch team",
+        "launchUnconfirmed": "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.",
         "loadProjectsFailed": "Failed to load projects",
         "relaunchFailed": "Failed to relaunch team",
-        "saveScheduleFailed": "Failed to save schedule"
+        "saveScheduleFailed": "Failed to save schedule",
+        "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
+        "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
+      },
+      "hostResume": {
+        "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
+        "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
+        "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
+        "waiting": "A teammate is still stopping. You can launch in a few seconds."
       },
       "optionalSettings": {
         "description": "Keep the launch flow focused on the project path and only expand this when you want extra control.",
@@ -5145,22 +5235,15 @@ export default interface Resources {
         "emptyTeams": "No loaded teams match this view.",
         "loadedCount": "{{count}} loaded",
         "loadedTasks": "Loaded tasks",
-        "loadedTrash": "Trash ({{count}} loaded)",
         "openTeam": "Open {{name}}",
-        "partialTasks": "Some tasks could not be loaded",
-        "partialTeams": "Some teams could not be loaded",
         "refresh": "Refresh",
-        "staleDescription": "Previously loaded results remain visible. Their counts may be out of date.",
-        "staleTasks": "Tasks could not be refreshed",
-        "staleTeams": "Teams could not be refreshed",
-        "tasksDescription": "Showing loaded tasks only. Counts and filters do not include unavailable results.",
-        "teamsDescription": "Showing loaded teams only. Counts and filters do not include unavailable results.",
-        "unavailableOwners_one": "{{count}} unavailable owner; team count unknown",
-        "unavailableOwners_other": "{{count}} unavailable owners; team count unknown",
-        "unavailableTeams_one": "{{count}} unavailable team",
-        "unavailableTeams_other": "{{count}} unavailable teams",
+        "staleDescription": "Couldn't refresh. You're seeing the last loaded data, which may be out of date. Click Refresh to try again.",
+        "tasksDescription": "Some tasks couldn't be loaded, so the list and numbers may be incomplete. Click Refresh to try again.",
+        "teamsDescription": "Some teams couldn't be loaded, so the list and numbers may be incomplete. Click Refresh to try again.",
+        "title": "Not everything loaded",
+        "unavailableTeams": "These teams didn't load:",
         "unknown": "Unknown",
-        "unknownTasks": "Task counts unavailable"
+        "unknownTasks": "Tasks not loaded"
       },
       "deleteDraft": {
         "cancelLabel": "Cancel",
@@ -5537,6 +5620,7 @@ export default interface Resources {
       },
       "stats": {
         "computing": "Computing stats...",
+        "cost": "Cost",
         "empty": "No stats available",
         "files": "Files",
         "filesTouched": "Files Touched ({{count}})",
@@ -5547,9 +5631,12 @@ export default interface Resources {
         "footer_other": "{{count}} sessions · computed {{computedAgo}}",
         "lines": "Lines",
         "linesInfo": "Approximate. Accurate for Edit and Write tools. Bash file writes are estimated from command patterns (heredoc, echo, sed) and may be underreported.",
+        "messages": "Messages",
         "moreFiles": "+{{count}} more",
         "showLess": "Show less",
         "tokens": "Tokens",
+        "tokensIn": "Tokens in",
+        "tokensOut": "Tokens out",
         "toolCalls": "Tool Calls",
         "toolUsage": "Tool Usage",
         "viewAllChanges": "View All Changes"
@@ -6347,6 +6434,7 @@ export default interface Resources {
     },
     "processes": {
       "ago": "{{time}} ago",
+      "checkingStop": "Checking stop...",
       "kill": "Kill",
       "open": "Open",
       "openInBrowser": "Open in browser",
@@ -6611,8 +6699,8 @@ export default interface Resources {
       }
     },
     "queuedSubmit": {
-      "draftChanged": "The form changed, so the waiting action was cancelled. Click again to continue.",
-      "timeout": "The checks took too long, so the waiting action was cancelled. Click again to retry."
+      "draftChanged": "You changed the form, so we stopped waiting. Click again when you're ready.",
+      "timeout": "The setup check took too long, so we stopped waiting. Click again to retry."
     },
     "review": {
       "conflict": {
@@ -6791,6 +6879,7 @@ export default interface Resources {
       },
       "restore": "Restore",
       "scope": {
+        "changesMayBeIncomplete": "Changes may be incomplete",
         "confidence": {
           "bestEffort": "Best effort",
           "high": "High confidence",
@@ -7133,8 +7222,10 @@ export default interface Resources {
       "filterBySession": "Filter by this session",
       "lead": "lead",
       "loading": "Loading sessions...",
+      "next": "Next",
       "noProjectPath": "No project path linked",
       "openSession": "Open session",
+      "previous": "Previous",
       "projectNotFound": "Project not found",
       "provisioningHint": "Sessions will appear after team provisioning",
       "removeFilter": "Remove filter",

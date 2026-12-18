@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,8 @@ import { runInThisContext } from 'node:vm';
 import { checkpoint, digest, jsonDigest, originalHistoryMarker } from './desktop-resume-records.ts';
 import { CONTEXT_MARKER, REQUIRED_TOOLS, startCodexModel } from '../../packages/legacy-agent-host/tests/fixtures/native-codex-team/model.ts';
 import { parseDesktopCodexSourceInputs, seedDesktopCodexResumeOwner } from './desktop-codex-resume-fixture.ts';
+import { exitedDirectNativeChildRemains, readExitedDirectNativeChild } from './desktop-backend-observations.ts';
+import { selectedDesktopRuntime } from './desktop-captured-app.ts';
 import { verifyDesktopNativeFreeze } from './desktop-source-freeze.ts';
 import { captureCodexCodeModeProcess, observeCodexCodeModeProcess } from '../../packages/legacy-agent-host/tests/fixtures/codex-native-closure.ts';
 import { createFilesystemTeamOwner } from '../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
@@ -482,7 +485,8 @@ type CodexObservedRead = (purpose: 'metadata' | 'catalog',
     current: () => boolean) => { launch(request: unknown): { pid?: number } }) => Promise<string>) => Promise<string>;
 
 async function observeCodexPreApp(stage?: CodexPreAppStage,
-  controls: { recorded?: boolean; confirmed?: boolean; reportThrows?: boolean; privateFailure?: boolean } = {}) {
+  controls: { recorded?: boolean; confirmed?: boolean; reportThrows?: boolean; privateFailure?: boolean;
+    purpose?: 'metadata' | 'catalog'; finished?: boolean; finishedRemains?: boolean } = {}) {
   const source = await readFile(new URL('./desktop-codex-resume-fixture.ts', import.meta.url), 'utf8');
   const begin = '  const readOwned = async <T>', end = '  const isCurrent = () =>';
   assert.equal(source.split(begin).length, 2); assert.equal(source.split(end).length, 2);
@@ -490,6 +494,7 @@ async function observeCodexPreApp(stage?: CodexPreAppStage,
   assert.ok(start >= 0 && finish > start);
   const create = runInThisContext(stripTypeScriptTypes(
     '({ assert, CapturedProcess, captureDesktopNativeExecutable, selectedDesktopRuntime, ' +
+    'readExitedDirectNativeChild, exitedDirectNativeChildRemains, ' +
     'options, runner, CODEX_SHA256, preApp, process }) => {\n' +
     source.slice(start, finish) + '\nreturn readOwned;\n}'
   )) as (scope: Record<string, unknown>) => CodexObservedRead;
@@ -500,10 +505,12 @@ async function observeCodexPreApp(stage?: CodexPreAppStage,
   const row = { pid: 43123, pgid: stage === 'process-group' ? 43124 : 43123,
     birth: stage === 'birth-ancestry' ? null : 'TEST-original-birth',
     ancestry: stage === 'birth-ancestry' ? [] : [{ pid: 7 }] };
-  const rows = stage === 'census-observe' && !controls.recorded ? [] : [row];
+  const rows = (stage === 'census-observe' && !controls.recorded) || controls.finished ? [] : [row];
+  const finishedRow = { pid: 43123, ppid: 7, pgid: 43123, birth: 'TEST-original-birth', ancestry: [7],
+    exitedBeforeCensus: true };
   const events: string[] = [], lines: string[] = [], preApp: Record<string, unknown>[] = [];
   const counts = { launches: 0, closes: 0, seals: 0, observations: 0 };
-  let propertyReads = 0;
+  let propertyReads = 0, finishedReads = 0;
   const originalFailure = controls.privateFailure ? {} : new Error('TEST_PRIVATE_observer_failure');
   if (controls.privateFailure)
     for (const key of ['name', 'message', 'stack', 'code', 'path', 'toJSON'])
@@ -524,6 +531,14 @@ async function observeCodexPreApp(stage?: CodexPreAppStage,
       assert.equal(path, executable.path); assert.equal(group, 7); return census;
     },
     selectedDesktopRuntime: () => [],
+    readExitedDirectNativeChild: (pid: unknown, path: string) => {
+      finishedReads++; assert.equal(path, executable.path);
+      return controls.finished && pid === 43123 ? finishedRow : null;
+    },
+    exitedDirectNativeChildRemains: (value: unknown) => {
+      events.push('finished-remains'); assert.equal(value, finishedRow);
+      return controls.finishedRemains === true;
+    },
     CapturedProcess: class {
       launch() { counts.launches++; events.push('launch'); return child; }
       seal() { counts.seals++; events.push('seal'); }
@@ -537,7 +552,7 @@ async function observeCodexPreApp(stage?: CodexPreAppStage,
     } } },
   });
   let value: string | undefined, failure: unknown, actionFailure: unknown;
-  const purpose = stage === 'same-child' ? 'catalog' : 'metadata';
+  const purpose = controls.purpose ?? (stage === 'same-child' ? 'catalog' : 'metadata');
   try {
     value = await readOwned(purpose, async factory => {
       try {
@@ -547,7 +562,7 @@ async function observeCodexPreApp(stage?: CodexPreAppStage,
     });
   } catch (error) { failure = error; }
   return { value, failure, actionFailure, originalFailure, propertyReads, purpose, child, rows,
-    events, lines, preApp, counts };
+    events, lines, preApp, counts, finishedRow, finishedReads };
 }
 
 function codexPreAppDiagnostic(lines: string[]) {
@@ -620,3 +635,57 @@ test('Codex successful original observation emits no diagnostic and retains its 
   assert.deepEqual(observed.counts, { launches: 1, closes: 1, seals: 1, observations: 1 });
   assert.deepEqual(observed.preApp, [{ purpose: 'metadata', children: observed.rows, cleanup: true }]);
 });
+
+test('Codex finite catalog child that finished before the path census keeps only its kernel identity', async () => {
+  const observed = await observeCodexPreApp(undefined, { purpose: 'catalog', finished: true });
+  assert.equal(observed.value, 'TEST original action result');
+  assert.equal(observed.failure, undefined); assert.deepEqual(observed.lines, []);
+  assert.equal(observed.finishedReads, 1);
+  assert.deepEqual(observed.events, ['launch', 'observe', 'seal', 'close', 'finished-remains']);
+  assert.deepEqual(observed.preApp, [{ purpose: 'catalog', children: [observed.finishedRow], cleanup: true }]);
+});
+
+test('Codex metadata never substitutes kernel identity for its long-lived path census', async () => {
+  const observed = await observeCodexPreApp(undefined, { purpose: 'metadata', finished: true });
+  assert.equal(observed.finishedReads, 0);
+  assert.deepEqual(codexPreAppDiagnostic(observed.lines), {
+    purpose: 'metadata', stage: 'same-child', originalPid: 43123, launchCount: 1,
+  });
+  assert.ok(observed.failure instanceof assert.AssertionError);
+  assert.equal(observed.failure.actual, 0); assert.equal(observed.failure.expected, 1);
+  assert.deepEqual(observed.preApp, []);
+});
+
+test('Codex finished catalog child still present after its original disposal is refused', async () => {
+  const observed = await observeCodexPreApp(undefined, { purpose: 'catalog', finished: true, finishedRemains: true });
+  assert.ok(observed.failure instanceof assert.AssertionError);
+  assert.match(observed.failure.message, /reaped by the same original disposal/);
+  assert.deepEqual(observed.lines, []); assert.deepEqual(observed.preApp, []);
+});
+
+test('macOS kernel identity witnesses only the direct finished child before its reap',
+  { skip: process.platform !== 'darwin' }, async t => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST exited native child ')));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const executable = join(root, 'TEST-finite-native-child');
+    await copyFile('/usr/bin/true', executable);
+    const run = () => spawn(executable, [], { stdio: 'ignore', detached: true });
+    const closed = (child: ChildProcess) => new Promise<void>(done => child.once('close', () => done()));
+    await closed(run()); // The first launch of a new file may wait for platform assessment.
+    const child = run();
+    let state = '';
+    for (let attempt = 0; attempt < 50 && !state.startsWith('Z'); attempt++) {
+      execFileSync('/bin/sleep', ['0.1']);
+      state = execFileSync('/bin/ps', ['-p', String(child.pid), '-o', 'stat='], { encoding: 'utf8' }).trim();
+    }
+    assert.ok(state.startsWith('Z'), 'finished while this harness has not yielded');
+    assert.deepEqual(selectedDesktopRuntime(executable), [], 'the path census cannot see it');
+    const exited = readExitedDirectNativeChild(child.pid, executable);
+    assert.ok(exited);
+    assert.deepEqual({ ...exited, birth: typeof exited.birth }, { pid: child.pid, ppid: process.pid, pgid: child.pid,
+      birth: 'string', ancestry: [process.pid], exitedBeforeCensus: true });
+    assert.equal(readExitedDirectNativeChild(child.pid, join(root, 'other-native-child')), null);
+    await closed(child);
+    assert.equal(exitedDirectNativeChildRemains(exited), false);
+    assert.equal(readExitedDirectNativeChild(child.pid, executable), null);
+  });

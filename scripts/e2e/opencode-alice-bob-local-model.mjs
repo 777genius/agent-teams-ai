@@ -24,6 +24,8 @@ import { isOpenCodeModelProbe } from '../../packages/legacy-agent-host/tests/fix
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
+// Passive Host preparation/probe timing rows (closed stages and numbers) for the failure receipt.
+env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
 const originalRoot = await lstat(root, { bigint: true });
 const store = path.join(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, 'agent-backend/host/store');
 const output = process.env.OPENCODE_PEER_E2E_EVIDENCE || path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
@@ -359,6 +361,30 @@ async function run() {
     originalStopSubmitted: true, codingTaskAndRelaunchQualified: false, screenshot: path.basename(screenshot) }, null, 2) + '\n');
   console.log('Alice/Bob native Host peer proof:', ledgerOutput);
 }
+/** Failure-only Host evidence: closed record kinds/phases, synthetic model counts and source-sanitized timing rows. */
+async function readHostFailureObservations() {
+  const commands = {}, timings = [], directory = path.join(store, 'management-commands');
+  const closed = value => typeof value === 'string' && /^[a-z][a-z.-]{0,47}$/.test(value) ? value : '-';
+  for (const name of (await readdir(directory).catch(() => [])).filter(name => /^[a-f0-9]{64}\.json$/.test(name)).slice(0, 256)) {
+    const record = await readFile(path.join(directory, name), 'utf8').then(JSON.parse).catch(() => null);
+    const key = closed(record?.kind) + ':' + closed(record?.phase);
+    commands[key] = (commands[key] ?? 0) + 1;
+  }
+  const prefixes = { 'Host:Preparation': 'Host preparation timing ', 'Host:OpenCodeProbe': 'OpenCode probe phase ' };
+  const log = await readFile(path.join(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, 'logs/app-errors.ndjson'), 'utf8').catch(() => '');
+  for (const line of log.split('\n').slice(-4000)) {
+    try {
+      const row = JSON.parse(line), prefix = prefixes[row?.namespace];
+      if (!prefix || typeof row.message !== 'string' || !row.message.startsWith(prefix)) continue;
+      const value = JSON.parse(row.message.slice(prefix.length));
+      timings.push(row.namespace === 'Host:Preparation'
+        ? { namespace: row.namespace, ...value, hostPid: undefined }
+        : { namespace: row.namespace, phase: value.phase, sequence: value.sequence, elapsedMs: value.elapsedMs });
+    } catch { /* A malformed row is not evidence. */ }
+  }
+  return { commands, timings: timings.slice(-64),
+    modelRequests: model ? { turns: model.receipts.length, catalog: model.catalogRequestCount() } : null };
+}
 let peerProofComplete = false;
 try { await run(); peerProofComplete = true; }
 catch (error) {
@@ -368,10 +394,11 @@ catch (error) {
   const persisted = launched ? await commands().then(values => values.filter(value => value.command?.operation === 'message.send')).catch(value => ({ unavailable: String(value) })) : null;
   const createChecks = phase === 'product-team-create'
     ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(() => undefined) : undefined;
+  const hostObservations = await readHostFailureObservations().catch(() => undefined);
   await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 2, success: false, phase, error: String(error),
     peerSnapshot, setupRestart, seedReads, seedReports: [...seedReports.values()], actions: [...actions.values()],
     observations: [...observations.values()], uiSteps, latestRuntime, progress, persisted, visible,
-    createChecks, modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
+    createChecks, hostObservations, modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
   process.exitCode = 1;
 } finally {
   if (launched && !stopSubmitted && client) {

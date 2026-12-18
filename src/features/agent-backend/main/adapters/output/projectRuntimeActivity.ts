@@ -58,6 +58,7 @@ const activityCodes = [
 ] as const;
 const runtimeDiagnostics = [
   'open-unknown',
+  'open-refused',
   'observe-ended',
   'observe-failed',
   'readiness-unavailable',

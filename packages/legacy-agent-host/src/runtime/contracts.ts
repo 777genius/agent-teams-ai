@@ -98,6 +98,7 @@ export interface RuntimeSessionRecord {
   interactions: RuntimeInteraction[];
   diagnostic?:
     | 'open-unknown'
+    | 'open-refused'
     | 'observe-ended'
     | 'observe-failed'
     | 'readiness-unavailable'
@@ -216,5 +217,16 @@ export interface RuntimeOwnerOptions {
 export class RuntimeOwnerError extends Error {
   constructor(readonly code: 'invalid' | 'conflict' | 'forbidden' | 'hold' | 'busy') {
     super(`Runtime operation ${code}`);
+  }
+}
+
+/**
+ * A provider open failure that is proved to precede every native allocation: the original
+ * captured custody was sealed without ever attempting a launch. Only such proof may settle
+ * an opening intent as released; any other open failure keeps custody unknown.
+ */
+export class RuntimeOpenNotDispatchedError extends Error {
+  constructor(cause: unknown) {
+    super('Runtime open refused before native allocation', { cause });
   }
 }

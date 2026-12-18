@@ -492,8 +492,10 @@ orchestrator. Claude uses the user's installed CLI when available, otherwise the
 with the Agent SDK; no separate Claude installation is required. Missing app components leave team
 launch unavailable with recovery instructions instead of silently selecting Legacy.
 
-To explicitly diagnose the retained legacy path against a local orchestrator checkout, select that
-path and point it at the source launcher:
+The legacy fork orchestrator runs only with an explicit `AGENT_TEAMS_BACKEND=legacy` selection;
+without it, every team launches through the Host and the app never starts the fork. To diagnose
+the legacy path against a local orchestrator checkout, select it and point it at the source
+launcher:
 
 ```bash
 AGENT_TEAMS_BACKEND=legacy \

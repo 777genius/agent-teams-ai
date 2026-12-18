@@ -48,6 +48,13 @@ export function goalTaskFingerprint(tasks: readonly TeamTask[]): string {
   );
 }
 
+/** A published result or an explicit user Close is the only way a goal frees the team for a new one. */
+export function goalAllowsSuccessor(goal: GoalRecord | undefined): boolean {
+  return (
+    !goal || goal.closed === true || (goal.disposition === 'accepted' && goal.published === true)
+  );
+}
+
 function incomplete(tasks: readonly TeamTask[]): boolean {
   return tasks.some(
     (task) =>
@@ -286,7 +293,7 @@ export function createGoalReadAccess(
       return options.store.fenced(() => {
         const goal = readState().autonomousGoal;
         return (
-          (!goal || (goal.disposition === 'accepted' && goal.published === true)) &&
+          goalAllowsSuccessor(goal) &&
           !listProductCommandReceipts(options.store).some(
             (receipt) =>
               receipt.goal?.kind === 'intake' && !['completed', 'rejected'].includes(receipt.phase)

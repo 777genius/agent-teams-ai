@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   unlinkSync,
   writeFileSync,
@@ -254,7 +255,9 @@ test('canonical marker reads preserve the exact legacy form and retain replaceme
   assert.deepEqual(readFileSync(path), bytes);
   const captured = captureGatewayOwnership(path);
   captured.assertCurrent();
-  unlinkSync(path);
+  // Keep the replaced inode allocated: after an unlink, ext4 may hand the same inode number to the
+  // new file within one timestamp tick, and an identical stat would make this replacement invisible.
+  renameSync(path, `${path}.replaced`);
   writeFileSync(path, bytes);
   assert.throws(() => captured.assertCurrent(), OpenCodeGatewayArtifactOwnershipError);
 });

@@ -287,6 +287,9 @@ export function createTeamProductAccess(options: {
     const grant = options.authorize(principalId, 'read');
     const state = options.state();
     const members = state.members.map(({ name, role }) => ({ name, role }));
+    const autonomousGoal = state.autonomousGoal
+      ? options.goals.publicStatus(principalId)
+      : undefined;
     const snapshot = {
       teamName: options.binding.teamName,
       lifecycle: options.commandAccess.lifecycle(principalId).view(),
@@ -305,7 +308,7 @@ export function createTeamProductAccess(options: {
         : {}),
       members,
       autonomousGoalAvailable: options.goals.canStart(),
-      ...(state.autonomousGoal ? { autonomousGoal: options.goals.publicStatus(principalId) } : {}),
+      ...(autonomousGoal ? { autonomousGoal } : {}),
       tasks: options.policy.taskBoard().listTasks(),
       ...(options.policy.processes
         ? { processes: options.commandAccess.process(principalId).list() }

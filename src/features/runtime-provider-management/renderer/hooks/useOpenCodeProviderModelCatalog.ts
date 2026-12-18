@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api, isElectronMode } from '@renderer/api';
 import { isOpenCodeLocalProviderId } from '@shared/utils/opencodeModelRoute';
 
@@ -445,17 +444,12 @@ export function useOpenCodeProviderModelCatalog(input: {
   refreshRevision?: number;
   passiveProviderStatus: CliProviderStatus | null | undefined;
 }): OpenCodeProviderModelCatalogResult {
-  const retained = useRetainedLegacyLaunch();
-  const management = useAccountScopedRuntimeProviderManagement(undefined, retained?.management);
+  const management = useAccountScopedRuntimeProviderManagement();
   const sourceProviderId = normalizeSourceProviderId(input.sourceProviderId);
   const projectPath = input.projectPath?.trim() || null;
   const accountScope = useContext(RuntimeProviderAccountContext);
   const scopeKey = sourceProviderId
-    ? JSON.stringify([
-        projectPath,
-        sourceProviderId,
-        ...(retained ? [retained.choice.scopeId] : accountScope ? [accountScope] : []),
-      ])
+    ? JSON.stringify([projectPath, sourceProviderId, ...(accountScope ? [accountScope] : [])])
     : null;
   const requestSequenceRef = useRef(0);
   const requestGroupIdRef = useRef(`team-model-selector-catalog:${++nextRequestGroupNumber}`);

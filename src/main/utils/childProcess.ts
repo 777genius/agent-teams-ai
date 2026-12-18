@@ -3,10 +3,7 @@ import {
   isWindowsBatchLauncher,
   resolveDirectWindowsLauncher,
 } from '@agent-teams/legacy-agent-host/owned-process';
-import {
-  readOriginalRuntimeScope,
-  retainOriginalRuntimeChild,
-} from '@main/services/runtime/OriginalRuntimeScope';
+import { assertLegacyLaunchAdmissionCurrent } from '@main/services/runtime/LegacyLaunchAdmission';
 import {
   type ChildProcess,
   execFile,
@@ -70,7 +67,7 @@ function execFileAsync(
   outputLimits: { stdoutMaxBuffer?: number; stderrMaxBuffer?: number } = {}
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    readOriginalRuntimeScope();
+    assertLegacyLaunchAdmissionCurrent();
     const entered = performance.now();
     const { timeout, killSignal, signal, maxBuffer, ...baseExecOptions } = options;
     const timeoutMs = typeof timeout === 'number' && timeout > 0 ? timeout : 0;
@@ -359,7 +356,6 @@ export function untrackCliProcess(child: ChildProcess | null): void {
 }
 
 function trackCliProcess<T extends ChildProcess>(child: T): T {
-  retainOriginalRuntimeChild(child);
   activeCliProcesses.add(child);
   if (process.platform !== 'win32' && child.pid) {
     const rootIdentity = tryReadUnixProcessTable()?.get(child.pid);
@@ -409,11 +405,9 @@ export async function execCli(
   args: string[],
   options: ExecCliOptions = {}
 ): Promise<{ stdout: string; stderr: string }> {
-  const original = readOriginalRuntimeScope();
+  assertLegacyLaunchAdmissionCurrent();
   try {
-    const result = await execCliUnclassified(binaryPath, args, options);
-    original?.assertCurrent();
-    return result;
+    return await execCliUnclassified(binaryPath, args, options);
   } catch (error) {
     if (isLinuxChildLaunchFailure(error)) throw error;
     // A missing cwd surfaces as `spawn <binary> ENOENT`; report the real cause.
@@ -494,7 +488,7 @@ export function spawnCli(
   args: string[],
   options: SpawnOptions = {}
 ): ReturnType<typeof spawn> {
-  readOriginalRuntimeScope();
+  assertLegacyLaunchAdmissionCurrent();
   const opts = withCliProcessDefaults(options);
   const directLauncher = resolveDirectWindowsLauncher(binaryPath);
   if (directLauncher) {

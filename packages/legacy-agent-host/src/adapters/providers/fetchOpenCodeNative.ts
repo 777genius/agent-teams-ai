@@ -1,3 +1,17 @@
+/// <reference path="./undiciAgentModule.d.ts" />
+import type { Agent } from 'undici';
+// The Agent module alone: undici's entry point also makes its own default Agent the process-wide
+// fetch dispatcher of whichever process loads this file.
+import UndiciAgent from 'undici/lib/dispatcher/agent.js';
+
+/**
+ * Opens a new socket for every request and closes it after the reply ("connection: close"), so a
+ * request never takes a pooled keep-alive socket. It also bypasses a NODE_USE_ENV_PROXY proxy,
+ * which is right for the local native server. undici stays on 7, the major of the fetch built
+ * into Node 24: that fetch passes handlers an undici 8 Agent rejects (UND_ERR_INVALID_ARG).
+ */
+const freshConnection: Agent = new UndiciAgent({ pipelining: 0 });
+
 /**
  * The caller's own abort signal. A Request input must carry it in `init`: the Request's own
  * signal follows its source only weakly, so passing it on could lose a timeout or close abort.
@@ -17,6 +31,10 @@ export function openCodeCallerSignal(
  * Undici makes a Request argument follow its source signal through a weak reference, so once
  * that Request is collected a timeout or close abort no longer cancels the in-flight native
  * call (nodejs/undici#4984, nodejs/node#55428).
+ *
+ * Only a GET reuses a pooled keep-alive connection. Every other method gets a socket of its own:
+ * a pooled one may already be closed by the native server while this event loop was blocked,
+ * and such a request then fails before it reaches the server, with no safe way to send it again.
  */
 export async function fetchOpenCodeNative(
   fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -27,18 +45,14 @@ export async function fetchOpenCodeNative(
   url: string = request.url
 ): Promise<Response> {
   const body = request.body === null ? undefined : await request.arrayBuffer();
-  return fetchImpl(url, {
+  // `dispatcher` is undici's own fetch option; the DOM RequestInit type does not declare it.
+  const init: RequestInit & { dispatcher?: Agent } = {
     method: request.method,
     headers,
     redirect: 'error',
     ...(body === undefined ? {} : { body }),
     ...(signal ? { signal } : {}),
-  });
-}
-
-/** The pinned OpenCode client's own per-request timeout, never a caller abort or transport error. */
-export function isOpenCodeRequestTimeout(error: unknown): boolean {
-  return (
-    error instanceof Error && /^OpenCode request timed out after \d+ms for \//u.test(error.message)
-  );
+    ...(request.method === 'GET' ? {} : { dispatcher: freshConnection }),
+  };
+  return fetchImpl(url, init);
 }

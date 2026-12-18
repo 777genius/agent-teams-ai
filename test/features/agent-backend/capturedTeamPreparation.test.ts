@@ -2,10 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { LAUNCH_CAPTURE_BUDGET_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectLaunchModelConfiguration } from '../../../src/features/agent-backend/main/adapters/output/projectLaunchConfiguration';
-import { prepareCapturedTeamModels } from '../../../src/features/agent-backend/main/application/prepareCapturedTeamModels';
+import {
+  prepareCapturedTeamModels,
+  STATUS_POLLS_PER_FULL_READ,
+} from '../../../src/features/agent-backend/main/application/prepareCapturedTeamModels';
 import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/main/infrastructure/FileTeamModelProbeIntents';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
 import { runProviderPrepareDiagnostics } from '../../../src/renderer/components/team/dialogs/providerPrepareDiagnostics';
@@ -425,6 +429,150 @@ describe('captured Team preparation from existing dialog requests', () => {
     };
     expect((await prepareCapturedTeamModels(f.options)).ready).toBe(false);
     expect(f.starts).toHaveLength(1);
+  });
+});
+
+describe('waiting on a running captured check', () => {
+  /**
+   * The original runs until `finish`. Full reads answer from the probe journal; the status answers
+   * from `status`, so a test can make it disagree with the journal.
+   */
+  function running(status: (id: string, finished: boolean) => BackendOperationResult) {
+    const f = fixture();
+    const original = f.backend.invoke;
+    const log: string[] = [];
+    let finished = false;
+    let outcome: BackendLaunchModelProbe | undefined;
+    f.backend.invoke = async (request) => {
+      if (request.operation === 'team.launch.probe.status') {
+        log.push('status');
+        return status(request.commandId, finished);
+      }
+      if (request.operation === 'team.launch.probe.read') log.push('read');
+      const result = await original(request);
+      if (request.operation !== 'team.launch.probe.start' || !result.ok) return result;
+      outcome = f.probes.get(request.commandId)!;
+      const value = { ...outcome, phase: 'running' as const, ok: false };
+      f.probes.set(request.commandId, value);
+      return { ok: true, value };
+    };
+    const finish = (phase: BackendLaunchModelProbe['phase'] = 'completed') => {
+      log.push('finish');
+      finished = true;
+      f.probes.set(outcome!.commandId, { ...outcome!, phase, ok: phase === 'completed' });
+    };
+    return { f, log, finish };
+  }
+  const answer = (id: string, value: boolean): BackendOperationResult => ({
+    ok: true,
+    value: { commandId: id, running: value },
+  });
+
+  it('polls only the status while the original runs and reads the outcome right after it ends', async () => {
+    const { f, log, finish } = running((id, finished) => answer(id, !finished));
+    let waits = 0;
+    const prepared = await prepareCapturedTeamModels({
+      ...f.options,
+      wait: async () => {
+        log.push('wait');
+        if (++waits === 4) finish();
+      },
+    });
+    expect(prepared.ready).toBe(true);
+    // Bound: an owner that ends during a wait is noticed by the next status and read at once.
+    expect(log).toEqual([
+      'read',
+      ...['wait', 'status', 'wait', 'status', 'wait', 'status'],
+      'wait',
+      'finish',
+      'status',
+      'read',
+    ]);
+    expect(f.calls.filter((call) => call.operation === 'team.launch.probe.cancel')).toEqual([]);
+  });
+
+  it('never takes an outcome from the status: only the full read ends the wait', async () => {
+    let statuses = 0;
+    const { f, log, finish } = running((id) => {
+      // A status that disagrees with the journal, fails or answers for another command only
+      // returns to the full read.
+      if (++statuses === 2) throw new Error('TEST status transport');
+      if (statuses === 3) return answer('TEST-other-command', true);
+      return answer(id, false);
+    });
+    let reads = 0;
+    const original = f.backend.invoke;
+    f.backend.invoke = async (request) => {
+      if (request.operation === 'team.launch.probe.read' && ++reads === 4) finish('cancelled');
+      return original(request);
+    };
+    expect(await prepareCapturedTeamModels(f.options)).toMatchObject({
+      ready: false,
+      message: 'The captured Team model check did not succeed.',
+    });
+    expect(log).toEqual(['read', 'status', 'read', 'status', 'read', 'status', 'finish', 'read']);
+  });
+
+  it('returns to the full read every few seconds even while the status says running', async () => {
+    let statuses = 0;
+    // The status says running for three cycles; a wait that never returned to the full read
+    // would log one long run of statuses instead.
+    const { f, log, finish } = running((id) =>
+      answer(id, ++statuses <= 3 * STATUS_POLLS_PER_FULL_READ)
+    );
+    let reads = 0;
+    const original = f.backend.invoke;
+    f.backend.invoke = async (request) => {
+      if (request.operation === 'team.launch.probe.read' && ++reads === 3) finish();
+      return original(request);
+    };
+    expect((await prepareCapturedTeamModels(f.options)).ready).toBe(true);
+    const cycle = Array<string>(STATUS_POLLS_PER_FULL_READ - 1).fill('status');
+    // The selection and configuration checks run again in the second full read mid-check.
+    expect(log).toEqual(['read', ...cycle, 'read', ...cycle, 'finish', 'read']);
+  });
+
+  it('keeps the original deadline while the status still says running', async () => {
+    let clock = 1_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      let deadline = Infinity;
+      let late = 0;
+      const { f, log } = running((id) => {
+        // A status past the deadline would extend the wait; answer "ended" after a few to stop.
+        if (clock >= deadline && ++late > 3) return answer(id, false);
+        return answer(id, true);
+      });
+      const original = f.backend.invoke;
+      f.backend.invoke = async (request) => {
+        const result = await original(request);
+        if (request.operation === 'team.launch.probe.start')
+          deadline = clock + LAUNCH_CAPTURE_BUDGET_MS;
+        if (request.operation === 'team.launch.probe.read') log.push(`at ${clock - deadline}`);
+        return result;
+      };
+      const prepared = await prepareCapturedTeamModels({
+        ...f.options,
+        wait: async () => {
+          clock += 30_000;
+        },
+      });
+      expect(prepared).toMatchObject({
+        ready: false,
+        message: 'The captured Team model check is unavailable. Its original intent is retained.',
+      });
+      expect(late).toBe(0);
+      // The timeout is still decided by a full read that found the original running.
+      expect(log.at(-2)).toBe('read');
+      expect(Number(log.at(-1)!.slice(3))).toBeGreaterThanOrEqual(0);
+      expect(log.filter((entry) => entry === 'read')).toHaveLength(2);
+      expect(f.calls.at(-1)).toMatchObject({
+        operation: 'team.launch.probe.cancel',
+        commandId: f.starts[0]!.commandId,
+      });
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 
@@ -1298,4 +1446,189 @@ it('actual existing provider diagnostics/context/IPC normalization reaches each 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+describe('existing dialog OpenCode verification passes', () => {
+  function openCodeTeam(source = 'TEST-provider') {
+    const f = fixture();
+    for (const name of ['first', 'second'])
+      f.view.members.push({
+        memberId: `TEST-${name}`,
+        label: name,
+        role: 'member',
+        selected: {
+          provider: 'opencode',
+          workspace: '/TEST/workspace',
+          workspaceInherited: true,
+          model: 'saved',
+          capabilities: ['model', 'effort'],
+        },
+      });
+    const choices: TeamProvisioningModelCheckRequest[] = ['first', 'second'].map((name) => ({
+      providerId: 'opencode' as const,
+      model: `${source}/${name}-model`,
+      effort: 'high' as const,
+      targets: [{ kind: 'member' as const, name }],
+    }));
+    return { ...f, choices };
+  }
+
+  async function runDialog(options: {
+    preparationId?: string;
+    cachedSecond?: boolean;
+    source?: string;
+  }) {
+    const f = openCodeTeam(options.source);
+    const directory = await mkdtemp(join(tmpdir(), 'TEST-opencode-dialog-passes-'));
+    const modes: unknown[] = [];
+    try {
+      const handler = createPrepareProvisioningHandler(
+        vi.fn(),
+        () => true,
+        (_event, context, cwd, request) =>
+          prepareCapturedTeamModels({
+            ...f.options,
+            intents: new FileTeamModelProbeIntents(directory),
+            request: {
+              ...request,
+              cwd,
+              selectedModelChecks: context.selectedModelChecks,
+              preparationId: context.preparationId,
+            },
+          })
+      );
+      const prepare: TeamsAPI['prepareProvisioning'] = async (...args) => {
+        modes.push(args[5]);
+        const result = await handler({} as IpcMainInvokeEvent, ...args);
+        if (!result.success || !result.data) throw new Error(result.error);
+        return result.data;
+      };
+      const result = await runProviderPrepareDiagnostics({
+        cwd: '/TEST/workspace',
+        providerId: 'opencode',
+        selectedModelIds: f.choices.map((row) => row.model),
+        selectedModelChecks: f.choices,
+        prepareProvisioning: bindTeamProvisioningContext(prepare, {
+          kind: 'team',
+          teamName: 'host-team:TEST-original',
+          selectedModelChecks: f.choices,
+          ...(options.preparationId ? { preparationId: options.preparationId } : {}),
+        }),
+        ...(options.cachedSecond
+          ? {
+              cachedModelResultsById: {
+                [f.choices[1].model]: {
+                  status: 'ready' as const,
+                  line: 'TEST cached line',
+                  warningLine: null,
+                },
+              },
+            }
+          : {}),
+      });
+      return { ...f, modes, result };
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  it.each([false, true])(
+    'finishes with one Host preparation once its Launch proof is complete (cached model: %s)',
+    async (cachedSecond) => {
+      const { modes, result, starts, choices } = await runDialog({
+        preparationId: 'TEST-ui-preparation',
+        cachedSecond,
+      });
+      expect(modes).toEqual(['compatibility']);
+      expect(result.status).toBe('ready');
+      expect(result.capturedTeamReadiness).toMatchObject({
+        preparationId: 'TEST-ui-preparation',
+        selections: [
+          expect.objectContaining({ memberId: 'TEST-first' }),
+          expect.objectContaining({ memberId: 'TEST-second' }),
+        ],
+      });
+      expect(result.modelResultsById[choices[0].model]).toMatchObject({
+        status: 'ready',
+        line: expect.stringMatching(/ - verified$/),
+      });
+      expect(starts).toHaveLength(2);
+      // No raw Host model line reaches the dialog details.
+      expect(result.details.filter((line) => /^Selected model/i.test(line))).toEqual([]);
+    }
+  );
+
+  it('keeps the Host Launch proof for local OpenCode models while noting untested team tools', async () => {
+    const { modes, result, choices } = await runDialog({
+      preparationId: 'TEST-ui-preparation',
+      source: 'lmstudio',
+    });
+    expect(modes).toEqual(['compatibility']);
+    expect(result.modelResultsById[choices[0].model]).toMatchObject({
+      status: 'notes',
+      line: expect.stringMatching(/team tools not tested$/),
+    });
+    expect(result.status).toBe('notes');
+    expect(result.capturedTeamReadiness?.preparationId).toBe('TEST-ui-preparation');
+  });
+
+  it('keeps the second pass when the Host result carries no Launch proof', async () => {
+    const { modes, result, starts } = await runDialog({});
+    expect(modes).toEqual(['compatibility', 'deep']);
+    expect(result.capturedTeamReadiness).toBeUndefined();
+    expect(starts).toHaveLength(2);
+  });
+
+  it.each(['failed', 'expired', 'expired-at-final-read'] as const)(
+    'never reports a %s model check as verified for launch',
+    async (outcome) => {
+      const f = openCodeTeam();
+      const directory = await mkdtemp(join(tmpdir(), 'TEST-opencode-unverified-'));
+      const original = f.backend.invoke;
+      let configurationReads = 0;
+      f.backend.invoke = async (request) => {
+        const result = await original(request);
+        if (outcome === 'failed' && request.operation === 'team.launch.probe.start')
+          f.probes.set(request.commandId, { ...f.probes.get(request.commandId)!, ok: false });
+        if (
+          outcome === 'expired-at-final-read' &&
+          request.operation === 'team.launch.model.configuration.read' &&
+          ++configurationReads === 2
+        )
+          // The completed proofs are the same Host records the preparation already holds.
+          for (const probe of f.probes.values()) probe.expiresAt = Date.now() - 1;
+        return request.operation === 'team.launch.probe.start'
+          ? { ok: true, value: f.probes.get(request.commandId)! }
+          : result;
+      };
+      const prepare = () =>
+        prepareCapturedTeamModels({
+          ...f.options,
+          intents: new FileTeamModelProbeIntents(directory),
+          request: {
+            cwd: '/TEST/workspace',
+            providerId: 'opencode',
+            providerIds: ['opencode'],
+            modelChecks: f.choices,
+            selectedModelChecks: f.choices,
+            preparationId: 'TEST-preparation',
+          },
+        });
+      try {
+        if (outcome === 'expired') {
+          // A later call for the same preparation rereads the original, now expired, proof.
+          expect((await prepare()).ready).toBe(true);
+          for (const probe of f.probes.values()) probe.expiresAt = Date.now() - 1;
+        }
+        const result = await prepare();
+        expect(result.ready).toBe(false);
+        expect(result.capturedTeamReadiness).toBeUndefined();
+        expect([...(result.details ?? []), result.message].join('\n')).not.toMatch(
+          /verified for launch/i
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  );
 });

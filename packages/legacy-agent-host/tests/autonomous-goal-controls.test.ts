@@ -190,3 +190,143 @@ test('Stop preserves a queued original human Goal intake and Resume continues fr
   const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
   assert.equal(page.messages.filter(row => row.messageId === f.goal()!.proposal!.resultMessageId).length, 1);
 });
+
+test('Close dismisses only a goal that stopped working on its own and frees the team for a new goal', async t => {
+  const f = await goalHost(t);
+  await f.open('lead');
+  await f.open('worker');
+  const goalMessage = (text: string) => ({ operation: 'message.send', payload: { to: 'lead', text,
+    actionMode: 'do', autonomousGoal: { durationHours: 12, maxAttempts: 8 } } });
+  success(await f.rpc('team.execute', goalMessage('TEST first objective'), 'TEST-close-first'));
+  await eventually(() => f.session().submits.length === 1, 'first objective reaches the lead');
+  const first = f.goal()!;
+  const control = (action: string) => ({ goalId: first.goalId, expectedRevision: first.revision, action });
+
+  const refused = await f.rpc('team.goal.control', control('close'), 'TEST-close-active') as { ok: boolean; code?: string };
+  assert.deepEqual([refused.ok, refused.code], [false, 'invalid'], 'an active goal with budget left is stopped, not closed');
+  assert.equal(f.goal()!.closed, undefined);
+  assert.equal(f.goal()!.disposition, 'active');
+
+  success(await f.rpc('team.goal.control', control('stop'), 'TEST-close-stop'));
+  f.session().finish(0);
+  await eventually(() => f.runtime('lead')?.inputs[0]?.terminal === 'succeeded', 'first input settles after Stop');
+  const blocked = await f.rpc('team.execute', goalMessage('TEST blocked by stopped objective'), 'TEST-close-blocked') as { ok: boolean };
+  assert.equal(blocked.ok, false, 'a stopped goal still holds the team until it is closed');
+  assert.equal(success<{ autonomousGoalAvailable: boolean }>(await f.rpc('team.snapshot', {})).autonomousGoalAvailable, false);
+
+  const closed = success<GoalStatus>(await f.rpc('team.goal.control', control('close'), 'TEST-close-stopped'));
+  assert.equal(closed.closed, true);
+  assert.equal(closed.disposition, 'stopped');
+  assert.equal(closed.canResume, undefined, 'a closed goal cannot be resumed');
+  assert.deepEqual(success(await f.rpc('team.goal.control', control('close'), 'TEST-close-stopped')), closed,
+    'the original Close receipt replays unchanged');
+  const stale = await f.rpc('team.goal.control', control('resume'), 'TEST-close-resume') as { ok: boolean; code?: string };
+  assert.deepEqual([stale.ok, stale.code], [false, 'conflict']);
+  const snapshot = success<{ autonomousGoal?: GoalStatus; autonomousGoalAvailable: boolean }>(
+    await f.rpc('team.snapshot', {}));
+  assert.equal(snapshot.autonomousGoal, undefined, 'a closed goal leaves the team surface');
+  assert.equal(snapshot.autonomousGoalAvailable, true);
+
+  success(await f.rpc('team.execute', goalMessage('TEST second objective after Close'), 'TEST-close-second'));
+  await eventually(() => f.goal()?.goalId !== first.goalId, 'a new goal replaces the closed one');
+  assert.equal(f.goal()!.disposition, 'active');
+  assert.equal(f.goal()!.closed, undefined);
+  await eventually(() => f.session().submits.length === 2, 'the new objective reaches the lead');
+  assert.match(f.session().submits[1]!.content, /TEST second objective after Close/u);
+});
+
+test('Close dismisses an active goal whose time limit ran out without spending another attempt', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-27T12:00:00.000Z') });
+  const f = await goalHost(t);
+  await f.open('lead');
+  await f.open('worker');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST objective that runs out of time', actionMode: 'do',
+    autonomousGoal: { durationHours: 1, maxAttempts: 8 } } }, 'TEST-close-expired-intake'));
+  await eventually(() => f.session().submits.length === 1, 'original input begins within the deadline');
+  t.mock.timers.tick(60 * 60_000 + 1);
+  f.contexts.get('lead')!.onProgress();
+  await eventually(() => f.goal()?.deadlineReached === true, 'expiry is observed');
+  const current = f.goal()!;
+  const close = { goalId: current.goalId, expectedRevision: current.revision, action: 'close' };
+  const early = await f.rpc('team.goal.control', close, 'TEST-close-expired-early') as { ok: boolean; code?: string };
+  assert.deepEqual([early.ok, early.code], [false, 'hold'], 'Close waits for the running original request');
+  f.session().finish(0);
+  await eventually(() => f.runtime('lead')?.inputs[0]?.terminal === 'succeeded', 'original input settles');
+  const status = success<{ autonomousGoal: GoalStatus }>(await f.rpc('team.snapshot', {})).autonomousGoal;
+  assert.deepEqual([status.disposition, status.reason], ['active', 'deadline-reached']);
+  const closed = success<GoalStatus>(await f.rpc('team.goal.control', close, 'TEST-close-expired'));
+  assert.deepEqual([closed.disposition, closed.reason, closed.closed], ['stopped', 'deadline-reached', true]);
+  assert.equal(f.session().submits.length, 1, 'Close never starts automatic work');
+  assert.deepEqual(f.goal()!.debits, {});
+});
+
+test('Close waits until a queued original request is delivered and settled before a new goal may start', async t => {
+  const f = await goalHost(t);
+  await f.open('lead');
+  await f.open('worker');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST ordinary work occupying the lead', actionMode: 'ask' } }, 'TEST-queued-close-ordinary'));
+  await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'consumed', 'ordinary human input is active');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST original objective queued behind ordinary work', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-queued-close-goal'));
+  await eventually(() => f.runtime('lead')?.inputs[1]?.phase === 'admitted', 'original Goal intake is queued');
+  const original = f.runtime('lead')!.inputs[1]!.intent.inputId;
+  const first = f.goal()!;
+  const control = (action: string) => ({ goalId: first.goalId, expectedRevision: first.revision, action });
+  success(await f.rpc('team.goal.control', control('stop'), 'TEST-queued-close-stop'));
+  const queued = await f.rpc('team.goal.control', control('close'), 'TEST-queued-close-1') as { ok: boolean; code?: string };
+  assert.deepEqual([queued.ok, queued.code], [false, 'hold'], 'Close cannot strand the queued original request');
+  f.session().finish(0);
+  await eventually(() => f.session().submits.length === 2, 'the original request is delivered after Stop');
+  assert.equal(f.session().submits[1]!.inputId, original);
+  const running = await f.rpc('team.goal.control', control('close'), 'TEST-queued-close-2') as { ok: boolean; code?: string };
+  assert.deepEqual([running.ok, running.code], [false, 'hold'], 'Close waits for the delivered request to settle');
+  f.session().finish(1);
+  await eventually(() => f.runtime('lead')!.inputs.find(row => row.intent.inputId === original)?.terminal === 'succeeded',
+    'the original request settles');
+  assert.equal(success<GoalStatus>(await f.rpc('team.goal.control', control('close'), 'TEST-queued-close-3')).closed, true);
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST successor objective', actionMode: 'do', autonomousGoal: { durationHours: 12, maxAttempts: 8 } } },
+  'TEST-queued-close-successor'));
+  await eventually(() => f.session().submits.length === 3, 'the successor objective reaches the lead');
+  assert.equal(f.session().submits.filter(input => input.inputId === original).length, 1, 'no loss and no second delivery');
+  assert.notEqual(f.goal()!.goalId, first.goalId);
+});
+
+test('Close of a goal out of attempts keeps its running continuation from publishing for it or its successor', async t => {
+  const f = await goalHost(t);
+  await f.open('lead');
+  await f.open('worker');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST objective with one automatic attempt', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 1 } } }, 'TEST-limit-close-intake'));
+  await eventually(() => f.session().submits.length === 1, 'original input starts');
+  f.session().finish(0);
+  await eventually(() => f.session().submits.length === 2, 'the only automatic attempt is claimed');
+  const first = f.goal()!;
+  const status = success<{ autonomousGoal: GoalStatus }>(await f.rpc('team.snapshot', {})).autonomousGoal;
+  assert.deepEqual([status.disposition, status.reason, status.attemptsUsed], ['active', 'attempt-limit-reached', 1]);
+  const close = { goalId: first.goalId, expectedRevision: first.revision, action: 'close' };
+  const closed = success<GoalStatus>(await f.rpc('team.goal.control', close, 'TEST-limit-close'));
+  assert.deepEqual([closed.disposition, closed.closed], ['stopped', true]);
+  const closedPropose = await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-limit-close-propose-old', result: 'TEST result for a closed goal' }) as { error?: { code?: string } };
+  assert.equal(closedPropose.error?.code, 'hold', 'a closed goal never accepts a result');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST successor while the old continuation runs', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-limit-close-successor'));
+  await eventually(() => f.goal()?.goalId !== first.goalId, 'the successor goal is recorded');
+  const stalePropose = await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-limit-close-propose-stale', result: 'TEST stale result from the old continuation' }) as { error?: { code?: string } };
+  assert.equal(stalePropose.error?.code, 'forbidden', 'the old continuation cannot finish the successor');
+  assert.equal(f.goal()!.disposition, 'active');
+  assert.equal(f.goal()!.proposal, undefined);
+  const replay = await f.rpc('team.goal.control', close, 'TEST-limit-close') as { ok: boolean; code?: string };
+  assert.deepEqual([replay.ok, replay.code], [false, 'conflict'], 'a replaced goal keeps no control receipts');
+  f.session().finish(1);
+  await eventually(() => f.session().submits.length === 3, 'the successor intake runs after the old continuation');
+  assert.match(f.session().submits[2]!.content, /TEST successor while the old continuation runs/u);
+  assert.equal(Object.keys(f.goal()!.debits).length, 0);
+});

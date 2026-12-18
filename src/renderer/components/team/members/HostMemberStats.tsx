@@ -1,43 +1,62 @@
+import { useAppTranslation } from '@features/localization/renderer';
+import { formatCostUsd } from '@shared/utils/costFormatting';
+import { formatTokensCompact } from '@shared/utils/tokenFormatting';
+
+import { PartialHistoryStatus } from '../HostPartialHistoryStatus';
+
 import type { HostMemberActivityStats } from '@shared/types/teamActivity';
-/** Existing Stats surface reports only available normalized Runtime facts. */
+
+const UNAVAILABLE = '—';
+
+/** Summary cards for Host member stats; unknown values stay visibly unavailable instead of zero. */
 export const HostMemberStats = ({ stats }: { stats: HostMemberActivityStats }) => {
-  const value = (amount: number | null) => (amount === null ? 'Unknown' : amount.toLocaleString());
-  const cards = [
-    ['Reported input tokens', value(stats.inputTokens)],
-    ['Reported output tokens', value(stats.outputTokens)],
-    ['Reported cost (USD)', stats.costUsd === null ? 'Unknown' : stats.costUsd.toFixed(6)],
-    ['Observed messages', value(stats.observedMessages)],
+  const { t } = useAppTranslation('team');
+  const toolCalls = Object.values(stats.toolUsage).reduce((sum, count) => sum + count, 0);
+  const cards: [key: string, label: string, raw: number | null, display: string][] = [
     [
-      'Observed tool calls',
-      value(Object.values(stats.toolUsage).reduce((sum, count) => sum + count, 0)),
+      'inputTokens',
+      t('members.stats.tokensIn'),
+      stats.inputTokens,
+      stats.inputTokens === null ? UNAVAILABLE : formatTokensCompact(stats.inputTokens),
     ],
-    ['Compaction observations', value(stats.compactions)],
+    [
+      'outputTokens',
+      t('members.stats.tokensOut'),
+      stats.outputTokens,
+      stats.outputTokens === null ? UNAVAILABLE : formatTokensCompact(stats.outputTokens),
+    ],
+    [
+      'costUsd',
+      t('members.stats.cost'),
+      stats.costUsd,
+      stats.costUsd === null ? UNAVAILABLE : formatCostUsd(stats.costUsd),
+    ],
+    [
+      'observedMessages',
+      t('members.stats.messages'),
+      stats.observedMessages,
+      stats.observedMessages.toLocaleString(),
+    ],
+    ['toolCalls', t('members.stats.toolCalls'), toolCalls, toolCalls.toLocaleString()],
   ];
   return (
-    <div className="space-y-3 text-xs">
-      <p className="text-[var(--color-text-muted)]">
-        Retained runtime activity across {stats.generations} captured generations. Native
-        timestamps, cache tokens, file/line totals and complete lifetime usage are unavailable.
-        Child activity stays separate in Logs; parent usage reports may already include child work.
-      </p>
+    <div className="space-y-3">
       {stats.gaps.length > 0 && (
-        <p role="status" className="text-amber-500">
-          Activity is partial: {stats.gaps.join('; ')}
-        </p>
+        <PartialHistoryStatus gaps={stats.gaps} className="text-xs text-amber-500" />
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {cards.map(([label, count]) => (
-          <div key={label} className="rounded-md border border-[var(--color-border)] p-3">
-            <div className="text-lg">{count}</div>
-            <div>{label}</div>
+        {cards.map(([key, label, raw, display]) => (
+          <div
+            key={key}
+            data-host-stat={key}
+            data-host-stat-value={raw === null ? undefined : String(raw)}
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-3 py-2"
+          >
+            <p className="text-lg font-semibold text-[var(--color-text)]">{display}</p>
+            <p className="text-[11px] text-[var(--color-text-muted)]">{label}</p>
           </div>
         ))}
       </div>
-      {Object.entries(stats.toolUsage).map(([name, count]) => (
-        <div key={name}>
-          {name}: {count} observed calls
-        </div>
-      ))}
     </div>
   );
 };

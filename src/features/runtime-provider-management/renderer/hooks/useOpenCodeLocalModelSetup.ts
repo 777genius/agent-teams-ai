@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
 
 import {
@@ -31,10 +30,8 @@ export function useOpenCodeLocalModelSetup({
   actionByRoute: Record<string, OpenCodeLocalModelSetupActionState>;
   addAndTest: (target: OpenCodeLocalModelSetupTarget) => Promise<void>;
 } {
-  const retained = useRetainedLegacyLaunch();
-  const management = retained?.management;
   const normalizedProjectPath = projectPath?.trim() ?? '';
-  const activeScopeKey = JSON.stringify([retained?.choice.scopeId, normalizedProjectPath]);
+  const activeScopeKey = normalizedProjectPath;
   const activeScopeRef = useRef(activeScopeKey);
   const mountedRef = useRef(true);
   const inFlightActionsRef = useRef(new Set<string>());
@@ -90,8 +87,8 @@ export function useOpenCodeLocalModelSetup({
         target,
         dependencies: {
           configureLocalProvider: (input) =>
-            (management ?? api.runtimeProviderManagement).configureLocalProvider(input),
-          prepareProvisioning: retained?.prepareProvisioning ?? api.teams.prepareProvisioning,
+            api.runtimeProviderManagement.configureLocalProvider(input),
+          prepareProvisioning: api.teams.prepareProvisioning,
         },
         onConfigured: () => onConfigured(actionScope),
       });
@@ -113,11 +110,9 @@ export function useOpenCodeLocalModelSetup({
       activeScopeKey,
       addingMessage,
       chooseProjectMessage,
-      management,
       normalizedProjectPath,
       onConfigured,
       onReady,
-      retained,
     ]
   );
 
