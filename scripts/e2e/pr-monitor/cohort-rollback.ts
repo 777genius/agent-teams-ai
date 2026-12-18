@@ -129,6 +129,27 @@ export function validateCohort(value: unknown, expectedSource?: string): Cohort 
   return { sourceRef, packages: ordered };
 }
 
+/**
+ * Resolved non-cohort lock graph. The registry may mark an unchanged version deprecated between two
+ * lockfile generations; that advisory is not resolution, so only `packages[*].deprecated` is ignored.
+ */
+export function nonCohortDependencyGraph(lock: ObjectValue): Record<string, ObjectValue> {
+  return Object.fromEntries(
+    ['packages', 'snapshots'].map((key) => [
+      key,
+      Object.fromEntries(
+        Object.entries(object(lock[key]))
+          .filter(([id]) => !id.startsWith('@pr-monitor/'))
+          .map(([id, entry]) => {
+            if (key !== 'packages') return [id, entry];
+            const { deprecated: _deprecated, ...resolved } = object(entry);
+            return [id, resolved];
+          })
+      ),
+    ])
+  );
+}
+
 export async function verifyArchive(file: string, pin: PackagePin): Promise<void> {
   assert.equal(sha256(await readFile(file)), pin.sha256, 'Archive digest mismatch: ' + pin.name);
 }
@@ -633,14 +654,7 @@ async function qualifyCohortRollbackInner(
         );
       const lock = await readFile(path.join(consumer, 'pnpm-lock.yaml'), 'utf8');
       const parsedLock = object(yaml.parse(lock));
-      const dependencyGraph = Object.fromEntries(
-        ['packages', 'snapshots'].map((key) => [
-          key,
-          Object.fromEntries(
-            Object.entries(object(parsedLock[key])).filter(([id]) => !id.startsWith('@pr-monitor/'))
-          ),
-        ])
-      );
+      const dependencyGraph = nonCohortDependencyGraph(parsedLock);
       if (name === 'current') {
         initialLock = lock;
         nonCohortGraph = dependencyGraph;
