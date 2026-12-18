@@ -3064,7 +3064,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   forceLoadingProviderIds={optionalPreflight.getPendingProviderPreflightIds(
                     prepareState,
                     selectedMemberProviders,
-                    prepareChecks
+                    prepareChecks,
+                    resumeSource.canFreshPreflight && launchPreflightSelectionReady
                   )}
                   showReadyProviders
                   readyStatusText="Ready"
