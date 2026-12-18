@@ -3376,5 +3376,63 @@
     "partial": "履歴の一部を利用できません",
     "changed": "履歴が変更されました。最新の内容を表示するには更新してください。",
     "unavailable": "このアクティビティは利用できなくなりました。"
+  },
+  "autonomousGoal": {
+    "toggle": "完了まで続ける",
+    "toggleOn": "完了まで続ける · オン",
+    "description": "このリクエストが完了するか、あなたの入力が必要になるか、上限に達するまで作業を続けます。",
+    "limitsInvalid": "1〜{{maxHours}} 時間、1〜{{maxAttempts}} 回の自動試行を選んでください。",
+    "sharedNote": "上限はチーム全体で共有されます。アプリを開いたままにしてください。ツールとプロバイダーの権限は引き続き適用されます。",
+    "fields": {
+      "hours": "時間",
+      "attempts": "自動試行",
+      "hoursFromNow": "今からの時間",
+      "totalAttempts": "自動試行の合計"
+    },
+    "state": {
+      "active": "作業を継続中",
+      "finalizing": "結果を確認中",
+      "publishing": "結果を公開中",
+      "stopped": "継続を停止しました",
+      "completed": "完了",
+      "timeUp": "時間の上限に達しました",
+      "attemptsUsedUp": "自動試行を使い切りました"
+    },
+    "attempts": "自動試行: {{used}}/{{limit}}",
+    "until": "{{time}} まで",
+    "reason": {
+      "deadlineReached": "時間の上限に達しました。続けるには延長するか、この目標を閉じてください。",
+      "attemptLimitReached": "自動試行をすべて使いました。続けるには上限を増やすか、この目標を閉じてください。",
+      "stoppedByUser": "自動作業を停止しました。再開するか、新しい目標を始めるためにこの目標を閉じてください。",
+      "runtimeStopped": "チームが停止しました。再開するにはチームを再起動するか、この目標を閉じてください。",
+      "verificationChanged": "最終確認中に作業が変更されました。チームが再確認しています。",
+      "verificationWaiting": "結果を受け入れる前に、必要な確認を待っています。",
+      "waitingForInputSettlement": "結果を受け入れる前に、実行中の作業の完了を待っています。",
+      "other": "続行する前にチームへの対応が必要です。詳細はチームのメッセージを確認してください。"
+    },
+    "updating": "更新中…",
+    "actions": {
+      "stop": "継続を停止",
+      "resume": "継続を再開",
+      "close": "閉じる",
+      "extend": "上限を延長",
+      "applyExtension": "適用",
+      "checkOriginal": "元のリクエストを確認",
+      "refreshStatus": "状態を更新"
+    },
+    "extendHint": "より遅い期限と、より大きい試行回数の合計上限を設定します。使用済みの試行はそのまま残ります。",
+    "extendNoChange": "適用するには、現在の上限より多い時間または試行回数を選んでください。",
+    "errors": {
+      "refreshFailed": "チームの状態を更新できませんでした。もう一度お試しください。",
+      "appliedRefreshFailed": "変更は適用されましたが、チームの状態を更新できませんでした。",
+      "refused": "変更を適用できませんでした。状態を更新してからもう一度お試しください。",
+      "unconfirmed": "変更は確認されていません。別の変更を行う前に、元のリクエストを確認してください。"
+    },
+    "restriction": {
+      "restoreOriginal": "配信を確認するには、変更していない元の目標を復元してください。",
+      "chooseMode": "完了まで続けるには Do または Delegate を選んでください。",
+      "objectiveExists": "このチームにはすでに目標があります。先にそれを閉じるか、このオプションをオフにしてください。",
+      "needsLead": "実行中のチームと、そのリードへのダイレクトメッセージが必要です。"
+    }
   }
 }

@@ -3376,5 +3376,63 @@
     "partial": "Sebahagian sejarah tidak tersedia",
     "changed": "Sejarah telah berubah. Muat semula untuk melihat yang terkini.",
     "unavailable": "Aktiviti ini tidak lagi tersedia."
+  },
+  "autonomousGoal": {
+    "toggle": "Teruskan sehingga selesai",
+    "toggleOn": "Teruskan sehingga selesai · Hidup",
+    "description": "Terus bekerja pada permintaan ini sehingga ia selesai, memerlukan input anda, atau mencapai had.",
+    "limitsInvalid": "Pilih 1–{{maxHours}} jam dan 1–{{maxAttempts}} cubaan automatik.",
+    "sharedNote": "Had dikongsi oleh seluruh pasukan. Biarkan apl terus berjalan. Kebenaran alat dan pembekal masih terpakai.",
+    "fields": {
+      "hours": "Jam",
+      "attempts": "Cubaan automatik",
+      "hoursFromNow": "Jam dari sekarang",
+      "totalAttempts": "Jumlah cubaan automatik"
+    },
+    "state": {
+      "active": "Kerja diteruskan",
+      "finalizing": "Menyemak hasil",
+      "publishing": "Menerbitkan hasil",
+      "stopped": "Penerusan dihentikan",
+      "completed": "Selesai",
+      "timeUp": "Had masa dicapai",
+      "attemptsUsedUp": "Cubaan automatik telah habis"
+    },
+    "attempts": "Cubaan automatik: {{used}}/{{limit}}",
+    "until": "Sehingga {{time}}",
+    "reason": {
+      "deadlineReached": "Had masa telah dicapai. Lanjutkan had untuk meneruskan, atau tutup objektif ini.",
+      "attemptLimitReached": "Semua cubaan automatik telah digunakan. Naikkan had untuk meneruskan, atau tutup objektif ini.",
+      "stoppedByUser": "Anda telah menghentikan kerja automatik. Sambung semula, atau tutup objektif ini untuk memulakan yang baharu.",
+      "runtimeStopped": "Pasukan telah dihentikan. Mulakan pasukan semula untuk menyambung, atau tutup objektif ini.",
+      "verificationChanged": "Kerja berubah semasa semakan akhir. Pasukan sedang menyemaknya semula.",
+      "verificationWaiting": "Menunggu semakan wajib sebelum menerima hasil.",
+      "waitingForInputSettlement": "Menunggu kerja yang sedang berjalan selesai sebelum menerima hasil.",
+      "other": "Pasukan memerlukan perhatian sebelum boleh meneruskan. Lihat mesej pasukan untuk butiran."
+    },
+    "updating": "Mengemas kini…",
+    "actions": {
+      "stop": "Hentikan penerusan",
+      "resume": "Sambung penerusan",
+      "close": "Tutup",
+      "extend": "Naikkan had",
+      "applyExtension": "Guna",
+      "checkOriginal": "Semak permintaan asal",
+      "refreshStatus": "Muat semula status"
+    },
+    "extendHint": "Tetapkan tarikh akhir yang lebih lewat dan had jumlah cubaan yang lebih besar. Cubaan yang digunakan dikekalkan.",
+    "extendNoChange": "Pilih lebih banyak jam atau cubaan daripada had semasa untuk menggunakannya.",
+    "errors": {
+      "refreshFailed": "Status pasukan tidak dapat dimuat semula. Cuba lagi.",
+      "appliedRefreshFailed": "Perubahan telah digunakan, tetapi status pasukan tidak dapat dimuat semula.",
+      "refused": "Perubahan tidak dapat digunakan. Muat semula status sebelum mencuba lagi.",
+      "unconfirmed": "Perubahan belum disahkan. Semak permintaan asal sebelum membuat perubahan lain."
+    },
+    "restriction": {
+      "restoreOriginal": "Pulihkan objektif asal yang tidak diubah untuk menyemak penghantarannya.",
+      "chooseMode": "Pilih Do atau Delegate untuk meneruskan sehingga selesai.",
+      "objectiveExists": "Pasukan ini sudah mempunyai objektif. Tutupnya dahulu, atau matikan pilihan ini.",
+      "needsLead": "Memerlukan pasukan yang sedang berjalan dan mesej terus kepada ketuanya."
+    }
   }
 }

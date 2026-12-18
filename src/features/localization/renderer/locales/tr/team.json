@@ -3376,5 +3376,63 @@
     "partial": "Geçmişin bir kısmı kullanılamıyor",
     "changed": "Geçmiş değişti. En güncelini görmek için yenileyin.",
     "unavailable": "Bu etkinlik artık kullanılamıyor."
+  },
+  "autonomousGoal": {
+    "toggle": "Bitene kadar devam et",
+    "toggleOn": "Bitene kadar devam et · Açık",
+    "description": "Bu istek tamamlanana, yanıtınız gerekene veya bir sınıra ulaşılana kadar üzerinde çalışmaya devam et.",
+    "limitsInvalid": "1–{{maxHours}} saat ve 1–{{maxAttempts}} otomatik deneme seçin.",
+    "sharedNote": "Sınırlar tüm ekip için ortaktır. Uygulamayı açık tutun. Araç ve sağlayıcı izinleri geçerli olmaya devam eder.",
+    "fields": {
+      "hours": "Saat",
+      "attempts": "Otomatik denemeler",
+      "hoursFromNow": "Şu andan itibaren saat",
+      "totalAttempts": "Toplam otomatik deneme"
+    },
+    "state": {
+      "active": "Çalışma sürüyor",
+      "finalizing": "Sonuç kontrol ediliyor",
+      "publishing": "Sonuç yayımlanıyor",
+      "stopped": "Devam etme durduruldu",
+      "completed": "Tamamlandı",
+      "timeUp": "Süre sınırına ulaşıldı",
+      "attemptsUsedUp": "Otomatik denemeler bitti"
+    },
+    "attempts": "Otomatik denemeler: {{used}}/{{limit}}",
+    "until": "{{time}} tarihine kadar",
+    "reason": {
+      "deadlineReached": "Süre sınırına ulaşıldı. Devam etmek için süreyi uzatın veya bu hedefi kapatın.",
+      "attemptLimitReached": "Tüm otomatik denemeler kullanıldı. Devam etmek için sınırı artırın veya bu hedefi kapatın.",
+      "stoppedByUser": "Otomatik çalışmayı durdurdunuz. Sürdürün veya yeni bir hedef başlatmak için bu hedefi kapatın.",
+      "runtimeStopped": "Ekip durduruldu. Sürdürmek için ekibi yeniden başlatın veya bu hedefi kapatın.",
+      "verificationChanged": "Son kontroller sırasında çalışma değişti. Ekip yeniden kontrol ediyor.",
+      "verificationWaiting": "Sonucu kabul etmeden önce gerekli bir kontrol bekleniyor.",
+      "waitingForInputSettlement": "Sonucu kabul etmeden önce süren çalışmanın bitmesi bekleniyor.",
+      "other": "Ekibin devam edebilmesi için ilgilenmeniz gerekiyor. Ayrıntılar için ekip mesajlarına bakın."
+    },
+    "updating": "Güncelleniyor…",
+    "actions": {
+      "stop": "Devam etmeyi durdur",
+      "resume": "Devam etmeyi sürdür",
+      "close": "Kapat",
+      "extend": "Sınırları artır",
+      "applyExtension": "Uygula",
+      "checkOriginal": "Asıl isteği kontrol et",
+      "refreshStatus": "Durumu yenile"
+    },
+    "extendHint": "Daha geç bir bitiş zamanı ve daha yüksek bir toplam deneme sınırı belirleyin. Kullanılan denemeler korunur.",
+    "extendNoChange": "Uygulamak için mevcut sınırlardan daha fazla saat veya deneme seçin.",
+    "errors": {
+      "refreshFailed": "Ekip durumu yenilenemedi. Tekrar deneyin.",
+      "appliedRefreshFailed": "Değişiklik uygulandı ancak ekip durumu yenilenemedi.",
+      "refused": "Değişiklik uygulanamadı. Tekrar denemeden önce durumu yenileyin.",
+      "unconfirmed": "Değişiklik onaylanmadı. Başka bir değişiklik yapmadan önce asıl isteği kontrol edin."
+    },
+    "restriction": {
+      "restoreOriginal": "Teslimatını kontrol etmek için değiştirilmemiş asıl hedefi geri yükleyin.",
+      "chooseMode": "Bitene kadar devam etmek için Do veya Delegate seçin.",
+      "objectiveExists": "Bu ekibin zaten bir hedefi var. Önce onu kapatın veya bu seçeneği kapatın.",
+      "needsLead": "Bunun için çalışan bir ekip ve ekip liderine doğrudan bir mesaj gerekir."
+    }
   }
 }

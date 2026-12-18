@@ -4040,6 +4040,64 @@ export default interface Resources {
         "launchDetailsDescription": "Detailed team launch progress, live output and CLI logs."
       }
     },
+    "autonomousGoal": {
+      "actions": {
+        "applyExtension": "Apply extension",
+        "checkOriginal": "Check original request",
+        "close": "Close",
+        "extend": "Extend limits",
+        "refreshStatus": "Refresh status",
+        "resume": "Resume continuation",
+        "stop": "Stop continuation"
+      },
+      "attempts": "Automatic attempts: {{used}}/{{limit}}",
+      "description": "Keep working on this request until it is finished, needs your input, or reaches a limit.",
+      "errors": {
+        "appliedRefreshFailed": "The change was applied, but team status could not be refreshed.",
+        "refreshFailed": "Team status could not be refreshed. Try again.",
+        "refused": "The change could not be applied. Refresh the current status before trying again.",
+        "unconfirmed": "The change is not confirmed. Check the original request before making another change."
+      },
+      "extendHint": "Set a later deadline and a larger total attempt limit. Used attempts are kept.",
+      "extendNoChange": "Choose more hours or more attempts than the current limits to apply.",
+      "fields": {
+        "attempts": "Automatic attempts",
+        "hours": "Hours",
+        "hoursFromNow": "Hours from now",
+        "totalAttempts": "Total automatic attempts"
+      },
+      "limitsInvalid": "Choose 1–{{maxHours}} hours and 1–{{maxAttempts}} automatic attempts.",
+      "reason": {
+        "attemptLimitReached": "All automatic attempts were used. Extend the limit to keep going, or close this objective.",
+        "deadlineReached": "The time limit was reached. Extend it to keep going, or close this objective.",
+        "other": "The team needs attention before it can continue. Check the team messages for details.",
+        "runtimeStopped": "The team was stopped. Start the team again to resume, or close this objective.",
+        "stoppedByUser": "You stopped automatic work. Resume it, or close this objective to start a new one.",
+        "verificationChanged": "The work changed during final checks. The team is checking it again.",
+        "verificationWaiting": "Waiting for a required check before accepting the result.",
+        "waitingForInputSettlement": "Waiting for running work to finish before accepting the result."
+      },
+      "restriction": {
+        "chooseMode": "Choose Do or Delegate to continue until done.",
+        "needsLead": "Continue until done needs a running team and a direct message to its lead.",
+        "objectiveExists": "This team already has an objective. Close it first, or turn this option off.",
+        "restoreOriginal": "Restore the unchanged original objective to check its delivery."
+      },
+      "sharedNote": "Limits are shared by the whole team. Keep the app running. Tool and provider permissions still apply.",
+      "state": {
+        "active": "Continuing work",
+        "attemptsUsedUp": "Automatic attempts used up",
+        "completed": "Completed",
+        "finalizing": "Checking the result",
+        "publishing": "Publishing the result",
+        "stopped": "Continuation stopped",
+        "timeUp": "Time limit reached"
+      },
+      "toggle": "Continue until done",
+      "toggleOn": "Continue until done · On",
+      "until": "Until {{time}}",
+      "updating": "Updating…"
+    },
     "claudeLogs": {
       "clearSearch": "Clear search",
       "emptyRawLogs": "{{count}}; none are assistant/tool output yet.",

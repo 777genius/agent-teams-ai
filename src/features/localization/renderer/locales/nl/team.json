@@ -3376,5 +3376,63 @@
     "partial": "Een deel van de geschiedenis is niet beschikbaar",
     "changed": "De geschiedenis is gewijzigd. Vernieuw om de nieuwste te zien.",
     "unavailable": "Deze activiteit is niet meer beschikbaar."
+  },
+  "autonomousGoal": {
+    "toggle": "Doorgaan tot het klaar is",
+    "toggleOn": "Doorgaan tot het klaar is · Aan",
+    "description": "Blijf aan dit verzoek werken tot het klaar is, jouw input nodig heeft of een limiet bereikt.",
+    "limitsInvalid": "Kies 1–{{maxHours}} uur en 1–{{maxAttempts}} automatische pogingen.",
+    "sharedNote": "De limieten gelden voor het hele team. Houd de app open. Machtigingen voor tools en providers blijven gelden.",
+    "fields": {
+      "hours": "Uren",
+      "attempts": "Automatische pogingen",
+      "hoursFromNow": "Uren vanaf nu",
+      "totalAttempts": "Totaal automatische pogingen"
+    },
+    "state": {
+      "active": "Werk gaat door",
+      "finalizing": "Resultaat wordt gecontroleerd",
+      "publishing": "Resultaat wordt gepubliceerd",
+      "stopped": "Voortzetting gestopt",
+      "completed": "Voltooid",
+      "timeUp": "Tijdslimiet bereikt",
+      "attemptsUsedUp": "Automatische pogingen op"
+    },
+    "attempts": "Automatische pogingen: {{used}}/{{limit}}",
+    "until": "Tot {{time}}",
+    "reason": {
+      "deadlineReached": "De tijdslimiet is bereikt. Verleng die om door te gaan, of sluit dit doel.",
+      "attemptLimitReached": "Alle automatische pogingen zijn gebruikt. Verhoog de limiet om door te gaan, of sluit dit doel.",
+      "stoppedByUser": "Je hebt het automatische werk gestopt. Hervat het, of sluit het doel om een nieuw doel te starten.",
+      "runtimeStopped": "Het team is gestopt. Start het team opnieuw om te hervatten, of sluit dit doel.",
+      "verificationChanged": "Het werk is tijdens de eindcontrole gewijzigd. Het team controleert het opnieuw.",
+      "verificationWaiting": "Wachten op een verplichte controle voordat het resultaat wordt geaccepteerd.",
+      "waitingForInputSettlement": "Wachten tot lopend werk klaar is voordat het resultaat wordt geaccepteerd.",
+      "other": "Het team heeft aandacht nodig voordat het verder kan. Bekijk de teamberichten voor details."
+    },
+    "updating": "Bijwerken…",
+    "actions": {
+      "stop": "Voortzetting stoppen",
+      "resume": "Voortzetting hervatten",
+      "close": "Sluiten",
+      "extend": "Limieten verhogen",
+      "applyExtension": "Toepassen",
+      "checkOriginal": "Oorspronkelijk verzoek controleren",
+      "refreshStatus": "Status vernieuwen"
+    },
+    "extendHint": "Stel een latere deadline en een hogere totale limiet voor pogingen in. Gebruikte pogingen blijven meetellen.",
+    "extendNoChange": "Kies meer uren of meer pogingen dan de huidige limieten om toe te passen.",
+    "errors": {
+      "refreshFailed": "De teamstatus kon niet worden vernieuwd. Probeer het opnieuw.",
+      "appliedRefreshFailed": "De wijziging is toegepast, maar de teamstatus kon niet worden vernieuwd.",
+      "refused": "De wijziging kon niet worden toegepast. Vernieuw de status voordat je het opnieuw probeert.",
+      "unconfirmed": "De wijziging is niet bevestigd. Controleer het oorspronkelijke verzoek voordat je nog iets wijzigt."
+    },
+    "restriction": {
+      "restoreOriginal": "Herstel het ongewijzigde oorspronkelijke doel om de bezorging te controleren.",
+      "chooseMode": "Kies Do of Delegate om door te gaan tot het klaar is.",
+      "objectiveExists": "Dit team heeft al een doel. Sluit het eerst, of zet deze optie uit.",
+      "needsLead": "Hiervoor zijn een draaiend team en een direct bericht aan de lead nodig."
+    }
   }
 }

@@ -3376,5 +3376,63 @@
     "partial": "部分历史记录不可用",
     "changed": "历史记录已更改。请刷新以查看最新内容。",
     "unavailable": "此活动已不可用。"
+  },
+  "autonomousGoal": {
+    "toggle": "持续到完成",
+    "toggleOn": "持续到完成 · 已开启",
+    "description": "持续处理此请求，直到完成、需要你的输入或达到上限。",
+    "limitsInvalid": "请选择 1–{{maxHours}} 小时和 1–{{maxAttempts}} 次自动尝试。",
+    "sharedNote": "上限由整个团队共享。请保持应用运行。工具和提供商权限仍然适用。",
+    "fields": {
+      "hours": "小时",
+      "attempts": "自动尝试",
+      "hoursFromNow": "从现在起的小时数",
+      "totalAttempts": "自动尝试总数"
+    },
+    "state": {
+      "active": "正在继续工作",
+      "finalizing": "正在检查结果",
+      "publishing": "正在发布结果",
+      "stopped": "已停止继续",
+      "completed": "已完成",
+      "timeUp": "已达到时间上限",
+      "attemptsUsedUp": "自动尝试已用完"
+    },
+    "attempts": "自动尝试：{{used}}/{{limit}}",
+    "until": "截止 {{time}}",
+    "reason": {
+      "deadlineReached": "已达到时间上限。延长时间以继续，或关闭此目标。",
+      "attemptLimitReached": "自动尝试已全部用完。提高上限以继续，或关闭此目标。",
+      "stoppedByUser": "你已停止自动工作。可以恢复，或关闭此目标以开始新目标。",
+      "runtimeStopped": "团队已停止。重新启动团队以恢复，或关闭此目标。",
+      "verificationChanged": "最终检查期间工作发生了变化。团队正在重新检查。",
+      "verificationWaiting": "正在等待必需的检查，然后才能接受结果。",
+      "waitingForInputSettlement": "正在等待进行中的工作完成，然后才能接受结果。",
+      "other": "团队需要处理一些事项才能继续。详情请查看团队消息。"
+    },
+    "updating": "正在更新…",
+    "actions": {
+      "stop": "停止继续",
+      "resume": "恢复继续",
+      "close": "关闭",
+      "extend": "提高上限",
+      "applyExtension": "应用",
+      "checkOriginal": "检查原始请求",
+      "refreshStatus": "刷新状态"
+    },
+    "extendHint": "设置更晚的截止时间和更高的尝试总上限。已用的尝试次数会保留。",
+    "extendNoChange": "请选择比当前上限更多的小时数或尝试次数后再应用。",
+    "errors": {
+      "refreshFailed": "无法刷新团队状态。请重试。",
+      "appliedRefreshFailed": "更改已应用，但无法刷新团队状态。",
+      "refused": "无法应用此更改。请先刷新状态再重试。",
+      "unconfirmed": "更改尚未确认。在进行其他更改前，请先检查原始请求。"
+    },
+    "restriction": {
+      "restoreOriginal": "请恢复未修改的原始目标以检查其投递情况。",
+      "chooseMode": "请选择 Do 或 Delegate 以持续到完成。",
+      "objectiveExists": "此团队已有目标。请先关闭它，或关闭此选项。",
+      "needsLead": "需要正在运行的团队，并直接发消息给其负责人。"
+    }
   }
 }

@@ -3376,5 +3376,63 @@
     "partial": "Parte do histórico não está disponível",
     "changed": "O histórico mudou. Atualize para ver o mais recente.",
     "unavailable": "Esta atividade não está mais disponível."
+  },
+  "autonomousGoal": {
+    "toggle": "Continuar até concluir",
+    "toggleOn": "Continuar até concluir · Ativado",
+    "description": "Continuar trabalhando nesta solicitação até que ela esteja concluída, precise da sua resposta ou atinja um limite.",
+    "limitsInvalid": "Escolha de 1 a {{maxHours}} horas e de 1 a {{maxAttempts}} tentativas automáticas.",
+    "sharedNote": "Os limites são compartilhados por toda a equipe. Mantenha o aplicativo aberto. As permissões de ferramentas e provedores continuam valendo.",
+    "fields": {
+      "hours": "Horas",
+      "attempts": "Tentativas automáticas",
+      "hoursFromNow": "Horas a partir de agora",
+      "totalAttempts": "Total de tentativas automáticas"
+    },
+    "state": {
+      "active": "Trabalho em andamento",
+      "finalizing": "Verificando o resultado",
+      "publishing": "Publicando o resultado",
+      "stopped": "Continuação interrompida",
+      "completed": "Concluído",
+      "timeUp": "Limite de tempo atingido",
+      "attemptsUsedUp": "Tentativas automáticas esgotadas"
+    },
+    "attempts": "Tentativas automáticas: {{used}}/{{limit}}",
+    "until": "Até {{time}}",
+    "reason": {
+      "deadlineReached": "O limite de tempo foi atingido. Estenda-o para continuar ou feche este objetivo.",
+      "attemptLimitReached": "Todas as tentativas automáticas foram usadas. Aumente o limite para continuar ou feche este objetivo.",
+      "stoppedByUser": "Você interrompeu o trabalho automático. Retome-o ou feche o objetivo para começar um novo.",
+      "runtimeStopped": "A equipe foi parada. Inicie a equipe novamente para retomar ou feche este objetivo.",
+      "verificationChanged": "O trabalho mudou durante as verificações finais. A equipe está verificando de novo.",
+      "verificationWaiting": "Aguardando uma verificação obrigatória antes de aceitar o resultado.",
+      "waitingForInputSettlement": "Aguardando o trabalho em andamento terminar antes de aceitar o resultado.",
+      "other": "A equipe precisa de atenção antes de continuar. Veja as mensagens da equipe para mais detalhes."
+    },
+    "updating": "Atualizando…",
+    "actions": {
+      "stop": "Parar continuação",
+      "resume": "Retomar continuação",
+      "close": "Fechar",
+      "extend": "Aumentar limites",
+      "applyExtension": "Aplicar",
+      "checkOriginal": "Verificar a solicitação original",
+      "refreshStatus": "Atualizar status"
+    },
+    "extendHint": "Defina um prazo posterior e um limite total de tentativas maior. As tentativas usadas são mantidas.",
+    "extendNoChange": "Escolha mais horas ou mais tentativas do que os limites atuais para aplicar.",
+    "errors": {
+      "refreshFailed": "Não foi possível atualizar o status da equipe. Tente novamente.",
+      "appliedRefreshFailed": "A alteração foi aplicada, mas o status da equipe não pôde ser atualizado.",
+      "refused": "Não foi possível aplicar a alteração. Atualize o status antes de tentar novamente.",
+      "unconfirmed": "A alteração não foi confirmada. Verifique a solicitação original antes de fazer outra alteração."
+    },
+    "restriction": {
+      "restoreOriginal": "Restaure o objetivo original sem alterações para verificar a entrega.",
+      "chooseMode": "Escolha Do ou Delegate para continuar até concluir.",
+      "objectiveExists": "Esta equipe já tem um objetivo. Feche-o primeiro ou desative esta opção.",
+      "needsLead": "É preciso uma equipe em execução e uma mensagem direta para o líder dela."
+    }
   }
 }

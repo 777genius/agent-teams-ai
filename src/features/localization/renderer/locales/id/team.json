@@ -3376,5 +3376,63 @@
     "partial": "Sebagian riwayat tidak tersedia",
     "changed": "Riwayat berubah. Muat ulang untuk melihat yang terbaru.",
     "unavailable": "Aktivitas ini sudah tidak tersedia."
+  },
+  "autonomousGoal": {
+    "toggle": "Lanjutkan sampai selesai",
+    "toggleOn": "Lanjutkan sampai selesai · Aktif",
+    "description": "Terus kerjakan permintaan ini sampai selesai, membutuhkan masukan Anda, atau mencapai batas.",
+    "limitsInvalid": "Pilih 1–{{maxHours}} jam dan 1–{{maxAttempts}} percobaan otomatis.",
+    "sharedNote": "Batas berlaku untuk seluruh tim. Biarkan aplikasi tetap berjalan. Izin alat dan penyedia tetap berlaku.",
+    "fields": {
+      "hours": "Jam",
+      "attempts": "Percobaan otomatis",
+      "hoursFromNow": "Jam dari sekarang",
+      "totalAttempts": "Total percobaan otomatis"
+    },
+    "state": {
+      "active": "Pekerjaan berlanjut",
+      "finalizing": "Memeriksa hasil",
+      "publishing": "Menerbitkan hasil",
+      "stopped": "Kelanjutan dihentikan",
+      "completed": "Selesai",
+      "timeUp": "Batas waktu tercapai",
+      "attemptsUsedUp": "Percobaan otomatis habis"
+    },
+    "attempts": "Percobaan otomatis: {{used}}/{{limit}}",
+    "until": "Sampai {{time}}",
+    "reason": {
+      "deadlineReached": "Batas waktu tercapai. Perpanjang untuk melanjutkan, atau tutup tujuan ini.",
+      "attemptLimitReached": "Semua percobaan otomatis sudah dipakai. Naikkan batas untuk melanjutkan, atau tutup tujuan ini.",
+      "stoppedByUser": "Anda menghentikan pekerjaan otomatis. Lanjutkan, atau tutup tujuan ini untuk memulai yang baru.",
+      "runtimeStopped": "Tim dihentikan. Jalankan tim lagi untuk melanjutkan, atau tutup tujuan ini.",
+      "verificationChanged": "Pekerjaan berubah saat pemeriksaan akhir. Tim sedang memeriksanya lagi.",
+      "verificationWaiting": "Menunggu pemeriksaan wajib sebelum menerima hasil.",
+      "waitingForInputSettlement": "Menunggu pekerjaan yang berjalan selesai sebelum menerima hasil.",
+      "other": "Tim memerlukan perhatian sebelum bisa melanjutkan. Lihat pesan tim untuk detailnya."
+    },
+    "updating": "Memperbarui…",
+    "actions": {
+      "stop": "Hentikan kelanjutan",
+      "resume": "Lanjutkan kembali",
+      "close": "Tutup",
+      "extend": "Naikkan batas",
+      "applyExtension": "Terapkan",
+      "checkOriginal": "Periksa permintaan asli",
+      "refreshStatus": "Segarkan status"
+    },
+    "extendHint": "Tetapkan tenggat yang lebih lama dan batas total percobaan yang lebih besar. Percobaan yang sudah dipakai tetap dihitung.",
+    "extendNoChange": "Pilih lebih banyak jam atau percobaan daripada batas saat ini untuk menerapkan.",
+    "errors": {
+      "refreshFailed": "Status tim tidak dapat disegarkan. Coba lagi.",
+      "appliedRefreshFailed": "Perubahan sudah diterapkan, tetapi status tim tidak dapat disegarkan.",
+      "refused": "Perubahan tidak dapat diterapkan. Segarkan status sebelum mencoba lagi.",
+      "unconfirmed": "Perubahan belum dikonfirmasi. Periksa permintaan asli sebelum membuat perubahan lain."
+    },
+    "restriction": {
+      "restoreOriginal": "Pulihkan tujuan asli tanpa perubahan untuk memeriksa pengirimannya.",
+      "chooseMode": "Pilih Do atau Delegate untuk melanjutkan sampai selesai.",
+      "objectiveExists": "Tim ini sudah memiliki tujuan. Tutup dulu, atau matikan opsi ini.",
+      "needsLead": "Diperlukan tim yang sedang berjalan dan pesan langsung ke pemimpinnya."
+    }
   }
 }

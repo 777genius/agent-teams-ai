@@ -3376,5 +3376,63 @@
     "partial": "Ein Teil des Verlaufs ist nicht verfügbar",
     "changed": "Der Verlauf hat sich geändert. Aktualisieren, um den neuesten Stand zu sehen.",
     "unavailable": "Diese Aktivität ist nicht mehr verfügbar."
+  },
+  "autonomousGoal": {
+    "toggle": "Bis zur Fertigstellung fortsetzen",
+    "toggleOn": "Bis zur Fertigstellung fortsetzen · An",
+    "description": "An dieser Anfrage weiterarbeiten, bis sie erledigt ist, deine Eingabe braucht oder ein Limit erreicht.",
+    "limitsInvalid": "Wähle 1–{{maxHours}} Stunden und 1–{{maxAttempts}} automatische Versuche.",
+    "sharedNote": "Die Limits gelten für das ganze Team. Lass die App geöffnet. Berechtigungen für Tools und Anbieter gelten weiterhin.",
+    "fields": {
+      "hours": "Stunden",
+      "attempts": "Automatische Versuche",
+      "hoursFromNow": "Stunden ab jetzt",
+      "totalAttempts": "Automatische Versuche insgesamt"
+    },
+    "state": {
+      "active": "Arbeit läuft weiter",
+      "finalizing": "Ergebnis wird geprüft",
+      "publishing": "Ergebnis wird veröffentlicht",
+      "stopped": "Fortsetzung gestoppt",
+      "completed": "Fertig",
+      "timeUp": "Zeitlimit erreicht",
+      "attemptsUsedUp": "Automatische Versuche aufgebraucht"
+    },
+    "attempts": "Automatische Versuche: {{used}}/{{limit}}",
+    "until": "Bis {{time}}",
+    "reason": {
+      "deadlineReached": "Das Zeitlimit ist erreicht. Verlängere es, um weiterzumachen, oder schließe dieses Ziel.",
+      "attemptLimitReached": "Alle automatischen Versuche sind aufgebraucht. Erhöhe das Limit, um weiterzumachen, oder schließe dieses Ziel.",
+      "stoppedByUser": "Du hast die automatische Arbeit gestoppt. Setze sie fort oder schließe das Ziel, um ein neues zu beginnen.",
+      "runtimeStopped": "Das Team wurde gestoppt. Starte das Team erneut, um fortzufahren, oder schließe dieses Ziel.",
+      "verificationChanged": "Die Arbeit hat sich während der Endprüfung geändert. Das Team prüft sie erneut.",
+      "verificationWaiting": "Warten auf eine erforderliche Prüfung, bevor das Ergebnis angenommen wird.",
+      "waitingForInputSettlement": "Warten, bis laufende Arbeit fertig ist, bevor das Ergebnis angenommen wird.",
+      "other": "Das Team braucht Aufmerksamkeit, bevor es weitermachen kann. Details stehen in den Team-Nachrichten."
+    },
+    "updating": "Wird aktualisiert…",
+    "actions": {
+      "stop": "Fortsetzung stoppen",
+      "resume": "Fortsetzung wieder aufnehmen",
+      "close": "Schließen",
+      "extend": "Limits erhöhen",
+      "applyExtension": "Übernehmen",
+      "checkOriginal": "Ursprüngliche Anfrage prüfen",
+      "refreshStatus": "Status aktualisieren"
+    },
+    "extendHint": "Lege eine spätere Frist und ein höheres Gesamtlimit für Versuche fest. Genutzte Versuche bleiben erhalten.",
+    "extendNoChange": "Wähle mehr Stunden oder mehr Versuche als die aktuellen Limits, um sie zu übernehmen.",
+    "errors": {
+      "refreshFailed": "Der Teamstatus konnte nicht aktualisiert werden. Versuche es erneut.",
+      "appliedRefreshFailed": "Die Änderung wurde übernommen, aber der Teamstatus konnte nicht aktualisiert werden.",
+      "refused": "Die Änderung konnte nicht übernommen werden. Aktualisiere den Status, bevor du es erneut versuchst.",
+      "unconfirmed": "Die Änderung ist nicht bestätigt. Prüfe die ursprüngliche Anfrage, bevor du eine weitere Änderung machst."
+    },
+    "restriction": {
+      "restoreOriginal": "Stelle das unveränderte ursprüngliche Ziel wieder her, um seine Zustellung zu prüfen.",
+      "chooseMode": "Wähle Do oder Delegate, um bis zur Fertigstellung fortzusetzen.",
+      "objectiveExists": "Dieses Team hat bereits ein Ziel. Schließe es zuerst oder schalte diese Option aus.",
+      "needsLead": "Dafür braucht es ein laufendes Team und eine direkte Nachricht an seinen Lead."
+    }
   }
 }

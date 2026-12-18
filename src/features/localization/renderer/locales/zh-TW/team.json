@@ -3828,5 +3828,63 @@
     "partial": "部分歷史記錄無法使用",
     "changed": "歷史記錄已變更。請重新整理以查看最新內容。",
     "unavailable": "此活動已無法使用。"
+  },
+  "autonomousGoal": {
+    "toggle": "持續到完成",
+    "toggleOn": "持續到完成 · 已開啟",
+    "description": "持續處理此請求，直到完成、需要你的輸入或達到上限。",
+    "limitsInvalid": "請選擇 1–{{maxHours}} 小時和 1–{{maxAttempts}} 次自動嘗試。",
+    "sharedNote": "上限由整個團隊共用。請保持應用程式執行。工具和供應商權限仍然適用。",
+    "fields": {
+      "hours": "小時",
+      "attempts": "自動嘗試",
+      "hoursFromNow": "從現在起的小時數",
+      "totalAttempts": "自動嘗試總數"
+    },
+    "state": {
+      "active": "正在繼續工作",
+      "finalizing": "正在檢查結果",
+      "publishing": "正在發布結果",
+      "stopped": "已停止繼續",
+      "completed": "已完成",
+      "timeUp": "已達到時間上限",
+      "attemptsUsedUp": "自動嘗試已用完"
+    },
+    "attempts": "自動嘗試：{{used}}/{{limit}}",
+    "until": "截止 {{time}}",
+    "reason": {
+      "deadlineReached": "已達到時間上限。延長時間以繼續，或關閉此目標。",
+      "attemptLimitReached": "自動嘗試已全部用完。提高上限以繼續，或關閉此目標。",
+      "stoppedByUser": "你已停止自動工作。可以恢復，或關閉此目標以開始新目標。",
+      "runtimeStopped": "團隊已停止。重新啟動團隊以恢復，或關閉此目標。",
+      "verificationChanged": "最終檢查期間工作發生了變化。團隊正在重新檢查。",
+      "verificationWaiting": "正在等待必要的檢查，之後才能接受結果。",
+      "waitingForInputSettlement": "正在等待進行中的工作完成，之後才能接受結果。",
+      "other": "團隊需要處理一些事項才能繼續。詳情請查看團隊訊息。"
+    },
+    "updating": "正在更新…",
+    "actions": {
+      "stop": "停止繼續",
+      "resume": "恢復繼續",
+      "close": "關閉",
+      "extend": "提高上限",
+      "applyExtension": "套用",
+      "checkOriginal": "檢查原始請求",
+      "refreshStatus": "重新整理狀態"
+    },
+    "extendHint": "設定更晚的截止時間和更高的嘗試總上限。已用的嘗試次數會保留。",
+    "extendNoChange": "請選擇比目前上限更多的小時數或嘗試次數後再套用。",
+    "errors": {
+      "refreshFailed": "無法重新整理團隊狀態。請再試一次。",
+      "appliedRefreshFailed": "變更已套用，但無法重新整理團隊狀態。",
+      "refused": "無法套用此變更。請先重新整理狀態再試一次。",
+      "unconfirmed": "變更尚未確認。進行其他變更前，請先檢查原始請求。"
+    },
+    "restriction": {
+      "restoreOriginal": "請還原未修改的原始目標以檢查其傳送情況。",
+      "chooseMode": "請選擇 Do 或 Delegate 以持續到完成。",
+      "objectiveExists": "此團隊已有目標。請先關閉它，或關閉此選項。",
+      "needsLead": "需要正在執行的團隊，並直接傳訊息給其負責人。"
+    }
   }
 }

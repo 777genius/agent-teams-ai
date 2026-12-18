@@ -3889,5 +3889,63 @@
     "partial": "Part of the history is unavailable",
     "changed": "History changed. Refresh to see the latest.",
     "unavailable": "This activity is no longer available."
+  },
+  "autonomousGoal": {
+    "toggle": "Continue until done",
+    "toggleOn": "Continue until done · On",
+    "description": "Keep working on this request until it is finished, needs your input, or reaches a limit.",
+    "limitsInvalid": "Choose 1–{{maxHours}} hours and 1–{{maxAttempts}} automatic attempts.",
+    "sharedNote": "Limits are shared by the whole team. Keep the app running. Tool and provider permissions still apply.",
+    "fields": {
+      "hours": "Hours",
+      "attempts": "Automatic attempts",
+      "hoursFromNow": "Hours from now",
+      "totalAttempts": "Total automatic attempts"
+    },
+    "state": {
+      "active": "Continuing work",
+      "finalizing": "Checking the result",
+      "publishing": "Publishing the result",
+      "stopped": "Continuation stopped",
+      "completed": "Completed",
+      "timeUp": "Time limit reached",
+      "attemptsUsedUp": "Automatic attempts used up"
+    },
+    "attempts": "Automatic attempts: {{used}}/{{limit}}",
+    "until": "Until {{time}}",
+    "reason": {
+      "deadlineReached": "The time limit was reached. Extend it to keep going, or close this objective.",
+      "attemptLimitReached": "All automatic attempts were used. Extend the limit to keep going, or close this objective.",
+      "stoppedByUser": "You stopped automatic work. Resume it, or close this objective to start a new one.",
+      "runtimeStopped": "The team was stopped. Start the team again to resume, or close this objective.",
+      "verificationChanged": "The work changed during final checks. The team is checking it again.",
+      "verificationWaiting": "Waiting for a required check before accepting the result.",
+      "waitingForInputSettlement": "Waiting for running work to finish before accepting the result.",
+      "other": "The team needs attention before it can continue. Check the team messages for details."
+    },
+    "updating": "Updating…",
+    "actions": {
+      "stop": "Stop continuation",
+      "resume": "Resume continuation",
+      "close": "Close",
+      "extend": "Extend limits",
+      "applyExtension": "Apply extension",
+      "checkOriginal": "Check original request",
+      "refreshStatus": "Refresh status"
+    },
+    "extendHint": "Set a later deadline and a larger total attempt limit. Used attempts are kept.",
+    "extendNoChange": "Choose more hours or more attempts than the current limits to apply.",
+    "errors": {
+      "refreshFailed": "Team status could not be refreshed. Try again.",
+      "appliedRefreshFailed": "The change was applied, but team status could not be refreshed.",
+      "refused": "The change could not be applied. Refresh the current status before trying again.",
+      "unconfirmed": "The change is not confirmed. Check the original request before making another change."
+    },
+    "restriction": {
+      "restoreOriginal": "Restore the unchanged original objective to check its delivery.",
+      "chooseMode": "Choose Do or Delegate to continue until done.",
+      "objectiveExists": "This team already has an objective. Close it first, or turn this option off.",
+      "needsLead": "Continue until done needs a running team and a direct message to its lead."
+    }
   }
 }

@@ -3376,5 +3376,63 @@
     "partial": "Parte del historial no está disponible",
     "changed": "El historial cambió. Actualiza para ver lo más reciente.",
     "unavailable": "Esta actividad ya no está disponible."
+  },
+  "autonomousGoal": {
+    "toggle": "Continuar hasta terminar",
+    "toggleOn": "Continuar hasta terminar · Activado",
+    "description": "Seguir trabajando en esta solicitud hasta que esté terminada, necesite tu respuesta o alcance un límite.",
+    "limitsInvalid": "Elige de 1 a {{maxHours}} horas y de 1 a {{maxAttempts}} intentos automáticos.",
+    "sharedNote": "Los límites son compartidos por todo el equipo. Mantén la aplicación abierta. Los permisos de herramientas y proveedores siguen aplicándose.",
+    "fields": {
+      "hours": "Horas",
+      "attempts": "Intentos automáticos",
+      "hoursFromNow": "Horas desde ahora",
+      "totalAttempts": "Total de intentos automáticos"
+    },
+    "state": {
+      "active": "Trabajo en curso",
+      "finalizing": "Comprobando el resultado",
+      "publishing": "Publicando el resultado",
+      "stopped": "Continuación detenida",
+      "completed": "Completado",
+      "timeUp": "Límite de tiempo alcanzado",
+      "attemptsUsedUp": "Intentos automáticos agotados"
+    },
+    "attempts": "Intentos automáticos: {{used}}/{{limit}}",
+    "until": "Hasta {{time}}",
+    "reason": {
+      "deadlineReached": "Se alcanzó el límite de tiempo. Amplíalo para continuar o cierra este objetivo.",
+      "attemptLimitReached": "Se usaron todos los intentos automáticos. Amplía el límite para continuar o cierra este objetivo.",
+      "stoppedByUser": "Detuviste el trabajo automático. Reanúdalo o cierra el objetivo para empezar uno nuevo.",
+      "runtimeStopped": "El equipo se detuvo. Vuelve a iniciar el equipo para reanudar o cierra este objetivo.",
+      "verificationChanged": "El trabajo cambió durante las comprobaciones finales. El equipo lo está revisando de nuevo.",
+      "verificationWaiting": "Esperando una comprobación obligatoria antes de aceptar el resultado.",
+      "waitingForInputSettlement": "Esperando a que termine el trabajo en curso antes de aceptar el resultado.",
+      "other": "El equipo necesita atención antes de continuar. Revisa los mensajes del equipo para ver los detalles."
+    },
+    "updating": "Actualizando…",
+    "actions": {
+      "stop": "Detener continuación",
+      "resume": "Reanudar continuación",
+      "close": "Cerrar",
+      "extend": "Ampliar límites",
+      "applyExtension": "Aplicar",
+      "checkOriginal": "Comprobar la solicitud original",
+      "refreshStatus": "Actualizar estado"
+    },
+    "extendHint": "Define una fecha límite posterior y un límite total de intentos mayor. Los intentos usados se conservan.",
+    "extendNoChange": "Elige más horas o más intentos que los límites actuales para aplicar.",
+    "errors": {
+      "refreshFailed": "No se pudo actualizar el estado del equipo. Inténtalo de nuevo.",
+      "appliedRefreshFailed": "El cambio se aplicó, pero no se pudo actualizar el estado del equipo.",
+      "refused": "No se pudo aplicar el cambio. Actualiza el estado antes de volver a intentarlo.",
+      "unconfirmed": "El cambio no está confirmado. Comprueba la solicitud original antes de hacer otro cambio."
+    },
+    "restriction": {
+      "restoreOriginal": "Restaura el objetivo original sin cambios para comprobar su entrega.",
+      "chooseMode": "Elige Do o Delegate para continuar hasta terminar.",
+      "objectiveExists": "Este equipo ya tiene un objetivo. Ciérralo primero o desactiva esta opción.",
+      "needsLead": "Hace falta un equipo en marcha y un mensaje directo a su líder."
+    }
   }
 }

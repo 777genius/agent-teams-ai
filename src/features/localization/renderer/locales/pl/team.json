@@ -3376,5 +3376,63 @@
     "partial": "Część historii jest niedostępna",
     "changed": "Historia się zmieniła. Odśwież, aby zobaczyć najnowszą.",
     "unavailable": "Ta aktywność nie jest już dostępna."
+  },
+  "autonomousGoal": {
+    "toggle": "Kontynuuj do skutku",
+    "toggleOn": "Kontynuuj do skutku · Wł.",
+    "description": "Pracuj nad tym zgłoszeniem, dopóki nie zostanie ukończone, nie będzie potrzebna Twoja odpowiedź lub nie zostanie osiągnięty limit.",
+    "limitsInvalid": "Wybierz od 1 do {{maxHours}} godzin i od 1 do {{maxAttempts}} automatycznych prób.",
+    "sharedNote": "Limity są wspólne dla całego zespołu. Nie zamykaj aplikacji. Uprawnienia narzędzi i dostawców nadal obowiązują.",
+    "fields": {
+      "hours": "Godziny",
+      "attempts": "Automatyczne próby",
+      "hoursFromNow": "Godzin od teraz",
+      "totalAttempts": "Łącznie automatycznych prób"
+    },
+    "state": {
+      "active": "Praca trwa",
+      "finalizing": "Sprawdzanie wyniku",
+      "publishing": "Publikowanie wyniku",
+      "stopped": "Kontynuacja zatrzymana",
+      "completed": "Ukończono",
+      "timeUp": "Osiągnięto limit czasu",
+      "attemptsUsedUp": "Automatyczne próby wyczerpane"
+    },
+    "attempts": "Automatyczne próby: {{used}}/{{limit}}",
+    "until": "Do {{time}}",
+    "reason": {
+      "deadlineReached": "Osiągnięto limit czasu. Wydłuż go, aby kontynuować, lub zamknij ten cel.",
+      "attemptLimitReached": "Wykorzystano wszystkie automatyczne próby. Zwiększ limit, aby kontynuować, lub zamknij ten cel.",
+      "stoppedByUser": "Zatrzymano automatyczną pracę. Wznów ją lub zamknij cel, aby zacząć nowy.",
+      "runtimeStopped": "Zespół został zatrzymany. Uruchom zespół ponownie, aby wznowić, lub zamknij ten cel.",
+      "verificationChanged": "Praca zmieniła się podczas końcowego sprawdzania. Zespół sprawdza ją ponownie.",
+      "verificationWaiting": "Oczekiwanie na wymagane sprawdzenie przed przyjęciem wyniku.",
+      "waitingForInputSettlement": "Oczekiwanie na zakończenie bieżącej pracy przed przyjęciem wyniku.",
+      "other": "Zespół wymaga uwagi, zanim będzie mógł kontynuować. Szczegóły znajdziesz w wiadomościach zespołu."
+    },
+    "updating": "Aktualizowanie…",
+    "actions": {
+      "stop": "Zatrzymaj kontynuację",
+      "resume": "Wznów kontynuację",
+      "close": "Zamknij",
+      "extend": "Zwiększ limity",
+      "applyExtension": "Zastosuj",
+      "checkOriginal": "Sprawdź pierwotne żądanie",
+      "refreshStatus": "Odśwież status"
+    },
+    "extendHint": "Ustaw późniejszy termin i wyższy łączny limit prób. Wykorzystane próby są zachowywane.",
+    "extendNoChange": "Aby zastosować, wybierz więcej godzin lub więcej prób niż obecne limity.",
+    "errors": {
+      "refreshFailed": "Nie udało się odświeżyć statusu zespołu. Spróbuj ponownie.",
+      "appliedRefreshFailed": "Zmiana została zastosowana, ale nie udało się odświeżyć statusu zespołu.",
+      "refused": "Nie udało się zastosować zmiany. Odśwież status przed ponowną próbą.",
+      "unconfirmed": "Zmiana nie jest potwierdzona. Sprawdź pierwotne żądanie przed wprowadzeniem kolejnej zmiany."
+    },
+    "restriction": {
+      "restoreOriginal": "Przywróć niezmieniony pierwotny cel, aby sprawdzić jego dostarczenie.",
+      "chooseMode": "Wybierz Do lub Delegate, aby kontynuować do skutku.",
+      "objectiveExists": "Ten zespół ma już cel. Najpierw go zamknij lub wyłącz tę opcję.",
+      "needsLead": "Potrzebny jest działający zespół i bezpośrednia wiadomość do jego lidera."
+    }
   }
 }

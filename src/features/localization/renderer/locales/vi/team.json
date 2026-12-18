@@ -3376,5 +3376,63 @@
     "partial": "Một phần lịch sử không khả dụng",
     "changed": "Lịch sử đã thay đổi. Làm mới để xem bản mới nhất.",
     "unavailable": "Hoạt động này không còn khả dụng."
+  },
+  "autonomousGoal": {
+    "toggle": "Tiếp tục đến khi xong",
+    "toggleOn": "Tiếp tục đến khi xong · Bật",
+    "description": "Tiếp tục làm yêu cầu này cho đến khi hoàn tất, cần bạn phản hồi hoặc chạm giới hạn.",
+    "limitsInvalid": "Chọn 1–{{maxHours}} giờ và 1–{{maxAttempts}} lần thử tự động.",
+    "sharedNote": "Giới hạn được dùng chung cho cả nhóm. Hãy giữ ứng dụng chạy. Quyền của công cụ và nhà cung cấp vẫn được áp dụng.",
+    "fields": {
+      "hours": "Giờ",
+      "attempts": "Lần thử tự động",
+      "hoursFromNow": "Số giờ tính từ bây giờ",
+      "totalAttempts": "Tổng số lần thử tự động"
+    },
+    "state": {
+      "active": "Đang tiếp tục làm việc",
+      "finalizing": "Đang kiểm tra kết quả",
+      "publishing": "Đang đăng kết quả",
+      "stopped": "Đã dừng tiếp tục",
+      "completed": "Đã hoàn tất",
+      "timeUp": "Đã hết thời gian",
+      "attemptsUsedUp": "Đã dùng hết lần thử tự động"
+    },
+    "attempts": "Lần thử tự động: {{used}}/{{limit}}",
+    "until": "Đến {{time}}",
+    "reason": {
+      "deadlineReached": "Đã hết thời gian. Hãy gia hạn để tiếp tục, hoặc đóng mục tiêu này.",
+      "attemptLimitReached": "Đã dùng hết lần thử tự động. Hãy tăng giới hạn để tiếp tục, hoặc đóng mục tiêu này.",
+      "stoppedByUser": "Bạn đã dừng công việc tự động. Hãy tiếp tục lại, hoặc đóng mục tiêu để bắt đầu mục tiêu mới.",
+      "runtimeStopped": "Nhóm đã dừng. Hãy khởi động lại nhóm để tiếp tục, hoặc đóng mục tiêu này.",
+      "verificationChanged": "Công việc đã thay đổi trong lúc kiểm tra cuối. Nhóm đang kiểm tra lại.",
+      "verificationWaiting": "Đang chờ một bước kiểm tra bắt buộc trước khi chấp nhận kết quả.",
+      "waitingForInputSettlement": "Đang chờ công việc đang chạy hoàn tất trước khi chấp nhận kết quả.",
+      "other": "Nhóm cần bạn chú ý trước khi có thể tiếp tục. Xem tin nhắn của nhóm để biết chi tiết."
+    },
+    "updating": "Đang cập nhật…",
+    "actions": {
+      "stop": "Dừng tiếp tục",
+      "resume": "Tiếp tục lại",
+      "close": "Đóng",
+      "extend": "Tăng giới hạn",
+      "applyExtension": "Áp dụng",
+      "checkOriginal": "Kiểm tra yêu cầu ban đầu",
+      "refreshStatus": "Làm mới trạng thái"
+    },
+    "extendHint": "Đặt hạn chót muộn hơn và tổng giới hạn lần thử lớn hơn. Các lần thử đã dùng vẫn được giữ.",
+    "extendNoChange": "Chọn nhiều giờ hơn hoặc nhiều lần thử hơn giới hạn hiện tại để áp dụng.",
+    "errors": {
+      "refreshFailed": "Không thể làm mới trạng thái nhóm. Hãy thử lại.",
+      "appliedRefreshFailed": "Thay đổi đã được áp dụng, nhưng không thể làm mới trạng thái nhóm.",
+      "refused": "Không thể áp dụng thay đổi. Hãy làm mới trạng thái trước khi thử lại.",
+      "unconfirmed": "Thay đổi chưa được xác nhận. Hãy kiểm tra yêu cầu ban đầu trước khi thay đổi khác."
+    },
+    "restriction": {
+      "restoreOriginal": "Khôi phục mục tiêu ban đầu chưa chỉnh sửa để kiểm tra việc gửi.",
+      "chooseMode": "Chọn Do hoặc Delegate để tiếp tục đến khi xong.",
+      "objectiveExists": "Nhóm này đã có mục tiêu. Hãy đóng nó trước, hoặc tắt tùy chọn này.",
+      "needsLead": "Cần một nhóm đang chạy và một tin nhắn trực tiếp tới trưởng nhóm."
+    }
   }
 }

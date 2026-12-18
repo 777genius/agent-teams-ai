@@ -3376,5 +3376,63 @@
     "partial": "O parte din istoric nu este disponibilă",
     "changed": "Istoricul s-a schimbat. Reîmprospătează pentru a vedea cea mai recentă versiune.",
     "unavailable": "Această activitate nu mai este disponibilă."
+  },
+  "autonomousGoal": {
+    "toggle": "Continuă până la final",
+    "toggleOn": "Continuă până la final · Activat",
+    "description": "Continuă să lucreze la această cerere până când este gata, are nevoie de răspunsul tău sau atinge o limită.",
+    "limitsInvalid": "Alege între 1 și {{maxHours}} ore și între 1 și {{maxAttempts}} încercări automate.",
+    "sharedNote": "Limitele sunt comune pentru toată echipa. Ține aplicația deschisă. Permisiunile pentru instrumente și furnizori se aplică în continuare.",
+    "fields": {
+      "hours": "Ore",
+      "attempts": "Încercări automate",
+      "hoursFromNow": "Ore de acum",
+      "totalAttempts": "Total încercări automate"
+    },
+    "state": {
+      "active": "Lucrul continuă",
+      "finalizing": "Se verifică rezultatul",
+      "publishing": "Se publică rezultatul",
+      "stopped": "Continuare oprită",
+      "completed": "Finalizat",
+      "timeUp": "Limita de timp a fost atinsă",
+      "attemptsUsedUp": "Încercările automate s-au epuizat"
+    },
+    "attempts": "Încercări automate: {{used}}/{{limit}}",
+    "until": "Până la {{time}}",
+    "reason": {
+      "deadlineReached": "Limita de timp a fost atinsă. Prelungește-o pentru a continua sau închide acest obiectiv.",
+      "attemptLimitReached": "Toate încercările automate au fost folosite. Mărește limita pentru a continua sau închide acest obiectiv.",
+      "stoppedByUser": "Ai oprit lucrul automat. Reia-l sau închide obiectivul pentru a începe unul nou.",
+      "runtimeStopped": "Echipa a fost oprită. Pornește din nou echipa pentru a relua sau închide acest obiectiv.",
+      "verificationChanged": "Lucrarea s-a schimbat în timpul verificărilor finale. Echipa o verifică din nou.",
+      "verificationWaiting": "Se așteaptă o verificare obligatorie înainte de acceptarea rezultatului.",
+      "waitingForInputSettlement": "Se așteaptă terminarea lucrului în curs înainte de acceptarea rezultatului.",
+      "other": "Echipa are nevoie de atenție înainte de a continua. Vezi mesajele echipei pentru detalii."
+    },
+    "updating": "Se actualizează…",
+    "actions": {
+      "stop": "Oprește continuarea",
+      "resume": "Reia continuarea",
+      "close": "Închide",
+      "extend": "Mărește limitele",
+      "applyExtension": "Aplică",
+      "checkOriginal": "Verifică cererea inițială",
+      "refreshStatus": "Reîmprospătează starea"
+    },
+    "extendHint": "Setează un termen mai târziu și o limită totală de încercări mai mare. Încercările folosite se păstrează.",
+    "extendNoChange": "Alege mai multe ore sau mai multe încercări decât limitele actuale pentru a aplica.",
+    "errors": {
+      "refreshFailed": "Starea echipei nu a putut fi reîmprospătată. Încearcă din nou.",
+      "appliedRefreshFailed": "Modificarea a fost aplicată, dar starea echipei nu a putut fi reîmprospătată.",
+      "refused": "Modificarea nu a putut fi aplicată. Reîmprospătează starea înainte de a încerca din nou.",
+      "unconfirmed": "Modificarea nu este confirmată. Verifică cererea inițială înainte de a face altă modificare."
+    },
+    "restriction": {
+      "restoreOriginal": "Restaurează obiectivul inițial nemodificat pentru a-i verifica livrarea.",
+      "chooseMode": "Alege Do sau Delegate pentru a continua până la final.",
+      "objectiveExists": "Această echipă are deja un obiectiv. Închide-l mai întâi sau dezactivează această opțiune.",
+      "needsLead": "Este nevoie de o echipă pornită și de un mesaj direct către liderul ei."
+    }
   }
 }

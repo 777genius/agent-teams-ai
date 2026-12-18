@@ -3376,5 +3376,63 @@
     "partial": "Hindi available ang bahagi ng history",
     "changed": "Nagbago ang history. I-refresh para makita ang pinakabago.",
     "unavailable": "Hindi na available ang activity na ito."
+  },
+  "autonomousGoal": {
+    "toggle": "Ituloy hanggang matapos",
+    "toggleOn": "Ituloy hanggang matapos · Naka-on",
+    "description": "Patuloy na gawin ang request na ito hanggang matapos, kailanganin ang iyong sagot, o maabot ang limit.",
+    "limitsInvalid": "Pumili ng 1–{{maxHours}} oras at 1–{{maxAttempts}} awtomatikong pagsubok.",
+    "sharedNote": "Ang mga limit ay para sa buong team. Panatilihing bukas ang app. Patuloy na nalalapat ang mga pahintulot ng tool at provider.",
+    "fields": {
+      "hours": "Oras",
+      "attempts": "Awtomatikong pagsubok",
+      "hoursFromNow": "Oras mula ngayon",
+      "totalAttempts": "Kabuuang awtomatikong pagsubok"
+    },
+    "state": {
+      "active": "Nagpapatuloy ang trabaho",
+      "finalizing": "Sinusuri ang resulta",
+      "publishing": "Inilalathala ang resulta",
+      "stopped": "Itinigil ang pagpapatuloy",
+      "completed": "Tapos na",
+      "timeUp": "Naabot ang limit ng oras",
+      "attemptsUsedUp": "Naubos ang awtomatikong pagsubok"
+    },
+    "attempts": "Awtomatikong pagsubok: {{used}}/{{limit}}",
+    "until": "Hanggang {{time}}",
+    "reason": {
+      "deadlineReached": "Naabot ang limit ng oras. Palawigin ito para magpatuloy, o isara ang layuning ito.",
+      "attemptLimitReached": "Nagamit na ang lahat ng awtomatikong pagsubok. Taasan ang limit para magpatuloy, o isara ang layuning ito.",
+      "stoppedByUser": "Itinigil mo ang awtomatikong trabaho. Ituloy ito, o isara ang layunin para magsimula ng bago.",
+      "runtimeStopped": "Itinigil ang team. Simulan muli ang team para magpatuloy, o isara ang layuning ito.",
+      "verificationChanged": "Nagbago ang trabaho habang nasa huling pagsusuri. Sinusuri ito muli ng team.",
+      "verificationWaiting": "Naghihintay ng kinakailangang pagsusuri bago tanggapin ang resulta.",
+      "waitingForInputSettlement": "Naghihintay na matapos ang kasalukuyang trabaho bago tanggapin ang resulta.",
+      "other": "Kailangan ng team ng atensyon bago makapagpatuloy. Tingnan ang mga mensahe ng team para sa detalye."
+    },
+    "updating": "Ina-update…",
+    "actions": {
+      "stop": "Itigil ang pagpapatuloy",
+      "resume": "Ituloy muli",
+      "close": "Isara",
+      "extend": "Taasan ang mga limit",
+      "applyExtension": "Ilapat",
+      "checkOriginal": "Suriin ang orihinal na request",
+      "refreshStatus": "I-refresh ang status"
+    },
+    "extendHint": "Magtakda ng mas huling deadline at mas mataas na kabuuang limit ng pagsubok. Nananatili ang mga nagamit na pagsubok.",
+    "extendNoChange": "Pumili ng mas maraming oras o pagsubok kaysa sa kasalukuyang limit para ilapat.",
+    "errors": {
+      "refreshFailed": "Hindi ma-refresh ang status ng team. Subukang muli.",
+      "appliedRefreshFailed": "Nailapat ang pagbabago, pero hindi ma-refresh ang status ng team.",
+      "refused": "Hindi mailapat ang pagbabago. I-refresh ang status bago subukang muli.",
+      "unconfirmed": "Hindi pa kumpirmado ang pagbabago. Suriin ang orihinal na request bago gumawa ng ibang pagbabago."
+    },
+    "restriction": {
+      "restoreOriginal": "Ibalik ang hindi binagong orihinal na layunin para suriin ang pagpapadala nito.",
+      "chooseMode": "Piliin ang Do o Delegate para ituloy hanggang matapos.",
+      "objectiveExists": "May layunin na ang team na ito. Isara muna ito, o i-off ang opsyong ito.",
+      "needsLead": "Kailangan ng tumatakbong team at direktang mensahe sa lead nito."
+    }
   }
 }

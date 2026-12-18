@@ -1,6 +1,8 @@
 import { isAutonomousGoalOptions, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { useAppTranslation } from '@features/localization/renderer';
 import { useStore } from '@renderer/store';
 
+import { goalLimitBounds } from './autonomousGoalView';
 import { restoredAutonomousGoalRequest } from './composerSendUtils';
 
 import type { UseComposerDraftResult } from '@renderer/hooks/useComposerDraft';
@@ -19,14 +21,18 @@ export function useComposerAutonomousGoal(
     nativeCommand: boolean;
   }
 ) {
+  const { t, resolvedLanguage } = useAppTranslation('team');
   const goalAvailable = useStore(
     (state) =>
       state.selectedTeamName === teamName &&
       state.selectedTeamData?.autonomousGoalAvailable === true
   );
-  const goalStatus = useStore((state) =>
-    state.selectedTeamName === teamName ? state.selectedTeamData?.autonomousGoal : undefined
-  );
+  const goalStatus = useStore((state) => {
+    const goal =
+      state.selectedTeamName === teamName ? state.selectedTeamData?.autonomousGoal : undefined;
+    // A closed goal is history; the Host omits it, this only guards a stale control result.
+    return goal?.closed ? undefined : goal;
+  });
   const content = draft.snapshot();
   const original = restoredAutonomousGoalRequest(
     content,
@@ -47,16 +53,16 @@ export function useComposerAutonomousGoal(
   if (content.restoredOrigin?.autonomousGoalRequest && !original) goalOptionsValid = false;
   const goalRestrictionReason = !goalOptionsValid
     ? content.restoredOrigin?.autonomousGoalRequest
-      ? 'Restore the unchanged original objective to check its delivery.'
-      : 'Choose 1–24 hours and 1–1,000 automatic attempts.'
+      ? t('autonomousGoal.restriction.restoreOriginal')
+      : t('autonomousGoal.limitsInvalid', goalLimitBounds(resolvedLanguage))
     : !draft.autonomousGoal
       ? null
       : !goalEligible
         ? draft.actionMode === 'ask'
-          ? 'Choose Do or Delegate to continue until done.'
+          ? t('autonomousGoal.restriction.chooseMode')
           : goalStatus && !goalAvailable
-            ? 'This team already has an objective. Use its continuation controls or turn this option off.'
-            : 'Continue until done requires a ready team and a direct message to its lead.'
+            ? t('autonomousGoal.restriction.objectiveExists')
+            : t('autonomousGoal.restriction.needsLead')
         : null;
   return { goalAvailable, goalStatus, goalEligible, goalOptionsValid, goalRestrictionReason };
 }

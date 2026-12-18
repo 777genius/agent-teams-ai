@@ -3376,5 +3376,63 @@
     "partial": "Une partie de l'historique n'est pas disponible",
     "changed": "L'historique a changé. Actualisez pour voir la dernière version.",
     "unavailable": "Cette activité n'est plus disponible."
+  },
+  "autonomousGoal": {
+    "toggle": "Continuer jusqu'à la fin",
+    "toggleOn": "Continuer jusqu'à la fin · Activé",
+    "description": "Continuer à travailler sur cette demande jusqu'à ce qu'elle soit terminée, qu'elle ait besoin de vous ou qu'une limite soit atteinte.",
+    "limitsInvalid": "Choisissez de 1 à {{maxHours}} heures et de 1 à {{maxAttempts}} tentatives automatiques.",
+    "sharedNote": "Les limites sont partagées par toute l'équipe. Laissez l'application ouverte. Les autorisations des outils et des fournisseurs s'appliquent toujours.",
+    "fields": {
+      "hours": "Heures",
+      "attempts": "Tentatives automatiques",
+      "hoursFromNow": "Heures à partir de maintenant",
+      "totalAttempts": "Total des tentatives automatiques"
+    },
+    "state": {
+      "active": "Travail en cours",
+      "finalizing": "Vérification du résultat",
+      "publishing": "Publication du résultat",
+      "stopped": "Poursuite arrêtée",
+      "completed": "Terminé",
+      "timeUp": "Limite de temps atteinte",
+      "attemptsUsedUp": "Tentatives automatiques épuisées"
+    },
+    "attempts": "Tentatives automatiques : {{used}}/{{limit}}",
+    "until": "Jusqu'au {{time}}",
+    "reason": {
+      "deadlineReached": "La limite de temps est atteinte. Prolongez-la pour continuer, ou fermez cet objectif.",
+      "attemptLimitReached": "Toutes les tentatives automatiques ont été utilisées. Augmentez la limite pour continuer, ou fermez cet objectif.",
+      "stoppedByUser": "Vous avez arrêté le travail automatique. Reprenez-le, ou fermez l'objectif pour en commencer un nouveau.",
+      "runtimeStopped": "L'équipe a été arrêtée. Relancez l'équipe pour reprendre, ou fermez cet objectif.",
+      "verificationChanged": "Le travail a changé pendant les vérifications finales. L'équipe le vérifie à nouveau.",
+      "verificationWaiting": "En attente d'une vérification requise avant d'accepter le résultat.",
+      "waitingForInputSettlement": "En attente de la fin du travail en cours avant d'accepter le résultat.",
+      "other": "L'équipe a besoin d'attention avant de continuer. Consultez les messages de l'équipe pour plus de détails."
+    },
+    "updating": "Mise à jour…",
+    "actions": {
+      "stop": "Arrêter la poursuite",
+      "resume": "Reprendre la poursuite",
+      "close": "Fermer",
+      "extend": "Augmenter les limites",
+      "applyExtension": "Appliquer",
+      "checkOriginal": "Vérifier la demande d'origine",
+      "refreshStatus": "Actualiser le statut"
+    },
+    "extendHint": "Définissez une échéance plus tardive et une limite totale de tentatives plus élevée. Les tentatives utilisées sont conservées.",
+    "extendNoChange": "Choisissez plus d'heures ou plus de tentatives que les limites actuelles pour appliquer.",
+    "errors": {
+      "refreshFailed": "Impossible d'actualiser le statut de l'équipe. Réessayez.",
+      "appliedRefreshFailed": "La modification a été appliquée, mais le statut de l'équipe n'a pas pu être actualisé.",
+      "refused": "La modification n'a pas pu être appliquée. Actualisez le statut avant de réessayer.",
+      "unconfirmed": "La modification n'est pas confirmée. Vérifiez la demande d'origine avant d'effectuer un autre changement."
+    },
+    "restriction": {
+      "restoreOriginal": "Restaurez l'objectif d'origine sans modification pour vérifier sa remise.",
+      "chooseMode": "Choisissez Do ou Delegate pour continuer jusqu'à la fin.",
+      "objectiveExists": "Cette équipe a déjà un objectif. Fermez-le d'abord, ou désactivez cette option.",
+      "needsLead": "Il faut une équipe en cours d'exécution et un message direct à son lead."
+    }
   }
 }
