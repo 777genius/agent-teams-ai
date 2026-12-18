@@ -5,5 +5,8 @@ import { join } from 'node:path';
  * `hostRoot` is the resolved root from `hostRootDirectory`.
  */
 export function hostOpenCodeArtifactPaths(hostRoot: string) {
-  return { homePath: join(hostRoot, 'opencode-home'), configHome: join(hostRoot, 'opencode-config') };
+  return {
+    homePath: join(hostRoot, 'opencode-home'),
+    configHome: join(hostRoot, 'opencode-config'),
+  };
 }

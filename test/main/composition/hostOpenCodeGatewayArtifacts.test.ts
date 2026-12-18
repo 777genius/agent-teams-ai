@@ -194,9 +194,11 @@ it('keeps a persisted original Host namespace through upgrade, native reads and 
   );
   expect(native.isCurrent()).toBe(true);
   const key = credentialPath(generated.provider[configured.providerId].options.apiKey);
-  expect(key.startsWith(join(hostOpenCodeArtifactPaths(hostRootDirectory(f.userData)).homePath, '.config'))).toBe(
-    true
-  );
+  expect(
+    key.startsWith(
+      join(hostOpenCodeArtifactPaths(hostRootDirectory(f.userData)).homePath, '.config')
+    )
+  ).toBe(true);
   expect(
     await f.host.connector.retireGatewayProvider({
       ...f.target('alice'),
