@@ -9,6 +9,7 @@ import { OpenCodeLocalProviderConnector } from '@features/runtime-provider-manag
 import { buildHostProfile } from '@main/composition/buildHostProfile';
 import { createHostOpenCodeGatewayConnector } from '@main/composition/createHostOpenCodeGatewayConnector';
 import { hostOpenCodeArtifactPaths } from '@main/composition/hostOpenCodeArtifactPaths';
+import { hostRootDirectory } from '@main/composition/hostRootDirectory';
 import { openCodeHostEnvironment } from '@main/composition/prepareHostSelection';
 import { preserveHostProfileSeedsWithAccountSettings } from '@main/composition/preserveHostProfileSeeds';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -66,7 +67,7 @@ async function fixture() {
     path: '/TEST/bin',
     providerIds: ['ordinary'],
     providers: ordinary.provider,
-    configHome: hostOpenCodeArtifactPaths(userData).configHome,
+    configHome: hostOpenCodeArtifactPaths(hostRootDirectory(userData)).configHome,
     npmCache: join(root, 'npm-cache'),
   });
   const target = (memberName: string) => ({
@@ -120,7 +121,7 @@ const hash = (value: string | Uint8Array): string =>
 it('creates the private config directory lazily before the first ownership check', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-host-gateway-fresh-')));
   roots.push(root);
-  const expected = hostOpenCodeArtifactPaths(root).configHome;
+  const expected = hostOpenCodeArtifactPaths(hostRootDirectory(root)).configHome;
   const host = createHostOpenCodeGatewayConnector(root);
   await expect(stat(expected)).rejects.toMatchObject({ code: 'ENOENT' });
 
@@ -193,7 +194,7 @@ it('keeps a persisted original Host namespace through upgrade, native reads and 
   );
   expect(native.isCurrent()).toBe(true);
   const key = credentialPath(generated.provider[configured.providerId].options.apiKey);
-  expect(key.startsWith(join(hostOpenCodeArtifactPaths(f.userData).homePath, '.config'))).toBe(
+  expect(key.startsWith(join(hostOpenCodeArtifactPaths(hostRootDirectory(f.userData)).homePath, '.config'))).toBe(
     true
   );
   expect(

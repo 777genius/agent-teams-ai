@@ -406,7 +406,7 @@ function prepareHostSelectionLocked(
                 providers: account.settings.providers,
                 configHome:
                   account.kind === 'native'
-                    ? hostOpenCodeArtifactPaths(input.userDataPath).configHome
+                    ? hostOpenCodeArtifactPaths(root).configHome
                     : join(accountRoot, 'opencode-config'),
                 npmCache: join(accountRoot, 'opencode-npm-cache'),
                 dataHome: account.dataHome,

@@ -6,7 +6,10 @@ import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host'
 
 import type { loadPreviousHostSelection } from './loadPreviousHostSelection';
 
-/** Same resolver as the Host's own store-root fence, so both sides agree on one spelling. */
+/**
+ * The Host's store-root lease checks the JavaScript `realpathSync` on acquisition and the native
+ * resolver on every later pass; on POSIX the native result is a fixed point of both.
+ */
 function canonicalPath(path: string): string {
   return process.platform === 'win32' ? realpathSync(path) : realpathSync.native(path);
 }

@@ -108,8 +108,22 @@ it('moves a selection saved under the userData alias to the canonical root inste
   expect(rebased.path).not.toBe(profileFile.path);
   expect(rebased.bytes).toBe(first.profile.bytes);
   expect(readFileSync(selection.path, 'utf8')).not.toContain(aliasRoot);
-  expect(readdirSync(join(canonicalRoot, 'snapshots')).length).toBeGreaterThan(2);
+  const snapshots = readdirSync(join(canonicalRoot, 'snapshots')).sort();
+  // The aliased originals stay archived next to the rebased ones.
+  expect(snapshots).toEqual(
+    expect.arrayContaining([
+      `profile-${profileFile.sha256}.json`,
+      `descriptor-${descriptorFile.sha256}.json`,
+    ])
+  );
+
+  // Once moved, a restart reuses the rebased selection and publishes nothing new.
+  const again = prepare();
+  expect(again).toEqual(selection);
+  expect(readdirSync(join(canonicalRoot, 'snapshots')).sort()).toEqual(snapshots);
+  expect(readFileSync(profileFile.path, 'utf8')).toBe(aliased);
 });
+
 
 function prepareHostSelectionAt(prepare: () => { path: string }) {
   const selection = prepare();
