@@ -12,6 +12,7 @@ import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dis
 import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
+import { protectedRuntimeSourceFingerprint } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { verifyOpenCodeV2EmbeddedGraph } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeV2EmbeddedGraph.js';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { captureDesktopSourceMetadataLineage, desktopMetadataProfileHash } from './desktop-opencode-metadata-lineage.ts';
@@ -471,7 +472,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(publication.grant, selected.grant); assert.deepEqual(publication.candidate, selected.candidate);
         assert.equal(publication.commandId, command.commandId);
         assert.equal(publication.expectedRevision, selected.previousRevision);
-        assert.equal(command.fingerprint, runtimeDigest(publication));
+        // Descriptor source authority commands use the protected command digest, not the plain payload digest.
+        assert.equal(command.fingerprint, 'sourceAuthority' in record(publication.grant)
+          ? protectedRuntimeSourceFingerprint(publication) : runtimeDigest(publication));
         phase.currentStatus = await poll(() => status('published-source', selected.revision), value => value?.installed === true &&
           value.state === 'ready' && value.version === (version ?? '2.1.4') && value.sourceRevision === selected.revision &&
           (!v2 || (value.engineVersion === '2.1.4' && value.v2Support === 'ready')),
