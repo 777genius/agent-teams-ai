@@ -26,6 +26,7 @@ import { linuxProcessIdentity, originalLinuxProcessPresent, startRetainedOpenCod
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import { SOURCE_SELECTION_MARKERS, startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
+import { assertOpenCodeV2NextCli, assertOpenCodeV2NextCliCurrent, OPENCODE_V2_ORIGINAL_CLI } from './opencode-v2-next-cli.ts';
 import type { snapshotLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import type { RuntimeBinding, RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
@@ -155,7 +156,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  const versionA = v2 ? '2.0.21' : '1.19.4', versionB = v2 ? '2.3.0' : '1.19.5';
+  // V2 B is the npm latest CLI staged for this run; Install/Update below resolve that same release.
+  const versionA = v2 ? OPENCODE_V2_ORIGINAL_CLI : '1.19.4', versionB = v2 ? assertOpenCodeV2NextCli(next.version) : '1.19.5';
   const digestA = v2 ? hash(original.sha256) : A, digestB = v2 ? hash(next.executableSha256) : B;
   assert.equal(original.version, versionA); assert.equal(original.sha256, digestA);
   assert.equal(next.version, versionB); assert.equal(next.executableSha256, digestB);
@@ -659,6 +661,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           value.maintenance != null && record(value.maintenance).kind === 'missing' &&
           record(value.maintenance).generation === (v2 ? 'v2' : 'v1'), 'original stock discovery is missing before Install');
         phase.before = missing; await observe();
+        if (v2) await assertOpenCodeV2NextCliCurrent(versionB);
         await maintenance(v2 ? 'Install V2 2.1.4' : 'Install OpenCode V1');
         const selected = await selection(versionB, v2 ? 2 : 1); phase.publication = selected;
         const team = await create('test-source-install-b', SOURCE_SELECTION_MARKERS[0], selected.selected);
@@ -684,6 +687,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const teamA = await create('test-source-path-a', SOURCE_SELECTION_MARKERS[1], selectedA.selected, !v2);
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
+        if (v2) await assertOpenCodeV2NextCliCurrent(versionC);
         await maintenance(`Update v${versionA} → v${versionC}`);
         const selectedB = await selection(versionC, v2 ? 3 : 2); phase.publicationB = selectedB;
         assert.deepEqual(selectedB.index.records.slice(0, selectedA.index.records.length), selectedA.index.records);

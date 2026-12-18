@@ -646,6 +646,7 @@ jobs:
           pnpm typecheck:legacy-host-scripts
           pnpm lint:fast:files -- \
             scripts/legacy-agent-host/prepare-opencode-source-selection.ts \
+            scripts/legacy-agent-host/opencode-v2-next-cli.ts \
             scripts/legacy-agent-host/desktop-runtime-source-selection.native.ts \
             scripts/legacy-agent-host/desktop-runtime-source-selection.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app.ts \
@@ -670,8 +671,10 @@ jobs:
           printf '{"name":"test-opencode-source-v2-a","private":true}\n' > "$selected_v2_a/package.json"
           printf '{"name":"test-opencode-source-v2-b","private":true}\n' > "$selected_v2_b/package.json"
           pnpm --dir "$selected_v2_a" add --ignore-scripts --save-exact @opencode/cli@2.0.21 @opencode/cli-linux-x64@2.0.21 corepack@0.36.0
-          pnpm --dir "$selected_v2_b" add --ignore-scripts --save-exact @opencode/cli@2.3.0 @opencode/cli-linux-x64@2.3.0
-          printf 'OPENCODE_V1_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_PACKAGES=%s\n' "$selected_inputs" "$selected_v2_a" "$selected_v2_b" >> "$GITHUB_ENV"
+          # Captured-host V2 Install/Update follows npm latest (as on main); stage that exact release once.
+          next_v2="$(node scripts/legacy-agent-host/opencode-v2-next-cli.ts)"
+          pnpm --dir "$selected_v2_b" add --ignore-scripts --save-exact "@opencode/cli@$next_v2" "@opencode/cli-linux-x64@$next_v2"
+          printf 'OPENCODE_V1_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_VERSION=%s\n' "$selected_inputs" "$selected_v2_a" "$selected_v2_b" "$next_v2" >> "$GITHUB_ENV"
           LEGACY_LINUX_CHILD_EXEC_GO=1 node packages/legacy-agent-host/scripts/buildLinuxProcessNativeArtifact.ts \
             --linux-child-exec "$selected_inputs/linux-child-exec" "$(command -v cc)" "$(command -v readelf)" \
             > "$selected_inputs/linux-child-exec-selection.json"
@@ -733,7 +736,9 @@ jobs:
           assert.equal(r.releaseQualified, false); assert.equal(r.vendorAuthQualified, false);
           assert.equal(r.build.providerDigest, provider.sha256);
           assert.equal(r.inputs.kind, 'TEST_DESKTOP_V2_SOURCE_INPUTS'); assert.equal(r.inputs.status, 'READY');
-          assert.equal(r.inputs.v2.version, '2.0.21'); assert.equal(r.inputs.next.version, '2.3.0');
+          const nextCli = process.env.OPENCODE_V2_UI_NEXT_VERSION;
+          assert.match(nextCli ?? '', /^2\.\d+\.\d+$/);
+          assert.equal(r.inputs.v2.version, '2.0.21'); assert.equal(r.inputs.next.version, nextCli);
           assert.equal(r.inputs.next.packageName, '@opencode/cli-linux-x64');
           assert.equal(r.inputs.engine.version, '2.1.4');
           assert.match(r.inputs.v2.sha256, /^[a-f0-9]{64}$/); assert.match(r.inputs.next.executableSha256, /^[a-f0-9]{64}$/);
@@ -757,7 +762,7 @@ jobs:
           assert.deepEqual(install.before.maintenance, { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' });
           assert.equal(install.publication.index.records.length, 2);
           assert.equal(install.publication.selected.previousRevision, install.configuration.selected.revision);
-          assert.equal(install.publication.selected.candidate.nativeCli.version, '2.3.0');
+          assert.equal(install.publication.selected.candidate.nativeCli.version, nextCli);
           assert.equal(install.publication.selected.candidate.sourceKind, 'app-managed');
           assert.equal(install.teams.length, 1); assert.equal(install.appEpochs.length, 1);
           assert.deepEqual(update.before.maintenance, { generation: 'v2', kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' });
@@ -767,7 +772,7 @@ jobs:
           assert.equal(update.publicationA.selected.candidate.nativeCli.version, '2.0.21');
           assert.equal(update.publicationB.index.records.length, 3);
           assert.equal(update.publicationB.selected.candidate.sourceKind, 'app-managed');
-          assert.equal(update.publicationB.selected.candidate.nativeCli.version, '2.3.0');
+          assert.equal(update.publicationB.selected.candidate.nativeCli.version, nextCli);
           assert.equal(update.publicationB.selected.previousRevision, update.publicationA.selected.revision);
           assert.deepEqual(update.publicationB.index.records.slice(0, 2), update.publicationA.index.records);
           assert.equal(update.repair.verified, true); assert.equal(update.repair.newInstance, false);
