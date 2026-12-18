@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
+import { retainOpenCodeV2CatalogResultGuard } from '../dist/adapters/providers/openCodeV2CatalogResultGuards.js';
 import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { observeOpenCodeV1Account } from '../dist/composition/observeOpenCodeV1Account.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
@@ -93,8 +94,11 @@ test('one V2 management currentness check observes the owner originals once per 
         assert.equal(check.value, true);
         checks.push(check.observed);
       }
-      return { profileId: profile.profileId, configRevision: profile.configRevision,
+      const result = { profileId: profile.profileId, configRevision: profile.configRevision,
         configuredDefaultModelId: null, providers: [] };
+      // The real Host binds owner and credential-proof checks to each catalog result it returns.
+      retainOpenCodeV2CatalogResultGuard(result, () => {});
+      return result;
     });
     t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async () => true);
     const catalog = await owner.catalog({ profileId: profile.profileId, configRevision: profile.configRevision, providerId });
