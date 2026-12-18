@@ -207,8 +207,13 @@ function ownerCensusFixture(t: TestContext) {
   const gate = native.join(owner, 'authority.lock-transition-v2');
   let callbacks = 0;
   const nested = () => store.fenced(() => { callbacks++; });
-  // Lock-owned changes require a fresh owner census in the nested fence (nlink is clock-independent).
-  const held = (run: () => void) => store.fenced(() => { fs.mkdirSync(child); run(); });
+  // Lock-owned changes require a fresh owner census in the nested fence. nlink is clock-independent;
+  // the stable sibling keeps it changed even after a test removes `child` within one clock tick.
+  const held = (run: () => void) => store.fenced(() => {
+    fs.mkdirSync(native.join(owner, 'TEST-owned-stable'));
+    fs.mkdirSync(child);
+    run();
+  });
   return { root, store, owner, child, gate, nested, held, callbacks: () => callbacks };
 }
 
