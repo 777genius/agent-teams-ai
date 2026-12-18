@@ -129,7 +129,7 @@ export class CapturedHostClient {
     );
   }
 
-  recoveryState(owner: HostCustodyOwner): 'ready' | 'closed' | 'held' {
+  recoveryState(owner: HostCustodyOwner | undefined): 'ready' | 'closed' | 'held' {
     if (this.nativeOwner !== owner || (this.child?.pid ?? 0) <= 0) return 'held';
     if (this.ready && !this.sealed && !this.quiescing) return 'ready';
     return this.exited && this.sealed && this.nativeAbort.signal.aborted ? 'closed' : 'held';

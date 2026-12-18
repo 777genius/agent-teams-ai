@@ -442,6 +442,12 @@
       "title": "Impossible de confirmer l'arrêt",
       "message": "Aucune réponse du moteur d'exécution n'a été reçue. Actualisez l'état de l'équipe avant de réessayer."
     },
+    "hostUnavailable": {
+      "title": "Le service d’équipes en arrière-plan s’est arrêté",
+      "message": "Cliquez sur « Redémarrer » pour reprendre le travail des équipes à partir de l’état enregistré.",
+      "restart": "Redémarrer",
+      "restartFailed": "Impossible de redémarrer le service en arrière-plan. Réessayez ou redémarrez l’application."
+    },
     "invalidTab": "Onglet d'équipe non valide",
     "kanbanSafeData": "Échec du chargement complet de kanban. Affichage de données sûres.",
     "loadFailed": "Échec du chargement de l'équipe",

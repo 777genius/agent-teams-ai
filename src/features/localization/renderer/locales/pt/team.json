@@ -442,6 +442,12 @@
       "title": "Não foi possível confirmar a paragem",
       "message": "Não foi recebida uma resposta do runtime. Atualize o estado da equipa antes de tentar novamente."
     },
+    "hostUnavailable": {
+      "title": "O serviço de equipes em segundo plano parou",
+      "message": "Clique em “Reiniciar” para continuar o trabalho das equipes a partir do estado salvo.",
+      "restart": "Reiniciar",
+      "restartFailed": "Não foi possível reiniciar o serviço em segundo plano. Tente novamente ou reinicie o aplicativo."
+    },
     "invalidTab": "Página de equipa inválida",
     "kanbanSafeData": "Falha ao carregar completamente o kanban. Mostrando dados seguros.",
     "loadFailed": "Falha ao carregar a equipe",

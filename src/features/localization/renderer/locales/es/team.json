@@ -442,6 +442,12 @@
       "title": "No se pudo confirmar la detención",
       "message": "No se recibió respuesta del entorno de ejecución. Actualiza el estado del equipo antes de volver a intentarlo."
     },
+    "hostUnavailable": {
+      "title": "El servicio de equipos en segundo plano se detuvo",
+      "message": "Pulsa «Reiniciar» para continuar el trabajo de los equipos desde el estado guardado.",
+      "restart": "Reiniciar",
+      "restartFailed": "No se pudo reiniciar el servicio en segundo plano. Inténtalo de nuevo o reinicia la aplicación."
+    },
     "invalidTab": "Tapa de equipo inválido",
     "kanbanSafeData": "Failed to fully load kanban. Mostrando datos seguros.",
     "loadFailed": "Failed to load team",

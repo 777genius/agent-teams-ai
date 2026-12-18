@@ -489,6 +489,12 @@
       "title": "Unable to confirm stop",
       "message": "The runtime response was not received. Refresh the team state before retrying."
     },
+    "hostUnavailable": {
+      "title": "The background team service stopped",
+      "message": "Press Restart to continue team work from the saved state.",
+      "restart": "Restart",
+      "restartFailed": "Could not restart the background service. Try again, or restart the app."
+    },
     "invalidTab": "Invalid team tab",
     "kanbanSafeData": "Failed to fully load kanban. Displaying safe data.",
     "loadFailed": "Failed to load team",

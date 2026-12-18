@@ -1,3 +1,4 @@
+import { hostUnavailableError, isHostUnavailableBinding } from '../contracts/connections';
 import { captureHostNotification } from '../contracts/hostNotification';
 import { isHostTeamRunId } from '../contracts/teamRunSelection';
 import { readHostProcessCatalog } from '../core/application/readHostProcessCatalog';
@@ -182,6 +183,7 @@ export function createHostTeamsApi(
       (binding) => hostTeamSelectionKey(binding.handle.handleId) === key
     );
     if (!connection) throw new Error('Host team unavailable');
+    if (isHostUnavailableBinding(connection)) throw hostUnavailableError();
     return connection;
   }
   // Action targets never join a connection read that started before the action.

@@ -442,6 +442,12 @@
       "title": "Stoppen kan niet worden bevestigd",
       "message": "Er is geen antwoord van de runtime ontvangen. Vernieuw de teamstatus voordat u het opnieuw probeert."
     },
+    "hostUnavailable": {
+      "title": "De achtergrondservice voor teams is gestopt",
+      "message": "Klik op ‘Opnieuw starten’ om het teamwerk voort te zetten vanaf de opgeslagen status.",
+      "restart": "Opnieuw starten",
+      "restartFailed": "De achtergrondservice kon niet opnieuw worden gestart. Probeer het opnieuw of start de app opnieuw."
+    },
     "invalidTab": "Ongeldig teamtabblad",
     "kanbanSafeData": "Kon Kanban niet volledig laden. Veilige gegevens worden weergegeven.",
     "loadFailed": "Kon team niet laden",

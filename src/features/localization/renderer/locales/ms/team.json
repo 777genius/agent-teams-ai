@@ -442,6 +442,12 @@
       "title": "Penghentian tidak dapat disahkan",
       "message": "Respons runtime tidak diterima. Muat semula status pasukan sebelum mencuba lagi."
     },
+    "hostUnavailable": {
+      "title": "Perkhidmatan pasukan latar belakang telah berhenti",
+      "message": "Tekan “Mula semula” untuk meneruskan kerja pasukan daripada keadaan yang disimpan.",
+      "restart": "Mula semula",
+      "restartFailed": "Perkhidmatan latar belakang tidak dapat dimulakan semula. Cuba lagi atau mulakan semula aplikasi."
+    },
     "invalidTab": "Tab pasukan tidak sah",
     "kanbanSafeData": "Gagal memuatkan kanban sepenuhnya. Memaparkan data selamat.",
     "loadFailed": "Gagal memuatkan pasukan",

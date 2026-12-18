@@ -442,6 +442,12 @@
       "title": "Oprirea nu a putut fi confirmată",
       "message": "Nu s-a primit niciun răspuns de la mediul de execuție. Reîmprospătați starea echipei înainte de a reîncerca."
     },
+    "hostUnavailable": {
+      "title": "Serviciul de echipe din fundal s-a oprit",
+      "message": "Apăsați „Repornește” pentru a continua lucrul echipelor de la starea salvată.",
+      "restart": "Repornește",
+      "restartFailed": "Serviciul din fundal nu a putut fi repornit. Încercați din nou sau reporniți aplicația."
+    },
     "invalidTab": "Filă de echipă invalidă",
     "kanbanSafeData": "Încărcarea completă a kanban-ului a eșuat. Se afișează date sigure.",
     "loadFailed": "Încărcarea echipei a eșuat",

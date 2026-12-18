@@ -442,6 +442,12 @@
       "title": "无法确认停止",
       "message": "未收到运行时响应。请刷新团队状态后再试。"
     },
+    "hostUnavailable": {
+      "title": "团队后台服务已停止",
+      "message": "点击“重新启动”，团队工作将从已保存的状态继续。",
+      "restart": "重新启动",
+      "restartFailed": "无法重新启动后台服务。请重试或重新启动应用。"
+    },
     "invalidTab": "团队选项卡无效",
     "kanbanSafeData": "无法完全加载看板。显示安全数据。",
     "loadFailed": "无法加载团队",

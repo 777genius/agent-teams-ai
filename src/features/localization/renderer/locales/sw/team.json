@@ -442,6 +442,12 @@
       "title": "Imeshindikana kuthibitisha kusimamishwa",
       "message": "Hakuna jibu lililopokelewa kutoka kwa runtime. Onyesha upya hali ya timu kabla ya kujaribu tena."
     },
+    "hostUnavailable": {
+      "title": "Huduma ya timu ya chinichini imesimama",
+      "message": "Bonyeza “Anzisha upya” ili kuendelea na kazi ya timu kutoka hali iliyohifadhiwa.",
+      "restart": "Anzisha upya",
+      "restartFailed": "Imeshindikana kuanzisha upya huduma ya chinichini. Jaribu tena au anzisha upya programu."
+    },
     "invalidTab": "Kichupo batili cha timu",
     "kanbanSafeData": "Imeshindwa kupakia kanban kikamilifu. Inaonyesha data salama.",
     "loadFailed": "Imeshindwa kupakia timu",

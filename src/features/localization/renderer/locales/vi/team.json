@@ -442,6 +442,12 @@
       "title": "Không thể xác nhận đã dừng",
       "message": "Không nhận được phản hồi từ runtime. Hãy làm mới trạng thái nhóm trước khi thử lại."
     },
+    "hostUnavailable": {
+      "title": "Dịch vụ nhóm chạy nền đã dừng",
+      "message": "Nhấn “Khởi động lại” để tiếp tục công việc của nhóm từ trạng thái đã lưu.",
+      "restart": "Khởi động lại",
+      "restartFailed": "Không thể khởi động lại dịch vụ chạy nền. Hãy thử lại hoặc khởi động lại ứng dụng."
+    },
     "invalidTab": "Tab đội ngũ không hợp lệ",
     "kanbanSafeData": "Không thể tải đầy đủ kanban. Đang hiển thị dữ liệu an toàn.",
     "loadFailed": "Không thể tải đội ngũ",

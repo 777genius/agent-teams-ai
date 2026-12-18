@@ -4608,6 +4608,12 @@ export default interface Resources {
         "memberNotFound": "This member is no longer in the team settings. Reopen the team to see its current members.",
         "notFound": "The team settings could not be found"
       },
+      "hostUnavailable": {
+        "message": "Press Restart to continue team work from the saved state.",
+        "restart": "Restart",
+        "restartFailed": "Could not restart the background service. Try again, or restart the app.",
+        "title": "The background team service stopped"
+      },
       "invalidTab": "Invalid team tab",
       "kanbanSafeData": "Failed to fully load kanban. Displaying safe data.",
       "loadFailed": "Failed to load team",

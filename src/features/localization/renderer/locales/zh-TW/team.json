@@ -489,6 +489,12 @@
       "title": "無法確認停止",
       "message": "未收到執行環境回應。請重新整理團隊狀態後再試。"
     },
+    "hostUnavailable": {
+      "title": "團隊背景服務已停止",
+      "message": "點選「重新啟動」，團隊工作將從已儲存的狀態繼續。",
+      "restart": "重新啟動",
+      "restartFailed": "無法重新啟動背景服務。請再試一次或重新啟動應用程式。"
+    },
     "invalidTab": "團隊分頁無效",
     "kanbanSafeData": "無法完整載入看板，目前顯示安全資料。",
     "loadFailed": "無法載入團隊",

@@ -442,6 +442,12 @@
       "title": "Hindi makumpirma ang paghinto",
       "message": "Walang natanggap na tugon mula sa runtime. I-refresh ang status ng team bago subukang muli."
     },
+    "hostUnavailable": {
+      "title": "Huminto ang background na serbisyo ng mga team",
+      "message": "Pindutin ang “I-restart” para ituloy ang trabaho ng mga team mula sa naka-save na estado.",
+      "restart": "I-restart",
+      "restartFailed": "Hindi ma-restart ang background na serbisyo. Subukan muli o i-restart ang app."
+    },
     "invalidTab": "Invalid na team tab",
     "kanbanSafeData": "Nabigong ganap na i-load ang kanban. Ipinapakita ang safe na data.",
     "loadFailed": "Nabigong i-load ang team",

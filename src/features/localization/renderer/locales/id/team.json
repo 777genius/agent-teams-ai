@@ -442,6 +442,12 @@
       "title": "Penghentian tidak dapat dikonfirmasi",
       "message": "Respons runtime tidak diterima. Perbarui status tim sebelum mencoba lagi."
     },
+    "hostUnavailable": {
+      "title": "Layanan tim di latar belakang berhenti",
+      "message": "Tekan “Mulai ulang” untuk melanjutkan pekerjaan tim dari status yang tersimpan.",
+      "restart": "Mulai ulang",
+      "restartFailed": "Layanan latar belakang tidak dapat dimulai ulang. Coba lagi atau mulai ulang aplikasi."
+    },
     "invalidTab": "Tab tim tidak valid",
     "kanbanSafeData": "Gagal memuat habis kanban. Menampilkan data aman.",
     "loadFailed": "Gagal memuat tim",

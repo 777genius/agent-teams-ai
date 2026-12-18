@@ -442,6 +442,12 @@
       "title": "Nie można potwierdzić zatrzymania",
       "message": "Nie otrzymano odpowiedzi środowiska wykonawczego. Odśwież stan zespołu przed ponowną próbą."
     },
+    "hostUnavailable": {
+      "title": "Usługa zespołów działająca w tle zatrzymała się",
+      "message": "Kliknij „Uruchom ponownie”, aby kontynuować pracę zespołów od zapisanego stanu.",
+      "restart": "Uruchom ponownie",
+      "restartFailed": "Nie udało się ponownie uruchomić usługi w tle. Spróbuj jeszcze raz lub uruchom ponownie aplikację."
+    },
     "invalidTab": "Nieprawidłowa karta zespołu",
     "kanbanSafeData": "Nie udało się w pełni załadować tablicy Kanban. Wyświetlanie bezpiecznych danych.",
     "loadFailed": "Nie udało się załadować zespołu",

@@ -62,6 +62,8 @@ interface RegisteredOwner {
   readonly nativeCustody?: RetainedWindowsCustody;
   sealed: boolean;
   closing?: boolean;
+  /** Its own Host process closed without an owner shutdown; only explicit recovery replaces it. */
+  hostUnavailable?: boolean;
   recovery?: CapturedRecovery;
 }
 
@@ -69,7 +71,8 @@ interface RegisteredOwner {
 export interface CapturedHostRecoverySource {
   readonly owner: BackendOwnerRef;
   readonly scope: BackendScope;
-  readonly nativeCustody: RetainedWindowsCustody;
+  /** Windows Main custody of the original owner; absent where Main retains no native custody. */
+  readonly nativeCustody?: RetainedWindowsCustody;
   isCurrent(client: CapturedHostClient): boolean;
   verify(assertCurrent: () => void): Promise<void>;
   create(remainingMs: () => number): CapturedHostClient;
@@ -152,12 +155,37 @@ export class BackendOwnerRouter {
     ) {
       throw new BackendRoutingError('binding-conflict');
     }
-    this.owners.set(key, {
+    const registered: RegisteredOwner = {
       binding,
       client: owner.client,
       sealed: false,
       ...(owner.nativeCustody ? { nativeCustody: owner.nativeCustody } : {}),
-    });
+    };
+    this.owners.set(key, registered);
+  }
+
+  /**
+   * The registered client's own Host process closed without an owner/router shutdown: the owner
+   * is sealed as `host-unavailable` until an explicit restart. Shutdowns never reach this state.
+   */
+  private observeHostUnavailable(registered: RegisteredOwner): boolean {
+    if (this.sealed || registered.closing) return false;
+    if (
+      !registered.hostUnavailable &&
+      registered.client.recoveryState(registered.nativeCustody) === 'closed'
+    ) {
+      registered.sealed = true;
+      registered.hostUnavailable = true;
+    }
+    return registered.hostUnavailable === true;
+  }
+
+  /** Display state only; it grants no admission. Recovery remains the explicit `recover` path. */
+  ownerAvailability(owner: BackendOwnerRef): 'available' | 'host-unavailable' | 'unavailable' {
+    const registered = this.owners.get(ownerKey(owner));
+    if (this.sealed || !registered || registered.closing) return 'unavailable';
+    if (this.observeHostUnavailable(registered)) return 'host-unavailable';
+    return registered.sealed ? 'unavailable' : 'available';
   }
 
   setDefault(owner: BackendOwnerRef): void {
@@ -202,7 +230,6 @@ export class BackendOwnerRouter {
       !owner ||
       owner.closing ||
       owner.nativeCustody !== source.nativeCustody ||
-      !owner.nativeCustody ||
       !source.isCurrent(owner.client)
     )
       throw new BackendRoutingError('hold');
@@ -238,7 +265,9 @@ export class BackendOwnerRouter {
       return { phase: 'ready' };
     }
     if (request.operation === 'host.recovery.capture' && state?.commandId !== request.commandId) {
+      // A new restart starts only from `host-unavailable`, never from an owner shutdown.
       if (
+        !this.observeHostUnavailable(owner) ||
         owner.client.recoveryState(source.nativeCustody) !== 'closed' ||
         (state &&
           !(
@@ -396,7 +425,9 @@ export class BackendOwnerRouter {
     } catch (error) {
       state.failed = true;
       if (state.candidate) {
+        // A failed restart leaves the owner restartable; a new explicit request still needs `closed`.
         state.owner.sealed = true;
+        state.owner.hostUnavailable = true;
         await state.candidate.shutdown();
         throw new BackendRoutingError('hold', 'unknown');
       }

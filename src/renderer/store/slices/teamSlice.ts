@@ -2,6 +2,7 @@ import {
   hostProjectProgressOwners,
   hostProvisioningMemberSnapshot,
   isHostReadUnavailable,
+  withoutStoppedHostRuntime,
 } from '@features/agent-backend/renderer';
 import {
   captureManualQueueNamespace,
@@ -3083,7 +3084,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (existingSelectedTeamData) {
         set({
           selectedTeamLoading: false,
-          selectedTeamData: existingSelectedTeamData,
+          selectedTeamData: withoutStoppedHostRuntime(existingSelectedTeamData, message),
           selectedTeamError: isHostReadUnavailable(teamName, message, isElectronMode())
             ? message
             : null,
@@ -3336,10 +3337,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       // Retain only the closed Host presentation errors for explicit recovery.
       if (get().selectedTeamData) {
         logger.debug(`refreshTeamData(${teamName}) preserving existing data after transient error`);
-        set({
+        set((state) => ({
           selectedTeamLoading: false,
+          selectedTeamData:
+            state.selectedTeamData && withoutStoppedHostRuntime(state.selectedTeamData, msg),
           selectedTeamError: isHostReadUnavailable(teamName, msg, isElectronMode()) ? msg : null,
-        });
+        }));
         return;
       }
       set({ selectedTeamLoading: false, selectedTeamError: msg });

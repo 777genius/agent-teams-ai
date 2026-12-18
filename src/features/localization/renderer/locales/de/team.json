@@ -442,6 +442,12 @@
       "title": "Stopp konnte nicht bestätigt werden",
       "message": "Die Runtime hat nicht geantwortet. Aktualisieren Sie den Teamstatus, bevor Sie es erneut versuchen."
     },
+    "hostUnavailable": {
+      "title": "Der Hintergrunddienst für Teams wurde beendet",
+      "message": "Klicken Sie auf „Neu starten“, um die Teamarbeit ab dem gespeicherten Stand fortzusetzen.",
+      "restart": "Neu starten",
+      "restartFailed": "Der Hintergrunddienst konnte nicht neu gestartet werden. Versuchen Sie es erneut oder starten Sie die App neu."
+    },
     "invalidTab": "Invalide Team Tab",
     "kanbanSafeData": "Versäumt, Kanban vollständig zu laden. Anzeige sicherer Daten.",
     "loadFailed": "Team nicht geladen",

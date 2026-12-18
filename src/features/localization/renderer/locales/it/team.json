@@ -442,6 +442,12 @@
       "title": "Impossibile confermare l'arresto",
       "message": "Non è stata ricevuta una risposta dal runtime. Aggiorna lo stato del team prima di riprovare."
     },
+    "hostUnavailable": {
+      "title": "Il servizio dei team in background si è arrestato",
+      "message": "Premi «Riavvia» per riprendere il lavoro dei team dallo stato salvato.",
+      "restart": "Riavvia",
+      "restartFailed": "Impossibile riavviare il servizio in background. Riprova o riavvia l’app."
+    },
     "invalidTab": "Scheda del team non valida",
     "kanbanSafeData": "Impossibile caricare completamente la kanban. Visualizzazione dei dati sicuri.",
     "loadFailed": "Impossibile caricare il team",
