@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { captureExistingHostFingerprintIdentityReader } from '@agent-teams/legacy-agent-host/owned-process';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
@@ -301,6 +302,65 @@ it('a live Main request B keeps the shared proof when request A is retired befor
   const releaseNext = await f.main.prepareConfiguration(f.grant, f.input, () => true);
   releaseNext();
   expect(spy).toHaveBeenCalledTimes(1);
+  expect(f.files()).toEqual(before);
+  expect(f.native).not.toHaveBeenCalled();
+}, 15000);
+
+/** A Main whose profile checks are counted, with the production Header reader on the same check. */
+function countedMain(f: Awaited<ReturnType<typeof fixture>>) {
+  const counter = { reads: 0 };
+  const assertOriginal = () => {
+    counter.reads++;
+    f.assertOriginal();
+  };
+  const reader = captureExistingHostFingerprintIdentityReader(f.root, {
+    ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId,
+  }, assertOriginal);
+  const main = new CapturedWindowsRuntimeSources(f.profile, [f.grant], [], assertOriginal, undefined, () => {
+    const identity = reader.readExisting();
+    if (!identity) throw new Error('TEST original Header missing');
+    return identity;
+  });
+  return { main, counter };
+}
+
+it('one configuration preparation reads the captured profile a bounded number of times', async () => {
+  const f = await fixture();
+  const { main, counter } = countedMain(f);
+  const release = await main.prepareConfiguration(f.grant, f.input, () => true);
+  release();
+  // Measured 75 here; without its proof passes every nested Host history read re-read the profile
+  // (685 here, thousands on a real Windows profile).
+  expect(counter.reads).toBeLessThanOrEqual(150);
+  expect(f.native).not.toHaveBeenCalled();
+}, 15000);
+
+it('a profile substituted inside a configuration proof pass is refused by the pass closing check', async () => {
+  // Main without a Header reader: the Host's own Header check then runs under the pass as well.
+  const f = await fixture(), before = f.files(), main = f.main;
+  let waiterCalls = 0;
+  // The first waiter call precedes the pass; the second runs inside it after its first checks.
+  const current = () => {
+    if (++waiterCalls === 2) writeFileSync(f.profilePath, f.profileBytes.replace('TEST-human', 'TEST-other'));
+    return true;
+  };
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 40;
+  let refusal: unknown;
+  try {
+    await main.prepareConfiguration(f.grant, f.input, current);
+  } catch (error) {
+    refusal = error;
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+  expect(waiterCalls).toBeGreaterThanOrEqual(2);
+  expect(refusal).toBeInstanceOf(Error);
+  // Refused by a pass's own closing check, not later by the published value or native preparation.
+  expect((refusal as Error).stack).toMatch(/\bclose\b/);
+  expect((refusal as Error).stack).toMatch(/\bpass\b/);
+  expect((refusal as Error).stack).not.toMatch(/CapturedWindowsRuntimeSources\.prepare\b/);
+  writeFileSync(f.profilePath, f.profileBytes);
   expect(f.files()).toEqual(before);
   expect(f.native).not.toHaveBeenCalled();
 }, 15000);
