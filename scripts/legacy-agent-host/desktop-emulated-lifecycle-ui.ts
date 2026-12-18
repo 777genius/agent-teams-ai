@@ -143,12 +143,12 @@ export async function runDesktopEmulatedLifecycleUi(initialCdp: UiCdpPort, optio
   assert.deepEqual(beforeRestoration.preparations, []); assert.deepEqual(beforeRestoration.restorations, []);
   await ui.click('button', 'open original lifecycle Resume dialog', 'Launch');
   await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] #dialog-prompt'))`, 'original lifecycle Launch dialog');
-  await ui.waitRead(`[...document.querySelectorAll('[role="dialog"][data-host-launch-plan="resume"] button')].some(e=>['Launch team','Relaunch team'].includes(e.textContent.trim())&&!e.disabled)`, 'original lifecycle Launch continues the latest checkpoint', 90_000);
+  await ui.waitRead(`[...document.querySelectorAll('[role="dialog"][data-host-launch-plan="resume"]:not([data-host-launch-admitted]) button')].some(e=>['Launch team','Relaunch team'].includes(e.textContent.trim())&&!e.disabled)`, 'original lifecycle Launch continues the latest checkpoint', 90_000);
   assert.equal(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #launch-continuation-mode, [role="dialog"] [id^="resume-checkpoint-"]'))`), false,
     'Launch offers no checkpoint choice; it continues the latest saved checkpoint');
   proof.resumeSelectedScreenshot = await screenshot('resume-selected');
-  await ui.scrollTo('[role="dialog"][data-host-launch-plan="resume"] button', 'original lifecycle Launch submit', ['Launch team', 'Relaunch team']);
-  await ui.click('[role="dialog"][data-host-launch-plan="resume"] button', 'original lifecycle Launch exactly once', ['Launch team', 'Relaunch team']);
+  await ui.scrollTo('[role="dialog"][data-host-launch-plan="resume"]:not([data-host-launch-admitted]) button', 'original lifecycle Launch submit', ['Launch team', 'Relaunch team']);
+  await ui.click('[role="dialog"][data-host-launch-plan="resume"]:not([data-host-launch-admitted]) button', 'original lifecycle Launch exactly once', ['Launch team', 'Relaunch team']);
   await ui.waitRead(`!document.querySelector('[role="dialog"] #dialog-prompt')`, 'original lifecycle Launch closes', 60_000);
   const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one restored lifecycle generation');
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;

@@ -928,7 +928,13 @@ export async function launchOwnedTeam(
     throw error;
   });
   // The owned project context and every funded participant, for a new run or a continued one.
-  const verifyOwnedRuntime = async (runId: string | null): Promise<string> => {
+  // A continued launch keeps its run; every participant must then run a new restored generation.
+  const verifyOwnedRuntime = async (
+    runId: string | null,
+    stoppedGenerations: Record<string, string | undefined> = {}
+  ): Promise<string> => {
+    const newGeneration = (name: string, generation: string | undefined) =>
+      Boolean(generation) && (runId !== null || generation !== stoppedGenerations[name]);
     reportStage('wait-project-context');
     const context = await poll('owned project execution context', async () => {
       const view = await invoke<TeamProjectContextView>(
@@ -977,7 +983,7 @@ export async function launchOwnedTeam(
                 return (
                   member?.providerId === 'anthropic' &&
                   member.alive &&
-                  Boolean(member.runtimeGeneration)
+                  newGeneration(name, member.runtimeGeneration)
                 );
               })
             : currentBindings.every((binding) => {
@@ -986,7 +992,7 @@ export async function launchOwnedTeam(
                   member?.providerId === 'opencode' &&
                   member.runtimeModel === binding.managedModelRoute &&
                   member.alive === true &&
-                  Boolean(member.runtimeGeneration)
+                  newGeneration(binding.memberName, member.runtimeGeneration)
                 );
               }))
           ? snapshot
@@ -1009,7 +1015,28 @@ export async function launchOwnedTeam(
   };
   // Launch of a stopped Host team continues each participant's latest saved checkpoint when the
   // owner has one; otherwise it is an ordinary launch with a new run.
+  // Read after any preparation click above: only the settled plan decides the launch path.
   const plan = await dialog.getAttribute('data-host-launch-plan');
+  const stoppedGenerations: Record<string, string | undefined> = {};
+  if (plan === 'resume') {
+    const view = await invoke<TeamProjectContextView>(
+      page,
+      'teams',
+      'getProjectContextView',
+      team,
+      desktop.dirs.sandbox
+    );
+    if (view.state === 'ready') {
+      const stopped = await invoke<TeamAgentRuntimeSnapshot>(
+        page,
+        'teams',
+        'getTeamAgentRuntime',
+        view.executionTeamName
+      );
+      for (const [name, member] of Object.entries(stopped.members))
+        stoppedGenerations[name] = member.runtimeGeneration;
+    }
+  }
   // The existing dialog supplies the roster command, project owner and model
   // preparation. This harness never manufactures a second launch authority.
   await desktop.evidence(receipt, { mode, stage: 'launch-plan', plan });
@@ -1017,18 +1044,22 @@ export async function launchOwnedTeam(
   await submit.click();
   if (plan === 'resume') {
     reportStage('wait-continued-runtime');
-    // Later clicks only query the same admitted map; the dialog closes once every member is ready.
+    // Later clicks only query the admitted map; the dialog closes once every member is ready.
     await poll(
       'Launch continues the latest saved team state',
       async () => {
         if ((await dialog.count()) === 0) return true;
-        if (!(await submit.isDisabled({ timeout: 2_000 }).catch(() => true))) await submit.click();
+        if (
+          (await dialog.getAttribute('data-host-launch-admitted')) === 'true' &&
+          !(await submit.isDisabled({ timeout: 2_000 }).catch(() => true))
+        )
+          await submit.click();
         return false;
       },
       240_000,
       HOST_READ_POLL_PAUSE_MS
     );
-    return await verifyOwnedRuntime(null);
+    return await verifyOwnedRuntime(null, stoppedGenerations);
   }
   reportStage('wait-launch-acceptance');
   const runId = await poll('original UI accepted the Host launch', async () => {

@@ -1294,8 +1294,11 @@ async function withResumeUiFixture(t: TestContext, phases: ResumeUiPhase[], body
   };
   const buttons = () => phase === 'closed' ? [] : phase === 'ambiguous' ? [button, button] : [button];
   const dialog = {
-    // An 'admission' phase is a dialog whose Launch would be an ordinary launch, not the continued map.
-    getAttribute(name: string) { assert.equal(name, 'data-host-launch-plan'); return phase === 'admission' ? 'fresh' : 'resume'; },
+    // 'admission' is a continued Launch that is not admitted yet: only the first, explicit click admits it.
+    getAttribute(name: string) {
+      if (name === 'data-host-launch-plan') return 'resume';
+      assert.equal(name, 'data-host-launch-admitted'); return phase === 'admission' ? null : 'true';
+    },
     querySelectorAll(selector: string) { assert.equal(selector, 'button'); return buttons(); },
     getBoundingClientRect() { return { x: 0, y: 0, width: 600, height: 400 }; },
     getAnimations() { return []; },
@@ -1316,7 +1319,7 @@ async function withResumeUiFixture(t: TestContext, phases: ResumeUiPhase[], body
           document: {
             querySelectorAll(selector: string) {
               if (selector === '[role="dialog"][data-host-launch-plan]') return phase === 'closed' ? [] : [dialog];
-              assert.equal(selector, '[role="dialog"][data-host-launch-plan="resume"] button');
+              assert.equal(selector, '[role="dialog"][data-host-launch-plan="resume"][data-host-launch-admitted="true"] button');
               return phase === 'admission' ? [] : buttons();
             },
             elementFromPoint() { return button; }, fonts: { status: 'loaded' },

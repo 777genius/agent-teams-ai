@@ -18,7 +18,9 @@ import type { startOpenCodeModel } from '../../packages/legacy-agent-host/tests/
 
 const launchLabels = ['Launch team', 'Relaunch team'] as const;
 
-/** Observe one admitted Resume through the dialog's Launch action, which only continues the same map. */
+const admittedDialog = '[role="dialog"][data-host-launch-plan="resume"][data-host-launch-admitted="true"]';
+
+/** Observe one admitted Resume through its status action; a not yet admitted Launch is never clicked here. */
 export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
   assertOwnedRenderer(): void;
   step(value: Record<string, unknown>): void;
@@ -33,7 +35,8 @@ export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
     const phase = await ui.waitRead(`(() => {
       const dialogs=[...document.querySelectorAll('[role="dialog"][data-host-launch-plan]')];
       if(dialogs.length===0)return 'closed';
-      if(dialogs.length!==1||dialogs[0].getAttribute('data-host-launch-plan')!=='resume')return null;
+      if(dialogs.length!==1||dialogs[0].getAttribute('data-host-launch-plan')!=='resume'
+        ||dialogs[0].getAttribute('data-host-launch-admitted')!=='true')return null;
       const launches=[...dialogs[0].querySelectorAll('button')]
         .filter(button=>${JSON.stringify(launchLabels)}.includes(button.textContent.trim()));
       return launches.length===1&&!launches[0].disabled?'query':null;
@@ -41,8 +44,7 @@ export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
     value => value === 'closed' || value === 'query', { deadline });
     current();
     if (phase === 'closed') return;
-    await ui.click('[role="dialog"][data-host-launch-plan="resume"] button',
-      'check original Resume status', launchLabels);
+    await ui.click(`${admittedDialog} button`, 'check original Resume status', launchLabels);
     current();
     await new Promise<void>(resolve => setTimeout(resolve, Math.min(100, deadline - Date.now())));
     current();
@@ -169,7 +171,9 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
     nativeHistorySha256: originalCheckpoint.historySha256, priorRequestHistoryMarker: marker, launch: sourceLaunch, availability };
   proof.staticPredecessors = staticPredecessors;
   // Launch continues the latest saved checkpoint by itself; the dialog offers no checkpoint choice.
-  await ui.waitRead(`document.querySelector('[role="dialog"][data-host-launch-plan]')?.getAttribute('data-host-launch-plan')==='resume'`, 'Launch continues the latest checkpoint');
+  await ui.waitRead(`(() => { const d=document.querySelector('[role="dialog"][data-host-launch-plan]');
+    return d?.getAttribute('data-host-launch-plan')==='resume'&&!d.hasAttribute('data-host-launch-admitted'); })()`,
+  'Launch continues the latest checkpoint before any admission');
   assert.equal(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #launch-continuation-mode, [role="dialog"] [id^="resume-checkpoint-"]'))`), false,
     'Launch offers no checkpoint choice');
   await ui.scrollTo('[role="dialog"][data-host-launch-plan="resume"] button', 'visible original Launch submit', launchLabels);
