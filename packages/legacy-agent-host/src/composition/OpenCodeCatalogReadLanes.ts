@@ -143,19 +143,20 @@ async function runRead<P, T>(
       for (const { admission } of admitted) rejectOnce(admission, error);
       return;
     }
-    // A timer can fire late (for example behind a long synchronous parse), so a participant
-    // with an earlier deadline re-checks it before delivery instead of trusting the timer.
-    // The read deadline itself is enforced by the physical read.
-    const now = Date.now();
-    for (const { admission, start } of admitted)
-      if (start.deadline < deadline && now >= start.deadline)
-        rejectOnce(admission, admission.participant.expired());
+    // A timer can fire late (for example behind a long synchronous parse or clone), so a
+    // participant with an earlier deadline re-checks it at the moment of its own delivery
+    // instead of trusting the timer. The read deadline itself is enforced by the physical read.
+    const expiredNow = (start: CatalogReadStart<P>) =>
+      start.deadline < deadline && Date.now() >= start.deadline;
     const open = admitted.filter((row) => !row.admission.settled);
-    open.forEach(({ admission }, index) => {
+    open.forEach(({ admission, start }, index) => {
       try {
+        if (expiredNow(start)) throw admission.participant.expired();
         admission.participant.finish(value);
         // Participants never share mutable result state; the last one takes the original.
-        resolveOnce(admission, index === open.length - 1 ? value : structuredClone(value));
+        const delivered = index === open.length - 1 ? value : structuredClone(value);
+        if (expiredNow(start)) throw admission.participant.expired();
+        resolveOnce(admission, delivered);
       } catch (error) {
         rejectOnce(admission, error);
       }

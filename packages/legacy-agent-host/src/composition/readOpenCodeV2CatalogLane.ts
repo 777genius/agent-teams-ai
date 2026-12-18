@@ -67,7 +67,7 @@ export async function readOpenCodeV2CatalogLane(
       },
       expired: () => new OpenCodeManagementError('held'),
     },
-    // Stage diagnostics follow the first admitted participant, the one that drives the read.
+    // Stage diagnostics follow the latest-deadline participant, the one that drives the read.
     (current, readDeadline, readObserve) =>
       ports.readV2Catalog(current, input, readDeadline, readObserve)
   );
