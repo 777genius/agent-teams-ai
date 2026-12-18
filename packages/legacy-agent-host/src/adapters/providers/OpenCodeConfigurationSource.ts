@@ -390,9 +390,12 @@ export class PreparedOpenCodeConfigurationSource {
     const unchanged = () => managementValuesEqual(inputValue(raw), input) &&
       managementValuesEqual(descriptor, originalDescriptor) &&
       managementValuesEqual(expected ?? null, originalReference ?? null);
+    // captured.isCurrent() checks the owner physically right before and right after it reads the
+    // original files. One more owner check next to either side would observe nothing new: only
+    // in-memory comparisons run between them.
     const stable = () => {
-      if (!ownerCurrent() || !unchanged() || !captured.isCurrent()) changed();
-      if (!ownerCurrent() || !unchanged()) changed();
+      if (!unchanged() || !captured.isCurrent()) changed();
+      if (!unchanged()) changed();
     };
     // assertPreparing is foreign: the closing check after it never joins an earlier observation.
     const current = () => {
