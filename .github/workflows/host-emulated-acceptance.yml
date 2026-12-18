@@ -1120,8 +1120,9 @@ jobs:
             // Provider-free original UI proofs may legitimately perform no sentinel calls, and so
             // may team-ui, which configures no management or runtime provider. They get the exact
             // census against the original journal instead of a non-empty count. Collaboration
-            // must stay exactly empty: its descriptor puts Claude, Codex and OpenCode under Host
-            // management, so Desktop has no provider of its own left to version-check.
+            // puts Claude, Codex and OpenCode under Host management, so Desktop launches no
+            // provider of its own. The only permitted call is the optional V1 CLI maintenance
+            // read beside the captured V1 engine: an exact `opencode --version`, nothing else.
             if (mode === 'task-board-ui' || mode === 'process-cold-ui' ||
                 mode === 'review-ui' || mode === 'review-readback-ui' ||
                 mode === 'team-ui' || mode === 'emulated-collaboration-ui') {
@@ -1147,7 +1148,8 @@ jobs:
                 assert.equal(realpathSync(descriptorPath), descriptorPath);
                 const managed = JSON.parse(readFileSync(descriptorPath, 'utf8')).management.map(row => row.runtimeId);
                 assert.deepEqual([...new Set(managed)].sort(), ['claude', 'codex', 'opencode']);
-                assert.deepEqual(actual, []);
+                const cliMaintenanceRead = { executable: 'opencode', allowed: true, argc: 1, flags: ['--version'], emulated: 'version-only' };
+                for (const row of actual) assert.deepEqual(row, cliMaintenanceRead, 'only the V1 CLI maintenance version read');
               }
             } else assert.ok(receipt.finalSentinelCensus.invocations.length > 0);
             const proof = mode === 'team-ui' ? receipt.userControlProof : taskboard ? receipt.taskBoardUiProof : skills ? receipt.skillsUiProof :
