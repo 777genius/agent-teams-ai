@@ -170,13 +170,22 @@ export async function runDesktopCrossTeamUiSmoke(
     "document.body.innerText.includes('TEST_CROSS_TEAM_ONE')",
     'canonical target message visible'
   );
-  const point = record(
+  const targetRow =
+    "[...document.querySelectorAll('article')].filter(e=>e.innerText.includes('TEST_CROSS_TEAM_ONE'))";
+  // The thread replaces the Group chat button under a stationary pointer and can re-render while
+  // Host data settles. Leave the row first, then enter it once at a stable position, so the hover
+  // toolbar is opened by a fresh pointer-enter edge on the settled row.
+  const away = record(
     await ui.waitRead(
-      `(() => {const rows=[...document.querySelectorAll('article')].filter(e=>e.innerText.includes('TEST_CROSS_TEAM_ONE'));if(rows.length!==1)return null;const r=rows[0].getBoundingClientRect();return r.width&&r.height?{x:r.x+r.width/2,y:r.y+r.height/2}:null;})()`,
-      'original target message row'
+      `(() => {const rows=${targetRow};if(rows.length!==1)return null;const r=rows[0].getBoundingClientRect(),x=r.x+r.width/2,y=r.bottom+24,hit=document.elementFromPoint(x,y);return r.width&&r.height&&y<innerHeight&&hit&&!hit.closest('article')?{x,y}:null;})()`,
+      'point outside original target message row'
     )
   );
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...away });
+  await ui.hoverExpression(
+    `(() => {const rows=${targetRow};if(rows.length!==1)return null;const r=rows[0].getBoundingClientRect();return r.width&&r.height?{x:r.x+r.width/2,y:r.y+r.height/2}:null;})()`,
+    'hover stable original target message row'
+  );
   await ui.click('button[aria-label="Reply to message"]', 'reply through existing message action');
   await ui.waitRead(
     `document.querySelector('.message-composer-flat-layout button[aria-label^="Select Team:"]')?.textContent.includes(${desktopJsLiteral(labels[0])})`,
