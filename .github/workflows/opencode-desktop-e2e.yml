@@ -74,6 +74,13 @@ jobs:
       # pnpm install alone does not materialize the workspace dist exports.
       - name: Build isolated Host before Electron startup
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # dev:mcp builds and stages the Windows Host broker before it opens CDP. Inside the
+      # app that cold MSVC build leaves mspdbsrv.exe running under the app's process tree,
+      # which the owned quit census then reports. Stage it here so startup only reuses it.
+      - name: Stage Windows Host broker before Electron startup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Configure disposable artifact directory
         shell: bash
         run: |
