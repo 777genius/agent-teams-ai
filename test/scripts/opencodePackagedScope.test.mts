@@ -59,14 +59,19 @@ test('the sole PR trigger covers the union of the original two qualification sco
     new URL('../../.github/workflows/opencode-packaged-e2e.yml', import.meta.url),
     'utf8'
   );
-  const pathBlock = workflow
-    .split('  pull_request:')[1]
-    .split('    paths:\n')[1]
-    .split('\npermissions:')[0];
-  const triggerPaths = [...pathBlock.matchAll(/^      - (.+)$/gm)].map((match) => match[1]);
-  assert.deepEqual(new Set(triggerPaths), new Set([...scopes.v1, ...scopes.v2]));
+  for (const checkoutText of [workflow, workflow.replace(/\r?\n/g, '\r\n')]) {
+    const pathBlock = checkoutText
+      .replace(/\r\n/g, '\n')
+      .split('  pull_request:')[1]
+      .split('    paths:\n')[1]
+      .split('\npermissions:')[0];
+    const triggerPaths = [...pathBlock.matchAll(/^      - (.+)$/gm)].map((match) => match[1]);
+    assert.deepEqual(new Set(triggerPaths), new Set([...scopes.v1, ...scopes.v2]));
+  }
   assert.match(workflow, /foreach \(\$runtimeSetup in \$modes\)/);
   assert.match(workflow, /if \(\$failed\) \{ exit 1 \}/);
+  assert.match(workflow, /A nonzero exit does not prove process retirement[^\n]*\n\s+break/);
+  assert.match(workflow, /ARM64 requires effective V2-only selection/);
   assert.match(
     workflow,
     /\$receipt = Join-Path \$env:RUNNER_TEMP 'selected-identity-diagnostic\.json'/

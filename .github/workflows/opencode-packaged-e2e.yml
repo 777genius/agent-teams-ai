@@ -194,12 +194,15 @@ jobs:
         shell: pwsh
         env:
           V2_SUPPORT_REPAIR: ${{ inputs.v2_support_repair }}
+          SELECT_V1: ${{ steps.packaged-scope.outputs.v1 }}
+          SELECT_V2: ${{ steps.packaged-scope.outputs.v2 }}
           CANDIDATE_RUN: ${{ inputs.runtime_candidate_run }}
           CANDIDATE_SHA: ${{ inputs.runtime_candidate_sha }}
         run: |
           $nativeIdentity = node -p 'process.platform + "-" + process.arch'
           if ($LASTEXITCODE -ne 0 -or $nativeIdentity -cne $env:NATIVE_PLATFORM) { throw 'Pinned Node native Windows architecture mismatch' }
           if ($env:NATIVE_ARCH -eq 'arm64' -and $env:V2_SUPPORT_REPAIR -ne 'true') { throw 'ARM64 published diagnostics require explicit V2 support repair qualification' }
+          if ($env:NATIVE_ARCH -eq 'arm64' -and ($env:SELECT_V1 -eq 'true' -or $env:SELECT_V2 -ne 'true')) { throw 'ARM64 requires effective V2-only selection' }
           if (($env:NATIVE_ARCH -eq 'arm64' -or $env:V2_SUPPORT_REPAIR -eq 'true') -and ($env:CANDIDATE_RUN -or $env:CANDIDATE_SHA)) { throw 'ARM64 candidate teams use the native SDK workflow; published diagnostics accept no candidate fixture' }
       - uses: actions/setup-python@v6
         with:
@@ -295,6 +298,9 @@ jobs:
             if ($qualificationExit -ne 0) {
               $failed = $true
               if ($roots.Count -eq 1) { $failureRoots += $roots[0].Substring('Packaged artifacts/profile: '.Length) } else { $failureRoots += '' }
+              @{ mode = $runtimeSetup } | ConvertTo-Json -Compress | Set-Content (Join-Path $env:RUNNER_TEMP 'packaged-failure-mode.json') -Encoding utf8
+              # A nonzero exit does not prove process retirement. Never reuse this runner for another mode.
+              break
             }
           }
           $failureJson = ConvertTo-Json -Compress -InputObject @($failureRoots)
@@ -417,6 +423,7 @@ jobs:
           path: |
             ${{ runner.temp }}/selected-identity-diagnostic*.json
             ${{ runner.temp }}/packaged-crash-collection*.json
+            ${{ runner.temp }}/packaged-failure-mode.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/crash-artifacts-*/**
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/*.json
             scripts/e2e/opencode-diagnostics/windows-attachments.mts
