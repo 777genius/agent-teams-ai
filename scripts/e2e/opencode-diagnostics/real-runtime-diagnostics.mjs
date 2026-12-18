@@ -518,6 +518,7 @@ const desktopFailures =
   /^(?:transport-closed|request-timeout|protocol-error|profile-mismatch|capacity-exceeded|shutting-down)(?::write-stalled)?$/;
 const selectionPhases = new Set([
   'assert-original',
+  'descriptor-check',
   'read-identity',
   'material-current',
   'preparing',
@@ -526,6 +527,24 @@ const selectionPhases = new Set([
   'launcher',
 ]);
 const integer = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2 ** 40;
+/** Closed phase totals keyed by a known phase label, or undefined when any entry is foreign. */
+function projectPhases(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  const phases = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (
+      !selectionPhases.has(name) ||
+      !value ||
+      Object.keys(value).sort().join(',') !== 'asyncMs,count,syncMs' ||
+      !integer(value.count) ||
+      !ms(value.syncMs) ||
+      !ms(value.asyncMs)
+    )
+      return;
+    phases[name] = { count: value.count, syncMs: value.syncMs, asyncMs: value.asyncMs };
+  }
+  return phases;
+}
 
 /** Closed Main event-loop stall, Main custody operation timing and captured Host exit rows
  * (capturedHostMainTiming.ts, observeCapturedHostExit.ts): labels, numbers and the row time. */
@@ -537,9 +556,11 @@ function projectMainTiming(row) {
     row.message.startsWith(prefix) ? JSON.parse(row.message.slice(prefix.length)) : undefined;
   if (row.namespace === 'Host:MainTiming') {
     const stall = parse('Main event loop stall ');
+    const stallPhases = projectPhases(stall?.phases);
     if (
       stall &&
-      Object.keys(stall).sort().join(',') === 'blockedMs,custody,uptimeMs' &&
+      stallPhases &&
+      Object.keys(stall).sort().join(',') === 'blockedMs,custody,phases,uptimeMs' &&
       ms(stall.blockedMs) &&
       integer(stall.uptimeMs) &&
       Array.isArray(stall.custody) &&
@@ -552,30 +573,17 @@ function projectMainTiming(row) {
         blockedMs: stall.blockedMs,
         uptimeMs: stall.uptimeMs,
         custody: stall.custody,
+        phases: stallPhases,
       };
     const selection = parse('Main launcher selection timing ');
+    const phases = projectPhases(selection?.phases);
     if (
       selection &&
+      phases &&
       Object.keys(selection).sort().join(',') === 'elapsedMs,phases,state' &&
       ['prepared', 'failed'].includes(selection.state) &&
-      ms(selection.elapsedMs) &&
-      selection.phases &&
-      typeof selection.phases === 'object' &&
-      !Array.isArray(selection.phases)
-    ) {
-      const phases = {};
-      for (const [name, value] of Object.entries(selection.phases)) {
-        if (
-          !selectionPhases.has(name) ||
-          !value ||
-          Object.keys(value).sort().join(',') !== 'asyncMs,count,syncMs' ||
-          !integer(value.count) ||
-          !ms(value.syncMs) ||
-          !ms(value.asyncMs)
-        )
-          return;
-        phases[name] = { count: value.count, syncMs: value.syncMs, asyncMs: value.asyncMs };
-      }
+      ms(selection.elapsedMs)
+    )
       return {
         kind: 'selection',
         at,
@@ -583,7 +591,6 @@ function projectMainTiming(row) {
         elapsedMs: selection.elapsedMs,
         phases,
       };
-    }
     const timing = parse('Main custody operation timing ');
     if (
       timing &&
