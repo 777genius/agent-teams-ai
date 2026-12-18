@@ -1,0 +1,194 @@
+import { performance } from 'node:perf_hooks';
+
+import { createLogger } from '@shared/utils/logger';
+
+import type {
+  HostCustodyCall,
+  HostCustodyPort,
+  HostCustodyResult,
+} from '@agent-teams/legacy-agent-host/owned-process';
+
+/**
+ * Observation-only Main timing for the Windows private custody path. Every row carries closed
+ * labels and numbers only; nothing here changes a request, reply, guard verdict or deadline.
+ */
+
+/** Main event-loop drift that is worth a durable row; shorter blips are expected Electron work. */
+const MAIN_STALL_REPORT_MS = 1_000;
+const MAIN_STALL_SAMPLE_MS = 250;
+const MAX_STALL_ROWS = 32;
+const MAX_OPERATION_ROWS = 64;
+const MAX_SELECTION_ROWS = 32;
+/** Operations whose Main-side timing is always reported, not only when slow. */
+const ALWAYS_REPORTED = new Set<HostCustodyCall['operation']>([
+  'qualify-launcher',
+  'allocate',
+  'prepare',
+]);
+
+const logger = createLogger('Host:MainTiming');
+const active = new Map<number, HostCustodyCall['operation']>();
+let nextActive = 0;
+let stallRows = 0;
+let operationRows = 0;
+let selectionRows = 0;
+let stallObserver: ReturnType<typeof setInterval> | undefined;
+
+function diagnostic(message: string, fields: Record<string, unknown>): void {
+  try {
+    logger.diagnostic(message, fields);
+  } catch {
+    /* Diagnostics never determine command outcomes. */
+  }
+}
+
+/** Main event-loop drift with the private custody operations that were executing meanwhile. */
+export function observeMainEventLoopStalls(): void {
+  if (stallObserver) return;
+  let last = performance.now();
+  stallObserver = setInterval(() => {
+    const now = performance.now();
+    const blockedMs = Math.round(now - last - MAIN_STALL_SAMPLE_MS);
+    last = now;
+    if (blockedMs < MAIN_STALL_REPORT_MS || stallRows >= MAX_STALL_ROWS) return;
+    stallRows++;
+    diagnostic('Main event loop stall', {
+      blockedMs,
+      uptimeMs: Math.round(process.uptime() * 1000),
+      custody: [...new Set(active.values())].slice(0, 8),
+    });
+  }, MAIN_STALL_SAMPLE_MS);
+  stallObserver.unref?.();
+}
+
+function outcomeOf(value: HostCustodyResult): string | undefined {
+  if (value.operation === 'qualify-launcher') return value.outcome.state;
+  return 'state' in value && typeof value.state === 'string' ? value.state : undefined;
+}
+
+/**
+ * The same private port with Main-side timing per admitted call: the deadline budget left when
+ * Main started it (small means it waited for reply capacity or arrived late), time executing
+ * and whether the result was ready only after the deadline.
+ */
+export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
+  observeMainEventLoopStalls();
+  return {
+    ...port,
+    handle: (call, admission) => {
+      const startedAt = performance.now();
+      const key = nextActive++;
+      active.set(key, call.operation);
+      const settle = (status: 'completed' | 'unknown', value?: HostCustodyResult): void => {
+        active.delete(key);
+        const finishedAt = performance.now();
+        const executedMs = Math.round(finishedAt - startedAt);
+        if (
+          operationRows >= MAX_OPERATION_ROWS ||
+          (!ALWAYS_REPORTED.has(call.operation) && executedMs < MAIN_STALL_REPORT_MS)
+        )
+          return;
+        operationRows++;
+        const deadline = admission?.deadline;
+        const outcome = value ? outcomeOf(value) : undefined;
+        diagnostic('Main custody operation timing', {
+          operation: call.operation,
+          budgetMs:
+            deadline !== undefined && Number.isFinite(deadline)
+              ? Math.max(0, Math.round(deadline - startedAt))
+              : null,
+          executedMs,
+          lateForDeadline:
+            deadline !== undefined && Number.isFinite(deadline) ? finishedAt >= deadline : null,
+          status,
+          ...(outcome ? { outcome } : {}),
+        });
+      };
+      let result: ReturnType<HostCustodyPort['handle']>;
+      try {
+        result = port.handle(call, admission);
+      } catch (error) {
+        settle('unknown');
+        throw error;
+      }
+      void Promise.resolve(result).then(
+        (value) => settle('completed', value),
+        () => settle('unknown')
+      );
+      return result;
+    },
+  };
+}
+
+interface PhaseTotals {
+  count: number;
+  syncMs: number;
+  asyncMs: number;
+}
+/** Process-wide totals; a selection row reports the delta over its own lifetime. */
+const phases = new Map<string, PhaseTotals>();
+
+/**
+ * Wraps one Main preparation step. `syncMs` is the time the step held the event loop before it
+ * returned; `asyncMs` is the time until its promise settled. Nested steps are counted in both.
+ */
+export function timeMainPhase<A extends unknown[], R>(
+  name: string,
+  step: (...args: A) => R
+): (...args: A) => R {
+  return (...args: A): R => {
+    const startedAt = performance.now();
+    const entry = phases.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
+    phases.set(name, entry);
+    entry.count++;
+    let result: R;
+    try {
+      result = step(...args);
+    } finally {
+      entry.syncMs += performance.now() - startedAt;
+    }
+    if (result instanceof Promise) {
+      const settled = (): void => {
+        entry.asyncMs += performance.now() - startedAt;
+      };
+      void result.then(settled, settled);
+    }
+    return result;
+  };
+}
+
+function snapshot(): Map<string, PhaseTotals> {
+  return new Map([...phases].map(([name, totals]) => [name, { ...totals }]));
+}
+
+/** One launcher source preparation; reports its wall time and the phase deltas meanwhile. */
+export function startMainSelectionTiming(): { done(state: 'prepared' | 'failed'): void } {
+  observeMainEventLoopStalls();
+  const startedAt = performance.now();
+  const before = snapshot();
+  let reported = false;
+  return {
+    done(state) {
+      if (reported) return;
+      reported = true;
+      if (selectionRows >= MAX_SELECTION_ROWS) return;
+      selectionRows++;
+      const delta: Record<string, PhaseTotals> = {};
+      for (const [name, totals] of phases) {
+        const previous = before.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
+        const count = totals.count - previous.count;
+        if (!count) continue;
+        delta[name] = {
+          count,
+          syncMs: Math.round(totals.syncMs - previous.syncMs),
+          asyncMs: Math.round(totals.asyncMs - previous.asyncMs),
+        };
+      }
+      diagnostic('Main launcher selection timing', {
+        state,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        phases: delta,
+      });
+    },
+  };
+}

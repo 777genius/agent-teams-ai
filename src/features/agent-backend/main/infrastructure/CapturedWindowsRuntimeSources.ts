@@ -27,6 +27,7 @@ import {
   runtimeSourcePublishInputSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
+import { startMainSelectionTiming, timeMainPhase } from './capturedHostMainTiming';
 import {
   matchesWindowsSourceAssociation,
   matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
@@ -526,7 +527,7 @@ export class CapturedWindowsRuntimeSources {
       const result = Promise.withResolvers<void>(),
         settlement = Promise.withResolvers<HostCustodySettlement>();
       let lost = false;
-      const materialCurrent = () => {
+      const materialCurrent = timeMainPhase('material-current', () => {
         if (lost) unavailable();
         try {
           this.assertOriginal();
@@ -545,7 +546,7 @@ export class CapturedWindowsRuntimeSources {
           lost = true;
           throw error;
         }
-      };
+      });
       const cell: SourceRecipe = {
         kind: 'launcher',
         selection,
@@ -563,7 +564,7 @@ export class CapturedWindowsRuntimeSources {
       };
       // Registration precedes both asynchronous source preparation and narrow BASE derivation.
       this.recipes.set(key, cell);
-      const preparing = () => {
+      const preparing = timeMainPhase('preparing', () => {
         materialCurrent();
         if (this.preparationsSealed || this.recipes.get(key) !== cell) unavailable();
         let accepted = false;
@@ -577,10 +578,11 @@ export class CapturedWindowsRuntimeSources {
         }
         if (!accepted) unavailable();
         materialCurrent();
-      };
+      });
+      const timing = startMainSelectionTiming();
       const work = Promise.resolve().then(async () => {
         preparing();
-        const selected = prepareRetainedRuntimeSourceSelection(
+        const selected = timeMainPhase('source', prepareRetainedRuntimeSourceSelection)(
           this.context,
           [captured.record.grant],
           selection,
@@ -592,7 +594,7 @@ export class CapturedWindowsRuntimeSources {
         const association = original.association ?? unavailable();
         const base =
           association.kind !== 'management' && original.provider === 'opencode'
-            ? PreparedRuntimeSourceBase.create(
+            ? timeMainPhase('base', PreparedRuntimeSourceBase.create)(
                 association.raw,
                 identity,
                 materialCurrent,
@@ -606,7 +608,7 @@ export class CapturedWindowsRuntimeSources {
         if (narrow.status === 'rejected') throw narrow.reason;
         preparing();
         const profile = applyWindowsEnvironmentSource(original, captured.record.candidate);
-        const launcher = captureWindowsLauncher(profile);
+        const launcher = timeMainPhase('launcher', captureWindowsLauncher)(profile);
         preparing();
         const profileSnapshot = structuredClone(profile);
         cell.value = { selected: source.value, profile, launcher, base: narrow.value };
@@ -617,18 +619,19 @@ export class CapturedWindowsRuntimeSources {
         };
         cell.assertCurrent();
       });
-      const finish = () => {
+      const finish = (state: 'prepared' | 'failed') => {
+        timing.done(state);
         cell.pending = false;
         cell.waiters.clear();
         settlement.resolve(Object.freeze({ confirmed: true }));
       };
       void work.then(
         () => {
-          finish();
+          finish('prepared');
           result.resolve();
         },
         (error) => {
-          finish();
+          finish('failed');
           let originalCurrent = false;
           try {
             materialCurrent();

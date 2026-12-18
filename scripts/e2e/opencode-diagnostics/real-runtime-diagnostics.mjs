@@ -83,7 +83,7 @@ function projectHostStage(row) {
       !['directory', 'include-models', 'explicit-provider', 'runtime'].includes(value.inputKind) ||
       (!main &&
         (!hostPid ||
-          ![
+          (![
             'queued',
             'started',
             'returned',
@@ -108,7 +108,7 @@ function projectHostStage(row) {
             'v1-result-failed',
             'failure-truncated',
           ].includes(value.phase) &&
-            !v2CatalogReadStage.test(value.phase)))
+            !v2CatalogReadStage.test(value.phase))))
     )
       return;
     return { kind: 'catalog', phase: value.phase, inputKind: value.inputKind };
@@ -154,11 +154,25 @@ for (const material of ['fulfilled', 'rejected']) {
   for (const selection of ['fulfilled', 'rejected'])
     qualificationStages.add('settled:' + material + ',' + selection);
 }
-const qualificationFrames = new Set(['prepareLauncherSelection', 'captureRetainedRuntimeSourceOriginal',
-  'originalGrant', 'selectWindowsSourceOriginal', 'prepareRetainedRuntimeSourceSelection',
-  'applyWindowsEnvironmentSource', 'captureWindowsLauncher', 'materialCurrent', 'preparing', 'waiter',
-  'readFingerprintIdentity', 'assertLauncherOriginal', 'assertLauncher', 'material', 'assertCurrent',
-  'current', 'parse']);
+const qualificationFrames = new Set([
+  'prepareLauncherSelection',
+  'captureRetainedRuntimeSourceOriginal',
+  'originalGrant',
+  'selectWindowsSourceOriginal',
+  'prepareRetainedRuntimeSourceSelection',
+  'applyWindowsEnvironmentSource',
+  'captureWindowsLauncher',
+  'materialCurrent',
+  'preparing',
+  'waiter',
+  'readFingerprintIdentity',
+  'assertLauncherOriginal',
+  'assertLauncher',
+  'material',
+  'assertCurrent',
+  'current',
+  'parse',
+]);
 /** Closed Main qualify-launcher refusal: running guard, elapsed time, deadline state and closed frames. */
 function projectWindowsQualification(row) {
   const prefix = 'Windows launcher qualification refusal ';
@@ -186,7 +200,12 @@ function projectWindowsQualification(row) {
     v.elapsedMs <= 86_400_000 &&
     [true, false, null].includes(v.deadlineExpired)
   )
-    return { stage: v.stage, elapsedMs: v.elapsedMs, deadlineExpired: v.deadlineExpired, frames: v.frames };
+    return {
+      stage: v.stage,
+      elapsedMs: v.elapsedMs,
+      deadlineExpired: v.deadlineExpired,
+      frames: v.frames,
+    };
 }
 /** Closed selection miss: counts, relation booleans and schema field names only. */
 function projectWindowsSelectionMiss(v) {
@@ -445,6 +464,185 @@ function projectHostTiming(row) {
   }
 }
 
+const custodyOperations = new Set([
+  'qualify-launcher',
+  'allocate',
+  'launch-chunk',
+  'launch-commit',
+  'prepare',
+  'resume',
+  'read',
+  'write',
+  'end',
+  'observe',
+  'stop',
+  'release',
+  'drain',
+]);
+const custodyOutcomes = new Set([
+  'prepared',
+  'unavailable',
+  'allocated',
+  'committed',
+  'running',
+  'data',
+  'empty',
+  'eof',
+  'completed',
+  'confirmed',
+  'unknown',
+  'released',
+  'complete',
+  'incomplete',
+]);
+const hostCloseReasons = new Set([
+  'disposed',
+  'input_eof',
+  'input_error',
+  'output_error',
+  'signal',
+  'frame_too_large',
+  'invalid_utf8',
+  'truncated_frame',
+  'priority_overflow',
+  'write_timeout',
+]);
+const transportCauses = new Set([
+  'unencodable-frame',
+  'priority-count',
+  'priority-bytes',
+  'reader-stalled',
+  'stream-error',
+]);
+const desktopFailures =
+  /^(?:transport-closed|request-timeout|protocol-error|profile-mismatch|capacity-exceeded|shutting-down)(?::write-stalled)?$/;
+const selectionPhases = new Set([
+  'assert-original',
+  'read-identity',
+  'material-current',
+  'preparing',
+  'source',
+  'base',
+  'launcher',
+]);
+const integer = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2 ** 40;
+
+/** Closed Main event-loop stall, Main custody operation timing and captured Host exit rows
+ * (capturedHostMainTiming.ts, observeCapturedHostExit.ts): labels, numbers and the row time. */
+function projectMainTiming(row) {
+  if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic') return;
+  if (typeof row.message !== 'string' || typeof row.t !== 'string' || row.t.length > 32) return;
+  const at = row.t;
+  const parse = (prefix) =>
+    row.message.startsWith(prefix) ? JSON.parse(row.message.slice(prefix.length)) : undefined;
+  if (row.namespace === 'Host:MainTiming') {
+    const stall = parse('Main event loop stall ');
+    if (
+      stall &&
+      Object.keys(stall).sort().join(',') === 'blockedMs,custody,uptimeMs' &&
+      ms(stall.blockedMs) &&
+      integer(stall.uptimeMs) &&
+      Array.isArray(stall.custody) &&
+      stall.custody.length <= 8 &&
+      stall.custody.every((value) => custodyOperations.has(value))
+    )
+      return {
+        kind: 'stall',
+        at,
+        blockedMs: stall.blockedMs,
+        uptimeMs: stall.uptimeMs,
+        custody: stall.custody,
+      };
+    const selection = parse('Main launcher selection timing ');
+    if (
+      selection &&
+      Object.keys(selection).sort().join(',') === 'elapsedMs,phases,state' &&
+      ['prepared', 'failed'].includes(selection.state) &&
+      ms(selection.elapsedMs) &&
+      selection.phases &&
+      typeof selection.phases === 'object' &&
+      !Array.isArray(selection.phases)
+    ) {
+      const phases = {};
+      for (const [name, value] of Object.entries(selection.phases)) {
+        if (
+          !selectionPhases.has(name) ||
+          !value ||
+          Object.keys(value).sort().join(',') !== 'asyncMs,count,syncMs' ||
+          !integer(value.count) ||
+          !ms(value.syncMs) ||
+          !ms(value.asyncMs)
+        )
+          return;
+        phases[name] = { count: value.count, syncMs: value.syncMs, asyncMs: value.asyncMs };
+      }
+      return {
+        kind: 'selection',
+        at,
+        state: selection.state,
+        elapsedMs: selection.elapsedMs,
+        phases,
+      };
+    }
+    const timing = parse('Main custody operation timing ');
+    if (
+      timing &&
+      custodyOperations.has(timing.operation) &&
+      (timing.budgetMs === null || ms(timing.budgetMs)) &&
+      ms(timing.executedMs) &&
+      [true, false, null].includes(timing.lateForDeadline) &&
+      ['completed', 'refused', 'unknown'].includes(timing.status) &&
+      (timing.outcome === undefined || custodyOutcomes.has(timing.outcome)) &&
+      Object.keys(timing).every((key) =>
+        ['operation', 'budgetMs', 'executedMs', 'lateForDeadline', 'status', 'outcome'].includes(
+          key
+        )
+      )
+    )
+      return {
+        kind: 'custody',
+        at,
+        operation: timing.operation,
+        budgetMs: timing.budgetMs,
+        executedMs: timing.executedMs,
+        lateForDeadline: timing.lateForDeadline,
+        status: timing.status,
+        ...(timing.outcome ? { outcome: timing.outcome } : {}),
+      };
+    return;
+  }
+  if (row.namespace !== 'Host:Exit') return;
+  const exit = parse('Captured Host exited unexpectedly ') ?? parse('Captured Host exited ');
+  if (!exit || typeof exit !== 'object' || Array.isArray(exit)) return;
+  const close = exit.hostClose && typeof exit.hostClose === 'object' ? exit.hostClose : {};
+  const transport = close.transport && typeof close.transport === 'object' ? close.transport : {};
+  const fatal = exit.fatal && typeof exit.fatal === 'object' ? exit.fatal : {};
+  return {
+    kind: 'host-exit',
+    at,
+    expected: row.message.startsWith('Captured Host exited {'),
+    code: Number.isSafeInteger(exit.code) ? exit.code : null,
+    signal:
+      typeof exit.signal === 'string' && /^SIG[A-Z0-9]{1,12}$/.test(exit.signal)
+        ? exit.signal
+        : null,
+    desktopFailure: desktopFailures.test(exit.desktopFailure ?? '') ? exit.desktopFailure : null,
+    hostClose: hostCloseReasons.has(close.reason) ? close.reason : null,
+    hostUptimeMs: integer(close.uptimeMs) ? close.uptimeMs : null,
+    transportCause: transportCauses.has(transport.cause) ? transport.cause : null,
+    stalledMs: integer(transport.stalledMs) ? transport.stalledMs : null,
+    frameBytes: integer(transport.frameBytes) ? transport.frameBytes : null,
+    fatal: ['uncaughtException', 'unhandledRejection'].includes(fatal.kind) ? fatal.kind : null,
+  };
+}
+function pushMainTiming(receipt, value) {
+  receipt.mainTiming.push(value);
+  if (receipt.mainTiming.length > 96) {
+    receipt.mainTiming.shift();
+    receipt.mainTimingTruncated = true;
+  }
+}
+
 async function readDiagnosticLog(filePath) {
   let file;
   try {
@@ -513,6 +711,8 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.hostRequestsTruncated = false;
       receipt.hostPreparation = [];
       receipt.hostPreparationTruncated = false;
+      receipt.mainTiming = [];
+      receipt.mainTimingTruncated = false;
     }
 
     for (const [kind, name] of [
@@ -664,6 +864,11 @@ export async function readCreateCheckDiagnostics(userData) {
                 receipt.windowsSourceSelectionRefusalsTruncated = true;
               }
             }
+            continue;
+          }
+          const main = detailed ? projectMainTiming(row) : undefined;
+          if (main) {
+            pushMainTiming(receipt, main);
             continue;
           }
           const qualification = detailed ? projectWindowsQualification(row) : undefined;
@@ -896,6 +1101,8 @@ export async function readManagementDiagnostics(root) {
     windowsQualificationRefusals: [],
     windowsSelectionMisses: [],
     windowsTruncated: false,
+    mainTiming: [],
+    mainTimingTruncated: false,
   };
   try {
     for (const [kind, name] of [
@@ -910,6 +1117,11 @@ export async function readManagementDiagnostics(root) {
         if (line.length > 16_384) continue;
         try {
           const row = JSON.parse(line);
+          const main = projectMainTiming(row);
+          if (main) {
+            pushMainTiming(receipt, main);
+            continue;
+          }
           const windows = [
             [projectWindowsQualification(row), receipt.windowsQualificationRefusals],
             [parseWindowsSelectionMiss(row), receipt.windowsSelectionMisses],
