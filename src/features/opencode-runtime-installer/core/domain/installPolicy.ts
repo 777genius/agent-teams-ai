@@ -22,14 +22,16 @@ export function requestedOpenCodeInstallVersion(
   generation: OpenCodeInstallGeneration,
   qualifiedV2Version: string | null,
   target: OpenCodeInstallTarget,
-  freshDefaultV1 = false
+  /** The selection being replaced; a missing one makes this a first install. Omitted for update checks. */
+  previous?: { installed: boolean }
 ): string {
   if (target === 'desktop-support')
     throw new Error('Support-only repair cannot select or download a native OpenCode CLI.');
   if (target === 'desktop-bootstrap' && generation === 'v1') {
     return DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
   }
-  if (generation === 'v1') return freshDefaultV1 ? DEFAULT_OPENCODE_V1_INSTALL_VERSION : 'latest';
+  if (generation === 'v1')
+    return previous?.installed === false ? DEFAULT_OPENCODE_V1_INSTALL_VERSION : 'latest';
   if (target === 'captured-host') return 'latest';
   if (!qualifiedV2Version)
     throw new Error(

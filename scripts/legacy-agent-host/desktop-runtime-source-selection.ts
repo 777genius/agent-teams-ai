@@ -479,7 +479,6 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(publication.grant, selected.grant); assert.deepEqual(publication.candidate, selected.candidate);
         assert.equal(publication.commandId, command.commandId);
         assert.equal(publication.expectedRevision, selected.previousRevision);
-        // Descriptor source authority commands use the protected command digest, not the plain payload digest.
         assert.equal(command.fingerprint, 'sourceAuthority' in record(publication.grant)
           ? protectedRuntimeSourceFingerprint(publication) : runtimeDigest(publication));
         phase.currentStatus = await poll(() => status('published-source', selected.revision), value => value?.installed === true &&

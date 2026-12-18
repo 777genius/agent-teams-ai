@@ -110,10 +110,10 @@ describe('OpenCode installation policy', () => {
     'pins a first %s V1 install like main and lets updates follow latest',
     (target) => {
       expect(DEFAULT_OPENCODE_V1_INSTALL_VERSION).toBe('1.19.5');
-      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target, true)).toBe(
+      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target, { installed: false })).toBe(
         DEFAULT_OPENCODE_V1_INSTALL_VERSION
       );
-      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target, false)).toBe('latest');
+      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target, { installed: true })).toBe('latest');
       expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target)).toBe('latest');
     }
   );

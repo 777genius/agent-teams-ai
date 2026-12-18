@@ -805,13 +805,7 @@ export class OpenCodeRuntimeInstallerService {
         compatibleV2Version,
         getOpenCodeRuntimePlatformCandidates(),
         fetchOpenCodePackageMetadata,
-        requestedOpenCodeInstallVersion(
-          generation,
-          compatibleV2Version,
-          target,
-          // A first V1 install gets the qualified pin; captured installs always name the original generation.
-          !previousStatus.installed
-        )
+        requestedOpenCodeInstallVersion(generation, compatibleV2Version, target, previousStatus)
       );
       const platformMetadata = selected.metadata;
       const previousVersion = classifyNativeVersion(previousStatus.version ?? '');
