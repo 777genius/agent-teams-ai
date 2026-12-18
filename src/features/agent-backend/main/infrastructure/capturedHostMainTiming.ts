@@ -42,20 +42,27 @@ function diagnostic(message: string, fields: Record<string, unknown>): void {
   }
 }
 
-/** Main event-loop drift with the private custody operations that were executing meanwhile. */
+/**
+ * Main event-loop drift with the private custody operations that were executing meanwhile and the
+ * timed Main phases (for example physical profile checks) that ran since the previous sample.
+ */
 export function observeMainEventLoopStalls(): void {
   if (stallObserver) return;
   let last = performance.now();
+  let lastPhases = snapshot();
   stallObserver = setInterval(() => {
     const now = performance.now();
     const blockedMs = Math.round(now - last - MAIN_STALL_SAMPLE_MS);
     last = now;
+    const since = lastPhases;
+    lastPhases = snapshot();
     if (blockedMs < MAIN_STALL_REPORT_MS || stallRows >= MAX_STALL_ROWS) return;
     stallRows++;
     diagnostic('Main event loop stall', {
       blockedMs,
       uptimeMs: Math.round(process.uptime() * 1000),
       custody: [...new Set(active.values())].slice(0, 8),
+      phases: phaseDelta(since),
     });
   }, MAIN_STALL_SAMPLE_MS);
   stallObserver.unref?.();
@@ -131,19 +138,20 @@ const phases = new Map<string, PhaseTotals>();
 /**
  * Wraps one Main preparation step. `syncMs` is the time the step held the event loop before it
  * returned; `asyncMs` is the time until its promise settled. Nested steps are counted in both.
+ * The receiver is forwarded, so a wrapped method keeps its own `this`.
  */
-export function timeMainPhase<A extends unknown[], R>(
+export function timeMainPhase<T, A extends unknown[], R>(
   name: string,
-  step: (...args: A) => R
-): (...args: A) => R {
-  return (...args: A): R => {
+  step: (this: T, ...args: A) => R
+): (this: T, ...args: A) => R {
+  return function (this: T, ...args: A): R {
     const startedAt = performance.now();
     const entry = phases.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
     phases.set(name, entry);
     entry.count++;
     let result: R;
     try {
-      result = step(...args);
+      result = step.apply(this, args);
     } finally {
       entry.syncMs += performance.now() - startedAt;
     }
@@ -161,6 +169,21 @@ function snapshot(): Map<string, PhaseTotals> {
   return new Map([...phases].map(([name, totals]) => [name, { ...totals }]));
 }
 
+function phaseDelta(before: Map<string, PhaseTotals>): Record<string, PhaseTotals> {
+  const delta: Record<string, PhaseTotals> = {};
+  for (const [name, totals] of phases) {
+    const previous = before.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
+    const count = totals.count - previous.count;
+    if (!count) continue;
+    delta[name] = {
+      count,
+      syncMs: Math.round(totals.syncMs - previous.syncMs),
+      asyncMs: Math.round(totals.asyncMs - previous.asyncMs),
+    };
+  }
+  return delta;
+}
+
 /** One launcher source preparation; reports its wall time and the phase deltas meanwhile. */
 export function startMainSelectionTiming(): { done(state: 'prepared' | 'failed'): void } {
   observeMainEventLoopStalls();
@@ -173,21 +196,10 @@ export function startMainSelectionTiming(): { done(state: 'prepared' | 'failed')
       reported = true;
       if (selectionRows >= MAX_SELECTION_ROWS) return;
       selectionRows++;
-      const delta: Record<string, PhaseTotals> = {};
-      for (const [name, totals] of phases) {
-        const previous = before.get(name) ?? { count: 0, syncMs: 0, asyncMs: 0 };
-        const count = totals.count - previous.count;
-        if (!count) continue;
-        delta[name] = {
-          count,
-          syncMs: Math.round(totals.syncMs - previous.syncMs),
-          asyncMs: Math.round(totals.asyncMs - previous.asyncMs),
-        };
-      }
       diagnostic('Main launcher selection timing', {
         state,
         elapsedMs: Math.round(performance.now() - startedAt),
-        phases: delta,
+        phases: phaseDelta(before),
       });
     },
   };
