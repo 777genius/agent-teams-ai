@@ -12,8 +12,7 @@ import { TeamProjectContextRegistry } from '@features/team-project-context/main'
 import { configureLegacyLaunchAdmission } from '@main/services/runtime/LegacyLaunchAdmission';
 import {
   assertNoLegacyColdCustodyFence,
-  readLegacyColdCustodyNonce,
-  withdrawLegacyColdCustodyRelease,
+  runLegacyColdCustodyOperation,
 } from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
 import { createLogger } from '@shared/utils/logger';
@@ -145,17 +144,13 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
           phase = 'application';
-          // A cold custody record this import publishes must not outlive a refused import.
-          const team = source.roots.find((root) => root.category === 'team')?.path;
-          const previousColdCustody = team ? readLegacyColdCustodyNonce(team) : undefined;
-          let result: StoppedTeamImportResult | undefined;
-          try {
-            result = await run();
-            return result;
-          } finally {
-            if (team && (!result || (!result.ok && result.outcome === 'not-dispatched')))
-              withdrawLegacyColdCustodyRelease(team, previousColdCustody);
-          }
+          // Cold custody records this import publishes (parent and family) must not outlive
+          // an import the Host did not receive; an unknown outcome keeps them.
+          return runLegacyColdCustodyOperation(
+            run,
+            (outcome) =>
+              !outcome.ok || (!outcome.value.ok && outcome.value.outcome === 'not-dispatched')
+          );
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');

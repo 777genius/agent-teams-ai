@@ -20,6 +20,7 @@ import {
   configureLegacyLaunchAdmission,
   withLegacyLaunchAdmission,
 } from '../../../src/main/services/runtime/LegacyLaunchAdmission';
+import { ensureLegacyColdCustodyRelease } from '../../../src/main/services/team/provisioning/LegacyColdCustodyRelease';
 import { claimTeamForThisProfile } from '../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import { TeamProvisioningService } from '../../../src/main/services/team/TeamProvisioningService';
 import { addLogSink } from '../../../src/shared/utils/logger';
@@ -389,40 +390,92 @@ describe('cold custody fence between stopped import and legacy Launch', () => {
     await f.owner.shutdown();
   });
 
-  it('withdraws only the record published by an import the Host did not receive', async () => {
+  // Publication goes through the real owner with a controlled process table.
+  const publish = (teamName: string) => {
+    const team = join(state.root, 'claude', 'teams', teamName);
+    mkdirSync(team, { recursive: true });
+    const stopId = `TEST-stop-${teamName}`;
+    writeFileSync(
+      join(team, 'launch-stopped.json'),
+      JSON.stringify({ version: 1, teamName, stopId, stoppedAt: '2026-10-23T23:24:07.351Z' })
+    );
+    writeFileSync(
+      join(team, 'launch-freshness.json'),
+      JSON.stringify({ version: 1, teamName, kind: 'stop', stopId })
+    );
+    return ensureLegacyColdCustodyRelease(team, teamName, {
+      probe: {
+        platform: 'linux',
+        selfPid: process.pid,
+        appExecutable: null,
+        readProcessTable: () => [
+          { pid: 1, parentPid: 0, startedAtMs: 0, command: '/sbin/init', cwd: '/' },
+        ],
+      },
+    });
+  };
+  const CHILD = 'test-legacy-child';
+
+  it('withdraws every family record published by an import the Host did not receive', async () => {
     const f = fixture();
-    let published = 0;
-    const publishing = (result: StoppedTeamImportResult) => () => {
-      writeRecord(f.teamName, `TEST-${++published}`);
+    const importing = (result: StoppedTeamImportResult) => () => {
+      expect(publish(f.teamName)).not.toBeNull();
+      expect(publish(CHILD)).not.toBeNull();
       return Promise.resolve(result);
     };
     state.import.mockImplementationOnce(
-      publishing({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' })
+      importing({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' })
     );
     await f.importTeam();
     expect(existsSync(record(f.teamName))).toBe(false);
+    expect(existsSync(record(CHILD))).toBe(false);
     state.import.mockImplementationOnce(() => {
-      writeRecord(f.teamName, 'TEST-thrown');
+      publish(f.teamName);
       return Promise.reject(new Error('TEST-import-threw'));
     });
     await f.importTeam();
     expect(existsSync(record(f.teamName))).toBe(false);
-    // An effect the Host may have received keeps the fence.
+    // An effect the Host may have received keeps the fences.
     state.import.mockImplementationOnce(
-      publishing({ ok: false, reason: 'unknown', outcome: 'unknown' })
+      importing({ ok: false, reason: 'unknown', outcome: 'unknown' })
     );
     await f.importTeam();
     expect(existsSync(record(f.teamName))).toBe(true);
-    rmSync(record(f.teamName));
-    state.import.mockImplementationOnce(publishing({ ok: true, selection: 'TEST-selection' }));
-    await f.importTeam();
-    expect(existsSync(record(f.teamName))).toBe(true);
+    expect(existsSync(record(CHILD))).toBe(true);
     // A record that existed before this import stays even if the import is refused.
     state.import.mockImplementationOnce(() =>
       Promise.resolve({ ok: false, reason: 'held', outcome: 'not-dispatched' })
     );
     await f.importTeam();
     expect(existsSync(record(f.teamName))).toBe(true);
+    await f.owner.shutdown();
+  });
+
+  it('a refused direct import of a family child never withdraws the family import record', async () => {
+    const f = fixture();
+    mkdirSync(join(state.root, 'claude', 'teams', CHILD), { recursive: true });
+    const childEntered = deferred(),
+      familyPublished = deferred();
+    state.import.mockImplementation(async () => {
+      if (state.import.mock.calls.length === 1) {
+        // Direct child import under its own queue key starts first and is refused late.
+        childEntered.resolve();
+        await familyPublished.promise;
+        return { ok: false, reason: 'held', outcome: 'not-dispatched' };
+      }
+      // Family import under the parent key publishes the parent and child records meanwhile.
+      publish(f.teamName);
+      publish(CHILD);
+      familyPublished.resolve();
+      return { ok: true, selection: 'TEST-family' };
+    });
+    const child = f.importTeam(CHILD);
+    await childEntered.promise;
+    await f.importTeam();
+    await child;
+    expect(existsSync(record(f.teamName))).toBe(true);
+    expect(existsSync(record(CHILD))).toBe(true);
+    state.import.mockReset();
     await f.owner.shutdown();
   });
 });

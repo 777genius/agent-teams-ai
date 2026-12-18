@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -600,37 +601,44 @@ export function ensureLegacyColdCustodyRelease(
     };
     renameSync(writeTemporary(path, `${nonce}-released`, release), path);
     syncDirectory(teamDir);
+    operationScope.getStore()?.push({ teamDir, nonce });
     return release;
   } catch (error) {
     return hold(error instanceof Hold ? error.reason : 'record-invalid');
   }
 }
 
-/** Nonce of the current record, `null` when absent; `undefined` when unreadable. */
-export function readLegacyColdCustodyNonce(teamDir: string): string | null | undefined {
-  try {
-    return readRecord(join(teamDir, LEGACY_COLD_CUSTODY_RELEASE_FILE))?.nonce ?? null;
-  } catch {
-    return undefined;
-  }
+interface CreatedRecord {
+  teamDir: string;
+  nonce: string;
 }
+const operationScope = new AsyncLocalStorage<CreatedRecord[]>();
 
 /**
- * Rolls back a record this process created during an import the Host did not
- * accept, so legacy Launch is not left fenced. A record that existed before
- * (`previousNonce`), belongs to another instance, or cannot be read stays.
+ * Runs one import operation and rolls back exactly the records it published
+ * (for every Team of a saved project family) when `withdraw` says the Host did
+ * not receive it. Ownership is the nonce created inside this scope: a record
+ * re-verified or published by another operation, queue key or instance stays.
  */
-export function withdrawLegacyColdCustodyRelease(
-  teamDir: string,
-  previousNonce: string | null | undefined
-): boolean {
+export async function runLegacyColdCustodyOperation<T>(
+  operation: () => Promise<T>,
+  withdraw: (outcome: { ok: true; value: T } | { ok: false }) => boolean
+): Promise<T> {
+  const created: CreatedRecord[] = [];
+  let outcome: { ok: true; value: T } | { ok: false } = { ok: false };
   try {
-    if (previousNonce === undefined) return false;
-    const record = readRecord(join(teamDir, LEGACY_COLD_CUSTODY_RELEASE_FILE));
-    if (!record || record.nonce === previousNonce || record.ownerPid !== process.pid) return false;
-    return removeRecordIf(teamDir, record.nonce);
-  } catch {
-    return false;
+    const value = await operationScope.run(created, operation);
+    outcome = { ok: true, value };
+    return value;
+  } finally {
+    if (withdraw(outcome))
+      for (const record of created) {
+        try {
+          removeRecordIf(record.teamDir, record.nonce);
+        } catch {
+          // An unreadable directory keeps its fence; the manual exit is documented.
+        }
+      }
   }
 }
 

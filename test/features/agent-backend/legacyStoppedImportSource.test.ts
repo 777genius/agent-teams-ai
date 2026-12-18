@@ -91,6 +91,25 @@ import type { ServiceContext } from '../../../src/main/services/infrastructure/S
 import type { ChildProcess } from 'node:child_process';
 
 const paths = vi.hoisted(() => ({ root: '/TEST-unconfigured-stopped-import' }));
+const workSyncCensus = vi.hoisted(() => ({ fail: undefined as (() => never) | undefined }));
+vi.mock(
+  '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus',
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import('../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus')
+      >();
+    return {
+      ...original,
+      readLegacyEmptyWorkSyncCensus: (
+        ...args: Parameters<typeof original.readLegacyEmptyWorkSyncCensus>
+      ) =>
+        workSyncCensus.fail
+          ? workSyncCensus.fail()
+          : original.readLegacyEmptyWorkSyncCensus(...args),
+    };
+  }
+);
 vi.mock('@main/utils/pathDecoder', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/utils/pathDecoder')>()),
   getClaudeBasePath: () => join(paths.root, 'claude'),
@@ -2161,6 +2180,27 @@ describe('actual legacy source owners and existing fences', () => {
         reason: 'native-custody-unverified',
       });
       expect(existsSync(record)).toBe(false);
+      // Release needs explicit census success, not an absent diagnostic stage.
+      const rethrown = new Error('TEST-rethrown-census-failure');
+      for (const fail of [
+        () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a non-object failure is the case under test
+          throw 'TEST-non-object-census-failure';
+        },
+        () => {
+          throw rethrown;
+        },
+      ]) {
+        workSyncCensus.fail = fail as () => never;
+        try {
+          await expect(f.source.describe()).rejects.toMatchObject({
+            reason: 'native-custody-unverified',
+          });
+        } finally {
+          workSyncCensus.fail = undefined;
+        }
+        expect(existsSync(record)).toBe(false);
+      }
     }
   );
 });

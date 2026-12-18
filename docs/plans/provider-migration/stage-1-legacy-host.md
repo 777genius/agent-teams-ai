@@ -59,7 +59,7 @@ legacy-команда ещё жива или импорт отказал с `nat
 или каталогом команды в argv/cwd, OpenCode serve старше Stop у команды с
 OpenCode-лентами, другом экземпляре приложения, непроверенном WorkSync и на
 Windows. Запись `stop-cold-custody-release.json` закрывает legacy Launch;
-отказанный до отправки импорт снимает свою запись, импорт с неизвестным исходом
+отказанный до отправки импорт снимает записи, созданные именно им (по nonce, включая детей семейства), импорт с неизвестным исходом
 её сохраняет. Ручной выход описан в README agent-backend. Прогоны Install/Update/Repair
 источников OpenCode V1/V2 перенесены в Host-only job «Host OpenCode V1 and V2
 source selection Desktop» (`opencode-source-selection-desktop`), от которого

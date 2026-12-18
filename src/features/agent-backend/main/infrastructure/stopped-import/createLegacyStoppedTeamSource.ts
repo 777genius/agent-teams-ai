@@ -331,6 +331,8 @@ export function createLegacyStoppedTeamSource(
         const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
         let emptyWorkSync: unknown;
         let emptyWorkSyncStage: LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
+        // Explicit census outcome; the diagnostic stage above may be absent for any failure.
+        let workSyncCensus: 'unread' | 'absent' | 'empty' | 'failed' = 'unread';
         let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
           'not-read';
         const nativeBlocked =
@@ -345,8 +347,10 @@ export function createLegacyStoppedTeamSource(
               if (name === '.member-work-sync') {
                 try {
                   emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+                  workSyncCensus = 'empty';
                   return false;
                 } catch (error) {
+                  workSyncCensus = 'failed';
                   emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
                   // Unknown or changed WorkSync remains the original native custody refusal.
                 }
@@ -358,23 +362,21 @@ export function createLegacyStoppedTeamSource(
               return blocked;
             }));
         // The cold proof covers processes only: retained WorkSync must still be the exact empty census.
-        if (
-          nativeBlocked &&
-          config &&
-          emptyWorkSync === undefined &&
-          emptyWorkSyncStage === undefined &&
-          existsSync(join(team, '.member-work-sync'))
-        ) {
-          try {
-            emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
-          } catch (error) {
-            emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
-            firstBlockingArtifact = 'work-sync';
-          }
+        if (nativeBlocked && config && workSyncCensus === 'unread') {
+          if (!existsSync(join(team, '.member-work-sync'))) workSyncCensus = 'absent';
+          else
+            try {
+              emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
+              workSyncCensus = 'empty';
+            } catch (error) {
+              workSyncCensus = 'failed';
+              emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
+              firstBlockingArtifact = 'work-sync';
+            }
         }
         // An earlier app version's Stop has no in-session proof; prove process absence cold.
         const coldCustodyRelease: LegacyColdCustodyRelease | null =
-          nativeBlocked && config && emptyWorkSyncStage === undefined
+          nativeBlocked && config && (workSyncCensus === 'absent' || workSyncCensus === 'empty')
             ? ensureLegacyColdCustodyRelease(team, binding.teamName, {
                 onHold: (reason) =>
                   createLogger('StoppedTeamImport').diagnostic('Cold custody release held', {

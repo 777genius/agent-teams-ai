@@ -533,13 +533,25 @@ Stop runs for a Team with OpenCode lanes, and no other instance of this app runs
 Windows always holds. The decision is persisted as
 `<team>/stop-cold-custody-release.json` (pending before the table read, then
 released with a digest of the checked evidence). That record fences legacy
-Launch, including each child spawn. An import the Host did not receive
-(`not-dispatched`) withdraws the record it created; an import with an unknown
-outcome keeps it. Recovery when legacy Launch reports the fence: open the Team
-without the legacy flag; if that import was abandoned, check that no process of
-the Team runs and delete the record. Known gap: the app takes no single-instance
-lock, and a second install with another executable is not recognised as an app
-instance (its Team processes are still caught by argv, cwd and recorded pids).
+Launch, including each child spawn. One import operation owns exactly the
+records it published, by nonce, for the parent and every saved project family
+child: if the Host did not receive the import (`not-dispatched` or a thrown
+error) all of them are withdrawn; an import with an unknown outcome keeps
+them. A record re-verified by another operation (for example a direct import of
+a family child under its own queue key) is never withdrawn by that operation.
+
+Known false holds (safe, but the Team stays held): an orphaned process of this
+app's executable reparented to init (ppid 1), AppImage or other launchers where
+helper processes do not descend from the main process, a user-run OpenCode
+serve host older than the Stop for a Team with OpenCode lanes, a Team name that
+appears as a word in an unrelated command line, and `record-busy` when the pid
+of an interrupted pending record has been reused by another process. Recovery
+when legacy Launch or import reports the fence: open the Team without the
+legacy flag; if that import was abandoned, check that no process of the Team
+runs and delete `<team>/stop-cold-custody-release.json`. Known gap: the app
+takes no single-instance lock, and a second install with another executable is
+not recognised as an app instance (its Team processes are still caught by argv,
+cwd and recorded pids).
 
 `StoppedSourceOperationQueue` serializes import publication per physical source and
 seals at shutdown. Direct legacy service launches pass through

@@ -23,8 +23,7 @@ import {
   type LegacyColdCustodyProbe,
   type LegacyColdCustodyProcess,
   parseLegacyColdCustodyPsRows,
-  readLegacyColdCustodyNonce,
-  withdrawLegacyColdCustodyRelease,
+  runLegacyColdCustodyOperation,
 } from '../../../../src/main/services/team/provisioning/LegacyColdCustodyRelease';
 
 const spawned = vi.hoisted(() => ({
@@ -48,6 +47,17 @@ const STOPPED_MS = Date.parse(STOPPED_AT);
 const LEAD_PID = 30898;
 const MEMBER_PID = 31059;
 const SELF = 900_001;
+function readLegacyColdCustodyNonce(team: string): string | null {
+  try {
+    return (
+      JSON.parse(readFileSync(join(team, LEGACY_COLD_CUSTODY_RELEASE_FILE), 'utf8')) as {
+        nonce: string;
+      }
+    ).nonce;
+  } catch {
+    return null;
+  }
+}
 const roots: string[] = [];
 afterEach(() => {
   spawned.outputs.clear();
@@ -290,21 +300,42 @@ describe('cold custody release for teams stopped by an earlier app version', () 
     expect(() => assertNoLegacyColdCustodyFence(f.team)).not.toThrow();
   });
 
-  it('withdraws only a record this process created after the previous nonce', () => {
-    const f = stoppedTeam();
-    const previous = readLegacyColdCustodyNonce(f.team);
-    expect(previous).toBeNull();
-    const release = ensure(f.team, probe([unrelated])).release!;
-    // A record that existed before the import, or an unreadable baseline, stays.
-    expect(withdrawLegacyColdCustodyRelease(f.team, release.nonce)).toBe(false);
-    expect(withdrawLegacyColdCustodyRelease(f.team, undefined)).toBe(false);
-    expect(existsSync(f.record)).toBe(true);
-    expect(withdrawLegacyColdCustodyRelease(f.team, previous)).toBe(true);
-    expect(existsSync(f.record)).toBe(false);
-    // Another instance's record is never withdrawn.
-    f.write(LEGACY_COLD_CUSTODY_RELEASE_FILE, pendingOf('TEST-foreign', 2 ** 22 + 17));
-    expect(withdrawLegacyColdCustodyRelease(f.team, null)).toBe(false);
-    expect(readLegacyColdCustodyNonce(f.team)).toBe('TEST-foreign');
+  it('withdraws exactly the records its own operation published, by nonce', async () => {
+    const parent = stoppedTeam(),
+      child = stoppedTeam(),
+      other = stoppedTeam();
+    // Published by another operation (for example a concurrent family import) before ours.
+    const foreign = ensure(other.team, probe([unrelated])).release!;
+    const refused = { ok: false as const };
+    await runLegacyColdCustodyOperation(
+      () => {
+        ensure(parent.team, probe([unrelated]));
+        ensure(child.team, probe([unrelated]));
+        // Re-verifying the foreign record does not make it ours.
+        expect(ensure(other.team, probe([unrelated])).release).toEqual(foreign);
+        return Promise.resolve(refused);
+      },
+      () => true
+    );
+    expect(existsSync(parent.record)).toBe(false);
+    expect(existsSync(child.record)).toBe(false);
+    expect(readLegacyColdCustodyNonce(other.team)).toBe(foreign.nonce);
+    // A kept outcome leaves every record; a throwing operation withdraws.
+    await runLegacyColdCustodyOperation(
+      () => Promise.resolve(ensure(parent.team, probe([unrelated])).release),
+      () => false
+    );
+    expect(existsSync(parent.record)).toBe(true);
+    await expect(
+      runLegacyColdCustodyOperation(
+        () => {
+          ensure(child.team, probe([unrelated]));
+          return Promise.reject(new Error('TEST-threw'));
+        },
+        (outcome) => !outcome.ok
+      )
+    ).rejects.toThrow('TEST-threw');
+    expect(existsSync(child.record)).toBe(false);
   });
 
   it('evaluation is read-only', () => {
