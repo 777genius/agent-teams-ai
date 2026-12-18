@@ -754,13 +754,13 @@ jobs:
             assert.equal(phase.before.installed, true); assert.equal(phase.before.state, 'ready');
             assert.equal(phase.before.engineVersion, '2.1.4'); assert.equal(phase.before.v2Support, 'ready');
           }
-          assert.deepEqual(install.before.maintenance, { kind: 'missing', engineVersion: '2.1.4' });
+          assert.deepEqual(install.before.maintenance, { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' });
           assert.equal(install.publication.index.records.length, 2);
           assert.equal(install.publication.selected.previousRevision, install.configuration.selected.revision);
           assert.equal(install.publication.selected.candidate.nativeCli.version, '2.3.0');
           assert.equal(install.publication.selected.candidate.sourceKind, 'app-managed');
           assert.equal(install.teams.length, 1); assert.equal(install.appEpochs.length, 1);
-          assert.deepEqual(update.before.maintenance, { kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' });
+          assert.deepEqual(update.before.maintenance, { generation: 'v2', kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' });
           assert.equal(update.publicationA.index.records.length, 2);
           assert.equal(update.publicationA.selected.previousRevision, update.configuration.selected.revision);
           assert.equal(update.publicationA.selected.candidate.sourceKind, 'path');
@@ -823,11 +823,13 @@ jobs:
           assert.deepEqual(r.namespaces.map(row => row.initial), ['missing', 'path']);
           assert.ok(r.namespaces.every(row => row.status === 'PASS' && row.cleanup.every(command => !command.resourceHeld)));
           const [install, update] = r.namespaces;
-          assert.equal(install.before.installed, false); assert.equal(install.before.source, 'missing');
+          assert.equal(install.before.installed, true); assert.equal(install.before.source, 'captured-host');
+          assert.deepEqual(install.before.maintenance, { generation: 'v1', kind: 'missing' });
           assert.equal(install.publication.selected.candidate.nativeCli.version, '1.19.5');
           assert.equal(install.publication.selected.candidate.sourceKind, 'app-managed');
           assert.equal(install.teams.length, 1); assert.equal(install.appEpochs.length, 1);
-          assert.equal(update.before.source, 'path'); assert.equal(update.before.version, '1.19.4');
+          assert.equal(update.before.source, 'captured-host'); assert.equal(update.before.version, null);
+          assert.equal(update.before.maintenance, null);
           assert.equal(update.publicationA.selected.candidate.sourceKind, 'path');
           assert.equal(update.publicationA.selected.candidate.nativeCli.version, '1.19.4');
           assert.equal(update.publicationB.selected.candidate.sourceKind, 'app-managed');

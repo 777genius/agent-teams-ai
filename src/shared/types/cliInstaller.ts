@@ -500,9 +500,11 @@ export interface OpenCodeRuntimeStatus {
   /** Exact newest V2 qualified by the pinned runtime for this native platform. */
   compatibleV2Version?: string | null;
   /** Display-only CLI maintenance; never replaces readiness of the captured engine. */
-  v2Maintenance?:
-    | { kind: 'missing'; engineVersion: string }
+  cliMaintenance?:
+    | { generation: 'v1'; kind: 'missing' }
+    | { generation: 'v2'; kind: 'missing'; engineVersion: string }
     | {
+        generation: 'v2';
         kind: 'installed';
         cliVersion: string;
         engineVersion: string;

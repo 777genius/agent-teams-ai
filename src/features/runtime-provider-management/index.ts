@@ -8,6 +8,7 @@ export type { OpenCodeGeneration, OpenCodeV2ModelBlock } from './core/domain';
 export {
   findOpenCodeModelsBlockedOnV2,
   getOpenCodeGeneration,
+  isCapturedOpenCodeV1Runtime,
   isLoadedOpenCodeV2Catalog,
   isOpenCodeRuntimeUsable,
   OPENCODE_MODEL_NOT_IN_V2_CATALOG_CODE,

@@ -370,10 +370,10 @@ it('the V1 native response is also discarded if the captured context changes whi
 it('adds only qualified CLI maintenance beside the original selected engine', async () => {
   const f = statusFixture();
   const s = sourceFixture();
-  const cases: [OpenCodeRuntimeStatus, OpenCodeRuntimeStatus['v2Maintenance']][] = [
+  const cases: [OpenCodeRuntimeStatus, OpenCodeRuntimeStatus['cliMaintenance']][] = [
     [
       { installed: false, source: 'missing', state: 'idle', compatibleV2Version: '2.1.4' },
-      { kind: 'missing', engineVersion: '2.1.4' },
+      { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' },
     ],
     [
       {
@@ -385,7 +385,13 @@ it('adds only qualified CLI maintenance beside the original selected engine', as
         v2Support: 'required',
         error: 'TEST missing support',
       },
-      { kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' },
+      {
+        generation: 'v2',
+        kind: 'installed',
+        cliVersion: '2.0.21',
+        engineVersion: '2.1.4',
+        support: 'required',
+      },
     ],
     [
       {
@@ -396,14 +402,20 @@ it('adds only qualified CLI maintenance beside the original selected engine', as
         compatibleV2Version: '2.1.4',
         v2Support: 'ready',
       },
-      { kind: 'installed', cliVersion: '2.3.0', engineVersion: '2.1.4', support: 'ready' },
+      {
+        generation: 'v2',
+        kind: 'installed',
+        cliVersion: '2.3.0',
+        engineVersion: '2.1.4',
+        support: 'ready',
+      },
     ],
   ];
   for (const [stock, maintenance] of cases) {
     f.getReadinessStatus.mockResolvedValueOnce(stock);
     await expect(f.invoke()).resolves.toEqual({
       success: true,
-      data: { ...s.status, v2Maintenance: maintenance },
+      data: { ...s.status, cliMaintenance: maintenance },
     });
   }
   expect(s.read).toHaveBeenCalledTimes(3);
@@ -415,6 +427,52 @@ it('adds only qualified CLI maintenance beside the original selected engine', as
     ['captured-host'],
   ]);
   expect(f.getStatus).not.toHaveBeenCalled();
+  expect(f.install).not.toHaveBeenCalled();
+  expectNoSourceMutation(s.sources);
+});
+
+it('offers the OpenCode V1 install only while the embedded V1 engine has no installed CLI', async () => {
+  const f = statusFixture();
+  const s = sourceFixture();
+  const { engineVersion: _engine, ...v1Summary } = s.summary;
+  (s.sources.current as ReturnType<typeof vi.fn>).mockImplementation(async () => ({
+    ...v1Summary,
+    nativeGeneration: 'v1',
+    configurationCurrent: undefined,
+  }));
+  const v1: OpenCodeRuntimeStatus = {
+    installed: true,
+    source: 'captured-host',
+    state: 'ready',
+    nativeGeneration: 'v1',
+    sourceRevision: s.summary.revision,
+  };
+  s.read.mockResolvedValue(v1);
+  f.getReadinessStatus.mockResolvedValueOnce({
+    installed: false,
+    source: 'missing',
+    state: 'idle',
+  });
+  await expect(f.invoke()).resolves.toEqual({
+    success: true,
+    data: { ...v1, cliMaintenance: { generation: 'v1', kind: 'missing' } },
+  });
+  // An installed PATH CLI is selected through the existing refresh, not offered again.
+  f.getReadinessStatus.mockResolvedValueOnce({
+    installed: true,
+    source: 'path',
+    state: 'ready',
+    version: '1.19.4',
+  });
+  await expect(f.invoke()).resolves.toEqual({ success: true, data: v1 });
+  // A selected V1 CLI already owns its update path.
+  (s.sources.current as ReturnType<typeof vi.fn>).mockImplementation(async () => ({
+    ...v1Summary,
+    nativeGeneration: 'v1',
+    cliVersion: '1.19.4',
+  }));
+  await expect(f.invoke()).resolves.toEqual({ success: true, data: v1 });
+  expect(f.getReadinessStatus).toHaveBeenCalledTimes(2);
   expect(f.install).not.toHaveBeenCalled();
   expectNoSourceMutation(s.sources);
 });

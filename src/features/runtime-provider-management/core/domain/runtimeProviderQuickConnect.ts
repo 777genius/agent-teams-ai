@@ -44,7 +44,17 @@ export function isCapturedOpenCodeV1Runtime(runtimeStatus: OpenCodeRuntimeStatus
     runtimeStatus.engineVersion === undefined &&
     runtimeStatus.v2Support === undefined &&
     runtimeStatus.compatibleV2Version === undefined &&
-    runtimeStatus.v2Maintenance === undefined
+    runtimeStatus.cliMaintenance?.generation !== 'v2'
+  );
+}
+
+/** The embedded V1 engine works, but the installable OpenCode V1 CLI is still absent. */
+export function isOpenCodeV1CliMissing(runtimeStatus: OpenCodeRuntimeStatus | null): boolean {
+  return (
+    isCapturedOpenCodeV1Runtime(runtimeStatus) &&
+    runtimeStatus?.sourceRevision !== undefined &&
+    runtimeStatus.cliMaintenance?.generation === 'v1' &&
+    runtimeStatus.cliMaintenance.kind === 'missing'
   );
 }
 
