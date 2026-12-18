@@ -258,4 +258,47 @@ describe('runProviderPrepareDiagnostics', () => {
       expect(result.capturedTeamReadiness).toBeUndefined();
     });
   });
+
+  describe('Host Create proof', () => {
+    const modelId = 'TEST-provider/local-model';
+    const createdTeamReadiness = {
+      preparationId: 'TEST-preparation',
+      selectionSignature: 'TEST-signature',
+      draftDigest: 'a'.repeat(64),
+      expiresAt: Date.now() + 60_000,
+    };
+    const run = (prepared: TeamProvisioningPrepareResult) => {
+      const prepareProvisioning = vi.fn(async () => prepared);
+      return runProviderPrepareDiagnostics({
+        cwd: '/workspace/test-project',
+        providerId: 'opencode',
+        selectedModelIds: [modelId],
+        prepareProvisioning,
+      }).then((result) => ({ result, prepareProvisioning }));
+    };
+
+    it('ends with the one completed Host check instead of a second deep check', async () => {
+      const { result, prepareProvisioning } = await run({
+        ready: true,
+        message: 'All selected providers are ready.',
+        createdTeamReadiness,
+      });
+      expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+      expect(result.modelResultsById[modelId]?.status).toBe('ready');
+      expect(result.status).toBe('ready');
+      expect(result.createdTeamReadiness).toEqual(createdTeamReadiness);
+    });
+
+    it('keeps a model warning visible next to a Create proof and drops the proof', async () => {
+      const { result, prepareProvisioning } = await run({
+        ready: true,
+        message: '',
+        details: [`Selected model ${modelId} could not be verified. TEST warning.`],
+        createdTeamReadiness,
+      });
+      expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+      expect(result.modelResultsById[modelId]?.status).toBe('notes');
+      expect(result.createdTeamReadiness).toBeUndefined();
+    });
+  });
 });

@@ -10,13 +10,19 @@ type Prepare = (...args: never[]) => Promise<TeamProvisioningPrepareResult>;
 /**
  * A ready captured result with a proof covers every model the call asked about. A line
  * scoped to the model, such as a warning, still decides how that model is shown.
+ *
+ * The Create proof is final in the same way: Main grants it only after the Host completed every
+ * selected model group of the whole draft. A second (deep) call for the same preparation would
+ * only recapture the readiness origin, which the Host refuses against its anchored original.
  */
 export function hasFinalCapturedProof(
   result: TeamProvisioningPrepareResult,
   modelScopedEntries: readonly string[]
 ): boolean {
   return (
-    result.ready && result.capturedTeamReadiness !== undefined && modelScopedEntries.length === 0
+    result.ready &&
+    (result.capturedTeamReadiness !== undefined || result.createdTeamReadiness !== undefined) &&
+    modelScopedEntries.length === 0
   );
 }
 const isLocalTeamToolsNote = (model: ProviderPrepareDiagnosticsModelResult): boolean =>
