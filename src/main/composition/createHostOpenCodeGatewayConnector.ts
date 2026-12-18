@@ -7,11 +7,11 @@ import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 
 /** The existing writer owns generated artifacts in the original Host's private config namespace. */
 export function createHostOpenCodeGatewayConnector(userDataPath: string, fetchImpl?: typeof fetch) {
-  const paths = hostOpenCodeArtifactPaths(userDataPath);
   let instance: OpenCodeLocalProviderConnector | undefined;
   let configHome: string | undefined;
   const ensureConnector = () => {
     if (!instance) {
+      const paths = hostOpenCodeArtifactPaths(userDataPath);
       // Host-only artifacts are created on the first Host operation, never while
       // composing the desktop's ordinary Gateway/legacy runtime.
       mkdirSync(paths.homePath, { recursive: true, mode: 0o700 });
