@@ -10,8 +10,8 @@ import {
   type CreateTeamLaunchPreparationInput,
   createTeamLaunchPreparationInputSchema,
   createTeamLaunchPreparationSnapshotSchema,
-  createTeamLaunchProbeStatusSchema,
   createTeamLaunchSubmitResultSchema,
+  modelProbeWaitingStatusSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 
 import { TeamCreationRefusal } from '../../contracts/creation';
@@ -298,7 +298,7 @@ export class CapturedTeamRegistry {
     guard?: BackendRequestGuard
   ): Promise<boolean> {
     const captured = createTeamLaunchPreparationInputSchema.parse(structuredClone(input));
-    const status = createTeamLaunchProbeStatusSchema.parse(
+    const status = modelProbeWaitingStatusSchema.parse(
       await this.request('team.creation.probe.status', probeCommandId, captured, guard)
     );
     if (status.commandId !== probeCommandId) throw new BackendRoutingError('hold', 'unknown');

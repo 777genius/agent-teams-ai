@@ -2,6 +2,7 @@ import {
   LAUNCH_EVIDENCE_MAX_MS,
   PURPOSE_PROBE_MAX_MS,
 } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+import { modelProbeWaitingStatusSchema } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 
 import type {
   BackendLaunchModelProbe,
@@ -89,16 +90,11 @@ export function projectLaunchModelProbeStatus(
   raw: unknown,
   request: BackendOperationRequest
 ): BackendLaunchModelProbeStatus {
-  if (
-    request.operation !== 'team.launch.probe.status' ||
-    !raw ||
-    typeof raw !== 'object' ||
-    Array.isArray(raw) ||
-    Object.keys(raw).length !== 2
-  )
+  const value =
+    request.operation === 'team.launch.probe.status'
+      ? modelProbeWaitingStatusSchema.safeParse(raw)
+      : undefined;
+  if (!value?.success || value.data.commandId !== request.commandId)
     throw new Error('Invalid launch model probe status');
-  const value = raw as Record<string, unknown>;
-  if (value.commandId !== request.commandId || typeof value.running !== 'boolean')
-    throw new Error('Invalid launch model probe status');
-  return { commandId: request.commandId, running: value.running };
+  return { commandId: request.commandId, running: value.data.running };
 }

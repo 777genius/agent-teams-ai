@@ -162,6 +162,39 @@ describe('captured Create application boundary', () => {
       expect(calls).toEqual(['prepare', 'status', 'probe.read', 'probe.cancel']);
     }
   });
+  it('stops waiting on a status that always answers "running" at the original group deadline', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'] });
+    try {
+      const startedAt = performance.now();
+      const calls: string[] = [];
+      const target: CapturedTeamCreationPort = {
+        prepare: vi.fn(async (action) => {
+          calls.push(action);
+          return snapshot(false);
+        }),
+        status: vi.fn(async () => true),
+        submit: vi.fn(),
+      };
+      const checked = await prepareCreatedHostTeam({
+        target,
+        contextId: 'local',
+        preparationId: 'TEST-preparation',
+        draft,
+        guard: { isCurrent: () => true },
+        wait: async () => {
+          vi.advanceTimersByTime(5_000);
+          if (performance.now() - startedAt > 2 * READINESS_EPOCH_MAX_MS)
+            throw new Error('TEST waiting outlived every deadline');
+        },
+      });
+      expect(checked).toMatchObject({ ready: false, message: expect.stringContaining('timed out') });
+      // The group request budget ends the wait, not the sanity cap of the whole flow.
+      expect(performance.now() - startedAt).toBeLessThanOrEqual(READINESS_EPOCH_MAX_MS + 5_000);
+      expect(calls).toEqual(['prepare', 'probe.read', 'probe.cancel']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('returns finite scoped proof only for the completed original draft and refuses edited submit before effects', async () => {
     const target: CapturedTeamCreationPort = {
       prepare: vi.fn(async (action) => snapshot(action !== 'prepare')),

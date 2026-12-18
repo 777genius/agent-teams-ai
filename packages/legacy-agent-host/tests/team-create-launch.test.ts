@@ -725,6 +725,10 @@ test('a waiting Create status observes only the running original group and re-ve
     const changed = structuredClone(f.input);
     changed.draft.savedSettings.prompt = 'TEST-foreign-intent';
     assert.throws(() => f.coordinator.status(commandId, changed), { code: 'conflict' });
+    // The status admits only a creation context this Host profile serves, like the full read.
+    const foreign = structuredClone(f.input);
+    foreign.draft.contextId = 'TEST-foreign-context';
+    assert.throws(() => f.coordinator.status(commandId, foreign), { code: 'forbidden' });
     await f.green();
     // A finished original is never "running"; only the full read reports its outcome.
     assert.deepEqual(f.coordinator.status(commandId, f.input), { commandId, running: false });
