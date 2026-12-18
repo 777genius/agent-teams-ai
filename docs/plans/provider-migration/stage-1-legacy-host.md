@@ -51,7 +51,16 @@ Host-режиме, импорт остановленной legacy-команды
 `importStoppedLegacyTeam`) и весь режим с флагом. Если в Host-режиме
 legacy-команда ещё жива или импорт отказал с `native-custody-unverified`,
 диалог Launch просит остановить команду или перезапустить приложение с
-`AGENT_TEAMS_BACKEND=legacy` и ничего не запускает. Прогоны Install/Update/Repair
+`AGENT_TEAMS_BACKEND=legacy` и ничего не запускает. Для команды, остановленной
+более ранней версией приложения (есть маркеры Stop, нет in-session доказательства
+освобождения), импорт применяет холодное доказательство
+`LegacyColdCustodyRelease`: только чтение файлов и таблицы процессов, hold при
+любом живом записанном pid без доказанного старта после Stop, процессе с именем
+или каталогом команды в argv/cwd, OpenCode serve старше Stop у команды с
+OpenCode-лентами, другом экземпляре приложения, непроверенном WorkSync и на
+Windows. Запись `stop-cold-custody-release.json` закрывает legacy Launch;
+отказанный до отправки импорт снимает свою запись, импорт с неизвестным исходом
+её сохраняет. Ручной выход описан в README agent-backend. Прогоны Install/Update/Repair
 источников OpenCode V1/V2 перенесены в Host-only job «Host OpenCode V1 and V2
 source selection Desktop» (`opencode-source-selection-desktop`), от которого
 зависит Full qualification. Открытый ниже parity gap «retained Launch для
