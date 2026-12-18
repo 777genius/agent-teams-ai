@@ -42,7 +42,7 @@ import { createHostServer } from '../index.js';
 import { captureTeamHostSourceInstallation, installRuntimeSourceAuthority } from './readProfile.js';
 import type { HostSourceInstallation } from './readProfile.js';
 import { TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../contracts.js';
-import { TeamOwnerError } from '../team/contracts.js';
+import { AUTONOMOUS_GOAL_MAX_ATTEMPTS, TeamOwnerError } from '../team/contracts.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { RuntimeTeamCoordinator } from './RuntimeTeamCoordinator.js';
@@ -462,9 +462,9 @@ export function createTeamHost(
               .strictObject({
                 goalId: id,
                 expectedRevision: z.number().int().positive(),
-                action: z.enum(['stop', 'resume', 'extend']),
+                action: z.enum(['stop', 'resume', 'extend', 'close']),
                 deadlineAt: z.string().optional(),
-                attemptLimit: z.number().int().min(1).max(1000).optional(),
+                attemptLimit: z.number().int().min(1).max(AUTONOMOUS_GOAL_MAX_ATTEMPTS).optional(),
               })
               .parse(input.payload);
             const control = {

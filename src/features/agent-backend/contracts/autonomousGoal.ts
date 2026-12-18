@@ -1,3 +1,7 @@
+import {
+  AUTONOMOUS_GOAL_MAX_ATTEMPTS,
+  AUTONOMOUS_GOAL_MAX_HOURS,
+} from '@agent-teams/legacy-agent-host/team/contracts';
 import { z } from 'zod';
 
 import type {
@@ -8,6 +12,7 @@ import type {
 
 /** Human opt-in only. The Host derives objective identity and authority from the original message. */
 export type { AutonomousGoalOptions, AutonomousGoalStatus };
+export { AUTONOMOUS_GOAL_MAX_ATTEMPTS, AUTONOMOUS_GOAL_MAX_HOURS };
 export type AutonomousGoalControl = Omit<GoalControl, 'commandId'>;
 
 export const DEFAULT_AUTONOMOUS_GOAL_OPTIONS: Readonly<AutonomousGoalOptions> = {
@@ -20,16 +25,16 @@ const text = (max = 256) =>
   z.string().refine((value) => value.length <= max && !!value.trim() && !value.includes('\0'));
 const date = text(64).refine((value) => Number.isFinite(Date.parse(value)));
 const optionsSchema = z.object({
-  durationHours: integer(1, 24),
-  maxAttempts: integer(1, 1000),
+  durationHours: integer(1, AUTONOMOUS_GOAL_MAX_HOURS),
+  maxAttempts: integer(1, AUTONOMOUS_GOAL_MAX_ATTEMPTS),
 });
 const controlSchema = z
   .object({
     goalId: text(),
     expectedRevision: integer(1),
-    action: z.enum(['stop', 'resume', 'extend']),
+    action: z.enum(['stop', 'resume', 'extend', 'close']),
     deadlineAt: date.optional(),
-    attemptLimit: integer(1, 1000).optional(),
+    attemptLimit: integer(1, AUTONOMOUS_GOAL_MAX_ATTEMPTS).optional(),
   })
   .refine(
     (value) => (value.action === 'extend') === Boolean(value.deadlineAt ?? value.attemptLimit),
@@ -44,12 +49,13 @@ const statusSchema = z
     }),
     startedAt: date,
     deadlineAt: date,
-    attemptLimit: integer(1, 1000),
-    attemptsUsed: integer(0, 1000),
+    attemptLimit: integer(1, AUTONOMOUS_GOAL_MAX_ATTEMPTS),
+    attemptsUsed: integer(0, AUTONOMOUS_GOAL_MAX_ATTEMPTS),
     reason: text(512).optional(),
     resultMessageId: text().optional(),
     published: z.boolean().optional(),
     canResume: z.boolean().optional(),
+    closed: z.boolean().optional(),
   })
   .refine((value) => value.attemptsUsed <= value.attemptLimit, 'Invalid goal limit');
 
