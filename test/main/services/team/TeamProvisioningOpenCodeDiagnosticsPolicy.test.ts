@@ -287,6 +287,29 @@ describe('TeamProvisioningOpenCodeDiagnosticsPolicy', () => {
     expect(isOpenCodeModelPrepareBusyDeferred(prepare, 'OpenCode session status busy')).toBe(false);
   });
 
+  it('prefers the readiness blocking reason over informational readiness diagnostics', () => {
+    const prepare = {
+      ok: false,
+      providerId: 'opencode',
+      reason: 'model_unavailable',
+      retryable: true,
+      diagnostics: [
+        'Source availability is verified by the selected model execution probe.',
+        'Execution probe deadline expired before the model answered',
+      ],
+      blockingReasons: ['Execution probe deadline expired before the model answered'],
+      warnings: [],
+    } satisfies Extract<TeamRuntimePrepareResult, { ok: false }>;
+    expect(selectOpenCodeModelPreparePrimaryReason(prepare)).toBe(
+      'Execution probe deadline expired before the model answered'
+    );
+
+    // Without blocking reasons the first diagnostic remains the fallback.
+    expect(selectOpenCodeModelPreparePrimaryReason({ ...prepare, blockingReasons: undefined })).toBe(
+      'Source availability is verified by the selected model execution probe.'
+    );
+  });
+
   it('defers retryable busy prepare failures without hiding model verification timeouts', () => {
     const busyPrepare = {
       ok: false,

@@ -119,6 +119,12 @@ export interface TeamRuntimePrepareFailure {
   diagnostics: string[];
   warnings: string[];
   retryable: boolean;
+  /**
+   * The concrete reasons the readiness gate refused the launch (for example the
+   * execution probe outcome). `diagnostics` also carries informational notes, so
+   * callers choosing a user-facing reason must prefer these entries.
+   */
+  blockingReasons?: string[];
   supportDiagnostics?: TeamProvisioningSupportDiagnostic[];
   failureCode?: OpenCodeRuntimeFailureCode;
 }
