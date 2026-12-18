@@ -1284,11 +1284,30 @@ test('a synchronous OpenCode observation keeps physical profile proof reads at i
     assert.equal(context.isCurrent(), false, 'restored bytes cannot revive an observed lost Header');
   });
 
-test('one OpenCode preparation check acquires the Team authority lock once for all of its Team fences',
+test('one OpenCode preparation check takes the Team authority lock three times, never before its member lock',
   { timeout: 30000 }, async t => {
     // Each Team fence of one synchronous check stays a physical boundary of its own (namespace
     // identities, verification frame); only the lock acquisition and its full census are shared.
+    // The Team part of the check holds the lock outside any member lock, the readiness read is one
+    // Team fence of its own and the Runtime part holds the lock inside its member fence. A member
+    // lock is never requested under a Team lock taken outside it.
     let fences = 0, measured: Record<'step' | 'member', ReturnType<typeof count>> | undefined;
+    let memberDepth = 0, memberFences = 0;
+    const teamLocks: number[] = [], inversions: string[] = [];
+    const memberFenced = FileRuntimeStore.prototype.fenced;
+    t.mock.method(FileRuntimeStore.prototype, 'fenced', function <T>(
+      this: FileRuntimeStore, ...args: Parameters<typeof memberFenced>
+    ): T {
+      if (teamLocks.some(depth => depth === memberDepth)) inversions.push('member lock under a Team lock');
+      memberDepth++;
+      memberFences++;
+      try { return memberFenced.apply(this, args) as T; } finally { memberDepth--; }
+    });
+    const hold = TeamOwnerStore.prototype.holdAuthority;
+    t.mock.method(TeamOwnerStore.prototype, 'holdAuthority', function <T>(this: TeamOwnerStore, run: () => T): T {
+      teamLocks.push(memberDepth);
+      try { return hold.call(this, run) as T; } finally { teamLocks.pop(); }
+    });
     const count = (check: () => void) => {
       const before = { fences, ...teamAuthorityCounters() };
       check();
@@ -1298,7 +1317,8 @@ test('one OpenCode preparation check acquires the Team authority lock once for a
     const fenced = TeamOwnerStore.prototype.fenced;
     t.mock.method(TeamOwnerStore.prototype, 'fenced', function <T>(this: TeamOwnerStore, action: () => T): T {
       fences++;
-      return fenced.call(this, action) as T;
+      teamLocks.push(memberDepth);
+      try { return fenced.call(this, action) as T; } finally { teamLocks.pop(); }
     });
     const prepare = PreparedOpenCodeV2MemberBinding.prepare;
     t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
@@ -1314,9 +1334,11 @@ test('one OpenCode preparation check acquires the Team authority lock once for a
     assert.equal(opened.ok, true, JSON.stringify(opened));
     assert.ok(measured, 'the preparation step was measured');
     t.diagnostic('authority check: ' + JSON.stringify(measured));
+    assert.ok(memberFences > 0, 'the Runtime member fence was observed');
+    assert.deepEqual(inversions, [], 'member -> Team lock order');
     assert.ok(measured.step.fences >= 10, 'a preparation step still opens each of its Team fences');
-    assert.equal(measured.step.locks, 1, 'all Team fences of one preparation step share one lock');
-    assert.equal(measured.step.scans, 2, 'one census and one locked owner rescan per step');
+    assert.equal(measured.step.locks, 3, 'Team part, readiness read and member-fenced Runtime part');
+    assert.equal(measured.step.scans, 6, 'one census and one locked owner rescan per acquisition');
     assert.ok(measured.member.fences >= 2, 'a member check opens its profile and authority fences');
     assert.equal(measured.member.locks, 1, 'the member check shares one lock');
     assert.equal(measured.member.scans, 2);

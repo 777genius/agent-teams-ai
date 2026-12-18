@@ -3,6 +3,7 @@ import { RuntimeOwnerError } from './contracts.js';
 import { normalizeBinding, runtimeDigest } from './identity.js';
 import { normalizeOpenConfig } from './sessionState.js';
 import { prepareSessionOpen, openFreshRuntimeMemberSession } from './prepareSessionOpen.js';
+import { registerMemberCheckWrap, runMemberCheck } from './memberCheckWrap.js';
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
 import type { CheckpointCoordinator } from './CheckpointCoordinator.js';
 import type { CheckpointPayload, RestoreSessionRequest } from './checkpointContracts.js';
@@ -593,6 +594,7 @@ export class RuntimeOpenPreparation {
       const prepared = prepare?.call(this.options.driverFactory, config, {
         binding: structuredClone(binding),
         assertCurrent: pending.assertCurrent,
+        wrapMemberCheck: (wrap) => registerMemberCheckWrap(pending, wrap),
         retainSettlement: (dependency) => {
           if (pending.preparationDone) throw new RuntimeOwnerError('hold');
           pending.dependencies.add(dependency);
@@ -644,7 +646,9 @@ export class RuntimeOpenPreparation {
     attempt?: LaunchAttemptPair
   ): LaunchAttemptPhase | undefined {
     if (pending.commitTransaction) return this.check(pending, pending.commitTransaction, attempt);
-    return this.options.store.fenced(pending.binding, (tx) => this.check(pending, tx, attempt));
+    return this.options.store.fenced(pending.binding, (tx) =>
+      runMemberCheck(pending, () => this.check(pending, tx, attempt))
+    );
   }
 
   private check(
