@@ -1,10 +1,10 @@
 /**
- * One original check with explicit verification regions, for the retained Windows launcher
- * preparation in Main.
+ * One original check with explicit verification regions, for the retained Windows proof
+ * preparations in Main: a launcher source selection and a runtime source publication.
  *
- * Its guards nest: every Host history read calls its writer guard several times, and that guard is
- * itself the whole Main material check, which reads the history again with the profile check as its
- * own writer guard. Checked call by call, one source preparation read the captured profile
+ * Their guards nest: every Host history read calls its writer guard several times, and that guard
+ * is itself a whole Main original check, which reads the history again with the profile check as
+ * its own writer guard. Checked call by call, one proof preparation read the captured profile
  * thousands of times and blocked the Main event loop for seconds. Inside one region instead:
  * - the first call checks physically and only its success opens the region verdict;
  * - later calls inside the same region skip the check entirely (no I/O and no in-memory
