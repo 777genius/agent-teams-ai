@@ -6,6 +6,7 @@ import { readProviderAuthMethods } from './readProviderAuthMethods.js';
 import type { OpenCodeManagementClient } from './OpenCodeManagementHost.js';
 import type { ProviderManagementCatalog } from '../../management/contracts.js';
 
+const BUILT_IN_PROVIDER_ID = 'opencode';
 const row = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new OpenCodeManagementError('unavailable');
@@ -28,7 +29,46 @@ const variants = (value: unknown): readonly string[] => {
   });
 };
 
-/** Drop provider options, credential values and unknown extensions before leaving Host. */
+const readModel = (
+  modelId: string,
+  raw: unknown
+): ProviderManagementCatalog['providers'][number]['models'][number] => {
+  const model = row(raw),
+    limit = model.limit === undefined ? {} : row(model.limit);
+  const cost = model.cost === undefined ? {} : row(model.cost);
+  const costsKnown = ['input', 'output'].every(
+    (key) => typeof cost[key] === 'number' && Number.isFinite(cost[key]) && Number(cost[key]) >= 0
+  );
+  return {
+    modelId: text(modelId),
+    displayName: text(model.name ?? modelId),
+    contextTokens: positive(limit.context),
+    outputTokens: positive(limit.output),
+    free: costsKnown ? cost.input === 0 && cost.output === 0 : null,
+    declaredInputModalities: readOpenCodeInputModalities(model),
+    ...(model.variants === undefined ? {} : { variants: variants(model.variants) }),
+  };
+};
+/** Usable sources list models in the status catalog; other directory rows keep only their count. */
+const isUsableModelSource = (
+  providerId: string,
+  access: { connected: boolean; configured: boolean; configuredAuthless: boolean }
+): boolean =>
+  access.connected ||
+  access.configured ||
+  access.configuredAuthless ||
+  providerId === BUILT_IN_PROVIDER_ID;
+
+/**
+ * Drop provider options, credential values and unknown extensions before leaving Host.
+ *
+ * `/provider` lists the whole provider directory (327 providers and 9 853 models on
+ * OpenCode 1.19.4), so every provider keeps its row and model count, but `includeModels`
+ * returns models only for usable sources: connected, configured, configured authless and
+ * the built-in `opencode` provider. This matches the model list the CLI runtime showed
+ * (`opencode models` over connected providers). An explicit provider read returns all of
+ * that provider's models.
+ */
 export async function readOpenCodeCatalog(
   client: OpenCodeManagementClient,
   binding: Pick<ProviderManagementCatalog, 'profileId' | 'configRevision'>,
@@ -61,27 +101,24 @@ export async function readOpenCodeCatalog(
   for (const [providerId, entry] of entries) {
     if (selectedProviderId !== undefined && providerId !== selectedProviderId) continue;
     const nativeModels = Object.entries(entry.models ?? {});
-    const models = (selectedProviderId === undefined && !includeModels ? [] : nativeModels).map(
-      ([modelId, raw]) => {
-        if (++modelCount > 4096) throw new OpenCodeManagementError('unavailable');
-        const model = row(raw),
-          limit = model.limit === undefined ? {} : row(model.limit);
-        const cost = model.cost === undefined ? {} : row(model.cost);
-        const costsKnown = ['input', 'output'].every(
-          (key) =>
-            typeof cost[key] === 'number' && Number.isFinite(cost[key]) && Number(cost[key]) >= 0
-        );
-        return {
-          modelId: text(modelId),
-          displayName: text(model.name ?? modelId),
-          contextTokens: positive(limit.context),
-          outputTokens: positive(limit.output),
-          free: costsKnown ? cost.input === 0 && cost.output === 0 : null,
-          declaredInputModalities: readOpenCodeInputModalities(model),
-          ...(model.variants === undefined ? {} : { variants: variants(model.variants) }),
-        };
-      }
-    );
+    const isConnected = connected.has(providerId);
+    const isConfigured = configuredIds.has(providerId);
+    const configuredAuthless =
+      isConfiguredAuthless(entry) ||
+      (Object.hasOwn(nativeConfigProviders, providerId) &&
+        isConfiguredAuthless({ ...row(nativeConfigProviders[providerId]), id: providerId }));
+    const listsModels =
+      selectedProviderId !== undefined ||
+      (includeModels &&
+        isUsableModelSource(providerId, {
+          connected: isConnected,
+          configured: isConfigured,
+          configuredAuthless,
+        }));
+    const models = (listsModels ? nativeModels : []).map(([modelId, raw]) => {
+      if (++modelCount > 4096) throw new OpenCodeManagementError('unavailable');
+      return readModel(modelId, raw);
+    });
     const methods = auth[providerId] ?? [];
     if (!Array.isArray(methods)) throw new OpenCodeManagementError('unavailable');
     const authMethods: ('api' | 'oauth')[] = [
@@ -101,12 +138,9 @@ export async function readOpenCodeCatalog(
         entry.source === 'config'
           ? entry.source
           : null,
-      connected: connected.has(providerId),
-      configured: configuredIds.has(providerId),
-      configuredAuthless:
-        isConfiguredAuthless(entry) ||
-        (Object.hasOwn(nativeConfigProviders, providerId) &&
-          isConfiguredAuthless({ ...row(nativeConfigProviders[providerId]), id: providerId })),
+      connected: isConnected,
+      configured: isConfigured,
+      configuredAuthless,
       modelCount: nativeModels.length,
       defaultModelId:
         native.default?.[providerId] === undefined ? null : text(native.default[providerId]),
