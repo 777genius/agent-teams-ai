@@ -478,7 +478,9 @@ export function prepareRuntimeOpenCodeMember(
       target,
       isCurrent: current,
       assertOperationOriginal: assertPreparationCurrent,
-      ...(originalProfile.nativeGeneration !== 'v2' ? { withAccountRead: observe } : {}),
+      // V1 and V2: the synchronous account, credential and configuration reads each call this
+      // owner check from every nested source check; one observation brackets each such read.
+      withAccountRead: observe,
       ...(originalProbe?.localModelReadinessOrigin
         ? { capturedOrigin: originalProbe.localModelReadinessOrigin }
         : {}),

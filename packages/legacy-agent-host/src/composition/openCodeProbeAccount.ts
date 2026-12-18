@@ -214,7 +214,7 @@ export async function prepareOpenCodeProbeAccount(options: {
   target: PreparedManagementTarget;
   isCurrent(): boolean;
   assertOperationOriginal(): void;
-  /** V1 only: the owning Runtime brackets a synchronous, read-only account observation. */
+  /** The owning Runtime brackets a synchronous, read-only account observation (V1 and V2). */
   withAccountRead?: <T>(read: () => T) => T;
   original?: Readonly<StoredModelProbe>;
   capturedOrigin?: StoredModelProbe['localModelReadinessOrigin'];
@@ -237,7 +237,6 @@ export async function prepareOpenCodeProbeAccount(options: {
   } = options;
   if (options.inputMode && options.configurationPurpose) held();
   const withAccountRead = options.withAccountRead;
-  if (withAccountRead && profile.nativeGeneration === 'v2') held();
   let readingAccount = false;
   const readAccount = <T>(read: () => T): T => {
     if (!withAccountRead || readingAccount) return read();
@@ -310,7 +309,10 @@ export async function prepareOpenCodeProbeAccount(options: {
   check();
   let auth = options.preparedAuth;
   if (profile.nativeGeneration === 'v2') {
-    const raw = new OpenCodeV2CredentialScope(profile, input.providerId, isCurrent).capture();
+    // A synchronous read of the native auth file: its nested owner checks share one bracket.
+    const raw = readAccount(() =>
+      new OpenCodeV2CredentialScope(profile, input.providerId, isCurrent).capture()
+    );
     if (auth) {
       if (
         !PreparedOpenCodeV2Credential.is(auth) ||
