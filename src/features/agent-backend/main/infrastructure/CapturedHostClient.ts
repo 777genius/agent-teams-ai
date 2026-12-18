@@ -110,7 +110,7 @@ export class CapturedHostClient {
   private diagnosticTail = Buffer.alloc(0);
   private readonly retainCloseDiagnostic = createCapturedHostDiagnostics(() => this.child?.pid);
   private readonly exitObserver = createCapturedHostExitObserver();
-  private readonly failTransport = (): void =>
+  private readonly failClosed = (): void =>
     this.fail(new HostClientError('transport-closed', 'unknown'));
 
   constructor(
@@ -170,12 +170,12 @@ export class CapturedHostClient {
           resolve();
         });
       });
-      child.once('error', this.failTransport);
-      observeLinuxChildLaunchFailure(child, this.failTransport);
-      child.stdin.on('error', this.failTransport);
-      child.stdout.on('error', this.failTransport);
+      child.once('error', this.failClosed);
+      observeLinuxChildLaunchFailure(child, this.failClosed);
+      child.stdin.on('error', this.failClosed);
+      child.stdout.on('error', this.failClosed);
       child.stdout.on('data', (chunk: Buffer) => this.decode(chunk));
-      child.stdout.once('end', this.failTransport);
+      child.stdout.once('end', this.failClosed);
       child.stderr.on('error', () => {
         /* Diagnostics never determine command outcomes. */
       });
@@ -358,7 +358,7 @@ export class CapturedHostClient {
       return false;
     }
     // One rule with the Host writer: a stall is no write progress in Main's responsive time.
-    this.writeStall ??= watchWriteStall(child.stdin, this.profile.writeTimeoutMs, this.failTransport);
+    this.writeStall ??= watchWriteStall(child.stdin, this.profile.writeTimeoutMs, this.failClosed);
     this.writeStall.observe(false);
     return true;
   }
