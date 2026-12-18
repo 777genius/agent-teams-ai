@@ -17,6 +17,8 @@ describe('captured Host exit observer', () => {
     exit.stderr(
       Buffer.from(`provider said --api-key sk-TESTsecretvalue0123456789 for ${teamId}\n`)
     );
+    exit.stderr(Buffer.from('at read (/Users/TESTperson/work/app/main.js:1:2)\n'));
+    exit.stderr(Buffer.from('open C:\\Users\\TESTperson\\AppData\\x.json failed\n'));
     exit.stderr(
       Buffer.from('legacy-agent-host: host-closed {"reason":"write_timeout","cleanup":"comp')
     );
@@ -49,6 +51,18 @@ describe('captured Host exit observer', () => {
     const serialized = JSON.stringify(fields);
     expect(serialized).not.toContain('sk-TESTsecret');
     expect(serialized).not.toContain(teamId);
+    expect(serialized).not.toContain('TESTperson');
+  });
+
+  it('records a Desktop-escalated kill after a requested shutdown as expected', () => {
+    const { logger, exit } = observer();
+    exit.shutdownRequested();
+    exit.failed('transport-closed');
+    exit.closed(null, 'SIGKILL', 7);
+    expect(logger.diagnostic).toHaveBeenCalledWith(
+      'Captured Host exited',
+      expect.objectContaining({ code: null, signal: 'SIGKILL' })
+    );
   });
 
   it('records a requested clean shutdown as expected even after its stream closure', () => {

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { realpathSync } from 'node:fs';
-import { PassThrough } from 'node:stream';
-import { test } from 'node:test';
+import { PassThrough, type Writable } from 'node:stream';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -18,58 +18,115 @@ import { HostOutput } from '../dist/output.js';
 import type { HostCloseReason, HostTransportFailure } from '../dist/contracts.js';
 
 const nodeExecutable = realpathSync(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath);
-const FRAME_BYTES = 900_000; // Larger than any OS pipe buffer, so the write completes asynchronously.
+// Larger than any OS pipe buffer, so each frame drains over many event-loop turns.
+const FRAME_BYTES = 2_000_000;
+const LIMITS = {
+  ...DEFAULT_HOST_LIMITS,
+  maxFrameBytes: 4 * 1024 * 1024,
+  maxPriorityBytes: 8 * 1024 * 1024,
+};
 
 function blockEventLoop(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function reader(script: string) {
-  const child = spawn(nodeExecutable, ['-e', script], { stdio: ['pipe', 'pipe', 'ignore'] });
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+/** TEST stdout reader that reports `ready` before any frame and `drained` after a whole frame. */
+function reader(t: TestContext, draining: boolean) {
+  const script = draining
+    ? `let n = 0; process.stdin.on('data', (c) => { n += c.length; if (n > ${FRAME_BYTES}) process.stdout.write('drained\\n'); });`
+    : 'setInterval(() => {}, 1000);';
+  const child = spawn(nodeExecutable, ['-e', `process.stdout.write('ready\\n'); ${script}`], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  t.after(() => child.kill());
   child.stdin.on('error', () => {}); // The killed TEST reader may close a still-pending write.
-  return { child, done: once(child.stdout, 'data') };
+  let said = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (said += chunk));
+  const heard = (word: string) => () => said.includes(`${word}\n`);
+  return { child, ready: heard('ready'), drained: heard('drained') };
 }
 
-test('a blocked Host event loop is not charged to a reader that keeps draining stdout', async (t) => {
-  const { child, done } = reader(
-    `let n = 0; process.stdin.on('data', c => { n += c.length; if (n > ${FRAME_BYTES}) process.stdout.write('drained'); });`
-  );
-  t.after(() => child.kill());
+async function until(done: () => boolean, ms: number, step: () => Promise<unknown>) {
+  const started = performance.now();
+  while (!done() && performance.now() - started < ms) await step();
+}
+
+function hostOutput(stdin: Writable, writeTimeoutMs: number) {
   const failures: (HostCloseReason | HostTransportFailure)[] = [];
-  const output = new HostOutput(
-    child.stdin,
-    { ...DEFAULT_HOST_LIMITS, writeTimeoutMs: 200 },
-    (reason, failure) => failures.push(failure ?? reason)
+  const output = new HostOutput(stdin, { ...LIMITS, writeTimeoutMs }, (reason, failure) =>
+    failures.push(failure ?? reason)
   );
-  assert.equal(
-    output.sendPriority({ jsonrpc: '2.0', id: 1, result: 'x'.repeat(FRAME_BYTES) }),
-    true
-  );
+  const send = () =>
+    assert.equal(
+      output.sendPriority({ jsonrpc: '2.0', id: 1, result: 'x'.repeat(FRAME_BYTES) }),
+      true
+    );
+  return { failures, output, send };
+}
+
+const sleep = (ms: number) => () => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('a long Host event-loop block is not charged to a reader that keeps draining', async (t) => {
+  const { child, ready, drained } = reader(t, true);
+  await until(ready, 30_000, sleep(10));
+  const { failures, output, send } = hostOutput(child.stdin, 2000);
+  send();
   // Synchronous durable I/O on slow storage: libuv cannot write while our own loop is blocked.
-  blockEventLoop(600);
-  await done;
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  blockEventLoop(6000);
+  await until(drained, 30_000, sleep(10));
+  assert.ok(drained(), 'the TEST reader drained the whole frame');
   assert.deepEqual(failures, [], 'the Host must not close itself for its own event-loop stall');
   output.stop();
 });
 
-test('a reader that stops draining still closes the Host with a named stall diagnostic', async (t) => {
-  const { child } = reader('setInterval(() => {}, 1000);');
-  t.after(() => child.kill());
-  const failures: (HostCloseReason | HostTransportFailure)[] = [];
-  const output = new HostOutput(
-    child.stdin,
-    { ...DEFAULT_HOST_LIMITS, writeTimeoutMs: 200 },
-    (reason, failure) => failures.push(failure ?? reason)
+test('a series of short Host blocks never closes a reader that keeps draining', async (t) => {
+  const { child, ready, drained } = reader(t, true);
+  await until(ready, 30_000, sleep(10));
+  const { failures, output, send } = hostOutput(child.stdin, 1200);
+  send();
+  // Every turn blocks almost a whole stall check; only write progress tells a live reader apart.
+  await until(
+    () => drained() || failures.length > 0,
+    60_000,
+    async () => {
+      blockEventLoop(150);
+      await turn();
+    }
   );
-  output.sendPriority({ jsonrpc: '2.0', id: 1, result: 'x'.repeat(FRAME_BYTES) });
-  const started = performance.now();
-  while (!failures.length && performance.now() - started < 5000)
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(failures, [], 'a draining reader must never be treated as stalled');
+  assert.ok(drained(), 'the TEST reader drained the whole frame');
+  output.stop();
+});
+
+test('a reader that never reads still closes the Host with a named stall diagnostic', async (t) => {
+  const { child, ready } = reader(t, false);
+  await until(ready, 30_000, sleep(10));
+  const { failures, output, send } = hostOutput(child.stdin, 1000);
+  send();
+  await until(() => failures.length > 0, 30_000, sleep(20));
   const [failure] = failures as HostTransportFailure[];
   assert.equal(failure?.reason, 'write_timeout');
   assert.equal(failure.cause, 'reader-stalled');
-  assert.ok(failure.frameBytes! > FRAME_BYTES && failure.stalledMs! >= 200);
+  assert.ok(failure.frameBytes! > FRAME_BYTES && failure.stalledMs! >= 1000);
+  output.stop();
+});
+
+test('a reader that never reads still closes the Host across repeated Host blocks', async (t) => {
+  const { child, ready } = reader(t, false);
+  await until(ready, 30_000, sleep(10));
+  const { failures, output, send } = hostOutput(child.stdin, 1000);
+  send();
+  await until(
+    () => failures.length > 0,
+    60_000,
+    async () => {
+      blockEventLoop(600);
+      await turn();
+    }
+  );
+  assert.equal((failures[0] as HostTransportFailure | undefined)?.cause, 'reader-stalled');
   output.stop();
 });
 
