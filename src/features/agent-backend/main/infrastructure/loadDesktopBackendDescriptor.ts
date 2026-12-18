@@ -8,6 +8,8 @@ import {
 
 import { BackendRoutingError, ownerKey } from '../application/backendBinding';
 
+import { timeMainPhase } from './capturedHostMainTiming';
+
 import type { CapturedHostClientOptions } from './CapturedHostClientState';
 import type {
   CapturedHostOwner,
@@ -97,7 +99,10 @@ export class RetainedDesktopBackendDescriptor {
 }
 
 const readActualOwnerOriginal = RetainedDesktopBackendDescriptor.prototype.ownerOriginal;
-const assertActualDescriptor = RetainedDesktopBackendDescriptor.prototype.assertCurrent;
+const assertActualDescriptor = timeMainPhase(
+  'descriptor-check',
+  RetainedDesktopBackendDescriptor.prototype.assertCurrent
+);
 
 /** Consume the actual private holder, never an overridable callback-shaped issuer. */
 export function readRetainedDesktopOwnerOriginal(

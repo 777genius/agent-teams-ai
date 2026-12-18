@@ -1100,7 +1100,8 @@ describe('bounded owned process protocol', () => {
     };
     try {
       write();
-      verifyStagedBroker(path, 'x64');
+      // The returned digest is of the exact verified bytes; callers compare it to their capture.
+      expect(verifyStagedBroker(path, 'x64')).toBe(manifest.sha256);
       expect(() => verifyStagedBroker(path, 'arm64')).toThrow('manifest');
       write({ ...manifest, protocol: 2 });
       expect(() => verifyStagedBroker(path, 'x64')).toThrow('manifest');

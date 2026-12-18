@@ -7,6 +7,7 @@ import { selectRuntimeSourceSeed, runtimeSourceNativeIdentityMatches } from './r
 import { runtimeSourceManagementProfile, summarizeRuntimeSource } from './runtimeRecipe.js';
 import { hostLauncherSourceSelectionSchema, runtimeSourceProcessOriginSchema } from './runtimeSourceProcessOrigin.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
+import { passCheck, verificationInterval } from '../adapters/fs/verificationPass.js';
 import type { FileRuntimeSourceIndex } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeed.js';
@@ -125,7 +126,8 @@ export function captureManagementRuntimeSourceLauncherSelection(
       (record && !isDeepStrictEqual(selectRuntimeSourceSeed(hostProfile, record.grant, true), seed))
     ) sourcePreparationHeld();
   };
-  const stable = () => {
+  // One stable verdict per verification pass; outside a pass every call observes again.
+  const stable = (): void => passCheck(stable, () => {
     if (lost) sourcePreparationHeld();
     try {
       history.assertCurrent();
@@ -137,7 +139,7 @@ export function captureManagementRuntimeSourceLauncherSelection(
       lost = true;
       throw error;
     }
-  };
+  });
   const materialOriginal = () => {
     if (!readingMaterial) return stable();
     try { rawCurrent(); }
@@ -217,21 +219,23 @@ export function captureManagementRuntimeSourceLauncherSelection(
             })
           : undefined;
         const originalOrigin = structuredClone(processOrigin);
-        const assertCurrent = () => {
+        const assertCurrent = (): void => passCheck(assertCurrent, () => {
           completedMaterialCurrent();
           if (
             !isDeepStrictEqual(profile, originalProfile) ||
             !isDeepStrictEqual(processOrigin, originalOrigin)
           )
             sourcePreparationHeld();
-        };
+        });
         current();
         assertCurrent();
         return Object.freeze({ profile, processOrigin, assertCurrent });
       },
       () => {
+        // The operation callback is foreign: the closing check observes the originals again.
         stable();
         assertOperation();
+        verificationInterval();
         stable();
       }
     );

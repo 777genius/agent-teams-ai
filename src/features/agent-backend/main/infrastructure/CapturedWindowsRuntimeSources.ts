@@ -27,6 +27,8 @@ import {
   runtimeSourcePublishInputSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
+import { startMainSelectionTiming, timeMainPhase } from './capturedHostMainTiming';
+import { createOriginalRegionCheck } from './capturedOriginalRegionCheck';
 import {
   matchesWindowsSourceAssociation,
   matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
@@ -54,7 +56,6 @@ import type {
   HostLauncherSourceSelection,
   NativeProcessProfile,
   ResolvedLaunchSpec,
-  RetainedWindowsCustody,
   RuntimeSourceProcessContext,
   RuntimeSourceProcessOrigin,
 } from '@agent-teams/legacy-agent-host/owned-process';
@@ -132,40 +133,6 @@ function unavailable(): never {
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const specDigest = (spec: ResolvedLaunchSpec) =>
   createHash('sha256').update(encodeLaunch(spec)).digest('hex');
-const owners = new WeakMap<RetainedWindowsCustody, CapturedWindowsRuntimeSources>();
-
-/** Main-only lifetime sidecar; neither a renderer nor the replaceable Host can add an admission. */
-export function bindMainWindowsRuntimeSources(
-  owner: RetainedWindowsCustody,
-  source: CapturedWindowsRuntimeSources
-): void {
-  if (owners.has(owner)) unavailable();
-  owners.set(owner, source);
-}
-export function prepareMainWindowsRuntimeSource(
-  owner: RetainedWindowsCustody,
-  grant: RuntimeSourceGrant,
-  input: RuntimeSourcePublishIntent,
-  current: () => boolean
-): () => void {
-  return (owners.get(owner) ?? unavailable()).prepare(grant, input, current);
-}
-export async function prepareMainWindowsRuntimeSourceRecovery(
-  owner: RetainedWindowsCustody,
-  grant: RuntimeSourceGrant,
-  current: () => boolean
-): Promise<() => void> {
-  return (owners.get(owner) ?? unavailable()).prepareRecovery(grant, current);
-}
-export async function prepareMainWindowsRuntimeConfiguration(
-  owner: RetainedWindowsCustody,
-  grant: RuntimeSourceGrant,
-  input: RuntimeConfigurationRefreshIntent,
-  current: () => boolean
-): Promise<() => void> {
-  return (owners.get(owner) ?? unavailable()).prepareConfiguration(grant, input, current);
-}
-
 /** Exact pending version reads and independently validated original published source history. */
 export class CapturedWindowsRuntimeSources {
   private readonly context: RuntimeSourceProcessContext;
@@ -176,6 +143,9 @@ export class CapturedWindowsRuntimeSources {
   private readonly pending = new Map<string, PendingSource>();
   private readonly sourceProofs = new PreparedRuntimeSourceSeeds();
   private readonly recipes = new Map<string, SourceRecipe | PublicationRecipe>();
+  /** The profile check: physical, except inside one synchronous material check region. */
+  private readonly profileCheck = createOriginalRegionCheck(() => this.rawOriginal(), unavailable);
+  private readonly assertOriginal = this.profileCheck.current;
   private readonly preparedPublications = new Set<PublicationRecipe>();
   private preparationsSealed = false;
 
@@ -185,7 +155,7 @@ export class CapturedWindowsRuntimeSources {
       | readonly RuntimeSourceGrant[]
       | ((original?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]),
     profiles: readonly SelectedWindowsProcessProfile[],
-    private readonly assertOriginal: () => void,
+    private readonly rawOriginal: () => void,
     private readonly plugin?: WindowsPolicyPlugin,
     private readonly readFingerprintIdentity?: () => CapturedHostFingerprintIdentity
   ) {
@@ -282,14 +252,17 @@ export class CapturedWindowsRuntimeSources {
     };
     waiter();
     if (this.preparationsSealed) unavailable();
+    // This operation's own profile check: one read per region of its publication pass.
+    const profile = createOriginalRegionCheck(() => this.assertOriginal(), unavailable);
     const original = captureRuntimeSourcePublicationOriginal(
       this.context,
       grant,
       request,
-      this.assertOriginal,
-      (value) => {
-        this.originalGrant(value);
-      }
+      profile.current,
+      (value) =>
+        profile.guard(JSON.stringify(value), () => {
+          this.originalGrant(value);
+        })
     );
     const key = JSON.stringify(['publication', grant.targetId, request.commandId ?? null]);
     let cell =
@@ -304,7 +277,9 @@ export class CapturedWindowsRuntimeSources {
       )
         unavailable();
       if (cell.pending) {
-        cell.original.assertCurrent();
+        // A joining request checks its own equal original physically: the pending cell's original
+        // may be inside the proof pass of the request that created it.
+        original.assertCurrent();
         cell.waiters.add(waiter);
       }
     } else {
@@ -319,8 +294,9 @@ export class CapturedWindowsRuntimeSources {
         settlement: settlement.promise,
       };
       this.recipes.set(key, selected);
+      const material = createOriginalRegionCheck(() => original.assertCurrent(), unavailable);
       const preparing = () => {
-        original.assertCurrent();
+        material.current();
         if (this.preparationsSealed || this.recipes.get(key) !== selected) unavailable();
         let accepted = false;
         for (const check of selected.waiters) {
@@ -332,16 +308,22 @@ export class CapturedWindowsRuntimeSources {
           }
         }
         if (!accepted) unavailable();
-        original.assertCurrent();
+        material.current();
       };
-      const work = Promise.resolve().then(() => {
-        preparing();
-        return original.prepare(
-          this.sourceProofs,
-          preparing,
-          original.requiresIdentity ? this.readFingerprintIdentity?.() : undefined
-        );
-      });
+      // One read-only proof pass per original (see capturedOriginalRegionCheck.ts), each closed by
+      // its own physical check before the prepared publication is returned.
+      const work = Promise.resolve().then(() =>
+        profile.pass(() =>
+          material.pass(() => {
+            preparing();
+            return original.prepare(
+              this.sourceProofs,
+              preparing,
+              original.requiresIdentity ? this.readFingerprintIdentity?.() : undefined
+            );
+          })
+        )
+      );
       const finish = () => {
         selected.pending = false;
         selected.waiters.clear();
@@ -525,10 +507,8 @@ export class CapturedWindowsRuntimeSources {
       const originalSnapshot = structuredClone(original);
       const result = Promise.withResolvers<void>(),
         settlement = Promise.withResolvers<HostCustodySettlement>();
-      let lost = false;
-      const materialCurrent = () => {
-        if (lost) unavailable();
-        try {
+      const checkMaterial = () =>
+        this.profileCheck.region(() => {
           this.assertOriginal();
           captured.assertCurrent();
           actualHeader.assertCurrent();
@@ -540,12 +520,9 @@ export class CapturedWindowsRuntimeSources {
             !sameRuntimeSourceGrantAuthority(this.originalGrant(captured.record.grant), authority)
           )
             unavailable();
-          this.assertOriginal();
-        } catch (error) {
-          lost = true;
-          throw error;
-        }
-      };
+        });
+      const materialCheck = createOriginalRegionCheck(checkMaterial, unavailable, true);
+      const materialCurrent = timeMainPhase('material-current', materialCheck.current);
       const cell: SourceRecipe = {
         kind: 'launcher',
         selection,
@@ -555,15 +532,15 @@ export class CapturedWindowsRuntimeSources {
         pending: true,
         result: result.promise,
         settlement: settlement.promise,
-        assertCurrent: () => {
-          materialCurrent();
-          (cell.value ?? unavailable()).selected.assertCurrent();
-          materialCurrent();
-        },
+        assertCurrent: () =>
+          materialCheck.region(() => {
+            materialCurrent();
+            (cell.value ?? unavailable()).selected.assertCurrent();
+          }),
       };
       // Registration precedes both asynchronous source preparation and narrow BASE derivation.
       this.recipes.set(key, cell);
-      const preparing = () => {
+      const preparing = timeMainPhase('preparing', () => {
         materialCurrent();
         if (this.preparationsSealed || this.recipes.get(key) !== cell) unavailable();
         let accepted = false;
@@ -577,36 +554,38 @@ export class CapturedWindowsRuntimeSources {
         }
         if (!accepted) unavailable();
         materialCurrent();
-      };
+      });
+      const timing = startMainSelectionTiming();
       const work = Promise.resolve().then(async () => {
-        preparing();
-        const selected = prepareRetainedRuntimeSourceSelection(
-          this.context,
-          [captured.record.grant],
-          selection,
-          this.sourceProofs,
-          materialCurrent,
-          preparing,
-          identity
-        );
         const association = original.association ?? unavailable();
-        const base =
-          association.kind !== 'management' && original.provider === 'opencode'
-            ? PreparedRuntimeSourceBase.create(
-                association.raw,
-                identity,
-                materialCurrent,
-                preparing
-              )
-            : Promise.resolve(undefined);
-        const completed = await Promise.allSettled([selected, base] as const);
-        const source = completed[0],
-          narrow = completed[1];
+        // One read-only pass over source and BASE; it ends with its own physical closing check.
+        const [source, narrow] = await materialCheck.pass(async () => {
+          preparing();
+          return Promise.allSettled([
+            timeMainPhase('source', prepareRetainedRuntimeSourceSelection)(
+              this.context,
+              [captured.record.grant],
+              selection,
+              this.sourceProofs,
+              materialCurrent,
+              preparing,
+              identity
+            ),
+            association.kind !== 'management' && original.provider === 'opencode'
+              ? timeMainPhase('base', PreparedRuntimeSourceBase.create)(
+                  association.raw,
+                  identity,
+                  materialCurrent,
+                  preparing
+                )
+              : Promise.resolve(undefined),
+          ] as const);
+        });
         if (source.status === 'rejected') throw source.reason;
         if (narrow.status === 'rejected') throw narrow.reason;
         preparing();
         const profile = applyWindowsEnvironmentSource(original, captured.record.candidate);
-        const launcher = captureWindowsLauncher(profile);
+        const launcher = timeMainPhase('launcher', captureWindowsLauncher)(profile);
         preparing();
         const profileSnapshot = structuredClone(profile);
         cell.value = { selected: source.value, profile, launcher, base: narrow.value };
@@ -617,18 +596,19 @@ export class CapturedWindowsRuntimeSources {
         };
         cell.assertCurrent();
       });
-      const finish = () => {
+      const finish = (state: 'prepared' | 'failed') => {
+        timing.done(state);
         cell.pending = false;
         cell.waiters.clear();
         settlement.resolve(Object.freeze({ confirmed: true }));
       };
       void work.then(
         () => {
-          finish();
+          finish('prepared');
           result.resolve();
         },
         (error) => {
-          finish();
+          finish('failed');
           let originalCurrent = false;
           try {
             materialCurrent();

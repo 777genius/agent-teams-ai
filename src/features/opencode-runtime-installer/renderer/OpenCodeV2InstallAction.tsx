@@ -27,15 +27,17 @@ export const OpenCodeV2InstallAction = ({
   const { t } = useAppTranslation('dashboard');
   if (busy || !status || ['checking', 'downloading', 'installing'].includes(status.state))
     return null;
+  const cliMaintenance = status.cliMaintenance;
   const maintenance =
+    cliMaintenance?.generation === 'v2' &&
     status.installed &&
     status.state === 'ready' &&
     status.version?.startsWith('2.') &&
     status.v2Support === 'ready' &&
     status.sourceRevision &&
     status.engineVersion &&
-    status.v2Maintenance?.engineVersion === status.engineVersion
-      ? status.v2Maintenance
+    cliMaintenance.engineVersion === status.engineVersion
+      ? cliMaintenance
       : undefined;
   const support = maintenance
     ? maintenance.kind === 'installed'

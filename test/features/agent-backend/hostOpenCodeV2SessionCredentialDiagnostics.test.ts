@@ -9,6 +9,7 @@ import { Script } from 'node:vm';
 import { createOpenCodeV2OwnedSessionClient } from '../../../packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations/dist/opencode.js';
 import { expect, test, vi } from 'vitest';
 
+import { withVerificationPass } from '../../../packages/legacy-agent-host/src/adapters/fs/verificationPass';
 import { isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
   OpenCodeV2CredentialScope } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2CredentialScope';
 import { PreparedOpenCodeV2Credential } from '../../../packages/legacy-agent-host/src/adapters/providers/PreparedOpenCodeV2Credential';
@@ -61,7 +62,7 @@ test.each(cases)('credential observations preserve original result, error, Promi
     };
     const capture: typeof captureOpenCodeV2SessionCredential = original.runInNewContext({ OpenCodeV2CredentialScope,
       PreparedOpenCodeV2Credential, isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
-      held: () => { throw new ManagementCommandError('held'); },
+      withVerificationPass, held: () => { throw new ManagementCommandError('held'); },
       createOpenCodeV2CredentialClient: () => { calls.push('client'); return native; },
     });
     assert.equal(typeof capture, 'function');

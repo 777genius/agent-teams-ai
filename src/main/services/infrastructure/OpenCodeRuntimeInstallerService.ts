@@ -805,7 +805,7 @@ export class OpenCodeRuntimeInstallerService {
         compatibleV2Version,
         getOpenCodeRuntimePlatformCandidates(),
         fetchOpenCodePackageMetadata,
-        requestedOpenCodeInstallVersion(generation, compatibleV2Version, target)
+        requestedOpenCodeInstallVersion(generation, compatibleV2Version, target, previousStatus)
       );
       const platformMetadata = selected.metadata;
       const previousVersion = classifyNativeVersion(previousStatus.version ?? '');

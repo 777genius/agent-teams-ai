@@ -7,7 +7,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { collectPackagedDecision } from './packaged-ci-cli.mts';
-import { assertFullPackagedGate, classifyPackagedPr, readRawDiff } from './packaged-ci-policy.mts';
+import {
+  assertFullPackagedGate,
+  classifyPackagedPr,
+  expectedPackagedPlatforms,
+  PACKAGED_PLATFORMS,
+  readRawDiff,
+} from './packaged-ci-policy.mts';
 
 const baseSha = 'a'.repeat(40);
 const headSha = 'b'.repeat(40);
@@ -319,7 +325,14 @@ test('raw NUL parsing keeps both rename filenames without trimming spaces', () =
 });
 
 test('a green intermediate matrix can never make the final gate green', () => {
-  const valid = { scope: 'full', scopeResult: 'success', packagedResult: 'success' };
+  const valid = {
+    scope: 'full',
+    scopeResult: 'success',
+    packagedResult: 'success',
+    intelRequired: true,
+    policyResult: 'success',
+    platforms: JSON.stringify(PACKAGED_PLATFORMS),
+  };
   assert.doesNotThrow(() => assertFullPackagedGate(valid));
   assert.throws(() => assertFullPackagedGate({ ...valid, scope: 'app' }));
   for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
@@ -426,7 +439,15 @@ test('CLI uses exact local git evidence and falls back to full after git/event f
 
 test('focused changes skip platform matrix only after successful classification', () => {
   for (const scope of ['docs', 'assets', 'dmg', 'source']) {
-    const valid = { scope, run: 'false', scopeResult: 'success', packagedResult: 'skipped' };
+    const valid = {
+      scope,
+      run: 'false',
+      scopeResult: 'success',
+      packagedResult: 'skipped',
+      intelRequired: true,
+      policyResult: 'success',
+      platforms: '',
+    };
     assert.doesNotThrow(() => assertFullPackagedGate(valid));
     for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
       assert.throws(() => assertFullPackagedGate({ ...valid, scopeResult: result }));
@@ -435,5 +456,80 @@ test('focused changes skip platform matrix only after successful classification'
     assert.throws(() => assertFullPackagedGate({ ...valid, run: undefined }));
     assert.throws(() => assertFullPackagedGate({ ...valid, packagedResult: 'cancelled' }));
   }
-  assert.throws(() => assertFullPackagedGate({ scope: 'unknown', run: 'false', scopeResult: 'success', packagedResult: 'skipped' }));
+  assert.throws(() =>
+    assertFullPackagedGate({
+      scope: 'unknown',
+      run: 'false',
+      scopeResult: 'success',
+      packagedResult: 'skipped',
+      intelRequired: true,
+      policyResult: 'success',
+      platforms: '',
+    })
+  );
+});
+
+// docs/ci-qualification.md#intel-macos-lanes: a skipped darwin-x64 lane is not red
+// only when the event allowed it; a required lane can never be dropped silently.
+test('full gate accepts a missing Intel lane only when the policy made it optional', () => {
+  const all = JSON.stringify(PACKAGED_PLATFORMS);
+  const withoutIntel = JSON.stringify(expectedPackagedPlatforms(false));
+  assert.equal(expectedPackagedPlatforms(false).includes('darwin-x64'), false);
+  assert.equal(expectedPackagedPlatforms(false).length, PACKAGED_PLATFORMS.length - 1);
+  const gate = (intelRequired: boolean, platforms: string, policyResult = 'success') => () =>
+    assertFullPackagedGate({
+      scope: 'full',
+      scopeResult: 'success',
+      packagedResult: 'success',
+      intelRequired,
+      policyResult,
+      platforms,
+    });
+  assert.doesNotThrow(gate(false, withoutIntel));
+  assert.doesNotThrow(gate(true, all));
+  assert.throws(gate(true, withoutIntel), /darwin-x64/);
+  // An optional lane that still ran must be the full required set, never a superset guess.
+  assert.throws(gate(false, all));
+  for (const policyResult of ['failure', 'cancelled', 'skipped', '']) {
+    assert.throws(gate(true, all, policyResult));
+  }
+  for (const platforms of ['', 'not json', '{}', '[1]', JSON.stringify([...PACKAGED_PLATFORMS].reverse())]) {
+    assert.throws(gate(true, platforms));
+  }
+});
+
+test('CLI gate recomputes the Intel requirement from the event, failing closed', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'packaged-ci-intel-gate-'));
+  const cli = fileURLToPath(new URL('./packaged-ci-cli.mts', import.meta.url));
+  const run = (eventName: string, payload: unknown, platforms: readonly string[]) => {
+    const eventPath = join(cwd, `${eventName}.json`);
+    writeFileSync(eventPath, JSON.stringify(payload));
+    return spawnSync(process.execPath, [cli, 'gate'], {
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: eventName,
+        GITHUB_EVENT_PATH: eventPath,
+        PACKAGED_SCOPE: 'full',
+        SCOPE_RESULT: 'success',
+        PACKAGED_RESULT: 'success',
+        PACKAGED_RUN: 'true',
+        INTEL_POLICY_RESULT: 'success',
+        PACKAGED_PLATFORMS: JSON.stringify(platforms),
+      },
+      encoding: 'utf8',
+    }).status;
+  };
+  try {
+    const optional = expectedPackagedPlatforms(false);
+    assert.equal(run('pull_request', event(), optional), 0);
+    assert.notEqual(
+      run('pull_request', event({ pull_request: { ...event().pull_request, labels: [{ name: 'ci:intel' }] } }), optional),
+      0
+    );
+    assert.notEqual(run('schedule', { schedule: '23 2 * * *' }, optional), 0);
+    assert.equal(run('schedule', { schedule: '23 2 * * *' }, PACKAGED_PLATFORMS), 0);
+    assert.notEqual(run('workflow_dispatch', {}, optional), 0);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

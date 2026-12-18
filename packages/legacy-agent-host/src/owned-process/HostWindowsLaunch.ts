@@ -15,6 +15,7 @@ import {
   HostWindowsServices,
   RemoteOutput,
   captureRemoteLaunchSpec,
+  createWindowsRemoteLaunchTiming,
   stageRemoteLaunch,
   prepareRemoteLaunch,
   type LaunchPhase,
@@ -472,9 +473,7 @@ class RemotePending implements PreparedOwnedProcess {
       key: this.key,
       deadline: this.deadline,
       process: this,
-      phase: (value) => {
-        this.phase = value;
-      },
+      phase: (value) => (this.phase = this.timing(this.phase, value)),
       isQueued: () => this.stageQueued,
       markQueued: () => {
         this.stageQueued = true;
@@ -529,6 +528,7 @@ class RemotePending implements PreparedOwnedProcess {
     throw new Error('Original Main retains physical cleanup');
   }
 
+  private readonly timing = createWindowsRemoteLaunchTiming();
   private readonly refuse = createWindowsLaunchRefusalDiagnostic(() => ({
     capability: this.key,
     phase: this.phase,

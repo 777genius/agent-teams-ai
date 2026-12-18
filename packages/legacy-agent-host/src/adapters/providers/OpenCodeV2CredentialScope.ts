@@ -13,6 +13,7 @@ import { deriveSecretFingerprint, secretFingerprintsEqual } from '../../manageme
 import type { SecretFingerprint, SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 import type { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 import { DeferredOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
+import { passCurrent, verificationBarrier, verificationFence, verificationInterval } from '../fs/verificationPass.js';
 import type { CapturedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
 import type { BigIntStats } from 'node:fs';
@@ -307,16 +308,18 @@ export class OpenCodeV2CredentialScope {
       namespace: [...this.roots], directories: primary.directories, value,
     };
     const selected = { ...primary, key, material };
+    verificationInterval(); // The closing check after the auth read observes the originals again.
     this.check();
     return selected;
   }
 
   capture(): CapturedOpenCodeV2Key {
     const original = this.selected();
-    const isCurrent = () => {
+    // One auth.json observation per verification pass; fresh in every other context.
+    const isCurrent = (): boolean => passCurrent(isCurrent, () => {
       try { return managementValuesEqual(this.selected().material, original.material); }
       catch { return false; }
-    };
+    });
     return new CapturedKey(namespace(this.profile, this.providerId),
       original.key !== undefined, isCurrent, () => original.key, original.material);
   }
@@ -379,6 +382,7 @@ export class OpenCodeV2CredentialScope {
         if (!file) return true;
         if (selected.apiKeyFile === undefined ||
             !managementValuesEqual(this.managedFile(origin, selected.apiKeyFile).material, file.material)) return false;
+        verificationInterval(); // Even inside a verification pass this recheck observes auth.json again.
         return auth.isCurrent();
       } catch { return false; }
     };
@@ -472,7 +476,8 @@ export class OpenCodeV2CredentialScope {
     return {
       before,
       publish: () => {
-        if (attempted || !before.isCurrent()) held();
+        // The closing check before publication never joins an outer verification pass.
+        if (attempted || !verificationFence(() => before.isCurrent())) held();
         attempted = true;
         if (previous !== key) this.write(key, before);
         const after = this.capture();
@@ -496,6 +501,7 @@ export class OpenCodeV2CredentialScope {
     const directory = join(this.dataRoot, 'opencode');
     if (!selected.directories.length) {
       mkdirSync(directory, { mode: 0o700 });
+      verificationBarrier();
       // This operation alone created the absent native directory. Re-capture it before publication.
       selected = this.selected();
       if (selected.key !== undefined) held();
@@ -516,6 +522,7 @@ export class OpenCodeV2CredentialScope {
       if (!managementValuesEqual(latest.material, selected.material) ||
           !managementValuesEqual(latest.store, selected.store)) held();
       renameSync(temporary, path);
+      verificationBarrier();
       if (process.platform !== 'win32') {
         fd = openSync(directory, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
         fsyncSync(fd); closeSync(fd); fd = undefined;

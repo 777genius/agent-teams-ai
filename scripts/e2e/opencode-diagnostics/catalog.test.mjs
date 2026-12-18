@@ -25,6 +25,7 @@ import {
   enterProviderSettings,
   hasReadyCatalogConnection,
   readPendingArtifact,
+  readPendingArtifactContaining,
   verifyCatalog,
   waitForReadyCatalog,
 } from './catalog.mjs';
@@ -1367,6 +1368,18 @@ test('pending artifacts tolerate absence, preserve content and surface other rea
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('report lookup waits for the queued log line and fails closed when it never lands', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-artifact-test-'));
+  try {
+    const file = path.join(root, 'app-errors.ndjson');
+    await writeFile(file, '{"message":"other"}\n');
+    setTimeout(() => void writeFile(file, '{"message":"report oc-late"}\n', { flag: 'a' }), 30);
+    assert.match(await readPendingArtifactContaining(file, 'oc-late', { attempts: 40, pauseMs: 10 }), /oc-late/u);
+    await assert.rejects(readPendingArtifactContaining(file, 'oc-missing', { attempts: 3, pauseMs: 1 }),
+      /Persistent log never recorded oc-missing/u);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 const v2Disclaimer =
   'capabilities_pending: V2 catalog reads do not qualify authentication, team launch or one-shot execution.';
 const nativePath = 'C:\\TEST-packaged\\user-data\\runtimes\\opencode\\bin\\opencode.exe';
@@ -1444,6 +1457,21 @@ test('V2 catalog disclaimers require managed identity and both successful native
     (e) => { e[3][1].modelCatalog.models.pop(); },
   ]) {
     const invalid = structuredClone(evidence);
+    invalidate(invalid);
+    assert.throws(() => qualifyCatalogReadExpectation(...invalid));
+  }
+  // Cold restart: the captured Host selection carries no binary path of its own.
+  const captured = structuredClone(evidence);
+  captured[0] = { installed: true, state: 'ready', source: 'captured-host', version: '2.1.4',
+    sourceRevision: 'b'.repeat(64) };
+  assert.equal(qualifyCatalogReadExpectation(...captured).nativePath, nativePath);
+  for (const invalidate of [
+    (e) => { delete e[0].sourceRevision; },
+    (e) => { e[0].binaryPath = 'C:\\foreign\\opencode.exe'; },
+    (e) => { e[1].source = 'captured-host'; },
+    (e) => { e[3][0].externalRuntimeDiagnostics[0].detailMessage = 'C:\\foreign\\opencode.exe'; },
+  ]) {
+    const invalid = structuredClone(captured);
     invalidate(invalid);
     assert.throws(() => qualifyCatalogReadExpectation(...invalid));
   }

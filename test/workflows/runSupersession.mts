@@ -87,6 +87,7 @@ export const RUN_SUPERSESSION_POLICY = {
   unmanaged: [
     'opencode-packaged-e2e',
     'opencode-native-windows-e2e',
+    'intel-mac-lane-policy',
     'reviewrouter-interaction',
     'reviewrouter-review',
     'updater-mac-manual-migration',

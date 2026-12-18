@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 import { createHostServer } from './index.js';
-import { describeHostFatal, writeHostExitDiagnostic } from './hostExitDiagnostic.js';
-
-import type { HostTransportFailure } from './index.js';
 
 const major = Number(process.versions.node.split('.')[0]);
 const minor = Number(process.versions.node.split('.')[1]);
@@ -26,27 +23,7 @@ console.warn = diagnostic;
 console.error = diagnostic;
 console.debug = diagnostic;
 
-// Same exit outcome as Node's default crash, but the owner learns why without the raw message.
-process.on('uncaughtException', (error) => {
-  writeHostExitDiagnostic({ kind: 'fatal', value: describeHostFatal('uncaughtException', error) });
-  process.exit(1);
-});
-process.on('unhandledRejection', (reason) => {
-  writeHostExitDiagnostic({
-    kind: 'fatal',
-    value: describeHostFatal('unhandledRejection', reason),
-  });
-  process.exit(1);
-});
-
-let transportFailure: HostTransportFailure | undefined;
-const streams = {
-  input: process.stdin,
-  output: process.stdout,
-  onTransportFailure: (failure: HostTransportFailure) => {
-    transportFailure ??= failure;
-  },
-};
+const streams = { input: process.stdin, output: process.stdout };
 let server: ReturnType<typeof createHostServer>;
 try {
   const path = process.env.LEGACY_AGENT_HOST_PROFILE_PATH;
@@ -77,16 +54,5 @@ void server.closed.then(({ reason, cleanup }) => {
   const success =
     (reason === 'input_eof' || reason === 'disposed' || reason === 'signal') &&
     cleanup === 'completed';
-  // A clean owner-requested close stays silent; any other close names its reason for the owner.
-  if (!success)
-    writeHostExitDiagnostic({
-      kind: 'closed',
-      value: {
-        reason,
-        cleanup,
-        uptimeMs: Math.round(process.uptime() * 1000),
-        ...(transportFailure ? { transport: transportFailure } : {}),
-      },
-    });
   process.exit(success ? 0 : 1);
 });

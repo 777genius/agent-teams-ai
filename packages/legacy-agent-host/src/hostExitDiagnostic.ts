@@ -58,3 +58,65 @@ export function writeHostExitDiagnostic(
     /* Diagnostics never change the exit outcome. */
   }
 }
+
+export interface ProcessHostExitDiagnostics {
+  transportFailure(failure: HostTransportFailure): void;
+  observe(closed: Promise<HostCloseResult>): void;
+}
+
+let fatalHandlersInstalled = false;
+
+/**
+ * Only the original process transport names why the Host process exits. The stable Host entry
+ * stays byte-identical to the checkpoint donor (its digest is part of the captured owner
+ * identity), so this is installed at Host construction instead of in cli.ts. The close observer
+ * is attached before the entry's own `closed` handler, so the line is written before it exits.
+ */
+export function captureProcessHostExitDiagnostics(streams: {
+  input: unknown;
+  output: unknown;
+}): ProcessHostExitDiagnostics | undefined {
+  if (streams.input !== process.stdin || streams.output !== process.stdout) return undefined;
+  if (!fatalHandlersInstalled) {
+    fatalHandlersInstalled = true;
+    // Same exit outcome as Node's default crash, but the owner learns why without the raw message.
+    process.on('uncaughtException', (error) => {
+      writeHostExitDiagnostic({
+        kind: 'fatal',
+        value: describeHostFatal('uncaughtException', error),
+      });
+      process.exit(1);
+    });
+    process.on('unhandledRejection', (reason) => {
+      writeHostExitDiagnostic({
+        kind: 'fatal',
+        value: describeHostFatal('unhandledRejection', reason),
+      });
+      process.exit(1);
+    });
+  }
+  let transport: HostTransportFailure | undefined;
+  return {
+    transportFailure: (failure) => {
+      transport ??= failure;
+    },
+    observe: (closed) => {
+      void closed.then(({ reason, cleanup }) => {
+        const success =
+          (reason === 'input_eof' || reason === 'disposed' || reason === 'signal') &&
+          cleanup === 'completed';
+        // A clean owner-requested close stays silent; any other close names its reason.
+        if (!success)
+          writeHostExitDiagnostic({
+            kind: 'closed',
+            value: {
+              reason,
+              cleanup,
+              uptimeMs: Math.round(process.uptime() * 1000),
+              ...(transport ? { transport } : {}),
+            },
+          });
+      });
+    },
+  };
+}

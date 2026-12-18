@@ -12,6 +12,20 @@ export async function readPendingArtifact(file) {
   }
 }
 
+/**
+ * Main appends app-errors.ndjson through an asynchronous queue, so an IPC answer can arrive before
+ * its own report line is on disk. Wait a bounded time for that exact text; never accept absence.
+ */
+export async function readPendingArtifactContaining(file, text, { attempts = 40, pauseMs = 250 } = {}) {
+  let content = '';
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    content = await readPendingArtifact(file);
+    if (content.includes(text)) return content;
+    if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+  }
+  assert.fail(`Persistent log never recorded ${text}`);
+}
+
 export const catalogScenarios = [
   'delayed8s',
   'directory-error',
@@ -697,7 +711,7 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
         : ['directory-error', 'catalog-timeout'].includes(scenario);
       assert.equal(Boolean(id), shouldFail, 'IPC error outcome differs from the fixture scenario');
       if (id) {
-        assert((await readPendingArtifact(path.join(root, 'user-data/logs/app-errors.ndjson'))).includes(id));
+        await readPendingArtifactContaining(path.join(root, 'user-data/logs/app-errors.ndjson'), id);
         assert(nativeFailureEvidence({ input, method: source ? 'loadModels' : 'loadProviderDirectory',
           response: result.value, startedAt: probeStarted, completedAt: Date.now() },
         selectScenarioCalls(await fixtureCalls(root), scenario, probeStarted), scenario),

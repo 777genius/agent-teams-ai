@@ -39,12 +39,13 @@ it('refreshes each captured model readiness deadline without another provider up
     draft: {},
     fence: createProviderSubmissionFence(),
   };
-  const observed: { signature: string; ready: boolean[] }[] = [];
+  const observed: { signature: string; preparationId: string; ready: boolean[] }[] = [];
   const Probe = ({ checks }: { checks: ProvisioningProviderCheck[] }): null => {
     const readiness = useCapturedTeamLaunchReadiness({ ...input, checks });
     useEffect(() => {
       observed.push({
         signature: readiness.draftSignature,
+        preparationId: readiness.preparationId,
         ready: selectedModelChecks.map((check) => readiness.permits(check.providerId, Date.now())),
       });
     });
@@ -78,8 +79,11 @@ it('refreshes each captured model readiness deadline without another provider up
 
     await act(async () => vi.advanceTimersByTimeAsync(999));
     expect(observed.at(-1)?.ready).toEqual([true, true]);
+    expect(observed.at(-1)?.preparationId).toBe(preparationId);
     await act(async () => vi.advanceTimersByTimeAsync(2));
-    expect(observed.at(-1)?.ready).toEqual([false, true]);
+    // The first expiry renews every check under a new preparation; older proofs no longer apply.
+    expect(observed.at(-1)?.preparationId).not.toBe(preparationId);
+    expect(observed.at(-1)?.ready).toEqual([false, false]);
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(observed.at(-1)?.ready).toEqual([false, false]);
   } finally {
@@ -163,7 +167,9 @@ it('refreshes the dialog at each matching observation expiry without extending p
     await act(async () => vi.advanceTimersByTimeAsync(101));
     expect(onReadiness.mock.calls.length).toBeGreaterThan(beforeFirstExpiry);
     expect(current().permits('opencode', 1_101)).toBe(false);
-    expect(current().permits('codex', 1_101)).toBe(true);
+    // The first expiry renews every check under a new preparation; older proofs no longer apply.
+    expect(current().preparationId).not.toBe(preparationId);
+    expect(current().permits('codex', 1_101)).toBe(false);
 
     const beforeSecondExpiry = onReadiness.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(100));

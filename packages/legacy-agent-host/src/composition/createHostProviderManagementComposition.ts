@@ -32,6 +32,7 @@ import type { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2M
 import type { createOpenCodeV2CredentialOperation } from '../adapters/providers/OpenCodeV2CredentialOperation.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { ProviderManagementCatalog } from '../management/contracts.js';
+import type { OpenCodeCatalogReadLanes } from './OpenCodeCatalogReadLanes.js';
 import type {
   CredentialCommand,
   CredentialTarget,
@@ -524,7 +525,10 @@ export interface ProviderManagementOperationPorts {
   readonly hostSelections: WeakMap<OpenCodeManagementHost, string>;
   readonly v1EndpointOperations: Map<string, { tail: Promise<unknown>; pending: number }>;
   readonly v2Hosts: Map<string, OpenCodeV2ManagementHost>;
-  readonly v2CatalogReads: Map<string, Promise<ProviderManagementCatalog>>;
+  readonly v2CatalogReads: OpenCodeCatalogReadLanes<
+    OpenCodeManagementProfile,
+    ProviderManagementCatalog
+  >;
   readonly v2Keys: Map<string, ReturnType<typeof createOpenCodeV2CredentialOperation>>;
   readonly preparedCredentials: WeakMap<
     CredentialCommand,

@@ -28,11 +28,10 @@ import {
 import { createLogger } from '@shared/utils/logger';
 import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
 
+import { timeMainCustodyPort, timeMainPhase } from './capturedHostMainTiming';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
-import {
-  bindMainWindowsRuntimeSources,
-  CapturedWindowsRuntimeSources,
-} from './CapturedWindowsRuntimeSources';
+import { bindMainWindowsRuntimeSources } from './capturedWindowsRuntimeSourceOwners';
+import { CapturedWindowsRuntimeSources } from './CapturedWindowsRuntimeSources';
 import { captureWindowsSourceAssociation } from './capturedWindowsSourceAssociation';
 import {
   captureWindowsEnvironmentRecipe,
@@ -168,7 +167,7 @@ export function readMainWindowsCustodySource(
       )
         continue;
       const parsed = nativeProcessProfileSchema.parse(member);
-      if (!parsed.windowsBroker || parsed.windowsBroker.arch !== process.arch) unavailable();
+      if (parsed.windowsBroker?.arch !== process.arch) unavailable();
       const association = captureWindowsSourceAssociation(kind, member, index);
       const environmentRecipe = captureWindowsEnvironmentRecipe(kind, member);
       selected.push({
@@ -227,7 +226,9 @@ export function captureMainWindowsCustody(
 ): RetainedWindowsCustody | undefined {
   const captured = readMainWindowsCustodySource(profile, retained);
   if (!captured) return;
-  const { source, selected, rawOwner, assertOriginal } = captured;
+  const { source, selected, rawOwner } = captured;
+  // Same physical check on every call; only its Main time is observed.
+  const assertOriginal = timeMainPhase('assert-original', captured.assertOriginal);
   if (captureNativePromptSettings(nativePromptSettings).providers.includes('claude'))
     for (const value of selected)
       if (
@@ -237,7 +238,7 @@ export function captureMainWindowsCustody(
       )
         value.claudePromptSuggestions = true;
   let identityReader: ReturnType<typeof captureExistingHostFingerprintIdentityReader> | undefined;
-  const readFingerprintIdentity = () => {
+  const readFingerprintIdentity = timeMainPhase('read-identity', () => {
     assertOriginal();
     identityReader ??= captureExistingHostFingerprintIdentityReader(
       rawOwner.storageRoot,
@@ -245,7 +246,7 @@ export function captureMainWindowsCustody(
       assertOriginal
     );
     return identityReader.readExisting() ?? unavailable();
-  };
+  });
   const plugin = selected.some((value) => {
     const recipe = value.environmentRecipe;
     return (
@@ -310,11 +311,19 @@ export function captureMainWindowsCustody(
       const reference = references?.claudeConnection;
       let connection: PreparedClaudeConnection | undefined;
       if (reference) {
-        const capturedConnection = await captureConnection?.(reference.projectPath, reference);
+        const capturedConnection =
+          captureConnection &&
+          (await timeMainPhase('claude-connection', captureConnection)(
+            reference.projectPath,
+            reference
+          ));
         if (!capturedConnection) unavailable();
         capturedConnection.assertCurrent();
         assertOriginal();
-        connection = await PreparedClaudeConnection.prepare(
+        connection = await timeMainPhase(
+          'claude-connection-proof',
+          PreparedClaudeConnection.prepare.bind(PreparedClaudeConnection)
+        )(
           capturedConnection.material,
           readFingerprintIdentity(),
           assertOriginal,
@@ -336,13 +345,10 @@ export function captureMainWindowsCustody(
           sources.assertPreparedSelection(origin, identity);
         };
         current();
-        runtimeTransport = await PreparedRuntimeTransport.prepare(
-          capturedTransport.material,
-          selected.seed,
-          identity,
-          current,
-          current
-        );
+        runtimeTransport = await timeMainPhase(
+          'runtime-transport',
+          PreparedRuntimeTransport.prepare.bind(PreparedRuntimeTransport)
+        )(capturedTransport.material, selected.seed, identity, current, current);
         if (!runtimeTransport.matches(selected.reference)) unavailable();
         current();
       }
@@ -372,15 +378,18 @@ export function captureMainWindowsCustody(
       selectedRecipe.assertCurrent();
       if ((await realpath(spec.cwd)) !== spec.cwd || !(await stat(spec.cwd)).isDirectory())
         unavailable();
-      await verifyFile(broker.path, broker.sha256, true);
+      const verifyFileTimed = timeMainPhase('verify-file', verifyFile);
+      await verifyFileTimed(broker.path, broker.sha256, true);
       verifyStagedBroker(broker.path, broker.arch, broker.capability ?? 'whole-job-v1');
       for (const file of selectedRecipe.launcher.files)
-        await verifyFile(file.path, file.sha256, false);
+        await verifyFileTimed(file.path, file.sha256, false);
       selectedRecipe.assertCurrent();
       assertOriginal();
     },
   });
   if (sources) bindMainWindowsRuntimeSources(owner, sources);
+  const attach = owner.attach.bind(owner);
+  owner.attach = (context) => timeMainCustodyPort(attach(context));
   return owner;
 }
 

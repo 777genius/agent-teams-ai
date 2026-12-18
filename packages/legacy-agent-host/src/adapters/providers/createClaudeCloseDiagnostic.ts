@@ -18,8 +18,8 @@ const writeDiagnostic = (line: string): void => {
   process.stderr.write(line, () => { /* Async write failures are diagnostics only. */ });
 };
 
-const catalogRequestPhases = new Set(['queued', 'started', 'returned']);
-export type OpenCodeCatalogPhase = 'queued' | 'started' | 'returned' | `v2-${MetadataReadStage}`;
+const catalogRequestPhases = new Set(['queued', 'joined', 'started', 'returned']);
+export type OpenCodeCatalogPhase = 'queued' | 'joined' | 'started' | 'returned' | `v2-${MetadataReadStage}`;
 /** Only joins the original RPC to its existing catalog queue; never grants custody. */
 export function createOpenCodeCatalogDiagnostic(requestId: unknown,
   input: { providerId?: string | undefined; includeModels?: boolean | undefined; runtimeOnly?: true | undefined },

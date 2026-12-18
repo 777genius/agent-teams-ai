@@ -244,15 +244,24 @@ const sameWindowsPath = (left, right) =>
   typeof right === 'string' &&
   path.win32.normalize(left).toLowerCase() === path.win32.normalize(right).toLowerCase();
 
+// A cold restart reads the selection through the captured Host, which reports no binary
+// path; provenance then comes from the retained app-managed installation and the project
+// status below must still name that exact binary.
+const selectsManagedBinary = (version, provenance) =>
+  version.source === 'app-managed'
+    ? sameWindowsPath(version.binaryPath, provenance.path)
+    : version.source === 'captured-host' && /^[a-f0-9]{64}$/.test(version.sourceRevision ?? '') &&
+      (version.binaryPath === undefined || sameWindowsPath(version.binaryPath, provenance.path));
+
 // This expectation concerns read-only catalog disclaimers, never authentication,
 // launch authority or model freshness. Provenance has already hashed the managed file.
 export function qualifyCatalogReadExpectation(version, provenance, managed, projectStatuses) {
   if (!/^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version?.version ?? '')) return undefined;
   assert(
     version.installed && version.state === 'ready' && !version.error &&
-      version.source === 'app-managed' && provenance?.source === 'app-managed' &&
+      provenance?.source === 'app-managed' &&
       provenance.version === version.version && /^[a-f0-9]{64}$/.test(provenance.sha256) &&
-      sameWindowsPath(version.binaryPath, provenance.path) &&
+      selectsManagedBinary(version, provenance) &&
       managed?.schemaVersion === 1 && managed.version === version.version &&
       sameWindowsPath(managed.binaryPath, provenance.path) &&
       /^@opencode\/cli-windows-(?:x64|arm64)$/.test(managed.platformPackage) &&

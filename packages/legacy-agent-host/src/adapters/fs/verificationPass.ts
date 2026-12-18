@@ -7,6 +7,10 @@
  * shared:
  * - a pass lives only for one synchronous guard invocation; an await, a return to the caller or a
  *   later operation always starts with fresh observations (no cache between operations);
+ *   the one documented exception is Main's read-only Windows proof preparation pass (launcher
+ *   source or source publication)
+ *   (src/features/agent-backend/main/infrastructure/capturedOriginalRegionCheck.ts), which ends with
+ *   its own physical closing check;
  * - an observation always runs in isolation: every read inside it, including its own before/after
  *   bracket (directory, file, directory), is fresh and never served from the pass;
  * - a file-lock fence, and a bracket around other work inside a guard (verificationInterval), is a
@@ -126,6 +130,37 @@ export function passGuard(owner: object, run: () => void): void {
   let row = current.get(owner);
   if (!row) current.set(owner, (row = new Map()));
   row.set(GUARD, true);
+}
+
+/**
+ * A composite guard entry: it opens (or joins) one pass and is shared there by passGuard. A refusal
+ * ends the pass memo, so nothing observed before it, including another composite verdict, is reused
+ * after it.
+ */
+export function passCheck(owner: object, check: () => void): void {
+  withVerificationPass(() => {
+    try {
+      passGuard(owner, check);
+    } catch (error) {
+      noteVerificationFailure();
+      throw error;
+    }
+  });
+}
+
+const notCurrent = Symbol('not-current');
+
+/** The boolean form of passCheck: only `true` is shared; `false` or a throw is a refusal. */
+export function passCurrent(owner: object, current: () => boolean): boolean {
+  try {
+    passCheck(owner, () => {
+      if (current() !== true) throw notCurrent;
+    });
+    return true;
+  } catch (error) {
+    if (error === notCurrent) return false;
+    throw error;
+  }
 }
 
 /** In-process writes to authority originals (Runtime session journals excluded). */

@@ -4283,7 +4283,8 @@ async function handleShowMessageNotification(
         captured.assertCurrent
       );
       return { success: true, data: undefined };
-    } catch {
+    } catch (error) {
+      logger.warn(`Host ${d.teamEventType} notification dropped: ${getErrorMessage(error)}`);
       return { success: false, error: 'Captured Host notification destination unavailable' };
     }
   }

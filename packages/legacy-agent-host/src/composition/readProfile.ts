@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
+import { passCheck } from '../adapters/fs/verificationPass.js';
 import { assertAcquiredProfileWriterLease } from '../adapters/profile/ProfileWriterLease.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import {
@@ -113,6 +114,7 @@ interface InstalledSourceOriginal {
 /** Host-only provenance: a view, callback or copied profile cannot install an original. */
 export class InstalledRuntimeSourceAuthority {
   readonly #original: InstalledSourceOriginal;
+  readonly #check = {};
   #lost = false;
 
   constructor(token: symbol, original: InstalledSourceOriginal) {
@@ -130,13 +132,16 @@ export class InstalledRuntimeSourceAuthority {
   #assertOriginal(): void {
     if (this.#lost) held();
     try {
-      this.#assertParent();
-      try {
-        this.#original.raw?.assertCurrent();
-        this.#original.descriptor?.assertCurrent();
-      } finally {
+      // One physical verdict per verification pass; a refusal is never shared.
+      passCheck(this.#check, () => {
         this.#assertParent();
-      }
+        try {
+          this.#original.raw?.assertCurrent();
+          this.#original.descriptor?.assertCurrent();
+        } finally {
+          this.#assertParent();
+        }
+      });
     } catch {
       this.#lost = true;
       held();

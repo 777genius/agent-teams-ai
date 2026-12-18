@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createOpenCodeV2OwnedSessionClient, createOpenCodeV2CredentialClient } from '@agent-teams/provider-implementations/opencode';
 
 import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2Environment.js';
+import { withVerificationPass } from '../fs/verificationPass.js';
 import { managementDigest } from '../../management/identity.js';
 import { openCodeManagementProfileSchema } from '../../management/profile.js';
 import { OpenCodeManagementError } from './OpenCodeManagementHost.js';
@@ -16,6 +17,7 @@ import { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
 import { isConfiguredAuthless } from './openCodeConfiguredAuthless.js';
 import { captureOpenCodeV2SessionCredential } from './OpenCodeV2SessionCredential.js';
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
+import { retainOpenCodeV2CatalogResultGuard } from './openCodeV2CatalogResultGuards.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
 import type { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
@@ -144,8 +146,10 @@ export class OpenCodeV2ManagementHost {
     } catch { return false; }
   }
 
+  /** One verification pass: its nested owner, source and credential guards share each original. */
   private current(): boolean {
-    return this.selectionCurrent() && (this.catalogCredential?.isCurrent() ?? this.configuration.isCurrent());
+    return withVerificationPass(() => this.selectionCurrent() &&
+      (this.catalogCredential?.isCurrent() ?? this.configuration.isCurrent()));
   }
 
   matchesCatalog(providerId: string | undefined): boolean {
@@ -346,6 +350,10 @@ export class OpenCodeV2ManagementHost {
       this.assertCurrent(signal, deadline);
       for (const assertCurrent of proofGuards) assertCurrent();
       this.assertCurrent(signal, deadline);
+      retainOpenCodeV2CatalogResultGuard(result!, () => {
+        if (!this.current()) held();
+        for (const assertCurrent of proofGuards) assertCurrent();
+      });
       return result!;
     } catch (error) { observeFailure(error); throw error; }
   }

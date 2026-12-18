@@ -78,6 +78,20 @@ function sameDirectoryRoot(stat: BigIntStats, expected: DirectoryIdentity): bool
     stat.gid === expected.gid && stat.birthtimeNs === expected.birthtimeNs;
 }
 
+/**
+ * A directory that moved while it was being observed: a scanned root kept its identity, or a
+ * listed child vanished or became another directory. Authority-lock contenders publish and
+ * remove transient gate/candidate entries in the owner directory even while this process holds
+ * the lock, so such an observation is retaken (synchronously, a bounded number of times), never
+ * adopted. A replaced root, symlink or non-directory is still refused at once.
+ */
+class NamespaceObservationRaced extends TeamOwnerError {
+  constructor() {
+    super('hold');
+  }
+}
+const NAMESPACE_OBSERVATION_ATTEMPTS = 8;
+
 function reliableDirectoryIdentity(row: DirectoryIdentity): boolean {
   return row.dev !== 0n && row.ino !== 0n && row.mtimeNs !== 0n &&
     row.ctimeNs !== 0n && row.birthtimeNs !== 0n;
@@ -86,13 +100,16 @@ function reliableDirectoryIdentity(row: DirectoryIdentity): boolean {
 /** Full recursive scan used at preflight and whenever any outside namespace changes. */
 function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity[] {
   const directories: DirectoryIdentity[] = [];
-  const visit = (directory: string, mustExist: boolean): void => {
+  // `listed`: the parent's readdir named this child, which may since have been removed.
+  const visit = (directory: string, mustExist: boolean, listed = false): void => {
     let before: BigIntStats;
     try {
       before = lstatSync(directory, { bigint: true });
       if (!before.isDirectory() || before.isSymbolicLink()) throw new TeamOwnerError('hold');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !mustExist) return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && listed)
+        throw new NamespaceObservationRaced();
       throw error;
     }
     let entries;
@@ -100,21 +117,32 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
       entries = readdirSync(directory, { withFileTypes: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !mustExist) return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && listed)
+        throw new NamespaceObservationRaced();
       throw error;
     }
     const identity = directoryIdentity(directory, before);
     for (const entry of entries) {
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory()))
         throw new TeamOwnerError('hold');
-      if (entry.isDirectory()) visit(join(directory, entry.name), true);
+      if (entry.isDirectory()) visit(join(directory, entry.name), true, true);
     }
     let after: BigIntStats;
     try {
       after = lstatSync(directory, { bigint: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && listed)
+        throw new NamespaceObservationRaced();
       throw new TeamOwnerError('hold');
     }
-    if (!sameDirectory(after, identity)) throw new TeamOwnerError('hold');
+    if (!sameDirectory(after, identity)) {
+      // A contender renames its own candidate onto a gate path another one just removed:
+      // a listed child may become a different directory. A scanned root never may.
+      if (sameDirectoryRoot(after, identity) ||
+          (listed && after.isDirectory() && !after.isSymbolicLink()))
+        throw new NamespaceObservationRaced();
+      throw new TeamOwnerError('hold');
+    }
     directories.push(identity);
   };
   visit(target, required);
@@ -297,6 +325,19 @@ export class TeamOwnerStore implements TeamStore {
 
   /** Reject changed/symlinked product paths before the portable controller can follow them. */
   private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {
+    // Only an observation that raced a concurrent entry change is retaken from scratch;
+    // a namespace that stays unstable or is invalid is still refused.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return this.observeNamespace(previous, lockHeld);
+      } catch (error) {
+        if (!(error instanceof NamespaceObservationRaced) || attempt >= NAMESPACE_OBSERVATION_ATTEMPTS)
+          throw error;
+      }
+    }
+  }
+
+  private observeNamespace(previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {
     const timing = beginModelReadinessNamespaceTiming();
     try {
       const team = join(this.root, 'teams', this.teamName);
@@ -321,8 +362,8 @@ export class TeamOwnerStore implements TeamStore {
         } catch {
           throw new TeamOwnerError('hold');
         }
-        if (!sameDirectoryRoot(stat, originalOwner) || (scanned && !sameDirectory(stat, scanned)))
-          throw new TeamOwnerError('hold');
+        if (!sameDirectoryRoot(stat, originalOwner)) throw new TeamOwnerError('hold');
+        if (scanned && !sameDirectory(stat, scanned)) throw new NamespaceObservationRaced();
       };
       assertOriginalOwner();
       if (previous && previous.reliable &&

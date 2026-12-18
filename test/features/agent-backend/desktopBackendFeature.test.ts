@@ -1313,10 +1313,14 @@ it('keeps healthy owner discovery available after original transport loss', asyn
 
   await writeFile(join(a.storageRoot, 'disconnect-registry'), 'TEST original transport close');
   const partial = await invoke({});
-  // The lost owner's binding stays listed and says its Host is unavailable.
+  // The lost owner's binding stays listed. It says its Host is unavailable only once the child exit
+  // is confirmed, which can trail the pipe EOF that failed the read (Windows reports it later).
   const afterLoss = before.bindings.map(row =>
     row.handle.handleId === 'opaque-A' ? { ...row, hostState: 'host-unavailable' } : row);
-  expect(partial.bindings).toEqual(afterLoss);
+  expect(partial.bindings.map(row => row.handle.handleId === 'opaque-A' && !('hostState' in row)
+    ? { ...row, hostState: 'host-unavailable' } : row)).toEqual(afterLoss);
+  await vi.waitFor(() => expect(desktop.listBindings(contextId).bindings).toEqual(afterLoss),
+    { timeout: 5_000, interval: 20 });
   expect(partial).toMatchObject({ state: 'ready', unavailableOwners: [{
     kind: 'owner', ownerResourceRef: targetA.ownerResourceRef,
     code: 'unavailable', outcome: 'unknown',

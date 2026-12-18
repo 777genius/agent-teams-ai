@@ -1,6 +1,6 @@
 import { createWindowsPreallocationDiagnostic } from '../../owned-process/HostWindowsLaunchDiagnostic.js';
-import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { lstatSync, realpathSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 
 import { encodeLaunch } from '../../owned-process/codec.js';
@@ -83,6 +83,11 @@ export class WindowsCapturedProcess {
     this.launcher = retainedPort?.originalLauncher
       ? retainedPort.originalLauncher(this.profile)
       : captureWindowsLauncher(this.profile);
+    // verifySelection checks the captured launcher files; one of them must be this exact
+    // executable revision, so that fresh file check at every boundary is its physical check.
+    const { path, sha256 } = this.profile.executable;
+    if (!this.launcher.files.some((file) => file.path === path && file.sha256 === sha256))
+      throw new Error('Windows native custody unavailable');
     this.registeredProcesses = retainedPort?.registeredProcesses;
     if (this.profile.windowsBroker?.capability && !retainedPort)
       throw new Error('Scoped Windows custody requires the original Main owner');
@@ -109,8 +114,12 @@ export class WindowsCapturedProcess {
       realpathSync(broker.path) !== broker.path
     )
       throw new Error('Windows native custody unavailable');
-    verifyStagedBroker(broker.path, broker.arch, broker.capability ?? 'whole-job-v1');
-    if (createHash('sha256').update(readFileSync(broker.path)).digest('hex') !== broker.sha256)
+    // The staged-artifact check reads and hashes the image once inside this lstat bracket; its
+    // digest of those exact bytes is also the captured broker identity.
+    if (
+      verifyStagedBroker(broker.path, broker.arch, broker.capability ?? 'whole-job-v1') !==
+      broker.sha256
+    )
       throw new Error('Windows native custody unavailable');
     const after = lstatSync(broker.path, { bigint: true });
     if (
@@ -127,6 +136,7 @@ export class WindowsCapturedProcess {
     if (this.sealed || !this.current()) throw new Error('Native launch unavailable');
   }
 
+  /** verifyTarget covers the remaining target state; the launcher files cover the executable. */
   private verifySelection(): void {
     this.verifyTarget();
     verifyCapturedWindowsLauncher(this.launcher);
@@ -162,9 +172,11 @@ export class WindowsCapturedProcess {
       owner,
       current: () => !this.sealed && this.current(),
       prepare: async () => {
+        observe('prepare-entered');
         this.assertCurrent();
         this.verifyBroker();
         this.verifySelection();
+        observe('prepare-verified');
         const preparation = await this.port.prepare(allocation.pending, spec);
         observe('process-prepared');
         if (preparation.kind === 'prepared') allocation.prepared = preparation.process;

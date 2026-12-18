@@ -6,6 +6,7 @@ import {
   resolveHostProfileLimits,
 } from './contracts.js';
 import { BoundedLineDecoder } from './framing.js';
+import { captureProcessHostExitDiagnostics } from './hostExitDiagnostic.js';
 import { HostOutput } from './output.js';
 import {
   HOST_CUSTODY_BIND_METHOD,
@@ -125,8 +126,11 @@ export function createHostServer(options: HostServerOptions): HostServer {
   const closed = new Promise<HostCloseResult>((resolve) => {
     finish = resolve;
   });
+  const exitDiagnostics = captureProcessHostExitDiagnostics(options);
+  exitDiagnostics?.observe(closed);
   const fail = (reason: HostCloseReason, failure?: HostTransportFailure): void => {
     if (!closing && failure) {
+      exitDiagnostics?.transportFailure(failure);
       try {
         options.onTransportFailure?.(failure);
       } catch {

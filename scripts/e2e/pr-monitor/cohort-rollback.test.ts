@@ -10,6 +10,7 @@ import {
   assertRoundTrip,
   command,
   download,
+  nonCohortDependencyGraph,
   PACKAGE_NAMES,
   PREVIOUS_DESKTOP,
   PREVIOUS_SOURCE,
@@ -101,6 +102,25 @@ test('a required path wins when a shared dependency was first visited through an
   pruneConsumerLock(lock);
   assert(!Object.hasOwn(lock.snapshots['shared@1.0.0'], 'optional'));
   assert(!Object.hasOwn(lock.snapshots['leaf@1.0.0'], 'optional'));
+});
+
+test('a registry deprecation notice is not a resolution change, but every other field still is', () => {
+  const integrity = { integrity: 'sha512-same' };
+  const lock = (entry: Record<string, unknown>) => ({
+    packages: { 'tw-animate-css@1.4.0': entry, '@pr-monitor/core@0.1.0': { x: 1 } },
+    snapshots: { 'tw-animate-css@1.4.0': {} },
+  });
+  const before = nonCohortDependencyGraph(lock({ resolution: integrity }));
+  assert.deepEqual(
+    nonCohortDependencyGraph(lock({ resolution: integrity, deprecated: 'Update to 1.5.0+' })),
+    before
+  );
+  assert.equal(Object.hasOwn(before.packages, '@pr-monitor/core@0.1.0'), false);
+  assert.notDeepEqual(
+    nonCohortDependencyGraph(lock({ resolution: { integrity: 'sha512-other' }, deprecated: 'x' })),
+    before
+  );
+  assert.notDeepEqual(nonCohortDependencyGraph(lock({ resolution: integrity, os: ['linux'] })), before);
 });
 
 test('rollback requires one qualified whole cohort, exact source and pinned archive identities', () => {

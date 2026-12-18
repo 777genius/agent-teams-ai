@@ -5,6 +5,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
     # No GitHub paths filter: its 3,000-file cap can silently skip Host/provider changes.
     # The checked-out exact local git diff is classified by packaged-ci-cli.mts.
+  # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,57 +45,47 @@ jobs:
         id: scope
         run: node scripts/ci/packaged-ci-cli.mts classify
 
+  intel-policy:
+    uses: ./.github/workflows/intel-mac-lane-policy.yml
+    with:
+      matrix-include: |
+        [
+          {"platform": "darwin-arm64", "arch": "arm64", "os": "darwin", "candidate-build": "24H241",
+           "runner": "${{ vars.CI_MACOS_ARM_RUNNER || 'namespace-profile-macos-15' }}", "pack": "pack:mac:arm64",
+           "installer-compression": "--config.compression=store", "bundle": "release/mac-arm64/Agent Teams AI.app"},
+          {"platform": "darwin-x64", "arch": "x64", "os": "darwin", "runner": "macos-15-intel", "timeout-minutes": 120,
+           "pack": "pack:mac:x64", "installer-compression": "--config.compression=store",
+           "bundle": "release/mac/Agent Teams AI.app"},
+          {"platform": "win32-x64", "arch": "x64", "os": "win32", "runner": "windows-2022", "pack": "pack:win:x64",
+           "bundle": "release/win-unpacked"},
+          {"platform": "win32-arm64", "arch": "arm64", "os": "win32", "runner": "windows-11-arm",
+           "pack": "pack:win:arm64", "bundle": "release/win-arm64-unpacked"},
+          {"platform": "linux-x64", "arch": "x64", "os": "linux",
+           "runner": "${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}", "pack": "pack:linux",
+           "installer-compression": "--config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd",
+           "bundle": "release/linux-unpacked"}
+        ]
+
   packaged-smoke:
-    needs: packaged-scope
-    if: needs.packaged-scope.outputs.run == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [packaged-scope, intel-policy]
+    if: needs.packaged-scope.outputs.run == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && 'metadata packaged smoke' || 'packaged smoke' }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Job-level runner budget, not a test timeout. The Intel lane needs ~100 min
+    # when PR Monitor runs (packaging ~32 min, PR Monitor 32-39 min) and was cut at 90.
+    timeout-minutes: ${{ matrix.timeout-minutes || 90 }}
     # Keep the Actions workspace available while the exact source checkout is hidden.
     defaults:
       run:
         working-directory: packaged-source
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: darwin-arm64
-            arch: arm64
-            os: darwin
-            candidate-build: 24H241
-            runner: ${{ vars.CI_MACOS_ARM_RUNNER || 'namespace-profile-macos-15' }}
-            pack: pack:mac:arm64
-            installer-compression: --config.compression=store
-            bundle: release/mac-arm64/Agent Teams AI.app
-          - platform: darwin-x64
-            arch: x64
-            os: darwin
-            runner: macos-15-intel
-            pack: pack:mac:x64
-            installer-compression: --config.compression=store
-            bundle: release/mac/Agent Teams AI.app
-          - platform: win32-x64
-            arch: x64
-            os: win32
-            runner: windows-2022
-            pack: pack:win:x64
-            bundle: release/win-unpacked
-          - platform: win32-arm64
-            arch: arm64
-            os: win32
-            runner: windows-11-arm
-            pack: pack:win:arm64
-            bundle: release/win-arm64-unpacked
-          - platform: linux-x64
-            arch: x64
-            os: linux
-            runner: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
-            pack: pack:linux
-            installer-compression: --config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd
-            bundle: release/linux-unpacked
+      # Entries live in intel-policy.with.matrix-include; Intel ones are dropped
+      # only for a pull_request without the ci:intel label.
+      matrix: ${{ fromJSON(needs.intel-policy.outputs.matrix) }}
 
     env:
-      OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+      OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: ${{ matrix.platform }}
 
     steps:
@@ -102,7 +96,7 @@ jobs:
         run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: packaged-source
           persist-credentials: false
           fetch-depth: 0
@@ -111,10 +105,12 @@ jobs:
         shell: bash
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          if git diff --quiet "$PR_BASE_SHA" "$PR_HEAD_SHA" -- src/features/pr-monitor src/renderer/components/team/TeamDetailView.tsx src/renderer/components/team/ProjectScopedTeamDetailView.tsx scripts/e2e/pr-monitor-desktop.ts electron.vite.config.ts scripts/e2e/pr-monitor vendor/pr-monitor package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/electron-packaged-ci.yml; then
+          if [ -z "$PR_BASE_SHA" ]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$PR_BASE_SHA" "$PR_HEAD_SHA" -- src/features/pr-monitor src/renderer/components/team/TeamDetailView.tsx src/renderer/components/team/ProjectScopedTeamDetailView.tsx scripts/e2e/pr-monitor-desktop.ts electron.vite.config.ts scripts/e2e/pr-monitor vendor/pr-monitor package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/electron-packaged-ci.yml; then
             echo 'run=false' >> "$GITHUB_OUTPUT"
           else
             echo 'run=true' >> "$GITHUB_OUTPUT"
@@ -178,6 +174,9 @@ jobs:
       - name: Build app
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+          # Packaging filters out every *.map and this lane has no Sentry upload,
+          # so hidden maps are pure build cost; emitted JS is byte-identical.
+          AGENT_TEAMS_DISABLE_SOURCEMAPS: '1'
         run: pnpm build
       - name: Select exact Host Node for candidate staging
         uses: actions/setup-node@v6
@@ -266,7 +265,7 @@ jobs:
         if: matrix.os == 'win32'
         shell: pwsh
         env:
-          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $bundle = (Resolve-Path '${{ matrix.bundle }}').Path
@@ -311,7 +310,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: packaged-v2-host-${{ matrix.platform }}-${{ github.event.pull_request.head.sha }}
+          name: packaged-v2-host-${{ matrix.platform }}-${{ github.event.pull_request.head.sha || github.sha }}
           retention-days: 7
           if-no-files-found: warn
           path: |
@@ -347,7 +346,7 @@ jobs:
         if: always() && steps.pr-monitor-scope.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: pr-monitor-packaged-${{ matrix.platform }}-${{ github.event.pull_request.head.sha }}
+          name: pr-monitor-packaged-${{ matrix.platform }}-${{ github.event.pull_request.head.sha || github.sha }}
           retention-days: 14
           if-no-files-found: warn
           path: |
@@ -357,7 +356,7 @@ jobs:
             ${{ runner.temp }}/pr-monitor-packaged-evidence/e1*.json
 
   packaged-full-gate:
-    needs: [packaged-scope, packaged-smoke]
+    needs: [packaged-scope, intel-policy, packaged-smoke]
     if: always() && !cancelled()
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && 'metadata packaged gate' || 'packaged full gate' }}
     # This job only validates CI policy and the reviewed change scope;
@@ -378,6 +377,10 @@ jobs:
           SCOPE_RESULT: ${{ needs.packaged-scope.result }}
           PACKAGED_RESULT: ${{ needs.packaged-smoke.result }}
           PACKAGED_RUN: ${{ needs.packaged-scope.outputs.run }}
+          # The gate recomputes the Intel policy from this event and requires
+          # exactly the selected platforms; a dropped required lane fails it.
+          INTEL_POLICY_RESULT: ${{ needs.intel-policy.result }}
+          PACKAGED_PLATFORMS: ${{ needs.intel-policy.outputs.platforms }}
         run: node scripts/ci/packaged-ci-cli.mts gate
       - name: Preserve existing code checks after metadata edits
         if: needs.packaged-scope.outputs.scope == 'full' && needs.packaged-scope.outputs.run == 'false'

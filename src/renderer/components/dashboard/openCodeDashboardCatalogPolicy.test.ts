@@ -25,20 +25,26 @@ describe('OpenCode dashboard catalog detection gate', () => {
     expect(
       canLoadOpenCodeDashboardCatalog(provider, { ...runtime, state: 'ready', v2Support: 'ready' })
     ).toBe(true);
-    const maintenance: NonNullable<OpenCodeRuntimeStatus['v2Maintenance']>[] = [
-      { kind: 'missing', engineVersion: '2.1.4' },
-      { kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' },
+    const maintenance: NonNullable<OpenCodeRuntimeStatus['cliMaintenance']>[] = [
+      { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' },
+      {
+        generation: 'v2',
+        kind: 'installed',
+        cliVersion: '2.0.21',
+        engineVersion: '2.1.4',
+        support: 'required',
+      },
     ];
-    for (const v2Maintenance of maintenance) {
+    for (const cliMaintenance of maintenance) {
       expect(
         canLoadOpenCodeDashboardCatalog(provider, {
           ...runtime,
           state: 'ready',
           v2Support: 'ready',
-          v2Maintenance,
+          cliMaintenance,
         })
       ).toBe(true);
-      expect(canLoadOpenCodeDashboardCatalog(provider, { ...runtime, v2Maintenance })).toBe(false);
+      expect(canLoadOpenCodeDashboardCatalog(provider, { ...runtime, cliMaintenance })).toBe(false);
     }
   });
   it.each(['opencode-live-host', 'opencode-managed-runtime'])(
@@ -74,7 +80,8 @@ describe('OpenCode dashboard catalog detection gate', () => {
         version: '2.1.4',
         engineVersion: '2.1.4',
         sourceRevision: 'TEST original source',
-        v2Maintenance: {
+        cliMaintenance: {
+          generation: 'v2',
           kind: 'installed',
           cliVersion: '2.3.0',
           engineVersion: '2.1.4',

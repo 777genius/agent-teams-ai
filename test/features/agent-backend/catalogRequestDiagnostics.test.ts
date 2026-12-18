@@ -12,7 +12,7 @@ import { addLogSink } from '../../../src/shared/utils/logger';
 const requestId = '12345678-1234-4123-8123-123456789abc';
 const requestIdHash = createHash('sha256').update(requestId, 'utf8').digest('hex');
 const prefix = 'legacy-agent-host: opencode-catalog ';
-const phases = ['queued', 'started', 'returned'] as const;
+const phases = ['queued', 'joined', 'started', 'returned'] as const;
 const inputs = [
   [{ providerId: 'TEST-private-provider', includeModels: true }, 'explicit-provider'],
   [{ includeModels: true }, 'include-models'],

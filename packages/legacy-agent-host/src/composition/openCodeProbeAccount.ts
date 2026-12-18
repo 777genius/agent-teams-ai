@@ -17,6 +17,7 @@ import {
 } from '../management/commandRecords.js';
 import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { managementValuesEqual } from '../management/identity.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
 import { PreparedOpenCodeV2Credential } from '../adapters/providers/PreparedOpenCodeV2Credential.js';
 import { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
@@ -265,7 +266,7 @@ export async function prepareOpenCodeProbeAccount(options: {
   const retainedReadinessOrigin = options.retainedReadinessOrigin;
   if (retainedReadinessOrigin !== undefined && (!origin || profile.nativeGeneration === 'v2')) held();
   let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined = undefined;
-  const check = () => {
+  const check = () => withVerificationPass(() => {
     assertOperationOriginal();
     const currentOrigin = preparationOrigin;
     const inspect = () => {
@@ -286,7 +287,7 @@ export async function prepareOpenCodeProbeAccount(options: {
     // synchronous source checks inside that same bracket, without grouping admission.
     if (currentOrigin) readAccount(inspect);
     else inspect();
-  };
+  });
   const lifetime = () => {
     target.assertMatches(profile);
     if (!isCurrent()) held();
@@ -560,13 +561,13 @@ function captureOpenCodeProbeAccountMaterial(
       return false;
     }
   };
-  const current = () => {
+  const current = () => withVerificationPass(() => {
     try {
       return nativeCurrent() && (policy?.isCurrent() ?? true);
     } catch {
       return false;
     }
-  };
+  });
   if (!bracket && !current()) held();
   const captured = (): CapturedOpenCodeAccount => ({
     selection: { providerId: input.providerId, modelId },

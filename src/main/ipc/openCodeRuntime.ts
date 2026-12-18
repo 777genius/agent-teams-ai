@@ -9,6 +9,7 @@ import {
   parseOpenCodeInstallOptions,
 } from '@features/opencode-runtime-installer';
 import { createCapturedOpenCodeRuntimeInstaller } from '@features/opencode-runtime-installer/main';
+import { isCapturedOpenCodeV1Runtime } from '@features/runtime-provider-management';
 import {
   OPENCODE_RUNTIME_GET_STATUS,
   OPENCODE_RUNTIME_INSTALL,
@@ -116,7 +117,7 @@ async function handleGetStatus(
       return { success: false, error: 'Native runtime status could not be confirmed' };
     const status = captured;
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
-    const result = await withV2Maintenance(_event, current, status, readOptions);
+    const result = await withCliMaintenance(_event, current, status, readOptions);
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
     return { success: true, data: result };
   } catch (error) {
@@ -183,20 +184,25 @@ function packageOnlyStatus(status: OpenCodeRuntimeStatus): OpenCodeRuntimeStatus
 }
 
 /** Optional maintenance is observed beside the same original engine, never as its replacement. */
-async function withV2Maintenance(
+async function withCliMaintenance(
   event: IpcMainInvokeEvent,
   current: () => boolean,
   status: OpenCodeRuntimeStatus,
   options?: OpenCodeRuntimeStatusRequestOptions
 ): Promise<OpenCodeRuntimeStatus> {
-  if (
-    !status.installed ||
-    status.state !== 'ready' ||
-    status.v2Support !== 'ready' ||
-    !status.engineVersion ||
-    !status.sourceRevision
-  )
-    return status;
+  const v2Engine =
+    status.installed &&
+    status.state === 'ready' &&
+    status.v2Support === 'ready' &&
+    status.sourceRevision
+      ? status.engineVersion
+      : undefined;
+  const generation = v2Engine
+    ? 'v2'
+    : isCapturedOpenCodeV1Runtime(status) && status.sourceRevision
+      ? 'v1'
+      : undefined;
+  if (!generation) return status;
   const sources = await captureDesktopRuntimeSources(event, 'opencode', undefined, options);
   if (!current()) throw new Error('Native runtime status context changed');
   if (!sources) return status;
@@ -204,14 +210,16 @@ async function withV2Maintenance(
   if (!current()) throw new Error('Native runtime status context changed');
   if (
     original.revision !== status.sourceRevision ||
-    original.nativeGeneration !== 'v2' ||
-    original.engineVersion !== status.engineVersion
+    original.nativeGeneration !== generation ||
+    (v2Engine !== undefined && original.engineVersion !== v2Engine)
   )
     throw new Error('Native runtime selection changed');
   if (
     original.cliVersion !== undefined ||
-    original.configurationCurrent !== true ||
-    getLatestQualifiedOpenCodeV2Version(process.platform, process.arch) !== original.engineVersion
+    (v2Engine
+      ? original.configurationCurrent !== true ||
+        getLatestQualifiedOpenCodeV2Version(process.platform, process.arch) !== v2Engine
+      : original.configurationCurrent === false)
   )
     return status;
   const identity = (selection: typeof original) => [
@@ -243,22 +251,29 @@ async function withV2Maintenance(
     stock.state === 'idle' &&
     !stock.ignoredOverride
   )
-    return { ...status, v2Maintenance: { kind: 'missing', engineVersion: status.engineVersion } };
+    return {
+      ...status,
+      cliMaintenance: v2Engine
+        ? { generation: 'v2', kind: 'missing', engineVersion: v2Engine }
+        : { generation: 'v1', kind: 'missing' },
+    };
   if (
+    v2Engine &&
     stock?.installed &&
     ['app-managed', 'path', 'override'].includes(stock.source) &&
     stock.version &&
-    getOpenCodeV2EngineVersion(stock.version) === status.engineVersion &&
-    stock.compatibleV2Version === status.engineVersion &&
+    getOpenCodeV2EngineVersion(stock.version) === v2Engine &&
+    stock.compatibleV2Version === v2Engine &&
     ((stock.state === 'idle' && stock.v2Support === 'required') ||
       (stock.state === 'ready' && stock.v2Support === 'ready'))
   )
     return {
       ...status,
-      v2Maintenance: {
+      cliMaintenance: {
+        generation: 'v2',
         kind: 'installed',
         cliVersion: stock.version,
-        engineVersion: status.engineVersion,
+        engineVersion: v2Engine,
         support: stock.v2Support,
       },
     };

@@ -13,7 +13,7 @@ import {
   prepareMainWindowsRuntimeConfiguration,
   prepareMainWindowsRuntimeSource,
   prepareMainWindowsRuntimeSourceRecovery,
-} from '../infrastructure/CapturedWindowsRuntimeSources';
+} from '../infrastructure/capturedWindowsRuntimeSourceOwners';
 
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { CapturedRuntimeSources } from '../infrastructure/CapturedRuntimeSources';

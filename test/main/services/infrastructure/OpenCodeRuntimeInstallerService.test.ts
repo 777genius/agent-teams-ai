@@ -2357,17 +2357,17 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
         'fetch',
         vi.fn(async (input: string | URL | Request) => {
           const url = String(input);
-          if (url.endsWith('/opencode-ai/latest'))
+          if (url.endsWith('/opencode-ai/1.19.5'))
             return Response.json({
               name: 'opencode-ai',
-              version: '1.18.3',
+              version: '1.19.5',
               dist: { tarball: 'https://example.test/root.tgz', integrity },
-              optionalDependencies: { [platformPackage]: '1.18.3' },
+              optionalDependencies: { [platformPackage]: '1.19.5' },
             });
-          if (url.includes(`/${platformPackage}/1.18.3`))
+          if (url.includes(`/${platformPackage}/1.19.5`))
             return Response.json({
               name: platformPackage,
-              version: '1.18.3',
+              version: '1.19.5',
               dist: { tarball: 'https://example.test/platform.tgz', integrity },
             });
           if (url === 'https://example.test/platform.tgz')
@@ -2378,7 +2378,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
       execCliMock.mockImplementation(
         (binaryPath: string, _args: string[], options: { timeout: number }) => {
           if (!binaryPath.includes('installing-'))
-            return Promise.resolve({ stdout: '1.18.3\n', stderr: '' });
+            return Promise.resolve({ stdout: '1.19.5\n', stderr: '' });
           vi.useFakeTimers();
           fakeTimersActive = true;
           verificationStarted.resolve(undefined);
@@ -2386,7 +2386,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
             const completion = setTimeout(() => {
               verificationSettled = true;
               clearTimeout(timeout);
-              resolve({ stdout: '1.18.3\n', stderr: '' });
+              resolve({ stdout: '1.19.5\n', stderr: '' });
             }, 45_000);
             const timeout = setTimeout(() => {
               verificationSettled = true;
@@ -2413,7 +2413,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
       await expect(installation).resolves.toMatchObject({
         installed: true,
         state: 'ready',
-        version: '1.18.3',
+        version: '1.19.5',
       });
       expect(execCliMock).toHaveBeenCalledWith(
         expect.stringContaining('installing-'),
@@ -2440,7 +2440,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
     const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
       const url = String(input);
-      if (url.endsWith('/opencode-ai/latest')) {
+      if (url.endsWith('/opencode-ai/1.19.5')) {
         return Response.json({
           name: 'opencode-ai',
           version: '1.19.5',
@@ -2465,13 +2465,13 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     vi.stubGlobal('fetch', fetchMock);
     execCliMock.mockRejectedValueOnce(new Error('binary verification failed'));
 
-    // A first-time dashboard install supplies no generation and must still fetch V1.
+    // A first-time dashboard install supplies no generation and gets the pinned V1 like main.
     await expect(createNativeOnlyInstaller().install()).resolves.toMatchObject({
       installed: false,
       state: 'failed',
       error: 'binary verification failed',
     });
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/opencode-ai/latest'))).toBe(
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/opencode-ai/1.19.5'))).toBe(
       true
     );
     const runtimeRoot = path.join(tempRoot!, 'data', 'runtimes', 'opencode');

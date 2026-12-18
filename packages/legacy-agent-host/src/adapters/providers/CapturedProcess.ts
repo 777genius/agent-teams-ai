@@ -100,9 +100,10 @@ export class CapturedProcess implements CapturedProcessPort {
     this.verifyExecutable();
     this.verifyDirectories();
     this.windows = process.platform === 'win32' && !processTreeSource
-      ? new WindowsCapturedProcess(this.profile, () => !this.sealed && this.canAllocate(), () => {
-          this.verifyExecutable(); this.verifyDirectories();
-        }, retainedWindowsPort)
+      // Windows checks this executable revision through its captured launcher files at every
+      // boundary; hashing the same image again here would repeat that physical check in one call.
+      ? new WindowsCapturedProcess(this.profile, () => !this.sealed && this.canAllocate(),
+        () => { this.verifyDirectories(); }, retainedWindowsPort)
       : undefined;
   }
 
@@ -133,9 +134,10 @@ export class CapturedProcess implements CapturedProcessPort {
       request.command !== this.profile.executable.path
     )
       throw new Error('Native launch unavailable');
+    // The Windows launch runs the same executable and directory checks synchronously before allocation.
+    if (this.windows) return this.windows.launch(request);
     this.verifyExecutable();
     this.verifyDirectories();
-    if (this.windows) return this.windows.launch(request);
     const child = spawn(request.command, request.args, {
       cwd: this.profile.cwd,
       env: { ...this.profile.environment },

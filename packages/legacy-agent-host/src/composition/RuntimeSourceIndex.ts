@@ -31,6 +31,7 @@ import {
   createRuntimeSourceHistoryValidator,
 } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   closeRuntimeSourceCheck,
   assertRuntimeSourceOriginal,
@@ -264,14 +265,14 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     );
   }
   private familyOriginals(grant: RuntimeSourceGrant) {
-    return readRuntimeSourceFamilyOriginals({
+    return withVerificationPass(() => readRuntimeSourceFamilyOriginals({
       profile: this.profile,
       grant,
       commands: this.commands,
       index: this.read(),
       checks: this.checks.values(),
       readAuthority: () => this.readSourceAuthority(),
-    });
+    }));
   }
 
   private custody(grant: RuntimeSourceGrant, commandId: string): RuntimeSourceCustody {
@@ -286,12 +287,11 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       saved = this.commands.read(commandId);
     if (saved && saved.kind !== 'runtime.source') fail('conflict');
     const family = 'sourceAuthority' in grant ? this.familyOriginals(grant).family : undefined;
-    const projectFamily = (records: RuntimeSourceRecord[]) => {
+    // One synchronous projection: the per-row authority checks share a single physical verdict.
+    const projectFamily = (records: RuntimeSourceRecord[]) => withVerificationPass(() => {
       family?.assertCurrent();
-      return records.filter((row) =>
-        family ? family.includes(row.grant) : row.grant.targetId === grant.targetId
-      );
-    };
+      return records.filter((row) => family ? family.includes(row.grant) : row.grant.targetId === grant.targetId);
+    });
     const entry: RuntimeSourceCustody = {
       commandId,
       grant: structuredClone(grant),
