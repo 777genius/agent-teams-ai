@@ -16,7 +16,11 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { acquireProfileWriterLease } from '../../../packages/legacy-agent-host/src/adapters/profile/ProfileWriterLease';
-import { hostRootDirectory } from '../../../src/main/composition/hostRootDirectory';
+import { FileCodexAuthIntentStore } from '../../../src/features/runtime-provider-management/main/infrastructure/FileCodexAuthIntentStore';
+import {
+  agentBackendDirectory,
+  hostRootDirectory,
+} from '../../../src/main/composition/hostRootDirectory';
 import { writeCurrentHostSelection } from '../../../src/main/composition/loadPreviousHostSelection';
 import { prepareHostSelection } from '../../../src/main/composition/prepareHostSelection';
 import { writeImmutableHostSnapshot } from '../../../src/main/composition/writeImmutableHostSnapshot';
@@ -124,6 +128,20 @@ it('moves a selection saved under the userData alias to the canonical root inste
   expect(readFileSync(profileFile.path, 'utf8')).toBe(aliased);
 });
 
+it('keeps Codex auth intents usable under a symlinked userData', async () => {
+  const { userData } = symlinkedUserData();
+  const directory = join(agentBackendDirectory(userData), 'codex-auth-intents');
+  expect(directory).toBe(join(realpathSync(userData), 'agent-backend', 'codex-auth-intents'));
+  const store = new FileCodexAuthIntentStore(directory);
+  const intent = {
+    schemaVersion: 1 as const,
+    commandId: 'codex-auth-00000000-0000-4000-8000-000000000000',
+    targetId: 'a'.repeat(64),
+    kind: 'credential.refresh' as const,
+  };
+  await expect(store.create(intent)).resolves.toBe(true);
+  await expect(store.read(intent.targetId)).resolves.toEqual(intent);
+});
 
 function prepareHostSelectionAt(prepare: () => { path: string }) {
   const selection = prepare();

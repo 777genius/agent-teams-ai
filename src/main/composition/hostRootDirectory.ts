@@ -26,13 +26,19 @@ function canonicalPathOfExistingPrefix(path: string): string {
 }
 
 /**
- * The only place that names the Host's private root under Electron userData. The Host accepts its
- * store, temp and runtime directories only by their real path, while userData is often a symlink
- * (moved to another volume) or sits under macOS `/var` -> `/private/var`. Every Host path is derived
- * from the resolved userData, so the profile carries one identity for the same directory.
+ * The only place that names the agent backend's private root under Electron userData. The Host and
+ * its private stores (for example Codex auth intents) accept their directories only by their real
+ * path, while userData is often a symlink (moved to another volume) or sits under macOS `/var` ->
+ * `/private/var`. Every such path is derived from the resolved userData, so one directory keeps one
+ * identity.
  */
+export function agentBackendDirectory(userDataPath: string): string {
+  return join(canonicalPathOfExistingPrefix(resolve(userDataPath)), 'agent-backend');
+}
+
+/** The Host's private root: profile, store, temp and generated runtime directories. */
 export function hostRootDirectory(userDataPath: string): string {
-  return join(canonicalPathOfExistingPrefix(resolve(userDataPath)), 'agent-backend', 'host');
+  return join(agentBackendDirectory(userDataPath), 'host');
 }
 
 type PreviousHostSelection = NonNullable<ReturnType<typeof loadPreviousHostSelection>>;

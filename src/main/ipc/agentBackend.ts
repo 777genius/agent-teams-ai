@@ -59,6 +59,7 @@ import {
   clearDesktopHostTeamOperations,
   requireDesktopHostTeamOperations,
 } from '../composition/DesktopHostTeamOperations';
+import { agentBackendDirectory } from '../composition/hostRootDirectory';
 import { reportCreateCheckRefusal } from '../composition/reportCreateCheckRefusal';
 export { configureDesktopHostTeamOperations } from '../composition/DesktopHostTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
@@ -505,8 +506,9 @@ export function getDesktopCodexFeatures(preferredAuthMode?: () => CodexAccountAu
       );
       return Object.freeze({ ...target, originalContextId: contextId });
     },
+    // This store accepts its directory only by its real path; userData may be a symlink.
     new FileCodexAuthIntentStore(
-      join(original.userDataPath, 'agent-backend', 'codex-auth-intents')
+      join(agentBackendDirectory(original.userDataPath), 'codex-auth-intents')
     ),
     preferredAuthMode,
     (targetId, originalContextId) => {
