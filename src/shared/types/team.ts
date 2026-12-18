@@ -1447,6 +1447,7 @@ export interface TeamProvisioningPrepareResult {
 export interface TeamProvisioningProgress {
   runId: string;
   teamName: string;
+  projectPath?: string;
   state: Exclude<TeamProvisioningState, 'idle'>;
   message: string;
   /** Visual severity for the message subtitle: 'error' (red), 'warning' (amber), or default (muted). */
