@@ -277,7 +277,9 @@ export class CapturedWindowsRuntimeSources {
       )
         unavailable();
       if (cell.pending) {
-        cell.original.assertCurrent();
+        // A joining request checks its own equal original physically: the pending cell's original
+        // may be inside the proof pass of the request that created it.
+        original.assertCurrent();
         cell.waiters.add(waiter);
       }
     } else {
