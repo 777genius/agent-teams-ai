@@ -28,6 +28,7 @@ import {
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { startMainSelectionTiming, timeMainPhase } from './capturedHostMainTiming';
+import { createOriginalRegionCheck } from './capturedOriginalRegionCheck';
 import {
   matchesWindowsSourceAssociation,
   matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
@@ -177,6 +178,9 @@ export class CapturedWindowsRuntimeSources {
   private readonly pending = new Map<string, PendingSource>();
   private readonly sourceProofs = new PreparedRuntimeSourceSeeds();
   private readonly recipes = new Map<string, SourceRecipe | PublicationRecipe>();
+  /** The profile check: physical, except inside one synchronous material check region. */
+  private readonly profileCheck = createOriginalRegionCheck(() => this.rawOriginal(), unavailable);
+  private readonly assertOriginal = this.profileCheck.current;
   private readonly preparedPublications = new Set<PublicationRecipe>();
   private preparationsSealed = false;
 
@@ -186,7 +190,7 @@ export class CapturedWindowsRuntimeSources {
       | readonly RuntimeSourceGrant[]
       | ((original?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]),
     profiles: readonly SelectedWindowsProcessProfile[],
-    private readonly assertOriginal: () => void,
+    private readonly rawOriginal: () => void,
     private readonly plugin?: WindowsPolicyPlugin,
     private readonly readFingerprintIdentity?: () => CapturedHostFingerprintIdentity
   ) {
@@ -526,10 +530,8 @@ export class CapturedWindowsRuntimeSources {
       const originalSnapshot = structuredClone(original);
       const result = Promise.withResolvers<void>(),
         settlement = Promise.withResolvers<HostCustodySettlement>();
-      let lost = false;
-      const materialCurrent = timeMainPhase('material-current', () => {
-        if (lost) unavailable();
-        try {
+      const checkMaterial = () =>
+        this.profileCheck.region(() => {
           this.assertOriginal();
           captured.assertCurrent();
           actualHeader.assertCurrent();
@@ -541,12 +543,9 @@ export class CapturedWindowsRuntimeSources {
             !sameRuntimeSourceGrantAuthority(this.originalGrant(captured.record.grant), authority)
           )
             unavailable();
-          this.assertOriginal();
-        } catch (error) {
-          lost = true;
-          throw error;
-        }
-      });
+        });
+      const materialCheck = createOriginalRegionCheck(checkMaterial, unavailable, true);
+      const materialCurrent = timeMainPhase('material-current', materialCheck.current);
       const cell: SourceRecipe = {
         kind: 'launcher',
         selection,
@@ -556,11 +555,11 @@ export class CapturedWindowsRuntimeSources {
         pending: true,
         result: result.promise,
         settlement: settlement.promise,
-        assertCurrent: () => {
-          materialCurrent();
-          (cell.value ?? unavailable()).selected.assertCurrent();
-          materialCurrent();
-        },
+        assertCurrent: () =>
+          materialCheck.region(() => {
+            materialCurrent();
+            (cell.value ?? unavailable()).selected.assertCurrent();
+          }),
       };
       // Registration precedes both asynchronous source preparation and narrow BASE derivation.
       this.recipes.set(key, cell);
@@ -581,29 +580,30 @@ export class CapturedWindowsRuntimeSources {
       });
       const timing = startMainSelectionTiming();
       const work = Promise.resolve().then(async () => {
-        preparing();
-        const selected = timeMainPhase('source', prepareRetainedRuntimeSourceSelection)(
-          this.context,
-          [captured.record.grant],
-          selection,
-          this.sourceProofs,
-          materialCurrent,
-          preparing,
-          identity
-        );
         const association = original.association ?? unavailable();
-        const base =
-          association.kind !== 'management' && original.provider === 'opencode'
-            ? timeMainPhase('base', PreparedRuntimeSourceBase.create)(
-                association.raw,
-                identity,
-                materialCurrent,
-                preparing
-              )
-            : Promise.resolve(undefined);
-        const completed = await Promise.allSettled([selected, base] as const);
-        const source = completed[0],
-          narrow = completed[1];
+        // One pass over source and BASE; the preparing() after it is a physical closing check.
+        const [source, narrow] = await materialCheck.pass(async () => {
+          preparing();
+          return Promise.allSettled([
+            timeMainPhase('source', prepareRetainedRuntimeSourceSelection)(
+              this.context,
+              [captured.record.grant],
+              selection,
+              this.sourceProofs,
+              materialCurrent,
+              preparing,
+              identity
+            ),
+            association.kind !== 'management' && original.provider === 'opencode'
+              ? timeMainPhase('base', PreparedRuntimeSourceBase.create)(
+                  association.raw,
+                  identity,
+                  materialCurrent,
+                  preparing
+                )
+              : Promise.resolve(undefined),
+          ] as const);
+        });
         if (source.status === 'rejected') throw source.reason;
         if (narrow.status === 'rejected') throw narrow.reason;
         preparing();
