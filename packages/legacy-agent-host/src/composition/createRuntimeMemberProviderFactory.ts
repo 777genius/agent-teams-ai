@@ -448,6 +448,18 @@ export function createRuntimeMemberProviderFactory(options: {
         const processOrigin = launchPreparation
           ? launchPreparation.processOrigin
           : options.captureProcessOrigin?.(entry);
+        const claudeCheckpointSource =
+          entry.profile.provider === 'claude' && request.checkpointRef !== undefined
+            ? createClaudeCheckpointSource({
+                entry,
+                request,
+                profileId: options.profileId,
+                hostIncarnation: options.hostIncarnation,
+                readRuntime: options.readRuntime,
+                assertCurrent: authority.assertCurrent,
+                assertAllocation,
+              })
+            : undefined;
         openPhase = 'provider-create';
         const provider = (
           options.createProvider ??
@@ -522,17 +534,10 @@ export function createRuntimeMemberProviderFactory(options: {
                 },
               }
             : {}),
-          ...(entry.profile.provider === 'claude' && request.checkpointRef !== undefined
+          ...(claudeCheckpointSource
             ? {
-                readCheckpointSource: createClaudeCheckpointSource({
-                  entry,
-                  request,
-                  profileId: options.profileId,
-                  hostIncarnation: options.hostIncarnation,
-                  readRuntime: options.readRuntime,
-                  assertCurrent: authority.assertCurrent,
-                  assertAllocation,
-                }),
+                readCheckpointSource: claudeCheckpointSource.read,
+                proveTurnlessCheckpoint: claudeCheckpointSource.turnless,
               }
             : {}),
           onProgress: () => {

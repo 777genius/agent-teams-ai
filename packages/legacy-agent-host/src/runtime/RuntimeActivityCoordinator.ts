@@ -560,6 +560,7 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
       record.diagnostic &&
       [
         'open-unknown',
+        'open-refused',
         'observe-ended',
         'observe-failed',
         'readiness-unavailable',

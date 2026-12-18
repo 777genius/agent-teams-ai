@@ -317,6 +317,7 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
   if (source.diagnostic !== undefined)
     result.diagnostic = oneOf(source.diagnostic, [
       'open-unknown',
+      'open-refused',
       'observe-ended',
       'observe-failed',
       'readiness-unavailable',
