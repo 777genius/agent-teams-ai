@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 
-import { createLogger } from '@shared/utils/logger';
+import { createLogger } from '../../../../shared/utils/logger';
 
 import { sampleMainCallSite, takeCallSites } from './capturedHostMainCallSites';
 

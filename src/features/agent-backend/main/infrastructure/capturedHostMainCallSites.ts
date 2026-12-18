@@ -1,4 +1,4 @@
-import { readStackFunctionNames } from '@shared/utils/stackFunctionNames';
+import { readStackFunctionNames } from '../../../../shared/utils/stackFunctionNames';
 
 /**
  * Observation-only call-site samples for hot Main guard phases. One call in SAMPLE_EVERY records
