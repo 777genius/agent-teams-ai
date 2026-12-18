@@ -25,6 +25,7 @@ import {
   enterProviderSettings,
   hasReadyCatalogConnection,
   readPendingArtifact,
+  readPendingArtifactContaining,
   verifyCatalog,
   waitForReadyCatalog,
 } from './catalog.mjs';
@@ -1364,6 +1365,18 @@ test('pending artifacts tolerate absence, preserve content and surface other rea
     await writeFile(file, '{"event":"start"}\n');
     assert.equal(await readPendingArtifact(file), '{"event":"start"}\n');
     await assert.rejects(readPendingArtifact(root), { code: 'EISDIR' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('report lookup waits for the queued log line and fails closed when it never lands', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-artifact-test-'));
+  try {
+    const file = path.join(root, 'app-errors.ndjson');
+    await writeFile(file, '{"message":"other"}\n');
+    setTimeout(() => void writeFile(file, '{"message":"report oc-late"}\n', { flag: 'a' }), 30);
+    assert.match(await readPendingArtifactContaining(file, 'oc-late', { attempts: 40, pauseMs: 10 }), /oc-late/u);
+    await assert.rejects(readPendingArtifactContaining(file, 'oc-missing', { attempts: 3, pauseMs: 1 }),
+      /Persistent log never recorded oc-missing/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
