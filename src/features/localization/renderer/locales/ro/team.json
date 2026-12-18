@@ -125,7 +125,7 @@
       "creating": "Se creează...",
       "openExisting": "Deschide o echipă existentă",
       "skipPreflightAndCreate": "Omite verificarea preliminară și creează",
-      "queued": "Se creează după verificări..."
+      "queued": "Se verifică configurarea, apoi se creează..."
     },
     "conflict": {
       "description": "Rularea a două echipe în același director este riscantă - pot intra în conflict editând aceleași fișiere. Ia în considerare folosirea unui director diferit sau a unui git worktree pentru izolare.",
@@ -140,7 +140,8 @@
       "nameExists": "Numele echipei există deja",
       "nameLaunching": "O echipă cu acest nume se lansează în prezent",
       "createConfigFailed": "Crearea configurației echipei a eșuat",
-      "loadProjectsFailed": "Încărcarea proiectelor a eșuat"
+      "loadProjectsFailed": "Încărcarea proiectelor a eșuat",
+      "contextChanged": "Ai schimbat spațiul de lucru în timp ce echipa era creată. Revino la el și verifică lista de echipe înainte de a încerca din nou."
     },
     "fields": {
       "color": "Culoare (opțional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Revizuieste fiecare sarcina finalizata din proiect. Citeste modificarile de cod, verifica corectitudinea, stilul si posibilele probleme. Aproba sarcina sau cere schimbari cu feedback clar."
     },
-    "memberModelLockReason": "Acest coechipier este sincronizat cu modelul leadului. Dezactiveaza sincronizarea pentru a seta un furnizor, model sau effort personalizat."
+    "memberModelLockReason": "Acest coechipier este sincronizat cu modelul leadului. Dezactiveaza sincronizarea pentru a seta un furnizor, model sau effort personalizat.",
+    "partial": {
+      "title": "Echipă salvată",
+      "message": "Echipa a fost salvată, dar pornirea ei nu a fost confirmată. Deschide echipa pentru a-i verifica starea și pornește-o dacă e nevoie.",
+      "open": "Deschide echipa"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Editările live ale coechipierilor deținuți de procesul primar în echipele OpenCode mixte nu sunt încă acceptate. Oprește echipa, editează lista, apoi relansează. Afectați: {{names}}",
       "refusedProjectCopy": "Aceasta este o copie de proiect a unei echipe. Modifică setările în echipa însăși.",
       "refusedProjectUnreconciled": "Un proiect al acestei echipe este încă în pregătire sau ultima lui pornire a fost întreruptă. Pornește din nou echipa în acel proiect, apoi editeaz-o.",
-      "refusedTeamUnreadable": "Setările salvate ale acestei echipe nu pot fi citite, așa că nu s-a schimbat nimic."
+      "refusedTeamUnreadable": "Setările salvate ale acestei echipe nu pot fi citite, așa că nu s-a schimbat nimic.",
+      "savedSettingsUnavailable": "Setările salvate ale acestei echipe nu au putut fi încărcate. Închide această fereastră și deschide-o din nou."
     },
     "fields": {
       "colorOptional": "Culoare (opțional)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Salvează modificările",
       "saving": "Se salvează...",
       "skipPreflightAndLaunch": "Omite verificarea și lansează",
-      "queuedLaunch": "Se pornește după verificări...",
-      "queuedRelaunch": "Se repornește după verificări..."
+      "queuedLaunch": "Se verifică configurarea, apoi se pornește...",
+      "queuedRelaunch": "Se verifică configurarea, apoi se repornește..."
     },
     "workspaceTrust": {
       "description": "La pornirea echipei se pot executa comenzi ale proiectului și servere MCP."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Încărcarea proiectelor a eșuat",
       "saveScheduleFailed": "Salvarea programării a eșuat",
       "relaunchFailed": "Relansarea echipei a eșuat",
-      "launchFailed": "Lansarea echipei a eșuat"
+      "launchFailed": "Lansarea echipei a eșuat",
+      "launchUnconfirmed": "Echipa a fost salvată, dar pornirea ei nu a fost confirmată. Deschide echipa și verifică-i starea înainte de a o porni din nou.",
+      "savedSettingsUnavailable": "Setările salvate ale acestei echipe nu au putut fi încărcate. Închide această fereastră și deschide din nou Pornire.",
+      "stoppedTeamUnavailable": "Această echipă nu a putut fi încărcată. Încearcă să o selectezi din nou."
     },
     "validation": {
       "openCodeLeadModelRequired": "Liderul OpenCode necesită un model selectat.",
@@ -1702,6 +1712,21 @@
       "title": "Ștergerea echipei a eșuat",
       "fallbackMessage": "A apărut o eroare neașteptată",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Nu s-a încărcat tot",
+      "teamsDescription": "Unele echipe nu au putut fi încărcate, așa că lista și numerele pot fi incomplete. Apasă Reîmprospătează pentru a încerca din nou.",
+      "tasksDescription": "Unele sarcini nu au putut fi încărcate, așa că lista și numerele pot fi incomplete. Apasă Reîmprospătează pentru a încerca din nou.",
+      "staleDescription": "Reîmprospătarea a eșuat. Vezi ultimele date încărcate, care pot fi învechite. Apasă Reîmprospătează pentru a încerca din nou.",
+      "unavailableTeams": "Aceste echipe nu s-au încărcat:",
+      "loadedCount": "{{count}} încărcate",
+      "loadedTasks": "Sarcini încărcate",
+      "unknown": "Necunoscut",
+      "unknownTasks": "Sarcini neîncărcate",
+      "emptyTeams": "Nicio echipă încărcată nu se potrivește cu această vizualizare.",
+      "emptyTasks": "Nicio sarcină încărcată nu se potrivește cu această vizualizare.",
+      "openTeam": "Deschide {{name}}",
+      "refresh": "Reîmprospătează"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Deschide proiectul"
   },
   "queuedSubmit": {
-    "draftChanged": "Formularul s-a schimbat, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a continua.",
-    "timeout": "Verificările au durat prea mult, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a reîncerca."
+    "draftChanged": "Ai modificat formularul, așa că am oprit așteptarea. Apasă din nou când ești gata.",
+    "timeout": "Verificarea configurării a durat prea mult, așa că am oprit așteptarea. Apasă din nou pentru a reîncerca."
   },
   "hostActivity": {
     "partial": "O parte din istoric nu este disponibilă",

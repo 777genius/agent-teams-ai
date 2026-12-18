@@ -125,7 +125,7 @@
       "creating": "بنائیں...",
       "openExisting": "کھلا ہوا ٹیم",
       "skipPreflightAndCreate": "اسکیپ پریپٹ اور تخلیق",
-      "queued": "جانچ پاس ہونے پر بنایا جائے گا..."
+      "queued": "سیٹ اپ چیک ہو رہا ہے، پھر بنایا جائے گا..."
     },
     "conflict": {
       "description": "ایک ہی ادارے میں دو ٹیموں کو چلانے سے نقصان ہوتا ہے ۔ اِس سلسلے میں ایک مثال پر غور کریں ۔",
@@ -140,7 +140,8 @@
       "nameExists": "ٹیم کا نام پہلے ہی موجود ہے",
       "nameLaunching": "اس نام کے ساتھ ایک ٹیم فی الحال نامزد ہے",
       "createConfigFailed": "ٹیم بنانے میں ناکامی",
-      "loadProjectsFailed": "منصوبوں کو اٹھانے میں ناکامی"
+      "loadProjectsFailed": "منصوبوں کو اٹھانے میں ناکامی",
+      "contextChanged": "ٹیم بنتے وقت آپ نے ورک اسپیس بدل دی۔ واپس جائیں اور دوبارہ کوشش سے پہلے ٹیموں کی فہرست دیکھیں۔"
     },
     "fields": {
       "color": "رنگ",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "ٹیم محفوظ ہو گئی",
+      "message": "ٹیم محفوظ ہو گئی، لیکن اس کے شروع ہونے کی تصدیق نہیں ہوئی۔ اسٹیٹس دیکھنے کے لیے ٹیم کھولیں اور ضرورت ہو تو اسے لانچ کریں۔",
+      "open": "ٹیم کھولیں"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "مخلوط اوپن کووڈ ٹیموں میں بنیادی ملکیتی ٹیموں میں لائیو ایڈمنٹن کی اب تک حمایت نہیں کی گئی ہے۔ ٹیم کو بند کرو، راسٹر کی تدوین کریں، پھر دوبارہ لانچ. اثر: {{names}}",
       "refusedProjectCopy": "یہ کسی ٹیم کی پروجیکٹ کاپی ہے۔ اس کی ترتیبات خود ٹیم میں تبدیل کریں۔",
       "refusedProjectUnreconciled": "اس ٹیم کا ایک پروجیکٹ ابھی تیار ہو رہا ہے، یا اس کا آخری آغاز رک گیا تھا۔ اس پروجیکٹ میں ٹیم کو دوبارہ شروع کریں، پھر ترمیم کریں۔",
-      "refusedTeamUnreadable": "اس ٹیم کی محفوظ ترتیبات پڑھی نہیں جا سکیں، اس لیے کچھ تبدیل نہیں ہوا۔"
+      "refusedTeamUnreadable": "اس ٹیم کی محفوظ ترتیبات پڑھی نہیں جا سکیں، اس لیے کچھ تبدیل نہیں ہوا۔",
+      "savedSettingsUnavailable": "اس ٹیم کی محفوظ کردہ سیٹنگز لوڈ نہیں ہو سکیں۔ یہ ونڈو بند کر کے دوبارہ کھولیں۔"
     },
     "fields": {
       "colorOptional": "رنگ",
@@ -1460,8 +1467,8 @@
       "saveChanges": "تبدیلیاں محفوظ کریں",
       "saving": "محفوظ کیا گیا...",
       "skipPreflightAndLaunch": "ابتدائی جانچ چھوڑ کر شروع کریں",
-      "queuedLaunch": "جانچ پاس ہونے پر شروع کیا جائے گا...",
-      "queuedRelaunch": "جانچ پاس ہونے پر دوبارہ شروع کیا جائے گا..."
+      "queuedLaunch": "سیٹ اپ چیک ہو رہا ہے، پھر لانچ کیا جائے گا...",
+      "queuedRelaunch": "سیٹ اپ چیک ہو رہا ہے، پھر دوبارہ لانچ کیا جائے گا..."
     },
     "workspaceTrust": {
       "description": "ٹیم شروع ہونے پر پروجیکٹ کی کمانڈز اور MCP سرورز چل سکتے ہیں۔"
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "منصوبوں کو اٹھانے میں ناکامی",
       "saveScheduleFailed": "شیڈول محفوظ کرنے میں ناکامی",
       "relaunchFailed": "اسکور ٹیم دوبارہ شروع کرنے میں ناکامی",
-      "launchFailed": "ٹیم لانچ کرنے میں ناکامی"
+      "launchFailed": "ٹیم لانچ کرنے میں ناکامی",
+      "launchUnconfirmed": "ٹیم محفوظ ہو گئی، لیکن اس کے شروع ہونے کی تصدیق نہیں ہوئی۔ دوبارہ لانچ کرنے سے پہلے ٹیم کھول کر اس کا اسٹیٹس دیکھیں۔",
+      "savedSettingsUnavailable": "اس ٹیم کی محفوظ کردہ سیٹنگز لوڈ نہیں ہو سکیں۔ یہ ونڈو بند کریں اور لانچ دوبارہ کھولیں۔",
+      "stoppedTeamUnavailable": "یہ ٹیم لوڈ نہیں ہو سکی۔ اسے دوبارہ منتخب کرنے کی کوشش کریں۔"
     },
     "validation": {
       "openCodeLeadModelRequired": "اوپن کوڈ کی لیڈرشپ ایک منتخب ماڈل کی ضرورت ہوتی ہے۔",
@@ -1702,6 +1712,21 @@
       "title": "ٹیم کو حذف کرنے میں ناکامی",
       "fallbackMessage": "ایک غیر متوقع خرابی پیش آئی",
       "confirmLabel": "ٹھیک"
+    },
+    "aggregate": {
+      "title": "سب کچھ لوڈ نہیں ہوا",
+      "teamsDescription": "کچھ ٹیمیں لوڈ نہیں ہو سکیں، اس لیے فہرست اور نمبر نامکمل ہو سکتے ہیں۔ دوبارہ کوشش کرنے کے لیے تازہ کریں پر کلک کریں۔",
+      "tasksDescription": "کچھ ٹاسک لوڈ نہیں ہو سکے، اس لیے فہرست اور نمبر نامکمل ہو سکتے ہیں۔ دوبارہ کوشش کرنے کے لیے تازہ کریں پر کلک کریں۔",
+      "staleDescription": "تازہ کریں نہیں ہو سکا۔ آپ آخری لوڈ شدہ ڈیٹا دیکھ رہے ہیں جو پرانا ہو سکتا ہے۔ دوبارہ کوشش کرنے کے لیے تازہ کریں پر کلک کریں۔",
+      "unavailableTeams": "یہ ٹیمیں لوڈ نہیں ہوئیں:",
+      "loadedCount": "{{count}} لوڈ ہوئے",
+      "loadedTasks": "لوڈ شدہ ٹاسک",
+      "unknown": "نامعلوم",
+      "unknownTasks": "ٹاسک لوڈ نہیں ہوئے",
+      "emptyTeams": "اس منظر سے مطابقت رکھنے والی کوئی لوڈ شدہ ٹیم نہیں۔",
+      "emptyTasks": "اس منظر سے مطابقت رکھنے والا کوئی لوڈ شدہ ٹاسک نہیں۔",
+      "openTeam": "{{name}} کھولیں",
+      "refresh": "تازہ کریں"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "پروجیکٹ کھولیں"
   },
   "queuedSubmit": {
-    "draftChanged": "فارم تبدیل ہو گیا، اس لیے منتظر کارروائی منسوخ کر دی گئی۔ جاری رکھنے کے لیے دوبارہ کلک کریں۔",
-    "timeout": "جانچ میں بہت وقت لگا، اس لیے منتظر کارروائی منسوخ کر دی گئی۔ دوبارہ کوشش کے لیے دوبارہ کلک کریں۔"
+    "draftChanged": "آپ نے فارم بدل دیا، اس لیے انتظار روک دیا گیا۔ تیار ہوں تو دوبارہ کلک کریں۔",
+    "timeout": "سیٹ اپ چیک میں بہت زیادہ وقت لگا، اس لیے انتظار روک دیا گیا۔ دوبارہ کوشش کے لیے پھر کلک کریں۔"
   },
   "hostActivity": {
     "partial": "تاریخ کا کچھ حصہ دستیاب نہیں ہے",

@@ -125,7 +125,7 @@
       "creating": "Inaunda...",
       "openExisting": "Fungua Timu Iliyopo",
       "skipPreflightAndCreate": "Ruka ukaguzi wa awali na uunde",
-      "queued": "Itaundwa ukaguzi ukipita..."
+      "queued": "Inakagua mipangilio, kisha itaunda..."
     },
     "conflict": {
       "description": "Kuendesha timu mbili katika saraka ile ile ni hatari - zinaweza kugongana zikihariri faili zile zile. Fikiria kutumia saraka tofauti au git worktree kwa kutengana.",
@@ -140,7 +140,8 @@
       "nameExists": "Jina la timu tayari lipo",
       "nameLaunching": "Timu yenye jina hili kwa sasa inazinduliwa",
       "createConfigFailed": "Imeshindwa kuunda usanidi wa timu",
-      "loadProjectsFailed": "Imeshindwa kupakia miradi"
+      "loadProjectsFailed": "Imeshindwa kupakia miradi",
+      "contextChanged": "Ulibadilisha nafasi ya kazi wakati timu ilikuwa ikiundwa. Rudi huko na uangalie orodha ya timu kabla ya kujaribu tena."
     },
     "fields": {
       "color": "Rangi (hiari)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Kagua kila kazi iliyokamilika kwenye mradi. Soma mabadiliko ya msimbo, kagua usahihi, mtindo, na matatizo yanayowezekana. Idhinisha kazi au omba mabadiliko kwa maoni yaliyo wazi."
     },
-    "memberModelLockReason": "Mwanatimu huyu amesawazishwa na modeli ya lead. Zima usawazishaji ili kuweka mtoa huduma, modeli, au effort maalum."
+    "memberModelLockReason": "Mwanatimu huyu amesawazishwa na modeli ya lead. Zima usawazishaji ili kuweka mtoa huduma, modeli, au effort maalum.",
+    "partial": {
+      "title": "Timu imehifadhiwa",
+      "message": "Timu imehifadhiwa, lakini kuanza kwake hakukuthibitishwa. Fungua timu ili kuangalia hali yake na uianzishe ikihitajika.",
+      "open": "Fungua timu"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Uhariri wa moja kwa moja kwa wenzako wa timu wanaomilikiwa na msingi katika timu mchanganyiko za OpenCode bado hauungwi mkono. Simamisha timu, hariri orodha, kisha uzindue tena. Walioathiriwa: {{names}}",
       "refusedProjectCopy": "Hii ni nakala ya mradi ya timu. Badilisha mipangilio yake kwenye timu yenyewe.",
       "refusedProjectUnreconciled": "Mradi mmoja wa timu hii bado unaandaliwa, au uzinduzi wake wa mwisho ulikatizwa. Zindua timu tena katika mradi huo, kisha uihariri.",
-      "refusedTeamUnreadable": "Mipangilio iliyohifadhiwa ya timu hii haiwezi kusomwa, kwa hivyo hakuna kilichobadilishwa."
+      "refusedTeamUnreadable": "Mipangilio iliyohifadhiwa ya timu hii haiwezi kusomwa, kwa hivyo hakuna kilichobadilishwa.",
+      "savedSettingsUnavailable": "Imeshindwa kupakia mipangilio iliyohifadhiwa ya timu hii. Funga dirisha hili kisha ulifungue tena."
     },
     "fields": {
       "colorOptional": "Rangi (hiari)",
@@ -1462,8 +1469,8 @@
       "saveChanges": "Hifadhi Mabadiliko",
       "saving": "Inahifadhi...",
       "skipPreflightAndLaunch": "Ruka ukaguzi wa awali na uanzishe",
-      "queuedLaunch": "Itazinduliwa ukaguzi ukipita...",
-      "queuedRelaunch": "Itazinduliwa upya ukaguzi ukipita..."
+      "queuedLaunch": "Inakagua mipangilio, kisha itazindua...",
+      "queuedRelaunch": "Inakagua mipangilio, kisha itazindua upya..."
     },
     "workspaceTrust": {
       "description": "Amri za mradi na seva za MCP zinaweza kuendeshwa timu inapoanza."
@@ -1557,7 +1564,10 @@
       "loadProjectsFailed": "Imeshindwa kupakia miradi",
       "saveScheduleFailed": "Imeshindwa kuhifadhi ratiba",
       "relaunchFailed": "Imeshindwa kuzindua tena timu",
-      "launchFailed": "Imeshindwa kuzindua timu"
+      "launchFailed": "Imeshindwa kuzindua timu",
+      "launchUnconfirmed": "Timu imehifadhiwa, lakini kuanza kwake hakukuthibitishwa. Fungua timu na uangalie hali yake kabla ya kuizindua tena.",
+      "savedSettingsUnavailable": "Imeshindwa kupakia mipangilio iliyohifadhiwa ya timu hii. Funga dirisha hili kisha ufungue Zindua tena.",
+      "stoppedTeamUnavailable": "Imeshindwa kupakia timu hii. Jaribu kuichagua tena."
     },
     "validation": {
       "openCodeLeadModelRequired": "Kiongozi wa OpenCode anahitaji modeli iliyochaguliwa.",
@@ -1704,6 +1714,21 @@
       "title": "Imeshindwa kufuta timu",
       "fallbackMessage": "Hitilafu isiyotarajiwa imetokea",
       "confirmLabel": "Sawa"
+    },
+    "aggregate": {
+      "title": "Si kila kitu kimepakiwa",
+      "teamsDescription": "Baadhi ya timu hazikuweza kupakiwa, kwa hiyo orodha na idadi huenda si kamili. Bofya Onyesha upya ili kujaribu tena.",
+      "tasksDescription": "Baadhi ya kazi hazikuweza kupakiwa, kwa hiyo orodha na idadi huenda si kamili. Bofya Onyesha upya ili kujaribu tena.",
+      "staleDescription": "Imeshindwa kuonyesha upya. Unaona data iliyopakiwa mwisho, ambayo huenda imepitwa na wakati. Bofya Onyesha upya ili kujaribu tena.",
+      "unavailableTeams": "Timu hizi hazikupakiwa:",
+      "loadedCount": "{{count}} zimepakiwa",
+      "loadedTasks": "Kazi zilizopakiwa",
+      "unknown": "Haijulikani",
+      "unknownTasks": "Kazi hazijapakiwa",
+      "emptyTeams": "Hakuna timu iliyopakiwa inayolingana na mwonekano huu.",
+      "emptyTasks": "Hakuna kazi iliyopakiwa inayolingana na mwonekano huu.",
+      "openTeam": "Fungua {{name}}",
+      "refresh": "Onyesha upya"
     }
   },
   "messageComposer": {
@@ -3340,8 +3365,8 @@
     "openProject": "Fungua mradi"
   },
   "queuedSubmit": {
-    "draftChanged": "Fomu imebadilika, kwa hiyo kitendo kinachosubiri kimeghairiwa. Bofya tena ili kuendelea.",
-    "timeout": "Ukaguzi ulichukua muda mrefu sana, kwa hiyo kitendo kinachosubiri kimeghairiwa. Bofya tena ili kujaribu tena."
+    "draftChanged": "Umebadilisha fomu, kwa hiyo tumeacha kusubiri. Bofya tena ukiwa tayari.",
+    "timeout": "Ukaguzi wa mipangilio ulichukua muda mrefu mno, kwa hiyo tumeacha kusubiri. Bofya tena ili kujaribu upya."
   },
   "hostActivity": {
     "partial": "Sehemu ya historia haipatikani",

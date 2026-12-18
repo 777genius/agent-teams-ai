@@ -147,7 +147,7 @@
       "openExisting": "開啟現有團隊",
       "skipPreflightAndCreate": "跳過預檢並建立",
       "backToTeams": "返回團隊",
-      "queued": "檢查通過後建立..."
+      "queued": "正在檢查設定，完成後建立..."
     },
     "conflict": {
       "description": "在同一目錄中執行兩個團隊有風險：它們可能在編輯相同檔案時發生衝突。請考慮使用不同的目錄，或用 Git worktree 隔離。",
@@ -162,7 +162,8 @@
       "nameExists": "團隊名稱已存在",
       "nameLaunching": "具有此名稱的團隊目前正在啟動",
       "createConfigFailed": "無法建立團隊設定",
-      "loadProjectsFailed": "無法載入專案"
+      "loadProjectsFailed": "無法載入專案",
+      "contextChanged": "建立團隊時你切換了工作區。請切回原工作區並查看團隊清單，然後再重試。"
     },
     "fields": {
       "color": "顏色（選填）",
@@ -278,6 +279,11 @@
       "title": "團隊已建立，但未加入組織",
       "message": "已建立團隊 {{teamName}}。請從組織圖中指派它，不要重複建立。",
       "acknowledge": "知道了"
+    },
+    "partial": {
+      "title": "團隊已儲存",
+      "message": "團隊已儲存，但無法確認是否已啟動。請開啟團隊查看狀態，必要時再啟動。",
+      "open": "開啟團隊"
     }
   },
   "editTeam": {
@@ -308,7 +314,8 @@
       "unsupportedMixedPrimaryMutation": "尚不支援對混合 OpenCode 團隊中主要擁有的隊友進行即時編輯。停止團隊，編輯名單，然後重新啟動。受影響：{{names}}",
       "refusedProjectCopy": "這是某個團隊的專案副本。請在團隊本身變更其設定。",
       "refusedProjectUnreconciled": "此團隊的某個專案仍在準備中，或上次啟動被中斷。請在該專案中重新啟動團隊，然後再編輯。",
-      "refusedTeamUnreadable": "無法讀取此團隊已儲存的設定，因此沒有進行任何變更。"
+      "refusedTeamUnreadable": "無法讀取此團隊已儲存的設定，因此沒有進行任何變更。",
+      "savedSettingsUnavailable": "無法載入此團隊的已儲存設定。請關閉此視窗後重新開啟。"
     },
     "fields": {
       "colorOptional": "顏色（選填）",
@@ -1658,8 +1665,8 @@
       "saveChanges": "儲存變更",
       "saving": "儲存…",
       "skipPreflightAndLaunch": "跳過預檢並啟動",
-      "queuedLaunch": "檢查通過後啟動...",
-      "queuedRelaunch": "檢查通過後重新啟動..."
+      "queuedLaunch": "正在檢查設定，完成後啟動...",
+      "queuedRelaunch": "正在檢查設定，完成後重新啟動..."
     },
     "billing": {
       "prefix": "自 2026 年 6 月 15 日起，Anthropic 帳單",
@@ -1756,7 +1763,10 @@
       "loadProjectsFailed": "無法載入專案",
       "saveScheduleFailed": "儲存排程失敗",
       "relaunchFailed": "無法重新啟動團隊",
-      "launchFailed": "啟動團隊失敗"
+      "launchFailed": "啟動團隊失敗",
+      "launchUnconfirmed": "團隊已儲存，但無法確認是否已啟動。再次啟動前，請開啟團隊查看狀態。",
+      "savedSettingsUnavailable": "無法載入此團隊的已儲存設定。請關閉此視窗後重新開啟啟動畫面。",
+      "stoppedTeamUnavailable": "無法載入此團隊。請嘗試重新選擇。"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 負責人需要選擇模型。",
@@ -1903,6 +1913,21 @@
       "title": "刪除團隊失敗",
       "fallbackMessage": "發生意外錯誤",
       "confirmLabel": "好的"
+    },
+    "aggregate": {
+      "title": "部分內容未載入",
+      "teamsDescription": "部分團隊無法載入，因此清單和數字可能不完整。按一下「重新整理」再試一次。",
+      "tasksDescription": "部分任務無法載入，因此清單和數字可能不完整。按一下「重新整理」再試一次。",
+      "staleDescription": "無法重新整理。目前顯示的是上次載入的資料，可能已過時。按一下「重新整理」再試一次。",
+      "unavailableTeams": "以下團隊未能載入：",
+      "loadedCount": "已載入 {{count}} 個",
+      "loadedTasks": "已載入的任務",
+      "unknown": "未知",
+      "unknownTasks": "任務未載入",
+      "emptyTeams": "沒有符合此檢視的已載入團隊。",
+      "emptyTasks": "沒有符合此檢視的已載入任務。",
+      "openTeam": "開啟 {{name}}",
+      "refresh": "重新整理"
     }
   },
   "messageComposer": {
@@ -3790,8 +3815,8 @@
     }
   },
   "queuedSubmit": {
-    "draftChanged": "表單已變更，因此已取消等待中的操作。請再按一次以繼續。",
-    "timeout": "檢查耗時過長，因此已取消等待中的操作。請再按一次以重試。"
+    "draftChanged": "你修改了表單，因此已停止等待。準備好後請再按一次。",
+    "timeout": "設定檢查花費太久，因此已停止等待。請再按一次重試。"
   },
   "hostActivity": {
     "partial": "部分歷史記錄無法使用",

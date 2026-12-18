@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "OpenCode V2 setup is missing or broken, so teams can't start. In the OpenCode section, click \"Finish OpenCode V2 setup\" or \"Reinstall V2 support\", then restart the app. Your teams are not affected.",
+      "accountSettingsChanged": "Your provider accounts changed after these teams were set up, so they can't start. Sign back in with the accounts you used before, then restart the app. Your teams are not affected.",
+      "missingComponents": "Some app files are missing, so teams can't start. Download and install the latest version of the app to fix this. Your teams are not affected.",
+      "preparationFailed": "Teams couldn't start. Restart the app to try again. Your teams are not affected.",
+      "downloadApp": "Download latest version",
+      "restartApp": "Restart app",
+      "restarting": "Restarting…",
+      "restartFailed": "Couldn't restart the app. Close it and open it again."
+    },
     "actions": {
       "alreadyLoggedIn": "Already logged in?",
       "becomeSponsor": "Become a sponsor",

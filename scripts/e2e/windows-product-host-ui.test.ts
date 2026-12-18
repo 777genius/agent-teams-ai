@@ -312,7 +312,7 @@ test('Create aliases reject ambiguous, disabled, covered and unrelated targets b
     [createActionAliases, {}],
     [['Create'], { disabled: true }],
     [['Skip preflight and create'], { covered: true }],
-    [['Creating when checks pass...'], {}],
+    [['Checking the setup, then creating...'], {}],
     [['Creating...'], {}],
     [['Finish team setup'], {}],
     [['Create another team'], {}],
@@ -326,7 +326,7 @@ test('Create aliases reject ambiguous, disabled, covered and unrelated targets b
 });
 
 test('Create alias cannot change to an ineligible caption at the final target read', async () => {
-  const f = createActionFixture(['Create'], { finalLabel: 'Creating when checks pass...' });
+  const f = createActionFixture(['Create'], { finalLabel: 'Checking the setup, then creating...' });
   await assert.rejects(f.ui.click(createActionSelector, 'create original Host Team once', createActionAliases),
     /Original UI target unavailable after ownership check/);
   assert.equal(f.events.filter(e => e.type === 'mousePressed' || e.type === 'mouseReleased').length, 0);

@@ -456,7 +456,7 @@ export const EditTeamDialog = ({
       let committedMembersForSnapshot: ResolvedTeamMember[] = currentMembers;
       try {
         if (isHostTeamSelectionKey(teamName) && !submission)
-          throw new Error('Saved team configuration unavailable.');
+          throw new Error(t('editTeam.errors.savedSettingsUnavailable'));
         submission?.assertCurrent();
         if (pendingSave?.phase !== 'refresh') {
           // Retain the accepted write checkpoint if its final funding reconciliation fails.

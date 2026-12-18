@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { buildMemberSettingsRelaunchIntent } from '@features/team-provisioning/renderer';
+import { SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 
 import { isHostSavedRequest } from './launchDialogPrefill';
 
@@ -81,7 +82,7 @@ export function useLaunchDialogRosterSubmission(
           captured.teamName !== request.teamName ||
           !captured.savedSettingsFingerprint
         )
-          throw new Error('Saved team configuration unavailable. Close and reopen launch.');
+          throw new Error(SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE);
         const commandId = submitted.current?.commandId ?? `launch:${preparationId}`;
         launchRequest = {
           ...request,
@@ -127,7 +128,7 @@ export function useLaunchDialogRosterSubmission(
     if (isHostTeamSelectionKey(request.teamName)) {
       const captured = source.current;
       if (!captured || captured.teamName !== request.teamName)
-        throw new Error('Saved team configuration unavailable. Close and reopen launch.');
+        throw new Error(SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE);
       const {
         teamName: _team,
         members: _members,

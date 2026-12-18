@@ -125,7 +125,7 @@
       "creating": "Lumilikha...",
       "openExisting": "Buksan ang Umiiral na Team",
       "skipPreflightAndCreate": "Laktawan ang preflight at lumikha",
-      "queued": "Gagawin pagkatapos pumasa ang mga pagsusuri..."
+      "queued": "Sinusuri ang setup, saka gagawin..."
     },
     "conflict": {
       "description": "Mapanganib ang pagpapatakbo ng dalawang team sa parehong directory - maaaring magkasalungat sila sa pag-edit ng parehong mga file. Isaalang-alang ang paggamit ng ibang directory o git worktree para sa isolation.",
@@ -140,7 +140,8 @@
       "nameExists": "Umiiral na ang pangalan ng team",
       "nameLaunching": "May team na may ganitong pangalan na kasalukuyang inilulunsad",
       "createConfigFailed": "Nabigong lumikha ng team config",
-      "loadProjectsFailed": "Nabigong i-load ang mga proyekto"
+      "loadProjectsFailed": "Nabigong i-load ang mga proyekto",
+      "contextChanged": "Lumipat ka ng workspace habang ginagawa ang team. Bumalik doon at tingnan ang listahan ng team bago subukan ulit."
     },
     "fields": {
       "color": "Kulay (opsyonal)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Na-save ang team",
+      "message": "Na-save ang team, pero hindi nakumpirma ang pagsisimula nito. Buksan ang team para tingnan ang status nito at simulan kung kailangan.",
+      "open": "Buksan ang team"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Hindi pa sinusuportahan ang mga live na pag-edit sa mga primary-owned na teammate sa mga mixed na OpenCode team. Ihinto ang team, i-edit ang roster, pagkatapos ay ilunsad muli. Apektado: {{names}}",
       "refusedProjectCopy": "Isa itong project copy ng isang team. Baguhin ang settings nito sa mismong team.",
       "refusedProjectUnreconciled": "May project ng team na ito na inihahanda pa, o naputol ang huling pagsisimula nito. Ilunsad muli ang team sa project na iyon, saka i-edit.",
-      "refusedTeamUnreadable": "Hindi mabasa ang naka-save na settings ng team na ito, kaya walang binago."
+      "refusedTeamUnreadable": "Hindi mabasa ang naka-save na settings ng team na ito, kaya walang binago.",
+      "savedSettingsUnavailable": "Hindi ma-load ang mga naka-save na setting ng team na ito. Isara ang window na ito at buksan ulit."
     },
     "fields": {
       "colorOptional": "Kulay (opsyonal)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "I-save ang mga Pagbabago",
       "saving": "Sine-save...",
       "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad",
-      "queuedLaunch": "Ilulunsad pagkatapos pumasa ang mga pagsusuri...",
-      "queuedRelaunch": "Ilulunsad muli pagkatapos pumasa ang mga pagsusuri..."
+      "queuedLaunch": "Sinusuri ang setup, saka ilulunsad...",
+      "queuedRelaunch": "Sinusuri ang setup, saka ilulunsad ulit..."
     },
     "workspaceTrust": {
       "description": "Maaaring tumakbo ang mga command ng proyekto at MCP server kapag nagsimula ang team."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Nabigong i-load ang mga proyekto",
       "saveScheduleFailed": "Nabigong i-save ang schedule",
       "relaunchFailed": "Nabigong ilunsad muli ang team",
-      "launchFailed": "Nabigong ilunsad ang team"
+      "launchFailed": "Nabigong ilunsad ang team",
+      "launchUnconfirmed": "Na-save ang team, pero hindi nakumpirma ang pagsisimula nito. Buksan ang team at tingnan ang status nito bago ilunsad ulit.",
+      "savedSettingsUnavailable": "Hindi ma-load ang mga naka-save na setting ng team na ito. Isara ang window na ito at buksan ulit ang Ilunsad.",
+      "stoppedTeamUnavailable": "Hindi ma-load ang team na ito. Subukang piliin ulit."
     },
     "validation": {
       "openCodeLeadModelRequired": "Nangangailangan ang OpenCode lead ng napiling model.",
@@ -1702,6 +1712,21 @@
       "title": "Nabigong tanggalin ang team",
       "fallbackMessage": "May naganap na hindi inaasahang error",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Hindi lahat na-load",
+      "teamsDescription": "Hindi na-load ang ilang team, kaya maaaring kulang ang listahan at mga bilang. I-click ang I-refresh para subukan ulit.",
+      "tasksDescription": "Hindi na-load ang ilang task, kaya maaaring kulang ang listahan at mga bilang. I-click ang I-refresh para subukan ulit.",
+      "staleDescription": "Hindi ma-refresh. Ang nakikita mo ay ang huling na-load na data, na maaaring luma na. I-click ang I-refresh para subukan ulit.",
+      "unavailableTeams": "Hindi na-load ang mga team na ito:",
+      "loadedCount": "{{count}} na-load",
+      "loadedTasks": "Mga na-load na task",
+      "unknown": "Hindi alam",
+      "unknownTasks": "Hindi na-load ang mga task",
+      "emptyTeams": "Walang na-load na team na tugma sa view na ito.",
+      "emptyTasks": "Walang na-load na task na tugma sa view na ito.",
+      "openTeam": "Buksan ang {{name}}",
+      "refresh": "I-refresh"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Buksan ang project"
   },
   "queuedSubmit": {
-    "draftChanged": "Nagbago ang form, kaya kinansela ang naghihintay na aksyon. I-click muli para magpatuloy.",
-    "timeout": "Masyadong natagalan ang mga pagsusuri, kaya kinansela ang naghihintay na aksyon. I-click muli para subukan ulit."
+    "draftChanged": "Binago mo ang form, kaya itinigil namin ang paghihintay. Mag-click ulit kapag handa ka na.",
+    "timeout": "Masyadong natagalan ang pagsusuri ng setup, kaya itinigil namin ang paghihintay. Mag-click ulit para subukan muli."
   },
   "hostActivity": {
     "partial": "Hindi available ang bahagi ng history",

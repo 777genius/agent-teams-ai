@@ -9,6 +9,7 @@ import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
+import { SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 
 import {
   resolveTeamLaunchDefaultProjectPath,
@@ -91,7 +92,7 @@ export async function loadExistingTeamLaunchDialog(
     let projectPermissionTeamName: string | null | undefined;
     if (mode === 'per_project') {
       if (!saved || saved.teamName !== target.teamName)
-        throw new StoppedTeamLaunchHold('Saved team configuration unavailable. Reopen Launch.');
+        throw new StoppedTeamLaunchHold(SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE);
       target.members = saved.members.map((member) => ({
         ...member,
         joinedAt: 0,

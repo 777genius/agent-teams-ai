@@ -125,7 +125,7 @@
       "creating": "बनाना",
       "openExisting": "मौजूदा टीम खोलें",
       "skipPreflightAndCreate": "प्रीफ्लाइट छोड़ें और बनाएं",
-      "queued": "जांच पास होने पर बनाया जाएगा..."
+      "queued": "सेटअप जाँचा जा रहा है, फिर बनाया जाएगा..."
     },
     "conflict": {
       "description": "एक ही निर्देशिका में दो टीमों को चलाने जोखिम भरा है - वे एक ही फाइल को संपादित करने के लिए संघर्ष कर सकते हैं। अलगाव के लिए एक अलग निर्देशिका या एक गिट वर्कट्री का उपयोग करने पर विचार करें।",
@@ -140,7 +140,8 @@
       "nameExists": "पहले से ही मौजूद है",
       "nameLaunching": "इस नाम के साथ एक टीम वर्तमान में लॉन्च हो रही है",
       "createConfigFailed": "टीम विन्यास बनाने में विफल",
-      "loadProjectsFailed": "परियोजनाओं को लोड करने में विफल"
+      "loadProjectsFailed": "परियोजनाओं को लोड करने में विफल",
+      "contextChanged": "टीम बनते समय आपने वर्कस्पेस बदल दिया। वापस जाएँ और दोबारा कोशिश करने से पहले टीमों की सूची देखें।"
     },
     "fields": {
       "color": "रंग (वैकल्पिक)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "टीम सेव हो गई",
+      "message": "टीम सेव हो गई, लेकिन उसके शुरू होने की पुष्टि नहीं हुई। स्टेटस देखने के लिए टीम खोलें और ज़रूरत हो तो उसे लॉन्च करें।",
+      "open": "टीम खोलें"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "मिश्रित ओपनकोड टीमों में प्राथमिक स्वामित्व वाले टीममेट्स के लिए लाइव संपादन अभी तक समर्थित नहीं हैं। टीम को रोकें, रोस्टर को संपादित करें, फिर relaunch करें। प्रभावित: {{names}}",
       "refusedProjectCopy": "यह किसी टीम की प्रोजेक्ट कॉपी है। इसकी सेटिंग्स टीम में ही बदलें।",
       "refusedProjectUnreconciled": "इस टीम का एक प्रोजेक्ट अभी तैयार हो रहा है, या उसका पिछला स्टार्ट बीच में रुक गया था। उस प्रोजेक्ट में टीम को फिर से लॉन्च करें, फिर संपादित करें।",
-      "refusedTeamUnreadable": "इस टीम की सहेजी गई सेटिंग्स पढ़ी नहीं जा सकीं, इसलिए कुछ नहीं बदला गया।"
+      "refusedTeamUnreadable": "इस टीम की सहेजी गई सेटिंग्स पढ़ी नहीं जा सकीं, इसलिए कुछ नहीं बदला गया।",
+      "savedSettingsUnavailable": "इस टीम की सेव की गई सेटिंग्स लोड नहीं हो सकीं। यह विंडो बंद करके फिर से खोलें।"
     },
     "fields": {
       "colorOptional": "रंग (वैकल्पिक)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "परिवर्तन सहेजें",
       "saving": "बचत",
       "skipPreflightAndLaunch": "पूर्व-जांच छोड़ें और शुरू करें",
-      "queuedLaunch": "जांच पास होने पर शुरू किया जाएगा...",
-      "queuedRelaunch": "जांच पास होने पर फिर से शुरू किया जाएगा..."
+      "queuedLaunch": "सेटअप जाँचा जा रहा है, फिर लॉन्च किया जाएगा...",
+      "queuedRelaunch": "सेटअप जाँचा जा रहा है, फिर दोबारा लॉन्च किया जाएगा..."
     },
     "workspaceTrust": {
       "description": "टीम शुरू होने पर प्रोजेक्ट कमांड और MCP सर्वर चल सकते हैं।"
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "परियोजनाओं को लोड करने में विफल",
       "saveScheduleFailed": "शेड्यूल को बचाने में विफल",
       "relaunchFailed": "relaunch टीम में विफल",
-      "launchFailed": "टीम लॉन्च करने में विफल"
+      "launchFailed": "टीम लॉन्च करने में विफल",
+      "launchUnconfirmed": "टीम सेव हो गई, लेकिन उसके शुरू होने की पुष्टि नहीं हुई। दोबारा लॉन्च करने से पहले टीम खोलकर उसका स्टेटस देखें।",
+      "savedSettingsUnavailable": "इस टीम की सेव की गई सेटिंग्स लोड नहीं हो सकीं। यह विंडो बंद करें और लॉन्च फिर से खोलें।",
+      "stoppedTeamUnavailable": "यह टीम लोड नहीं हो सकी। इसे फिर से चुनकर देखें।"
     },
     "validation": {
       "openCodeLeadModelRequired": "ओपनकोड लीड को एक चयनित मॉडल की आवश्यकता होती है।",
@@ -1702,6 +1712,21 @@
       "title": "टीम को हटाने में विफल",
       "fallbackMessage": "अप्रत्याशित त्रुटि हुई",
       "confirmLabel": "ठीक"
+    },
+    "aggregate": {
+      "title": "सब कुछ लोड नहीं हुआ",
+      "teamsDescription": "कुछ टीमें लोड नहीं हो सकीं, इसलिए सूची और संख्याएँ अधूरी हो सकती हैं। फिर से कोशिश करने के लिए रीफ़्रेश पर क्लिक करें।",
+      "tasksDescription": "कुछ टास्क लोड नहीं हो सके, इसलिए सूची और संख्याएँ अधूरी हो सकती हैं। फिर से कोशिश करने के लिए रीफ़्रेश पर क्लिक करें।",
+      "staleDescription": "रीफ़्रेश नहीं हो सका। आप आख़िरी बार लोड हुआ डेटा देख रहे हैं, जो पुराना हो सकता है। फिर से कोशिश करने के लिए रीफ़्रेश पर क्लिक करें।",
+      "unavailableTeams": "ये टीमें लोड नहीं हुईं:",
+      "loadedCount": "{{count}} लोड हुए",
+      "loadedTasks": "लोड हुए टास्क",
+      "unknown": "अज्ञात",
+      "unknownTasks": "टास्क लोड नहीं हुए",
+      "emptyTeams": "इस व्यू से मेल खाती कोई लोड हुई टीम नहीं है।",
+      "emptyTasks": "इस व्यू से मेल खाता कोई लोड हुआ टास्क नहीं है।",
+      "openTeam": "{{name}} खोलें",
+      "refresh": "रीफ्रेश करें"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "प्रोजेक्ट खोलें"
   },
   "queuedSubmit": {
-    "draftChanged": "फ़ॉर्म बदल गया, इसलिए प्रतीक्षारत कार्रवाई रद्द कर दी गई। जारी रखने के लिए फिर से क्लिक करें।",
-    "timeout": "जांच में बहुत समय लगा, इसलिए प्रतीक्षारत कार्रवाई रद्द कर दी गई। दोबारा प्रयास के लिए फिर से क्लिक करें।"
+    "draftChanged": "आपने फ़ॉर्म बदल दिया, इसलिए इंतज़ार रोक दिया गया। तैयार होने पर फिर से क्लिक करें।",
+    "timeout": "सेटअप की जाँच में बहुत समय लगा, इसलिए इंतज़ार रोक दिया गया। दोबारा कोशिश के लिए फिर से क्लिक करें।"
   },
   "hostActivity": {
     "partial": "इतिहास का कुछ हिस्सा उपलब्ध नहीं है",

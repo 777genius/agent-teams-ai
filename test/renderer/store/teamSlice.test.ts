@@ -48,6 +48,7 @@ import {
 } from '../../../src/renderer/store/teamRefreshFanoutDiagnostics';
 import { invalidateContextScopedRequestEpoch } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 import { getContextScopedTeamResetState } from '../../../src/renderer/store/utils/stateResetHelpers';
+import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '../../../src/renderer/utils/memberLaunchFailureReasonText';
 import { composerDraftAddressKey } from '../../../src/renderer/utils/composerDraftIdentity';
 
 import type { BackendLaunchConfigurationView } from '../../../src/features/agent-backend/contracts/launch';
@@ -8866,7 +8867,7 @@ describe('teamSlice actions', () => {
         });
         const message =
           outcome === 'unconfirmed'
-            ? 'Team saved. Launch was not confirmed. Check this team before launching again.'
+            ? TEAM_LAUNCH_UNCONFIRMED_MESSAGE
             : 'launch failed';
         if (outcome === 'unconfirmed')
           hoisted.launchTeam.mockResolvedValueOnce({

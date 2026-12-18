@@ -125,7 +125,7 @@
       "creating": "Création...",
       "openExisting": "Équipe ouverte existante",
       "skipPreflightAndCreate": "Sauter le prévol et créer",
-      "queued": "Création une fois les vérifications réussies..."
+      "queued": "Vérification de la configuration, puis création..."
     },
     "conflict": {
       "description": "Exécuter deux équipes dans le même répertoire est risqué - elles peuvent entrer en conflit avec l'édition des mêmes fichiers. Envisagez d'utiliser un répertoire différent ou un worktree git pour l'isolement.",
@@ -140,7 +140,8 @@
       "nameExists": "Nom de l'équipe existe déjà",
       "nameLaunching": "Une équipe avec ce nom est en train de lancer",
       "createConfigFailed": "Impossible de créer la configuration de l'équipe",
-      "loadProjectsFailed": "Impossible de charger les projets"
+      "loadProjectsFailed": "Impossible de charger les projets",
+      "contextChanged": "Vous avez changé d'espace de travail pendant la création de l'équipe. Revenez-y et vérifiez la liste des équipes avant de réessayer."
     },
     "fields": {
       "color": "Couleur (facultatif)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Équipe enregistrée",
+      "message": "L'équipe a été enregistrée, mais son démarrage n'a pas été confirmé. Ouvrez l'équipe pour vérifier son état et lancez-la si nécessaire.",
+      "open": "Ouvrir l'équipe"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Les modifications en direct aux coéquipiers de premier plan dans les équipes mixtes OpenCode ne sont pas encore prises en charge. Arrêtez l'équipe, modifiez la liste, puis relancez. Affectés : {{names}}",
       "refusedProjectCopy": "Ceci est une copie de projet d'une équipe. Modifiez ses paramètres dans l'équipe elle-même.",
       "refusedProjectUnreconciled": "Un projet de cette équipe est encore en préparation ou son dernier démarrage a été interrompu. Relancez l'équipe dans ce projet, puis modifiez-la.",
-      "refusedTeamUnreadable": "Les paramètres enregistrés de cette équipe sont illisibles, donc rien n'a été modifié."
+      "refusedTeamUnreadable": "Les paramètres enregistrés de cette équipe sont illisibles, donc rien n'a été modifié.",
+      "savedSettingsUnavailable": "Impossible de charger les paramètres enregistrés de cette équipe. Fermez cette fenêtre et rouvrez-la."
     },
     "fields": {
       "colorOptional": "Couleur (facultatif)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Enregistrer les modifications",
       "saving": "Sauver...",
       "skipPreflightAndLaunch": "Ignorer la vérification et lancer",
-      "queuedLaunch": "Lancement une fois les vérifications réussies...",
-      "queuedRelaunch": "Relance une fois les vérifications réussies..."
+      "queuedLaunch": "Vérification de la configuration, puis lancement...",
+      "queuedRelaunch": "Vérification de la configuration, puis relancement..."
     },
     "workspaceTrust": {
       "description": "Des commandes du projet et des serveurs MCP peuvent s'exécuter au démarrage de l'équipe."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Impossible de charger les projets",
       "saveScheduleFailed": "Échec du calendrier de sauvegarde",
       "relaunchFailed": "Échec à la relance de l'équipe",
-      "launchFailed": "Échec du lancement de l'équipe"
+      "launchFailed": "Échec du lancement de l'équipe",
+      "launchUnconfirmed": "L'équipe a été enregistrée, mais son démarrage n'a pas été confirmé. Ouvrez l'équipe et vérifiez son état avant de la relancer.",
+      "savedSettingsUnavailable": "Impossible de charger les paramètres enregistrés de cette équipe. Fermez cette fenêtre et rouvrez Lancer.",
+      "stoppedTeamUnavailable": "Impossible de charger cette équipe. Essayez de la sélectionner à nouveau."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lead nécessite un modèle sélectionné.",
@@ -1702,6 +1712,21 @@
       "title": "Impossible de supprimer l'équipe",
       "fallbackMessage": "Une erreur inattendue s'est produite",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Tout n'a pas été chargé",
+      "teamsDescription": "Certaines équipes n'ont pas pu être chargées, la liste et les chiffres peuvent donc être incomplets. Cliquez sur Actualiser pour réessayer.",
+      "tasksDescription": "Certaines tâches n'ont pas pu être chargées, la liste et les chiffres peuvent donc être incomplets. Cliquez sur Actualiser pour réessayer.",
+      "staleDescription": "Impossible d'actualiser. Vous voyez les dernières données chargées, qui peuvent être obsolètes. Cliquez sur Actualiser pour réessayer.",
+      "unavailableTeams": "Ces équipes n'ont pas été chargées :",
+      "loadedCount": "{{count}} chargé(s)",
+      "loadedTasks": "Tâches chargées",
+      "unknown": "Inconnu",
+      "unknownTasks": "Tâches non chargées",
+      "emptyTeams": "Aucune équipe chargée ne correspond à cette vue.",
+      "emptyTasks": "Aucune tâche chargée ne correspond à cette vue.",
+      "openTeam": "Ouvrir {{name}}",
+      "refresh": "Actualiser"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Ouvrir le projet"
   },
   "queuedSubmit": {
-    "draftChanged": "Le formulaire a changé, l'action en attente a donc été annulée. Cliquez à nouveau pour continuer.",
-    "timeout": "Les vérifications ont pris trop de temps, l'action en attente a donc été annulée. Cliquez à nouveau pour réessayer."
+    "draftChanged": "Vous avez modifié le formulaire, l'attente a donc été arrêtée. Cliquez à nouveau quand vous êtes prêt.",
+    "timeout": "La vérification de la configuration a pris trop de temps, l'attente a donc été arrêtée. Cliquez à nouveau pour réessayer."
   },
   "hostActivity": {
     "partial": "Une partie de l'historique n'est pas disponible",

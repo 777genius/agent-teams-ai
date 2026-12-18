@@ -1209,7 +1209,9 @@ describe('LaunchTeamDialog', () => {
           );
           expect(onOpenTeam).not.toHaveBeenCalled();
           expect(onClose).not.toHaveBeenCalled();
-          expect(host.textContent).toContain('Team context changed before finishing Create.');
+          expect(host.textContent).toContain(
+            'You switched workspaces while the team was being created.'
+          );
         }
       } finally {
         releaseReset();
@@ -2933,7 +2935,9 @@ describe('LaunchTeamDialog', () => {
           );
         } else {
           expect(api.teams.createConfig).not.toHaveBeenCalled();
-          expect(host.textContent).toMatch(/Team context .*Create\./);
+          expect(host.textContent).toContain(
+            'You switched workspaces while the team was being created.'
+          );
           expect(onClose).not.toHaveBeenCalled();
           expect(onOpenTeam).not.toHaveBeenCalled();
         }
@@ -4773,7 +4777,7 @@ describe('LaunchTeamDialog', () => {
       submit().click();
       await flush();
     });
-    expect(host.textContent).toContain('Launching when checks pass...');
+    expect(host.textContent).toContain('Checking the setup, then launching...');
     expect(onLaunch).not.toHaveBeenCalled();
     expect(api.teams.replaceMembers).not.toHaveBeenCalled();
     await act(async () => {
@@ -9702,9 +9706,7 @@ describe('LaunchTeamDialog', () => {
         }),
         undefined
       );
-      expect(host.textContent).not.toContain(
-        'The form changed, so the waiting action was cancelled.'
-      );
+      expect(host.textContent).not.toContain('You changed the form, so we stopped waiting.');
     } finally {
       preflight.resolve();
       await act(async () => root.unmount());

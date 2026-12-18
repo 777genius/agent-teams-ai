@@ -125,7 +125,7 @@
       "creating": "Creando...",
       "openExisting": "Equipo existente abierto",
       "skipPreflightAndCreate": "Skip preflight y crear",
-      "queued": "Se creará cuando pasen las comprobaciones..."
+      "queued": "Comprobando la configuración, luego se creará..."
     },
     "conflict": {
       "description": "Ejecutar dos equipos en el mismo directorio es arriesgado - pueden entrar en conflicto editando los mismos archivos. Considere usar un directorio diferente o un git worktree para el aislamiento.",
@@ -140,7 +140,8 @@
       "nameExists": "Nombre del equipo ya existe",
       "nameLaunching": "Un equipo con este nombre está lanzando",
       "createConfigFailed": "Failed to create team config",
-      "loadProjectsFailed": "Failed to load projects"
+      "loadProjectsFailed": "Failed to load projects",
+      "contextChanged": "Cambiaste de espacio de trabajo mientras se creaba el equipo. Vuelve a él y revisa la lista de equipos antes de intentarlo de nuevo."
     },
     "fields": {
       "color": "Color (opcional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Equipo guardado",
+      "message": "El equipo se guardó, pero no se confirmó su inicio. Abre el equipo para revisar su estado e inícialo si hace falta.",
+      "open": "Abrir equipo"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Todavía no se admiten ediciones en vivo para compañeros de equipo de propiedad primaria en equipos mixtos OpenCode. Para el equipo, edita la lista, luego relanza. Afectado: {{names}}",
       "refusedProjectCopy": "Esta es una copia de proyecto de un equipo. Cambia su configuración en el propio equipo.",
       "refusedProjectUnreconciled": "Un proyecto de este equipo aún se está preparando o su último inicio se interrumpió. Vuelve a iniciar el equipo en ese proyecto y luego edítalo.",
-      "refusedTeamUnreadable": "No se puede leer la configuración guardada de este equipo, así que no se cambió nada."
+      "refusedTeamUnreadable": "No se puede leer la configuración guardada de este equipo, así que no se cambió nada.",
+      "savedSettingsUnavailable": "No se pudo cargar la configuración guardada de este equipo. Cierra esta ventana y ábrela de nuevo."
     },
     "fields": {
       "colorOptional": "Color (opcional)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Guardar cambios",
       "saving": "Salvando...",
       "skipPreflightAndLaunch": "Omitir comprobación e iniciar",
-      "queuedLaunch": "Se iniciará cuando pasen las comprobaciones...",
-      "queuedRelaunch": "Se reiniciará cuando pasen las comprobaciones..."
+      "queuedLaunch": "Comprobando la configuración, luego se iniciará...",
+      "queuedRelaunch": "Comprobando la configuración, luego se reiniciará..."
     },
     "workspaceTrust": {
       "description": "Al iniciar el equipo, pueden ejecutarse comandos del proyecto y servidores MCP."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Failed to load projects",
       "saveScheduleFailed": "Failed to save schedule",
       "relaunchFailed": "Failed to relaunch team",
-      "launchFailed": "Failed to launch team"
+      "launchFailed": "Failed to launch team",
+      "launchUnconfirmed": "El equipo se guardó, pero no se confirmó su inicio. Abre el equipo y revisa su estado antes de iniciarlo de nuevo.",
+      "savedSettingsUnavailable": "No se pudo cargar la configuración guardada de este equipo. Cierra esta ventana y vuelve a abrir Iniciar.",
+      "stoppedTeamUnavailable": "No se pudo cargar este equipo. Intenta seleccionarlo de nuevo."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode plomo requiere un modelo seleccionado.",
@@ -1702,6 +1712,21 @@
       "title": "No se pudo eliminar el equipo",
       "fallbackMessage": "Un error inesperado ocurrió",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "No se cargó todo",
+      "teamsDescription": "Algunos equipos no se pudieron cargar, así que la lista y los números pueden estar incompletos. Haz clic en Actualizar para intentarlo de nuevo.",
+      "tasksDescription": "Algunas tareas no se pudieron cargar, así que la lista y los números pueden estar incompletos. Haz clic en Actualizar para intentarlo de nuevo.",
+      "staleDescription": "No se pudo actualizar. Ves los últimos datos cargados, que pueden estar desactualizados. Haz clic en Actualizar para intentarlo de nuevo.",
+      "unavailableTeams": "Estos equipos no se cargaron:",
+      "loadedCount": "{{count}} cargados",
+      "loadedTasks": "Tareas cargadas",
+      "unknown": "Desconocido",
+      "unknownTasks": "Tareas no cargadas",
+      "emptyTeams": "Ningún equipo cargado coincide con esta vista.",
+      "emptyTasks": "Ninguna tarea cargada coincide con esta vista.",
+      "openTeam": "Abrir {{name}}",
+      "refresh": "Actualizar"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Abrir proyecto"
   },
   "queuedSubmit": {
-    "draftChanged": "El formulario cambió, así que se canceló la acción en espera. Haz clic de nuevo para continuar.",
-    "timeout": "Las comprobaciones tardaron demasiado, así que se canceló la acción en espera. Haz clic de nuevo para reintentar."
+    "draftChanged": "Cambiaste el formulario, así que dejamos de esperar. Vuelve a hacer clic cuando estés listo.",
+    "timeout": "La comprobación de la configuración tardó demasiado, así que dejamos de esperar. Vuelve a hacer clic para reintentar."
   },
   "hostActivity": {
     "partial": "Parte del historial no está disponible",

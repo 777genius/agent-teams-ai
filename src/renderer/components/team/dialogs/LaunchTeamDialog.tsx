@@ -2571,7 +2571,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                     .catch((error) => {
                       if (!controller.signal.aborted)
                         setLocalError(
-                          error instanceof Error ? error.message : 'Stopped team import unavailable'
+                          error instanceof Error
+                            ? error.message
+                            : t('launch.errors.stoppedTeamUnavailable')
                         );
                     })
                     .finally(() => {

@@ -28,10 +28,7 @@ export const TeamAggregateReadNotice = ({
   if (!stale && unavailable.length === 0) return null;
   const teams = unavailable.filter((row) => row.kind === 'team');
   const ownerCount = unavailable.length - teams.length;
-  const title =
-    surface === 'teams'
-      ? t(stale ? 'list.aggregate.staleTeams' : 'list.aggregate.partialTeams')
-      : t(stale ? 'list.aggregate.staleTasks' : 'list.aggregate.partialTasks');
+  const title = t('list.aggregate.title');
   return (
     <section
       role="status"
@@ -58,10 +55,9 @@ export const TeamAggregateReadNotice = ({
                 : 'list.aggregate.tasksDescription'
             )}
       </p>
-      <p className="mt-1">{t('list.aggregate.loadedCount', { count: loadedCount })}</p>
       {teams.length > 0 && (
         <div className="mt-2">
-          <p>{t('list.aggregate.unavailableTeams', { count: teams.length })}</p>
+          <p>{t('list.aggregate.unavailableTeams')}</p>
           <ul className="mt-1 space-y-1">
             {teams.map((team) => (
               <li key={team.teamName}>
@@ -78,9 +74,6 @@ export const TeamAggregateReadNotice = ({
             ))}
           </ul>
         </div>
-      )}
-      {ownerCount > 0 && (
-        <p className="mt-2">{t('list.aggregate.unavailableOwners', { count: ownerCount })}</p>
       )}
       {stale && error && <p className="mt-2 text-red-400">{error}</p>}
     </section>

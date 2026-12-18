@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "La configuration d'OpenCode V2 est manquante ou endommagée, les équipes ne peuvent donc pas démarrer. Dans la section OpenCode, cliquez sur « Finish OpenCode V2 setup » ou « Reinstall V2 support », puis redémarrez l'application. Vos équipes ne sont pas affectées.",
+      "accountSettingsChanged": "Vos comptes de fournisseurs ont changé après la configuration de ces équipes, elles ne peuvent donc pas démarrer. Reconnectez-vous avec les comptes utilisés auparavant, puis redémarrez l'application. Vos équipes ne sont pas affectées.",
+      "missingComponents": "Certains fichiers de l'application sont manquants, les équipes ne peuvent donc pas démarrer. Téléchargez et installez la dernière version de l'application. Vos équipes ne sont pas affectées.",
+      "preparationFailed": "Les équipes n'ont pas pu démarrer. Redémarrez l'application pour réessayer. Vos équipes ne sont pas affectées.",
+      "downloadApp": "Télécharger la dernière version",
+      "restartApp": "Redémarrer l'application",
+      "restarting": "Redémarrage…",
+      "restartFailed": "Impossible de redémarrer l'application. Fermez-la et rouvrez-la."
+    },
     "actions": {
       "alreadyLoggedIn": "Déjà connecté ?",
       "becomeSponsor": "Devenez sponsor",

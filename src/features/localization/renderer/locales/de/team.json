@@ -125,7 +125,7 @@
       "creating": "Erschafft...",
       "openExisting": "Open Existing Team",
       "skipPreflightAndCreate": "Vorflug überspringen und erstellen",
-      "queued": "Wird nach den Prüfungen erstellt..."
+      "queued": "Einrichtung wird geprüft, dann wird erstellt..."
     },
     "conflict": {
       "description": "Zwei Teams im gleichen Verzeichnis zu führen ist riskant - sie können gegen die Bearbeitung der gleichen Dateien. Betrachten Sie die Verwendung eines anderen Verzeichnisses oder eines Git-Worktree zur Isolierung.",
@@ -140,7 +140,8 @@
       "nameExists": "Teamname existiert bereits",
       "nameLaunching": "Ein Team mit diesem Namen startet derzeit",
       "createConfigFailed": "Versäumt, Team config zu erstellen",
-      "loadProjectsFailed": "Projekte nicht geladen"
+      "loadProjectsFailed": "Projekte nicht geladen",
+      "contextChanged": "Sie haben während der Teamerstellung den Arbeitsbereich gewechselt. Wechseln Sie zurück und prüfen Sie die Teamliste, bevor Sie es erneut versuchen."
     },
     "fields": {
       "color": "Farbe (optional)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Team gespeichert",
+      "message": "Das Team wurde gespeichert, aber sein Start wurde nicht bestätigt. Öffnen Sie das Team, prüfen Sie den Status und starten Sie es bei Bedarf.",
+      "open": "Team öffnen"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Live-Editionen zu primären Teamkollegen in gemischten OpenCode-Teams werden noch nicht unterstützt. Stoppen Sie das Team, bearbeiten Sie den Rouster, dann relaunch. Betroffen: {{names}}",
       "refusedProjectCopy": "Dies ist eine Projektkopie eines Teams. Ändere die Einstellungen im Team selbst.",
       "refusedProjectUnreconciled": "Ein Projekt dieses Teams wird noch vorbereitet oder sein letzter Start wurde unterbrochen. Starte das Team in diesem Projekt erneut und bearbeite es danach.",
-      "refusedTeamUnreadable": "Die gespeicherten Einstellungen dieses Teams können nicht gelesen werden, daher wurde nichts geändert."
+      "refusedTeamUnreadable": "Die gespeicherten Einstellungen dieses Teams können nicht gelesen werden, daher wurde nichts geändert.",
+      "savedSettingsUnavailable": "Die gespeicherten Einstellungen dieses Teams konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie es erneut."
     },
     "fields": {
       "colorOptional": "Farbe (optional)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Änderungen speichern",
       "saving": "Sparen...",
       "skipPreflightAndLaunch": "Vorprüfung überspringen und starten",
-      "queuedLaunch": "Wird nach den Prüfungen gestartet...",
-      "queuedRelaunch": "Wird nach den Prüfungen neu gestartet..."
+      "queuedLaunch": "Einrichtung wird geprüft, dann wird gestartet...",
+      "queuedRelaunch": "Einrichtung wird geprüft, dann wird neu gestartet..."
     },
     "workspaceTrust": {
       "description": "Beim Start des Teams können Projektbefehle und MCP-Server ausgeführt werden."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Projekte nicht geladen",
       "saveScheduleFailed": "Nicht verfügbar",
       "relaunchFailed": "Versäumt, Team neu zu starten",
-      "launchFailed": "Versäumt, Team zu starten"
+      "launchFailed": "Versäumt, Team zu starten",
+      "launchUnconfirmed": "Das Team wurde gespeichert, aber sein Start wurde nicht bestätigt. Öffnen Sie das Team und prüfen Sie den Status, bevor Sie es erneut starten.",
+      "savedSettingsUnavailable": "Die gespeicherten Einstellungen dieses Teams konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie „Starten“ erneut.",
+      "stoppedTeamUnavailable": "Dieses Team konnte nicht geladen werden. Wählen Sie es erneut aus."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode Blei erfordert ein ausgewähltes Modell.",
@@ -1702,6 +1712,21 @@
       "title": "Team konnte nicht gelöscht werden",
       "fallbackMessage": "Ein unerwarteter Fehler ist aufgetreten",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Nicht alles wurde geladen",
+      "teamsDescription": "Einige Teams konnten nicht geladen werden, daher sind Liste und Zahlen eventuell unvollständig. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
+      "tasksDescription": "Einige Aufgaben konnten nicht geladen werden, daher sind Liste und Zahlen eventuell unvollständig. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
+      "staleDescription": "Aktualisierung fehlgeschlagen. Sie sehen die zuletzt geladenen Daten, die veraltet sein können. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
+      "unavailableTeams": "Diese Teams wurden nicht geladen:",
+      "loadedCount": "{{count}} geladen",
+      "loadedTasks": "Geladene Aufgaben",
+      "unknown": "Unbekannt",
+      "unknownTasks": "Aufgaben nicht geladen",
+      "emptyTeams": "Keine geladenen Teams passen zu dieser Ansicht.",
+      "emptyTasks": "Keine geladenen Aufgaben passen zu dieser Ansicht.",
+      "openTeam": "{{name}} öffnen",
+      "refresh": "Aktualisieren"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Projekt öffnen"
   },
   "queuedSubmit": {
-    "draftChanged": "Das Formular wurde geändert, daher wurde die wartende Aktion abgebrochen. Zum Fortfahren erneut klicken.",
-    "timeout": "Die Prüfungen dauerten zu lange, daher wurde die wartende Aktion abgebrochen. Zum Wiederholen erneut klicken."
+    "draftChanged": "Sie haben das Formular geändert, daher wurde das Warten beendet. Klicken Sie erneut, wenn Sie bereit sind.",
+    "timeout": "Die Prüfung der Einrichtung hat zu lange gedauert, daher wurde das Warten beendet. Klicken Sie erneut, um es noch einmal zu versuchen."
   },
   "hostActivity": {
     "partial": "Ein Teil des Verlaufs ist nicht verfügbar",

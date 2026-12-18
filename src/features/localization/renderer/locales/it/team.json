@@ -125,7 +125,7 @@
       "creating": "Creazione in corso...",
       "openExisting": "Apri team esistente",
       "skipPreflightAndCreate": "Salta il controllo preliminare e crea",
-      "queued": "Creazione al termine dei controlli..."
+      "queued": "Verifica della configurazione, poi creazione..."
     },
     "conflict": {
       "description": "Eseguire due team nella stessa directory è rischioso - potrebbero entrare in conflitto modificando gli stessi file. Valuta l'uso di una directory diversa o di un worktree git per l'isolamento.",
@@ -140,7 +140,8 @@
       "nameExists": "Il nome del team esiste già",
       "nameLaunching": "Un team con questo nome è attualmente in fase di avvio",
       "createConfigFailed": "Impossibile creare la configurazione del team",
-      "loadProjectsFailed": "Impossibile caricare i progetti"
+      "loadProjectsFailed": "Impossibile caricare i progetti",
+      "contextChanged": "Hai cambiato area di lavoro durante la creazione del team. Torna indietro e controlla l'elenco dei team prima di riprovare."
     },
     "fields": {
       "color": "Colore (facoltativo)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Team salvato",
+      "message": "Il team è stato salvato, ma il suo avvio non è stato confermato. Apri il team per controllarne lo stato e avvialo se serve.",
+      "open": "Apri team"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Le modifiche dal vivo ai membri del team di proprietà primaria nei team OpenCode misti non sono ancora supportate. Ferma il team, modifica l'elenco, quindi riavvialo. Interessati: {{names}}",
       "refusedProjectCopy": "Questa è una copia di progetto di un team. Modifica le impostazioni nel team stesso.",
       "refusedProjectUnreconciled": "Un progetto di questo team è ancora in preparazione o il suo ultimo avvio è stato interrotto. Avvia di nuovo il team in quel progetto, poi modificalo.",
-      "refusedTeamUnreadable": "Le impostazioni salvate di questo team non sono leggibili, quindi non è stato modificato nulla."
+      "refusedTeamUnreadable": "Le impostazioni salvate di questo team non sono leggibili, quindi non è stato modificato nulla.",
+      "savedSettingsUnavailable": "Impossibile caricare le impostazioni salvate di questo team. Chiudi questa finestra e riaprila."
     },
     "fields": {
       "colorOptional": "Colore (facoltativo)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Salva modifiche",
       "saving": "Salvataggio in corso...",
       "skipPreflightAndLaunch": "Salta la verifica e avvia",
-      "queuedLaunch": "Avvio al termine dei controlli...",
-      "queuedRelaunch": "Riavvio al termine dei controlli..."
+      "queuedLaunch": "Verifica della configurazione, poi avvio...",
+      "queuedRelaunch": "Verifica della configurazione, poi riavvio..."
     },
     "workspaceTrust": {
       "description": "All'avvio del team potrebbero essere eseguiti comandi del progetto e server MCP."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Impossibile caricare i progetti",
       "saveScheduleFailed": "Impossibile salvare la pianificazione",
       "relaunchFailed": "Impossibile riavviare il team",
-      "launchFailed": "Impossibile avviare il team"
+      "launchFailed": "Impossibile avviare il team",
+      "launchUnconfirmed": "Il team è stato salvato, ma il suo avvio non è stato confermato. Apri il team e controllane lo stato prima di avviarlo di nuovo.",
+      "savedSettingsUnavailable": "Impossibile caricare le impostazioni salvate di questo team. Chiudi questa finestra e riapri Avvia.",
+      "stoppedTeamUnavailable": "Impossibile caricare questo team. Prova a selezionarlo di nuovo."
     },
     "validation": {
       "openCodeLeadModelRequired": "Il lead OpenCode richiede un modello selezionato.",
@@ -1702,6 +1712,21 @@
       "title": "Impossibile eliminare il team",
       "fallbackMessage": "Si è verificato un errore imprevisto",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Non è stato caricato tutto",
+      "teamsDescription": "Alcuni team non sono stati caricati, quindi elenco e numeri potrebbero essere incompleti. Fai clic su Aggiorna per riprovare.",
+      "tasksDescription": "Alcune attività non sono state caricate, quindi elenco e numeri potrebbero essere incompleti. Fai clic su Aggiorna per riprovare.",
+      "staleDescription": "Impossibile aggiornare. Stai vedendo gli ultimi dati caricati, che potrebbero non essere aggiornati. Fai clic su Aggiorna per riprovare.",
+      "unavailableTeams": "Questi team non sono stati caricati:",
+      "loadedCount": "{{count}} caricati",
+      "loadedTasks": "Attività caricate",
+      "unknown": "Sconosciuto",
+      "unknownTasks": "Attività non caricate",
+      "emptyTeams": "Nessun team caricato corrisponde a questa vista.",
+      "emptyTasks": "Nessuna attività caricata corrisponde a questa vista.",
+      "openTeam": "Apri {{name}}",
+      "refresh": "Aggiorna"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Apri progetto"
   },
   "queuedSubmit": {
-    "draftChanged": "Il modulo è cambiato, quindi l'azione in attesa è stata annullata. Fai clic di nuovo per continuare.",
-    "timeout": "I controlli hanno impiegato troppo tempo, quindi l'azione in attesa è stata annullata. Fai clic di nuovo per riprovare."
+    "draftChanged": "Hai modificato il modulo, quindi l'attesa è stata interrotta. Fai di nuovo clic quando sei pronto.",
+    "timeout": "La verifica della configurazione ha richiesto troppo tempo, quindi l'attesa è stata interrotta. Fai di nuovo clic per riprovare."
   },
   "hostActivity": {
     "partial": "Parte della cronologia non è disponibile",

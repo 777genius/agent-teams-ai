@@ -2234,7 +2234,7 @@ export const CreateTeamDialog = ({
         try {
           const epoch = captureContextScopedRequestEpoch();
           if (useStore.getState().isContextSwitching)
-            throw new Error('Team context changed before Create.');
+            throw new Error(t('create.errors.contextChanged'));
           if (!syncModelsWithLead) {
             persistCurrentMemberRuntimePreferences(members);
           }
@@ -2244,13 +2244,13 @@ export const CreateTeamDialog = ({
             projectFolder: api.projectFolder,
           });
           if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
-            throw new Error('Team context changed before Create.');
+            throw new Error(t('create.errors.contextChanged'));
           const assertCompletionCurrent = (): void => {
             if (
               !isContextScopedRequestEpochCurrent(epoch) ||
               useStore.getState().isContextSwitching
             )
-              throw new Error('Team context changed before finishing Create.');
+              throw new Error(t('create.errors.contextChanged'));
           };
           await gatewayBindings.run(async () => {
             const created = await createConfig(

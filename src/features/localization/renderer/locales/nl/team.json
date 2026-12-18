@@ -125,7 +125,7 @@
       "creating": "Aanmaken...",
       "openExisting": "Bestaand team openen",
       "skipPreflightAndCreate": "Pre-flight overslaan en aanmaken",
-      "queued": "Wordt gemaakt zodra de controles slagen..."
+      "queued": "Instellingen controleren, daarna aanmaken..."
     },
     "conflict": {
       "description": "Het uitvoeren van twee teams in dezelfde directory is riskant - ze kunnen conflicteren bij het bewerken van dezelfde bestanden. Overweeg een andere directory of een git-worktree voor isolatie te gebruiken.",
@@ -140,7 +140,8 @@
       "nameExists": "Teamnaam bestaat al",
       "nameLaunching": "Een team met deze naam is momenteel aan het starten",
       "createConfigFailed": "Kon teamconfiguratie niet aanmaken",
-      "loadProjectsFailed": "Kon projecten niet laden"
+      "loadProjectsFailed": "Kon projecten niet laden",
+      "contextChanged": "Je bent van werkruimte gewisseld terwijl het team werd aangemaakt. Ga terug en controleer de teamlijst voordat je het opnieuw probeert."
     },
     "fields": {
       "color": "Kleur (optioneel)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Team opgeslagen",
+      "message": "Het team is opgeslagen, maar de start is niet bevestigd. Open het team om de status te controleren en start het indien nodig.",
+      "open": "Team openen"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Live bewerkingen van door primair beheerde teamleden in gemengde OpenCode-teams worden nog niet ondersteund. Stop het team, bewerk de samenstelling en start opnieuw. Betrokken: {{names}}",
       "refusedProjectCopy": "Dit is een projectkopie van een team. Wijzig de instellingen in het team zelf.",
       "refusedProjectUnreconciled": "Een project van dit team wordt nog voorbereid of de laatste start is onderbroken. Start het team opnieuw in dat project en bewerk het daarna.",
-      "refusedTeamUnreadable": "De opgeslagen instellingen van dit team kunnen niet worden gelezen, dus er is niets gewijzigd."
+      "refusedTeamUnreadable": "De opgeslagen instellingen van dit team kunnen niet worden gelezen, dus er is niets gewijzigd.",
+      "savedSettingsUnavailable": "De opgeslagen instellingen van dit team konden niet worden geladen. Sluit dit venster en open het opnieuw."
     },
     "fields": {
       "colorOptional": "Kleur (optioneel)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Wijzigingen opslaan",
       "saving": "Opslaan...",
       "skipPreflightAndLaunch": "Voorcontrole overslaan en starten",
-      "queuedLaunch": "Wordt gestart zodra de controles slagen...",
-      "queuedRelaunch": "Wordt herstart zodra de controles slagen..."
+      "queuedLaunch": "Instellingen controleren, daarna starten...",
+      "queuedRelaunch": "Instellingen controleren, daarna opnieuw starten..."
     },
     "workspaceTrust": {
       "description": "Projectopdrachten en MCP-servers kunnen worden uitgevoerd wanneer het team start."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Kon projecten niet laden",
       "saveScheduleFailed": "Kon planning niet opslaan",
       "relaunchFailed": "Kon team niet opnieuw starten",
-      "launchFailed": "Kon team niet starten"
+      "launchFailed": "Kon team niet starten",
+      "launchUnconfirmed": "Het team is opgeslagen, maar de start is niet bevestigd. Open het team en controleer de status voordat je het opnieuw start.",
+      "savedSettingsUnavailable": "De opgeslagen instellingen van dit team konden niet worden geladen. Sluit dit venster en open Starten opnieuw.",
+      "stoppedTeamUnavailable": "Dit team kon niet worden geladen. Probeer het opnieuw te selecteren."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode-lead vereist een geselecteerd model.",
@@ -1702,6 +1712,21 @@
       "title": "Kon team niet verwijderen",
       "fallbackMessage": "Er is een onverwachte fout opgetreden",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Niet alles is geladen",
+      "teamsDescription": "Sommige teams konden niet worden geladen, dus de lijst en aantallen kunnen onvolledig zijn. Klik op Vernieuwen om het opnieuw te proberen.",
+      "tasksDescription": "Sommige taken konden niet worden geladen, dus de lijst en aantallen kunnen onvolledig zijn. Klik op Vernieuwen om het opnieuw te proberen.",
+      "staleDescription": "Vernieuwen is mislukt. Je ziet de laatst geladen gegevens, die verouderd kunnen zijn. Klik op Vernieuwen om het opnieuw te proberen.",
+      "unavailableTeams": "Deze teams zijn niet geladen:",
+      "loadedCount": "{{count}} geladen",
+      "loadedTasks": "Geladen taken",
+      "unknown": "Onbekend",
+      "unknownTasks": "Taken niet geladen",
+      "emptyTeams": "Geen geladen teams passen bij deze weergave.",
+      "emptyTasks": "Geen geladen taken passen bij deze weergave.",
+      "openTeam": "{{name}} openen",
+      "refresh": "Vernieuwen"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Project openen"
   },
   "queuedSubmit": {
-    "draftChanged": "Het formulier is gewijzigd, dus de wachtende actie is geannuleerd. Klik opnieuw om door te gaan.",
-    "timeout": "De controles duurden te lang, dus de wachtende actie is geannuleerd. Klik opnieuw om het opnieuw te proberen."
+    "draftChanged": "Je hebt het formulier gewijzigd, dus het wachten is gestopt. Klik opnieuw wanneer je klaar bent.",
+    "timeout": "Het controleren van de instellingen duurde te lang, dus het wachten is gestopt. Klik opnieuw om het nogmaals te proberen."
   },
   "hostActivity": {
     "partial": "Een deel van de geschiedenis is niet beschikbaar",

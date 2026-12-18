@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Penyiapan OpenCode V2 hilang atau rusak, jadi tim tidak dapat dimulai. Di bagian OpenCode, klik \"Finish OpenCode V2 setup\" atau \"Reinstall V2 support\", lalu mulai ulang aplikasi. Tim Anda tidak terpengaruh.",
+      "accountSettingsChanged": "Akun penyedia Anda berubah setelah tim ini disiapkan, jadi tim tidak dapat dimulai. Masuk lagi dengan akun yang Anda gunakan sebelumnya, lalu mulai ulang aplikasi. Tim Anda tidak terpengaruh.",
+      "missingComponents": "Beberapa file aplikasi hilang, jadi tim tidak dapat dimulai. Unduh dan pasang versi terbaru aplikasi. Tim Anda tidak terpengaruh.",
+      "preparationFailed": "Tim tidak dapat dimulai. Mulai ulang aplikasi untuk mencoba lagi. Tim Anda tidak terpengaruh.",
+      "downloadApp": "Unduh versi terbaru",
+      "restartApp": "Mulai ulang aplikasi",
+      "restarting": "Memulai ulang…",
+      "restartFailed": "Aplikasi tidak dapat dimulai ulang. Tutup lalu buka lagi."
+    },
     "actions": {
       "alreadyLoggedIn": "Sudah login?",
       "becomeSponsor": "Menjadi sponsor",

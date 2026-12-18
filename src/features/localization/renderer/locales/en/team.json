@@ -147,7 +147,7 @@
       "openExisting": "Open Existing Team",
       "skipPreflightAndCreate": "Skip preflight and create",
       "backToTeams": "Back to teams",
-      "queued": "Creating when checks pass..."
+      "queued": "Checking the setup, then creating..."
     },
     "conflict": {
       "description": "Running two teams in the same directory is risky - they may conflict editing the same files. Consider using a different directory or a git worktree for isolation.",
@@ -162,7 +162,8 @@
       "nameExists": "Team name already exists",
       "nameLaunching": "A team with this name is currently launching",
       "createConfigFailed": "Failed to create team config",
-      "loadProjectsFailed": "Failed to load projects"
+      "loadProjectsFailed": "Failed to load projects",
+      "contextChanged": "You switched workspaces while the team was being created. Switch back and check the team list before trying again."
     },
     "fields": {
       "color": "Color (optional)",
@@ -278,6 +279,11 @@
       "title": "Team created, but not added to the organization",
       "message": "Team {{teamName}} was created. Assign it from the Organization Map; do not create it again.",
       "acknowledge": "Got it"
+    },
+    "partial": {
+      "title": "Team saved",
+      "message": "The team was saved, but its start wasn't confirmed. Open the team to check its status and launch it if needed.",
+      "open": "Open team"
     }
   },
   "editTeam": {
@@ -308,7 +314,8 @@
       "unsupportedMixedPrimaryMutation": "Live edits to primary-owned teammates in mixed OpenCode teams are not supported yet. Stop the team, edit the roster, then relaunch. Affected: {{names}}",
       "refusedProjectCopy": "This is a project copy of a team. Change its settings in the team itself.",
       "refusedProjectUnreconciled": "A project of this team is still being prepared, or its last start was interrupted. Launch the team in that project again, then edit it.",
-      "refusedTeamUnreadable": "The saved settings of this team cannot be read, so nothing was changed."
+      "refusedTeamUnreadable": "The saved settings of this team cannot be read, so nothing was changed.",
+      "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open it again."
     },
     "fields": {
       "colorOptional": "Color (optional)",
@@ -1666,8 +1673,8 @@
       "saveChanges": "Save Changes",
       "saving": "Saving...",
       "skipPreflightAndLaunch": "Skip preflight and launch",
-      "queuedLaunch": "Launching when checks pass...",
-      "queuedRelaunch": "Relaunching when checks pass..."
+      "queuedLaunch": "Checking the setup, then launching...",
+      "queuedRelaunch": "Checking the setup, then relaunching..."
     },
     "billing": {
       "prefix": "Starting June 15, 2026, Anthropic bills",
@@ -1765,7 +1772,10 @@
       "loadProjectsFailed": "Failed to load projects",
       "saveScheduleFailed": "Failed to save schedule",
       "relaunchFailed": "Failed to relaunch team",
-      "launchFailed": "Failed to launch team"
+      "launchFailed": "Failed to launch team",
+      "launchUnconfirmed": "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.",
+      "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
+      "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lead requires a selected model.",
@@ -1811,22 +1821,15 @@
   },
   "list": {
     "aggregate": {
-      "partialTeams": "Some teams could not be loaded",
-      "partialTasks": "Some tasks could not be loaded",
-      "staleTeams": "Teams could not be refreshed",
-      "staleTasks": "Tasks could not be refreshed",
-      "teamsDescription": "Showing loaded teams only. Counts and filters do not include unavailable results.",
-      "tasksDescription": "Showing loaded tasks only. Counts and filters do not include unavailable results.",
-      "staleDescription": "Previously loaded results remain visible. Their counts may be out of date.",
-      "unavailableTeams_one": "{{count}} unavailable team",
-      "unavailableTeams_other": "{{count}} unavailable teams",
-      "unavailableOwners_one": "{{count}} unavailable owner; team count unknown",
-      "unavailableOwners_other": "{{count}} unavailable owners; team count unknown",
+      "title": "Not everything loaded",
+      "teamsDescription": "Some teams couldn't be loaded, so the list and numbers may be incomplete. Click Refresh to try again.",
+      "tasksDescription": "Some tasks couldn't be loaded, so the list and numbers may be incomplete. Click Refresh to try again.",
+      "staleDescription": "Couldn't refresh. You're seeing the last loaded data, which may be out of date. Click Refresh to try again.",
+      "unavailableTeams": "These teams didn't load:",
       "loadedCount": "{{count}} loaded",
-      "loadedTrash": "Trash ({{count}} loaded)",
       "loadedTasks": "Loaded tasks",
       "unknown": "Unknown",
-      "unknownTasks": "Task counts unavailable",
+      "unknownTasks": "Tasks not loaded",
       "emptyTeams": "No loaded teams match this view.",
       "emptyTasks": "No loaded tasks match this view.",
       "openTeam": "Open {{name}}",
@@ -3844,8 +3847,8 @@
     }
   },
   "queuedSubmit": {
-    "draftChanged": "The form changed, so the waiting action was cancelled. Click again to continue.",
-    "timeout": "The checks took too long, so the waiting action was cancelled. Click again to retry."
+    "draftChanged": "You changed the form, so we stopped waiting. Click again when you're ready.",
+    "timeout": "The setup check took too long, so we stopped waiting. Click again to retry."
   },
   "planLimit": {
     "title": "GetTok plan limit reached",

@@ -953,12 +953,9 @@ export const TeamListView = memo(function TeamListView({
       if (created.launchStatus === 'unconfirmed')
         await confirm({
           mode: 'info',
-          title: t('create.partial.title', { defaultValue: 'Team saved' }),
-          message: t('create.partial.message', {
-            defaultValue:
-              'Launch was not confirmed. Open this team to check its status and launch it.',
-          }),
-          confirmLabel: t('create.partial.open', { defaultValue: 'Open team' }),
+          title: t('create.partial.title'),
+          message: t('create.partial.message'),
+          confirmLabel: t('create.partial.open'),
         });
       await assignCreatedTeamToOrganization({
         placement,
@@ -1338,9 +1335,7 @@ export const TeamListView = memo(function TeamListView({
             <div className="my-6 flex items-center gap-3">
               <div className="h-px flex-1 bg-[var(--color-border)]" />
               <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
-                {t(teamsIncomplete ? 'list.aggregate.loadedTrash' : 'list.trash', {
-                  count: deletedFiltered.length,
-                })}
+                {t('list.trash', { count: deletedFiltered.length })}
               </span>
               <div className="h-px flex-1 bg-[var(--color-border)]" />
             </div>

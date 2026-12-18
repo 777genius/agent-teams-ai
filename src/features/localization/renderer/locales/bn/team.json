@@ -125,7 +125,7 @@
       "creating": "তৈরি করা হচ্ছে...",
       "openExisting": "উপস্থিত টিম",
       "skipPreflightAndCreate": "প্রিলোড এবং তৈরি করুন",
-      "queued": "পরীক্ষা পাস করলে তৈরি হবে..."
+      "queued": "সেটআপ যাচাই করা হচ্ছে, তারপর তৈরি করা হবে..."
     },
     "conflict": {
       "description": "একই ডিরেক্টরিতে দুই দল বাজানো ঝুঁকিপূর্ণ - তাঁরা একই ধরনের ফাইল সম্পাদনা করতে পারেন। পৃথক হওয়ার জন্য একাধিক ডিরেক্টরি অথবা জি-টট্রি ব্যবহার করুন ।",
@@ -140,7 +140,8 @@
       "nameExists": "অ্যাকাউন্ট বর্তমানে উপস্থিত রয়েছে",
       "nameLaunching": "বর্তমানে এই নামের একটি দল বর্তমানে আরম্ভ করছে",
       "createConfigFailed": "কনফিগারেশন নির্মাণ করতে ব্যর্থ",
-      "loadProjectsFailed": "প্রজেক্ট লোড করতে ব্যর্থ"
+      "loadProjectsFailed": "প্রজেক্ট লোড করতে ব্যর্থ",
+      "contextChanged": "টিম তৈরির সময় আপনি ওয়ার্কস্পেস বদলেছেন। ফিরে যান এবং আবার চেষ্টা করার আগে টিমের তালিকা দেখুন।"
     },
     "fields": {
       "color": "রং (ঐচ্ছিক)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "টিম সেভ হয়েছে",
+      "message": "টিম সেভ হয়েছে, কিন্তু এটি চালু হয়েছে কিনা নিশ্চিত হয়নি। স্ট্যাটাস দেখতে টিমটি খুলুন এবং দরকার হলে চালু করুন।",
+      "open": "টিম খুলুন"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "ওপেনকাডে দলের প্রাথমিক মালিকানাধীন সদস্যদের লাইভ সম্পাদন এখনো সমর্থিত নয়। দলটা বন্ধ করো, তালিকাটাকে সম্পাদন করো, তারপর পুনরায় চালু করো। প্রভাবিত: {{names}}",
       "refusedProjectCopy": "এটি একটি টিমের প্রজেক্ট কপি। এর সেটিংস টিমেই পরিবর্তন করুন।",
       "refusedProjectUnreconciled": "এই টিমের একটি প্রজেক্ট এখনও প্রস্তুত হচ্ছে, অথবা এর শেষ শুরুটি বাধাগ্রস্ত হয়েছিল। সেই প্রজেক্টে টিমটি আবার চালু করুন, তারপর সম্পাদনা করুন।",
-      "refusedTeamUnreadable": "এই টিমের সংরক্ষিত সেটিংস পড়া যাচ্ছে না, তাই কিছুই পরিবর্তন করা হয়নি।"
+      "refusedTeamUnreadable": "এই টিমের সংরক্ষিত সেটিংস পড়া যাচ্ছে না, তাই কিছুই পরিবর্তন করা হয়নি।",
+      "savedSettingsUnavailable": "এই টিমের সেভ করা সেটিংস লোড করা যায়নি। এই উইন্ডো বন্ধ করে আবার খুলুন।"
     },
     "fields": {
       "colorOptional": "রং (ঐচ্ছিক)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "০ চ্যানেল",
       "saving": "ইনস্টল করা হয়েছে...",
       "skipPreflightAndLaunch": "প্রাথমিক পরীক্ষা এড়িয়ে চালু করুন",
-      "queuedLaunch": "পরীক্ষা পাস করলে চালু হবে...",
-      "queuedRelaunch": "পরীক্ষা পাস করলে আবার চালু হবে..."
+      "queuedLaunch": "সেটআপ যাচাই করা হচ্ছে, তারপর চালু করা হবে...",
+      "queuedRelaunch": "সেটআপ যাচাই করা হচ্ছে, তারপর আবার চালু করা হবে..."
     },
     "workspaceTrust": {
       "description": "দল শুরু হলে প্রকল্পের কমান্ড ও MCP সার্ভার চলতে পারে।"
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "প্রজেক্ট লোড করতে ব্যর্থ",
       "saveScheduleFailed": "সময় নির্ধারণ করতে ব্যর্থ",
       "relaunchFailed": "পুনরায় আরম্ভ করতে ব্যর্থ",
-      "launchFailed": "দল আরম্ভ করতে ব্যর্থ"
+      "launchFailed": "দল আরম্ভ করতে ব্যর্থ",
+      "launchUnconfirmed": "টিম সেভ হয়েছে, কিন্তু এটি চালু হয়েছে কিনা নিশ্চিত হয়নি। আবার চালু করার আগে টিমটি খুলে স্ট্যাটাস দেখুন।",
+      "savedSettingsUnavailable": "এই টিমের সেভ করা সেটিংস লোড করা যায়নি। এই উইন্ডো বন্ধ করে লঞ্চ আবার খুলুন।",
+      "stoppedTeamUnavailable": "এই টিমটি লোড করা যায়নি। আবার বেছে নিয়ে দেখুন।"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenChod এর নেতৃত্বের জন্য একটি নির্বাচিত মডেল প্রয়োজন ।",
@@ -1702,6 +1712,21 @@
       "title": "দল মুছে ফেলতে ব্যর্থ",
       "fallbackMessage": "একটি অপ্রত্যাশিত ত্রুটি দেখা দিয়েছে",
       "confirmLabel": "ঠিক আছে"
+    },
+    "aggregate": {
+      "title": "সবকিছু লোড হয়নি",
+      "teamsDescription": "কিছু টিম লোড করা যায়নি, তাই তালিকা ও সংখ্যা অসম্পূর্ণ হতে পারে। আবার চেষ্টা করতে রিফ্রেশে ক্লিক করুন।",
+      "tasksDescription": "কিছু টাস্ক লোড করা যায়নি, তাই তালিকা ও সংখ্যা অসম্পূর্ণ হতে পারে। আবার চেষ্টা করতে রিফ্রেশে ক্লিক করুন।",
+      "staleDescription": "রিফ্রেশ করা যায়নি। আপনি সর্বশেষ লোড হওয়া ডেটা দেখছেন, যা পুরোনো হতে পারে। আবার চেষ্টা করতে রিফ্রেশে ক্লিক করুন।",
+      "unavailableTeams": "এই টিমগুলো লোড হয়নি:",
+      "loadedCount": "{{count}}টি লোড হয়েছে",
+      "loadedTasks": "লোড হওয়া টাস্ক",
+      "unknown": "অজানা",
+      "unknownTasks": "টাস্ক লোড হয়নি",
+      "emptyTeams": "এই ভিউয়ের সঙ্গে মেলে এমন কোনো লোড হওয়া টিম নেই।",
+      "emptyTasks": "এই ভিউয়ের সঙ্গে মেলে এমন কোনো লোড হওয়া টাস্ক নেই।",
+      "openTeam": "{{name}} খুলুন",
+      "refresh": "রিফ্রেশ"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "প্রকল্প খুলুন"
   },
   "queuedSubmit": {
-    "draftChanged": "ফর্ম পরিবর্তিত হয়েছে, তাই অপেক্ষমাণ কাজ বাতিল করা হয়েছে। চালিয়ে যেতে আবার ক্লিক করুন।",
-    "timeout": "পরীক্ষায় অনেক সময় লেগেছে, তাই অপেক্ষমাণ কাজ বাতিল করা হয়েছে। আবার চেষ্টা করতে ক্লিক করুন।"
+    "draftChanged": "আপনি ফর্ম পরিবর্তন করেছেন, তাই অপেক্ষা বন্ধ করা হয়েছে। প্রস্তুত হলে আবার ক্লিক করুন।",
+    "timeout": "সেটআপ যাচাই করতে অনেক বেশি সময় লেগেছে, তাই অপেক্ষা বন্ধ করা হয়েছে। আবার চেষ্টা করতে আবার ক্লিক করুন।"
   },
   "hostActivity": {
     "partial": "ইতিহাসের কিছু অংশ উপলব্ধ নয়",

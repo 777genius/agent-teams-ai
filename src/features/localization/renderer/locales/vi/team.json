@@ -125,7 +125,7 @@
       "creating": "Đang tạo...",
       "openExisting": "Mở đội ngũ hiện có",
       "skipPreflightAndCreate": "Bỏ qua kiểm tra trước và tạo",
-      "queued": "Sẽ tạo khi kiểm tra đạt..."
+      "queued": "Đang kiểm tra thiết lập, sau đó sẽ tạo..."
     },
     "conflict": {
       "description": "Chạy hai đội ngũ trong cùng một thư mục là rủi ro - chúng có thể xung đột khi chỉnh sửa cùng các tệp. Hãy cân nhắc dùng một thư mục khác hoặc một git worktree để cô lập.",
@@ -140,7 +140,8 @@
       "nameExists": "Tên đội ngũ đã tồn tại",
       "nameLaunching": "Một đội ngũ với tên này đang khởi chạy",
       "createConfigFailed": "Không thể tạo cấu hình đội ngũ",
-      "loadProjectsFailed": "Không thể tải dự án"
+      "loadProjectsFailed": "Không thể tải dự án",
+      "contextChanged": "Bạn đã chuyển không gian làm việc trong lúc đang tạo nhóm. Hãy quay lại và kiểm tra danh sách nhóm trước khi thử lại."
     },
     "fields": {
       "color": "Màu (tùy chọn)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "Đã lưu nhóm",
+      "message": "Nhóm đã được lưu, nhưng chưa xác nhận được việc khởi chạy. Mở nhóm để kiểm tra trạng thái và khởi chạy nếu cần.",
+      "open": "Mở nhóm"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Chỉnh sửa trực tiếp các thành viên do tiến trình chính sở hữu trong các đội ngũ OpenCode hỗn hợp chưa được hỗ trợ. Hãy dừng đội ngũ, chỉnh sửa danh sách, rồi khởi chạy lại. Bị ảnh hưởng: {{names}}",
       "refusedProjectCopy": "Đây là bản sao dự án của một nhóm. Hãy thay đổi cài đặt trong chính nhóm đó.",
       "refusedProjectUnreconciled": "Một dự án của nhóm này vẫn đang được chuẩn bị, hoặc lần khởi động gần nhất đã bị gián đoạn. Hãy khởi chạy lại nhóm trong dự án đó, rồi chỉnh sửa.",
-      "refusedTeamUnreadable": "Không đọc được cài đặt đã lưu của nhóm này, nên không có gì thay đổi."
+      "refusedTeamUnreadable": "Không đọc được cài đặt đã lưu của nhóm này, nên không có gì thay đổi.",
+      "savedSettingsUnavailable": "Không tải được cài đặt đã lưu của nhóm này. Đóng cửa sổ này rồi mở lại."
     },
     "fields": {
       "colorOptional": "Màu (tùy chọn)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Lưu thay đổi",
       "saving": "Đang lưu...",
       "skipPreflightAndLaunch": "Bỏ qua kiểm tra trước và khởi chạy",
-      "queuedLaunch": "Sẽ khởi chạy khi kiểm tra đạt...",
-      "queuedRelaunch": "Sẽ khởi chạy lại khi kiểm tra đạt..."
+      "queuedLaunch": "Đang kiểm tra thiết lập, sau đó sẽ khởi chạy...",
+      "queuedRelaunch": "Đang kiểm tra thiết lập, sau đó sẽ khởi chạy lại..."
     },
     "workspaceTrust": {
       "description": "Các lệnh của dự án và máy chủ MCP có thể chạy khi nhóm khởi động."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Không thể tải dự án",
       "saveScheduleFailed": "Không thể lưu lịch",
       "relaunchFailed": "Không thể khởi chạy lại đội ngũ",
-      "launchFailed": "Không thể khởi chạy đội ngũ"
+      "launchFailed": "Không thể khởi chạy đội ngũ",
+      "launchUnconfirmed": "Nhóm đã được lưu, nhưng chưa xác nhận được việc khởi chạy. Mở nhóm và kiểm tra trạng thái trước khi khởi chạy lại.",
+      "savedSettingsUnavailable": "Không tải được cài đặt đã lưu của nhóm này. Đóng cửa sổ này rồi mở lại Khởi chạy.",
+      "stoppedTeamUnavailable": "Không tải được nhóm này. Hãy thử chọn lại."
     },
     "validation": {
       "openCodeLeadModelRequired": "Trưởng nhóm OpenCode yêu cầu một mô hình được chọn.",
@@ -1702,6 +1712,21 @@
       "title": "Không thể xóa đội ngũ",
       "fallbackMessage": "Đã xảy ra lỗi không mong muốn",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Chưa tải được hết",
+      "teamsDescription": "Một số nhóm không tải được, nên danh sách và số liệu có thể chưa đầy đủ. Nhấn Làm mới để thử lại.",
+      "tasksDescription": "Một số nhiệm vụ không tải được, nên danh sách và số liệu có thể chưa đầy đủ. Nhấn Làm mới để thử lại.",
+      "staleDescription": "Không thể làm mới. Bạn đang xem dữ liệu tải gần nhất, có thể đã cũ. Nhấn Làm mới để thử lại.",
+      "unavailableTeams": "Các nhóm này không tải được:",
+      "loadedCount": "Đã tải {{count}}",
+      "loadedTasks": "Nhiệm vụ đã tải",
+      "unknown": "Không xác định",
+      "unknownTasks": "Chưa tải được nhiệm vụ",
+      "emptyTeams": "Không có nhóm đã tải nào khớp với chế độ xem này.",
+      "emptyTasks": "Không có nhiệm vụ đã tải nào khớp với chế độ xem này.",
+      "openTeam": "Mở {{name}}",
+      "refresh": "Làm mới"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Mở dự án"
   },
   "queuedSubmit": {
-    "draftChanged": "Biểu mẫu đã thay đổi nên thao tác đang chờ đã bị hủy. Nhấp lại để tiếp tục.",
-    "timeout": "Việc kiểm tra mất quá nhiều thời gian nên thao tác đang chờ đã bị hủy. Nhấp lại để thử lại."
+    "draftChanged": "Bạn đã thay đổi biểu mẫu nên chúng tôi đã dừng chờ. Nhấn lại khi bạn sẵn sàng.",
+    "timeout": "Việc kiểm tra thiết lập mất quá lâu nên chúng tôi đã dừng chờ. Nhấn lại để thử lại."
   },
   "hostActivity": {
     "partial": "Một phần lịch sử không khả dụng",

@@ -125,7 +125,7 @@
       "creating": "กำลังสร้าง...",
       "openExisting": "เปิดทีมที่มีอยู่",
       "skipPreflightAndCreate": "ข้ามการตรวจสอบก่อนเริ่มและสร้าง",
-      "queued": "จะสร้างเมื่อการตรวจสอบผ่าน..."
+      "queued": "กำลังตรวจสอบการตั้งค่า แล้วจะสร้าง..."
     },
     "conflict": {
       "description": "การรันสองทีมในไดเรกทอรีเดียวกันมีความเสี่ยง - อาจขัดแย้งกันในการแก้ไขไฟล์เดียวกัน ลองพิจารณาใช้ไดเรกทอรีอื่นหรือ git worktree เพื่อแยกการทำงาน",
@@ -140,7 +140,8 @@
       "nameExists": "มีชื่อทีมนี้อยู่แล้ว",
       "nameLaunching": "ทีมที่ใช้ชื่อนี้กำลังเริ่มอยู่",
       "createConfigFailed": "สร้างการตั้งค่าทีมไม่สำเร็จ",
-      "loadProjectsFailed": "โหลดโปรเจกต์ไม่สำเร็จ"
+      "loadProjectsFailed": "โหลดโปรเจกต์ไม่สำเร็จ",
+      "contextChanged": "คุณสลับพื้นที่ทำงานระหว่างที่กำลังสร้างทีม กลับไปที่พื้นที่ทำงานเดิมและตรวจสอบรายการทีมก่อนลองอีกครั้ง"
     },
     "fields": {
       "color": "สี (ไม่บังคับ)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "บันทึกทีมแล้ว",
+      "message": "บันทึกทีมแล้ว แต่ยังยืนยันการเริ่มทำงานไม่ได้ เปิดทีมเพื่อตรวจสอบสถานะและเปิดใช้งานหากจำเป็น",
+      "open": "เปิดทีม"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "ยังไม่รองรับการแก้ไขสดสำหรับเพื่อนร่วมทีมที่หลักเป็นเจ้าของในทีม OpenCode แบบผสม หยุดทีม แก้ไขรายชื่อ แล้วเริ่มใหม่ ที่ได้รับผลกระทบ: {{names}}",
       "refusedProjectCopy": "นี่คือสำเนาโปรเจกต์ของทีม ให้เปลี่ยนการตั้งค่าที่ตัวทีมเอง",
       "refusedProjectUnreconciled": "โปรเจกต์หนึ่งของทีมนี้ยังอยู่ระหว่างเตรียม หรือการเริ่มครั้งล่าสุดถูกขัดจังหวะ ให้เปิดทีมในโปรเจกต์นั้นอีกครั้ง แล้วจึงแก้ไข",
-      "refusedTeamUnreadable": "ไม่สามารถอ่านการตั้งค่าที่บันทึกไว้ของทีมนี้ได้ จึงไม่มีการเปลี่ยนแปลงใด ๆ"
+      "refusedTeamUnreadable": "ไม่สามารถอ่านการตั้งค่าที่บันทึกไว้ของทีมนี้ได้ จึงไม่มีการเปลี่ยนแปลงใด ๆ",
+      "savedSettingsUnavailable": "โหลดการตั้งค่าที่บันทึกไว้ของทีมนี้ไม่ได้ ปิดหน้าต่างนี้แล้วเปิดใหม่"
     },
     "fields": {
       "colorOptional": "สี (ไม่บังคับ)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "บันทึกการเปลี่ยนแปลง",
       "saving": "กำลังบันทึก...",
       "skipPreflightAndLaunch": "ข้ามการตรวจสอบล่วงหน้าและเริ่มต้น",
-      "queuedLaunch": "จะเปิดใช้งานเมื่อการตรวจสอบผ่าน...",
-      "queuedRelaunch": "จะเปิดใช้งานใหม่เมื่อการตรวจสอบผ่าน..."
+      "queuedLaunch": "กำลังตรวจสอบการตั้งค่า แล้วจะเปิดใช้งาน...",
+      "queuedRelaunch": "กำลังตรวจสอบการตั้งค่า แล้วจะเปิดใช้งานใหม่..."
     },
     "workspaceTrust": {
       "description": "คำสั่งของโปรเจกต์และเซิร์ฟเวอร์ MCP อาจทำงานเมื่อทีมเริ่มต้น"
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "โหลดโปรเจกต์ไม่สำเร็จ",
       "saveScheduleFailed": "บันทึกกำหนดการไม่สำเร็จ",
       "relaunchFailed": "เริ่มทีมใหม่ไม่สำเร็จ",
-      "launchFailed": "เริ่มทีมไม่สำเร็จ"
+      "launchFailed": "เริ่มทีมไม่สำเร็จ",
+      "launchUnconfirmed": "บันทึกทีมแล้ว แต่ยังยืนยันการเริ่มทำงานไม่ได้ เปิดทีมและตรวจสอบสถานะก่อนเปิดใช้งานอีกครั้ง",
+      "savedSettingsUnavailable": "โหลดการตั้งค่าที่บันทึกไว้ของทีมนี้ไม่ได้ ปิดหน้าต่างนี้แล้วเปิดหน้าเปิดใช้งานใหม่",
+      "stoppedTeamUnavailable": "โหลดทีมนี้ไม่ได้ ลองเลือกอีกครั้ง"
     },
     "validation": {
       "openCodeLeadModelRequired": "หัวหน้า OpenCode ต้องเลือกโมเดล",
@@ -1702,6 +1712,21 @@
       "title": "ลบทีมไม่สำเร็จ",
       "fallbackMessage": "เกิดข้อผิดพลาดที่ไม่คาดคิด",
       "confirmLabel": "ตกลง"
+    },
+    "aggregate": {
+      "title": "โหลดไม่ครบทั้งหมด",
+      "teamsDescription": "บางทีมโหลดไม่ได้ รายการและตัวเลขจึงอาจไม่ครบ คลิกรีเฟรชเพื่อลองอีกครั้ง",
+      "tasksDescription": "บางงานโหลดไม่ได้ รายการและตัวเลขจึงอาจไม่ครบ คลิกรีเฟรชเพื่อลองอีกครั้ง",
+      "staleDescription": "รีเฟรชไม่สำเร็จ คุณกำลังเห็นข้อมูลที่โหลดล่าสุดซึ่งอาจไม่เป็นปัจจุบัน คลิกรีเฟรชเพื่อลองอีกครั้ง",
+      "unavailableTeams": "ทีมเหล่านี้โหลดไม่ได้:",
+      "loadedCount": "โหลดแล้ว {{count}}",
+      "loadedTasks": "งานที่โหลดแล้ว",
+      "unknown": "ไม่ทราบ",
+      "unknownTasks": "โหลดงานไม่ได้",
+      "emptyTeams": "ไม่มีทีมที่โหลดแล้วตรงกับมุมมองนี้",
+      "emptyTasks": "ไม่มีงานที่โหลดแล้วตรงกับมุมมองนี้",
+      "openTeam": "เปิด {{name}}",
+      "refresh": "รีเฟรช"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "เปิดโปรเจกต์"
   },
   "queuedSubmit": {
-    "draftChanged": "แบบฟอร์มมีการเปลี่ยนแปลง จึงยกเลิกการดำเนินการที่รออยู่ คลิกอีกครั้งเพื่อดำเนินการต่อ",
-    "timeout": "การตรวจสอบใช้เวลานานเกินไป จึงยกเลิกการดำเนินการที่รออยู่ คลิกอีกครั้งเพื่อลองใหม่"
+    "draftChanged": "คุณเปลี่ยนแบบฟอร์ม จึงหยุดรอแล้ว คลิกอีกครั้งเมื่อพร้อม",
+    "timeout": "การตรวจสอบการตั้งค่าใช้เวลานานเกินไป จึงหยุดรอแล้ว คลิกอีกครั้งเพื่อลองใหม่"
   },
   "hostActivity": {
     "partial": "ประวัติบางส่วนไม่พร้อมใช้งาน",

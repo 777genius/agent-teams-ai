@@ -125,7 +125,7 @@
       "creating": "Mencipta...",
       "openExisting": "Buka Pasukan Sedia Ada",
       "skipPreflightAndCreate": "Langkau pra-terbang dan cipta",
-      "queued": "Dibuat selepas semakan lulus..."
+      "queued": "Menyemak tetapan, kemudian mencipta..."
     },
     "conflict": {
       "description": "Menjalankan dua pasukan dalam direktori yang sama adalah berisiko - ia mungkin bercanggah menyunting fail yang sama. Pertimbangkan untuk menggunakan direktori berbeza atau worktree git untuk pengasingan.",
@@ -140,7 +140,8 @@
       "nameExists": "Nama pasukan sudah wujud",
       "nameLaunching": "Pasukan dengan nama ini sedang dilancarkan",
       "createConfigFailed": "Gagal mencipta konfigurasi pasukan",
-      "loadProjectsFailed": "Gagal memuatkan projek"
+      "loadProjectsFailed": "Gagal memuatkan projek",
+      "contextChanged": "Anda menukar ruang kerja semasa pasukan sedang dicipta. Kembali ke sana dan semak senarai pasukan sebelum mencuba lagi."
     },
     "fields": {
       "color": "Warna (pilihan)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Pasukan disimpan",
+      "message": "Pasukan telah disimpan, tetapi pelancarannya tidak disahkan. Buka pasukan untuk menyemak statusnya dan lancarkan jika perlu.",
+      "open": "Buka pasukan"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "Suntingan langsung kepada rakan pasukan milik primari dalam pasukan OpenCode campuran belum disokong. Hentikan pasukan, sunting senarai, kemudian lancarkan semula. Terjejas: {{names}}",
       "refusedProjectCopy": "Ini ialah salinan projek bagi sebuah pasukan. Tukar tetapannya dalam pasukan itu sendiri.",
       "refusedProjectUnreconciled": "Satu projek pasukan ini masih disediakan, atau pelancaran terakhirnya terganggu. Lancarkan pasukan dalam projek itu sekali lagi, kemudian sunting.",
-      "refusedTeamUnreadable": "Tetapan tersimpan pasukan ini tidak dapat dibaca, jadi tiada apa-apa yang diubah."
+      "refusedTeamUnreadable": "Tetapan tersimpan pasukan ini tidak dapat dibaca, jadi tiada apa-apa yang diubah.",
+      "savedSettingsUnavailable": "Tetapan tersimpan pasukan ini tidak dapat dimuatkan. Tutup tetingkap ini dan bukanya semula."
     },
     "fields": {
       "colorOptional": "Warna (pilihan)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan...",
       "skipPreflightAndLaunch": "Langkau semakan awal dan lancarkan",
-      "queuedLaunch": "Dilancarkan selepas semakan lulus...",
-      "queuedRelaunch": "Dilancarkan semula selepas semakan lulus..."
+      "queuedLaunch": "Menyemak tetapan, kemudian melancarkan...",
+      "queuedRelaunch": "Menyemak tetapan, kemudian melancarkan semula..."
     },
     "workspaceTrust": {
       "description": "Arahan projek dan pelayan MCP mungkin berjalan apabila pasukan bermula."
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "Gagal memuatkan projek",
       "saveScheduleFailed": "Gagal menyimpan jadual",
       "relaunchFailed": "Gagal melancarkan semula pasukan",
-      "launchFailed": "Gagal melancarkan pasukan"
+      "launchFailed": "Gagal melancarkan pasukan",
+      "launchUnconfirmed": "Pasukan telah disimpan, tetapi pelancarannya tidak disahkan. Buka pasukan dan semak statusnya sebelum melancarkannya semula.",
+      "savedSettingsUnavailable": "Tetapan tersimpan pasukan ini tidak dapat dimuatkan. Tutup tetingkap ini dan buka Lancar semula.",
+      "stoppedTeamUnavailable": "Pasukan ini tidak dapat dimuatkan. Cuba pilih sekali lagi."
     },
     "validation": {
       "openCodeLeadModelRequired": "Ketua OpenCode memerlukan model yang dipilih.",
@@ -1702,6 +1712,21 @@
       "title": "Gagal memadam pasukan",
       "fallbackMessage": "Ralat tidak dijangka berlaku",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Tidak semuanya dimuatkan",
+      "teamsDescription": "Sesetengah pasukan tidak dapat dimuatkan, jadi senarai dan nombor mungkin tidak lengkap. Klik Segar semula untuk cuba lagi.",
+      "tasksDescription": "Sesetengah tugasan tidak dapat dimuatkan, jadi senarai dan nombor mungkin tidak lengkap. Klik Segar semula untuk cuba lagi.",
+      "staleDescription": "Gagal memuat semula. Anda melihat data terakhir yang dimuatkan, yang mungkin sudah lapuk. Klik Segar semula untuk cuba lagi.",
+      "unavailableTeams": "Pasukan ini tidak dimuatkan:",
+      "loadedCount": "{{count}} dimuatkan",
+      "loadedTasks": "Tugasan yang dimuatkan",
+      "unknown": "Tidak diketahui",
+      "unknownTasks": "Tugasan tidak dimuatkan",
+      "emptyTeams": "Tiada pasukan yang dimuatkan sepadan dengan paparan ini.",
+      "emptyTasks": "Tiada tugasan yang dimuatkan sepadan dengan paparan ini.",
+      "openTeam": "Buka {{name}}",
+      "refresh": "Segar semula"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "Buka projek"
   },
   "queuedSubmit": {
-    "draftChanged": "Borang berubah, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk meneruskan.",
-    "timeout": "Semakan mengambil masa terlalu lama, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk cuba semula."
+    "draftChanged": "Anda menukar borang, jadi kami berhenti menunggu. Klik sekali lagi apabila anda bersedia.",
+    "timeout": "Semakan tetapan mengambil masa terlalu lama, jadi kami berhenti menunggu. Klik sekali lagi untuk mencuba semula."
   },
   "hostActivity": {
     "partial": "Sebahagian sejarah tidak tersedia",

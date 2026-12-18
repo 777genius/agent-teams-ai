@@ -125,7 +125,7 @@
       "creating": "作成...",
       "openExisting": "既存のチームを開く",
       "skipPreflightAndCreate": "プレフライトをスキップし、作成する",
-      "queued": "チェックに通過したら作成します..."
+      "queued": "設定を確認しています。完了後に作成します..."
     },
     "conflict": {
       "description": "同じディレクトリで2つのチームを実行することは危険です - 彼らは同じファイルを編集する可能性があります。 別のディレクトリや、分離のための git のワークツリーの使用を検討してください。",
@@ -140,7 +140,8 @@
       "nameExists": "チーム名が既に存在している",
       "nameLaunching": "現在、この名前を持つチームを立ち上げています。",
       "createConfigFailed": "チーム構成を作成する失敗",
-      "loadProjectsFailed": "プロジェクトをロードできなかった"
+      "loadProjectsFailed": "プロジェクトをロードできなかった",
+      "contextChanged": "チームの作成中にワークスペースを切り替えました。元のワークスペースに戻り、チーム一覧を確認してから再試行してください。"
     },
     "fields": {
       "color": "色(任意)",
@@ -235,7 +236,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "チームを保存しました",
+      "message": "チームは保存されましたが、起動を確認できませんでした。チームを開いて状態を確認し、必要に応じて起動してください。",
+      "open": "チームを開く"
+    }
   },
   "editTeam": {
     "actions": {
@@ -265,7 +271,8 @@
       "unsupportedMixedPrimaryMutation": "混合されたOpenCodeチームで、プライマリ所有のチームメイトへのライブ編集はまだサポートされていません。 チームを停止し、ロスターを編集し、その後、再起動します。 影響される: {{names}}",
       "refusedProjectCopy": "これはチームのプロジェクト用コピーです。設定はチーム本体で変更してください。",
       "refusedProjectUnreconciled": "このチームのプロジェクトがまだ準備中か、前回の起動が中断されました。そのプロジェクトでチームをもう一度起動してから編集してください。",
-      "refusedTeamUnreadable": "このチームの保存済み設定を読み取れないため、何も変更されていません。"
+      "refusedTeamUnreadable": "このチームの保存済み設定を読み取れないため、何も変更されていません。",
+      "savedSettingsUnavailable": "このチームの保存済み設定を読み込めませんでした。このウィンドウを閉じて、もう一度開いてください。"
     },
     "fields": {
       "colorOptional": "色(任意)",
@@ -1460,8 +1467,8 @@
       "saveChanges": "変更を保存",
       "saving": "保存...",
       "skipPreflightAndLaunch": "事前チェックをスキップして起動",
-      "queuedLaunch": "チェックに通過したら起動します...",
-      "queuedRelaunch": "チェックに通過したら再起動します..."
+      "queuedLaunch": "設定を確認しています。完了後に起動します...",
+      "queuedRelaunch": "設定を確認しています。完了後に再起動します..."
     },
     "workspaceTrust": {
       "description": "チームの開始時に、プロジェクトのコマンドやMCPサーバーが実行される場合があります。"
@@ -1555,7 +1562,10 @@
       "loadProjectsFailed": "プロジェクトをロードできなかった",
       "saveScheduleFailed": "スケジュールを保存できなかった",
       "relaunchFailed": "チームを再起動できなかった",
-      "launchFailed": "チームを立ち上げる失敗"
+      "launchFailed": "チームを立ち上げる失敗",
+      "launchUnconfirmed": "チームは保存されましたが、起動を確認できませんでした。再度起動する前に、チームを開いて状態を確認してください。",
+      "savedSettingsUnavailable": "このチームの保存済み設定を読み込めませんでした。このウィンドウを閉じて、起動画面をもう一度開いてください。",
+      "stoppedTeamUnavailable": "このチームを読み込めませんでした。もう一度選択してください。"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode リードは、選択したモデルが必要です。",
@@ -1702,6 +1712,21 @@
       "title": "チームを削除できませんでした",
       "fallbackMessage": "予期しないエラーが発生しました",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "すべてを読み込めませんでした",
+      "teamsDescription": "一部のチームを読み込めなかったため、一覧や数が不完全な場合があります。もう一度試すには「更新」をクリックしてください。",
+      "tasksDescription": "一部のタスクを読み込めなかったため、一覧や数が不完全な場合があります。もう一度試すには「更新」をクリックしてください。",
+      "staleDescription": "更新できませんでした。最後に読み込んだデータを表示しているため、古い可能性があります。もう一度試すには「更新」をクリックしてください。",
+      "unavailableTeams": "読み込めなかったチーム:",
+      "loadedCount": "{{count}} 件読み込み済み",
+      "loadedTasks": "読み込み済みのタスク",
+      "unknown": "不明",
+      "unknownTasks": "タスクを読み込めません",
+      "emptyTeams": "この表示に一致する読み込み済みのチームはありません。",
+      "emptyTasks": "この表示に一致する読み込み済みのタスクはありません。",
+      "openTeam": "{{name}} を開く",
+      "refresh": "更新"
     }
   },
   "messageComposer": {
@@ -3338,8 +3363,8 @@
     "openProject": "プロジェクトを開く"
   },
   "queuedSubmit": {
-    "draftChanged": "フォームが変更されたため、待機中の操作を取り消しました。続行するにはもう一度クリックしてください。",
-    "timeout": "チェックに時間がかかりすぎたため、待機中の操作を取り消しました。再試行するにはもう一度クリックしてください。"
+    "draftChanged": "フォームが変更されたため、待機を中止しました。準備ができたらもう一度クリックしてください。",
+    "timeout": "設定の確認に時間がかかりすぎたため、待機を中止しました。もう一度クリックして再試行してください。"
   },
   "hostActivity": {
     "partial": "履歴の一部を利用できません",

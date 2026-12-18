@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "OpenCode V2 設定遺失或已損壞，因此團隊無法啟動。請在 OpenCode 區段按一下「完成 OpenCode V2 設定」或「重新安裝 V2 支援」，然後重新啟動應用程式。你的團隊不受影響。",
+      "accountSettingsChanged": "這些團隊設定完成後，你的服務供應商帳號已變更，因此無法啟動。請使用先前的帳號重新登入，然後重新啟動應用程式。你的團隊不受影響。",
+      "missingComponents": "應用程式缺少部分檔案，因此團隊無法啟動。請下載並安裝最新版本的應用程式。你的團隊不受影響。",
+      "preparationFailed": "團隊無法啟動。請重新啟動應用程式後再試一次。你的團隊不受影響。",
+      "downloadApp": "下載最新版本",
+      "restartApp": "重新啟動應用程式",
+      "restarting": "正在重新啟動…",
+      "restartFailed": "無法重新啟動應用程式。請關閉後重新開啟。"
+    },
     "actions": {
       "alreadyLoggedIn": "已經登入？",
       "becomeSponsor": "成為贊助商",

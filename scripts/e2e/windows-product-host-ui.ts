@@ -89,7 +89,7 @@ export async function retainWindowsCreateFailure(
       if(pages.length!==1)return {pageCount:pages.length};
       const page=pages[0],buttons=[...page.querySelectorAll('button')];
       if(buttons.length>256)throw Error('TEST button observation exceeds its bound');
-      const labels={create:'Create',skipPreflight:'Skip preflight and create',queued:'Creating when checks pass...',creating:'Creating...',finishSetup:'Finish team setup'};
+      const labels={create:'Create',skipPreflight:'Skip preflight and create',queued:'Checking the setup, then creating...',creating:'Creating...',finishSetup:'Finish team setup'};
       const actions=Object.fromEntries(Object.entries(labels).map(([key,label])=>{
         const matches=buttons.filter(button=>button.textContent?.trim()===label);
         return [key,{count:matches.length,visible:matches.filter(button=>{const r=button.getBoundingClientRect();return r.width>0&&r.height>0;}).length,
