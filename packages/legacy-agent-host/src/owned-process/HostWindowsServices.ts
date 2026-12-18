@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { encodeLaunch } from './codec.js';
 import { matchesCapturedWindowsLauncher } from './capturedWindowsLauncher.js';
 import { HOST_CUSTODY_CHUNK_BYTES } from './retainedServiceContracts.js';
+export { createWindowsRemoteLaunchTiming } from './HostWindowsLaunchDiagnostic.js';
 import type { NativeProcessProfile } from '../composition/nativeProcessProfile.js';
 import type { RuntimeSourceProcessOrigin } from '../composition/runtimeSourceProcessOrigin.js';
 import type { CapturedWindowsLauncher } from './capturedWindowsLauncher.js';

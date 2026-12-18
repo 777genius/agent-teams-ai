@@ -1,7 +1,4 @@
-import {
-  createWindowsLaunchRefusalDiagnostic,
-  createWindowsPreallocationDiagnostic,
-} from './HostWindowsLaunchDiagnostic.js';
+import { createWindowsLaunchRefusalDiagnostic } from './HostWindowsLaunchDiagnostic.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { Writable } from 'node:stream';
@@ -18,6 +15,7 @@ import {
   HostWindowsServices,
   RemoteOutput,
   captureRemoteLaunchSpec,
+  createWindowsRemoteLaunchTiming,
   stageRemoteLaunch,
   prepareRemoteLaunch,
   type LaunchPhase,
@@ -475,12 +473,7 @@ class RemotePending implements PreparedOwnedProcess {
       key: this.key,
       deadline: this.deadline,
       process: this,
-      phase: (value) => {
-        // One row per phase entry (repeated chunks share theirs); resume is timed by its owner.
-        if ((value !== this.phase || value === 'capture') && value !== 'resume')
-          this.timing(`remote-${value}`);
-        this.phase = value;
-      },
+      phase: (value) => (this.phase = this.timing(this.phase, value)),
       isQueued: () => this.stageQueued,
       markQueued: () => {
         this.stageQueued = true;
@@ -535,8 +528,7 @@ class RemotePending implements PreparedOwnedProcess {
     throw new Error('Original Main retains physical cleanup');
   }
 
-  /** Numeric staging phases from this allocation; no identity or launch content. */
-  private readonly timing = createWindowsPreallocationDiagnostic();
+  private readonly timing = createWindowsRemoteLaunchTiming();
   private readonly refuse = createWindowsLaunchRefusalDiagnostic(() => ({
     capability: this.key,
     phase: this.phase,
