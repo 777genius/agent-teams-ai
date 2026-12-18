@@ -30,6 +30,9 @@ export function requestedOpenCodeInstallVersion(
   if (target === 'desktop-bootstrap' && generation === 'v1') {
     return DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
   }
+  // Not exact parity with main: a direct IPC call with generation 'v1' and no installed CLI now
+  // gets the pinned release, where main resolved latest for an explicit generation. The renderer
+  // never passes a generation (CliStatusBanner), so only that direct path differs, conservatively.
   if (generation === 'v1')
     return previous?.installed === false ? DEFAULT_OPENCODE_V1_INSTALL_VERSION : 'latest';
   if (target === 'captured-host') return 'latest';
