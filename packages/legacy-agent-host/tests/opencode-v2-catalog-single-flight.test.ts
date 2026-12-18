@@ -63,7 +63,7 @@ test('identical requests waiting in a lane share one physical read and receive s
   assert.equal(f.reads.length, 2, 'the identical waiting request joins instead of reading again');
   assert.equal(f.reads[1]!.deadline, 300, 'a shorter joined deadline never cuts the shared read short');
   assert.equal(f.reads[1]!.profile, 'TEST-profile:first');
-  assert.equal((f.reads[1]!.observe as () => string)(), 'first', 'only the first admitted participant observes read stages');
+  assert.equal((f.reads[1]!.observe as () => string)(), 'first', 'only the latest-deadline participant observes read stages');
   f.reads[1]!.gate.resolve();
   const [a, b] = await Promise.all([first.result, second.result]);
   assert.deepEqual(a, { read: 2, nested: { values: ['TEST-2'] } });
@@ -143,13 +143,14 @@ test('different modes and different lanes never join', async () => {
     { profileId: 'p', configRevision: 'c', includeModels: true },
     { profileId: 'p', configRevision: 'c', providerId: 'x' },
     { profileId: 'p', configRevision: 'c', providerId: 'x', includeModels: true },
-    { profileId: 'p', configRevision: 'c', runtimeOnly: true as const },
     { profileId: 'p', configRevision: 'd' },
     { profileId: 'q', configRevision: 'c' },
   ].map(openCodeV2CatalogRequestKey);
   assert.equal(new Set(keys).size, keys.length, 'only byte-identical requests share a key');
   assert.equal(openCodeV2CatalogRequestKey({ includeModels: true, configRevision: 'c', profileId: 'p' }),
     openCodeV2CatalogRequestKey({ profileId: 'p', configRevision: 'c', includeModels: true }), 'field order is not identity');
+  assert.equal(openCodeV2CatalogRequestKey({ profileId: 'p', configRevision: 'c', runtimeOnly: true }),
+    openCodeV2CatalogRequestKey({ profileId: 'p', configRevision: 'c' }), 'the V2 read ignores runtimeOnly, so it is one read');
 });
 
 test('one participant refusing at start or delivery does not cancel the read for the others', async () => {
@@ -192,6 +193,8 @@ test('a short participant deadline stops only its own wait, never the shared rea
   await f.flush();
   assert.equal(f.reads.length, 2);
   assert.equal(f.reads[1]!.deadline, 400, 'the shared read keeps the long participant deadline');
+  assert.equal((f.reads[1]!.observe as () => string)(), 'long',
+    'stage diagnostics follow the participant still waiting, not the one that leaves first');
   await shortRejected;
   let longSettled = false;
   void long.result.finally(() => { longSettled = true; });
@@ -201,6 +204,26 @@ test('a short participant deadline stops only its own wait, never the shared rea
   assert.equal((await long.result).read, 2);
   assert.deepEqual(f.events.filter(event => event.includes(':finish:')), ['blocker:finish:1', 'long:finish:2'],
     'an expired participant is never finished');
+});
+
+test('a participant past its deadline is refused at delivery even when its timer has not fired yet', async t => {
+  const f = lanes();
+  const blocker = f.owner.read('lane', 'blocker', f.participant('blocker', 100), f.physical);
+  await f.flush();
+  const shortDeadline = Date.now() + 120_000;
+  const short = f.owner.read('lane', 'mode', f.participant('short', 0, { absoluteDeadline: shortDeadline }), f.physical);
+  const long = f.owner.read('lane', 'mode', f.participant('long', 400), f.physical);
+  f.reads[0]!.gate.resolve();
+  await blocker.result;
+  await f.flush();
+  assert.equal(f.reads.length, 2);
+  // A long synchronous parse delays timers: the clock passes the deadline before the timer runs.
+  t.mock.method(Date, 'now', () => shortDeadline);
+  f.reads[1]!.gate.resolve();
+  await assert.rejects(short.result, /TEST expired:short/);
+  assert.equal((await long.result).read, 2);
+  assert.deepEqual(f.events.filter(event => event.includes(':finish:')), ['blocker:finish:1', 'long:finish:2'],
+    'a participant past its deadline never receives the result');
 });
 
 test('a read with no admitted participant never runs and the lane continues', async () => {
@@ -253,7 +276,8 @@ test(`joined catalog participants re-prove their delivery checks [${change}]`, a
   const input = { profileId: 'TEST-profile', configRevision: 'TEST-config' };
   const deadline = Date.now() + 1000;
   const first = readOpenCodeV2CatalogLane(ports, input, profile, deadline);
-  const second = readOpenCodeV2CatalogLane(ports, input, profile, deadline);
+  // The V2 read ignores runtimeOnly, so this request joins; it still re-proves its own checks.
+  const second = readOpenCodeV2CatalogLane(ports, { ...input, runtimeOnly: true }, profile, deadline);
   if (change === 'queued-target') state.selection = 'TEST-selection-2';
   blocker.resolve();
   await blocking.result;

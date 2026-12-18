@@ -15,15 +15,18 @@ export interface OpenCodeV2CatalogInput {
 }
 
 /**
- * Only byte-identical requests share a read. Directory, include-models, explicit
- * provider and runtime reads prepare different native owners, so no mode is a proven
- * projection of another. The key covers every field of the validated input, so a new
- * request field can never merge two different requests. `undefined` equals an absent
- * field; `false` stays distinct from both on purpose.
+ * Only requests that make the same V2 native read share it. Directory, include-models
+ * and explicit provider reads prepare different native owners, so no mode is a proven
+ * projection of another. The key covers every validated input field except
+ * `runtimeOnly`: the V2 read ignores it (only V1 reads the runtime projection), so
+ * `{ runtimeOnly: true }` and `{}` are one physical read here. Any new field still
+ * separates requests by default. `undefined` equals an absent field; `false` stays
+ * distinct from both on purpose.
  */
 export function openCodeV2CatalogRequestKey(input: OpenCodeV2CatalogInput): string {
+  const { runtimeOnly: _ignoredByV2Read, ...read } = input;
   return JSON.stringify(
-    Object.entries(input)
+    Object.entries(read)
       .filter(([, value]) => value !== undefined)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
   );

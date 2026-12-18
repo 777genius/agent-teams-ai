@@ -7,7 +7,7 @@ export interface CatalogReadStart<P> {
   readonly profile: P;
   /** This participant's own absolute deadline; it never bounds another participant. */
   readonly deadline: number;
-  /** Stage diagnostics of the physical read; only the first admitted participant receives them. */
+  /** Stage diagnostics of the physical read; only the participant that drives the read receives them. */
   readonly observe?: CatalogReadObserver | undefined;
 }
 
@@ -117,11 +117,16 @@ async function runRead<P, T>(
       rejectOnce(admission, error);
     }
   }
-  const primary = admitted[0];
-  if (!primary) return;
-  // The read keeps the latest admitted deadline, so no participant's deadline cuts the
-  // read short for another. An earlier participant stops waiting at its own deadline.
-  const deadline = Math.max(...admitted.map((row) => row.start.deadline));
+  // The read is driven by the latest admitted deadline, so no participant's deadline cuts
+  // the read short for another. That participant also receives the stage diagnostics: it
+  // is the one still waiting when a stage stalls. Earlier participants stop waiting at
+  // their own deadline.
+  const driver = admitted.reduce<(typeof admitted)[number] | undefined>(
+    (latest, row) => (latest && latest.start.deadline >= row.start.deadline ? latest : row),
+    undefined
+  );
+  if (!driver) return;
+  const deadline = driver.start.deadline;
   const timers = admitted
     .filter((row) => row.start.deadline < deadline)
     .map(({ admission, start }) =>
@@ -133,11 +138,18 @@ async function runRead<P, T>(
   try {
     let value: T;
     try {
-      value = await physical(primary.start.profile, deadline, primary.start.observe);
+      value = await physical(driver.start.profile, deadline, driver.start.observe);
     } catch (error) {
       for (const { admission } of admitted) rejectOnce(admission, error);
       return;
     }
+    // A timer can fire late (for example behind a long synchronous parse), so a participant
+    // with an earlier deadline re-checks it before delivery instead of trusting the timer.
+    // The read deadline itself is enforced by the physical read.
+    const now = Date.now();
+    for (const { admission, start } of admitted)
+      if (start.deadline < deadline && now >= start.deadline)
+        rejectOnce(admission, admission.participant.expired());
     const open = admitted.filter((row) => !row.admission.settled);
     open.forEach(({ admission }, index) => {
       try {
