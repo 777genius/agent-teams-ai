@@ -168,13 +168,16 @@ jobs:
       NATIVE_ARCH: ${{ inputs.native_arch || 'x64' }}
       NATIVE_PLATFORM: win32-${{ inputs.native_arch || 'x64' }}
       NATIVE_APP_DIRECTORY: ${{ inputs.native_arch == 'arm64' && 'release/win-arm64-unpacked' || 'release/win-unpacked' }}
-    timeout-minutes: 120
+    timeout-minutes: 75
     steps:
       - name: Enable long paths
         run: git config --global core.longpaths true
+      # The scope selector reads only changed names from the PR merge base;
+      # commits and trees are enough, file contents stay lazy.
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          filter: blob:none
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -287,7 +290,20 @@ jobs:
           if ($modes.Count -eq 0) { throw 'No native packaged qualification was selected' }
           $failed = $false
           $failureRoots = @()
+          $failedModes = @()
+          $packagedRoot = (Resolve-Path $env:NATIVE_APP_DIRECTORY).Path
           foreach ($runtimeSetup in $modes) {
+            if ($failed) {
+              # A nonzero exit does not prove process retirement. Reuse this runner only when no packaged or failed-profile process survived.
+              $owned = @(@($packagedRoot) + $failureRoots | ForEach-Object { $_.TrimEnd('\') + '\' })
+              $survivors = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $path = $_.Path; $path -and @($owned | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
+              if ($failureRoots -contains '' -or $survivors.Count -gt 0) {
+                $names = ($survivors | ForEach-Object { '{0}#{1}' -f $_.ProcessName, $_.Id }) -join ', '
+                Write-Host "::error::Skipping $runtimeSetup after a failed scenario: unknown profile or surviving processes [$names]"
+                $failedModes += "$runtimeSetup (not run)"
+                break
+              }
+            }
             Write-Host "::group::Native packaged qualification $runtimeSetup"
             $options = @('--packaged-executable', $executable, '--runtime-setup', $runtimeSetup)
             if ($env:RUNTIME_CANDIDATE_RUN) { $options += @('--candidate-evidence', (Resolve-Path 'runtime-candidate-evidence.json').Path) }
@@ -298,10 +314,12 @@ jobs:
             if ($qualificationExit -ne 0) {
               $failed = $true
               if ($roots.Count -eq 1) { $failureRoots += $roots[0].Substring('Packaged artifacts/profile: '.Length) } else { $failureRoots += '' }
-              @{ mode = $runtimeSetup } | ConvertTo-Json -Compress | Set-Content (Join-Path $env:RUNNER_TEMP 'packaged-failure-mode.json') -Encoding utf8
-              # A nonzero exit does not prove process retirement. Never reuse this runner for another mode.
-              break
+              $failedModes += $runtimeSetup
             }
+          }
+          if ($failedModes.Count -gt 0) {
+            ConvertTo-Json -Compress -InputObject @{ modes = @($failedModes) } | Set-Content (Join-Path $env:RUNNER_TEMP 'packaged-failure-mode.json') -Encoding utf8
+            Write-Host "::error::Failed native packaged qualifications: $($failedModes -join ', ')"
           }
           $failureJson = ConvertTo-Json -Compress -InputObject @($failureRoots)
           "failure_roots=$failureJson" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append

@@ -70,7 +70,15 @@ test('the sole PR trigger covers the union of the original two qualification sco
   }
   assert.match(workflow, /foreach \(\$runtimeSetup in \$modes\)/);
   assert.match(workflow, /if \(\$failed\) \{ exit 1 \}/);
-  assert.match(workflow, /A nonzero exit does not prove process retirement[^\n]*\n\s+break/);
+  // A failed scenario must not hide the next one, but the runner is reused only
+  // after the failed profile and package have no surviving process.
+  assert.doesNotMatch(workflow, /\$failedModes \+= \$runtimeSetup\n\s+break/);
+  assert.match(
+    workflow,
+    /A nonzero exit does not prove process retirement[^\n]*\n[^\n]*\$owned = [^\n]*\n[^\n]*\$survivors = [^\n]*\n\s+if \(\$failureRoots -contains '' -or \$survivors\.Count -gt 0\) \{(?:\n[^\n]*){2}\n[^\n]*\(not run\)"\n\s+break/
+  );
+  assert.match(workflow, /modes = @\(\$failedModes\)/);
+  assert.match(workflow, /fetch-depth: 0\n\s+filter: blob:none/);
   assert.match(workflow, /ARM64 requires effective V2-only selection/);
   assert.match(workflow, /\$env:SELECT_V2 -eq 'true'\) -and \(\$env:CANDIDATE_RUN/);
   assert.match(

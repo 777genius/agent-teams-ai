@@ -39,8 +39,8 @@ Draft feedback runs the existing `typecheck:workspace` and `lint:fast` scripts
 through the Foundation `ci-feedback` profile, concurrently on the same runner.
 The plan tests require both tasks; a failed or missing Foundation step cannot
 support metadata continuity. Native checks, selectors and the full gate remain
-repository-owned. Foundation 4.3.3 is pinned because 4.4.0 is newer than this
-repository's three-day dependency release-age policy; upgrade after it matures.
+repository-owned. Foundation is pinned to an exact release that satisfies the
+repository's three-day dependency release-age policy.
 
 The OpenCode Windows packaged workflow selects the original V1 and V2 path
 scopes from the immutable PR diff. When both apply it packages the app once,
@@ -49,10 +49,13 @@ A diff that cannot be read or contains an unclassified path runs both; manual an
 their explicit mode. The old V2 wrapper is retired, but its original paths,
 V2 scenario and failure evidence remain. This reduces duplicate packaging and
 runner allocation; sequential scenarios can take longer than parallel runners.
-If the first scenario fails, the job reports that failure and does not start the
-next scenario: process retirement is then not proven. A hung scenario can also
-prevent the next one from starting; a passing job still requires every selected
-scenario to pass.
+If the first scenario fails, the next one still runs on the same package when
+no process from the package or the failed profile survived, so its result is
+not lost. When a process survived or the failed profile is unknown, process
+retirement is not proven and the next scenario is reported as not run. The job
+fails when any selected scenario fails or does not run, and
+`packaged-failure-mode.json` lists every failed scenario. A hung scenario can
+still exhaust the 75 minute job budget before the next one starts.
 For example, PR #982 [V1](https://github.com/777genius/agent-teams-ai/actions/runs/49618396979)
 and [V2](https://github.com/777genius/agent-teams-ai/actions/runs/49618395488)
 packaged separately for 6m24s and 8m49s respectively; both runs later failed
