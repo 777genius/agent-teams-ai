@@ -556,8 +556,8 @@ importers:
         version: 4.5.7(@types/react@19.2.14)(react@19.2.5)
     devDependencies:
       '@agent-teams/engineering-foundation':
-        specifier: 4.3.3
-        version: 4.3.3
+        specifier: 4.4.0
+        version: 4.4.0
       '@electron/rebuild':
         specifier: ^4.2.0
         version: 4.2.0(supports-color@10.2.2)
@@ -953,8 +953,8 @@ packages:
     resolution: {integrity: sha512-GwwoWOwBD61qi0mnyCNGUxSmx+iaH8iA9C0UirnoUm8M2XoIWbJL6MoLQ8ZRXnFcN46gI64bandjLLGnDDTuqg==}
     engines: {node: ^24.18.0 || ^26.0.0, pnpm: '>=11.17.0 <12'}
 
-  '@agent-teams/engineering-foundation@4.3.3':
-    resolution: {integrity: sha512-ZA5kMmw6ZrZqpb1Twe6fsO1fMKdlQKq4x3en/+SK5KCej/ZXDGVuZGETuS/IyvxWTOvJAunV/ECiCdkMsH8izg==}
+  '@agent-teams/engineering-foundation@4.4.0':
+    resolution: {integrity: sha512-Bw1Y/ELTB/fkkI/niclyS+G6FtqAZCzvlQn7sZrYwRQeMSHF4/iY1TbNTmFkVFop0mcCbwMAGY5yAgVpKuw9tA==}
     engines: {node: ^24.18.0 || ^26.0.0, pnpm: '>=11.17.0 <12'}
     hasBin: true
 
@@ -13315,7 +13315,7 @@ snapshots:
       ajv: 8.20.0
       yaml: 2.9.0
 
-  '@agent-teams/engineering-foundation@4.3.3':
+  '@agent-teams/engineering-foundation@4.4.0':
     dependencies:
       '@agent-teams/document-authoring': 0.3.10
       '@agent-teams/repository-mutation': 0.5.2
@@ -18364,7 +18364,7 @@ snapshots:
     dependencies:
       '@types/http-cache-semantics': 4.0.4
       '@types/keyv': 3.1.4
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
       '@types/responselike': 1.0.3
 
   '@types/chai@5.2.3':
@@ -18374,7 +18374,7 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
 
   '@types/d3-array@3.2.2': {}
 
@@ -18507,7 +18507,7 @@ snapshots:
 
   '@types/fs-extra@9.0.13':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
 
   '@types/geojson@7946.0.16': {}
 
@@ -18525,7 +18525,7 @@ snapshots:
 
   '@types/keyv@3.1.4':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
 
   '@types/linkify-it@5.0.0': {}
 
@@ -18544,7 +18544,7 @@ snapshots:
 
   '@types/mysql@2.15.27':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
 
   '@types/node@18.19.130':
     dependencies:
@@ -18564,7 +18564,7 @@ snapshots:
 
   '@types/pg@8.15.6':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
       pg-protocol: 1.13.0
       pg-types: 2.2.0
 
@@ -18584,7 +18584,7 @@ snapshots:
 
   '@types/responselike@1.0.3':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
 
   '@types/ssh2@1.15.5':
     dependencies:
@@ -18592,7 +18592,7 @@ snapshots:
 
   '@types/tedious@4.0.14':
     dependencies:
-      '@types/node': 24.12.4
+      '@types/node': 24.13.3
 
   '@types/trusted-types@2.0.7': {}
 
