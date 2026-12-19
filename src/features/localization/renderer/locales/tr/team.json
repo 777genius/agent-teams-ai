@@ -1598,7 +1598,9 @@
       "waiting": "Bir ekip üyesi hâlâ duruyor. Birkaç saniye içinde başlatabilirsiniz.",
       "stuck": "Bir ekip üyesinin durması çok uzun sürüyor. Ekip önceki konuşması olmadan baştan başlayacak.",
       "unavailable": "Ekibin önceki konuşması yok. Ekip baştan başlayacak.",
-      "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak."
+      "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak.",
+      "membersFailed": "Bazı ekip üyeleri başlatılamadı. Ekip başlatma tanılamasını inceleyin.",
+      "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın."
     }
   },
   "teamImport": {

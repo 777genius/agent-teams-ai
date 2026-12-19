@@ -1598,7 +1598,9 @@
       "waiting": "Un membro del team si sta ancora fermando. Potrai avviare tra pochi secondi.",
       "stuck": "Un membro del team impiega troppo a fermarsi. Il team ripartirà da zero, senza la conversazione precedente.",
       "unavailable": "Non c'è una conversazione precedente del team. Il team ripartirà da zero.",
-      "edited": "Hai modificato le impostazioni, quindi il team ripartirà da zero, senza la conversazione precedente."
+      "edited": "Hai modificato le impostazioni, quindi il team ripartirà da zero, senza la conversazione precedente.",
+      "membersFailed": "Alcuni membri del team non sono stati avviati. Controlla la diagnostica di avvio del team.",
+      "stillStarting": "Il team si sta ancora avviando. Avvia di nuovo per controllarne lo stato."
     }
   },
   "teamImport": {

@@ -1598,7 +1598,9 @@
       "waiting": "Seorang ahli pasukan masih berhenti. Anda boleh mula dalam beberapa saat.",
       "stuck": "Seorang ahli pasukan mengambil masa terlalu lama untuk berhenti. Pasukan akan bermula semula, tanpa perbualan sebelumnya.",
       "unavailable": "Tiada perbualan pasukan sebelumnya. Pasukan akan bermula semula.",
-      "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya."
+      "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya.",
+      "membersFailed": "Sesetengah ahli pasukan gagal bermula. Semak diagnostik pelancaran pasukan.",
+      "stillStarting": "Pasukan masih bermula. Lancarkan semula untuk menyemak statusnya."
     }
   },
   "teamImport": {

@@ -1598,7 +1598,9 @@
       "waiting": "Un miembro del equipo todavía se está deteniendo. Podrás iniciar en unos segundos.",
       "stuck": "Un miembro del equipo tarda demasiado en detenerse. El equipo empezará de nuevo, sin su conversación anterior.",
       "unavailable": "No hay una conversación anterior del equipo. El equipo empezará de nuevo.",
-      "edited": "Cambiaste la configuración, así que el equipo empezará de nuevo, sin su conversación anterior."
+      "edited": "Cambiaste la configuración, así que el equipo empezará de nuevo, sin su conversación anterior.",
+      "membersFailed": "Algunos miembros del equipo no se iniciaron. Revisa el diagnóstico de inicio del equipo.",
+      "stillStarting": "El equipo aún se está iniciando. Vuelve a iniciarlo para comprobar su estado."
     }
   },
   "teamImport": {

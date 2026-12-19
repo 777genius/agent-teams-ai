@@ -1600,7 +1600,9 @@
       "waiting": "Mwanatimu mmoja bado anasimamishwa. Utaweza kuzindua baada ya sekunde chache.",
       "stuck": "Mwanatimu mmoja anachukua muda mrefu sana kusimama. Timu itaanza upya, bila mazungumzo yake ya awali.",
       "unavailable": "Hakuna mazungumzo ya awali ya timu. Timu itaanza upya.",
-      "edited": "Umebadilisha mipangilio, kwa hiyo timu itaanza upya, bila mazungumzo yake ya awali."
+      "edited": "Umebadilisha mipangilio, kwa hiyo timu itaanza upya, bila mazungumzo yake ya awali.",
+      "membersFailed": "Baadhi ya wanachama wa timu hawakuanza. Kagua uchunguzi wa uzinduzi wa timu.",
+      "stillStarting": "Timu bado inaanza. Zindua tena ili kuangalia hali yake."
     }
   },
   "teamImport": {

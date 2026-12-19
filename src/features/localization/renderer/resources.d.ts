@@ -5127,6 +5127,8 @@ export default interface Resources {
       },
       "hostResume": {
         "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
+        "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+        "stillStarting": "The team is still starting. Launch again to check its status.",
         "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
         "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
         "waiting": "A teammate is still stopping. You can launch in a few seconds."

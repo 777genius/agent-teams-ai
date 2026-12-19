@@ -2132,7 +2132,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       void resume
         .submit()
         .then(({ message }) => {
-          if (message) setLocalError(message);
+          if (message) setLocalError(t(message));
         })
         .catch((error: unknown) =>
           setLocalError(error instanceof Error ? error.message : 'Team launch status unavailable.')

@@ -1598,7 +1598,9 @@
       "waiting": "Seorang anggota tim masih berhenti. Anda bisa memulai dalam beberapa detik.",
       "stuck": "Seorang anggota tim terlalu lama berhenti. Tim akan mulai dari awal, tanpa percakapan sebelumnya.",
       "unavailable": "Tidak ada percakapan tim sebelumnya. Tim akan mulai dari awal.",
-      "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya."
+      "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya.",
+      "membersFailed": "Beberapa anggota tim gagal dimulai. Tinjau diagnostik peluncuran tim.",
+      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya."
     }
   },
   "teamImport": {

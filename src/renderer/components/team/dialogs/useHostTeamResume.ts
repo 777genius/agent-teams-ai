@@ -53,6 +53,14 @@ export const HOST_LAUNCH_NOTICES = {
 
 export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LAUNCH_NOTICES];
 
+/** Translation keys (`team` namespace) of a launch that was submitted but is not ready yet. */
+const HOST_LAUNCH_PENDING = {
+  failed: 'launch.hostResume.membersFailed',
+  starting: 'launch.hostResume.stillStarting',
+} as const;
+
+type HostLaunchPending = (typeof HOST_LAUNCH_PENDING)[keyof typeof HOST_LAUNCH_PENDING];
+
 /** One short line next to Launch; never a choice. */
 export interface HostTeamLaunchDecision {
   plan: HostTeamLaunchPlan;
@@ -273,7 +281,7 @@ export function useHostTeamResume(input: {
         hydrated: form.hydrated,
         changed,
       });
-      async function submit(): Promise<{ ready: boolean; message: string | null }> {
+      async function submit(): Promise<{ ready: boolean; message: HostLaunchPending | null }> {
         if (
           plan !== 'resume' ||
           !active ||
@@ -306,9 +314,7 @@ export function useHostTeamResume(input: {
           }
           return {
             ready: false,
-            message: result.failed
-              ? 'Some teammates failed to start. Review the team launch diagnostics.'
-              : 'The team is still starting. Launch again to check its status.',
+            message: result.failed ? HOST_LAUNCH_PENDING.failed : HOST_LAUNCH_PENDING.starting,
           };
         } catch (error) {
           if (!active.current()) return { ready: false, message: null };

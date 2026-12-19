@@ -1598,7 +1598,9 @@
       "waiting": "Een teamlid wordt nog gestopt. Je kunt over een paar seconden starten.",
       "stuck": "Een teamlid doet er te lang over om te stoppen. Het team begint opnieuw, zonder het eerdere gesprek.",
       "unavailable": "Er is geen eerder gesprek van het team. Het team begint opnieuw.",
-      "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek."
+      "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek.",
+      "membersFailed": "Sommige teamleden zijn niet gestart. Bekijk de startdiagnose van het team.",
+      "stillStarting": "Het team wordt nog gestart. Start opnieuw om de status te controleren."
     }
   },
   "teamImport": {

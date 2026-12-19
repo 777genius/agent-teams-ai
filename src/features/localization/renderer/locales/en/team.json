@@ -1810,7 +1810,9 @@
       "waiting": "A teammate is still stopping. You can launch in a few seconds.",
       "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
       "unavailable": "There is no previous conversation for this team. The team will start fresh.",
-      "edited": "You changed the settings, so the team will start fresh, without its previous conversation."
+      "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
+      "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+      "stillStarting": "The team is still starting. Launch again to check its status."
     }
   },
   "teamImport": {

@@ -1598,7 +1598,9 @@
       "waiting": "Un membre de l'équipe est encore en train de s'arrêter. Vous pourrez lancer dans quelques secondes.",
       "stuck": "Un membre de l'équipe met trop de temps à s'arrêter. L'équipe repartira de zéro, sans sa conversation précédente.",
       "unavailable": "Il n'y a pas de conversation précédente pour l'équipe. L'équipe repartira de zéro.",
-      "edited": "Vous avez modifié les paramètres, l'équipe repartira donc de zéro, sans sa conversation précédente."
+      "edited": "Vous avez modifié les paramètres, l'équipe repartira donc de zéro, sans sa conversation précédente.",
+      "membersFailed": "Certains coéquipiers n'ont pas démarré. Consultez le diagnostic de lancement de l'équipe.",
+      "stillStarting": "L'équipe est encore en cours de démarrage. Relancez pour vérifier son état."
     }
   },
   "teamImport": {
