@@ -2642,6 +2642,10 @@ jobs:
         with:
           node-version: 24.21.0
       - name: Build all existing prerequisites before qualification freeze
+        env:
+          # Packaging filters out every *.map and this job has no Sentry upload,
+          # so hidden maps are pure build cost; emitted JS is byte-identical.
+          AGENT_TEAMS_DISABLE_SOURCEMAPS: '1'
         run: |
           set -euo pipefail
           pnpm --filter @agent-teams/legacy-agent-host build

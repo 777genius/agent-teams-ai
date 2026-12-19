@@ -60,35 +60,25 @@ jobs:
           - lane: opencode-v2-management
             runner: ubuntu-latest
             platform: linux-x64
-          - lane: opencode-v2-review
+          # The Darwin V2 journeys share one installed and prepared tuple. Each journey
+          # keeps its own logs, receipts, summary and step names, and runs even after an
+          # earlier journey of the same job fails. The installer lane stays separate:
+          # its captured inputs forbid native providers.
+          - lane: opencode-v2-review-quit
             runner: macos-15
             platform: darwin-arm64
             candidate-build: 24H241
-            v2Mode: native-review-ui
-            v2ReadbackMode: native-review-readback-ui
-          - lane: opencode-v2-quit-active
+            v2Journeys:
+              - { lane: opencode-v2-review, mode: native-review-ui, readback: native-review-readback-ui }
+              - { lane: opencode-v2-quit-active, mode: native-quit-ui, readback: native-quit-readback-ui }
+              - { lane: opencode-v2-quit-pending-open, mode: native-quit-ui, readback: native-quit-readback-ui }
+          - lane: opencode-v2-resume-chat
             runner: macos-15
             platform: darwin-arm64
             candidate-build: 24H241
-            v2Mode: native-quit-ui
-            v2ReadbackMode: native-quit-readback-ui
-          - lane: opencode-v2-quit-pending-open
-            runner: macos-15
-            platform: darwin-arm64
-            candidate-build: 24H241
-            v2Mode: native-quit-ui
-            v2ReadbackMode: native-quit-readback-ui
-          - lane: opencode-v2-resume
-            runner: macos-15
-            platform: darwin-arm64
-            candidate-build: 24H241
-            v2Mode: native-resume-ui
-          - lane: opencode-v2-chat-attachments
-            runner: macos-15
-            platform: darwin-arm64
-            candidate-build: 24H241
-            v2Mode: native-conversation-ui
-            v2ReadbackMode: native-readback-ui
+            v2Journeys:
+              - { lane: opencode-v2-resume, mode: native-resume-ui, readback: '' }
+              - { lane: opencode-v2-chat-attachments, mode: native-conversation-ui, readback: native-readback-ui }
     defaults:
       run:
         shell: bash
@@ -543,12 +533,13 @@ jobs:
           node scripts/legacy-agent-host/desktop-backend-smoke.ts \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-emulated-installer-ui.log"
       - name: Stage checksum-pinned OpenCode base without executing the legacy CLI
-        if: contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane)
+        if: contains(fromJSON('["opencode-v2-management", "opencode-v2-review-quit", "opencode-v2-resume-chat"]'), matrix.lane)
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/stage-runtime.mjs --platform "$HOST_EMULATED_PLATFORM"
       - name: Prepare exact OpenCode V2 Bun and engine graph
-        if: contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane)
+        id: v2-native
+        if: contains(fromJSON('["opencode-v2-management", "opencode-v2-review-quit", "opencode-v2-resume-chat"]'), matrix.lane)
         env:
           OPENCODE_V2_TEST_PLATFORM: ${{ env.HOST_EMULATED_PLATFORM }}
           OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -584,15 +575,27 @@ jobs:
       - name: Verify original V2 membership receipts and physical cleanup
         if: ${{ !cancelled() && steps.inputs.outcome == 'success' && matrix.lane == 'opencode-v2-management' }}
         run: node scripts/legacy-agent-host/verify-desktop-v2-live-membership.ts
-      - name: Exercise original OpenCode V2 native Desktop journey
-        if: contains(fromJSON('["opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane)
+      # Each journey step gates on its own HOST_EMULATED_V2_STAGE marker, not on job
+      # success, so one failed journey neither skips nor contaminates the next one.
+      - name: Select original OpenCode V2 journey 1
+        if: ${{ !cancelled() && matrix.v2Journeys }}
         env:
-          LEGACY_DESKTOP_PROOF_MODE: ${{ matrix.v2Mode }}
+          V2_LANE: ${{ matrix.v2Journeys[0].lane || '' }}
+          V2_MODE: ${{ matrix.v2Journeys[0].mode || '' }}
+          V2_READBACK_MODE: ${{ matrix.v2Journeys[0].readback || '' }}
+        run: printf 'HOST_EMULATED_V2_LANE=%s\nHOST_EMULATED_V2_MODE=%s\nHOST_EMULATED_V2_READBACK_MODE=%s\nHOST_EMULATED_V2_STAGE=\n' "$V2_LANE" "$V2_MODE" "$V2_READBACK_MODE" >> "$GITHUB_ENV"
+      - &v2_journey
+        name: Exercise original OpenCode V2 native Desktop journey (${{ env.HOST_EMULATED_V2_LANE }})
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' && steps.v2-native.outcome == 'success' && env.HOST_EMULATED_V2_LANE }}
+        timeout-minutes: 12
+        env:
+          HOST_EMULATED_LANE: ${{ env.HOST_EMULATED_V2_LANE }}
+          LEGACY_DESKTOP_PROOF_MODE: ${{ env.HOST_EMULATED_V2_MODE }}
           LEGACY_DESKTOP_OPENCODE_GENERATION: v2
-          HOST_EMULATED_V2_READBACK_MODE: ${{ matrix.v2ReadbackMode }}
         run: |
           set -euo pipefail
           unset LEGACY_DESKTOP_EMULATED_ONLY LEGACY_DESKTOP_QUIT_SCENARIO LEGACY_DESKTOP_RESUME_PROVIDER LEGACY_DESKTOP_CHAT_ATTACHMENTS
+          unset LEGACY_DESKTOP_READBACK_ROOT LEGACY_DESKTOP_READBACK_RECEIPT_SHA256
           case "$HOST_EMULATED_LANE:$LEGACY_DESKTOP_PROOF_MODE:$HOST_EMULATED_V2_READBACK_MODE" in
             opencode-v2-review:native-review-ui:native-review-readback-ui|opencode-v2-quit-active:native-quit-ui:native-quit-readback-ui) ;;
             opencode-v2-quit-pending-open:native-quit-ui:native-quit-readback-ui) export LEGACY_DESKTOP_QUIT_SCENARIO=pending-open ;;
@@ -602,11 +605,12 @@ jobs:
           esac
           node scripts/legacy-agent-host/desktop-backend-smoke.ts \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-$HOST_EMULATED_LANE-ui.log"
-      - name: Capture original successful V2 journey receipt and compiled epochs
-        if: contains(fromJSON('["opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane)
+          printf 'HOST_EMULATED_V2_STAGE=journey\n' >> "$GITHUB_ENV"
+      - &v2_capture
+        name: Capture original successful V2 journey receipt and compiled epochs (${{ env.HOST_EMULATED_V2_LANE }})
+        if: ${{ !cancelled() && env.HOST_EMULATED_V2_STAGE == 'journey' }}
         env:
-          HOST_EMULATED_V2_MODE: ${{ matrix.v2Mode }}
-          HOST_EMULATED_V2_READBACK_MODE: ${{ matrix.v2ReadbackMode }}
+          HOST_EMULATED_LANE: ${{ env.HOST_EMULATED_V2_LANE }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -663,21 +667,25 @@ jobs:
             appendFileSync(process.env.GITHUB_ENV, 'LEGACY_DESKTOP_READBACK_RECEIPT_SHA256=' + createHash('sha256').update(bytes).digest('hex') + '\n');
           }
           NODE
-      - name: Read original V2 journey after cold app and Host restart
-        if: contains(fromJSON('["opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) && matrix.v2ReadbackMode != ''
+          printf 'HOST_EMULATED_V2_STAGE=captured\n' >> "$GITHUB_ENV"
+      - &v2_readback
+        name: Read original V2 journey after cold app and Host restart (${{ env.HOST_EMULATED_V2_LANE }})
+        if: ${{ !cancelled() && env.HOST_EMULATED_V2_STAGE == 'captured' && env.HOST_EMULATED_V2_READBACK_MODE }}
+        timeout-minutes: 6
         env:
-          LEGACY_DESKTOP_PROOF_MODE: ${{ matrix.v2ReadbackMode }}
+          HOST_EMULATED_LANE: ${{ env.HOST_EMULATED_V2_LANE }}
+          LEGACY_DESKTOP_PROOF_MODE: ${{ env.HOST_EMULATED_V2_READBACK_MODE }}
           LEGACY_DESKTOP_OPENCODE_GENERATION: v2
         run: |
           set -euo pipefail
           unset LEGACY_DESKTOP_EMULATED_ONLY LEGACY_DESKTOP_QUIT_SCENARIO LEGACY_DESKTOP_RESUME_PROVIDER LEGACY_DESKTOP_CHAT_ATTACHMENTS
           node scripts/legacy-agent-host/desktop-backend-smoke.ts \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-$HOST_EMULATED_LANE-readback-ui.log"
-      - name: Verify original V2 journey receipts, source binding and cleanup
-        if: ${{ !cancelled() && steps.inputs.outcome == 'success' && contains(fromJSON('["opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
+      - &v2_verify
+        name: Verify original V2 journey receipts, source binding and cleanup (${{ env.HOST_EMULATED_V2_LANE }})
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' && env.HOST_EMULATED_V2_LANE }}
         env:
-          HOST_EMULATED_V2_MODE: ${{ matrix.v2Mode }}
-          HOST_EMULATED_V2_READBACK_MODE: ${{ matrix.v2ReadbackMode }}
+          HOST_EMULATED_LANE: ${{ env.HOST_EMULATED_V2_LANE }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -980,8 +988,30 @@ jobs:
             visualReview: 'original warm and cold screenshots retained for independent inspection',
           }, null, 2));
           NODE
+      - name: Select original OpenCode V2 journey 2
+        if: ${{ !cancelled() && matrix.v2Journeys }}
+        env:
+          V2_LANE: ${{ matrix.v2Journeys[1].lane || '' }}
+          V2_MODE: ${{ matrix.v2Journeys[1].mode || '' }}
+          V2_READBACK_MODE: ${{ matrix.v2Journeys[1].readback || '' }}
+        run: printf 'HOST_EMULATED_V2_LANE=%s\nHOST_EMULATED_V2_MODE=%s\nHOST_EMULATED_V2_READBACK_MODE=%s\nHOST_EMULATED_V2_STAGE=\n' "$V2_LANE" "$V2_MODE" "$V2_READBACK_MODE" >> "$GITHUB_ENV"
+      - *v2_journey
+      - *v2_capture
+      - *v2_readback
+      - *v2_verify
+      - name: Select original OpenCode V2 journey 3
+        if: ${{ !cancelled() && matrix.v2Journeys }}
+        env:
+          V2_LANE: ${{ matrix.v2Journeys[2].lane || '' }}
+          V2_MODE: ${{ matrix.v2Journeys[2].mode || '' }}
+          V2_READBACK_MODE: ${{ matrix.v2Journeys[2].readback || '' }}
+        run: printf 'HOST_EMULATED_V2_LANE=%s\nHOST_EMULATED_V2_MODE=%s\nHOST_EMULATED_V2_READBACK_MODE=%s\nHOST_EMULATED_V2_STAGE=\n' "$V2_LANE" "$V2_MODE" "$V2_READBACK_MODE" >> "$GITHUB_ENV"
+      - *v2_journey
+      - *v2_capture
+      - *v2_readback
+      - *v2_verify
       - name: Verify exact source, original screenshots, receipts and cleanup
-        if: ${{ !cancelled() && steps.inputs.outcome == 'success' && !contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' && !contains(fromJSON('["opencode-v2-management", "opencode-v2-review-quit", "opencode-v2-resume-chat"]'), matrix.lane) }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -2019,7 +2049,7 @@ jobs:
           name: host-emulated-${{ matrix.platform || 'linux-x64' }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.lane }}
           retention-days: 14
           if-no-files-found: warn
-          include-hidden-files: ${{ matrix.lane == 'import-lifecycle' || matrix.lane == 'collaboration' || contains(fromJSON('["opencode-v2-management", "opencode-v2-review", "opencode-v2-quit-active", "opencode-v2-quit-pending-open", "opencode-v2-resume", "opencode-v2-chat-attachments"]'), matrix.lane) }}
+          include-hidden-files: ${{ matrix.lane == 'import-lifecycle' || matrix.lane == 'collaboration' || contains(fromJSON('["opencode-v2-management", "opencode-v2-review-quit", "opencode-v2-resume-chat"]'), matrix.lane) }}
           path: |
             ${{ runner.temp }}/host-emulated-*.json
             ${{ runner.temp }}/host-emulated-*.log

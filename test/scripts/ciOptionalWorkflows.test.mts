@@ -219,7 +219,9 @@ test('existing Darwin V2 UI lanes declare an exact TEST candidate without produc
   const lanes = ['opencode-v2-review', 'opencode-v2-quit-active', 'opencode-v2-quit-pending-open',
     'opencode-v2-resume', 'opencode-v2-chat-attachments'];
   const candidates = rows.filter(row => row.includes('candidate-build:'));
-  assert.deepEqual(candidates.map(row => row.split('\n')[0]), lanes);
+  assert.deepEqual(candidates.map(row => row.split('\n')[0]), ['opencode-v2-review-quit', 'opencode-v2-resume-chat']);
+  // Every original journey still runs, once, inside one of the two shared Darwin jobs.
+  assert.deepEqual(candidates.flatMap(row => [...row.matchAll(/\n {14}- \{ lane: ([\w-]+),/g)].map(match => match[1])), lanes);
   for (const row of candidates) assert.match(row,
     /\n {12}runner: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: 24H241\n/);
   const prepare = source.split('      - name: Prepare exact OpenCode V2 Bun and engine graph\n')[1]?.split('\n      - name:')[0];
