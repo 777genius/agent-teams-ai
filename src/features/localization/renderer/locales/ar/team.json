@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "تغيّرت بيانات الفريق أثناء التحميل. حاول مرة أخرى."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "مضاعف",
     "unavailableInRuntime": "غير متاح في الوقت الحالي",
     "defaultWithResolved": "الافتراضي - {{model}}",
-    "explicitChoice": "اختيار صريح - {{model}}"
+    "explicitChoice": "اختيار صريح - {{model}}",
+    "getTokFundingCheckRequired": "يجب التحقق من تمويل المشارك قبل اختيار نموذج. حدّث وأعد المحاولة.",
+    "getTokFundingChangeBlocked": "يجب التحقق من التمويل عبر اشتراك Agent Teams AI قبل تغيير هذا المشارك. حدّث وأعد المحاولة.",
+    "getTokNameRequired": "سمِّ الفريق والمشارك قبل اختيار نموذج.",
+    "getTokRecoveryNeeded": "يحتاج إعداد النموذج في اشتراك Agent Teams AI إلى استعادة. حدّث تمويل المشارك أولًا."
   },
   "taskDetail": {
     "actions": {

@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Dữ liệu nhóm đã thay đổi khi đang tải. Hãy thử lại."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "Đa mô hình tắt",
     "unavailableInRuntime": "Không khả dụng trong runtime hiện tại",
     "defaultWithResolved": "Mặc định - {{model}}",
-    "explicitChoice": "Lựa chọn rõ ràng - {{model}}"
+    "explicitChoice": "Lựa chọn rõ ràng - {{model}}",
+    "getTokFundingCheckRequired": "Cần kiểm tra nguồn tài trợ của người tham gia trước khi chọn mô hình. Hãy làm mới và thử lại.",
+    "getTokFundingChangeBlocked": "Cần kiểm tra nguồn tài trợ từ gói đăng ký Agent Teams AI trước khi thay đổi người tham gia này. Hãy làm mới và thử lại.",
+    "getTokNameRequired": "Hãy đặt tên cho nhóm và người tham gia trước khi chọn mô hình.",
+    "getTokRecoveryNeeded": "Cần khôi phục thiết lập mô hình của gói đăng ký Agent Teams AI. Hãy làm mới nguồn tài trợ của người tham gia trước."
   },
   "taskDetail": {
     "actions": {

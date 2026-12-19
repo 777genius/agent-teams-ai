@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Ekip verileri yüklenirken değişti. Tekrar deneyin."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "Çoklu model kapalı",
     "unavailableInRuntime": "Geçerli çalışma zamanında kullanılamıyor",
     "defaultWithResolved": "Varsayılan - {{model}}",
-    "explicitChoice": "Açık seçim - {{model}}"
+    "explicitChoice": "Açık seçim - {{model}}",
+    "getTokFundingCheckRequired": "Model seçmeden önce katılımcının finansmanı kontrol edilmelidir. Yenileyip tekrar deneyin.",
+    "getTokFundingChangeBlocked": "Bu katılımcıyı değiştirmeden önce Agent Teams AI aboneliğinin finansmanı kontrol edilmelidir. Yenileyip tekrar deneyin.",
+    "getTokNameRequired": "Model seçmeden önce ekibe ve katılımcıya ad verin.",
+    "getTokRecoveryNeeded": "Agent Teams AI aboneliğinin model kurulumunun kurtarılması gerekiyor. Önce katılımcı finansmanını yenileyin."
   },
   "taskDetail": {
     "actions": {

@@ -5411,6 +5411,7 @@ export default interface Resources {
         "profilePlaceholder": "Select a gateway profile",
         "profileRequired": "Select a gateway profile first.",
         "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
+        "staleSnapshot": "The team data changed while loading. Try again.",
         "title": "Gateway provider",
         "unavailable": "The gateway is unavailable right now.",
         "unbindButton": "Unbind"
@@ -5990,11 +5991,15 @@ export default interface Resources {
         "runtimeBackedHint": "Fast mode is runtime-backed and only unlocks when the resolved Anthropic launch model supports it."
       },
       "getTokApplyMode": "Choose a model to apply this mode.",
+      "getTokFundingChangeBlocked": "Agent Teams AI subscription funding must be checked before changing this participant. Refresh and retry.",
+      "getTokFundingCheckRequired": "Participant funding must be checked before selecting a model. Refresh and retry.",
+      "getTokNameRequired": "Name this team and participant before selecting a model.",
       "getTokOrdinaryActivate": "Use {{provider}}",
       "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove Agent Teams AI subscription funding. Confirm to switch providers.",
       "getTokProfileNamesUnavailable": "Profile names are unavailable. Refresh the catalog before choosing a model.",
       "getTokProfileNoModels": "No eligible models are available for this mode.",
       "getTokProfileReselect": "Choose a usage mode, then select a model for this participant.",
+      "getTokRecoveryNeeded": "Agent Teams AI subscription model setup needs recovery. Refresh participant funding first.",
       "getTokUsageMode": "Usage mode",
       "label": "Model (optional)",
       "localModels": {

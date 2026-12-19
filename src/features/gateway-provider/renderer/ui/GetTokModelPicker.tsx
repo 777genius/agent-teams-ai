@@ -234,11 +234,11 @@ export function GetTokModelPane({
         <>
           {!picker.bindingsReady ? (
             <p role="status" className="text-xs">
-              Participant funding must be checked before selecting a model. Refresh and retry.
+              {t('modelSelector.getTokFundingCheckRequired')}
             </p>
           ) : !picker.canChoose && !disabledReason ? (
             <p role="status" className="text-xs">
-              Name this team and participant before selecting a model.
+              {t('modelSelector.getTokNameRequired')}
             </p>
           ) : null}
           {disabledReason && (

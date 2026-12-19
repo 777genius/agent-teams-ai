@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "ஏற்றும்போது குழுவின் தரவு மாறியது. மீண்டும் முயலவும்."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "Multimodel off",
     "unavailableInRuntime": "தற்போதைய runtime இல் கிடைக்கவில்லை",
     "defaultWithResolved": "இயல்புநிலை - {{model}}",
-    "explicitChoice": "வெளிப்படையான தேர்வு - {{model}}"
+    "explicitChoice": "வெளிப்படையான தேர்வு - {{model}}",
+    "getTokFundingCheckRequired": "மாடலைத் தேர்ந்தெடுக்கும் முன் பங்கேற்பாளரின் நிதியை சரிபார்க்க வேண்டும். புதுப்பித்து மீண்டும் முயலவும்.",
+    "getTokFundingChangeBlocked": "இந்தப் பங்கேற்பாளரை மாற்றும் முன் Agent Teams AI சந்தாவின் நிதியை சரிபார்க்க வேண்டும். புதுப்பித்து மீண்டும் முயலவும்.",
+    "getTokNameRequired": "மாடலைத் தேர்ந்தெடுக்கும் முன் குழுவுக்கும் பங்கேற்பாளருக்கும் பெயர் இடவும்.",
+    "getTokRecoveryNeeded": "Agent Teams AI சந்தாவின் மாடல் அமைப்பை மீட்டெடுக்க வேண்டும். முதலில் பங்கேற்பாளரின் நிதியைப் புதுப்பிக்கவும்."
   },
   "taskDetail": {
     "actions": {

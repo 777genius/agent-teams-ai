@@ -446,7 +446,8 @@
       "renamedHint": "重新命名隊友會移除閘道綁定。儲存後請用新金鑰手動重新綁定 — 舊金鑰的歷史擁有者不會變更。",
       "title": "閘道供應商",
       "unbindButton": "解除綁定",
-      "unavailable": "閘道目前無法使用。"
+      "unavailable": "閘道目前無法使用。",
+      "staleSnapshot": "載入過程中團隊資料已變更。請重試。"
     }
   },
   "detail": {
@@ -1218,7 +1219,11 @@
     "defaultWithResolved": "預設 - {{model}}",
     "openCodeDefaultUnavailable": "OpenCode 在此專案中沒有可用的預設模型，請明確選擇一個模型。",
     "openCodeSelectedRouteUnavailable": "這個模型目前無法從其供應商取得。請選擇其他模型，或重新連接供應商後重新整理。",
-    "explicitChoice": "明確選擇 - {{model}}"
+    "explicitChoice": "明確選擇 - {{model}}",
+    "getTokFundingCheckRequired": "選擇模型前需要先檢查參與者的資金來源。請重新整理後再試。",
+    "getTokFundingChangeBlocked": "變更此參與者前需要先檢查 Agent Teams AI 訂閱的資金來源。請重新整理後再試。",
+    "getTokNameRequired": "選擇模型前，請先為團隊和參與者命名。",
+    "getTokRecoveryNeeded": "Agent Teams AI 訂閱的模型設定需要復原。請先重新整理參與者的資金來源。"
   },
   "taskDetail": {
     "navigation": {

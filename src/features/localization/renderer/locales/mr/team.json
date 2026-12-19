@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "लोड होताना टीमचा डेटा बदलला. पुन्हा प्रयत्न करा."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "मल्टीमॉडेल बंद",
     "unavailableInRuntime": "सध्याच्या रनटाइममध्ये उपलब्ध नाही",
     "defaultWithResolved": "डीफॉल्ट - {{model}}",
-    "explicitChoice": "स्पष्ट निवड - {{model}}"
+    "explicitChoice": "स्पष्ट निवड - {{model}}",
+    "getTokFundingCheckRequired": "मॉडेल निवडण्यापूर्वी सहभागीचे फंडिंग तपासणे आवश्यक आहे. रिफ्रेश करून पुन्हा प्रयत्न करा.",
+    "getTokFundingChangeBlocked": "या सहभागीला बदलण्यापूर्वी Agent Teams AI सबस्क्रिप्शनचे फंडिंग तपासणे आवश्यक आहे. रिफ्रेश करून पुन्हा प्रयत्न करा.",
+    "getTokNameRequired": "मॉडेल निवडण्यापूर्वी टीम आणि सहभागीला नाव द्या.",
+    "getTokRecoveryNeeded": "Agent Teams AI सबस्क्रिप्शनचे मॉडेल सेटअप पुनर्प्राप्त करणे आवश्यक आहे. आधी सहभागीचे फंडिंग रिफ्रेश करा."
   },
   "taskDetail": {
     "actions": {

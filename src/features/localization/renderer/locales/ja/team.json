@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "読み込み中にチームのデータが変更されました。もう一度お試しください。"
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "マルチモデルオフ",
     "unavailableInRuntime": "現在のランタイムで利用不可",
     "defaultWithResolved": "デフォルト - {{model}}",
-    "explicitChoice": "明示的な選択 - {{model}}"
+    "explicitChoice": "明示的な選択 - {{model}}",
+    "getTokFundingCheckRequired": "モデルを選ぶ前に参加者の資金を確認する必要があります。更新して再試行してください。",
+    "getTokFundingChangeBlocked": "この参加者を変更する前に Agent Teams AI サブスクリプションの資金を確認する必要があります。更新して再試行してください。",
+    "getTokNameRequired": "モデルを選ぶ前にチームと参加者に名前を付けてください。",
+    "getTokRecoveryNeeded": "Agent Teams AI サブスクリプションのモデル設定を復旧する必要があります。まず参加者の資金を更新してください。"
   },
   "taskDetail": {
     "actions": {

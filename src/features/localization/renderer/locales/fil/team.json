@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Nagbago ang data ng team habang naglo-load. Subukan muli."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "Naka-off ang Multimodel",
     "unavailableInRuntime": "Hindi available sa kasalukuyang runtime",
     "defaultWithResolved": "Nakatakda - {{model}}",
-    "explicitChoice": "Tahasang pinili - {{model}}"
+    "explicitChoice": "Tahasang pinili - {{model}}",
+    "getTokFundingCheckRequired": "Kailangang suriin ang pondo ng kalahok bago pumili ng model. I-refresh at subukan muli.",
+    "getTokFundingChangeBlocked": "Kailangang suriin ang pondo ng subscription ng Agent Teams AI bago baguhin ang kalahok na ito. I-refresh at subukan muli.",
+    "getTokNameRequired": "Pangalanan ang team at kalahok bago pumili ng model.",
+    "getTokRecoveryNeeded": "Kailangang mabawi ang setup ng model ng subscription ng Agent Teams AI. I-refresh muna ang pondo ng kalahok."
   },
   "taskDetail": {
     "actions": {

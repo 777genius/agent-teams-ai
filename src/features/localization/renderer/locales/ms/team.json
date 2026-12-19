@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Data pasukan berubah semasa dimuatkan. Cuba lagi."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "Multimodel mati",
     "unavailableInRuntime": "Tidak tersedia dalam runtime semasa",
     "defaultWithResolved": "Lalai - {{model}}",
-    "explicitChoice": "Pilihan khusus - {{model}}"
+    "explicitChoice": "Pilihan khusus - {{model}}",
+    "getTokFundingCheckRequired": "Pembiayaan peserta mesti disemak sebelum memilih model. Muat semula dan cuba lagi.",
+    "getTokFundingChangeBlocked": "Pembiayaan langganan Agent Teams AI mesti disemak sebelum menukar peserta ini. Muat semula dan cuba lagi.",
+    "getTokNameRequired": "Namakan pasukan dan peserta sebelum memilih model.",
+    "getTokRecoveryNeeded": "Persediaan model langganan Agent Teams AI perlu dipulihkan. Muat semula pembiayaan peserta dahulu."
   },
   "taskDetail": {
     "actions": {

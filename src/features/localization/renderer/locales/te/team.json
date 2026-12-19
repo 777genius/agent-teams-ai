@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "లోడ్ అవుతున్నప్పుడు బృందం డేటా మారింది. మళ్లీ ప్రయత్నించండి."
     }
   },
   "detail": {
@@ -1051,7 +1052,11 @@
     "multimodelOff": "Multimodel ఆఫ్",
     "unavailableInRuntime": "ప్రస్తుత రన్‌టైమ్‌లో అందుబాటులో లేదు",
     "defaultWithResolved": "డిఫాల్ట్ - {{model}}",
-    "explicitChoice": "స్పష్టమైన ఎంపిక - {{model}}"
+    "explicitChoice": "స్పష్టమైన ఎంపిక - {{model}}",
+    "getTokFundingCheckRequired": "మోడల్‌ను ఎంచుకునే ముందు పాల్గొనేవారి ఫండింగ్‌ను తనిఖీ చేయాలి. రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
+    "getTokFundingChangeBlocked": "ఈ పాల్గొనేవారిని మార్చే ముందు Agent Teams AI సబ్‌స్క్రిప్షన్ ఫండింగ్‌ను తనిఖీ చేయాలి. రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
+    "getTokNameRequired": "మోడల్‌ను ఎంచుకునే ముందు బృందానికి మరియు పాల్గొనేవారికి పేరు పెట్టండి.",
+    "getTokRecoveryNeeded": "Agent Teams AI సబ్‌స్క్రిప్షన్ మోడల్ సెటప్‌ను పునరుద్ధరించాలి. ముందుగా పాల్గొనేవారి ఫండింగ్‌ను రిఫ్రెష్ చేయండి."
   },
   "taskDetail": {
     "actions": {

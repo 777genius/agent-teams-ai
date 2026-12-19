@@ -397,7 +397,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Data ya timu ilibadilika wakati wa kupakia. Jaribu tena."
     }
   },
   "detail": {
@@ -1053,7 +1054,11 @@
     "multimodelOff": "Modeli nyingi imezimwa",
     "unavailableInRuntime": "Haipatikani katika runtime ya sasa",
     "defaultWithResolved": "Chaguo-msingi - {{model}}",
-    "explicitChoice": "Chaguo mahususi - {{model}}"
+    "explicitChoice": "Chaguo mahususi - {{model}}",
+    "getTokFundingCheckRequired": "Ufadhili wa mshiriki lazima ukaguliwe kabla ya kuchagua modeli. Onyesha upya na ujaribu tena.",
+    "getTokFundingChangeBlocked": "Ufadhili wa usajili wa Agent Teams AI lazima ukaguliwe kabla ya kubadilisha mshiriki huyu. Onyesha upya na ujaribu tena.",
+    "getTokNameRequired": "Taja jina la timu na mshiriki kabla ya kuchagua modeli.",
+    "getTokRecoveryNeeded": "Usanidi wa modeli wa usajili wa Agent Teams AI unahitaji kurejeshwa. Onyesha upya kwanza ufadhili wa mshiriki."
   },
   "taskDetail": {
     "actions": {

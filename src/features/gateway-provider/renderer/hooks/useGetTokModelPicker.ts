@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 
 import { unbindGatewayMember } from '../adapters/gatewayProviderApi';
@@ -56,6 +57,7 @@ export function useGetTokModelPicker(input: {
   selectionDisabledReason?: string | null;
   selectedModel?: string;
 }) {
+  const { t } = useAppTranslation('team');
   const connection = useGetTokConnection();
   const target = input.target;
   const binding = target?.bindings.bindings?.find(
@@ -253,9 +255,7 @@ export function useGetTokModelPicker(input: {
       (managedChoice.authorityVersion !== authorityEpoch.current.value ||
         !hasManagedAuthority(snapshotRef.current, managedChoice.receipt));
     if (commitOrdinary && managedChoice?.context === context && !canReplaceRefusedSavedChoice) {
-      setError(
-        'Agent Teams AI subscription model setup needs recovery. Refresh participant funding first.'
-      );
+      setError(t('modelSelector.getTokRecoveryNeeded'));
       return;
     }
     const disabled = commitOrdinary ? ordinaryDisabledReason(destination) : null;
@@ -264,9 +264,7 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (commitOrdinary && !bindingsReady) {
-      setError(
-        'Agent Teams AI subscription funding must be checked before changing this participant. Refresh and retry.'
-      );
+      setError(t('modelSelector.getTokFundingChangeBlocked'));
       return;
     }
     if (!managed || !commitOrdinary) {
@@ -354,9 +352,7 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (pendingManaged.current?.context === context) {
-      setError(
-        'Agent Teams AI subscription model setup needs recovery. Refresh participant funding first.'
-      );
+      setError(t('modelSelector.getTokRecoveryNeeded'));
       return;
     }
     const detachedChoice = pendingOrdinary.current;

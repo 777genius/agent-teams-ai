@@ -446,7 +446,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "The team data changed while loading. Try again."
     }
   },
   "detail": {
@@ -1223,7 +1224,11 @@
     "defaultWithResolved": "Default - {{model}}",
     "openCodeDefaultUnavailable": "OpenCode has no usable default model for this project. Choose a model explicitly.",
     "openCodeSelectedRouteUnavailable": "This model is not available from its provider right now. Pick another model, or reconnect the provider and refresh.",
-    "explicitChoice": "Explicit choice - {{model}}"
+    "explicitChoice": "Explicit choice - {{model}}",
+    "getTokFundingCheckRequired": "Participant funding must be checked before selecting a model. Refresh and retry.",
+    "getTokFundingChangeBlocked": "Agent Teams AI subscription funding must be checked before changing this participant. Refresh and retry.",
+    "getTokNameRequired": "Name this team and participant before selecting a model.",
+    "getTokRecoveryNeeded": "Agent Teams AI subscription model setup needs recovery. Refresh participant funding first."
   },
   "taskDetail": {
     "navigation": {
