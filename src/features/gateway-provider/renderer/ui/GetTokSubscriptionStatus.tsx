@@ -113,12 +113,12 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
   return (
     <section
       aria-label="Agent Teams AI subscription"
-      className="flex w-fit max-w-full items-center gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3 sm:max-w-xl"
+      className="flex w-fit max-w-full items-center gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3"
       data-testid="gettok-subscription-card"
     >
       <AppLogo size={36} className="shrink-0" />
       {/* Compact card: status text on the first row, actions on the second. */}
-      <div className="flex min-w-0 flex-col items-start gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-0" aria-live="polite" aria-atomic="true">
           <p className="text-sm font-medium text-text" data-testid="gettok-subscription-headline">
             {headline}
