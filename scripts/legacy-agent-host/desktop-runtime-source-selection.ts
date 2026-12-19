@@ -569,7 +569,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
           'original initial prompt retained');
         assert.equal(await app!.cdp.evaluate(`document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')`), 'checked');
         if (v2) await poll(census, values => values.length === 0, 'zero unclassified Bun before original Create');
-        const oracle = await captureDesktopProjectOracle(app!.cdp, selectedFixture, join(root, 'workspace'));
+        // The retained renderer settles promises only through its call slots, not through plain CDP evaluate.
+        const retained = app!, reads = { send: retained.cdp.send.bind(retained.cdp), evaluate: (value: string) => retained.call(value) };
+        const oracle = await captureDesktopProjectOracle(reads, selectedFixture, join(root, 'workspace'));
         model.expectSourceInput(marker);
         await ui.scrollTo('[data-testid="create-team-page"] button', 'original Create submit', 'Create');
         await ui.click('[data-testid="create-team-page"] button', 'one original Create and initial input', 'Create');
