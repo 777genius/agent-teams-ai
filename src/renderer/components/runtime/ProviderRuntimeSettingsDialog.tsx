@@ -1744,7 +1744,7 @@ export const ProviderRuntimeSettingsDialog = ({
               }}
             >
               <div
-                className="-mx-1 overflow-x-auto border-b px-1"
+                className="overflow-x-auto border-b"
                 style={{ borderColor: 'var(--color-border-subtle)' }}
               >
                 <TabsList className="h-auto w-max min-w-full items-end justify-center gap-1.5 rounded-none bg-transparent p-0">
