@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { withPhysicalChecks } from '../../../packages/legacy-agent-host/dist/adapters/fs/ownerBoundaryCheck.js';
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { captureOpenCodeConfigurationSource } from '../../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeConfigurationSource.js';
 import * as nativeReadiness from '../../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeLocalModelReadiness.js';
@@ -369,15 +370,21 @@ it.each(['admitted', 'missing', 'foreign', 'stale'] as const)(
         let failure: unknown;
         corruptProbe = true;
         try {
-          await prepareAccount(options);
-        } catch (error) {
-          failure = error;
+          try {
+            await prepareAccount(options);
+          } catch (error) {
+            failure = error;
+          }
+          // Nested checks compare only in-memory state (simple-owner-checks-plan.md); the
+          // physical closing check rereads the altered receipt and loses the preparation.
+          expect(() => withPhysicalChecks(options.assertOperationOriginal)).toThrow();
         } finally {
           corruptProbe = false;
         }
         expect(failure).toBeInstanceOf(Error);
         // The original preparation has observed loss; restoration cannot revive it.
         expect(() => options.assertOperationOriginal()).toThrow();
+        expect(() => withPhysicalChecks(options.assertOperationOriginal)).toThrow();
         verifiedLosses++;
         throw failure;
       });
