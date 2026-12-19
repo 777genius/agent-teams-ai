@@ -1,11 +1,9 @@
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
-import { constants } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { constants } from 'node:fs'; import { createHash } from 'node:crypto';
 import { lstat, open, readdir, realpath, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { createServer } from 'node:net'; import { performance } from 'node:perf_hooks';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { performance } from 'node:perf_hooks';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
@@ -19,8 +17,7 @@ import { captureDesktopSourceMetadataLineage, desktopMetadataProfileHash } from 
 import type { DesktopSourceMetadataLineage } from './desktop-opencode-metadata-lineage.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { waitFor } from '../e2e/release-updater/cdp.mts';
-import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
-import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
+import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { linuxProcessIdentity, originalLinuxProcessPresent, startRetainedOpenCodeApp,
@@ -531,12 +528,15 @@ export async function runDesktopRuntimeSourceSelection(input: {
         return result;
       };
       const showTeam = async (key: string) => {
+        const card = `[data-team-name=${JSON.stringify(key)}][role="button"]`;
         await ui.click('button[aria-label="More actions"]', 'open original Teams menu');
         await ui.click('button', 'open original Teams list', 'Teams');
-        const selector = `[data-team-name=${JSON.stringify(key)}][role="button"]`;
-        await ui.scrollTo(selector, 'original captured Team card');
-        await ui.click(selector, 'open original captured Team');
-        await ui.click('button[aria-label^="lead,"]', 'open original lead thread');
+        await ui.scrollTo(card, 'original captured Team card'); await ui.click(card, 'open original captured Team');
+        const back = 'button[aria-label="Back to chats"]', lead = 'button[aria-label^="lead,"]';
+        const has = (q: string) => `Boolean(document.querySelector(${literal(q)}))`;
+        await ui.waitRead(`${has(lead)} || ${has(back)}`, 'lead chat list or open thread');
+        if (await app!.cdp.evaluate<boolean>(has(back))) await ui.click(back, 'return to original chat list');
+        await ui.click(lead, 'open original lead thread');
       };
       const readData = (key: string) => poll(async () => {
         try {
