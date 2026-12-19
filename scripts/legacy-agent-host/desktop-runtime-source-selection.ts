@@ -629,7 +629,6 @@ export async function runDesktopRuntimeSourceSelection(input: {
         await showTeam(key);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'actual first native reply visible', 90_000);
-        // Tasks and messages of a per-project Create live in its execution team.
         const history = hostTeamSelectionKey(selection.execution.binding.handleId);
         const result = { name, executionName, key, history, marker, registration, launch, runtime, native, source: selected };
         phase.teams = [...(phase.teams as unknown[] ?? []), result]; await pins(); await save();
