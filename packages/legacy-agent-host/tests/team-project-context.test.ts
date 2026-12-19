@@ -79,6 +79,15 @@ test('a new folder creates separate history while both registry children retain 
     f.teams.get(b.teamId)!.connection.readRoster().members[1]!.memberId);
 });
 
+test('a team with a history elsewhere points at it from empty and needs_project views', t => {
+  const f = projectTeamFixture(t), logical = f.create().record, target = f.target(logical), other = join(f.root, 'TEST-other');
+  mkdirSync(other); f.prepare(logical, 'TEST-history');
+  const none = f.contexts.read(target, {}).view;
+  assert.deepEqual(none, { mode: 'per_project', state: 'needs_project', lastProjectPath: f.project });
+  assert.deepEqual(f.contexts.read(target, { projectPath: other }).view, { mode: 'per_project', state: 'empty', otherProjectPath: f.project });
+  assert.equal(f.contexts.read(target, { projectPath: f.project }).view.state, 'ready');
+});
+
 test('missing folder remains a readonly empty view but cannot admit prepare or a schedule', t => {
   const f = projectTeamFixture(t), logical = f.create().record, missing = join(f.root, 'TEST-missing');
   assert.equal(f.contexts.read(f.target(logical), { projectPath: missing }).view.state, 'empty');
