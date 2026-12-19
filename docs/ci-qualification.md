@@ -86,12 +86,12 @@ macOS runner time, regularly hit their job budgets and often waited for a
 runner. `scripts/ci/intel-mac-lane-policy.mjs` is the only decision point,
 called through `.github/workflows/intel-mac-lane-policy.yml`:
 
-| Event                                        | darwin-x64 lanes |
-| -------------------------------------------- | ---------------- |
-| `pull_request` without label                 | Not scheduled    |
-| `pull_request` with `ci:intel`               | Run and required |
-| `schedule` (nightly), `workflow_dispatch`    | Run and required |
-| Any other or unknown event                   | Run and required |
+| Event                                     | darwin-x64 lanes |
+| ----------------------------------------- | ---------------- |
+| `pull_request` without label              | Not scheduled    |
+| `pull_request` with `ci:intel`            | Run and required |
+| `schedule` (nightly), `workflow_dispatch` | Run and required |
+| Any other or unknown event                | Run and required |
 
 Affected lanes: packaged smoke, Host process fixtures, Embedded V2.1.4
 original Host, public runtime bootstrap and native OpenCode app lifecycle.
@@ -229,3 +229,27 @@ Current note: the V1 source-selection line has had its harness repaired up to
 the final Stop/history steps. If it is still red after wave 6.6 and `dev:mcp`
 confirms Create, reply, Stop and history work, freeze it here and re-enable it
 when the harness is stable. Do not spend more than one agent pass on it.
+
+## Fast local loop
+
+Check a commit in minutes on the warm Linux checkout before waiting for CI:
+
+```bash
+scripts/dev/fastcheck.sh <git-ref-or-sha> [T0|T1|T2]   # default T1
+```
+
+The script pushes the commit over ssh into a private bare repo on the host (never to GitHub), runs it in a throwaway worktree with `node_modules` hardlinked from the warm checkout, and removes the worktree afterwards. Nothing is installed or built on the Mac. `pnpm install` runs only when `pnpm-lock.yaml` or `patches/` differ. Up to 3 runs share the host, each in its own worktree.
+
+| Tier | Runs                                                                                                                      | Typical time |
+| ---- | ------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| T0   | `typecheck`, `typecheck:legacy-host-scripts`, `guard:source-file-size`, `guard:team-provisioning-architecture`            | ~35 s        |
+| T1   | T0 + `vitest related` for files changed against the base, plus Host, controller, MCP and ledger tests of changed packages | ~2 min       |
+| T2   | T1 + `vitest run test/workflows test/scripts`, `node --test test/scripts`, `actionlint` for changed workflows             | ~4 min       |
+
+Branch rule: the base is `integration/pr982`, and every agent starts from it. The script prints the SHA, the base and how many commits it is ahead, and refuses a commit that does not descend from the base unless `--any` is passed. `FASTCHECK_BASE=<ref>` changes the base for a single run.
+
+When to use what:
+
+- Fast loop: after each commit, before handing over a SHA.
+- CI waves: when a batch from `integration/pr982` is pushed to the PR, for the full matrix (Windows, macOS, packaged, long E2E).
+- `dev:mcp` on the Mac: for product flows (Create, Add, reply, Stop, history) that need the real UI.
