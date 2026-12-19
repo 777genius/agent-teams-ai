@@ -21,7 +21,12 @@ export function createHostCreationCaptureObserver(deps: {
   originalRows(
     operation: HostTeamOperation
   ): Promise<(GatewayLaunchSnapshot & { host: GatewayHostCorrelation })[]>;
-  required(operation: HostTeamOperation, members: readonly HostGatewayMember[]): Promise<boolean>;
+  /** `created` lists the logical and execution handles this original creation published. */
+  required(
+    operation: HostTeamOperation,
+    members: readonly HostGatewayMember[],
+    created: readonly string[]
+  ): Promise<boolean>;
 }) {
   return async (operation: HostTeamOperation, result: unknown) => {
     const capture = createTeamLaunchCaptureResultSchema.parse(result);
@@ -41,7 +46,8 @@ export function createHostCreationCaptureObserver(deps: {
           name: member.name,
           settings: member.memberSettings,
         }))
-      )
+      ),
+      [...new Set([capture.creation.record.binding.handleId, execution.binding.handleId])]
     );
     await deps.metadataOperation(required, async () => {
       for (const row of await deps.originalRows(operation)) {

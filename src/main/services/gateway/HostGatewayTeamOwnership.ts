@@ -532,7 +532,8 @@ export async function selectHostGatewayMembers(
       teamName: input.draft.teamName,
       ownershipSelection: undefined,
       members,
-      current: () => reads.assertCurrent(),
+      // Only the creation capture observer names the bindings this Create just published.
+      current: (created?: readonly string[]) => reads.assertCurrent(created),
       savedOnly: false,
       assertManagedOwner: async () => {
         reads.assertCurrent();
