@@ -3067,7 +3067,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   hasCapturedTeamReadiness={capturedReadiness.permits}
                   openCodePreparationEvidence={openCodePreparationEvidence}
                   providerIds={selectedMemberProviders}
-                  label="Selected providers"
+                  label={t('create.prepare.selectedProvidersLabel')}
                   layout="stacked"
                   // A pending owner read or form hydration precedes the preflight; until it
                   // settles, and while a ready check is re-verified, a provider is "checking".
@@ -3084,7 +3084,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                     ),
                   ]}
                   showReadyProviders
-                  readyStatusText="Ready"
+                  readyStatusText={t('create.prepare.readyStatus')}
                   className="mb-2"
                 />
                 <LaunchTeamPreparationStatus
