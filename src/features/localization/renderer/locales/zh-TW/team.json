@@ -415,7 +415,10 @@
     },
     "addMembers": {
       "title": "新增成員",
-      "description": "新增新成員至 {{teamName}}"
+      "description": "新增新成員至 {{teamName}}",
+      "errorEmpty": "請至少新增一位成員",
+      "submitOne": "新增成員",
+      "submitMany": "新增 {{count}} 位成員"
     },
     "placeholders": {
       "name": "成員名稱",

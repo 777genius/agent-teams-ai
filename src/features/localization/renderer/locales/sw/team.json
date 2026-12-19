@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Ongeza Wanachama",
-      "description": "Ongeza wanachama wapya kwa {{teamName}}"
+      "description": "Ongeza wanachama wapya kwa {{teamName}}",
+      "errorEmpty": "Ongeza angalau mwanachama mmoja",
+      "submitOne": "Ongeza mwanachama",
+      "submitMany": "Ongeza wanachama {{count}}"
     },
     "placeholders": {
       "name": "member-name",

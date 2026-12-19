@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "メンバーの追加",
-      "description": "{{teamName}}に新しいメンバーを追加"
+      "description": "{{teamName}}に新しいメンバーを追加",
+      "errorEmpty": "メンバーを1人以上追加してください",
+      "submitOne": "メンバーの追加",
+      "submitMany": "{{count}} 人のメンバーを追加"
     },
     "placeholders": {
       "name": "メンバー名",

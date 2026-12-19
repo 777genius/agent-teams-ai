@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Leden toevoegen",
-      "description": "Voeg nieuwe leden toe aan {{teamName}}"
+      "description": "Voeg nieuwe leden toe aan {{teamName}}",
+      "errorEmpty": "Voeg minstens één lid toe",
+      "submitOne": "Lid toevoegen",
+      "submitMany": "{{count}} leden toevoegen"
     },
     "placeholders": {
       "name": "ledennaam",

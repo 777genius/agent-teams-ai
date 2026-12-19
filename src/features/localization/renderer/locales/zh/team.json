@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "添加成员",
-      "description": "添加新成员至 {{teamName}}"
+      "description": "添加新成员至 {{teamName}}",
+      "errorEmpty": "请至少添加一名成员",
+      "submitOne": "添加成员",
+      "submitMany": "添加 {{count}} 名成员"
     },
     "placeholders": {
       "name": "成员名称",

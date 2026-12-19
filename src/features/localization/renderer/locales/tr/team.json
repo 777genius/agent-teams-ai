@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Üye Ekle",
-      "description": "{{teamName}} ekibine yeni üyeler ekle"
+      "description": "{{teamName}} ekibine yeni üyeler ekle",
+      "errorEmpty": "En az bir üye ekleyin",
+      "submitOne": "Üye ekle",
+      "submitMany": "{{count}} üye ekle"
     },
     "placeholders": {
       "name": "uye-adi",

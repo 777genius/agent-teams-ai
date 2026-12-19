@@ -50,6 +50,8 @@ interface AddMemberDialogProps {
   teamName: string;
   /** Shown instead of the internal name when the open copy is a project copy of a team. */
   displayName?: string;
+  /** Human-readable team name for the dialog text; falls back to displayName, then teamName. */
+  teamLabel?: string;
   existingNames: string[];
   onClose: () => void;
   /** Called with the list of new members to add. */
@@ -103,6 +105,7 @@ export const AddMemberDialog = ({
   projectPath,
   existingMembers,
   displayName,
+  teamLabel,
 }: AddMemberDialogProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   useOpenCodePassiveStatusPrefetch({
@@ -171,7 +174,7 @@ export const AddMemberDialog = ({
       return;
     }
     if (built.length === 0) {
-      setError('Add at least one member');
+      setError(t('memberDraft.addMembers.errorEmpty'));
       return;
     }
     setError(null);
@@ -236,7 +239,7 @@ export const AddMemberDialog = ({
         <DialogHeader>
           <DialogTitle>{t('memberDraft.addMembers.title')}</DialogTitle>
           <DialogDescription>
-            {t('memberDraft.addMembers.description', { teamName: displayName ?? teamName })}
+            {t('memberDraft.addMembers.description', { teamName: teamLabel ?? displayName ?? teamName })}
           </DialogDescription>
         </DialogHeader>
 
@@ -271,7 +274,9 @@ export const AddMemberDialog = ({
             onClick={handleSubmit}
           >
             {adding ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
-            {memberCount > 1 ? `Add ${memberCount} members` : 'Add member'}
+            {memberCount > 1
+              ? t('memberDraft.addMembers.submitMany', { count: memberCount })
+              : t('memberDraft.addMembers.submitOne')}
           </Button>
         </DialogFooter>
       </DialogContent>

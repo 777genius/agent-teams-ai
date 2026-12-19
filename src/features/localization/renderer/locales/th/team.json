@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "เพิ่มสมาชิก",
-      "description": "เพิ่มสมาชิกใหม่ไปยัง {{teamName}}"
+      "description": "เพิ่มสมาชิกใหม่ไปยัง {{teamName}}",
+      "errorEmpty": "เพิ่มสมาชิกอย่างน้อยหนึ่งคน",
+      "submitOne": "เพิ่มสมาชิก",
+      "submitMany": "เพิ่มสมาชิก {{count}} คน"
     },
     "placeholders": {
       "name": "member-name",

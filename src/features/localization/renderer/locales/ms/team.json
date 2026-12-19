@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Tambah Ahli",
-      "description": "Tambah ahli baharu ke {{teamName}}"
+      "description": "Tambah ahli baharu ke {{teamName}}",
+      "errorEmpty": "Tambah sekurang-kurangnya seorang ahli",
+      "submitOne": "Tambah ahli",
+      "submitMany": "Tambah {{count}} ahli"
     },
     "placeholders": {
       "name": "member-name",

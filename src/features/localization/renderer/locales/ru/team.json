@@ -407,7 +407,10 @@
     },
     "addMembers": {
       "title": "Добавить участников",
-      "description": "Добавить новых участников в {{teamName}}"
+      "description": "Добавить новых участников в {{teamName}}",
+      "errorEmpty": "Добавьте хотя бы одного участника",
+      "submitOne": "Добавить участника",
+      "submitMany": "Добавить участников: {{count}}"
     },
     "placeholders": {
       "name": "member-name",
@@ -1688,8 +1691,8 @@
     "providerChanged": "Provider изменён с {{from}} на {{to}}. Предыдущая lead session не будет возобновлена, lead начнёт с fresh context, чтобы новый runtime применился корректно.",
     "relaunchFreshSession": "Team relaunch запускает fresh lead session. Durable team state, task board и настройки участников будут rehydrated в launch prompt.",
     "relaunchWarning": {
-      "description": "Сохранение этих настроек остановит текущий team process, сохранит обновлённый roster и снова запустит команду с новым runtime.",
-      "title": "Relaunch перезапустит текущий team run"
+      "description": "Сохранение этих настроек остановит текущий запуск команды, сохранит обновлённый состав участников и снова запустит команду в новой среде выполнения.",
+      "title": "Перезапуск остановит текущий запуск команды"
     },
     "workspaceTrust": {
       "description": "При старте могут запускаться команды и MCP-серверы из настроек проекта."

@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "افزودن اعضا",
-      "description": "افزودن اعضای جدید به {{teamName}}"
+      "description": "افزودن اعضای جدید به {{teamName}}",
+      "errorEmpty": "دست‌کم یک عضو اضافه کنید",
+      "submitOne": "افزودن عضو",
+      "submitMany": "افزودن {{count}} عضو"
     },
     "placeholders": {
       "name": "member-name",

@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Tambah Anggota",
-      "description": "Tambahkan anggota baru ke {{teamName}}"
+      "description": "Tambahkan anggota baru ke {{teamName}}",
+      "errorEmpty": "Tambahkan setidaknya satu anggota",
+      "submitOne": "Tambah anggota",
+      "submitMany": "Tambah {{count}} anggota"
     },
     "placeholders": {
       "name": "Nama anggota",

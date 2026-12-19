@@ -395,7 +395,10 @@
     },
     "addMembers": {
       "title": "Додати учасників",
-      "description": "Додати нових учасників до {{teamName}}"
+      "description": "Додати нових учасників до {{teamName}}",
+      "errorEmpty": "Додайте хоча б одного учасника",
+      "submitOne": "Додати учасника",
+      "submitMany": "Додати учасників: {{count}}"
     },
     "placeholders": {
       "name": "member-name",

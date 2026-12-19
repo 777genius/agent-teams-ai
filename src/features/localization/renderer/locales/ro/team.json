@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Adaugă membri",
-      "description": "Adaugă membri noi la {{teamName}}"
+      "description": "Adaugă membri noi la {{teamName}}",
+      "errorEmpty": "Adaugă cel puțin un membru",
+      "submitOne": "Adaugă membru",
+      "submitMany": "Adaugă {{count}} membri"
     },
     "placeholders": {
       "name": "nume-membru",

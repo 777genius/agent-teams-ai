@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "సభ్యులను జోడించు",
-      "description": "{{teamName}} కు కొత్త సభ్యులను జోడించండి"
+      "description": "{{teamName}} కు కొత్త సభ్యులను జోడించండి",
+      "errorEmpty": "కనీసం ఒక సభ్యుడిని జోడించండి",
+      "submitOne": "సభ్యుడిని జోడించు",
+      "submitMany": "{{count}} సభ్యులను జోడించండి"
     },
     "placeholders": {
       "name": "member-name",

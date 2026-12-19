@@ -5381,6 +5381,9 @@ export default interface Resources {
       },
       "addMembers": {
         "description": "Add new members to {{teamName}}",
+        "errorEmpty": "Add at least one member",
+        "submitMany": "Add {{count}} members",
+        "submitOne": "Add member",
         "title": "Add Members"
       },
       "anthropicContext": {

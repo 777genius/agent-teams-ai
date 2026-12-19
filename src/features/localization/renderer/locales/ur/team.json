@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "ارکان شامل کریں",
-      "description": "نئے اعضاء شامل کریں {{teamName}}"
+      "description": "نئے اعضاء شامل کریں {{teamName}}",
+      "errorEmpty": "کم از کم ایک رکن شامل کریں",
+      "submitOne": "ممبر شامل کریں",
+      "submitMany": "{{count}} ارکان شامل کریں"
     },
     "placeholders": {
       "name": "ممبر-نام",

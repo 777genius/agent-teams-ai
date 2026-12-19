@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Adicionar Membros",
-      "description": "Adicionar novos membros ao {{teamName}}"
+      "description": "Adicionar novos membros ao {{teamName}}",
+      "errorEmpty": "Adicione pelo menos um membro",
+      "submitOne": "Adicionar membro",
+      "submitMany": "Adicionar {{count}} membros"
     },
     "placeholders": {
       "name": "nome do membro",

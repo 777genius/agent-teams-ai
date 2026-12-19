@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "회원 가입",
-      "description": "{{teamName}}에 새로운 회원 추가"
+      "description": "{{teamName}}에 새로운 회원 추가",
+      "errorEmpty": "멤버를 한 명 이상 추가하세요",
+      "submitOne": "회원가입",
+      "submitMany": "멤버 {{count}}명 추가"
     },
     "placeholders": {
       "name": "회원 이름",

@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "सदस्य जोड़ें",
-      "description": "नया सदस्य {{teamName}} में जोड़ें"
+      "description": "नया सदस्य {{teamName}} में जोड़ें",
+      "errorEmpty": "कम से कम एक सदस्य जोड़ें",
+      "submitOne": "सदस्य जोड़ें",
+      "submitMany": "{{count}} सदस्य जोड़ें"
     },
     "placeholders": {
       "name": "सदस्य नाम",

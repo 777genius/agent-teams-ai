@@ -366,7 +366,10 @@
     },
     "addMembers": {
       "title": "Thêm thành viên",
-      "description": "Thêm thành viên mới vào {{teamName}}"
+      "description": "Thêm thành viên mới vào {{teamName}}",
+      "errorEmpty": "Hãy thêm ít nhất một thành viên",
+      "submitOne": "Thêm thành viên",
+      "submitMany": "Thêm {{count}} thành viên"
     },
     "placeholders": {
       "name": "ten-thanh-vien",
