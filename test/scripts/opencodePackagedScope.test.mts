@@ -55,10 +55,11 @@ test('every declared path pattern is selected by its corresponding scope', () =>
 });
 
 test('the sole PR trigger covers the union of the original two qualification scopes', () => {
+  // A Windows checkout may write the workflow with CRLF; the assertions below match LF lines.
   const workflow = readFileSync(
     new URL('../../.github/workflows/opencode-packaged-e2e.yml', import.meta.url),
     'utf8'
-  );
+  ).replace(/\r\n/g, '\n');
   for (const checkoutText of [workflow, workflow.replace(/\r?\n/g, '\r\n')]) {
     const pathBlock = checkoutText
       .replace(/\r\n/g, '\n')
