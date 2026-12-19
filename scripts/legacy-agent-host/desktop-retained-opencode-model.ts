@@ -86,9 +86,11 @@ export async function startRetainedOpenCodeModel(options: { sourceSelection?: tr
         assert.equal(owner, 'host', 'source-selection inputs belong to the original Host');
         assert.equal(JSON.stringify(messages).includes('TEST_RETAINED_V1_'), false);
         assert.equal(JSON.stringify(messages).includes('TEST_OWNED_V2_'), false);
-        const matches = [...lastUser?.matchAll(/TEST_SOURCE_(?:INSTALL_B|PATH_A|LIVE_A|UPDATE_B)/g) ?? []];
+        // The lead relay prompt carries one business input as both `Summary:` and `Text:`,
+        // so the same marker may repeat; a second distinct marker is still rejected.
+        const matches = [...new Set(lastUser?.match(/TEST_SOURCE_(?:INSTALL_B|PATH_A|LIVE_A|UPDATE_B)/g) ?? [])];
         assert.ok(matches.length <= 1, 'one original business marker');
-        marker = matches[0]?.[0] ?? null;
+        marker = matches[0] ?? null;
         tools = Array.isArray(body.tools) ? body.tools.map(value => {
           const tool = value as { function?: { name?: unknown } };
           assert.equal(typeof tool.function?.name, 'string'); return tool.function!.name as string;

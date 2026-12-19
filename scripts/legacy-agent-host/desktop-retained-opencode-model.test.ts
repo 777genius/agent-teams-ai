@@ -234,3 +234,20 @@ test('selected donor continues one HISTORY through native Read and Edit IDs and 
     } finally { await rejected.close(); }
   }
 });
+
+test('source-selection accepts one marker repeated by the lead relay Summary and Text, not two markers', async () => {
+  for (const [content, status] of [
+    ['   Summary: TEST_SOURCE_LIVE_A\n   Text:\n   TEST_SOURCE_LIVE_A', 200],
+    ['   Summary: TEST_SOURCE_LIVE_A\n   Text:\n   TEST_SOURCE_PATH_A', 500],
+  ] as const) {
+    const source = await startRetainedOpenCodeModel({ sourceSelection: true });
+    try {
+      source.expectSourceInput('TEST_SOURCE_LIVE_A');
+      const body = { ...input(content), messages: [
+        { role: 'user', content: 'TEST_SOURCE_PATH_A' }, { role: 'assistant', content: 'REPLY_TEST_SOURCE_PATH_A' },
+        { role: 'user', content },
+      ] };
+      assert.equal((await request(source.url, body, '/host/v1/chat/completions')).status, status);
+    } finally { await source.close(); }
+  }
+});
