@@ -802,21 +802,6 @@ export function getPrimaryProvisioningFailureDetail(
   return null;
 }
 
-// The captured-Host readiness check returns fixed English sentences; recognise them here.
-function localizeCapturedHostReadinessMessage(
-  message: string | null,
-  t: TeamTranslator | undefined
-): string | null {
-  if (!message || !t) return message;
-  if (message.startsWith('Captured Host model verification did not complete successfully')) {
-    return t('create.prepare.capturedVerificationIncomplete');
-  }
-  if (message.startsWith('Captured Host model verification timed out')) {
-    return t('create.prepare.capturedVerificationTimedOut');
-  }
-  return message;
-}
-
 export function deriveEffectiveProvisioningPrepareState(params: {
   state: ProvisioningPrepareState;
   message: string | null;
@@ -827,7 +812,7 @@ export function deriveEffectiveProvisioningPrepareState(params: {
   if (params.state !== 'loading' || params.checks.length === 0) {
     return {
       state: params.state,
-      message: localizeCapturedHostReadinessMessage(params.message, params.t),
+      message: params.message,
     };
   }
 

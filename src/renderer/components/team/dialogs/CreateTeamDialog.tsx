@@ -132,6 +132,7 @@ import {
   type ScheduledIdleHandle,
   scheduleIdle,
 } from './dialogIdleScheduling';
+import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
 import { LaunchAfterCreateControl } from './LaunchAfterCreateControl';
 import { getProviderLabel } from './launchTeamDialogHelpers';
@@ -2075,7 +2076,7 @@ export const CreateTeamDialog = ({
     () =>
       deriveEffectiveProvisioningPrepareState({
         state: prepareState,
-        message: prepareMessage,
+        message: localizeCapturedHostMessage(prepareMessage, t),
         warnings: prepareWarnings,
         checks: prepareChecks,
         t,

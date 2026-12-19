@@ -158,6 +158,7 @@ import {
   type ProvisioningProviderCheck,
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
+import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
 import { stoppedTeamScheduleSelection } from './stoppedTeamLaunch';
 import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
@@ -2022,7 +2023,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     () =>
       deriveEffectiveProvisioningPrepareState({
         state: prepareState,
-        message: prepareMessage,
+        message: localizeCapturedHostMessage(prepareMessage, t),
         warnings: prepareWarnings,
         checks: prepareChecks,
         t,
