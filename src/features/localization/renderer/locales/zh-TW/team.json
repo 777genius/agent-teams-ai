@@ -126,6 +126,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "此團隊尚未在任何專案中啟動。請選擇一個專案以在其中啟動。",
+    "chooseProject": "選擇專案",
     "loading": "正在載入團隊專案歷史紀錄…",
     "selectProject": "請開啟一個專案，以查看此團隊的任務與對話。",
     "empty": "{{team}} 在此專案中尚無任務或對話。點擊「啟動」即可在此開始。",

@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Este equipo aún no se ha iniciado en ningún proyecto. Elige un proyecto para iniciarlo allí.",
+    "chooseProject": "Elegir proyecto",
     "incomplete": "El inicio del equipo en el proyecto «{{project}}» no terminó. Vuelve a iniciarlo.",
     "unknown": "No se ha confirmado que la ejecución anterior del proyecto «{{project}}» se haya detenido. Comprueba su estado antes de volver a iniciarla.",
     "retryLaunch": "Volver a iniciar",

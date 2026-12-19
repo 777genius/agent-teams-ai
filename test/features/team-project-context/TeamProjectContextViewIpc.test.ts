@@ -155,6 +155,11 @@ describe('project context view IPC (read-only)', () => {
         projectPath: reserved.projectPath,
       },
     });
+    // Without a selection, the newest ready project is offered for auto-open.
+    expect(await f.resolve(null)).toEqual({
+      success: true,
+      data: { mode: 'per_project', state: 'needs_project', lastProjectPath: reserved.projectPath },
+    });
   });
 
   it('distinguishes a tracked launch from a stopped interrupted launch and unknown ownership', async () => {

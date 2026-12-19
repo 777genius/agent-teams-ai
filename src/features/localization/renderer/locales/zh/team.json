@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "该团队尚未在任何项目中启动。请选择一个项目以在其中启动。",
+    "chooseProject": "选择项目",
     "incomplete": "团队在项目“{{project}}”中的启动未完成。请重试启动。",
     "unknown": "尚未确认项目“{{project}}”中的上一次运行已停止。请先检查状态，再重新启动。",
     "retryLaunch": "重试启动",

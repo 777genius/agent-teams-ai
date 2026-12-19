@@ -6455,10 +6455,12 @@ export default interface Resources {
       "title": "CLI Processes"
     },
     "projectContextView": {
+      "chooseProject": "Choose project",
       "empty": "{{team}} has no tasks or chats in this project yet. Click Launch to start it here.",
       "emptyTitle": "Not launched in this project yet",
       "incomplete": "The team launch in project “{{project}}” did not finish. Retry the launch.",
       "loading": "Loading team project history…",
+      "neverLaunched": "This team hasn't been launched in any project yet. Choose a project to launch it there.",
       "openProject": "Open project",
       "pending": "Preparing this project's team context. Tasks and messages will appear once the runtime is ready.",
       "projectMissing": "This history belongs to a project that is no longer in your project list.",

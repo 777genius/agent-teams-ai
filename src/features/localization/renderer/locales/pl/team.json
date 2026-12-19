@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Ten zespół nie został jeszcze uruchomiony w żadnym projekcie. Wybierz projekt, aby go tam uruchomić.",
+    "chooseProject": "Wybierz projekt",
     "incomplete": "Uruchomienie zespołu w projekcie „{{project}}” nie zostało ukończone. Spróbuj ponownie.",
     "unknown": "Nie potwierdzono zatrzymania poprzedniego uruchomienia w projekcie „{{project}}”. Sprawdź jego stan przed ponownym uruchomieniem.",
     "retryLaunch": "Uruchom ponownie",

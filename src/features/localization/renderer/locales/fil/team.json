@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Hindi pa nailulunsad ang team na ito sa anumang project. Pumili ng project para ilunsad ito roon.",
+    "chooseProject": "Pumili ng project",
     "incomplete": "Hindi natapos ang paglulunsad ng team sa project na “{{project}}”. Subukang ilunsad muli.",
     "unknown": "Hindi pa nakumpirmang huminto ang nakaraang proseso sa project na “{{project}}”. Suriin ang status bago ilunsad muli.",
     "retryLaunch": "Subukang ilunsad muli",

@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Tim ini belum pernah dijalankan di proyek mana pun. Pilih proyek untuk menjalankannya di sana.",
+    "chooseProject": "Pilih proyek",
     "incomplete": "Peluncuran tim di proyek “{{project}}” belum selesai. Coba luncurkan lagi.",
     "unknown": "Proses sebelumnya di proyek “{{project}}” belum dipastikan berhenti. Periksa statusnya sebelum meluncurkan lagi.",
     "retryLaunch": "Coba luncurkan lagi",

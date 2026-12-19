@@ -3,34 +3,36 @@ import { createRoot } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { state, getView, launchTeam, launchTeamIpc, openTeamTab, selectTeam } = vi.hoisted(() => {
-  const state = {
-    repositoryGroups: [],
-    projects: [
-      { id: 'project-a', path: '/TEST/a', name: 'A' },
-      { id: 'project-b', path: '/TEST/b', name: 'B' },
-    ],
-    selectedRepositoryId: null,
-    selectedWorktreeId: null,
-    selectedProjectId: 'project-a',
-    activeProjectId: 'project-a',
-    selectedTeamName: null as string | null,
-    teamByName: {
-      builders: { displayName: 'Builders' },
-    },
-    provisioningRuns: {} as Record<string, { runId: string; teamName: string; state: string }>,
-    currentProvisioningRunIdByTeam: {} as Record<string, string>,
-    provisioningErrorByTeam: {} as Record<string, string | null>,
-  };
-  return {
-    state,
-    getView: vi.fn(),
-    launchTeam: vi.fn(),
-    launchTeamIpc: vi.fn(),
-    openTeamTab: vi.fn(),
-    selectTeam: vi.fn(async (_teamName: string) => undefined),
-  };
-});
+const { state, getView, launchTeam, launchTeamIpc, openTeamTab, openCommandPalette, selectTeam } =
+  vi.hoisted(() => {
+    const state = {
+      repositoryGroups: [],
+      projects: [
+        { id: 'project-a', path: '/TEST/a', name: 'A' },
+        { id: 'project-b', path: '/TEST/b', name: 'B' },
+      ],
+      selectedRepositoryId: null,
+      selectedWorktreeId: null,
+      selectedProjectId: 'project-a',
+      activeProjectId: 'project-a',
+      selectedTeamName: null as string | null,
+      teamByName: {
+        builders: { displayName: 'Builders' },
+      },
+      provisioningRuns: {} as Record<string, { runId: string; teamName: string; state: string }>,
+      currentProvisioningRunIdByTeam: {} as Record<string, string>,
+      provisioningErrorByTeam: {} as Record<string, string | null>,
+    };
+    return {
+      state,
+      getView: vi.fn(),
+      launchTeam: vi.fn(),
+      launchTeamIpc: vi.fn(),
+      openTeamTab: vi.fn(),
+      openCommandPalette: vi.fn(),
+      selectTeam: vi.fn(async (_teamName: string) => undefined),
+    };
+  });
 
 vi.mock('@renderer/store', () => ({
   useStore: Object.assign((selector: (store: typeof state) => unknown) => selector(state), {
@@ -39,6 +41,7 @@ vi.mock('@renderer/store', () => ({
       activeTabId: 'alias-tab',
       getAllPaneTabs: () => [{ id: 'alias-tab', type: 'team', teamName: 'ptc-a' }],
       openTeamTab,
+      openCommandPalette,
       selectTeam,
       launchTeam,
     }),
@@ -153,6 +156,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     launchTeam.mockReset();
     launchTeamIpc.mockReset();
     openTeamTab.mockReset();
+    openCommandPalette.mockReset();
     selectTeam.mockReset();
     state.selectedTeamName = null;
     state.selectedProjectId = 'project-a';
@@ -593,7 +597,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.textContent).not.toContain('detail.tooltips.editTeam');
   });
 
-  it('asks to open a project when none is selected, without a Launch button', async () => {
+  it('offers project choice for a never-launched team, without a Launch button', async () => {
     getView.mockResolvedValue({ mode: 'per_project', state: 'needs_project' });
     (state as { selectedProjectId: string | null }).selectedProjectId = null;
     (state as { activeProjectId: string | null }).activeProjectId = null;
@@ -601,12 +605,51 @@ describe('ProjectScopedTeamDetailView project switching', () => {
       root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
     );
     await settle();
-    expect(host.textContent).toContain('projectContextView.selectProject');
+    expect(host.textContent).toContain('projectContextView.neverLaunched');
     expect(host.textContent).not.toContain('projectContextView.emptyTitle');
-    // No Launch (there is no project), but the team itself stays editable.
-    expect(Array.from(host.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+    expect(openTeamTab).not.toHaveBeenCalled();
+    // No Launch (there is no project), but a project can be chosen and the team stays editable.
+    const buttons = Array.from(host.querySelectorAll('button'));
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'projectContextView.chooseProject',
       'detail.tooltips.editTeam',
     ]);
+    await act(async () => buttons[0].click());
+    expect(openCommandPalette).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the last project once when none is selected and never replaces a selection', async () => {
+    getView.mockResolvedValue({
+      mode: 'per_project',
+      state: 'needs_project',
+      lastProjectPath: '/TEST/b',
+    });
+    // A stale needs_project answer must not override the project the user has selected.
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    await settle();
+    expect(openTeamTab).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    (state as { selectedProjectId: string | null }).selectedProjectId = null;
+    (state as { activeProjectId: string | null }).activeProjectId = null;
+    const render = (isActive: boolean) =>
+      root.render(
+        React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders', isActive })
+      );
+    await act(async () => render(true));
+    await settle();
+    expect(openTeamTab).toHaveBeenCalledTimes(1);
+    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/b');
+    expect(host.textContent).toContain('projectContextView.selectProject');
+
+    // Switching tabs away and back does not re-trigger it (no navigation loop).
+    await act(async () => render(false));
+    await act(async () => render(true));
+    await settle();
+    expect(openTeamTab).toHaveBeenCalledTimes(1);
   });
 
   it('blocks duplicate launch while Team List is provisioning the selected project', async () => {

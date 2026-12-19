@@ -3370,6 +3370,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Timu hii bado haijazinduliwa katika mradi wowote. Chagua mradi ili kuizindua huko.",
+    "chooseProject": "Chagua mradi",
     "incomplete": "Uanzishaji wa timu katika mradi “{{project}}” haukukamilika. Jaribu kuanzisha tena.",
     "unknown": "Haijathibitishwa kuwa utekelezaji wa awali katika mradi “{{project}}” umesimama. Angalia hali yake kabla ya kuanzisha tena.",
     "retryLaunch": "Jaribu kuanzisha tena",

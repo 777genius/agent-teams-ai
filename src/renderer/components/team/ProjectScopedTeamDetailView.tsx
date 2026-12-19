@@ -247,6 +247,19 @@ export const ProjectScopedTeamDetailView = ({
     void useStore.getState().selectTeam(readyExecutionTeamName);
   }, [isActive, isPaneFocused, readyExecutionTeamName, selectedTeamName, teamName]);
 
+  // With no project selected, open the team's newest project once per mount.
+  // needs_project is only returned while nothing is selected, so an explicit
+  // user choice is never replaced, and the one-shot ref prevents tab-switch loops.
+  const lastProjectPath =
+    context?.state === 'needs_project' ? (context.lastProjectPath ?? null) : null;
+  const autoOpenedTeamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isActive || !isPaneFocused || !lastProjectPath || selectedProjectPath) return;
+    if (autoOpenedTeamRef.current === teamName) return;
+    autoOpenedTeamRef.current = teamName;
+    useStore.getState().openTeamTab(teamName, lastProjectPath);
+  }, [isActive, isPaneFocused, lastProjectPath, selectedProjectPath, teamName]);
+
   const start = useCallback(
     async (request: TeamLaunchRequest): Promise<void> => {
       const cwd = request.cwd.trim();
@@ -358,8 +371,11 @@ export const ProjectScopedTeamDetailView = ({
 
   let message = t('projectContextView.loading');
   if (error) message = error;
-  else if (context?.state === 'needs_project') message = t('projectContextView.selectProject');
-  else if (context?.state === 'empty') {
+  else if (context?.state === 'needs_project') {
+    message = t(
+      lastProjectPath ? 'projectContextView.selectProject' : 'projectContextView.neverLaunched'
+    );
+  } else if (context?.state === 'empty') {
     message = showEmptyPrompt
       ? t('projectContextView.empty', { team: logicalDisplayName })
       : t('projectContextView.pending');
@@ -410,6 +426,11 @@ export const ProjectScopedTeamDetailView = ({
             }}
           >
             {unresolved ? translateCommon('actions.refresh') : t('projectContextView.retry')}
+          </Button>
+        )}
+        {context?.state === 'needs_project' && !error && (
+          <Button size="sm" onClick={() => useStore.getState().openCommandPalette()}>
+            {t('projectContextView.chooseProject')}
           </Button>
         )}
         {canEditHere && (

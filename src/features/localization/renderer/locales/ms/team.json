@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Pasukan ini belum dilancarkan dalam mana-mana projek. Pilih projek untuk melancarkannya di sana.",
+    "chooseProject": "Pilih projek",
     "incomplete": "Pelancaran pasukan dalam projek “{{project}}” tidak selesai. Cuba lancarkan semula.",
     "unknown": "Proses sebelumnya dalam projek “{{project}}” belum disahkan berhenti. Semak statusnya sebelum melancarkan semula.",
     "retryLaunch": "Cuba lancarkan semula",

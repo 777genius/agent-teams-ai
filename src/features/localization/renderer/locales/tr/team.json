@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Bu ekip henüz hiçbir projede başlatılmadı. Orada başlatmak için bir proje seçin.",
+    "chooseProject": "Proje seç",
     "incomplete": "“{{project}}” projesinde ekip başlatılamadı. Yeniden başlatmayı deneyin.",
     "unknown": "“{{project}}” projesindeki önceki çalışmanın durduğu doğrulanmadı. Yeniden başlatmadan önce durumunu kontrol edin.",
     "retryLaunch": "Yeniden başlatmayı dene",

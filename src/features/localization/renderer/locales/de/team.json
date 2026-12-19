@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Dieses Team wurde noch in keinem Projekt gestartet. Wähle ein Projekt, um es dort zu starten.",
+    "chooseProject": "Projekt auswählen",
     "incomplete": "Der Teamstart im Projekt „{{project}}“ wurde nicht abgeschlossen. Starte das Team erneut.",
     "unknown": "Es ist nicht bestätigt, dass der vorherige Lauf im Projekt „{{project}}“ gestoppt wurde. Prüfe seinen Status vor einem erneuten Start.",
     "retryLaunch": "Erneut starten",

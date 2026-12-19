@@ -126,6 +126,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "This team hasn't been launched in any project yet. Choose a project to launch it there.",
+    "chooseProject": "Choose project",
     "loading": "Loading team project history…",
     "selectProject": "Open a project to see this team's tasks and chats.",
     "empty": "{{team}} has no tasks or chats in this project yet. Click Launch to start it here.",

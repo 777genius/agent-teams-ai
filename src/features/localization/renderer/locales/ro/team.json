@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Această echipă nu a fost încă lansată în niciun proiect. Alege un proiect pentru a o lansa acolo.",
+    "chooseProject": "Alege proiectul",
     "incomplete": "Pornirea echipei în proiectul „{{project}}” nu s-a încheiat. Încearcă din nou.",
     "unknown": "Oprirea rulării anterioare din proiectul „{{project}}” nu este confirmată. Verifică starea înainte de a porni din nou.",
     "retryLaunch": "Reîncearcă pornirea",

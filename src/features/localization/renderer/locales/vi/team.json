@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Nhóm này chưa được khởi chạy trong dự án nào. Hãy chọn một dự án để khởi chạy nhóm ở đó.",
+    "chooseProject": "Chọn dự án",
     "incomplete": "Nhóm chưa khởi chạy xong trong dự án “{{project}}”. Hãy thử khởi chạy lại.",
     "unknown": "Chưa xác nhận lần chạy trước trong dự án “{{project}}” đã dừng. Kiểm tra trạng thái trước khi khởi chạy lại.",
     "retryLaunch": "Thử khởi chạy lại",

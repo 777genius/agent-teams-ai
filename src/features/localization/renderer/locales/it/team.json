@@ -3368,6 +3368,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Questo team non è ancora stato avviato in nessun progetto. Scegli un progetto per avviarlo lì.",
+    "chooseProject": "Scegli progetto",
     "incomplete": "L’avvio del team nel progetto «{{project}}» non è stato completato. Riprova.",
     "unknown": "L’arresto dell’esecuzione precedente nel progetto «{{project}}» non è confermato. Verifica lo stato prima di riavviare.",
     "retryLaunch": "Riprova avvio",
