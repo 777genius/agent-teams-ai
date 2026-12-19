@@ -632,11 +632,25 @@ export async function captureDesktopOpenCodeColdMetadata(fixture: MetadataFixtur
 export async function captureDesktopOpenCodeGlobalMetadata(cdp: Pick<DesktopCdpPort, 'evaluate'>, fixture: MetadataFixture,
   group: number, assertOwnedRenderer: () => void, remainingMs?: () => number | undefined): Promise<GlobalMetadata> {
   assertOwnedRenderer();
-  const response = object(await cdp.evaluate(
-    `window.electronAPI.runtimeProviderManagement.loadModels(${desktopJsLiteral({
-      runtimeId: 'opencode', providerId: 'test-local', projectPath: null,
-    })})`, remainingMs?.()
-  ));
+  const startedAt = Date.now();
+  let raw: unknown;
+  try {
+    raw = await cdp.evaluate(
+      `window.electronAPI.runtimeProviderManagement.loadModels(${desktopJsLiteral({
+        runtimeId: 'opencode', providerId: 'test-local', projectPath: null,
+      })})`, remainingMs?.()
+    );
+  } catch (error) {
+    // Diagnostic only: show how long the cold read ran and whether the Host and its native child were alive.
+    let hostState: string;
+    try {
+      const snapshot = readDesktopNativeHostProcesses(fixture, group);
+      hostState = `hostPid=${snapshot.host.pid} childPids=[${snapshot.children.map(row => row.pid).join(',')}]`;
+    } catch (probeError) { hostState = `host probe failed: ${probeError instanceof Error ? probeError.message : String(probeError)}`; }
+    throw new Error(`cold OpenCode catalog loadModels failed: startedAt=${new Date(startedAt).toISOString()} elapsedMs=${Date.now() - startedAt} ${hostState}; ` +
+      `see app log Host:MainTiming for the last Main/Host timing line: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+  const response = object(raw);
   assertOwnedRenderer();
   remainingMs?.();
   assert.equal(response.error, undefined); assert.equal(response.runtimeId, 'opencode');
