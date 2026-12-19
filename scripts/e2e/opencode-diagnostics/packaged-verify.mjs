@@ -274,22 +274,24 @@ export function qualifyCatalogReadExpectation(version, provenance, managed, proj
   for (const provider of projectStatuses) {
     qualifyProjectStatus(provider);
     const catalog = provider.modelCatalog;
-    assert(
-      provider.statusCheckOutcome === 'model_only' && provider.verificationState === 'unknown' &&
-        provider.authenticated === false && provider.capabilities?.teamLaunch === false &&
-        provider.capabilities?.oneShot === false &&
-        provider.statusMessage === 'OpenCode V2 catalog available; capabilities_pending' &&
-        catalog?.schemaVersion === 1 && catalog.providerId === 'opencode' &&
-        catalog.source === 'app-server' && ['ready', 'stale'].includes(catalog.status) &&
-        catalog.diagnostics?.configReadState === 'ready' &&
-        catalog.diagnostics?.appServerState === 'healthy' &&
-        catalog.diagnostics?.code === 'capabilities_pending' &&
-        catalog.diagnostics?.message === 'capabilities_pending' &&
-        provider.externalRuntimeDiagnostics?.some((entry) =>
-          entry.id === 'cli-bin' && entry.detected === true &&
-          sameWindowsPath(entry.detailMessage, provenance.path)),
-      'V2 catalog expectation requires successful read-only native project status'
-    );
+    // Closed predicate names only: a failed attempt names which fact was missing, never provider data.
+    const unmet = Object.entries({
+      outcome: provider.statusCheckOutcome === 'model_only' && provider.verificationState === 'unknown',
+      capabilities: provider.authenticated === false && provider.capabilities?.teamLaunch === false &&
+        provider.capabilities?.oneShot === false,
+      message: provider.statusMessage === 'OpenCode V2 catalog available; capabilities_pending',
+      catalog: catalog?.schemaVersion === 1 && catalog.providerId === 'opencode' &&
+        catalog.source === 'app-server' && ['ready', 'stale'].includes(catalog.status),
+      diagnostics: catalog?.diagnostics?.configReadState === 'ready' &&
+        catalog.diagnostics.appServerState === 'healthy' &&
+        catalog.diagnostics.code === 'capabilities_pending' &&
+        catalog.diagnostics.message === 'capabilities_pending',
+      binary: provider.externalRuntimeDiagnostics?.some((entry) =>
+        entry.id === 'cli-bin' && entry.detected === true &&
+        sameWindowsPath(entry.detailMessage, provenance.path)) === true,
+    }).filter(([, met]) => !met).map(([name]) => name);
+    assert(unmet.length === 0,
+      `V2 catalog expectation requires successful read-only native project status; unmet: ${unmet.join(',')}`);
     assert(Array.isArray(provider.models) && provider.models.length > 0 &&
       provider.models.every((id) => typeof id === 'string' && /^[^\s/]+\/[^\s]+$/.test(id)) &&
       new Set(provider.models).size === provider.models.length && Array.isArray(catalog.models),
