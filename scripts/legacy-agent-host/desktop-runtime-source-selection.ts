@@ -489,11 +489,13 @@ export async function runDesktopRuntimeSourceSelection(input: {
             if (!originalLinuxProcessPresent(candidate)) continue;
             if (argv.length === 6 && argv[0] === path && argv[1] === 'serve' &&
                 argv[2] === '--hostname' && argv[3] === '127.0.0.1' && argv[4] === '--port' &&
-                argv[5] === String(memberPort)) matches.push(candidate);
+                // Each V1 member serves on its own private loopback port behind the account endpoint.
+                /^[1-9][0-9]*$/.test(argv[5]!) && argv[5] !== String(memberPort) &&
+                argv[5] !== String(metadataPort)) matches.push(candidate);
           }
-          assert.ok(matches.length <= 1, 'one original member endpoint, separate from metadata');
+          assert.ok(matches.length <= 1, 'one original member server, separate from metadata');
           return matches;
-        }, value => value.length === 1, 'actual selected member executable and fixed endpoint');
+        }, value => value.length === 1, 'actual selected member executable and private loopback server');
         return found[0]!;
       };
       const launchRecord = (name: string, launchId: string) =>
