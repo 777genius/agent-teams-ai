@@ -274,6 +274,7 @@ describe('project context view IPC (read-only)', () => {
       data: {
         mode: 'per_project',
         state: 'empty',
+        otherProjectPath: f.projectB,
       },
     });
   });

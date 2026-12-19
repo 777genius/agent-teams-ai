@@ -641,6 +641,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(buttons.map((b) => b.textContent)).toEqual([
       'projectContextView.chooseProject',
       'detail.tooltips.editTeam',
+      'team-delete',
     ]);
     await act(async () => buttons[0].click());
     expect(openCommandPalette).toHaveBeenCalledTimes(1);
