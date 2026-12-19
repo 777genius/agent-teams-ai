@@ -147,6 +147,9 @@ export class CapturedProcess implements CapturedProcessPort {
     });
     this.children.add(child);
     child.once('close', () => { this.closed.add(child); });
+    // Retire an already empty group at root exit, before its PGID could be reused.
+    if (!this.processTreeSource && process.platform !== 'win32')
+      child.once('exit', () => { this.groupPresent(child); });
     child.once('error', () => {
       if (child.pid === undefined) this.failed.add(child);
     });
@@ -241,9 +244,8 @@ export class CapturedProcess implements CapturedProcessPort {
         try { this.nativeTrees.get(child)?.terminate(); } catch { /* Recheck original handles. */ }
         continue;
       }
-      // After root reap, a positive numeric group probe may name a replacement.
-      // Absence can still settle cleanup; surviving unverified groups stay held.
-      if (this.exited(child)) continue;
+      // POSIX never reuses a PGID while its group exists, so a group still present after
+      // root exit holds only our descendants. Once observed absent it is retired forever.
       if (process.platform !== 'win32' && child.pid !== undefined && this.groupPresent(child)) {
         try {
           process.kill(-child.pid, signal);

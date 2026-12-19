@@ -371,7 +371,7 @@ for (const changed of ['inode', 'mtime', 'ctime'] as const) test(
 
 for (const parentExited of [false, true]) test(
   parentExited
-    ? 'custody holds an unverified group after parent exit until TEST descendants leave naturally'
+    ? 'custody closes its still-present original group after parent exit, killing the TEST descendant'
     : 'custody closes its live original process group, preserving a neighboring process',
   { skip: process.platform === 'win32', timeout: 30_000 },
   async (t) => {
@@ -410,12 +410,7 @@ const timer = setInterval(() => {
         process.kill(descendant, 0); // Parent exit does not prove descendant absence or group identity.
       }
       const cleanupConfirmed = await custody.confirmStopped();
-      assert.equal(cleanupConfirmed, !parentExited);
-      if (parentExited) {
-        process.kill(descendant, 0);
-        await writeFile(join(root, 'TEST-release'), 'TEST-owned natural exit');
-        assert.equal(await custody.confirmStopped(), true);
-      }
+      assert.equal(cleanupConfirmed, true);
       assert.throws(() => process.kill(descendant, 0), { code: 'ESRCH' });
       assert.equal(neighbor.exitCode, null);
       assert.equal(neighbor.signalCode, null);
@@ -432,28 +427,24 @@ const timer = setInterval(() => {
   }
 );
 
-test('an exited original cannot signal a positively probed replacement group',
+test('a group observed empty at root exit is never signaled after its PGID is reused',
   { skip: process.platform === 'win32', timeout: 15_000 }, async (t) => {
     const { root, profile, request } = await setup('#!/bin/sh\nexit 0\n');
     const custody = new CapturedProcess(profile);
     const child = custody.launch(request);
     assert.ok(child instanceof ChildProcess, 'POSIX fixture retains its actual original Node child');
-    await once(child, 'exit');
+    await once(child, 'close');
     assert.ok(child.pid);
     const calls: (NodeJS.Signals | number | undefined)[] = [];
     // A positive numeric probe deliberately represents a reused PGID. Never send
     // real signals or attempt to force OS identifier reuse to exercise this race.
-    const kill = t.mock.method(process, 'kill', (pid: number, signal?: NodeJS.Signals | number) => {
-      assert.equal(pid, -child.pid!);
+    const kill = t.mock.method(process, 'kill', (_pid: number, signal?: NodeJS.Signals | number) => {
       calls.push(signal);
       return true;
     });
     try {
-      assert.equal(await custody.confirmStopped(), false, 'presence alone retains cleanup debt');
-      assert.ok(calls.length > 0, 'the replacement group was observed');
-      assert.deepEqual(calls.filter(signal => signal !== 0), [], 'no TERM/KILL for a reaped root');
-      kill.mock.restore();
-      assert.equal(custody.observeStopped(), true, 'fresh read-only original absence settles an unknown stop');
+      assert.equal(await custody.confirmStopped(), true, 'the retired original group settles cleanup');
+      assert.deepEqual(calls, [], 'a foreign group reusing the PGID is neither probed nor signaled');
     } finally {
       kill.mock.restore();
       await rm(root, { recursive: true, force: true });
