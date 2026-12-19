@@ -19,6 +19,8 @@ export interface ProvisioningProviderCheck {
   details: string[];
   experimentalOverrideAvailable?: boolean;
   supportDiagnostics?: TeamProvisioningSupportDiagnostic[];
+  /** A ready result being re-verified, e.g. after its Host proof lapsed. Cleared by its outcome. */
+  refreshing?: boolean;
 }
 
 export function updateProviderCheck(
@@ -36,6 +38,16 @@ export function updateProviderCheck(
     if (Object.hasOwn(patch, 'status') && !Object.hasOwn(patch, 'capturedTeamReadiness')) {
       delete nextCheck.capturedTeamReadiness;
       delete nextCheck.capturedTeamDraftSignature;
+    }
+    // Progress that stays ready keeps re-verifying; any other status or a final result ends it.
+    if (
+      Object.hasOwn(patch, 'status') &&
+      !Object.hasOwn(patch, 'refreshing') &&
+      (patch.status !== 'ready' ||
+        Object.hasOwn(patch, 'capturedTeamReadiness') ||
+        Object.hasOwn(patch, 'createdTeamReadiness'))
+    ) {
+      delete nextCheck.refreshing;
     }
     if (Object.hasOwn(patch, 'status') && !Object.hasOwn(patch, 'experimentalOverrideAvailable')) {
       delete nextCheck.experimentalOverrideAvailable;
@@ -81,5 +93,22 @@ export function alignProvisioningChecks(
         backendSummary: null,
         details: [],
       }
+  );
+}
+
+/**
+ * True when every launch blocker belongs to a ready check that is only being re-verified:
+ * the lapsed proof blocks submission, but nothing has failed, so the form stays neutral.
+ */
+export function isProviderAuthorityRefreshing(
+  blockers: readonly { providerId: TeamProviderId }[],
+  checks: readonly ProvisioningProviderCheck[]
+): boolean {
+  return (
+    blockers.length > 0 &&
+    blockers.every(
+      (blocker) =>
+        checks.find((check) => check.providerId === blocker.providerId)?.refreshing === true
+    )
   );
 }

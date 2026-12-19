@@ -144,7 +144,10 @@ import { buildProviderPreparePlans, type ProviderPreparePlan } from './providerP
 import { buildProviderPrepareModelChecksSignature } from './providerPrepareRequestSignature';
 import { storeShortLivedProviderPrepareModelResults } from './providerPrepareShortLivedCache';
 import { getProvisioningModelIssue } from './provisioningModelIssues';
-import { alignProvisioningChecks } from './provisioningProviderChecks';
+import {
+  alignProvisioningChecks,
+  isProviderAuthorityRefreshing,
+} from './provisioningProviderChecks';
 import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProviderRuntimeSettingsDialog';
 import {
   deriveEffectiveProvisioningPrepareState,
@@ -1579,8 +1582,11 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       });
     }
     for (const plan of changedPlans) {
+      const status = plan.selectedModelIds.length > 0 ? plan.cachedSnapshot.status : 'checking';
+      const previous = checks.find((check) => check.providerId === plan.providerId);
       checks = updateProviderCheck(checks, plan.providerId, {
-        status: plan.selectedModelIds.length > 0 ? plan.cachedSnapshot.status : 'checking',
+        status,
+        refreshing: status === 'ready' && previous?.status === 'ready',
         backendSummary: plan.backendSummary,
         details: plan.cachedSnapshot.details,
         supportDiagnostics: undefined,
@@ -3063,12 +3069,18 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   providerIds={selectedMemberProviders}
                   label="Selected providers"
                   layout="stacked"
-                  forceLoadingProviderIds={optionalPreflight.getPendingProviderPreflightIds(
-                    prepareState,
-                    selectedMemberProviders,
-                    prepareChecks,
-                    resumeSource.canFreshPreflight && launchPreflightSelectionReady
-                  )}
+                  // A ready check being re-verified stays "checking", not a failed status.
+                  forceLoadingProviderIds={[
+                    ...optionalPreflight.getPendingProviderPreflightIds(
+                      prepareState,
+                      selectedMemberProviders,
+                      prepareChecks,
+                      resumeSource.canFreshPreflight && launchPreflightSelectionReady
+                    ),
+                    ...prepareChecks.flatMap((check) =>
+                      check.refreshing ? [check.providerId] : []
+                    ),
+                  ]}
                   showReadyProviders
                   readyStatusText="Ready"
                   className="mb-2"
@@ -3084,6 +3096,10 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   teammateRuntimeCompatibility={teammateRuntimeCompatibility}
                   launchAuthorityBlocked={launchAuthorityBlocked}
                   launchAuthorityBlockers={launchAuthorityBlockers}
+                  launchAuthorityRefreshing={isProviderAuthorityRefreshing(
+                    launchAuthorityBlockers,
+                    prepareChecks
+                  )}
                   experimentalLocalModelOverrideAvailable={experimentalLocalModelOverrideAvailable}
                   allowExperimentalLocalModels={allowExperimentalLocalModels}
                   markLaunchEdited={markLaunchEdited}

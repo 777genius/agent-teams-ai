@@ -35,6 +35,8 @@ interface LaunchTeamPreparationStatusProps {
   launchAuthorityBlocked: boolean;
   launchAuthorityBlockers: ComponentProps<typeof ProviderLaunchAuthorityNotice>['blockers'];
   launchAuthorityBlockerId: string;
+  /** Every blocker is a ready check being re-verified: stay neutral instead of blocked-red. */
+  launchAuthorityRefreshing?: boolean;
   experimentalLocalModelOverrideAvailable: boolean;
   allowExperimentalLocalModels: boolean;
   markLaunchEdited: () => void;
@@ -67,6 +69,7 @@ export const LaunchTeamPreparationStatus = ({
   closeDialog,
   openDashboard,
   launchAuthorityBlockerId,
+  launchAuthorityRefreshing = false,
 }: LaunchTeamPreparationStatusProps): React.JSX.Element => (
   <>
     {presentedPrepareState === 'loading' ? (
@@ -103,7 +106,7 @@ export const LaunchTeamPreparationStatus = ({
 
     {presentedPrepareState === 'ready' &&
     !teammateRuntimeCompatibility.blocksSubmission &&
-    !launchAuthorityBlocked ? (
+    (!launchAuthorityBlocked || launchAuthorityRefreshing) ? (
       <ProviderPrepareReadyNotice
         checks={prepareChecks}
         message={effectivePrepare.message}
@@ -112,7 +115,17 @@ export const LaunchTeamPreparationStatus = ({
       />
     ) : null}
 
-    {presentedPrepareState === 'ready' && launchAuthorityBlocked ? (
+    {presentedPrepareState === 'ready' && launchAuthorityBlocked && launchAuthorityRefreshing ? (
+      <div
+        className="mt-1 flex items-center gap-2 text-[10px] text-[var(--color-text-muted)]"
+        data-testid="launch-authority-refreshing"
+      >
+        <span className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        {t('launch.prepare.checkingProviders')}
+      </div>
+    ) : null}
+
+    {presentedPrepareState === 'ready' && launchAuthorityBlocked && !launchAuthorityRefreshing ? (
       <ProviderLaunchAuthorityNotice
         id={launchAuthorityBlockerId}
         action={
