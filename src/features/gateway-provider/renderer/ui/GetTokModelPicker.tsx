@@ -15,9 +15,12 @@ import type { GetTokModelPicker } from '../hooks/useGetTokModelPicker';
 export function GetTokProviderTab({
   supported,
   busy,
+  className,
 }: {
   readonly supported: boolean;
   readonly busy: boolean;
+  /** Shared provider-list trigger style, so the subscription reads as a regular provider row. */
+  readonly className: string;
 }) {
   if (!supported) return null;
   return (
@@ -25,10 +28,10 @@ export function GetTokProviderTab({
       value="gettok"
       disabled={busy}
       data-testid="team-model-selector-provider-nav-gettok"
-      className="mb-1 h-10 w-full justify-start gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 text-left text-sm font-medium text-text data-[state=active]:bg-emerald-500/20"
+      className={className}
     >
       <AppLogo size={20} className="shrink-0" />
-      Agent Teams AI
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium">Agent Teams AI</span>
     </TabsTrigger>
   );
 }

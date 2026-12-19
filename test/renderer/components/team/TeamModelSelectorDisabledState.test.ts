@@ -5517,6 +5517,14 @@ describe('TeamModelSelector disabled Codex models', () => {
         );
         await Promise.resolve();
       });
+      // Agent Teams AI is a regular provider row and comes first in the list.
+      const providerRows = [
+        ...host.querySelectorAll('[data-testid^="team-model-selector-provider-nav-"]'),
+      ].map((row) => row.getAttribute('data-testid'));
+      expect(providerRows.slice(0, 2)).toEqual([
+        'team-model-selector-provider-nav-gettok',
+        'team-model-selector-provider-nav-anthropic',
+      ]);
       await act(async () => {
         host
           .querySelector<HTMLButtonElement>(

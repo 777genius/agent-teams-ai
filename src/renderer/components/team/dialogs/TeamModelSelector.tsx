@@ -241,6 +241,8 @@ type TeamTranslator = ReturnType<typeof useAppTranslation>['t'];
 const MODEL_GRID_RESPONSIVE_HEIGHT_CLASS = 'h-[clamp(320px,calc(100vh-300px),520px)]';
 const OPENCODE_MODEL_VIRTUALIZATION_THRESHOLD = 80;
 const OPENCODE_LOCAL_MODELS_TAB_ID = 'opencode-local-models';
+const PROVIDER_NAV_TRIGGER_CLASS =
+  "relative h-10 w-full shrink-0 justify-start gap-2 overflow-hidden rounded-md border border-transparent px-2.5 text-left text-xs text-[var(--color-text-secondary)] shadow-none transition-colors hover:bg-black/[0.035] hover:text-[var(--color-text)] data-[state=active]:border-black/[0.06] data-[state=active]:bg-black/[0.065] data-[state=active]:text-[var(--color-text)] data-[state=active]:shadow-none data-[state=active]:before:absolute data-[state=active]:before:inset-y-2 data-[state=active]:before:left-0 data-[state=active]:before:w-0.5 data-[state=active]:before:rounded-full data-[state=active]:before:bg-indigo-500 data-[state=active]:before:content-[''] dark:hover:bg-white/[0.035] dark:data-[state=active]:border-white/[0.06] dark:data-[state=active]:bg-white/[0.065] dark:data-[state=active]:before:bg-indigo-300";
 const OPEN_CODE_ROUTE_FILTER_TAG_ORDER: readonly OpenCodeRouteFilterTag[] = [
   'local',
   'configured',
@@ -2771,11 +2773,15 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               aria-label="Model providers"
               className="h-full min-h-full w-full flex-col items-stretch justify-start gap-1 overflow-visible rounded-none border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-sidebar)] p-2"
             >
-              <GetTokProviderTab supported={getTok.supported} busy={getTok.busy} />
               <TeamModelProviderActions
                 providerId={providerId}
                 projectPath={openCodeCatalogScopeKey}
                 onManageProviders={onManageProviders}
+              />
+              <GetTokProviderTab
+                supported={getTok.supported}
+                busy={getTok.busy}
+                className={PROVIDER_NAV_TRIGGER_CLASS}
               />
               {PROVIDERS.map((provider) => {
                 const providerDisabledReason = getProviderDisabledReason(provider.id);
@@ -2803,7 +2809,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       aria-description={providerTooltip ?? undefined}
                       data-testid={`team-model-selector-provider-nav-${provider.id}`}
                       className={cn(
-                        "relative h-10 w-full shrink-0 justify-start gap-2 overflow-hidden rounded-md border border-transparent px-2.5 text-left text-xs text-[var(--color-text-secondary)] shadow-none transition-colors hover:bg-black/[0.035] hover:text-[var(--color-text)] data-[state=active]:border-black/[0.06] data-[state=active]:bg-black/[0.065] data-[state=active]:text-[var(--color-text)] data-[state=active]:shadow-none data-[state=active]:before:absolute data-[state=active]:before:inset-y-2 data-[state=active]:before:left-0 data-[state=active]:before:w-0.5 data-[state=active]:before:rounded-full data-[state=active]:before:bg-indigo-500 data-[state=active]:before:content-[''] dark:hover:bg-white/[0.035] dark:data-[state=active]:border-white/[0.06] dark:data-[state=active]:bg-white/[0.065] dark:data-[state=active]:before:bg-indigo-300",
+                        PROVIDER_NAV_TRIGGER_CLASS,
                         !providerSelectable && 'opacity-50'
                       )}
                     >

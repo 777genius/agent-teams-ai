@@ -113,11 +113,12 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
   return (
     <section
       aria-label="Agent Teams AI subscription"
-      className="flex items-start gap-3 rounded-lg border border-border bg-surface-raised p-4"
+      className="flex w-fit max-w-full items-center gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3 sm:max-w-xl"
       data-testid="gettok-subscription-card"
     >
       <AppLogo size={36} className="shrink-0" />
-      <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
+      {/* Compact card: status text on the first row, actions on the second. */}
+      <div className="flex min-w-0 flex-col items-start gap-2">
         <div className="min-w-0" aria-live="polite" aria-atomic="true">
           <p className="text-sm font-medium text-text" data-testid="gettok-subscription-headline">
             {headline}
@@ -207,17 +208,17 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
             </Button>
           )}
         </div>
+        {(snapshot.stale || snapshot.status?.freshness === 'partial') && snapshot.status && (
+          <p className="text-xs text-text-muted">
+            Last known status · updated {new Date(snapshot.status.observedAt).toLocaleString()}
+          </p>
+        )}
+        {(error || snapshot.message) && (
+          <p role="status" className="text-xs text-text-secondary">
+            {error ?? snapshot.message}
+          </p>
+        )}
       </div>
-      {(snapshot.stale || snapshot.status?.freshness === 'partial') && snapshot.status && (
-        <p className="mt-2 text-xs text-text-muted">
-          Last known status · updated {new Date(snapshot.status.observedAt).toLocaleString()}
-        </p>
-      )}
-      {(error || snapshot.message) && (
-        <p role="status" className="mt-2 text-xs text-text-secondary">
-          {error ?? snapshot.message}
-        </p>
-      )}
     </section>
   );
 }
