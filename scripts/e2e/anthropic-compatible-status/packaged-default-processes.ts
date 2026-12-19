@@ -3,12 +3,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pause } from './packaged-default-cdp.ts';
-// @ts-expect-error Existing shared JavaScript process-identity helpers have no declarations.
 import {
   ownedTree,
   processes,
   sameIdentity,
   windowsProcessesAsync,
+// @ts-expect-error Existing shared JavaScript process-identity helpers have no declarations.
 } from '../opencode-diagnostics/platform.mjs';
 
 export interface ProcessIdentity {
