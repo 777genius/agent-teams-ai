@@ -68,17 +68,26 @@ function originalNamespaceValidator(context: Record<string, unknown>): () => voi
     classStart = 'export class TeamOwnerStore';
   const begin =
       '  private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {',
+    observe =
+      '  private observeNamespace(previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {',
+    retake = 'this.observeNamespace(previous, lockHeld)',
     end = '\n  metadata(';
-  for (const marker of [helpers, classStart, begin, end])
+  for (const marker of [helpers, classStart, begin, observe, retake, end])
     assert.equal(source.split(marker).length, 2);
+  const store = '{ root: string; directory: string; teamName: string }';
   const program =
     source.slice(source.indexOf(helpers), source.indexOf(classStart)) +
     source
       .slice(source.indexOf(begin), source.indexOf(end))
       .replace(
         begin,
-        'function validateNamespace(this: { root: string; directory: string; teamName: string }, previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {'
-      );
+        `function validateNamespace(this: ${store}, previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {`
+      )
+      .replace(
+        observe,
+        `function observeNamespace(this: ${store}, previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {`
+      )
+      .replace(retake, 'observeNamespace.call(this, previous, lockHeld)');
   return runInNewContext(stripTypeScriptTypes(program) + '\n() => validateNamespace.call(store);', {
     beginModelReadinessNamespaceTiming,
     noteTeamNamespaceScan,

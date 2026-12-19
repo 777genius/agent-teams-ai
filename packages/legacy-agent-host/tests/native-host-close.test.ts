@@ -952,8 +952,8 @@ test('TEST CPU source owner details partition source samples and retain overlapp
 
 test('TEST CPU scanner attribution follows the current scan ancestor and keeps unrelated visits residual', async () => {
   const source = readFileSync(new URL('../src/adapters/team/TeamOwnerStore.ts', import.meta.url), 'utf8');
-  assert.match(source, /function scanDirectoryTree\(target: string, required: boolean\)/);
-  assert.match(source, /const visit = \(directory: string, mustExist: boolean\)/);
+  assert.match(source, /function scanDirectoryTree\(target: string, required: boolean, contended: string\)/);
+  assert.match(source, /const visit = \(directory: string, mustExist: boolean, parent\?: string\)/);
   assert.match(source, /productFingerprint\(teamName: string\)[\s\S]*const visit = \(directory: string\)/);
   const frame = controlledCpuFrame;
   const owner = (name: string) => frame('adapters/team/TeamOwnerStore.ts', name);
