@@ -2696,6 +2696,68 @@ test('saved configuration captures fresh native identities, preserves historical
   assert.equal(f.opens(), 1, 'cold historical reads and refusal cannot allocate a provider');
 });
 
+for (const cleanup of ['confirmed', 'unknown'] as const)
+test(`Stop during an unfinished turn relaunches only after confirmed cleanup: ${cleanup}`, async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
+  const f = await fixture(t, {
+    changeProfile(profile) {
+      profile.teams[0]!.members = profile.teams[0]!.members.slice(0, 1);
+      profile.teams[0]!.members[0]!.role = 'lead';
+    },
+  });
+  await prepareInitialLaunch(f);
+  // Saving settings is part of Relaunch; it must also accept the stopped member.
+  const save = async (rosterCommandId: string, model: string) => {
+    const roster = (await f.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+    const saved = await f.rpc('team.roster.replace', {
+      expectedRevision: roster.value.revision,
+      members: [],
+      savedSettings: { cwd: f.root, providerId: 'anthropic', model,
+        effort: 'medium', limitContext: true, prompt: 'TEST launch prompt' },
+    }, { commandId: rosterCommandId }) as { ok: boolean };
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+  };
+  const capture = (commandId: string, rosterCommandId: string) =>
+    f.rpc('team.launch.capture', { rosterCommandId }, { commandId }) as Promise<{
+      ok: boolean; value: { launch: { launchId: string; rosterRevision: string } } }>;
+  const launch = async (commandId: string, rosterCommandId: string) => {
+    const captured = await capture(commandId, rosterCommandId);
+    assert.equal(captured.ok, true, JSON.stringify(captured));
+    const started = (await f.rpc('team.launch.start', {
+      launchId: captured.value.launch.launchId, rosterRevision: captured.value.launch.rosterRevision,
+    }, { commandId: commandId + '-start' })) as { ok: boolean };
+    assert.equal(started.ok, true, JSON.stringify(started));
+    await settleLaunch();
+  };
+  await save('TEST-source-roster', 'TEST-captured-model');
+  await launch('TEST-capture-original', 'TEST-source-roster');
+  await eventually(() => f.opens() === 1 && f.session().submits.length === 1,
+    'the launch prompt dispatches to the original session');
+  const original = f.contexts[0]!.endpoint.binding;
+  f.session().cleanup = cleanup;
+  // The turn is still running when the user stops the team: its result never arrives.
+  await f.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: original.generation });
+  const stopped = new FileRuntimeStore(f.root).fenced(original, (tx) => tx.get())!;
+  assert.equal(stopped.inputs[0]?.phase, 'unknown', 'the interrupted turn keeps its honest outcome');
+  if (cleanup === 'unknown') {
+    assert.equal(stopped.custody, 'unknown');
+    assert.deepEqual(await capture('TEST-capture-relaunch', 'TEST-source-roster'),
+      { ok: false, code: 'hold', outcome: 'unknown' },
+      'a process that may still write keeps its member held');
+    assert.equal(f.opens(), 1);
+    return;
+  }
+  assert.equal(stopped.phase, 'closed');
+  assert.equal(stopped.custody, 'released');
+  await save('TEST-relaunch-roster', 'TEST-relaunch-model');
+  await launch('TEST-capture-relaunch', 'TEST-relaunch-roster');
+  await eventually(() => f.opens() === 2 && f.contexts.at(-1)!.isCurrent(),
+    'the relaunched member opens a new session');
+  assert.notEqual(f.contexts.at(-1)!.endpoint.binding.runId, original.runId);
+  assert.equal(new FileRuntimeStore(f.root).fenced(original, (tx) => tx.get())?.inputs[0]?.phase,
+    'unknown', 'relaunch never rewrites or replays the original uncertain turn');
+});
+
 test('capture rejects stale product sources, missing recipes and protected args before native allocation', async (t) => {
   const f = await fixture(t, {
     changeProfile(profile) {

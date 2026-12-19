@@ -41,7 +41,7 @@ export function prepareSessionOpen(options: {
     return { record: prior, allocate: false };
   }
   if (prior?.sealed) throw new RuntimeOwnerError('hold');
-  assertGenerationAvailable(tx, binding, config, !!freshSource);
+  assertGenerationAvailable(tx, binding, config, freshSource ? 'explicit' : 'conversation');
   const record = options.readOnly
     ? structuredClone(prior ?? options.empty())
     : (prior ?? options.empty());
@@ -129,7 +129,7 @@ export async function allocateRuntimeSession(
   }
 }
 
-/** Private explicit fresh intent only. Ordinary open/restore retain unresolved-history guards. */
+/** Private explicit fresh intent only. Ordinary open keeps its own session's unresolved-history guards. */
 export async function openFreshRuntimeMemberSession(
   open: RuntimeFreshOpenPort['open'],
   input: {

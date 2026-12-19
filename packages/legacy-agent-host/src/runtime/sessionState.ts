@@ -3,6 +3,7 @@ import { recordContextEpoch } from './inputPreparation.js';
 import type { OpenConfig, Event } from '@agent-teams/provider-session-contracts';
 import { RuntimeOwnerError } from './contracts.js';
 import { normalizeBinding, runtimeDigest } from './identity.js';
+import { settledRuntimeWork } from './settledRuntimeInput.js';
 import type {
   RuntimeBinding,
   RuntimeInput,
@@ -92,11 +93,13 @@ export function normalizeOpenConfig(config: OpenConfig, allowCheckpoint = false)
   };
 }
 
+/** `fresh`: 'explicit' accepts any sealed released sibling; 'conversation' (a plain open)
+ * accepts only settled work of another session, whose uncertain history is not this one's. */
 export function assertGenerationAvailable(
   tx: RuntimeTransaction,
   binding: RuntimeBinding,
   config: OpenConfig,
-  explicitFresh = false
+  fresh: 'explicit' | 'conversation' | false = false
 ): void {
   for (const sibling of tx.siblings()) {
     if (
@@ -104,12 +107,16 @@ export function assertGenerationAvailable(
       config.generation <= sibling.config.generation
     )
       throw new RuntimeOwnerError('conflict');
+    const unrelated =
+      (fresh === 'explicit' && sibling.sealed) ||
+      (fresh === 'conversation' &&
+        sibling.config?.sessionId !== config.sessionId &&
+        settledRuntimeWork(sibling));
     if (
       runtimeDigest(sibling.binding) !== runtimeDigest(binding) &&
       (sibling.phase !== 'closed' ||
         sibling.custody !== 'released' ||
-        ((sibling.control || sibling.inputs.some(activeInput)) &&
-          (!explicitFresh || !sibling.sealed)))
+        ((sibling.control || sibling.inputs.some(activeInput)) && !unrelated))
     )
       throw new RuntimeOwnerError('hold');
   }

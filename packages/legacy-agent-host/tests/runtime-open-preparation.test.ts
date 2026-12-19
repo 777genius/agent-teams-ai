@@ -1330,7 +1330,8 @@ test('initial release keeps unresolved durable work and orphan original activity
       row.custody = 'unknown';
     },
     (row) => {
-      row.inputs[0]!.phase = 'unknown';
+      // Only a confirmed close turns interrupted work into unknown history; a claim stays live.
+      row.inputs[0]!.phase = 'consumed';
     },
     (row) => {
       row.control = {

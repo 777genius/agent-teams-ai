@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { RuntimeOwnerError } from './contracts.js';
 import { normalizeBinding, runtimeDigest } from './identity.js';
 import { normalizeOpenConfig } from './sessionState.js';
+import { settledRuntimeWork } from './settledRuntimeInput.js';
 import { prepareSessionOpen, openFreshRuntimeMemberSession } from './prepareSessionOpen.js';
 import { registerMemberCheckWrap, runMemberCheck } from './memberCheckWrap.js';
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
@@ -350,16 +351,12 @@ export class RuntimeOpenPreparation {
         record.custody !== 'released' ||
         record.nativeReady ||
         (record.phase === 'closed' && !record.sealed) ||
-        record.control ||
+        !settledRuntimeWork(record) ||
         (record.phase === 'unopened' &&
           (record.config !== null ||
             record.openFingerprint !== null ||
             record.sessionRef !== undefined ||
             record.closeClaimed)) ||
-        record.inputs.some(
-          (input) => !['terminal', 'cancelled', 'rejected', 'not-sent'].includes(input.phase)
-        ) ||
-        record.interactions.some((interaction) => interaction.phase !== 'resolved') ||
         record.checkpoints?.some((checkpoint) => checkpoint.status === 'capturing')
       )
         held();

@@ -1,7 +1,7 @@
 import { readRuntimeAllocationOriginal } from '../runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
-import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
+import { settledRuntimeWork } from '../runtime/settledRuntimeInput.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
@@ -514,9 +514,7 @@ export function assertUnavailableRuntimeReleased(options: {
           if (
             row.phase !== 'closed' ||
             row.custody !== 'released' ||
-            row.control ||
-            row.inputs.some((input) => !settledRuntimeInput(input)) ||
-            row.interactions.some((item) => item.phase !== 'resolved') ||
+            !settledRuntimeWork(row) ||
             row.checkpoints?.some((checkpoint) => checkpoint.status === 'capturing')
           )
             throw new RuntimeOwnerError('hold');

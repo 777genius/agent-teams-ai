@@ -1,5 +1,5 @@
 import { teamRosterRevision } from '../team/rosterSchema.js';
-import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
+import { settledRuntimeWork } from '../runtime/settledRuntimeInput.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { memberBinding } from '../team/DeliveryRecovery.js';
 import { runtimeDigest } from '../runtime/identity.js';
@@ -86,11 +86,7 @@ export function assertRosterEditable(options: {
       if (attempt.claimed) throw new TeamOwnerError('hold');
       continue;
     }
-    if (
-      record.custody !== 'released' ||
-      record.inputs.some((input) => !settledRuntimeInput(input)) ||
-      record.interactions.some((item) => item.phase !== 'resolved')
-    )
+    if (record.custody !== 'released' || !settledRuntimeWork(record))
       throw new TeamOwnerError('hold');
     if (record.phase === 'closed') continue;
     if (
