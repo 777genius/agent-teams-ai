@@ -2683,6 +2683,32 @@ describe('teamSlice actions', () => {
     expect(updateTabLabel).toHaveBeenCalledWith('graph-tab', 'Northstar Graph');
   });
 
+  it('labels a host team tab with the summary name, not the technical id', async () => {
+    const store = createSliceStore();
+    const hostId = 'host-team:4900dab8-9f1f-5000-8000-000000000000';
+    const updateTabLabel = vi.fn();
+    store.setState({
+      getAllPaneTabs: vi.fn(() => [
+        createTestTab({ id: 'team-tab', type: 'team', teamName: hostId, label: hostId }),
+      ]),
+      updateTabLabel,
+      teamByName: { [hostId]: { teamName: hostId, displayName: 'zz-a2' } },
+    } as never);
+    hoisted.getData.mockResolvedValue({
+      teamName: hostId,
+      config: { name: hostId, members: [], projectPath: '/repo' },
+      tasks: [],
+      members: [],
+      messages: [],
+      kanbanState: { teamName: hostId, reviewers: [], tasks: {} },
+      processes: [],
+    });
+
+    await store.getState().selectTeam(hostId);
+
+    expect(updateTabLabel).toHaveBeenCalledWith('team-tab', 'zz-a2');
+  });
+
   it('clears stale selectedTeamData immediately when selecting an uncached team', async () => {
     const store = createSliceStore();
     const nextTeamData = createDeferredPromise<ReturnType<typeof createTeamSnapshot>>();

@@ -36,6 +36,7 @@ import {
   isOpenCodeRuntimeDeliveryHardUxFailure,
 } from '@renderer/utils/openCodeRuntimeDeliveryDiagnostics';
 import { normalizePath } from '@renderer/utils/pathNormalize';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import {
   buildTaskChangePresenceKey,
   buildTaskChangeRequestOptions,
@@ -2952,7 +2953,13 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         }
 
         // Sync tab label with the team's display name from config.
-        const displayName = committedTeamData.config.name || teamName;
+        // Host teams store their technical id as config.name; prefer the summary name then.
+        const configName = committedTeamData.config.name;
+        const displayName = resolveTeamDisplayName(
+          teamName,
+          configName !== teamName ? configName : undefined,
+          get().teamByName[teamName]?.displayName
+        );
         const allTabs = get().getAllPaneTabs();
         const relatedTabs = allTabs.filter(
           (tab) => (isOrdinaryTeamTab(tab) || tab.type === 'graph') && tab.teamName === teamName
