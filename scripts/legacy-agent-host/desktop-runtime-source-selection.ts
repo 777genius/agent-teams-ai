@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
-import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import { storedManagementCommandSchema, storedModelProbeCancellationSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { protectedRuntimeSourceFingerprint } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
@@ -113,6 +113,11 @@ async function managementRows(root: string) {
   for (const name of names.filter(value => /^[a-f0-9]{64}\.json$/.test(value))) {
     const { digest, ...body } = await readJson(join(directory, name), 4 * 1024 * 1024);
     assert.equal(digest, managementDigest(body));
+    // Like the Host store, a probe cancellation marker is not a management command.
+    if (body.kind === 'model.probe.cancelled') {
+      const marker = storedModelProbeCancellationSchema.parse(body);
+      assert.equal(name, managementDigest(marker.commandId) + '.json'); continue;
+    }
     const parsed = storedManagementCommandSchema.parse(body);
     assert.equal(name, managementDigest(parsed.commandId) + '.json'); selected.push(parsed);
   }
@@ -533,14 +538,20 @@ export async function runDesktopRuntimeSourceSelection(input: {
         await ui.click(selector, 'open original captured Team');
         await ui.click('button[aria-label^="lead,"]', 'open original lead thread');
       };
-      const readData = async (key: string) => {
-        const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
-        // Host Team views carry tasks; messages come from the ordinary messages page.
-        const page = record(await app!.call(`window.__TEST_retainedApi.teams.getMessagesPage(${literal(key)},{limit:100})`));
-        assert.ok(Array.isArray(data.tasks) && Array.isArray(page.messages));
-        assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
-        return { ...data, messages: page.messages } as Row;
-      };
+      const readData = (key: string) => poll(async () => {
+        try {
+          const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
+          // Host Team views carry tasks; messages come from the ordinary messages page.
+          const page = record(await app!.call(`window.__TEST_retainedApi.teams.getMessagesPage(${literal(key)},{limit:100})`));
+          assert.ok(Array.isArray(data.tasks) && Array.isArray(page.messages));
+          assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
+          return { ...data, messages: page.messages } as Row;
+        } catch (error) {
+          // A read that overlapped the Host's own post-Stop writes proves nothing; read again.
+          if (error instanceof Error && /^(?:Error: )?Host read crossed a mutation boundary$/.test(error.message)) return undefined;
+          throw error;
+        }
+      }, value => value !== undefined, 'original Team history read after its writes settle') as Promise<Row>;
       const prepareCreate = async (name: string) => {
         await openOriginalCreateForm(app!.cdp, ui, join(root, 'workspace'), name);
         assert.equal((await readdir(join(root, 'hoststore/teams'))).includes(name), false);
