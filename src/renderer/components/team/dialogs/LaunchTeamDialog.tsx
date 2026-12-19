@@ -1651,6 +1651,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 }
                 const nextChecks = updateProviderCheck(prepareChecksRef.current, plan.providerId, {
                   status,
+                  // Verified models still wait for the final result and its Host proof.
+                  refreshing: status === 'ready',
                   backendSummary: plan.backendSummary,
                   details,
                   supportDiagnostics: undefined,

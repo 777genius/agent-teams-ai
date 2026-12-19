@@ -170,7 +170,10 @@ import {
   storeShortLivedProviderPrepareModelResults,
 } from './providerPrepareShortLivedCache';
 import { getProvisioningModelIssue } from './provisioningModelIssues';
-import { alignProvisioningChecks } from './provisioningProviderChecks';
+import {
+  alignProvisioningChecks,
+  isProviderAuthorityRefreshing,
+} from './provisioningProviderChecks';
 import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProviderRuntimeSettingsDialog';
 import {
   deriveEffectiveProvisioningPrepareState,
@@ -1787,6 +1790,8 @@ export const CreateTeamDialog = ({
                     plan.providerId,
                     {
                       status,
+                      // Verified models still wait for the final result and its Host proof.
+                      refreshing: status === 'ready',
                       backendSummary: plan.backendSummary,
                       details,
                       supportDiagnostics: undefined,
@@ -2591,7 +2596,11 @@ export const CreateTeamDialog = ({
                 <CreateTeamPreparationStatus
                   canCreate={canCreate}
                   launchTeam={launchTeam}
-                  presentedPrepareState={presentedPrepareState}
+                  presentedPrepareState={
+                    isProviderAuthorityRefreshing(launchAuthorityBlockers, prepareChecks)
+                      ? 'loading'
+                      : presentedPrepareState
+                  }
                   effectivePrepare={effectivePrepare}
                   prepareChecks={prepareChecks}
                   prepareWarnings={prepareWarnings}
