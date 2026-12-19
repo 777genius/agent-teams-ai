@@ -227,6 +227,8 @@ export async function downloadV2SupportArchive(
     throw new Error('OpenCode V2 support archive length mismatch');
   }
   let bytes = 0;
+  // Progress reaches the renderer; report each whole percent once, not every chunk.
+  let reportedPercent = -1;
   const hash = createHash('sha256');
   const body = response.body;
   const input = Readable.from(
@@ -240,7 +242,11 @@ export async function downloadV2SupportArchive(
           if (bytes > descriptor.archive.bytes)
             throw new Error('OpenCode V2 support archive exceeds pinned length');
           hash.update(value);
-          progress(bytes, descriptor.archive.bytes);
+          const percent = Math.floor((bytes / descriptor.archive.bytes) * 100);
+          if (percent !== reportedPercent) {
+            reportedPercent = percent;
+            progress(bytes, descriptor.archive.bytes);
+          }
           yield value;
         }
       } finally {
