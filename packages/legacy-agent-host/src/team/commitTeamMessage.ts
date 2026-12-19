@@ -99,7 +99,12 @@ export function commitTeamMessage(
       ? policy.sendGroupMessage?.({ ...row, member: to })
       : receipt.crossTeam
         ? policy.sendCrossTeamMessage?.({ ...row, member: to })
-        : policy.sendMessage(actor, { ...row, member: to });
+        : policy.sendMessage(actor, {
+            ...row,
+            member: to,
+            // The accepted goal result is Host-authored; an earlier agent reply cannot replace it.
+            ...(receipt.goal?.kind === 'result' ? { exactIdentityOnly: true } : {}),
+          });
     if (!applied) throw new TeamOwnerError('hold');
     if (applied.messageId !== row.messageId || digest(applied.message) !== digest(row))
       throw new TeamOwnerError('hold');
