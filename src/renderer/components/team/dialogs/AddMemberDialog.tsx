@@ -239,7 +239,9 @@ export const AddMemberDialog = ({
         <DialogHeader>
           <DialogTitle>{t('memberDraft.addMembers.title')}</DialogTitle>
           <DialogDescription>
-            {t('memberDraft.addMembers.description', { teamName: teamLabel ?? displayName ?? teamName })}
+            {t('memberDraft.addMembers.description', {
+              teamName: teamLabel ?? displayName ?? teamName,
+            })}
           </DialogDescription>
         </DialogHeader>
 

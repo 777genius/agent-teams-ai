@@ -132,10 +132,10 @@ import {
   type ScheduledIdleHandle,
   scheduleIdle,
 } from './dialogIdleScheduling';
-import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
 import { LaunchAfterCreateControl } from './LaunchAfterCreateControl';
 import { getProviderLabel } from './launchTeamDialogHelpers';
+import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import {
   clearInheritedMemberModelsUnavailableForProvider,
   getDialogMemberModelIssues,

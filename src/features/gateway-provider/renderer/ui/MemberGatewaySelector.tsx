@@ -44,7 +44,7 @@ type GatewayErrorKind = 'authRejected' | 'unavailable' | 'staleSnapshot' | 'mess
 function classifyGatewayError(error: unknown): { kind: GatewayErrorKind; message: string } {
   const message = error instanceof Error ? error.message : String(error);
   if (/HTTP (401|403)/.test(message)) return { kind: 'authRejected', message };
-  if (/Stale Host product snapshot/.test(message)) return { kind: 'staleSnapshot', message };
+  if (message.includes('Stale Host product snapshot')) return { kind: 'staleSnapshot', message };
   if (/timed out|unreachable|HTTP 5\d\d/i.test(message)) return { kind: 'unavailable', message };
   return { kind: 'message', message };
 }

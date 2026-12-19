@@ -116,6 +116,7 @@ import {
 } from './launchTeamDialogHelpers';
 import { LaunchTeamPreparationStatus } from './LaunchTeamPreparationStatus';
 import { LaunchTeamProjectSelector } from './LaunchTeamProjectSelector';
+import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import {
   clearInheritedMemberModelsUnavailableForProvider,
   getDialogMemberModelIssues,
@@ -158,7 +159,6 @@ import {
   type ProvisioningProviderCheck,
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
-import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
 import { stoppedTeamScheduleSelection } from './stoppedTeamLaunch';
 import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
