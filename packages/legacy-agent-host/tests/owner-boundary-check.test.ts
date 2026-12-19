@@ -209,3 +209,56 @@ test('a verdict during which the process wrote an original is not kept', () => {
   assert.equal(owner.reads(), 2);
   owner.close();
 });
+
+test('a restore member preparation is not installed when its profile changed after an await', async (t) => {
+  const { prepareRuntimeSelectedMembers } = await import('../dist/composition/resolveRuntimeControlEntry.js');
+  const { PreparedRuntimeProfileIdentity } = await import('../dist/composition/PreparedRuntimeRecipeTemplates.js');
+  t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs', () => ({}));
+  const binding = { teamId: 'TEST-team', runId: 'TEST-run', memberId: 'TEST-member' };
+  for (const replaced of [false, true]) {
+    const profile = original();
+    let nested = 0,
+      installed = 0,
+      retained: (() => void) | undefined;
+    const team = { owner: {} };
+    const observation = {
+      team, binding, profile: {}, profilePairs: undefined, config: {}, delivery: {},
+      assertOriginal() {},
+      assertProfileIdentity: profile.physical,
+    };
+    const preparation = prepareRuntimeSelectedMembers({
+      team, teamId: binding.teamId, launchId: binding.runId, bindings: [binding],
+      rows: [{
+        observation,
+        async prepare(preparing: () => void) {
+          retained = preparing;
+          for (let index = 0; index < 20; index++) {
+            nested++;
+            preparing();
+          }
+          await new Promise((resolve) => setImmediate(resolve));
+          if (replaced) profile.replace();
+          preparing(); // Nested after the await: the closing check before install sees it.
+          return { binding };
+        },
+      }],
+      readQualified: () => undefined,
+      assertPreparationCurrent() {},
+      install: () => {
+        installed++;
+      },
+    } as never);
+    if (replaced) await assert.rejects(preparation, /replaced/);
+    else await preparation;
+    assert.equal(installed, replaced ? 0 : 1);
+    assert.equal(nested, 20);
+    // Physical reads: the entry check and the closing check before install.
+    assert.equal(profile.reads(), 2);
+    // A guard kept by the prepared member after the operation checks physically again.
+    if (!replaced) {
+      retained!();
+      assert.equal(profile.reads(), 3);
+    }
+    profile.close();
+  }
+});

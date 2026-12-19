@@ -4,6 +4,7 @@ import { managementValuesEqual } from '../management/identity.js';
 import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { normalizeBinding } from '../runtime/identity.js';
+import { boundaryCheck, withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 
 /** Existing original-generation selection and operator authority, shared by Runtime control routes. */
@@ -132,52 +133,58 @@ export async function prepareRuntimeSelectedMembers(options: {
   options.assertPreparationCurrent();
   const selected = selectRuntimePreparationRows(options),
     observations = selected.map((row) => row.observation);
-  const preparing = () => {
+  // One operation: physical at its entry and in the closing check before install; the member
+  // preparations it runs share its verdict in between (simple-owner-checks-plan.md).
+  const preparing = boundaryCheck(() => {
     options.assertPreparationCurrent();
     for (const observation of observations) observation.assertProfileIdentity();
-  };
-  preparing();
-  const pending = selected.map((row, index) => {
-    try {
-      const observation = observations[index]!,
-        prior = options.readQualified(observation.binding);
-      if (!prior) return row.prepare(preparing);
-      if (
-        prior.team.owner !== options.team.owner ||
-        !managementValuesEqual(prior.profile, { ...prior.profile, ...observation.profile }) ||
-        !managementValuesEqual(
-          { selection: readMemberProfileOriginal(prior).selection },
-          { selection: observation.selection }
-        ) ||
-        !managementValuesEqual(
-          { pairs: readMemberProfilePairs(prior) },
-          { pairs: observation.profilePairs }
-        )
-      )
-        return Promise.reject(new RuntimeOwnerError('hold'));
-      return Promise.resolve(prior);
-    } catch (error) {
-      return Promise.reject(error);
-    }
   });
-  const settled = await Promise.allSettled(pending);
-  preparing();
-  const entries = settled.map((result) => {
-    if (result.status === 'rejected') throw result.reason;
-    return result.value;
-  });
-  for (const entry of entries) readMemberProfilePairs(entry);
-  if (options.onPrepared) {
-    const result: unknown = options.onPrepared(entries);
-    if (result !== undefined) {
-      void Promise.resolve(result).catch(() => {});
-      throw new RuntimeOwnerError('hold');
-    }
+  try {
     preparing();
+    const pending = selected.map((row, index) => {
+      try {
+        const observation = observations[index]!,
+          prior = options.readQualified(observation.binding);
+        if (!prior) return row.prepare(preparing);
+        if (
+          prior.team.owner !== options.team.owner ||
+          !managementValuesEqual(prior.profile, { ...prior.profile, ...observation.profile }) ||
+          !managementValuesEqual(
+            { selection: readMemberProfileOriginal(prior).selection },
+            { selection: observation.selection }
+          ) ||
+          !managementValuesEqual(
+            { pairs: readMemberProfilePairs(prior) },
+            { pairs: observation.profilePairs }
+          )
+        )
+          return Promise.reject(new RuntimeOwnerError('hold'));
+        return Promise.resolve(prior);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    });
+    const settled = await Promise.allSettled(pending);
+    preparing();
+    const entries = settled.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
+    for (const entry of entries) readMemberProfilePairs(entry);
+    if (options.onPrepared) {
+      const result: unknown = options.onPrepared(entries);
+      if (result !== undefined) {
+        void Promise.resolve(result).catch(() => {});
+        throw new RuntimeOwnerError('hold');
+      }
+    }
+    withPhysicalChecks(preparing); // The closing check before install.
+    options.install(entries);
+    options.assertPreparationCurrent();
+    return { team: options.team, entries };
+  } finally {
+    preparing.end();
   }
-  options.install(entries);
-  options.assertPreparationCurrent();
-  return { team: options.team, entries };
 }
 
 /** Actual capture selection stays with its owner; this leaf only executes the supplied bounded resolver. */

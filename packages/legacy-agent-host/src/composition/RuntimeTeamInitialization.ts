@@ -2,6 +2,7 @@ import { observeRuntimeMemberMetadata, attachRuntimeSourceOriginal } from './obs
 export { observeRuntimeMemberMetadata } from './observeRuntimeMemberMetadata.js';
 import { runtimeAccountTemplateViewForCapture } from './runtimeAccountTemplateView.js';
 import { isDeepStrictEqual } from 'node:util';
+import { boundaryCheck, withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
@@ -272,63 +273,70 @@ export function createInitialRuntimePreparation(options: {
         )
           held();
       };
-      const preparing = () => {
+      // Physical on its first call and in every physical scope; the nested source and profile
+      // preparation ports compare only the enclosing operation verdict until it settles.
+      const preparing = boundaryCheck(() => {
         assertPreparationCurrent();
         observation.assertProfileIdentity();
         stable();
         sourceOriginal?.assertCurrent();
-      };
-      preparing();
-      const descriptors = [
-        observation.profilePairs?.baseConfigurationIdentity?.fingerprintKdf,
-        observation.profilePairs?.configurationIdentity?.fingerprintKdf,
-      ].filter((value): value is SecretFingerprintKdf => !!value);
-      if (descriptors.some((value) => !managementValuesEqual(value, descriptors[0]))) held();
-      const identity = options.captureFingerprintIdentity(descriptors[0]);
-      let processOrigin: ReturnType<NonNullable<RuntimeRecipeSources['preparedProcessOrigin']>>;
-      if (sourceOriginal && sourceOwner) {
-        const pending = (sourceOwner.prepareRecipeSelection ?? held()).call(
-          sourceOwner,
-          sourceOriginal,
-          preparing
-        );
-        try {
-          sourceGuard = (await pending.result).assertCurrent;
-        } finally {
-          if (!(await pending.settlement).confirmed) held();
+      }, assertPreparationCurrent);
+      try {
+        preparing();
+        const descriptors = [
+          observation.profilePairs?.baseConfigurationIdentity?.fingerprintKdf,
+          observation.profilePairs?.configurationIdentity?.fingerprintKdf,
+        ].filter((value): value is SecretFingerprintKdf => !!value);
+        if (descriptors.some((value) => !managementValuesEqual(value, descriptors[0]))) held();
+        const identity = options.captureFingerprintIdentity(descriptors[0]);
+        let processOrigin: ReturnType<NonNullable<RuntimeRecipeSources['preparedProcessOrigin']>>;
+        if (sourceOriginal && sourceOwner) {
+          const pending = (sourceOwner.prepareRecipeSelection ?? held()).call(
+            sourceOwner,
+            sourceOriginal,
+            preparing
+          );
+          try {
+            sourceGuard = (await pending.result).assertCurrent;
+          } finally {
+            if (!(await pending.settlement).confirmed) held();
+          }
+          // The settled source preparation is an observed effect: check after it physically.
+          withPhysicalChecks(preparing);
+          const resolved = (sourceOwner.resolvePreparedRecipe ?? held()).call(
+            sourceOwner,
+            sourceOriginal,
+            base
+          );
+          if (!managementValuesEqual(resolved, base)) held();
+          processOrigin = (sourceOwner.preparedProcessOrigin ?? held()).call(
+            sourceOwner,
+            sourceOriginal,
+            base
+          );
+        }
+        const entry = await qualifyMemberObservation({
+          observation,
+          baseProfile: base,
+          identity,
+          assertStableOriginal: stable,
+          assertPreparationCurrent: preparing,
+          readOriginal,
+        });
+        entry.readProcessOrigin = () => {
+          entry.baseProfileIdentity.assertCurrent();
+          stable();
+          return processOrigin;
+        };
+        if (options.profile.runtime?.initialModelAdmissions?.length) {
+          const admission = captureInitialRuntimeMemberAdmission(options.profile, entry, stable);
+          if (admission) entry.initialModelAdmission = admission;
         }
         preparing();
-        const resolved = (sourceOwner.resolvePreparedRecipe ?? held()).call(
-          sourceOwner,
-          sourceOriginal,
-          base
-        );
-        if (!managementValuesEqual(resolved, base)) held();
-        processOrigin = (sourceOwner.preparedProcessOrigin ?? held()).call(
-          sourceOwner,
-          sourceOriginal,
-          base
-        );
+        return entry;
+      } finally {
+        preparing.end();
       }
-      const entry = await qualifyMemberObservation({
-        observation,
-        baseProfile: base,
-        identity,
-        assertStableOriginal: stable,
-        assertPreparationCurrent: preparing,
-        readOriginal,
-      });
-      entry.readProcessOrigin = () => {
-        entry.baseProfileIdentity.assertCurrent();
-        stable();
-        return processOrigin;
-      };
-      if (options.profile.runtime?.initialModelAdmissions?.length) {
-        const admission = captureInitialRuntimeMemberAdmission(options.profile, entry, stable);
-        if (admission) entry.initialModelAdmission = admission;
-      }
-      preparing();
-      return entry;
     },
   };
 }

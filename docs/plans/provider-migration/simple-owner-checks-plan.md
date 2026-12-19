@@ -78,6 +78,12 @@ Effect sites whose closing check runs in a physical scope (census for Create and
 - `prepareRuntimeOpenCodeMember`: returned `assertCurrent` and `open` (claim and allocation start),
   as before. The preparation ends its guards when it settles, so the allocation after its first
   await and the running member check physically, as on the base.
+- Runtime control-entry preparation (`prepareRuntimeSelectedMembers`, restore and open of a
+  selected member): entry check, the check after a settled source preparation and the closing check
+  before install are physical; the member profile checks of the initial preparation between them
+  share the operation verdict. Both guards end when the operation settles, so the claim and
+  `assertRestorePublication` that follow check physically. One V2 restore on fsn1: Team locks
+  765 -> 550.
 
 Not on the Create/Add paths: `OpenCodeV2CredentialScope.publish` (Settings connect only), which
 keeps its own fenced closing check. Other effects in these preparations check their own file
