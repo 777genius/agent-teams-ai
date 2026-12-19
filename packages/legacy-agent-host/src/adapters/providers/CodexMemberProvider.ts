@@ -4,7 +4,7 @@ import { managementDigest } from '../../management/identity.js';
 import { NATIVE_IMAGE_MIME_TYPES } from '../../attachments/mimeTypes.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { qualifiedCodexProtocolRevision } from '../../composition/runtimeSourceQualification.js';
-import { codexMcpPolicy } from './codexMcpPolicy.js';
+import { codexIsolatedMcpPolicyArgs, codexMcpPolicy } from './codexMcpPolicy.js';
 import {
   capturedNativeProcessFactory,
   capturedRuntimeTransportCurrent,
@@ -16,7 +16,6 @@ import { initialContextDigest } from '../../team-launch/context.js';
 import {
   codexModelOptionArgs,
   captureCodexExtraArgs,
-  codexMcpPolicyArgs,
   createCodexDriverFactory,
 } from '@agent-teams/provider-implementations/codex';
 
@@ -69,7 +68,7 @@ export function codexLaunchArguments(context: MemberProviderContext): string[] {
         : {}
     ),
     ...(context.profile.provider === 'codex' && context.profile.capturedMcpServers !== undefined
-      ? codexMcpPolicyArgs(codexMcpPolicy(context.profile, context.endpoint, required)!)
+      ? codexIsolatedMcpPolicyArgs(codexMcpPolicy(context.profile, context.endpoint, required)!)
       : []),
     ...Object.entries(
       context.profile.provider === 'codex' && context.profile.capturedMcpServers !== undefined

@@ -41,6 +41,9 @@ class ControlledChild extends ChildProcess {
   required: string[] = [];
   mcpConfiguration: Record<string, unknown> | undefined;
   unexpectedMcp = false;
+  /** Pinned 0.162 starts MCP servers bundled by installed plugins unless plugins are off. */
+  pluginMcp: 'none' | 'auth-required' | 'with-tools' = 'none';
+  pluginsDisabled = false;
   failInitialize = false;
   startupStderr = '';
   protocolRevision: CodexMemberProfile['protocolRevision'] = '0.162.0';
@@ -122,6 +125,20 @@ class ControlledChild extends ChildProcess {
                   resources: [],
                   resourceTemplates: [],
                   tools: {},
+                });
+              if (this.pluginMcp !== 'none' && !this.pluginsDisabled)
+                rows.push({
+                  name: 'TEST-plugin-bundled',
+                  authStatus: 'unknown',
+                  runtimeStatus:
+                    this.pluginMcp === 'with-tools' ? 'connected' : 'authenticationRequired',
+                  toolsError: null,
+                  resources: [],
+                  resourceTemplates: [],
+                  tools:
+                    this.pluginMcp === 'with-tools'
+                      ? { 'TEST-plugin-tool': { name: 'TEST-plugin-tool', inputSchema: {} } }
+                      : {},
                 });
             }
           }
@@ -332,6 +349,7 @@ function fixture(
     launch(request) {
       assert.ok(!sealed && allocate);
       launches.push(request);
+      child.pluginsDisabled = request.args.includes('features.plugins=false');
       running = true;
       return child;
     },
@@ -972,6 +990,28 @@ test('captured appOnly launches veto original plugin names and exact native gate
     false
   );
   await rejected.provider.cleanup();
+});
+test('captured policy launches keep plugin-bundled MCP servers off and stay fail-closed if one appears', async () => {
+  const f = fixture({
+    capturedMcpServers: {},
+    capturedMcpCatalog: policyCatalog,
+    readCatalog: async () => policyCatalog,
+  });
+  f.child.pluginMcp = 'auth-required';
+  const opened = await f.provider.factory.open(f.context.request);
+  try {
+    assert(f.launches[0]!.args.includes('features.plugins=false'));
+    assert((await opened.driver.checkReadiness()).ok);
+    // Native ignoring the flag must not widen the surface, with or without plugin tools.
+    f.child.pluginsDisabled = false;
+    assert.equal((await opened.driver.checkReadiness()).ok, false);
+    f.child.pluginMcp = 'with-tools';
+    assert.equal((await opened.driver.checkReadiness()).ok, false);
+    assert.equal(f.child.turns, 0);
+  } finally {
+    await opened.driver.close();
+    await f.provider.cleanup();
+  }
 });
 test('changed original native census refuses before app-server allocation and without a thread', async () => {
   const f = fixture({

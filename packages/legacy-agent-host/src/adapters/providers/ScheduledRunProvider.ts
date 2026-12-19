@@ -2,7 +2,6 @@ import { createClaudeDriverFactory } from '@agent-teams/provider-implementations
 import { isDeepStrictEqual } from 'node:util';
 import {
   captureCodexExtraArgs,
-  codexMcpPolicyArgs,
   createCodexDriverFactory,
 } from '@agent-teams/provider-implementations/codex';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
@@ -10,7 +9,7 @@ import { capturedMcpServersSchema } from '../../mcp-catalog/capturedServer.js';
 import { capturedNativeProcessFactory, capturedRuntimeTransportCurrent, capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
 import { ClaudeSubagentLogProjection } from './ClaudeSubagentLogProjection.js';
 import { codexByteTransport } from './codexByteTransport.js';
-import { codexExternalMcpPolicy } from './codexMcpPolicy.js';
+import { codexExternalMcpPolicy, codexIsolatedMcpPolicyArgs } from './codexMcpPolicy.js';
 import { observeMemberProcessStderr } from './observeMemberProcessStderr.js';
 import { readCodexMcpCatalog } from './readCodexMcpCatalog.js';
 import { captureRuntimeMcp } from '../../composition/captureRuntimeMcp.js';
@@ -463,7 +462,7 @@ export function createScheduledRunProvider(
         if (!selected(value)) return undefined;
         allocated = true;
         const args = [
-          ...(policy ? codexMcpPolicyArgs(policy) : []),
+          ...(policy ? codexIsolatedMcpPolicyArgs(policy) : []),
           'app-server',
           '--listen',
           'stdio://',
