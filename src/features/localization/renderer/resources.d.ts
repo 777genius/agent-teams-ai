@@ -2921,7 +2921,10 @@ export default interface Resources {
       }
     },
     "getTok": {
+      "connect": "Use your Agent Teams AI subscription",
+      "connected": "Connected to Agent Teams AI",
       "remainingAllowance": "{{remaining}} {{unit}} remaining",
+      "signIn": "Sign in",
       "unlimitedAllowance": "Unlimited {{unit}}"
     },
     "notificationTriggers": {

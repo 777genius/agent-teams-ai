@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "உங்கள் Agent Teams AI சந்தாவைப் பயன்படுத்தவும்",
+    "connected": "Agent Teams AI உடன் இணைக்கப்பட்டது",
     "remainingAllowance": "{{remaining}} {{unit}} மீதமுள்ளது",
+    "signIn": "உள்நுழை",
     "unlimitedAllowance": "வரம்பற்ற {{unit}}"
   },
   "tabs": {

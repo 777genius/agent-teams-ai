@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "از اشتراک Agent Teams AI خود استفاده کنید",
+    "connected": "متصل به Agent Teams AI",
     "remainingAllowance": "{{remaining}} {{unit}} باقی مانده",
+    "signIn": "ورود",
     "unlimitedAllowance": "{{unit}} نامحدود"
   },
   "tabs": {

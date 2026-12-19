@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Используйте подписку Agent Teams AI",
+    "connected": "Подключено к Agent Teams AI",
     "remainingAllowance": "Осталось {{remaining}} {{unit}}",
+    "signIn": "Войти",
     "unlimitedAllowance": "Без ограничений: {{unit}}"
   },
   "tabs": {

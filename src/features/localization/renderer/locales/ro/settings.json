@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Folosește abonamentul Agent Teams AI",
+    "connected": "Conectat la Agent Teams AI",
     "remainingAllowance": "Au rămas {{remaining}} {{unit}}",
+    "signIn": "Conectează-te",
     "unlimitedAllowance": "{{unit}} fără limită"
   },
   "tabs": {

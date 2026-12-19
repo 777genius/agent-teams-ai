@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "使用你的 Agent Teams AI 訂閱",
+    "connected": "已連線到 Agent Teams AI",
     "remainingAllowance": "剩餘 {{remaining}} {{unit}}",
+    "signIn": "登入",
     "unlimitedAllowance": "{{unit}} 無限制"
   },
   "tabs": {

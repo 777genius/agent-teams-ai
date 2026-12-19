@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { createNativeClient } from '@get-tok/native-client';
+import { createNativeClient, NativeClientError } from '@get-tok/native-client';
 import { withFileLock } from '@main/services/team/fileLock';
 import { validateTeamMemberNameFormat } from '@shared/utils/teamMemberName';
 
@@ -188,13 +188,23 @@ export function setupGetTokNativeRuntime(options: {
     )
       throw new Error('Agent Teams AI subscription requires the trusted Desktop document.');
   };
+  // Library errors name the upstream service; the renderer only shows our wording.
+  const handle: IpcMain['handle'] = (channel, listener) =>
+    options.ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+      try {
+        return await listener(event, ...args);
+      } catch (error) {
+        if (!(error instanceof NativeClientError)) throw error;
+        throw new Error(`Agent Teams AI subscription request failed: ${error.reason}`);
+      }
+    });
   const requireRendererController = async (event: IpcMainInvokeEvent) => {
     assertRenderer(event);
     const connection = await requireController();
     assertRenderer(event);
     return connection;
   };
-  options.ipcMain.handle(GETTOK_CHANNELS.snapshot, async (event) => {
+  handle(GETTOK_CHANNELS.snapshot, async (event) => {
     assertRenderer(event);
     await ready?.catch(() => undefined);
     assertRenderer(event);
@@ -222,7 +232,7 @@ export function setupGetTokNativeRuntime(options: {
     sender.on('did-start-navigation', navigate);
     return release;
   };
-  options.ipcMain.handle(GETTOK_CHANNELS.signIn, async (event) => {
+  handle(GETTOK_CHANNELS.signIn, async (event) => {
     assertRenderer(event);
     // Capture the requesting document before restore yields to navigation or reload.
     const owner = ownAttempt(event.sender);
@@ -236,22 +246,22 @@ export function setupGetTokNativeRuntime(options: {
       throw error;
     }
   });
-  options.ipcMain.handle(GETTOK_CHANNELS.cancel, async (event) =>
+  handle(GETTOK_CHANNELS.cancel, async (event) =>
     (await requireRendererController(event)).cancelSignIn()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (event, expectedAccountId: unknown) => {
+  handle(GETTOK_CHANNELS.disconnect, async (event, expectedAccountId: unknown) => {
     assertRenderer(event);
     if (typeof expectedAccountId !== 'string')
       throw new Error('Select the Agent Teams AI account to disconnect.');
     return (await requireRendererController(event)).disconnect(expectedAccountId);
   });
-  options.ipcMain.handle(GETTOK_CHANNELS.refresh, async (event) =>
+  handle(GETTOK_CHANNELS.refresh, async (event) =>
     (await requireRendererController(event)).refresh()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.portal, async (event, value: unknown) =>
+  handle(GETTOK_CHANNELS.portal, async (event, value: unknown) =>
     (await requireRendererController(event)).openPortal(portalUpgradeUrl(value))
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
+  handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
     assertRenderer(event);
     const request = recipientRequest(value);
     // Preserve both document and original Host selection authority across every

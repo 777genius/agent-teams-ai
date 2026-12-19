@@ -99,19 +99,37 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
     );
   }
   const connected = snapshot.phase === 'connected';
+  // One status line; the connected card adds the plan and its allowance below it.
+  const headline = connected
+    ? [
+        t('getTok.connected'),
+        snapshot.status?.subscription ? view.title : view.stale ? 'last known' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : snapshot.phase === 'disconnected'
+      ? t('getTok.connect')
+      : view.detail;
   return (
     <section
       aria-label="Agent Teams AI subscription"
-      className="rounded-lg border border-border bg-surface-raised p-4"
+      className="flex items-start gap-3 rounded-lg border border-border bg-surface-raised p-4"
       data-testid="gettok-subscription-card"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <AppLogo size={36} className="shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0" aria-live="polite" aria-atomic="true">
-          <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-            <AppLogo size={20} className="shrink-0" />
-            <span className="truncate">{view.title}</span>
-          </h3>
-          <p className="mt-1 text-sm text-text-secondary">{view.detail}</p>
+          <p className="text-sm font-medium text-text" data-testid="gettok-subscription-headline">
+            {headline}
+          </p>
+          {connected && (
+            <p
+              className="mt-1 text-sm text-text-secondary"
+              data-testid="gettok-subscription-detail"
+            >
+              {view.detail}
+            </p>
+          )}
           {snapshot.accountId && (
             <p className="mt-1 text-xs text-text-muted">
               Agent Teams AI account {snapshot.accountId}
@@ -164,7 +182,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
               disabled={snapshot.phase === 'unavailable' || snapshot.phase === 'revocation_pending'}
               onClick={() => perform(actions.onSignIn)}
             >
-              Sign in to Agent Teams AI
+              {t('getTok.signIn')}
             </Button>
           )}
           {snapshot.phase === 'revocation_pending' && (

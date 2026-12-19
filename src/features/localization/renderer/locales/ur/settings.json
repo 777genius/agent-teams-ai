@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "اپنی Agent Teams AI سبسکرپشن استعمال کریں",
+    "connected": "Agent Teams AI سے منسلک",
     "remainingAllowance": "{{remaining}} {{unit}} باقی",
+    "signIn": "سائن ان کریں",
     "unlimitedAllowance": "لامحدود {{unit}}"
   },
   "tabs": {

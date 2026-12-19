@@ -943,12 +943,13 @@ for (const scenario of [
     const paragraph = { first: () => paragraph, textContent: async () => detail() };
     const heading = {
       textContent: async () =>
-        `Fixture plan${scenario === 'stale-card-freshness' && reads === 4 ? ' · last known' : ''}`,
+        `Connected to Agent Teams AI · Fixture plan${scenario === 'stale-card-freshness' && reads === 4 ? ' · last known' : ''}`,
     };
     const card = {
       count: async () => 1,
       first: () => card,
-      locator: (selector: string) => (selector === 'h3' ? heading : paragraph),
+      locator: (selector: string) =>
+        selector === '[data-testid="gettok-subscription-headline"]' ? heading : paragraph,
       getByRole: () => ({
         click: async () => {
           refreshClicked = true;

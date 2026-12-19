@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Gunakan langganan Agent Teams AI anda",
+    "connected": "Disambungkan ke Agent Teams AI",
     "remainingAllowance": "Baki {{remaining}} {{unit}}",
+    "signIn": "Log masuk",
     "unlimitedAllowance": "{{unit}} tanpa had"
   },
   "tabs": {
