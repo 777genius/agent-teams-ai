@@ -275,6 +275,29 @@ describe('logical Host runtime controls retain original physical histories', () 
     expect(f.events.some(event => event.startsWith('runtime.stop:'))).toBe(false);
   });
 
+  it('reads a Host-failed launch with nothing attached as offline instead of failing every team', async () => {
+    const f = fixture();
+    const standalone: BackendConnectionSnapshot['bindings'][number] = {
+      handle: { handleId: 'TEST-other' }, label: 'TEST other', members: [],
+      ownerResourceRef: 'TEST-other-owner', teamResourceRef: 'TEST-other-ref',
+    };
+    f.bindings.push(standalone);
+    f.launches.set('TEST-other', { ...f.launches.get(f.children[1])!, launchId: 'TEST-launch-other' });
+    f.sessions.set('TEST-other', structuredClone(f.sessions.get(f.children[1])!));
+    // Readiness failed: the Host settled the lead as failed while its session custody is unsettled.
+    for (const id of f.children) {
+      const launch = f.launches.get(id)!;
+      Object.assign(launch, { status: 'failed', ready: 0 });
+      Object.assign(launch.members[0], { status: 'failed', usable: false, nativeReady: false, reason: 'stopped' });
+      Object.assign(f.sessions.get(id)!, { attached: false, custody: 'owned', sealed: true, phase: 'closing' });
+    }
+    expect(await f.api.processAlive(f.key)).toBe(false);
+    expect(await f.api.aliveList()).toEqual([hostTeamSelectionKey('TEST-other')]);
+    // A non-failed launch with the same unsettled custody stays unknown.
+    f.launches.get(f.children[0])!.status = 'pending';
+    await expect(f.api.aliveList()).rejects.toThrow('Host runtime state unavailable (not-dispatched)');
+  });
+
   it('does not report unknown custody or an unproven absent root runtime as offline', async () => {
     const f = fixture();
     for (const session of f.sessions.values()) Object.assign(session, { attached: false, custody: 'unknown' });

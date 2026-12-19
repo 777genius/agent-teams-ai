@@ -30,6 +30,8 @@ export function projectHostProvisioningProgress(
   const failed = members.filter(
     (member) => member.status === 'failed' && !isExplicitlyStoppedHostMember(member)
   );
+  // The Host's closed launch reason codes only: no paths, native output or secrets.
+  const failedReasons = [...new Set(failed.map((member) => member.reason))].join(', ');
   const stopped = isExplicitlyStoppedHostLaunch(launch);
   const human = members.some((member) => member.status === 'pending-human');
   const pending = members.some((member) =>
@@ -73,7 +75,7 @@ export function projectHostProvisioningProgress(
         : partialFailure
           ? 'Some team members failed; other members are still starting.'
           : failed.length
-            ? 'Some team members failed to start.'
+            ? `Some team members failed to start (${failedReasons}).`
             : ready
               ? 'Team is ready.'
               : human

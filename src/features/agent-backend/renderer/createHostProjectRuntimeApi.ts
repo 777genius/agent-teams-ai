@@ -102,7 +102,14 @@ export function createHostProjectRuntimeApi(options: {
   }
   function alive(states: (HostTeamRuntimeState | null)[]): boolean {
     if (states.some((state) => state?.alive === true)) return true;
-    if (states.some((state) => state?.alive === undefined && state !== null)) throw unavailable();
+    // The Host's own failed aggregate has no usable member. With nothing attached it is not
+    // running, so it reads as offline (relaunchable) instead of failing every team's status.
+    if (
+      states.some(
+        (state) => state?.alive === undefined && state !== null && state.launch.status !== 'failed'
+      )
+    )
+      throw unavailable();
     return false;
   }
   return {
