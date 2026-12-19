@@ -35,6 +35,7 @@ function fixture(t: TestContext) {
     ],
     grants: [
       { principalId: 'human', memberName: 'user', permissions: ['read', 'message.write', 'admin'] },
+      { principalId: 'native-lead', memberName: 'team-lead', permissions: ['read', 'message.write'] },
     ],
   });
   return { owner, store, human: owner.connect('human') };
