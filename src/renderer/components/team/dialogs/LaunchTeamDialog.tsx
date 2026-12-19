@@ -3069,13 +3069,15 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   providerIds={selectedMemberProviders}
                   label="Selected providers"
                   layout="stacked"
-                  // A ready check being re-verified stays "checking", not a failed status.
+                  // A pending owner read or form hydration precedes the preflight; until it
+                  // settles, and while a ready check is re-verified, a provider is "checking".
                   forceLoadingProviderIds={[
                     ...optionalPreflight.getPendingProviderPreflightIds(
                       prepareState,
                       selectedMemberProviders,
                       prepareChecks,
-                      resumeSource.canFreshPreflight && launchPreflightSelectionReady
+                      (resumeSource.canFreshPreflight || resume.plan === 'pending') &&
+                        (launchPreflightSelectionReady || ownerHydrationPending)
                     ),
                     ...prepareChecks.flatMap((check) =>
                       check.refreshing ? [check.providerId] : []
