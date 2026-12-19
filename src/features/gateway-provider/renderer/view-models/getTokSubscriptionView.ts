@@ -61,14 +61,14 @@ export function getTokSubscriptionView(
     Date.parse(window.startsAt) === Date.parse(plan.startsAt) &&
     Date.parse(window.endsAt) === Date.parse(plan.endsAt)
   );
-  let title = plan?.planName ?? 'GetTok';
-  let detail = 'Use your GetTok subscription in Agent Teams';
+  let title = plan?.planName ?? 'Agent Teams AI subscription';
+  let detail = 'Use your Agent Teams AI subscription';
   if (snapshot.phase === 'authorizing') detail = 'Finish signing in in your browser';
-  else if (snapshot.phase === 'reauth_required') detail = 'Sign in again to continue using GetTok';
+  else if (snapshot.phase === 'reauth_required') detail = 'Sign in again to continue using your Agent Teams AI subscription';
   else if (snapshot.phase === 'revocation_pending')
-    detail = 'Disconnecting GetTok; new launches are paused';
+    detail = 'Disconnecting Agent Teams AI subscription; new launches are paused';
   else if (snapshot.phase === 'unavailable')
-    detail = snapshot.message ?? 'GetTok is unavailable in this build';
+    detail = snapshot.message ?? 'Agent Teams AI subscription is unavailable in this build';
   else if (snapshot.phase === 'connected') {
     if (!plan) detail = 'No active subscription';
     else if (!valid) detail = 'Subscription status unavailable';

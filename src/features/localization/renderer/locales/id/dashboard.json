@@ -304,7 +304,7 @@
       "label": "Sumber penggunaan",
       "all": "Semua",
       "other": "Lainnya",
-      "getTokHistory": "Riwayat GetTok dapat berubah setelah penyelesaian tertunda. Kuota langganan yang tersedia ditampilkan di kartu GetTok."
+      "getTokHistory": "Riwayat Agent Teams AI dapat berubah setelah penyelesaian tertunda. Kuota langganan yang tersedia ditampilkan di kartu Agent Teams AI."
     },
     "title": "Pemakaian",
     "gateway": {

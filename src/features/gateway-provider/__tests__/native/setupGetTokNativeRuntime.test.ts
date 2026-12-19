@@ -175,7 +175,7 @@ describe('GetTok initiating renderer ownership', () => {
         subscriptionId: '10',
         runtimeId: 'opencode',
       })
-    ).rejects.toThrow('Invalid GetTok participant.');
+    ).rejects.toThrow('Invalid Agent Teams AI subscription participant.');
     expect(f.client.models).toHaveBeenCalledTimes(startupModelReads);
     expect(f.client.ensureRecipient).not.toHaveBeenCalled();
   });
@@ -196,7 +196,7 @@ describe('GetTok initiating renderer ownership', () => {
         subscriptionId: '10',
         runtimeId: 'opencode',
       })
-    ).rejects.toThrow('Invalid GetTok participant.');
+    ).rejects.toThrow('Invalid Agent Teams AI subscription participant.');
     expect(resolveTeamName).toHaveBeenCalledOnce();
     expect(f.client.models).toHaveBeenCalledTimes(startupModelReads);
     expect(f.client.ensureRecipient).not.toHaveBeenCalled();
@@ -323,7 +323,7 @@ describe('GetTok initiating renderer ownership', () => {
         Promise.resolve().then(() =>
           f.invoke(GETTOK_CHANNELS.recipient, { ...request, memberName })
         )
-      ).rejects.toThrow('Invalid GetTok participant');
+      ).rejects.toThrow('Invalid Agent Teams AI subscription participant');
     }
     expect(ensure).toHaveBeenCalledOnce();
   });
@@ -471,7 +471,7 @@ describe('GetTok initiating renderer ownership', () => {
     await snapshot;
     expect(f.publish).not.toHaveBeenCalled();
     const start = vi.spyOn(GetTokConnectionController.prototype, 'start');
-    await expect(f.invoke(GETTOK_CHANNELS.refresh)).rejects.toThrow('GetTok');
+    await expect(f.invoke(GETTOK_CHANNELS.refresh)).rejects.toThrow('Agent Teams AI subscription');
     expect(start).not.toHaveBeenCalled();
     expect(f.client.begin).not.toHaveBeenCalled();
   });

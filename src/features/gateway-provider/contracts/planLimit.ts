@@ -19,9 +19,12 @@ const MAX_SUMMARY_LINK_CHARS = 280;
 
 // Text patterns run on whitespace-collapsed text, so every quantified run is bounded.
 const WINDOW_PHRASE = /\b(daily|weekly|monthly) usage limit exceeded\b/i;
-/** Our own summary, so an already normalized advisory parses back to the same facts. */
+/**
+ * Our own summary, so an already normalized advisory parses back to the same facts.
+ * Diagnostics written by earlier builds still start with "GetTok".
+ */
 const SUMMARY_PHRASE =
-  /\bGetTok (?:(.{1,80}?) )?plan: (?:(daily|weekly|monthly) )?usage limit exceeded\b/;
+  /\b(?:Agent Teams AI|GetTok) (?:(.{1,80}?) )?plan: (?:(daily|weekly|monthly) )?usage limit exceeded\b/;
 /** GetTok's message: "Your Lite plan reached its limit: ...". */
 const GATEWAY_PLAN_PHRASE = /\bYour (.{1,80}?) plan reached its\b/;
 const GETTOK_UPGRADE_PATH = '/subscriptions';
@@ -295,11 +298,11 @@ export function formatGetTokPlanLimitSummary(
   limit: RuntimePlanLimit,
   options: { link?: boolean } = {}
 ): string {
-  const plan = limit.planName ? `GetTok ${limit.planName} plan` : 'GetTok plan';
+  const plan = limit.planName ? `Agent Teams AI ${limit.planName} plan` : 'Agent Teams AI plan';
   const window = limit.window ? `${WINDOW_WORDING[limit.window]} ` : '';
   const link =
     options.link !== false && limit.upgradeUrl && limit.upgradeUrl.length <= MAX_SUMMARY_LINK_CHARS
       ? `: ${limit.upgradeUrl}`
       : '.';
-  return `${plan}: ${window}usage limit exceeded.${blockEndSentence(limit)} Upgrade the plan in GetTok to continue${link}`;
+  return `${plan}: ${window}usage limit exceeded.${blockEndSentence(limit)} Upgrade your Agent Teams AI subscription to continue${link}`;
 }

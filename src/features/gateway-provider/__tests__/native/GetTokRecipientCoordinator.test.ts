@@ -233,7 +233,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
         teamName: binding.teamName,
         memberName: binding.memberName,
       })
-    ).rejects.toThrow('An exact GetTok binding receipt is required to unbind.');
+    ).rejects.toThrow('An exact Agent Teams AI subscription binding receipt is required to unbind.');
     expect(await f.gateway.listGatewayBindings(binding.teamName)).toHaveLength(1);
 
     await f.gateway.unbindGatewayMember({
@@ -466,7 +466,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
       return catalog.promise;
     });
     const pending = f.coordinator.ensure(request);
-    const rejected = expect(pending).rejects.toThrow('GetTok account changed during setup.');
+    const rejected = expect(pending).rejects.toThrow('Agent Teams AI account changed during setup.');
     await entered.promise;
     await f.controller.disconnect('1');
     catalog.resolve({
@@ -499,7 +499,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
       });
       return catalog;
     });
-    await expect(f.coordinator.ensure(request)).rejects.toThrow('GetTok account changed');
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('Agent Teams AI account changed');
     expect(f.client.ensureRecipient).not.toHaveBeenCalled();
     expect((await f.store.read()).recipients).toEqual({});
     await f.store.mutate((local) => {
@@ -1026,7 +1026,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
       return credential;
     });
     const cleanup = f.coordinator.retireUnused();
-    const rejected = expect(cleanup).rejects.toThrow('GetTok account changed during setup.');
+    const rejected = expect(cleanup).rejects.toThrow('Agent Teams AI account changed during setup.');
     await entered.promise;
     f.client.revoke.mockRejectedValueOnce(new Error('synthetic withdrawal unavailable'));
     await f.controller.disconnect('1');

@@ -53,7 +53,7 @@ function retireUnusedInBackground(context: RefreshContext, generation: number): 
     })
     .catch(() => {
       if (current() && !context.state.withdrawalNeedsAction)
-        context.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
+        context.publish({ message: 'Agent Teams AI subscription participant cleanup is pending and will be retried.' });
     })
     .finally(() => {
       if (context.getRecipientCleanup() === cleanup) context.setRecipientCleanup(undefined);
@@ -150,7 +150,7 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
     ]);
     await context.assertCurrent(grantId, generation);
     if (status.accountId !== token.connection.accountId || status.grantId !== grantId)
-      throw new Error('GetTok status ownership changed.');
+      throw new Error('Agent Teams AI subscription status ownership changed.');
     context.state.observedRefresh = undefined;
     context.state.enrollmentHeld = false;
     context.state.deniedGrant = undefined;
@@ -230,8 +230,8 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
         message: context.state.withdrawalNeedsAction
           ? getTokWithdrawalMessage(true)
           : context.snapshot().status
-            ? 'Could not update GetTok. The last known status is shown.'
-            : 'Could not load GetTok status. Refresh to retry.',
+            ? 'Could not update Agent Teams AI subscription. The last known status is shown.'
+            : 'Could not load Agent Teams AI subscription status. Refresh to retry.',
       });
     }
   } finally {

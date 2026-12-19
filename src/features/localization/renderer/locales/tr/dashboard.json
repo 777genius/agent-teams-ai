@@ -304,7 +304,7 @@
       "label": "Kullanım kaynağı",
       "all": "Tümü",
       "other": "Diğer",
-      "getTokHistory": "GetTok geçmişi gecikmeli hesaplaşma sonrasında değişebilir. Kullanılabilir abonelik kotası GetTok kartında gösterilir."
+      "getTokHistory": "Agent Teams AI geçmişi gecikmeli hesaplaşma sonrasında değişebilir. Kullanılabilir abonelik kotası Agent Teams AI kartında gösterilir."
     },
     "title": "Kullanım",
     "gateway": {

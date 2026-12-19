@@ -14,6 +14,10 @@ import type {
 import type { GetTokConnectionController } from './GetTokConnectionController';
 import type { createNativeClient, NativeRecipientResult } from '@get-tok/native-client';
 
+/** Visible name of the managed gateway profile; earlier builds saved it as 'GetTok'. */
+const MANAGED_PROFILE_NAME = 'Agent Teams AI subscription';
+const MANAGED_PROFILE_NAMES: readonly string[] = [MANAGED_PROFILE_NAME, 'GetTok'];
+
 interface Dependencies {
   resource: string;
   client: ReturnType<typeof createNativeClient>;
@@ -51,7 +55,7 @@ function verifiedRecipientEndpoint(
     result.subscriptionId !== request.subscriptionId ||
     new URL(endpoint).origin !== resource
   )
-    throw new Error('GetTok returned an incompatible participant binding.');
+    throw new Error('Agent Teams AI subscription returned an incompatible participant binding.');
   return endpoint;
 }
 
@@ -113,8 +117,8 @@ export class GetTokRecipientCoordinator {
         (prior?.phase === 'pending' && !sameRequest(prior.request, request))
       )
         throw new Error(
-          'Finish the pending GetTok participant operation before changing its model. ' +
-            'If the original model is unavailable, disconnect this GetTok account, wait for ' +
+          'Finish the pending Agent Teams AI subscription participant operation before changing its model. ' +
+            'If the original model is unavailable, disconnect this Agent Teams AI account, wait for ' +
             'disconnect to finish, then sign in again and choose another model. ' +
             'Disconnecting affects all participants using this Desktop connection.'
         );
@@ -133,7 +137,7 @@ export class GetTokRecipientCoordinator {
               item.available
           )
         )
-          throw new Error('This GetTok model is not available for the selected runtime.');
+          throw new Error('This Agent Teams AI subscription model is not available for the selected runtime.');
       }
       const admitted = await this.deps.connection.withCurrentGrant(
         grantId,
@@ -150,7 +154,7 @@ export class GetTokRecipientCoordinator {
               active.revoked ||
               active.revocationPending
             )
-              throw new Error('GetTok account changed during setup.');
+              throw new Error('Agent Teams AI account changed during setup.');
             if (prior && sameRequest(prior.request, request) && prior.phase !== 'revoked')
               return structuredClone(prior);
             const next: GetTokRecipientOperation = {
@@ -179,7 +183,7 @@ export class GetTokRecipientCoordinator {
                   active.revoked ||
                   active.revocationPending
                 )
-                  throw new Error('GetTok account changed during setup.');
+                  throw new Error('Agent Teams AI account changed during setup.');
                 const current = stored.recipients[operation.bindingId];
                 if (
                   !current ||
@@ -192,10 +196,10 @@ export class GetTokRecipientCoordinator {
                   current.phase === 'revoked' ||
                   current.phase === 'revoking'
                 )
-                  throw new Error('GetTok setup receipt changed before replay.');
+                  throw new Error('Agent Teams AI subscription setup receipt changed before replay.');
                 if (current.phase === 'pending' && current.dispatchState === 'not_dispatched') {
                   if (current.revision !== undefined)
-                    throw new Error('GetTok setup receipt changed before dispatch.');
+                    throw new Error('Agent Teams AI subscription setup receipt changed before dispatch.');
                   current.dispatchState = 'may_have_dispatched';
                   return;
                 }
@@ -206,7 +210,7 @@ export class GetTokRecipientCoordinator {
                     current.dispatchState !== 'not_dispatched')
                 )
                   return;
-                throw new Error('GetTok setup receipt changed before replay.');
+                throw new Error('Agent Teams AI subscription setup receipt changed before replay.');
               },
               { assertCurrent }
             );
@@ -262,7 +266,7 @@ export class GetTokRecipientCoordinator {
           pending.operationId !== operation.operationId ||
           pending.phase === 'revoked'
         )
-          throw new Error('GetTok setup receipt changed.');
+          throw new Error('Agent Teams AI subscription setup receipt changed.');
         pending.keyId = result.keyId;
         pending.revision = result.revision;
       });
@@ -272,8 +276,14 @@ export class GetTokRecipientCoordinator {
       const profiles = await this.deps.gateway.listGatewayProfiles();
       assertCurrent?.();
       const profile =
-        profiles.find((item) => item.displayName === 'GetTok' && item.baseUrl === endpoint) ??
-        (await this.deps.gateway.saveGatewayProfile({ displayName: 'GetTok', baseUrl: endpoint }));
+        profiles.find(
+          (item) =>
+            MANAGED_PROFILE_NAMES.includes(item.displayName) && item.baseUrl === endpoint
+        ) ??
+        (await this.deps.gateway.saveGatewayProfile({
+          displayName: MANAGED_PROFILE_NAME,
+          baseUrl: endpoint,
+        }));
       assertCurrent?.();
       const assertBindingCurrent = () => {
         assertCurrent?.();
@@ -320,7 +330,7 @@ export class GetTokRecipientCoordinator {
           current.operationId !== operation.operationId ||
           current.phase === 'revoked'
         )
-          throw new Error('GetTok setup receipt changed.');
+          throw new Error('Agent Teams AI subscription setup receipt changed.');
         Object.assign(current, {
           phase: 'bound',
           revision: result.revision,
@@ -351,7 +361,7 @@ export class GetTokRecipientCoordinator {
     }
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1)
-      throw new AggregateError(failures, 'GetTok participant cleanup could not finish.');
+      throw new AggregateError(failures, 'Agent Teams AI subscription participant cleanup could not finish.');
   }
 
   private async retireUnusedReceipt(
@@ -402,7 +412,7 @@ export class GetTokRecipientCoordinator {
     const needsReplay = operation.phase === 'pending' && operation.revision === undefined;
     const admission = needsReplay ? await this.deps.connection.current() : undefined;
     if (admission && admission.grantId !== operation.grantId)
-      throw new Error('GetTok account changed during setup.');
+      throw new Error('Agent Teams AI account changed during setup.');
     let token = admission?.token ?? (await this.deps.connection.token(operation.grantId));
     if (admission) {
       const { response } = await this.deps.connection.withCurrentGrant(
@@ -448,7 +458,7 @@ export class GetTokRecipientCoordinator {
         if (current?.operationId !== operation.operationId || current.phase === 'revoked')
           return null;
         if (current.phase !== 'revoking') {
-          if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
+          if (!current.revision) throw new Error('Agent Teams AI subscription cleanup revision is unknown.');
           current.phase = 'revoking';
           current.operationId = randomUUID();
           current.expectedRevision = current.revision;

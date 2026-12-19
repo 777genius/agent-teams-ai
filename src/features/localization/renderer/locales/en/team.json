@@ -1041,7 +1041,7 @@
     "getTokProfileNamesUnavailable": "Profile names are unavailable. Refresh the catalog before choosing a model.",
     "getTokProfileReselect": "Choose a usage mode, then select a model for this participant.",
     "getTokProfileNoModels": "No eligible models are available for this mode.",
-    "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove GetTok funding. Confirm to switch providers.",
+    "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove Agent Teams AI subscription funding. Confirm to switch providers.",
     "getTokOrdinaryActivate": "Use {{provider}}",
     "codexCatalogFallbackMessage": "Showing a fallback model list. Account-specific and newly released models may be missing.",
     "codexCatalogFallbackTitle": "Live Codex models unavailable",
@@ -3863,8 +3863,8 @@
     "timeout": "The setup check took too long, so we stopped waiting. Click again to retry."
   },
   "planLimit": {
-    "title": "GetTok plan limit reached",
-    "titleWithWindow": "GetTok plan limit reached ({{window}})",
+    "title": "Agent Teams AI subscription limit reached",
+    "titleWithWindow": "Agent Teams AI subscription limit reached ({{window}})",
     "window": {
       "daily": "daily",
       "weekly": "weekly",
@@ -3875,20 +3875,20 @@
     "resetUnknown": "Reset time unknown",
     "periodEnds": "Paid period ends: {{date}}",
     "agents": "Agents paused: {{total}}",
-    "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
-    "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your GetTok account.",
+    "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your Agent Teams AI account.",
+    "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your Agent Teams AI account.",
     "upgrade": "Upgrade plan",
     "details": "Details",
     "hideDetails": "Hide details",
     "dismiss": "Dismiss plan limit notice",
-    "openFailed": "Could not open GetTok. Try again or use Manage subscription in Settings.",
+    "openFailed": "Could not open Agent Teams AI. Try again or use Manage subscription in Settings.",
     "labels": {
       "plan": "Plan",
       "window": "Limit",
       "resets": "Resets",
       "periodEnds": "Period ends",
       "agents": "Agents",
-      "message": "GetTok says"
+      "message": "Agent Teams AI says"
     }
   },
   "hostActivity": {

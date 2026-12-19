@@ -216,7 +216,7 @@ export class JsonGetTokConnectionStore {
         if (receipt.phase === 'revoked') delete state.recipients[id];
       body = JSON.stringify(state);
     }
-    if (requiredStateBytes(state, body) > cap) throw new Error('GetTok state exceeds its limit.');
+    if (requiredStateBytes(state, body) > cap) throw new Error('Agent Teams AI subscription state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;
@@ -263,17 +263,17 @@ export class JsonGetTokConnectionStore {
         return confirmed;
       }
     }
-    throw new Error('GetTok state changed during durability confirmation.');
+    throw new Error('Agent Teams AI subscription state changed during durability confirmation.');
   }
   private async load(): Promise<GetTokLocalState> {
     try {
       if ((await stat(this.file)).size > 1024 * 1024)
-        throw new Error('GetTok state exceeds its limit.');
+        throw new Error('Agent Teams AI subscription state exceeds its limit.');
       const raw = await readFile(this.file, 'utf8');
-      if (Buffer.byteLength(raw) > 1024 * 1024) throw new Error('GetTok state exceeds its limit.');
+      if (Buffer.byteLength(raw) > 1024 * 1024) throw new Error('Agent Teams AI subscription state exceeds its limit.');
       const value: unknown = JSON.parse(raw);
       if (!value || typeof value !== 'object' || Array.isArray(value))
-        throw new Error('Invalid GetTok state.');
+        throw new Error('Invalid Agent Teams AI subscription state.');
       const state = value as GetTokLocalState;
       if (
         state.schemaVersion !== 1 ||
@@ -282,7 +282,7 @@ export class JsonGetTokConnectionStore {
         !record(state.connections) ||
         !record(state.recipients)
       )
-        throw new Error('Invalid GetTok state.');
+        throw new Error('Invalid Agent Teams AI subscription state.');
       for (const [grantId, connection] of Object.entries(state.connections)) {
         if (
           !opaque(grantId) ||
@@ -296,13 +296,13 @@ export class JsonGetTokConnectionStore {
             ['revoked', 'revocationPending', 'revocationQueuedForSwitch', 'refreshUnknown'] as const
           ).some((key) => connection[key] !== undefined && typeof connection[key] !== 'boolean')
         )
-          throw new Error('Invalid GetTok connection receipt.');
+          throw new Error('Invalid Agent Teams AI subscription connection receipt.');
       }
       if (
         state.currentGrantId !== undefined &&
         (!opaque(state.currentGrantId) || !Object.hasOwn(state.connections, state.currentGrantId))
       )
-        throw new Error('Invalid current GetTok connection.');
+        throw new Error('Invalid current Agent Teams AI subscription connection.');
       if (
         state.enrollment !== undefined &&
         (!record(state.enrollment) ||
@@ -316,7 +316,7 @@ export class JsonGetTokConnectionStore {
             (!opaque(state.enrollment.issuedGrantId) ||
               !Object.hasOwn(state.connections, state.enrollment.issuedGrantId))))
       )
-        throw new Error('Invalid GetTok enrollment receipt.');
+        throw new Error('Invalid Agent Teams AI subscription enrollment receipt.');
       for (const [bindingId, operation] of Object.entries(state.recipients)) {
         if (
           !record(operation) ||
@@ -340,7 +340,7 @@ export class JsonGetTokConnectionStore {
           !decimalId(operation.request.groupId) ||
           !decimalId(operation.request.subscriptionId)
         )
-          throw new Error('Invalid GetTok operation.');
+          throw new Error('Invalid Agent Teams AI subscription operation.');
       }
       return state;
     } catch (error) {

@@ -304,7 +304,7 @@
       "label": "用量来源",
       "all": "全部",
       "other": "其他",
-      "getTokHistory": "延迟结算后，GetTok 历史记录可能发生变化。订阅可用额度显示在 GetTok 卡片中。"
+      "getTokHistory": "延迟结算后，Agent Teams AI 历史记录可能发生变化。订阅可用额度显示在 Agent Teams AI 卡片中。"
     },
     "title": "用量",
     "gateway": {

@@ -236,7 +236,7 @@ function normalizeState(value: unknown): GatewayProviderState {
         !lastBoundAt
       ) {
         if (hasManagedStorageRef || (source?.managed !== undefined && source.managed !== null))
-          throw new Error('Invalid GetTok gateway usage source.');
+          throw new Error('Invalid Agent Teams AI subscription gateway usage source.');
         return [];
       }
       const managed = readGetTokManagedBinding(source?.managed);
@@ -244,7 +244,7 @@ function normalizeState(value: unknown): GatewayProviderState {
         hasManagedStorageRef !== Boolean(managed) ||
         (hasManagedStorageRef && secretStorageRef.length === 'gettok:'.length)
       )
-        throw new Error('Gateway credential storage does not match its GetTok ownership.');
+        throw new Error('Gateway credential storage does not match its Agent Teams AI subscription ownership.');
       const encodedCreation = asRecord(source?.hostCreation);
       const payloadRef = encodedCreation?.payloadRef;
       let originalCreation = source?.hostCreation;

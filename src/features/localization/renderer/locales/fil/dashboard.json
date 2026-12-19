@@ -304,7 +304,7 @@
       "label": "Pinagmulan ng paggamit",
       "all": "Lahat",
       "other": "Iba pa",
-      "getTokHistory": "Maaaring magbago ang kasaysayan ng GetTok matapos ang naantalang pagsasara ng singil. Makikita sa GetTok card ang natitirang quota ng subscription."
+      "getTokHistory": "Maaaring magbago ang kasaysayan ng Agent Teams AI matapos ang naantalang pagsasara ng singil. Makikita sa Agent Teams AI card ang natitirang quota ng subscription."
     },
     "title": "Paggamit",
     "gateway": {

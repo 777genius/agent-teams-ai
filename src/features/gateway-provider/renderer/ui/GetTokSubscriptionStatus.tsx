@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { AppLogo } from '@renderer/components/common/AppLogo';
 import { Button } from '@renderer/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
@@ -36,7 +37,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
     setError(null);
     void Promise.resolve()
       .then(action)
-      .catch(() => setError('Could not complete the GetTok action. Please try again.'));
+      .catch(() => setError('Could not complete the Agent Teams AI subscription action. Please try again.'));
   };
   if (variant === 'compact') {
     if (!view.visible) return null;
@@ -50,7 +51,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
           <button
             type="button"
             onClick={actions.onSettings}
-            aria-label={`GetTok subscription: ${view.tooltip}`}
+            aria-label={`Agent Teams AI subscription: ${view.tooltip}`}
             className="focus-visible:outline-ring relative rounded-md p-2 text-text-muted transition-colors hover:bg-surface-raised hover:text-text focus-visible:outline focus-visible:outline-2"
             data-testid="gettok-subscription-indicator"
           >
@@ -82,10 +83,11 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
                   transform="rotate(-90 12 12)"
                 />
               )}
-              <text x="12" y="16" textAnchor="middle" fontSize="11" fill="currentColor">
-                G
-              </text>
             </svg>
+            <AppLogo
+              size={12}
+              className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${view.stale ? 'opacity-50' : ''}`}
+            />
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-sm whitespace-pre-line">
@@ -97,16 +99,19 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
   const connected = snapshot.phase === 'connected';
   return (
     <section
-      aria-label="GetTok subscription"
+      aria-label="Agent Teams AI subscription"
       className="rounded-lg border border-border bg-surface-raised p-4"
       data-testid="gettok-subscription-card"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0" aria-live="polite" aria-atomic="true">
-          <h3 className="truncate text-sm font-semibold">{view.title}</h3>
+          <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+            <AppLogo size={20} className="shrink-0" />
+            <span className="truncate">{view.title}</span>
+          </h3>
           <p className="mt-1 text-sm text-text-secondary">{view.detail}</p>
           {snapshot.accountId && (
-            <p className="mt-1 text-xs text-text-muted">GetTok account {snapshot.accountId}</p>
+            <p className="mt-1 text-xs text-text-muted">Agent Teams AI account {snapshot.accountId}</p>
           )}
           {connected && snapshot.status?.subscription?.renewalStatus && (
             <p className="mt-1 text-xs text-text-muted">
@@ -155,7 +160,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
               disabled={snapshot.phase === 'unavailable' || snapshot.phase === 'revocation_pending'}
               onClick={() => perform(actions.onSignIn)}
             >
-              Sign in to GetTok
+              Sign in to Agent Teams AI
             </Button>
           )}
           {snapshot.phase === 'revocation_pending' && (
@@ -164,7 +169,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
                 Sign in to finish disconnect
               </Button>
               <Button size="sm" variant="outline" onClick={() => perform(actions.onPortal)}>
-                Manage in GetTok
+                Manage in Agent Teams AI
               </Button>
             </>
           )}
@@ -172,7 +177,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
             <Button
               size="icon"
               variant="ghost"
-              aria-label="Refresh GetTok subscription"
+              aria-label="Refresh Agent Teams AI subscription"
               disabled={snapshot.refreshing}
               onClick={() => perform(actions.onRefresh)}
             >

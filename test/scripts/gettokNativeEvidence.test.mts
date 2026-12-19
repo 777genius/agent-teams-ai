@@ -954,7 +954,7 @@ for (const scenario of [
     const indicator = {
       count: async () => 1,
       getAttribute: async () =>
-        `GetTok subscription: Fixture plan\n${periodLine()}${scenario === 'stale-indicator-freshness' && reads === 4 ? '\nUpdated earlier · last known status' : ''}`,
+        `Agent Teams AI subscription: Fixture plan\n${periodLine()}${scenario === 'stale-indicator-freshness' && reads === 4 ? '\nUpdated earlier · last known status' : ''}`,
       focus: async () => undefined,
     };
     const evidence: { name: string; value: unknown }[] = [];

@@ -72,7 +72,7 @@ export async function refreshGetTokToken(
       receipt.revocationPending ||
       receipt.revoked
     )
-      throw new Error('GetTok connection changed during refresh.');
+      throw new Error('Agent Teams AI subscription connection changed during refresh.');
     if (Date.parse(latest.expiresAt) > now() + 30_000) return latest;
     // A restart cannot know whether this one-use refresh reached the server.
     // Persist that uncertainty before dispatch; only completed rotated custody clears it.
@@ -88,7 +88,7 @@ export async function refreshGetTokToken(
         confirmed.connection.revision !== candidate.connection.revision ||
         confirmed.connection.installationId !== candidate.connection.installationId
       )
-        throw new Error('GetTok connection changed during refresh.');
+        throw new Error('Agent Teams AI subscription connection changed during refresh.');
       await deps.store.mutate(
         (stored) => {
           const pending = stored.connections[grantId];
@@ -100,7 +100,7 @@ export async function refreshGetTokToken(
             pending.revocationPending ||
             pending.refreshUnknown
           )
-            throw new Error('GetTok connection changed during refresh.');
+            throw new Error('Agent Teams AI subscription connection changed during refresh.');
           intentRevision = pending.revision;
           pending.refreshUnknown = true;
           pending.refreshAttemptId = attemptId;
@@ -117,7 +117,7 @@ export async function refreshGetTokToken(
       next.connection.grantId !== grantId ||
       next.connection.accountId !== current.connection.accountId
     )
-      throw new Error('GetTok refresh changed account.');
+      throw new Error('Agent Teams AI subscription refresh changed account.');
     // An exchange in another Desktop owner may have replaced this grant
     // while the one-use refresh was in flight. Share its custody fence.
     return await deps.withCredentialLock(async () => {
@@ -128,18 +128,18 @@ export async function refreshGetTokToken(
         receipt.revoked ||
         receipt.revocationPending
       )
-        throw new Error('GetTok connection changed during refresh.');
+        throw new Error('Agent Teams AI subscription connection changed during refresh.');
       if (receipt.revision !== intentRevision) {
         const confirmed = await newerConfirmed(receipt);
         if (confirmed) return confirmed;
-        throw new Error('GetTok connection changed during refresh.');
+        throw new Error('Agent Teams AI subscription connection changed during refresh.');
       }
       if (
         !receipt.refreshUnknown ||
         receipt.refreshAttemptId !== attemptId ||
         next.connection.revision < receipt.revision
       )
-        throw new Error('GetTok connection changed during refresh.');
+        throw new Error('Agent Teams AI subscription connection changed during refresh.');
       // Keep rotated custody even if account selection changed while waiting.
       await deps.credentials.save(next);
       await deps.store.mutate((stored) => {
@@ -153,7 +153,7 @@ export async function refreshGetTokToken(
           pending.revoked ||
           pending.revocationPending
         )
-          throw new Error('GetTok connection changed during refresh.');
+          throw new Error('Agent Teams AI subscription connection changed during refresh.');
         delete pending.refreshUnknown;
         delete pending.refreshAttemptId;
         pending.revision = next.connection.revision;
@@ -183,7 +183,7 @@ export async function refreshGetTokToken(
             delete pending.refreshAttemptId;
             return true;
           });
-          if (!rolledBack) throw new Error('GetTok connection changed during refresh.');
+          if (!rolledBack) throw new Error('Agent Teams AI subscription connection changed during refresh.');
         } catch {
           // A rollback can remove our marker and then report a post-rename
           // directory-sync failure. Re-read both durable authorities before
@@ -215,11 +215,11 @@ export async function refreshGetTokToken(
             .catch(() => false);
           if (!clean) {
             await onReauthRequired();
-            throw new Error('GetTok sign-in is required.');
+            throw new Error('Agent Teams AI sign-in is required.');
           }
         }
       }
-      throw new Error('GetTok refresh could not start. Retry the connection.');
+      throw new Error('Agent Teams AI subscription refresh could not start. Retry the connection.');
     }
     // A receipt rename may have committed and then reported a directory-sync
     // error. This is already durable custody even when the grant revision stayed
@@ -308,7 +308,7 @@ export async function refreshGetTokToken(
               pending.revoked ||
               pending.revocationPending
             )
-              throw new Error('GetTok refresh custody changed during recovery.');
+              throw new Error('Agent Teams AI subscription refresh custody changed during recovery.');
             pending.revision = rotated!.connection.revision;
             delete pending.refreshUnknown;
             delete pending.refreshAttemptId;
@@ -327,6 +327,6 @@ export async function refreshGetTokToken(
       .catch(() => null);
     if (replacement) return replacement;
     await onReauthRequired();
-    throw new Error('GetTok sign-in is required.');
+    throw new Error('Agent Teams AI sign-in is required.');
   }
 }

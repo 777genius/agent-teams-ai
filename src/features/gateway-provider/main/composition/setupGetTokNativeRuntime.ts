@@ -18,7 +18,7 @@ import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 
 function recipientRequest(value: unknown): GetTokRecipientRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Invalid GetTok participant.');
+    throw new Error('Invalid Agent Teams AI subscription participant.');
   const v = value as Record<string, unknown>;
   for (const [key, limit] of [
     ['teamName', 120],
@@ -33,15 +33,15 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
       v[key].length > limit ||
       /[\x00-\x1f]/.test(v[key])
     )
-      throw new Error('Invalid GetTok participant.');
+      throw new Error('Invalid Agent Teams AI subscription participant.');
   if (validateTeamMemberNameFormat(v.memberName as string))
-    throw new Error('Invalid GetTok participant.');
+    throw new Error('Invalid Agent Teams AI subscription participant.');
   if (
     v.runtimeId !== 'opencode' ||
     !/^[1-9][0-9]*$/.test(v.groupId as string) ||
     !/^[1-9][0-9]*$/.test(v.subscriptionId as string)
   )
-    throw new Error('Unsupported GetTok model selection.');
+    throw new Error('Unsupported Agent Teams AI subscription model selection.');
   return {
     teamName: (v.teamName as string).trim(),
     memberName: (v.memberName as string).trim(),
@@ -80,7 +80,7 @@ export function setupGetTokNativeRuntime(options: {
     models: [],
     refreshing: false,
     stale: true,
-    message: 'GetTok is not configured in this build.',
+    message: 'Agent Teams AI subscription is not configured in this build.',
   };
   let releaseAuthOwner: (() => void) | undefined;
   let restored = false;
@@ -104,7 +104,7 @@ export function setupGetTokNativeRuntime(options: {
       .then(() => {
         if (stopped) {
           connection.stop();
-          throw new Error('GetTok has stopped.');
+          throw new Error('Agent Teams AI subscription has stopped.');
         }
         restored = true;
         publish(connection.snapshot());
@@ -112,7 +112,7 @@ export function setupGetTokNativeRuntime(options: {
       .catch(() => {
         restored = false;
         unavailable.message =
-          'Could not restore GetTok. Check secure storage and refresh to retry.';
+          'Could not restore Agent Teams AI subscription. Check secure storage and refresh to retry.';
         publish(unavailable);
         throw new Error(unavailable.message);
       })
@@ -171,7 +171,7 @@ export function setupGetTokNativeRuntime(options: {
       });
       void restore().catch(() => undefined);
     } catch {
-      unavailable.message = 'The configured GetTok connection is unavailable.';
+      unavailable.message = 'The configured Agent Teams AI subscription connection is unavailable.';
     }
   }
   const requireController = async () => {
@@ -186,7 +186,7 @@ export function setupGetTokNativeRuntime(options: {
       event.senderFrame !== event.sender.mainFrame ||
       !options.isAuthorizedRenderer(event.sender, event.senderFrame.url)
     )
-      throw new Error('GetTok requires the trusted Desktop document.');
+      throw new Error('Agent Teams AI subscription requires the trusted Desktop document.');
   };
   const requireRendererController = async (event: IpcMainInvokeEvent) => {
     assertRenderer(event);
@@ -242,7 +242,7 @@ export function setupGetTokNativeRuntime(options: {
   options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (event, expectedAccountId: unknown) => {
     assertRenderer(event);
     if (typeof expectedAccountId !== 'string')
-      throw new Error('Select the GetTok account to disconnect.');
+      throw new Error('Select the Agent Teams AI account to disconnect.');
     return (await requireRendererController(event)).disconnect(expectedAccountId);
   });
   options.ipcMain.handle(GETTOK_CHANNELS.refresh, async (event) =>
@@ -267,7 +267,7 @@ export function setupGetTokNativeRuntime(options: {
       };
       assertCurrent();
       const teamName = (selected?.teamName ?? request.teamName).trim();
-      if (!teamName || teamName.length > 120) throw new Error('Invalid GetTok participant.');
+      if (!teamName || teamName.length > 120) throw new Error('Invalid Agent Teams AI subscription participant.');
       await requireController();
       assertCurrent();
       const binding = await recipients!.ensure(

@@ -304,7 +304,7 @@
       "label": "Source d’utilisation",
       "all": "Toutes",
       "other": "Autres",
-      "getTokHistory": "L’historique GetTok peut changer après un décompte tardif. Le quota disponible de l’abonnement est affiché dans la carte GetTok."
+      "getTokHistory": "L’historique Agent Teams AI peut changer après un décompte tardif. Le quota disponible de l’abonnement est affiché dans la carte Agent Teams AI."
     },
     "title": "Utilisation",
     "gateway": {

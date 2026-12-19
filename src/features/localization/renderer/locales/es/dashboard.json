@@ -304,7 +304,7 @@
       "label": "Origen del uso",
       "all": "Todos",
       "other": "Otros",
-      "getTokHistory": "El historial de GetTok puede cambiar tras una liquidación tardía. La cuota disponible de la suscripción se muestra en la tarjeta de GetTok."
+      "getTokHistory": "El historial de Agent Teams AI puede cambiar tras una liquidación tardía. La cuota disponible de la suscripción se muestra en la tarjeta de Agent Teams AI."
     },
     "title": "Uso",
     "gateway": {

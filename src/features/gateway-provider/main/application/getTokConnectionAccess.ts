@@ -27,17 +27,17 @@ export function createGetTokConnectionAccess(options: Options) {
     const local = await options.deps.store.read();
     const connection = local.connections[grantId];
     if (!connection || connection.revoked || connection.revocationPending)
-      throw new Error('GetTok sign-in is required.');
+      throw new Error('Agent Teams AI sign-in is required.');
     const active = options.tokenRefreshes.get(grantId);
     if (active) return active;
-    if (connection.refreshUnknown) throw new Error('GetTok sign-in is required.');
+    if (connection.refreshUnknown) throw new Error('Agent Teams AI sign-in is required.');
     const current = await options.deps.credentials.read(grantId);
     if (
       !current ||
       current.connection.accountId !== connection.accountId ||
       current.connection.revision !== connection.revision
     )
-      throw new Error('Sign in again to GetTok.');
+      throw new Error('Sign in again to Agent Teams AI.');
     if (Date.parse(current.expiresAt) > options.now() + 30_000) return current;
     const generation = options.generation();
     const work = options.serialize(async () => {
@@ -53,7 +53,7 @@ export function createGetTokConnectionAccess(options: Options) {
             options.publish({
               phase: 'reauth_required',
               stale: true,
-              message: 'Sign in again to restore the GetTok connection.',
+              message: 'Sign in again to restore the Agent Teams AI subscription connection.',
             });
         });
       } finally {
@@ -66,7 +66,7 @@ export function createGetTokConnectionAccess(options: Options) {
   const current = async () => {
     const local = await options.deps.store.read();
     if (!local.currentGrantId || local.enrollment || options.snapshot().phase !== 'connected')
-      throw new Error('Sign in to GetTok first.');
+      throw new Error('Sign in to Agent Teams AI first.');
     const generation = options.generation();
     const value = await token(local.currentGrantId);
     return { token: value, grantId: local.currentGrantId, generation };
@@ -74,10 +74,10 @@ export function createGetTokConnectionAccess(options: Options) {
   const assertCurrent = async (grantId: string, generation: number) => {
     const local = await options.deps.store.read();
     if (generation !== options.generation() || local.currentGrantId !== grantId || local.enrollment)
-      throw new Error('GetTok account changed during setup.');
+      throw new Error('Agent Teams AI account changed during setup.');
     const connection = local.connections[grantId];
     if (!connection || connection.revoked || connection.revocationPending)
-      throw new Error('GetTok sign-in is required.');
+      throw new Error('Agent Teams AI sign-in is required.');
     if (connection.refreshUnknown) {
       options.observeRefresh({
         grantId,
@@ -85,7 +85,7 @@ export function createGetTokConnectionAccess(options: Options) {
         revision: connection.revision,
       });
       options.publish({ phase: 'reauth_required', stale: true });
-      throw new Error('GetTok sign-in is required.');
+      throw new Error('Agent Teams AI sign-in is required.');
     }
   };
   const assertGeneration = (accountId: string, generation: number): void => {
@@ -95,7 +95,7 @@ export function createGetTokConnectionAccess(options: Options) {
       view.phase !== 'connected' ||
       view.accountId !== accountId
     )
-      throw new Error('GetTok account changed during setup.');
+      throw new Error('Agent Teams AI account changed during setup.');
   };
   const withCurrentGrant = <T>(
     grantId: string,
@@ -119,7 +119,7 @@ export function createGetTokConnectionAccess(options: Options) {
           connection.revocationPending ||
           connection.refreshUnknown
         )
-          throw new Error('GetTok account changed during setup.');
+          throw new Error('Agent Teams AI account changed during setup.');
         const credential = await options.deps.credentials.read(grantId);
         if (
           !credential ||
@@ -128,7 +128,7 @@ export function createGetTokConnectionAccess(options: Options) {
           credential.connection.revision !== connection.revision ||
           Date.parse(credential.expiresAt) <= options.now() + 30_000
         )
-          throw new Error('GetTok credential changed during setup. Retry the participant setup.');
+          throw new Error('Agent Teams AI subscription credential changed during setup. Retry the participant setup.');
         assertToken(credential, local.installationId);
         // Cancellation can advance the generation while the secure read is awaiting IO.
         assertGeneration(accountId, generation);
@@ -149,7 +149,7 @@ export function createGetTokConnectionAccess(options: Options) {
       options.snapshot().phase !== 'connected'
     )
       throw new Error(
-        'Reconnect this participant to the selected GetTok account before launching.'
+        'Reconnect this participant to the selected Agent Teams AI account before launching.'
       );
   };
   return { token, current, assertCurrent, assertGeneration, withCurrentGrant, validateBinding };

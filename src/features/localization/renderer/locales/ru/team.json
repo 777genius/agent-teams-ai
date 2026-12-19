@@ -997,7 +997,7 @@
     "getTokProfileNamesUnavailable": "Названия режимов недоступны. Обновите каталог перед выбором модели.",
     "getTokProfileReselect": "Выберите режим, затем модель для этого участника.",
     "getTokProfileNoModels": "В этом режиме нет доступных моделей.",
-    "getTokOrdinaryInspection": "Просмотр {{provider}} не отключает финансирование GetTok. Подтвердите смену провайдера.",
+    "getTokOrdinaryInspection": "Просмотр {{provider}} не отключает оплату через подписку Agent Teams AI. Подтвердите смену провайдера.",
     "getTokOrdinaryActivate": "Использовать {{provider}}",
     "codexCatalogFallbackMessage": "Показан резервный список моделей. В нем могут отсутствовать модели для вашего аккаунта и недавно выпущенные модели.",
     "codexCatalogFallbackTitle": "Актуальные модели Codex недоступны",
@@ -3789,8 +3789,8 @@
     "timeout": "Проверка настроек заняла слишком много времени, поэтому ожидание остановлено. Нажмите ещё раз, чтобы повторить."
   },
   "planLimit": {
-    "title": "Достигнут лимит плана GetTok",
-    "titleWithWindow": "Достигнут лимит плана GetTok ({{window}})",
+    "title": "Достигнут лимит подписки Agent Teams AI",
+    "titleWithWindow": "Достигнут лимит подписки Agent Teams AI ({{window}})",
     "window": {
       "daily": "дневной",
       "weekly": "недельный",
@@ -3801,20 +3801,20 @@
     "resetUnknown": "Время сброса неизвестно",
     "periodEnds": "Оплаченный период закончится: {{date}}",
     "agents": "Агентов на паузе: {{total}}",
-    "hint": "Улучшите план или дождитесь сброса. Планы и остаток лимита - в кабинете GetTok.",
-    "hintPeriodEnd": "Лимит вернётся с продлением оплаченного периода. Планы и остаток лимита - в кабинете GetTok.",
+    "hint": "Улучшите план или дождитесь сброса. Планы и остаток лимита - в кабинете Agent Teams AI.",
+    "hintPeriodEnd": "Лимит вернётся с продлением оплаченного периода. Планы и остаток лимита - в кабинете Agent Teams AI.",
     "upgrade": "Улучшить план",
     "details": "Подробнее",
     "hideDetails": "Скрыть детали",
     "dismiss": "Скрыть уведомление о лимите",
-    "openFailed": "Не удалось открыть GetTok. Попробуйте снова или нажмите Manage subscription в настройках.",
+    "openFailed": "Не удалось открыть Agent Teams AI. Попробуйте снова или нажмите Manage subscription в настройках.",
     "labels": {
       "plan": "План",
       "window": "Лимит",
       "resets": "Сброс",
       "periodEnds": "Конец периода",
       "agents": "Агенты",
-      "message": "Сообщение GetTok"
+      "message": "Сообщение Agent Teams AI"
     }
   },
   "hostActivity": {

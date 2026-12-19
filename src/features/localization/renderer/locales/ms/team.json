@@ -918,7 +918,7 @@
     }
   },
   "modelSelector": {
-    "getTokOrdinaryInspection": "Melihat {{provider}} tidak membuang pembiayaan GetTok. Sahkan pertukaran penyedia.",
+    "getTokOrdinaryInspection": "Melihat {{provider}} tidak membuang pembiayaan Agent Teams AI. Sahkan pertukaran penyedia.",
     "getTokOrdinaryActivate": "Gunakan {{provider}}",
     "codexCatalogFallbackMessage": "Senarai model sandaran sedang dipaparkan. Model khusus akaun dan model yang baru dikeluarkan mungkin tiada.",
     "codexCatalogFallbackTitle": "Model Codex langsung tidak tersedia",

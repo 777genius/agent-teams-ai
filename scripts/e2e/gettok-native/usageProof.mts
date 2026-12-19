@@ -262,10 +262,14 @@ export async function assertSourcePartitions(
   // The team header opens Usage with this owner's filter, including when reusing a tab.
   await page.getByRole('button', { name: 'Usage', exact: true }).click();
   const filter = page.getByRole('combobox', { name: 'Usage source', exact: true });
-  for (const name of ['All', 'GetTok', 'Other']) {
+  for (const [name, source] of [
+    ['All', 'all'],
+    ['Agent Teams AI', 'gettok'],
+    ['Other', 'other'],
+  ] as const) {
     await filter.click();
     await page.getByRole('option', { name, exact: true }).click();
-    const expected = snapshots[name.toLowerCase()].summary;
+    const expected = snapshots[source].summary;
     await poll(`rendered ${name} source metrics`, async () => {
       if ((await filter.textContent())?.trim() !== name) return false;
       const billed = await page
@@ -281,7 +285,7 @@ export async function assertSourcePartitions(
     await page.screenshot({
       path: path.join(
         desktop.dirs.evidence,
-        `usage-filter${evidenceSuffix}-${name.toLowerCase()}.png`
+        `usage-filter${evidenceSuffix}-${source}.png`
       ),
       fullPage: true,
     });

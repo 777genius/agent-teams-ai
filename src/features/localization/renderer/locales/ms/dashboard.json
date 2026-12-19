@@ -304,7 +304,7 @@
       "label": "Sumber penggunaan",
       "all": "Semua",
       "other": "Lain-lain",
-      "getTokHistory": "Sejarah GetTok boleh berubah selepas penyelesaian tertunda. Kuota langganan yang tersedia dipaparkan pada kad GetTok."
+      "getTokHistory": "Sejarah Agent Teams AI boleh berubah selepas penyelesaian tertunda. Kuota langganan yang tersedia dipaparkan pada kad Agent Teams AI."
     },
     "title": "Penggunaan",
     "gateway": {

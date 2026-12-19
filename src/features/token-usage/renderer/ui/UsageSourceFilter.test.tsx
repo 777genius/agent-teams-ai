@@ -59,22 +59,22 @@ it('updates labels and history guidance with the selected locale while keeping f
       'Usage source'
     );
     expect(host.querySelector('[role="tab"]')).toBeNull();
-    expect(host.textContent).toContain('GetTok history can change after delayed settlement.');
+    expect(host.textContent).toContain('Agent Teams AI subscription history can change after delayed settlement.');
     await act(async () => instance.changeLanguage('ru'));
     expect(host.querySelector('[role="combobox"]')?.getAttribute('aria-label')).toBe(
       'Источник запросов'
     );
-    expect(host.querySelector('[role="combobox"]')?.textContent).toBe('GetTok');
+    expect(host.querySelector('[role="combobox"]')?.textContent).toBe('Agent Teams AI');
     expect(host.textContent).toContain(
-      'История GetTok может измениться после отложенного расчёта.'
+      'История подписки Agent Teams AI может измениться после отложенного расчёта.'
     );
-    expect(host.textContent).not.toContain('GetTok history can change');
+    expect(host.textContent).not.toContain('Agent Teams AI subscription history can change');
     await select('Другие');
     expect(onChange).toHaveBeenLastCalledWith('other');
-    expect(host.textContent).not.toContain('История GetTok');
+    expect(host.textContent).not.toContain('История подписки Agent Teams AI');
     await select('Все');
     expect(onChange).toHaveBeenLastCalledWith('all');
-    await select('GetTok');
+    await select('Agent Teams AI');
     expect(onChange).toHaveBeenLastCalledWith('gettok');
     expect(onChange).toHaveBeenCalledTimes(3);
   } finally {

@@ -15,10 +15,10 @@ type Dependencies = Pick<
 
 export function getTokWithdrawalMessage(needsAction?: boolean): string {
   if (needsAction === undefined)
-    return 'A previous GetTok disconnect is pending. Its secure credential is being checked.';
+    return 'A previous Agent Teams AI subscription disconnect is pending. Its secure credential is being checked.';
   return needsAction
-    ? 'A previous GetTok disconnect needs your help. Unlock your system keychain and retry. If the credential cannot be recovered, sign in to the same GetTok account or revoke this installation in GetTok.'
-    : 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.';
+    ? 'A previous Agent Teams AI subscription disconnect needs your help. Unlock your system keychain and retry. If the credential cannot be recovered, sign in to the same Agent Teams AI account or revoke this installation in Agent Teams AI.'
+    : 'The previous Agent Teams AI account is still disconnecting. Its saved history is retained; cleanup will retry automatically.';
 }
 
 export async function reconcileGetTokRevocations(
@@ -136,7 +136,7 @@ export async function reconcileGetTokRevocations(
       refreshing: false,
       message: needsAction
         ? getTokWithdrawalMessage(true)
-        : 'An earlier sign-in result is unknown. Sign in again to recover it, or revoke this installation in GetTok.',
+        : 'An earlier sign-in result is unknown. Sign in again to recover it, or revoke this installation in Agent Teams AI.',
     });
   if (!hasAttempt() && !latest.currentGrantId && !latest.enrollment && !pending.length)
     publish({

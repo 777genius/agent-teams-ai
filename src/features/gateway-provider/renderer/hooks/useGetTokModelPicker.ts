@@ -16,7 +16,7 @@ export interface GetTokPickerTarget {
 }
 
 const authorityError =
-  'Reconnect the GetTok account that funds this participant or choose a different funding source.';
+  'Reconnect the Agent Teams AI account that funds this participant or choose a different funding source.';
 
 function hasManagedAuthority(snapshot: GetTokSnapshot, receipt?: GatewayMemberBindingDto): boolean {
   return (
@@ -223,7 +223,7 @@ export function useGetTokModelPicker(input: {
       await action();
     } catch {
       if (isCurrent(contextVersion))
-        setError('GetTok could not update this participant. Retry to recover the same operation.');
+        setError('Agent Teams AI subscription could not update this participant. Retry to recover the same operation.');
     } finally {
       target?.bindings.onBindingPendingChange?.(false);
       operation.current = false;
@@ -251,7 +251,7 @@ export function useGetTokModelPicker(input: {
       (managedChoice.authorityVersion !== authorityEpoch.current.value ||
         !hasManagedAuthority(snapshotRef.current, managedChoice.receipt));
     if (commitOrdinary && managedChoice?.context === context && !canReplaceRefusedSavedChoice) {
-      setError('GetTok model setup needs recovery. Refresh participant funding first.');
+      setError('Agent Teams AI subscription model setup needs recovery. Refresh participant funding first.');
       return;
     }
     const disabled = commitOrdinary ? ordinaryDisabledReason(destination) : null;
@@ -261,7 +261,7 @@ export function useGetTokModelPicker(input: {
     }
     if (commitOrdinary && !bindingsReady) {
       setError(
-        'GetTok funding must be checked before changing this participant. Refresh and retry.'
+        'Agent Teams AI subscription funding must be checked before changing this participant. Refresh and retry.'
       );
       return;
     }
@@ -308,12 +308,12 @@ export function useGetTokModelPicker(input: {
         // The staged receipt already retains rollback ownership if this read fails.
         const fresh = await target.bindings.refresh();
         if (!fresh) {
-          throw new Error('GetTok funding read did not confirm detachment.');
+          throw new Error('Agent Teams AI subscription funding read did not confirm detachment.');
         }
         if (fresh.some((item) => item.memberName === binding.memberName)) {
           target.bindings.unmarkDetached?.(binding);
           pendingOrdinary.current = null;
-          throw new Error('GetTok funding changed during detachment; refresh before retrying.');
+          throw new Error('Agent Teams AI subscription funding changed during detachment; refresh before retrying.');
         }
         if (!isCurrent(contextVersion)) return;
         const disabled = ordinaryDisabledReason(destination);
@@ -337,7 +337,7 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (!bindingsReady || input.isRuntimeSelectable?.() === false) {
-      setError('GetTok selection is unavailable until this participant and OpenCode are ready.');
+      setError('Agent Teams AI subscription selection is unavailable until this participant and OpenCode are ready.');
       return;
     }
     if (!input.onSelectionChange) return;
@@ -346,7 +346,7 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (pendingManaged.current?.context === context) {
-      setError('GetTok model setup needs recovery. Refresh participant funding first.');
+      setError('Agent Teams AI subscription model setup needs recovery. Refresh participant funding first.');
       return;
     }
     const detachedChoice = pendingOrdinary.current;
@@ -391,7 +391,7 @@ export function useGetTokModelPicker(input: {
       const committedSaved = ensured.managedSaved === true && !ensured.managedDraftChange;
       if (!ensured.managedModelRoute) {
         if (!committedSaved) await target.bindings.discardBinding?.(ensured);
-        throw new Error('GetTok did not return the selected participant model route.');
+        throw new Error('Agent Teams AI subscription did not return the selected participant model route.');
       }
       // Main accepted the replacement; recovery now belongs to its exact
       // managed receipt, not the previously pending ordinary UI choice.
@@ -447,14 +447,14 @@ export function useGetTokModelPicker(input: {
               (authorityLost ? authorityError : null) ??
                 current.selectionDisabledReason ??
                 (committedSaved
-                  ? 'GetTok funding changed. Restore OpenCode readiness and refresh to reconcile its model.'
-                  : 'OpenCode is no longer available for this participant. GetTok selection was canceled.')
+                  ? 'Agent Teams AI subscription funding changed. Restore OpenCode readiness and refresh to reconcile its model.'
+                  : 'OpenCode is no longer available for this participant. Agent Teams AI subscription selection was canceled.')
             );
           }
         }
       }
       if (eligibilityLost || !isCurrent(contextVersion)) return;
-      if (!fresh) throw new Error('GetTok funding read did not confirm the selected recipient.');
+      if (!fresh) throw new Error('Agent Teams AI subscription funding read did not confirm the selected recipient.');
       if (!hasManagedReceipt(fresh, ensured)) {
         pendingManaged.current = null;
         throw new Error('Managed recipient changed during model setup.');
@@ -516,7 +516,7 @@ export function useGetTokModelPicker(input: {
         if (pending && pending.context === context && isCurrent(contextVersion) && target) {
           if (!fresh) {
             setInspected(true);
-            throw new Error('GetTok funding read did not confirm detachment.');
+            throw new Error('Agent Teams AI subscription funding read did not confirm detachment.');
           }
           if (fresh.some((item) => item.memberName === pending.receipt.memberName)) {
             target.bindings.unmarkDetached?.(pending.receipt);
@@ -538,7 +538,7 @@ export function useGetTokModelPicker(input: {
         }
         if (!(await subscription) && isCurrent(contextVersion))
           setError(
-            'GetTok subscription status could not refresh. Retry to check subscription status.'
+            'Agent Teams AI subscription status could not refresh. Retry to check subscription status.'
           );
       }),
     signIn: () =>

@@ -33,9 +33,9 @@ describe('explicit ordinary provider activation after GetTok inspection', () => 
           </I18nextProvider>
         )
       );
-      expect(container.textContent).toContain('Inspecting Codex does not remove GetTok funding.');
+      expect(container.textContent).toContain('Inspecting Codex does not remove Agent Teams AI subscription funding.');
       await act(async () => instance.changeLanguage('ru'));
-      expect(container.textContent).toContain('Просмотр Codex не отключает финансирование GetTok.');
+      expect(container.textContent).toContain('Просмотр Codex не отключает оплату через подписку Agent Teams AI.');
       expect(container.querySelector('button')?.textContent).toBe('Использовать Codex');
       expect(activate).not.toHaveBeenCalled();
     } finally {

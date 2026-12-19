@@ -172,15 +172,15 @@ async function chooseGetTok(
   if (await unresolved.count()) {
     await unresolved.click();
     assert(
-      (await page.getByRole('option').first().textContent())?.includes('GetTok'),
+      (await page.getByRole('option').first().textContent())?.includes('Agent Teams AI'),
       'GetTok must be first for an unresolved lead'
     );
-    await page.getByRole('option', { name: 'GetTok', exact: true }).click();
+    await page.getByRole('option', { name: 'Agent Teams AI', exact: true }).click();
   } else await openModel(row);
   onStage?.('verify-provider-tabs');
   const tabs = row.locator('[data-testid="team-model-selector-provider-tabs"]');
   assert(
-    (await tabs.getByRole('tab').first().textContent())?.includes('GetTok'),
+    (await tabs.getByRole('tab').first().textContent())?.includes('Agent Teams AI'),
     'GetTok must be first in the existing provider list'
   );
   onStage?.('open-gettok-models');
@@ -457,7 +457,7 @@ export async function prepareTeamThroughUi(
   );
   reportStage?.('refresh-browsed-profile');
   const beforeRefresh = await nativeSnapshot(page);
-  await metered.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+  await metered.getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true }).click();
   await poll('fresh catalog and settled participant funding', async () => {
     const snapshot = await nativeSnapshot(page);
     return (

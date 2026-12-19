@@ -16,6 +16,7 @@ export const AppLogo = ({ size = 20, className }: AppLogoProps): React.JSX.Eleme
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
     className={className}
+    aria-hidden="true"
   >
     <rect width="56" height="56" rx="14" fill="#151620" />
     {/* Edges */}

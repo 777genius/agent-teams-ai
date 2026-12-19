@@ -62,7 +62,7 @@ export function composeGatewayProviderRuntime(deps: {
   const nativeRuntimeRef: { current?: ReturnType<typeof setupGetTokNativeRuntime> } = {};
   const requireNativeRuntime = (): ReturnType<typeof setupGetTokNativeRuntime> => {
     const runtime = nativeRuntimeRef.current;
-    if (!runtime) throw new Error('GetTok native runtime is not initialized.');
+    if (!runtime) throw new Error('Agent Teams AI subscription native runtime is not initialized.');
     return runtime;
   };
   const gatewayProviderRuntime: GatewayProviderRuntime = setupGatewayProviderRuntime({

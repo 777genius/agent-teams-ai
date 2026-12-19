@@ -324,7 +324,7 @@
       "label": "用量來源",
       "all": "全部",
       "other": "其他",
-      "getTokHistory": "延遲結算後，GetTok 歷史記錄可能會變更。訂閱可用額度顯示在 GetTok 卡片中。"
+      "getTokHistory": "延遲結算後，Agent Teams AI 歷史記錄可能會變更。訂閱可用額度顯示在 Agent Teams AI 卡片中。"
     },
     "title": "用量",
     "gateway": {

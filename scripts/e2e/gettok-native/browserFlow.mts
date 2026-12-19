@@ -45,7 +45,7 @@ export async function authorizeDesktop(
   await page
     .locator('[data-testid="gettok-subscription-card"]:visible')
     .first()
-    .getByRole('button', { name: 'Sign in to GetTok', exact: true })
+    .getByRole('button', { name: 'Sign in to Agent Teams AI', exact: true })
     .click();
   const authUrl = await poll('actual system-browser authorization URL', async () => {
     const snapshot = await nativeSnapshot(page);
@@ -241,7 +241,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
       () => nativeSnapshot(page),
       5_000
     );
-    await card.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+    await card.getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true }).click();
     await poll('requested native subscription refresh completes', async () => {
       const snapshot = await nativeSnapshot(page);
       return (

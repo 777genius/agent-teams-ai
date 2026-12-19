@@ -304,7 +304,7 @@
       "label": "Nguồn sử dụng",
       "all": "Tất cả",
       "other": "Khác",
-      "getTokHistory": "Lịch sử GetTok có thể thay đổi sau khi quyết toán chậm. Hạn mức đăng ký còn lại được hiển thị trong thẻ GetTok."
+      "getTokHistory": "Lịch sử Agent Teams AI có thể thay đổi sau khi quyết toán chậm. Hạn mức đăng ký còn lại được hiển thị trong thẻ Agent Teams AI."
     },
     "title": "Mức dùng",
     "gateway": {

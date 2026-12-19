@@ -325,7 +325,7 @@
       "label": "Usage source",
       "all": "All",
       "other": "Other",
-      "getTokHistory": "GetTok history can change after delayed settlement. Subscription allowance is shown in the GetTok card."
+      "getTokHistory": "Agent Teams AI subscription history can change after delayed settlement. Subscription allowance is shown in the Agent Teams AI subscription card."
     },
     "title": "Usage",
     "gateway": {

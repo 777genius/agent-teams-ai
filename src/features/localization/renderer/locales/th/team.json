@@ -918,7 +918,7 @@
     }
   },
   "modelSelector": {
-    "getTokOrdinaryInspection": "การดู {{provider}} จะไม่ยกเลิกการชำระค่าใช้จ่ายผ่าน GetTok โปรดยืนยันการเปลี่ยนผู้ให้บริการ",
+    "getTokOrdinaryInspection": "การดู {{provider}} จะไม่ยกเลิกการชำระค่าใช้จ่ายผ่าน Agent Teams AI โปรดยืนยันการเปลี่ยนผู้ให้บริการ",
     "getTokOrdinaryActivate": "ใช้ {{provider}}",
     "codexCatalogFallbackMessage": "กำลังแสดงรายการโมเดลสำรอง โมเดลเฉพาะบัญชีและโมเดลที่เพิ่งเปิดตัวอาจไม่อยู่ในรายการ",
     "codexCatalogFallbackTitle": "โมเดล Codex แบบสดไม่พร้อมใช้งาน",

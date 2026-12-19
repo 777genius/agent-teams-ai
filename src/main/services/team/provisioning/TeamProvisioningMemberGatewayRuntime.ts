@@ -200,7 +200,7 @@ export async function resolveMemberGatewayRuntimeArgs(
   }
   assertGatewayProviderSupported(input.providerId);
   if (connection.managed && input.providerId !== connection.managed.runtimeId)
-    throw new Error('This GetTok model requires its selected OpenCode runtime.');
+    throw new Error('This Agent Teams AI subscription model requires its selected OpenCode runtime.');
 
   if (input.providerId === 'opencode') {
     const artifact = buildOpenCodeGatewayArtifactConfigureInput(connection);
@@ -520,7 +520,7 @@ export async function resolveOpenCodeGatewayLeadModel(
   });
   if (!gateway) return undefined;
   if (!gateway.modelRoute)
-    throw new Error('GetTok lead preparation did not produce a model route.');
+    throw new Error('Agent Teams AI subscription lead preparation did not produce a model route.');
   return gateway.modelRoute;
 }
 

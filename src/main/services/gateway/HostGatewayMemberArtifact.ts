@@ -76,7 +76,7 @@ export async function resolveHostGatewayArtifact(
       throw new Error('This participant no longer owns its saved gateway route.');
     return null;
   }
-  if (member.provider !== 'opencode') throw new Error('This GetTok model requires OpenCode.');
+  if (member.provider !== 'opencode') throw new Error('This Agent Teams AI subscription model requires OpenCode.');
   const artifactOwner = await deps.assertArtifactOwner?.(operation, route.sourceId);
   const assertArtifactCurrent = typeof artifactOwner === 'function' ? artifactOwner : undefined;
   selected.current();

@@ -304,7 +304,7 @@
       "label": "使用量のソース",
       "all": "すべて",
       "other": "その他",
-      "getTokHistory": "精算の遅延により、GetTok の履歴が後から変わることがあります。サブスクリプションの利用可能枠は GetTok カードに表示されます。"
+      "getTokHistory": "精算の遅延により、Agent Teams AI の履歴が後から変わることがあります。サブスクリプションの利用可能枠は Agent Teams AI カードに表示されます。"
     },
     "title": "使用量",
     "gateway": {

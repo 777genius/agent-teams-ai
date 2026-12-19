@@ -918,7 +918,7 @@
     }
   },
   "modelSelector": {
-    "getTokOrdinaryInspection": "Consultare {{provider}} non rimuove il finanziamento GetTok. Conferma il cambio di fornitore.",
+    "getTokOrdinaryInspection": "Consultare {{provider}} non rimuove il finanziamento Agent Teams AI. Conferma il cambio di fornitore.",
     "getTokOrdinaryActivate": "Usa {{provider}}",
     "codexCatalogFallbackMessage": "Viene mostrato un elenco di modelli di riserva. Potrebbero mancare i modelli specifici dell'account e quelli appena rilasciati.",
     "codexCatalogFallbackTitle": "I modelli Codex in tempo reale non sono disponibili",

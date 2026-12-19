@@ -308,7 +308,7 @@ export async function unbindGatewayMember(input: {
         (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
       );
       if (managedSource?.managed && !expected)
-        throw new GatewayValidationError('An exact GetTok binding receipt is required to unbind.');
+        throw new GatewayValidationError('An exact Agent Teams AI subscription binding receipt is required to unbind.');
       const [removed] = state.bindings.splice(index, 1);
       retireGatewayUsageSource(state, removed.gatewayUsageRef, nowIso);
       const source = state.sources.find(

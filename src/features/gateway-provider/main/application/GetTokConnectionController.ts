@@ -109,9 +109,9 @@ export class GetTokConnectionController {
       this.deps.store.mutate(
         (stored) => {
           if (stored.resource && stored.resource !== this.deps.resource)
-            throw new Error('Saved GetTok connection belongs to another service origin.');
+            throw new Error('Saved Agent Teams AI subscription connection belongs to another service origin.');
           if (!stored.resource && (Object.keys(stored.connections).length > 0 || stored.enrollment))
-            throw new Error('Saved GetTok connection has no confirmed service origin.');
+            throw new Error('Saved Agent Teams AI subscription connection has no confirmed service origin.');
           stored.resource = this.deps.resource;
           if (stored.enrollment) stored.enrollment.phase = 'unknown';
         },
@@ -173,7 +173,7 @@ export class GetTokConnectionController {
     if (!available) {
       this.publish({
         stale: true,
-        message: 'Unlock or enable your system keychain, then try GetTok sign-in again.',
+        message: 'Unlock or enable your system keychain, then try Agent Teams AI sign-in again.',
       });
       return;
     }
@@ -181,7 +181,7 @@ export class GetTokConnectionController {
     if (startingGeneration !== this.generation) return;
     // An unknown receipt can be durable before its old worker finishes publishing.
     if (this.enrollmentAttempt)
-      throw new Error('The previous GetTok sign-in is still being resolved.');
+      throw new Error('The previous Agent Teams AI sign-in is still being resolved.');
     // Browser approval can run concurrently, but only the enrollment owner
     // may replace a durable receipt when the callback is actually redeemed.
     const pendingDisconnectAccounts = new Set(
@@ -226,7 +226,7 @@ export class GetTokConnectionController {
             phase: 'reauth_required',
             stale: true,
             message:
-              'GetTok recovery could not be saved. Check secure storage before trying again.',
+              'Agent Teams AI subscription recovery could not be saved. Check secure storage before trying again.',
           });
       });
       this.finishWork = finishWork;
@@ -249,14 +249,14 @@ export class GetTokConnectionController {
         url.password ||
         attempt.signal.aborted
       )
-        throw new Error('Invalid GetTok authorization origin.');
+        throw new Error('Invalid Agent Teams AI subscription authorization origin.');
       await this.deps.openExternal(url.toString());
     } catch {
       if (this.attempt !== attempt || this.committingAttempt === attempt) return;
       const cancellationGeneration = this.generation + 1;
       await this.cancelSignIn();
       if (this.generation === cancellationGeneration)
-        this.publish({ message: 'Could not open GetTok sign-in. Please try again.' });
+        this.publish({ message: 'Could not open Agent Teams AI sign-in. Please try again.' });
     }
   }
   private async finishSignIn(input: {
@@ -363,7 +363,7 @@ export class GetTokConnectionController {
                 'revoked'
               ) {
                 exchanging = false;
-                throw new Error('Secure GetTok credential storage failed.');
+                throw new Error('Secure Agent Teams AI subscription credential storage failed.');
               }
               let cancelled = true;
               let withdrawn = false;
@@ -433,7 +433,7 @@ export class GetTokConnectionController {
                     ...restored,
                     stale: true,
                     message: withdrawn
-                      ? 'This GetTok connection is disconnecting. Sign in again after cleanup finishes.'
+                      ? 'This Agent Teams AI subscription connection is disconnecting. Sign in again after cleanup finishes.'
                       : null,
                   });
                 return;
@@ -509,7 +509,7 @@ export class GetTokConnectionController {
     } catch {
       if (custodyCommitted) {
         if (this.generation === generation && !this.attempt)
-          this.publish({ stale: true, message: 'GetTok cleanup is pending. Refresh to retry.' });
+          this.publish({ stale: true, message: 'Agent Teams AI subscription cleanup is pending. Refresh to retry.' });
         return;
       }
       if (this.generation === generation || exchanging) {
@@ -523,7 +523,7 @@ export class GetTokConnectionController {
             stale: true,
             message:
               exchanging && current.enrollment?.attemptId === enrollmentId
-                ? 'The sign-in result could not be confirmed. Sign in to the same GetTok account to recover it, or revoke this installation in GetTok.'
+                ? 'The sign-in result could not be confirmed. Sign in to the same Agent Teams AI account to recover it, or revoke this installation in Agent Teams AI.'
                 : 'Sign-in did not finish. Please try again.',
           });
       }
@@ -549,7 +549,7 @@ export class GetTokConnectionController {
   async cancelSignIn(): Promise<void> {
     const attempt = this.attempt;
     if (attempt && this.committingAttempt === attempt)
-      throw new Error('GetTok sign-in is already completing. Wait for its result.');
+      throw new Error('Agent Teams AI sign-in is already completing. Wait for its result.');
     const generation = ++this.generation;
     this.signInWork = undefined;
     if (!attempt) {
@@ -591,7 +591,7 @@ export class GetTokConnectionController {
             stale: true,
             refreshing: false,
             message:
-              'Could not confirm GetTok cancellation. Check local storage and refresh before trying again.',
+              'Could not confirm Agent Teams AI subscription cancellation. Check local storage and refresh before trying again.',
           });
         throw error;
       })
@@ -674,14 +674,14 @@ export class GetTokConnectionController {
       current && current.accountId === binding.accountId ? local.currentGrantId! : binding.grantId;
     const token = await this.token(grantId);
     if (token.connection.accountId !== binding.accountId)
-      throw new Error('GetTok usage ownership changed.');
+      throw new Error('Agent Teams AI subscription usage ownership changed.');
     const usage = await this.deps.client.usage(token.accessToken, binding.bindingId, {
       startDate: day,
       endDate: day,
       keyId: binding.keyId,
     });
     if (usage.analyticsStatus !== 'available' || usage.timezone !== 'UTC')
-      throw new Error('GetTok analytics are unavailable.');
+      throw new Error('Agent Teams AI subscription analytics are unavailable.');
     return mapGetTokUsageRows(usage);
   }
   async openPortal(upgradeUrl?: string): Promise<void> {
@@ -689,10 +689,10 @@ export class GetTokConnectionController {
   }
   async disconnect(expectedAccountId: string): Promise<void> {
     const selectedAccountId = expectedAccountId.trim();
-    if (!selectedAccountId) throw new Error('Select the GetTok account to disconnect.');
+    if (!selectedAccountId) throw new Error('Select the Agent Teams AI account to disconnect.');
     if (this.committingAttempt) {
       const finishing = this.finishWork;
-      if (!finishing) throw new Error('GetTok sign-in is already completing. Retry disconnect.');
+      if (!finishing) throw new Error('Agent Teams AI sign-in is already completing. Retry disconnect.');
       await finishing;
     }
 
@@ -702,9 +702,9 @@ export class GetTokConnectionController {
     const selectedGrantId = selected.currentGrantId;
     const selectedConnection = selectedGrantId ? selected.connections[selectedGrantId] : undefined;
     if (selectedConnection && selectedConnection.accountId !== selectedAccountId)
-      throw new Error('GetTok account changed before disconnect. Refresh and retry.');
+      throw new Error('Agent Teams AI account changed before disconnect. Refresh and retry.');
     if (selectedGrantId && !selectedConnection)
-      throw new Error('The selected GetTok connection is unavailable.');
+      throw new Error('The selected Agent Teams AI subscription connection is unavailable.');
     await this.cancelSignIn();
     ++this.generation;
     this.refreshState = {};
@@ -714,7 +714,7 @@ export class GetTokConnectionController {
         this.deps.store.mutate(
           (stored) => {
             if (stored.currentGrantId !== selectedGrantId)
-              throw new Error('GetTok account changed before disconnect could commit.');
+              throw new Error('Agent Teams AI account changed before disconnect could commit.');
             const current = selectedGrantId ? stored.connections[selectedGrantId] : undefined;
             if (
               selectedConnection &&
@@ -722,7 +722,7 @@ export class GetTokConnectionController {
                 current.accountId !== selectedConnection.accountId ||
                 current.revision !== selectedConnection.revision)
             )
-              throw new Error('GetTok account changed before disconnect could commit.');
+              throw new Error('Agent Teams AI account changed before disconnect could commit.');
             addedWithdrawal = Boolean(current && !current.revoked && !current.revocationPending);
             if (current) {
               current.revocationPending = true;

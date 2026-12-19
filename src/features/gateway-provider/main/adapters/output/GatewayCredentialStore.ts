@@ -168,7 +168,7 @@ export class GatewayCredentialStore {
     }
     input.assertCurrent?.();
     const vault = input.managed ? this.managedKeys : this.apiKeys;
-    if (!vault) throw new Error('Secure GetTok storage is unavailable.');
+    if (!vault) throw new Error('Secure Agent Teams AI subscription storage is unavailable.');
     const saved = await vault.save(
       {
         name: `Gateway ${input.teamName}/${input.memberName}`,

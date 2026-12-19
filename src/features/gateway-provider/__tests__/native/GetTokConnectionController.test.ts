@@ -789,7 +789,7 @@ describe('GetTok native connection custody', () => {
     f.client.revoke.mockResolvedValue({ revoked: true, cleanupPending: false });
     await f.controller.refresh();
     expect(f.client.revoke).toHaveBeenCalledOnce();
-    expect(f.controller.snapshot().message).toContain('same GetTok account');
+    expect(f.controller.snapshot().message).toContain('same Agent Teams AI account');
     expect(f.controller.snapshot().message).toContain('revoke this installation');
     expect(f.controller.snapshot().message).not.toContain('automatically');
 
@@ -797,7 +797,7 @@ describe('GetTok native connection custody', () => {
     try {
       await restarted.start();
       await restarted.refresh();
-      expect(restarted.snapshot().message).toContain('same GetTok account');
+      expect(restarted.snapshot().message).toContain('same Agent Teams AI account');
       expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
       expect(f.client.revoke).toHaveBeenCalledOnce();
 
@@ -831,7 +831,7 @@ describe('GetTok native connection custody', () => {
       await f.connect(f.token('2', 'grant-2'));
       await f.controller.refresh();
       expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
-      expect(f.controller.snapshot().message).toContain('same GetTok account');
+      expect(f.controller.snapshot().message).toContain('same Agent Teams AI account');
       expect(f.controller.snapshot().message).not.toContain('automatically');
       expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
       expect(f.client.revoke).not.toHaveBeenCalled();
@@ -1903,7 +1903,7 @@ describe('GetTok native connection custody', () => {
         selected.generation,
         dispatch
       )
-    ).rejects.toThrow('GetTok account changed');
+    ).rejects.toThrow('Agent Teams AI account changed');
     expect(dispatch).not.toHaveBeenCalled();
 
     await f.store.mutate((local) => {
@@ -1951,7 +1951,7 @@ describe('GetTok native connection custody', () => {
       selected.generation,
       dispatch
     );
-    const admissionCheck = expect(admitted).rejects.toThrow('GetTok account changed');
+    const admissionCheck = expect(admitted).rejects.toThrow('Agent Teams AI account changed');
     // Queue refresh behind the recipient dispatch, while the peer still owns the fence.
     f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
     vi.mocked(f.credentials.read).mockClear();

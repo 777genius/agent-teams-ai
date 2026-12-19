@@ -169,7 +169,7 @@ describe('GetTok enrollment completion capacity', () => {
       f.store.mutate((state) => {
         state.recipients = competing;
       })
-    ).rejects.toThrow('GetTok state exceeds its limit.');
+    ).rejects.toThrow('Agent Teams AI subscription state exceeds its limit.');
     const grantId = 'g'.repeat(128);
     await f.store.mutate((state) => {
       for (const connection of Object.values(state.connections)) {
