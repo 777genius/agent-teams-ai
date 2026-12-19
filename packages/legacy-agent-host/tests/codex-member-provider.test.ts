@@ -591,6 +591,22 @@ for (const protocolRevision of ['0.162.0', '0.169.0'] as const) test(
   }
 );
 
+test('Codex observation ends when the app-server process exits without a native event', { timeout: 5000 }, async () => {
+  const f = fixture();
+  const { driver } = await f.provider.factory.open(f.context.request);
+  const observing = (async () => {
+    for await (const _event of driver.observe()) void _event;
+  })();
+  try {
+    assert.ok((await driver.checkReadiness()).ok);
+    f.child.stdout.end();
+    await observing;
+    assert.equal((await driver.checkReadiness()).ok, false);
+  } finally {
+    await driver.close();
+  }
+});
+
 for (const scenario of ['missingTools', 'failInitialize', 'checkpoint'] as const) {
   test(
     `Codex ${scenario} setup failure cleans captured handles before throwing`,

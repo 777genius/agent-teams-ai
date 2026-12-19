@@ -2,7 +2,11 @@ import type { ObservableNativeProcess } from '../../owned-process/processFacade.
 import type { CodexAppServerTransport } from '@agent-teams/provider-implementations/codex';
 
 /** Byte IO only; do not parse, correlate, inspect or dispatch native frames here. */
-export function codexByteTransport(child: Pick<ObservableNativeProcess, 'stdin' | 'stdout'>): CodexAppServerTransport {
+export function codexByteTransport(
+  child: Pick<ObservableNativeProcess, 'stdin' | 'stdout'>,
+  /** Called when stdout ends on its own (process exit), not when the reader aborts it. */
+  onEnded?: () => void
+): CodexAppServerTransport {
   // Writes report errors through their callback; a late pipe error must not crash the Host.
   child.stdin.on('error', () => {});
   return {
@@ -18,6 +22,7 @@ export function codexByteTransport(child: Pick<ObservableNativeProcess, 'stdin' 
           signal.throwIfAborted();
           yield Buffer.from(chunk as Uint8Array);
         }
+        if (!signal.aborted) onEnded?.();
       } finally {
         signal.removeEventListener('abort', abort);
       }

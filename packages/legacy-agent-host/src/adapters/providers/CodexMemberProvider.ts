@@ -314,6 +314,12 @@ export function createCodexMemberProvider(
   const required = createTeamMcpTools(context.connection)
     .list()
     .map((tool) => tool.name);
+  // The native driver keeps its feed open after the app-server pipe ends. Surface the lost
+  // process as the end of observation so the Runtime owner marks the session and its inputs.
+  let resolveTransportEnded: () => void = () => {};
+  const transportEnded = new Promise<'ended'>((resolve) => {
+    resolveTransportEnded = () => setImmediate(() => resolve('ended'));
+  });
   const native = createCodexDriverFactory({
     capabilities: ['text', 'tools'],
     resolveConfiguration: async (request): Promise<CodexDriverConfig | undefined> => {
@@ -349,7 +355,7 @@ export function createCodexMemberProvider(
         ...(context.promptSuggestions ? { promptSuggestions: context.promptSuggestions } : {}),
         trustedBinding: `${context.endpoint.binding.backendId}/${context.endpoint.binding.teamId}/${context.endpoint.binding.runId}/${profile.memberId}`,
         accountBinding: profile.accountBinding,
-        transport: codexByteTransport(child),
+        transport: codexByteTransport(child, () => resolveTransportEnded()),
         initialize: {
           clientInfo: { name: 'legacy-agent-host', version: '0.1.0' },
           capabilities: { experimentalApi: true },
@@ -396,9 +402,16 @@ export function createCodexMemberProvider(
           sessionRef: source.sessionRef,
           submit: (input) => source.submit(input),
           async *observe() {
-            for await (const event of source.observe()) {
-              yield event;
-              context.onProgress();
+            const events = source.observe()[Symbol.asyncIterator]();
+            try {
+              for (;;) {
+                const next = await Promise.race([events.next(), transportEnded]);
+                if (next === 'ended' || next.done) return;
+                yield next.value;
+                context.onProgress();
+              }
+            } finally {
+              void events.return?.();
             }
           },
           respondToInteraction: (reference, reply) => source.respondToInteraction(reference, reply),
