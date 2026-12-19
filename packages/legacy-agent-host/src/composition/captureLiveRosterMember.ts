@@ -26,6 +26,7 @@ export type { LiveRuntimeCapture } from './liveRuntimeCaptureSchema.js';
 
 import { isDeepStrictEqual } from 'node:util';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
+import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 
 import { TeamLaunchError } from '../team-launch/contracts.js';
 
@@ -323,7 +324,8 @@ export async function captureLiveRosterMember(options: {
     current();
     launch.plan(intent.commandId, plan);
     const binding = await materializeWorktree(plan, git, {
-      assertCurrent: current,
+      // Each worktree effect closes with a physical check, never with the capture's verdict.
+      assertCurrent: () => withPhysicalChecks(current),
       read: () => {
         const receipt = launch.readWorktree(intent.commandId);
         return { plan, ...(receipt ? { receipt } : {}) };

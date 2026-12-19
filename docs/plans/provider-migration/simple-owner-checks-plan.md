@@ -33,6 +33,9 @@ Host CPU out of 90 s. The memoization layer meant to soften this costs more than
    Runtime of a prepared member, a readiness proof read by a display) never inherits the verdict.
    A native probe is one operation for its whole run: its claim, spawn and result write are closing
    checks, the provider reads between them are nested. No realpath cache.
+   A live roster capture and its continuation are one operation each (`flightOperation`); their
+   publication, file-key install, Runtime opening guard, worktree effects and completion close
+   physically.
 6. Lock order stays Runtime member -> Team. Timeouts and budgets are not raised.
    The Host entry `cli.ts` stays frozen (donor 1d0f97f5).
 
@@ -122,7 +125,11 @@ Measured on fsn1 (one run each, Host CPU from `/proc` of the Host process):
   ~61k -> ~60k. Red before and after ("original add completes"). The fences come from the
   live-roster flight checks and the running member's `observe`, which this step does not change.
 - Captured management: Host busy CPU (`--cpu-prof`) 10.7 s -> 11.0 s, green both times (path not affected).
-- #2 is not done: Add is not faster yet, so removal cannot be shown to be not slower.
+- Add with the live roster operation (two runs each, base 88de3edf5b): model step 17.6 s -> 10.9 s,
+  its Team fences 8.2k -> 2.9k; opening 39.6 s -> 47.6 s; whole continuation 59.5 s -> 59.2 s,
+  Host CPU ~155 s both. The opening waits on native start and readiness, not on owner checks.
+- A V2 probe polling round as one operation was measured slower (opening +8 s) and is not kept.
+- #2 is not done: Add is not faster end to end, so removal cannot be shown to be not slower.
 
 ## Tests that change
 

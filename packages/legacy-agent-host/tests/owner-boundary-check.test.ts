@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -146,7 +153,7 @@ test('a native probe claim is refused when its original changed during nested pr
   });
   for (const replaced of [false, true]) {
     const owner = original();
-    const root = mkdtempSync(join(tmpdir(), 'owner-boundary-probe-'));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'owner-boundary-probe-')));
     const store = new FileManagementCommandStore(root);
     let nested = 0;
     const probes = new ModelProbeOwner({

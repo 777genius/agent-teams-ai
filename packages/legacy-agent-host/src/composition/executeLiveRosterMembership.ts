@@ -35,6 +35,8 @@ import {
 } from './prepareTeamModelReadiness.js';
 import type { PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
 import { envelopeSchema } from './teamHostEnvelope.js';
+import { boundaryCheck, withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
+import type { BoundaryCheck } from '../adapters/fs/ownerBoundaryCheck.js';
 import { z } from 'zod';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamMember, TeamOwnerErrorCode } from '../team/contracts.js';
@@ -145,6 +147,17 @@ const key = (teamId: string, commandId: string) => runtimeDigest({ teamId, comma
 const runId = (team: HostedTeam) => team.launchId ?? team.definition.scope.runId;
 const code = (error: unknown): TeamOwnerErrorCode =>
   error instanceof TeamOwnerError ? error.code : 'hold';
+// A capture or a continuation is one operation (simple-owner-checks-plan.md): its nested ports reuse
+// these verdicts, `closing` before each effect checks physically and `end` makes later calls physical.
+function flightOperation(physicalCurrent: () => void, physicalOriginal: () => void) {
+  const checks: BoundaryCheck[] = [];
+  const check = (physical: () => void, inMemory?: () => void) =>
+    checks[checks.push(boundaryCheck(physical, inMemory)) - 1]!;
+  const current = check(physicalCurrent);
+  const end = () => checks.forEach((row) => row.end());
+  return { check, current, original: check(physicalOriginal), end, closing: () => withPhysicalChecks(current) };
+}
+type FlightOperation = ReturnType<typeof flightOperation>;
 
 const { targetEntries, retireTargetReadiness, closeOriginalTargets, hold, rejectReleased } =
   createLiveRosterCleanup({
@@ -233,7 +246,8 @@ function selectedLiveLead(
 async function prepareModel(
   options: LiveRosterExecutionOptions,
   flight: Flight,
-  input: LiveRosterOperation
+  input: LiveRosterOperation,
+  op: FlightOperation
 ): Promise<void> {
   const captured = flight.captured!;
   if (captured.profile.provider !== 'opencode') {
@@ -277,13 +291,13 @@ async function prepareModel(
   const cutoff = Math.min(flight.cutoff, prepared.anchor.expiresAt);
   const current = () => {
     try {
-      assertFlight(options, flight, true);
+      op.current();
       return Date.now() < cutoff;
     } catch {
       return false;
     }
   };
-  captured.assertOriginal();
+  op.original();
   const launcherSource = captured.launcherSource;
   launcherSource.assertCurrent();
   // Publish the exact group identity in this first flight before its original ModelProbeOwner call.
@@ -312,7 +326,7 @@ async function prepareModel(
     prepared: { anchor: prepared.anchor, origin: subset },
     isCurrent: current,
   });
-  assertFlight(options, flight, true);
+  op.current();
 }
 
 async function continueFirst(
@@ -320,6 +334,7 @@ async function continueFirst(
   flight: Flight,
   input: LiveRosterOperation
 ): Promise<LiveRosterResponse> {
+  let op: FlightOperation | undefined;
   try {
     const captured = flight.captured;
     if (
@@ -329,7 +344,9 @@ async function continueFirst(
     )
       return held();
     flight.cutoff = Math.min(flight.cutoff, Date.now() + input.conversation.remainingMs);
-    assertFlight(options, flight, true);
+    op = flightOperation(() => assertFlight(options, flight, true), captured.assertOriginal);
+    const { current, original, closing } = op;
+    closing();
     flight.owner.preparing(flight.original, captured.view.captureDigest);
     // Freeze original target cleanup before admitting the new proof for this same run/member.
     const cleanup = flight.targets
@@ -340,29 +357,32 @@ async function continueFirst(
       (await Promise.allSettled(cleanup)).some((result) => result.status === 'rejected')
     )
       return hold(flight);
-    assertFlight(options, flight, true);
+    current();
     // Readiness precedes target publication/claim/endpoint. It never reuses the lead's proof or cwd.
-    await prepareModel(options, flight, input);
+    await prepareModel(options, flight, input, op);
     await closeOriginalTargets(options, flight);
-    assertFlight(options, flight, true);
+    current();
     const targetTeam = liveRosterTargetTeam(
       flight.retained.team,
       captured,
       flight.receipt.revision
     );
     const owner = targetTeam.owner;
-    const readOriginal = () => {
-      captured.assertOriginal();
+    // Inside this operation the Team original is read physically once (and again after a refusal,
+    // an own write or in a physical scope); later reads return a copy of that read.
+    let read: { value: ReturnType<FileTeamRuntimeBindings['profileOriginal']> } | undefined;
+    const readCheck = op.check(() => {
+      original();
       if (targetTeam.owner !== owner) return held();
-      return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) =>
-        new FileTeamRuntimeBindings(original).profileOriginal(captured.selection.delivery)
-      );
-    };
+      read = { value: owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, team) =>
+        new FileTeamRuntimeBindings(team).profileOriginal(captured.selection.delivery)) };
+    }, () => { original(); if (targetTeam.owner !== owner || !read) held(); });
+    const readOriginal = () => { readCheck(); return structuredClone(read!.value); };
     const observation = createMemberObservation({
       ownerId: options.profile.owner.ownerId,
       team: targetTeam,
       baseProfile: captured.profile,
-      assertOriginal: captured.assertOriginal,
+      assertOriginal: original,
       readOriginal,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
     });
@@ -371,11 +391,11 @@ async function continueFirst(
       baseProfile: captured.profile,
       identity: captured.identity,
       preparedBaseIdentity: captured.profileIdentity,
-      assertStableOriginal: captured.assertOriginal,
-      assertPreparationCurrent: () => assertFlight(options, flight, true),
+      assertStableOriginal: original,
+      assertPreparationCurrent: current,
       readOriginal,
     });
-    assertFlight(options, flight, true);
+    closing();
     const published = flight.owner.publishTarget(flight.original, captured.selection);
     flight.launch.publish(flight.original.commandId, published.revision);
     targetTeam.configurationRevision = published.revision;
@@ -396,7 +416,7 @@ async function continueFirst(
         prepared: flight.prepared,
         isCurrent: () => {
           try {
-            assertFlight(options, flight, true);
+            current();
             return true;
           } catch {
             return false;
@@ -424,7 +444,7 @@ async function continueFirst(
     );
     if (previous < 0) flight.retained.entries.push(entry);
     else flight.retained.entries[previous] = entry;
-    assertFlight(options, flight, true);
+    closing();
     const pairs = readMemberProfilePairs(entry);
     const attempt = flight.prepared?.fileKey
       ? flight.retained.launch.readModelReadiness({
@@ -444,7 +464,7 @@ async function continueFirst(
             prepared: flight.prepared,
             expectedAttemptId: attempt.attemptId,
             hostIncarnation: options.hostIncarnation,
-            assertCurrent: () => assertFlight(options, flight, true),
+            assertCurrent: closing,
           })
         : undefined;
     let opening: ReturnType<typeof flight.retained.launch.startMember>;
@@ -452,7 +472,7 @@ async function continueFirst(
       flight.openingInvoked = true;
       opening = flight.retained.launch.startMember(
         entry.profile.memberId,
-        () => assertFlight(options, flight, true),
+        closing,
         flight.input.commandId
       );
     } finally {
@@ -461,12 +481,12 @@ async function continueFirst(
         entry,
         handoff,
         hostIncarnation: options.hostIncarnation,
-        assertCurrent: () => assertFlight(options, flight, true),
+        assertCurrent: closing,
       });
     }
     if (!opening) return held();
     await opening;
-    assertFlight(options, flight, true);
+    closing();
     const observed = options.runtime.readCapturedSession(entry.binding),
       summary = flight.retained.launch.read();
     const selected = summary.members.find((row) => row.memberId === entry.profile.memberId);
@@ -489,6 +509,7 @@ async function continueFirst(
   } catch (error) {
     return rejectReleased(options, flight, error);
   } finally {
+    op?.end();
     delete flight.prepared;
   }
 }
@@ -497,6 +518,7 @@ async function captureFirst(
   options: LiveRosterExecutionOptions,
   flight: Flight
 ): Promise<LiveRosterResponse> {
+  const op = flightOperation(() => assertFlight(options, flight, true, false), flight.original.assertCurrent);
   try {
     if (flight.intent.kind === 'remove') {
       await closeOriginalTargets(options, flight);
@@ -540,15 +562,17 @@ async function captureFirst(
       intent: flight.intent,
       launch: flight.launch,
       ...(previousWorktree ? { previousWorktree } : {}),
-      assertCurrent: () => assertFlight(options, flight, true, false),
-      assertOriginal: flight.original.assertCurrent,
+      assertCurrent: op.current,
+      assertOriginal: op.original,
       withAuthority: (callback) => flight.owner.withOriginal(flight.original, callback),
     });
-    assertFlight(options, flight, true);
+    withPhysicalChecks(() => assertFlight(options, flight, true)); // The closing check.
     flight.owner.captured(flight.original, flight.captured.view);
     return parseLiveRosterResponse({ ok: true, liveRosterCapture: flight.captured.view });
   } catch {
     return hold(flight);
+  } finally {
+    op.end();
   }
 }
 

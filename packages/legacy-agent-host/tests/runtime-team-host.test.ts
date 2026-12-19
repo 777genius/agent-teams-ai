@@ -3213,10 +3213,11 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
     }),
   ];
   syncBuiltinESMExports();
-  const measure = () => {
+  // A closing check of the live Add operation is physical; a nested call inside it reuses its verdict.
+  const measure = (closing = true) => {
     segment = empty(); segments = []; observing = true;
     const nativeCalls = nativeReadiness.map(mock => mock.mock.calls.length);
-    try { return { current: isCurrent(), segments, tail: segment }; }
+    try { return { current: closing ? withPhysicalChecks(isCurrent) : isCurrent(), segments, tail: segment }; }
     finally {
       observing = false;
       assert.equal(fs.existsSync(lock), false, 'no Team lock survives the original synchronous check');
@@ -3253,6 +3254,9 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
       assert.deepEqual(tail.checks, ['read:' + principal]);
     };
     assertOriginalReads(first.tail);
+    const nested = measure(false); assert.equal(nested.current, true);
+    assert.equal(nested.segments.length, 0, 'a nested probe check inside the operation reads nothing physically');
+    assert.deepEqual(nested.tail, empty());
     const later = measure(); assert.equal(later.current, true);
     assert.equal(later.segments.length, 1);
     assertOriginalReads(later.tail);
