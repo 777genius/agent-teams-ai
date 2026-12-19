@@ -6,8 +6,8 @@ import { Script } from 'node:vm';
 
 import { it as test } from 'vitest';
 
-import { claudeLaunchCodes, claudeLaunchErrorCode, claudeLaunchExitCode, createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
 import { withPhysicalChecks } from '../../../packages/legacy-agent-host/src/adapters/fs/ownerBoundaryCheck';
+import { claudeLaunchCodes, claudeLaunchErrorCode, claudeLaunchExitCode, createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
 import { createCapturedHostDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
 import { addLogSink } from '../../../src/shared/utils/logger';
