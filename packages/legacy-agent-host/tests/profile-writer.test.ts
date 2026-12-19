@@ -65,7 +65,7 @@ for (const boundary of ['acquired-check', 'current', 'release'] as const) {
             throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
           return root + '-TEST-other';
         };
-      // Current fences preserve the Windows JS path; other platforms resolve natively.
+      // Acquisition proves the root with the JS resolver; current fences resolve it natively.
       // Mock the native resolver first: mocking realpathSync wraps the same function object.
       t.mock.method(
         fs.realpathSync,
@@ -102,6 +102,30 @@ for (const boundary of ['acquired-check', 'current', 'release'] as const) {
     });
   }
 }
+
+test('writer fences compare the native root resolution with its own accepted result', (t) => {
+  // Windows can resolve an accepted JS-canonical root natively to another spelling of the same
+  // directory (short names, case, extended prefix). Only a change of that native result refuses.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-writer-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const originalNative = fs.realpathSync.native;
+  let native = root + '-TEST-native-spelling';
+  t.mock.method(fs.realpathSync, 'native', (...args: Parameters<typeof originalNative>) =>
+    args[0] === root ? native : originalNative(...args));
+  syncBuiltinESMExports();
+  try {
+    const lease = acquireProfileWriterLease(root);
+    lease.assertCurrent();
+    assertAcquiredProfileWriterLease(lease, root);
+    native = root + '-TEST-moved';
+    assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+    native = root + '-TEST-native-spelling';
+    lease.release();
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
 
 test('structural, copied, forged and proxied leases cannot issue acquired authority', (t) => {
   const { root, lease } = acquiredFixture(t);

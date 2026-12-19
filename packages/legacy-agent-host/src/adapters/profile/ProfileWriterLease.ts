@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { canonicalRootResolution } from '../fs/recentRealpath.js';
 import { passObservation } from '../fs/verificationPass.js';
 
 const require = createRequire(import.meta.url);
@@ -102,6 +102,9 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
       throw new ProfileWriterUnavailable();
     const identity = lstatSync(root);
     if (!identity.isDirectory() || identity.isSymbolicLink()) throw new ProfileWriterUnavailable();
+    // The accepted root's own native resolution: every fence resolves the path natively again and
+    // compares it with this one, never with a spelling another resolver produced.
+    const resolved = canonicalRootResolution(root);
     const unlock = locks.acquireFileLockSync(join(root, '.legacy-agent-host-writer'), {
       acquireTimeoutMs: 0,
     });
@@ -114,7 +117,7 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         current.isSymbolicLink() ||
         current.dev !== identity.dev ||
         current.ino !== identity.ino ||
-        recentRealpathSync(root) !== root
+        canonicalRootResolution(root) !== resolved
       )
         throw new ProfileWriterUnavailable();
       return true;

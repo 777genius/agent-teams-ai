@@ -11,13 +11,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 
-/** Same canonical-path proof as realpathSync, resolved in one native call (every fence repeats it). */
-const exactRealpathSync = (path: string): string =>
-  process.platform === 'win32' ? realpathSync(path) : realpathSync.native(path);
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { secretFingerprintKdfSchema } from '../../management/secretFingerprint.js';
+import { canonicalRootResolution } from '../fs/recentRealpath.js';
 import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import type { BigIntStats } from 'node:fs';
 import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
@@ -115,6 +113,7 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
 export class FileHostFingerprintIdentity {
   private readonly path: string;
   private readonly directoryIdentity: BigIntStats;
+  private readonly resolvedRoot: string;
   private readonly expected: Readonly<{ ownerId: string; profileId: string }>;
   private original: Original | undefined;
   private lost = false;
@@ -136,6 +135,8 @@ export class FileHostFingerprintIdentity {
       this.directoryIdentity = lstatSync(root, { bigint: true });
       if (!this.directoryIdentity.isDirectory() || this.directoryIdentity.isSymbolicLink())
         throw new HostFingerprintIdentityUnavailable();
+      // Every directory check resolves the root natively again and compares it with this result.
+      this.resolvedRoot = canonicalRootResolution(root);
       this.path = join(root, filename);
       this.checkDirectory();
     } catch {
@@ -332,7 +333,7 @@ export class FileHostFingerprintIdentity {
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        !samePathIdentity(exactRealpathSync(this.root), this.root)
+        canonicalRootResolution(this.root) !== this.resolvedRoot
       )
         this.fail();
     } catch {
