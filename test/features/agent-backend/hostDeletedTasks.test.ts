@@ -203,8 +203,8 @@ it('retrieves >1 MiB deleted task history and details via bounded Trash pages be
     operation: 'task.create',
     payload: { subject: 'Large retained Trash history', owner: 'team-lead' },
   }).effects.taskId;
-  const expected = Array.from({ length: 180 }, (_, index) =>
-    'TEST-trash-comment-' + index + '-' + 'x'.repeat(6000));
+  const expected = Array.from({ length: 60 }, (_, index) =>
+    'TEST-trash-comment-' + index + '-' + 'x'.repeat(18000));
   for (const [index, text] of expected.entries()) {
     f.human.execute({
       commandId: 'TEST-huge-trash-comment-' + index,
@@ -221,7 +221,7 @@ it('retrieves >1 MiB deleted task history and details via bounded Trash pages be
     payload: { taskId, action: 'delete' },
   });
   expect(warning).toHaveBeenCalledExactlyOnceWith(
-    `[tasks] retracted 181 queued notification(s) for deleted task ${taskId}`
+    `[tasks] retracted 61 queued notification(s) for deleted task ${taskId}`
   );
   warning.mockRestore();
   const persisted = f.human.getTask(taskId);
