@@ -30,7 +30,7 @@ export async function ownedKeyringReady(pid: number, gdbus: Gdbus): Promise<bool
 
   const ownerReply = await busQuery('GetNameOwner', [service]);
   if (ownerReply === null) return false;
-  const owner = /^\('(:[A-Za-z0-9_.-]+)',\)$/.exec(ownerReply)?.[1];
+  const owner = /^\('(:[0-9]+\.[0-9]+)',\)$/.exec(ownerReply)?.[1];
   assert(owner, 'Private keyring has no valid unique bus owner.');
   const pidReply = await busQuery('GetConnectionUnixProcessID', [owner]);
   if (pidReply === null) return false;
@@ -45,15 +45,17 @@ export async function ownedKeyringReady(pid: number, gdbus: Gdbus): Promise<bool
     'org.freedesktop.Secret.Service.ReadAlias',
     ['default']
   );
-  if (alias === null) return false;
-  const collection = /^\(objectpath '(\/[A-Za-z0-9_/]*)',\)$/.exec(alias)?.[1];
+  if (alias === null || alias === "(objectpath '/',)") return false;
+  const collection =
+    /^\(objectpath '(\/org\/freedesktop\/secrets\/collection\/[A-Za-z0-9_]+)',\)$/.exec(alias)?.[1];
   assert(collection, 'Private keyring has no valid default collection response.');
-  if (collection === '/') return false;
   const locked = await query(owner, collection, `${bus}.Properties.Get`, [
     'org.freedesktop.Secret.Collection',
     'Locked',
   ]);
   if (locked === null) return false;
   assert(locked === '(<true>,)' || locked === '(<false>,)', 'Invalid keyring lock state.');
-  return locked === '(<false>,)';
+  if (locked !== '(<false>,)') return false;
+  // An unlocked read is valid only while the original unique owner still holds the service.
+  return (await busQuery('GetNameOwner', [service])) === ownerReply;
 }

@@ -58,7 +58,7 @@ export async function getTokLoopbackCallback(input: {
     ) {
       settled = true;
       response.writeHead(200).end('Sign-in was not completed. You can return to Agent Teams.');
-      reject(new Error('GetTok sign-in was declined.'));
+      reject(new Error('Agent Teams AI sign-in was declined.'));
       server.close();
       return;
     }
@@ -72,7 +72,7 @@ export async function getTokLoopbackCallback(input: {
     server.close();
   });
   const close = () => {
-    const error = new Error('GetTok sign-in cancelled.');
+    const error = new Error('Agent Teams AI sign-in cancelled.');
     if (!settled) {
       settled = true;
       reject(error);
@@ -84,7 +84,7 @@ export async function getTokLoopbackCallback(input: {
   input.signal.addEventListener('abort', close, { once: true });
   if (input.signal.aborted) {
     close();
-    throw new Error('GetTok sign-in cancelled.');
+    throw new Error('Agent Teams AI sign-in cancelled.');
   }
   await new Promise<void>((yes, no) => {
     const failed = (error: Error) => {
@@ -111,7 +111,7 @@ export async function getTokLoopbackCallback(input: {
   const address = server.address();
   if (!address || typeof address === 'string') {
     close();
-    throw new Error('Cannot receive GetTok sign-in.');
+    throw new Error('Cannot receive Agent Teams AI sign-in.');
   }
   redirectUri = `http://127.0.0.1:${address.port}/gettok/callback`;
   return { redirectUri, result, close };

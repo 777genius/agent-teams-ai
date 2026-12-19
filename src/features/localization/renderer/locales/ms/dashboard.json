@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Persediaan OpenCode V2 tiada atau rosak, jadi pasukan tidak dapat dimulakan. Dalam bahagian OpenCode, klik \"Finish OpenCode V2 setup\" atau \"Reinstall V2 support\", kemudian mulakan semula aplikasi. Pasukan anda tidak terjejas.",
+      "accountSettingsChanged": "Akaun penyedia anda berubah selepas pasukan ini disediakan, jadi ia tidak dapat dimulakan. Log masuk semula dengan akaun yang anda gunakan sebelum ini, kemudian mulakan semula aplikasi. Pasukan anda tidak terjejas.",
+      "missingComponents": "Sesetengah fail aplikasi tiada, jadi pasukan tidak dapat dimulakan. Muat turun dan pasang versi terkini aplikasi. Pasukan anda tidak terjejas.",
+      "preparationFailed": "Pasukan tidak dapat dimulakan. Mulakan semula aplikasi untuk cuba lagi. Pasukan anda tidak terjejas.",
+      "downloadApp": "Muat turun versi terkini",
+      "restartApp": "Mulakan semula aplikasi",
+      "restarting": "Memulakan semula…",
+      "restartFailed": "Aplikasi tidak dapat dimulakan semula. Tutup dan bukanya semula."
+    },
     "actions": {
       "alreadyLoggedIn": "Sudah log masuk?",
       "becomeSponsor": "Jadi penaja",
@@ -294,7 +304,7 @@
       "label": "Sumber penggunaan",
       "all": "Semua",
       "other": "Lain-lain",
-      "getTokHistory": "Sejarah GetTok boleh berubah selepas penyelesaian tertunda. Kuota langganan yang tersedia dipaparkan pada kad GetTok."
+      "getTokHistory": "Sejarah Agent Teams AI boleh berubah selepas penyelesaian tertunda. Kuota langganan yang tersedia dipaparkan pada kad Agent Teams AI."
     },
     "title": "Penggunaan",
     "gateway": {

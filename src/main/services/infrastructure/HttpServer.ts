@@ -9,6 +9,7 @@
 
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
+import { HOST_TEAM_RUN_ID_MAX_LENGTH } from '@features/agent-backend/contracts';
 import { type HttpServices, registerHttpRoutes } from '@main/http';
 import { broadcastEvent } from '@main/http/events';
 import { createLogger } from '@shared/utils/logger';
@@ -87,7 +88,12 @@ export class HttpServer {
     preferredPort: number,
     host: string
   ): Promise<number> {
-    this.app = Fastify({ logger: false });
+    this.app = Fastify({
+      logger: false,
+      // Product-generated Host run IDs exceed the router's default 100-character segment.
+      // Keep routing finite at the same bound as the original run selection parser.
+      routerOptions: { maxParamLength: HOST_TEAM_RUN_ID_MAX_LENGTH },
+    });
 
     // Register CORS
     const corsOrigin = process.env.CORS_ORIGIN;

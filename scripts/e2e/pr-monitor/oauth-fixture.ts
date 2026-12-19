@@ -185,6 +185,7 @@ export async function githubFixtureFetch(
         after: request.variables.after,
         repository: request.variables.name,
         nodes: Array.isArray(request.variables.ids) ? request.variables.ids.length : undefined,
+        includeDeployments: request.variables.includeDeployments,
         delayed:
           state.delayOpenInventory === true &&
           operation === 'RepositoryBoardInventory' &&

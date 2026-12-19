@@ -83,6 +83,9 @@ export const teamProvisioningAttemptTracker = {
     currentProvisioningAttemptIdByTeam.set(teamName, attemptId);
     return attemptId;
   },
+  isCurrent(teamName: string, attemptId: string): boolean {
+    return currentProvisioningAttemptIdByTeam.get(teamName) === attemptId;
+  },
   finish(teamName: string, attemptId: string): boolean {
     if (currentProvisioningAttemptIdByTeam.get(teamName) !== attemptId) return false;
     currentProvisioningAttemptIdByTeam.delete(teamName);
@@ -146,10 +149,7 @@ function omitTeamKey<TRecord extends Record<string, unknown>>(
 /** Retire only this owner's attempt; another alias may still display the same native run. */
 export function collectStartedProvisioningAttemptCleanup<
   TState extends StartedProvisioningAttemptState,
->(
-  state: TState,
-  teamName: string
-): Partial<Pick<TState, keyof StartedProvisioningAttemptState>> {
+>(state: TState, teamName: string): Partial<Pick<TState, keyof StartedProvisioningAttemptState>> {
   const currentProvisioningRunIdByTeam = { ...state.currentProvisioningRunIdByTeam };
   delete currentProvisioningRunIdByTeam[teamName];
   const currentRuntimeRunIdByTeam = { ...state.currentRuntimeRunIdByTeam };

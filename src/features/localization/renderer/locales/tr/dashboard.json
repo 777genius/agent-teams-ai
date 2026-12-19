@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "OpenCode V2 kurulumu eksik veya bozuk, bu yüzden ekipler başlatılamıyor. OpenCode bölümünde \"Finish OpenCode V2 setup\" veya \"Reinstall V2 support\" seçeneğine tıklayın, ardından uygulamayı yeniden başlatın. Ekipleriniz etkilenmedi.",
+      "accountSettingsChanged": "Sağlayıcı hesaplarınız bu ekipler kurulduktan sonra değişti, bu yüzden başlatılamıyorlar. Daha önce kullandığınız hesaplarla yeniden oturum açın, ardından uygulamayı yeniden başlatın. Ekipleriniz etkilenmedi.",
+      "missingComponents": "Bazı uygulama dosyaları eksik, bu yüzden ekipler başlatılamıyor. Uygulamanın en son sürümünü indirip kurun. Ekipleriniz etkilenmedi.",
+      "preparationFailed": "Ekipler başlatılamadı. Tekrar denemek için uygulamayı yeniden başlatın. Ekipleriniz etkilenmedi.",
+      "downloadApp": "En son sürümü indir",
+      "restartApp": "Uygulamayı yeniden başlat",
+      "restarting": "Yeniden başlatılıyor…",
+      "restartFailed": "Uygulama yeniden başlatılamadı. Kapatıp yeniden açın."
+    },
     "actions": {
       "alreadyLoggedIn": "Zaten giriş yaptınız mı?",
       "becomeSponsor": "Sponsor olun",
@@ -294,7 +304,7 @@
       "label": "Kullanım kaynağı",
       "all": "Tümü",
       "other": "Diğer",
-      "getTokHistory": "GetTok geçmişi gecikmeli hesaplaşma sonrasında değişebilir. Kullanılabilir abonelik kotası GetTok kartında gösterilir."
+      "getTokHistory": "Agent Teams AI geçmişi gecikmeli hesaplaşma sonrasında değişebilir. Kullanılabilir abonelik kotası Agent Teams AI kartında gösterilir."
     },
     "title": "Kullanım",
     "gateway": {

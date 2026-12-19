@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "استخدم اشتراك Agent Teams AI",
+    "connected": "متصل بـ Agent Teams AI",
+    "remainingAllowance": "متبقٍ {{remaining}} {{unit}}",
+    "signIn": "تسجيل الدخول",
+    "unlimitedAllowance": "{{unit}} بلا حدود"
+  },
   "tabs": {
     "advanced": {
       "description": "خيارات مستعملي الطاقة: قيود التصدير/الواردات، والتخلف عن السداد، وتحرير التشكيلات الخام.",

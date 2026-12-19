@@ -1,0 +1,361 @@
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md
+index 7f26f9f..1f0a8c0 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/README.md
+@@ -192,7 +192,7 @@ an idempotent GET-only cut within the unchanged turn deadline; the third
+ consecutive timeout leaves the input unknown, and any completed read resets the
+ count. An exhausted wire `use()` budget may end the cut with the same client
+ timeout, or with the wire's own deadline failure, which is not tolerated.
+-Connection resets beyond the wire's single pre-response retry, transport
++Connection resets beyond the client's single pre-response read repeat, transport
+ failures, lifetime cancellation and the reads inside interrupt, permission reply
+ and queue preflight are not tolerated. Each tolerated read publishes counts and a
+ binding digest on `agent-teams:opencode-v1:observation-read-tolerated`.
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
+index c48ac01..0aca48b 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
+@@ -6,14 +6,17 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from './request-limits.ts'
+  * http-request.ts sends bounded OpenCode HTTP requests through the caller's fetch
+  * implementation. Each request combines its endpoint timeout with any remaining
+  * reconciliation budget and caller cancellation, keeping those same controls
+- * until the response body has been read. A failed GET receives one recovery only
+- * when fetch rejected before returning a response with a recognized socket error.
++ * until the response body has been read. A GET or HEAD is sent exactly once more
++ * when fetch rejected before returning a response with a stale-socket error: a
++ * pooled keep-alive connection the server had already closed takes the request,
++ * for example after a blocked event loop outlived the native idle timeout. This is
++ * the only automatic repeat for every OpenCode client, including the V1 custody
++ * wire, and the repeat's own outcome is final (RFC 9110 section 9.2.2).
+  *
+  * Permission writes and other mutations remain single attempts because a missing
+  * response does not prove their effect was absent. Body failures, invalid JSON,
+  * HTTP failures, cancellation, and expired deadlines never enter that recovery
+- * path. The ordinary client and V1 custody wire share the socket classification
+- * while retaining their original method, byte-budget, and lifetime guards.
++ * path. The repeat keeps the original timer, controller and caller budget.
+  */
+ export type OpenCodeRequest = <T>(path: string, init?: RequestInit, timeoutMs?: number,
+   maxItems?: number, responseKind?: 'metadata' | 'transcript') => Promise<T>
+@@ -45,15 +48,28 @@ export function isOpenCodeRequestTimeout(error: unknown): error is OpenCodeReque
+   return error instanceof OpenCodeRequestTimeoutError
+ }
+ 
++/** Methods an automatic repeat may resend; fetch refuses a body on either. */
++const REPEATABLE_METHODS = new Set(['GET', 'HEAD'])
++/** Socket codes of a connection that broke before any response; refusals and timeouts are absent. */
++const STALE_SOCKET_CODES = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE'])
++/** fetch nests the socket error up to twice; the V1 wire adds its transport failure. */
++const STALE_SOCKET_CAUSE_DEPTH = 4
++
+ /**
+- * isOpenCodeConnectionReset identifies the two socket encodings used by Node fetch.
+- * Callers may use this only for rejected fetch promises before a response exists.
+- * This predicate never authorizes mutation replay or restarts a request deadline.
++ * isOpenCodeConnectionReset finds a stale-socket code on the error or its cause
++ * chain. Node fetch reports the same failure as UND_ERR_SOCKET, ECONNRESET or
++ * EPIPE depending on platform and timing. Callers may use this only for a send
++ * that rejected before a response exists. It never authorizes mutation replay or
++ * restarts a request deadline.
+  */
+ export function isOpenCodeConnectionReset(error: unknown): boolean {
+-  const cause = error instanceof TypeError ? error.cause : undefined
+-  return cause !== null && typeof cause === 'object' && 'code' in cause
+-    && (cause.code === 'ECONNRESET' || cause.code === 'UND_ERR_SOCKET')
++  let current = error
++  for (let depth = 0; depth < STALE_SOCKET_CAUSE_DEPTH && current !== null && typeof current === 'object'; depth++) {
++    const { code, cause } = current as { code?: unknown; cause?: unknown }
++    if (typeof code === 'string' && STALE_SOCKET_CODES.has(code)) {return true}
++    current = cause
++  }
++  return false
+ }
+ 
+ function resolveRequestTimeoutMs(
+@@ -114,8 +130,8 @@ export function createOpenCodeRequest(baseUrl: string, context: OpenCodeClientRe
+         let response: Response
+         try { response = await attempt() }
+         catch (error) {
+-          // Only a rejected pre-response GET is repeatable; keep the original timer and controller.
+-          if ((init?.method ?? 'GET') !== 'GET' || !isOpenCodeConnectionReset(error)
++          // One repeat of a rejected pre-response read; its outcome is final and keeps the original timer and controller.
++          if (!REPEATABLE_METHODS.has((init?.method ?? 'GET').toUpperCase()) || !isOpenCodeConnectionReset(error)
+             || controller.signal.aborted || contextAborted() || Date.now() >= deadline
+             || context.remainingMs && !(context.remainingMs() > 0)) { throw error }
+           response = await attempt()
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.ts
+index 2060503..ad2e0df 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.ts
+@@ -1,6 +1,6 @@
+ import { OpenCodeClientFactory } from './OpenCodeClientFactory.ts'
+ import type { OpenCodeClient } from './client-types.ts'
+-import { createOpenCodeRequest, isOpenCodeConnectionReset } from './http-request.ts'
++import { createOpenCodeRequest } from './http-request.ts'
+ import { boundV2Request } from './v2-bounded-await.ts'
+ import { ExecutionTransportFailure, unsubmitted } from './v2-failures.ts'
+ import type { OpenCodeV1DriverConfig } from './v1-driver-config.ts'
+@@ -30,10 +30,10 @@ export function createV1DriverWire(config: OpenCodeV1DriverConfig, lifetime: Abo
+   const use = async <T>(run: (client: OpenCodeClient, questions: () => Promise<unknown>) => Promise<T>, scoped?: AbortSignal): Promise<T> => {
+     const abort = new AbortController(), signal = AbortSignal.any([abort.signal, lifetime, ...(scoped ? [scoped] : [])])
+     const deadline = Date.now() + config.limits.timeoutMs
+-    let bytes = 0, readResetRetried = false
++    let bytes = 0
+     const remaining = () => deadline - Date.now()
+     const wrappedFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+-      let invoked = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined
++      let invoked = false, rejected: unknown, reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+       try {
+         signal.throwIfAborted()
+         const request = new Request(input, init), requestSignal = AbortSignal.any([signal, request.signal])
+@@ -41,19 +41,9 @@ export function createV1DriverWire(config: OpenCodeV1DriverConfig, lifetime: Abo
+         requestSignal.throwIfAborted()
+         if (remaining() <= 0) {throw new Error('deadline')}
+         invoked = true
+-        const fetchResponse = async (): Promise<Response> => {
+-          try { return await (config.fetchImpl ?? fetch)(request, { signal: requestSignal, redirect: 'error' }) }
+-          catch (error) {
+-            // Only a pre-response read reset is safe to repeat; the original use budget never restarts.
+-            if (readResetRetried || request.method !== 'GET' || !isOpenCodeConnectionReset(error) || requestSignal.aborted || remaining() <= 0) { throw error }
+-            readResetRetried = true
+-            requestSignal.throwIfAborted()
+-            return (config.fetchImpl ?? fetch)(request, { signal: requestSignal, redirect: 'error' })
+-          }
+-        }
+-        const response = await boundV2Request(track(fetchResponse().then(async received => {
++        const response = await boundV2Request(track((config.fetchImpl ?? fetch)(request, { signal: requestSignal, redirect: 'error' }).then(async received => {
+           if (requestSignal.aborted) { await received.body?.cancel(); throw new Error('deadline') }; return received
+-        })), remaining(), requestSignal)
++        }, (error: unknown) => { rejected = error; throw error })), remaining(), requestSignal)
+         verifyNativeResponse(response, config.endpoint)
+         reader = response.body?.getReader(); const chunks: Uint8Array[] = []; let bodyBytes = 0
+         if (reader) {for (;;) {
+@@ -68,7 +58,8 @@ export function createV1DriverWire(config: OpenCodeV1DriverConfig, lifetime: Abo
+         return new Response(response.status === 204 ? null : Buffer.concat(chunks), { status: response.status, headers: response.headers })
+       } catch {
+         if (!invoked) {throw v1NotSubmitted('native_not_submitted')}
+-        throw new ExecutionTransportFailure('native_transport_failure', 'unknown')
++        // A send rejected before any response keeps its cause; the bounded client alone decides a read repeat.
++        throw new ExecutionTransportFailure('native_transport_failure', 'unknown', rejected === undefined ? undefined : { cause: rejected })
+       } finally { if (reader) { await boundV2Request(track(reader.cancel()), 1000).catch(() => {}); reader.releaseLock() } }
+     }
+     const context = { signal, remainingMs: remaining, boundedReconciliation: true }
+diff --git a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.ts b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.ts
+index f95e855..97141db 100644
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-failures.ts
+@@ -2,7 +2,7 @@ import type { V2ExecutionVersion } from './v2-protocol-version.ts'
+ export class ExecutionTransportFailure extends Error {
+   readonly code: string
+   readonly disposition: 'not_submitted' | 'unknown'
+-  constructor(code: string, disposition: 'not_submitted' | 'unknown') { super(code); this.code = code; this.disposition = disposition }
++  constructor(code: string, disposition: 'not_submitted' | 'unknown', options?: ErrorOptions) { super(code, options); this.code = code; this.disposition = disposition }
+ }
+ export const unsubmitted = new WeakSet<object>()
+ export type V2SessionAbsenceBinding = { sessionId: string; endpoint: string; directory: string; version: V2ExecutionVersion }
+diff --git a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts
+index acb4985..5c51628 100644
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts
+@@ -1,6 +1,7 @@
+ import assert from 'node:assert/strict'
+ import { test } from 'node:test'
+ import { OpenCodeClientFactory } from '../../../../src/opencode.ts'
++import { createOpenCodeRequest } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts'
+ 
+ /**
+  * client-read-recovery.test.ts exercises readonly transport recovery through the
+@@ -132,3 +133,28 @@ for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_E
+     assert.equal(calls, 1)
+   })
+ }
++
++// Node fetch nests the socket error at different depths and codes per platform.
++// Every stale-socket code anywhere in that short cause chain earns the one repeat.
++for (const code of ['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE']) {
++  test('public client repeats once a pre-response GET whose nested cause is ' + code, async () => {
++    let calls = 0
++    const client = new OpenCodeClientFactory({ fetchImpl: async () => {
++      if (++calls === 1) throw new TypeError('TEST fetch failed', { cause: new Error('TEST socket', { cause: { code } }) })
++      return response()
++    } }).create(endpoint)
++    assert.deepEqual(await client.getSession(id), { id, directory: '/TEST-only' })
++    assert.equal(calls, 2)
++  })
++}
++
++const isClosed = (error: unknown) => error instanceof TypeError && (error.cause as { code?: unknown }).code === 'UND_ERR_SOCKET'
++// Only bodiless reads are repeatable; a stale socket never resends any other method.
++for (const [method, sends] of [['GET', 2], ['get', 2], ['HEAD', 2], ['head', 2], ['POST', 1], ['post', 1], ['PUT', 1], ['PATCH', 1], ['DELETE', 1]] as const) {
++  test('bounded request sends a stale-socket ' + method + ' ' + sends + ' time(s) in total', async () => {
++    let calls = 0
++    const request = createOpenCodeRequest(endpoint, {}, async () => { calls++; throw closed() })
++    await assert.rejects(request('/TEST', { method }), isClosed)
++    assert.equal(calls, sends)
++  })
++}
+diff --git a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/stale-socket-read.test.ts b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/stale-socket-read.test.ts
+new file mode 100644
+index 0000000..2b961c1
+--- /dev/null
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/stale-socket-read.test.ts
+@@ -0,0 +1,132 @@
++import assert from 'node:assert/strict'
++import { stat } from 'node:fs'
++import { test, type TestContext } from 'node:test'
++import { Worker } from 'node:worker_threads'
++import { OpenCodeClientFactory } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/OpenCodeClientFactory.ts'
++import type { OpenCodeV1DriverConfig } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-config.ts'
++import { isOpenCodeConnectionReset } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts'
++import { createV1DriverWire } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-wire.ts'
++
++/**
++ * stale-socket-read.test.ts sends real requests through global fetch to a real
++ * HTTP server that closes idle keep-alive sockets. The server runs in its own
++ * thread, so its idle close lands while this thread is blocked inside an I/O
++ * callback, as a native server's close lands during a stalled Host. undici
++ * yields once before writing to an idle socket, so a stall outside an I/O
++ * callback would let it see that close; inside one, the next request is still
++ * written to the closed socket and fails before any response. The server never
++ * receives that request. Node reports it as UND_ERR_SOCKET or ECONNRESET
++ * depending on the platform, so only the shared predicate classifies it. The
++ * server thread signals each socket close through shared memory, so the stall
++ * ends on that close rather than on a guessed duration.
++ */
++const SERVER_IDLE_MS = 1000
++/** Loopback delivery of the server's FIN after its socket closed, still inside the stall. */
++const FIN_DELIVERY_MS = 20
++const nativeSessionId = 'ses_TESTstale', directory = '/TEST/stale-socket'
++type ServerStats = { connections: number; seen: string[] }
++
++// No Keep-Alive hint: a sub-second one would stop undici from pooling the socket at all.
++const serverSource = `
++const { parentPort, workerData } = require('node:worker_threads');
++let stats = { connections: 0, seen: [] };
++const server = require('node:http').createServer((request, response) => {
++  request.resume();
++  request.on('end', () => {
++    stats.seen.push(request.method + ' ' + request.url);
++    response.setHeader('connection', 'keep-alive');
++    response.setHeader('content-type', 'application/json');
++    response.end(JSON.stringify(request.method === 'POST' ? true : workerData.session));
++  });
++});
++server.keepAliveTimeout = workerData.idleMs;
++server.keepAliveTimeoutBuffer = 0;
++server.on('connection', socket => {
++  stats.connections++;
++  socket.on('close', () => { Atomics.add(workerData.closes, 0, 1); Atomics.notify(workerData.closes, 0); });
++});
++parentPort.on('message', () => {
++  parentPort.postMessage(stats);
++  stats = { connections: 0, seen: [] };
++});
++server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port));
++`
++
++async function nativeServer(t: TestContext) {
++  const closes = new Int32Array(new SharedArrayBuffer(4))
++  const worker = new Worker(serverSource, { eval: true, workerData: { idleMs: SERVER_IDLE_MS, closes, session: { id: nativeSessionId, directory } } })
++  t.after(() => worker.terminate())
++  const port = await new Promise<number>(resolve => worker.once('message', resolve))
++  const origin = `http://127.0.0.1:${port}`
++  // One pooled keep-alive socket for the next request to find idle.
++  await (await fetch(origin + '/warm')).text()
++  return {
++    origin,
++    /** Count of server sockets closed so far. */
++    closes,
++    /** What the server accepted and received since the previous call. */
++    stats: () => new Promise<ServerStats>(resolve => { worker.once('message', resolve); worker.postMessage('stats') }),
++  }
++}
++
++/**
++ * Blocks one poll-phase callback until the server closes the idle pooled socket,
++ * then sends from it. A close before the stall began refuses the run instead of
++ * testing a socket undici could already have dropped.
++ */
++async function acrossStall<T>(server: { closes: Int32Array }, send: () => Promise<T>): Promise<T> {
++  const before = Atomics.load(server.closes, 0)
++  return new Promise<T>((resolve, reject) => stat(import.meta.filename, () => {
++    if (Atomics.wait(server.closes, 0, before, 10_000) !== 'ok') { reject(new Error('TEST idle close did not land inside the stall')); return }
++    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, FIN_DELIVERY_MS)
++    send().then(resolve, reject)
++  }))
++}
++
++/** Global fetch that records whether each send failed on a stale socket. */
++function recordedFetch() {
++  const sends: ('response' | 'stale' | 'other')[] = []
++  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
++    try { const response = await fetch(input, init); sends.push('response'); return response }
++    catch (error) { sends.push(isOpenCodeConnectionReset(error) ? 'stale' : 'other'); throw error }
++  }
++  return { sends, fetchImpl }
++}
++
++function v1Config(endpoint: string, fetchImpl: NonNullable<OpenCodeV1DriverConfig['fetchImpl']>): OpenCodeV1DriverConfig {
++  return {
++    endpoint, workspacePath: directory, nativeSessionId, version: '1.19.5',
++    binding: { tenantId: 'TEST-tenant', projectId: 'TEST-project', sessionId: 'TEST-session', generation: 1 }, configRevision: 'TEST-r1',
++    trustedBinding: 'TEST-host', accountBinding: 'TEST-account', profileBinding: 'TEST-profile', runBinding: 'TEST-run', model: { providerID: 'TEST-provider', modelID: 'TEST-model' },
++    limits: { queuedInputs: 1, inputBytes: 4096, outputEvents: 10, outputBytes: 10_000, pendingInteractions: 1, timeoutMs: 10_000 },
++    probe: async () => true, confirmStopped: async () => true, fetchImpl,
++  }
++}
++
++test('each GET of one V1 wire use that meets a stale keep-alive socket is sent once more', { timeout: 20_000 }, async t => {
++  const server = await nativeServer(t)
++  const recorded = recordedFetch()
++  const lifetime = new AbortController()
++  const wire = createV1DriverWire(v1Config(server.origin, recorded.fetchImpl), lifetime.signal)
++  const sessions = await wire.use(async client => [
++    await acrossStall(server, () => client.getSession(nativeSessionId)),
++    await acrossStall(server, () => client.getSession(nativeSessionId)),
++  ])
++  lifetime.abort(); await wire.dispose()
++  assert.deepEqual(sessions, [{ id: nativeSessionId, directory }, { id: nativeSessionId, directory }])
++  assert.deepEqual(recorded.sends, ['stale', 'response', 'stale', 'response'])
++  // The stale sends never arrived; each repeat opened its own connection.
++  assert.deepEqual(await server.stats(), {
++    connections: 3,
++    seen: ['GET /warm', 'GET /session/' + nativeSessionId, 'GET /session/' + nativeSessionId],
++  })
++})
++
++test('a bodiless POST that meets a stale keep-alive socket fails once and is never sent again', { timeout: 20_000 }, async t => {
++  const server = await nativeServer(t)
++  const recorded = recordedFetch()
++  const client = new OpenCodeClientFactory({ fetchImpl: recorded.fetchImpl }).create(server.origin)
++  await assert.rejects(acrossStall(server, () => client.abortSession(nativeSessionId)), isOpenCodeConnectionReset)
++  assert.deepEqual(recorded.sends, ['stale'])
++  assert.deepEqual(await server.stats(), { connections: 1, seen: ['GET /warm'] })
++})
+diff --git a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-wire-recovery.test.ts b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-wire-recovery.test.ts
+index 4798772..cb65847 100644
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-wire-recovery.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-wire-recovery.test.ts
+@@ -164,15 +164,16 @@ for (const kind of ['timeout', 'body-reset', 'bad-media', 'invalid-json'] as con
+   })
+ }
+ 
+-test('public V1 common client cannot add recovery after the one shared wire-use GET retry is spent', async () => {
++test('public V1 gives every GET of one wire use its own single reset repeat', async () => {
+   let gets = 0
+-  const f = fixture(incoming => { if (incoming.method === 'GET' && ++gets !== 2) throw reset() })
++  const f = fixture(incoming => { if (incoming.method === 'GET' && ++gets % 2 === 1) throw reset() })
+   const opened = await f.open()
+   try {
+-    assert.deepEqual(await opened.driver.submit(input), { ok: false, code: 'dependency-unavailable', delivery: 'known-not-sent' })
+-    assert.equal(gets, 3, 'one session GET reset+retry, then history reset with no second recovery')
+-    assert.deepEqual(f.calls.map(call => call.path), ['/session/' + nativeSessionId, '/session/' + nativeSessionId, '/session/' + nativeSessionId + '/message'])
+-    assert.equal(f.submitted.length, 0)
++    assert.equal((await opened.driver.submit(input)).ok, true)
++    await until(() => opened.events.some(event => event.kind === 'result'))
++    assert.deepEqual(opened.events.filter(event => event.kind === 'result').map(event => event.outcome), ['succeeded'])
++    assert.deepEqual(f.calls.slice(0, 4).map(call => call.path), ['/session/' + nativeSessionId, '/session/' + nativeSessionId, '/session/' + nativeSessionId + '/message', '/session/' + nativeSessionId + '/message'])
++    assert.equal(f.submitted.length, 1); assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
+   } finally { await opened.close() }
+ })
+ 

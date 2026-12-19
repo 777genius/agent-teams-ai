@@ -194,7 +194,7 @@ export async function clearStoppedAggregatePrimaryPublication(
   run: ProvisioningRun,
   lease: OpenCodeAggregatePrimaryRestartLease,
   ports: AggregatePrimaryFailurePorts & {
-    clearPublication(runId: string): Promise<void>;
+    clearPublication(runId: string, onCleared: () => void): Promise<void>;
     assertCurrent(): void;
   }
 ): Promise<void> {
@@ -204,7 +204,13 @@ export async function clearStoppedAggregatePrimaryPublication(
     if (run.runId !== clearingRunId) throw getCancelledAggregateLaunchError(run.teamName);
   };
   try {
-    await ports.clearPublication(clearingRunId);
+    let cleared = false;
+    await ports.clearPublication(clearingRunId, () => {
+      cleared = true;
+    });
+    if (!cleared) {
+      throw new Error('Original launch state was not cleared');
+    }
   } catch (error) {
     assertCurrent();
     retainSecondaryAggregateOwnership(run, lease, ports);

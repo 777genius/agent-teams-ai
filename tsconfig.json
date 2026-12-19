@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "strict": true,
     "esModuleInterop": true,
@@ -30,6 +30,7 @@
     "scripts/smoke/codex-runtime-install.ts",
     "scripts/ci/release/**/*.ts",
     "scripts/ci/ci-feedback*.mts",
+    "scripts/ci/opencode-packaged-scope.mts",
     "scripts/ci/*existing-draft.ts",
     "scripts/ci/verify-updater-release.ts",
     "scripts/ci/publish-carried-release.ts",

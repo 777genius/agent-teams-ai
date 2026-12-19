@@ -39,11 +39,12 @@ interface MemberGatewaySelectorProps {
   ) => Promise<GatewayMemberBindingDto>;
 }
 
-type GatewayErrorKind = 'authRejected' | 'unavailable' | 'message';
+type GatewayErrorKind = 'authRejected' | 'unavailable' | 'staleSnapshot' | 'message';
 
 function classifyGatewayError(error: unknown): { kind: GatewayErrorKind; message: string } {
   const message = error instanceof Error ? error.message : String(error);
   if (/HTTP (401|403)/.test(message)) return { kind: 'authRejected', message };
+  if (/Stale Host product snapshot/.test(message)) return { kind: 'staleSnapshot', message };
   if (/timed out|unreachable|HTTP 5\d\d/i.test(message)) return { kind: 'unavailable', message };
   return { kind: 'message', message };
 }
@@ -124,6 +125,7 @@ export const MemberGatewaySelector = ({
   const resolveErrorText = (kind: GatewayErrorKind, message: string): string => {
     if (kind === 'authRejected') return t('memberDraft.gateway.authRejected');
     if (kind === 'unavailable') return t('memberDraft.gateway.unavailable');
+    if (kind === 'staleSnapshot') return t('memberDraft.gateway.staleSnapshot');
     return message;
   };
 

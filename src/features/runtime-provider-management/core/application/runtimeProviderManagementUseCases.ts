@@ -4,6 +4,7 @@ import type {
   RuntimeProviderManagementConfigureModelLimitsInput,
   RuntimeProviderManagementConnectApiKeyInput,
   RuntimeProviderManagementConnectInput,
+  RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementDirectoryResponse,
   RuntimeProviderManagementForgetInput,
   RuntimeProviderManagementLoadDirectoryInput,
@@ -44,7 +45,7 @@ export function loadRuntimeProviderSetupForm(
 export function connectRuntimeProvider(
   port: RuntimeProviderManagementPort,
   input: RuntimeProviderManagementConnectInput
-): Promise<RuntimeProviderManagementProviderResponse> {
+): Promise<RuntimeProviderManagementConnectResponse> {
   return port.connectProvider(input);
 }
 

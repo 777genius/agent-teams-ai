@@ -1,9 +1,44 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  hostDiagnosticProgress,
   nativeDiagnosticProgress,
   type PreflightEvent,
 } from '../../scripts/e2e/anthropic-compatible-status/packaged-default-preflight';
+
+import type { GatewayRequest } from '../../scripts/e2e/anthropic-compatible-status/default-model-gateway';
+
+describe('packaged Host model qualification at the owned gateway', () => {
+  const model = 'TEST-selected-model';
+  const request = (overrides: Partial<GatewayRequest> = {}): GatewayRequest => ({
+    id: 1, at: '2026-12-10T00:00:00Z', method: 'POST', path: '/v1/messages',
+    model, authorized: true, allowed: true, completed: true, ...overrides,
+  });
+  it('requires a fresh completed selected-model request after the UI action', () => {
+    const requests = [request(), request({ id: 2, completed: false })];
+    expect(hostDiagnosticProgress(requests, 1, 'fresh-diagnostic', model).ready).toBe(false);
+    requests[1]!.completed = true;
+    expect(hostDiagnosticProgress(requests, 1, 'fresh-diagnostic', model).ready).toBe(true);
+  });
+  it('does not promote a catalog read, another model or an earlier request to a fresh probe', () => {
+    for (const row of [request(), request({ method: 'GET', path: '/v1/models', model: undefined }),
+      request({ model: 'TEST-other-model' })]) {
+      const requests = row.model === model ? [row] : [request(), row];
+      expect(hostDiagnosticProgress(requests, 1, 'fresh-diagnostic', model).ready).toBe(false);
+    }
+    expect(hostDiagnosticProgress([], 0, 'quiet-drain', model).ready).toBe(false);
+    expect(hostDiagnosticProgress([request()], 1, 'quiet-drain', model).ready).toBe(true);
+  });
+  it('retains failure and outstanding work instead of qualifying a later successful request', () => {
+    for (const rejected of [request({ authorized: false }), request({ allowed: false })]) {
+      const progress = hostDiagnosticProgress([rejected, request({ id: 2 })], 1, 'fresh-diagnostic', model);
+      expect(progress.allSucceeded).toBe(false);
+      expect(progress.ready).toBe(false);
+    }
+    expect(hostDiagnosticProgress([request({ completed: false }), request({ id: 2 })], 1,
+      'fresh-diagnostic', model).ready).toBe(false);
+  });
+});
 
 const start = (): PreflightEvent => ({
   at: '2026-10-20T00:00:00Z',

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "agent-teams-ai/old-provider-implementations",
+  "sourceCommit": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "sourceTree": "ab33305dad2d822d655ab5da72d117c8a78ea467",
+  "sourceParent": "909a408a4e80b595bf2d6a9c768ed660e68c9dbe",
+  "qualification": "source-and-packed-consumer-only",
+  "nativeHostQualified": false,
+  "packagedElectronQualified": false,
+  "packages": {
+    "agent-teams-provider-implementations-0.0.0.tgz": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "bytes": 192239,
+      "sha256": "3131a35837ae1e18ed6f18b555514d88f8274ea232e0a32e9853002a8ef8c087",
+      "integrity": "sha512-7BPohVZVT7JV3Gr5CY7Kk+bLaIS0Cfbvg4WXpWr5p80hlwvtj5rQ4YfPl4tingwhOUbjnaouHCVpR0NBBh0/4g==",
+      "gitBlob": "70c78990d8a52224f774a8830de5364cf1ba16f2"
+    },
+    "agent-teams-provider-session-contracts-0.0.0.tgz": {
+      "existingPath": "../v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz",
+      "bytes": 6230,
+      "sha256": "0ea08bacd3f19a54c065cfaebbe8ae0fb3a8e6770886402f435a96e97867d2bc",
+      "byteIdentical": true
+    }
+  },
+  "previousAppConsumer": {
+    "sourceCommit": "56afd2454368e484b804a21e7784aceabdf2c742",
+    "path": "vendor/provider-migration/v2-catalog-56afd245/agent-teams-provider-implementations-0.0.0.tgz",
+    "sha256": "ab18b535ef17d42c6033b29205e6f0a8748bbc1df5b2b889acf8c081c18cf1db"
+  },
+  "checkedConsumer": {
+    "pullRequest": "https://github.com/agent-teams-ai/old-provider-implementations/pull/12",
+    "sourceCommit": "909a408a4e80b595bf2d6a9c768ed660e68c9dbe",
+    "runId": 47540797501,
+    "jobs": [
+      {
+        "node": "24.21.0",
+        "jobId": 145738390328,
+        "url": "https://github.com/agent-teams-ai/old-provider-implementations/actions/runs/47540797501/job/145738390328",
+        "conclusion": "success"
+      },
+      {
+        "node": "26.11.1",
+        "jobId": 145738390087,
+        "url": "https://github.com/agent-teams-ai/old-provider-implementations/actions/runs/47540797501/job/145738390087",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "archiveCompatibility": {
+    "regularFiles": 259,
+    "addedMembers": [],
+    "removedMembers": [],
+    "changedMembers": [
+      "package/dist/features/provider-session-implementation/adapters/claude-sdk/model-probe.js",
+      "package/dist/features/provider-session-implementation/adapters/codex-protocol/model-probe.js"
+    ],
+    "publicExportsAndDependenciesByteIdentical": true
+  },
+  "scope": "Claude one-million usage key and informational Codex notifications in the model probes. Verified with a real Codex 0.162.0 probe and the Claude SDK 0.3.305 usage shape; native Host/Desktop E2E qualification remains separate."
+}

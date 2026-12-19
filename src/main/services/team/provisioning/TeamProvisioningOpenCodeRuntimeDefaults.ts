@@ -1,3 +1,5 @@
+import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
+
 import {
   buildEffectiveTeamMemberSpecs,
   getExplicitLaunchModelSelection,
@@ -6,6 +8,7 @@ import {
 } from './TeamProvisioningMemberSpecs';
 import { buildMissingCliError } from './TeamProvisioningRuntimeFailureLabels';
 
+import type { MemberGatewayRuntimeSeams } from './TeamProvisioningMemberGatewayRuntime';
 import type { TeamCreateRequest, TeamLaunchRequest, TeamProviderBackendId } from '@shared/types';
 
 export interface OpenCodeRuntimeDefaultProvisioningEnv {
@@ -15,6 +18,7 @@ export interface OpenCodeRuntimeDefaultProvisioningEnv {
 }
 
 export interface OpenCodeRuntimeDefaultsPorts {
+  listGatewayMemberBindings?: MemberGatewayRuntimeSeams['listMemberBindings'];
   resolveClaudePath(): Promise<string | null>;
   buildProvisioningEnv(
     providerId: 'opencode',
@@ -54,12 +58,31 @@ export async function materializeOpenCodeRuntimeAdapterDefaults<
     const providerId = normalizeTeamMemberProviderId(member.providerId) ?? 'opencode';
     return providerId === 'opencode';
   });
+  const memberBindings =
+    !explicitRootModel && syncModelsWithLead
+      ? ((await ports.listGatewayMemberBindings?.(params.request.teamName)) ?? [])
+      : [];
   const memberModels = [
     ...new Set(
       effectiveOpenCodeMembers
-        .map((member) => member.model?.trim())
+        .map((member) => {
+          const model = member.model?.trim();
+          if (!model) return undefined;
+          const binding = memberBindings.find(
+            (item) =>
+              item.memberName === member.name &&
+              (item.managed
+                ? item.managedModelRoute === model
+                : model.startsWith(`${toOpenCodeGatewayProviderId(item)}/`))
+          );
+          const ownedRoute = binding?.managed
+            ? binding.managedModelRoute
+            : binding && model.startsWith(`${toOpenCodeGatewayProviderId(binding)}/`)
+              ? model
+              : undefined;
+          return getInheritableGatewayModel(model, ownedRoute);
+        })
         .filter((model): model is string => Boolean(model))
-        .map(getInheritableGatewayModel)
     ),
   ];
   const inheritedRootModel = explicitRootModel || !syncModelsWithLead ? undefined : memberModels[0];

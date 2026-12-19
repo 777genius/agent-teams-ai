@@ -37,6 +37,22 @@ import type {
   RuntimeProviderOAuthProgressDto,
 } from './types';
 
+export type RuntimeProviderManagementConnectResponse =
+  | (RuntimeProviderManagementProviderResponse & { completion?: never })
+  | {
+      schemaVersion: 1;
+      runtimeId: 'opencode';
+      provider?: never;
+      error?: never;
+      completion: {
+        kind: 'completed-original';
+        operationId: string;
+        providerId: string;
+        methodIndex: number;
+        authOptionId: string;
+      };
+    };
+
 export interface RuntimeProviderManagementApi {
   listLocalProviders(
     input: RuntimeLocalProviderListInput
@@ -74,7 +90,7 @@ export interface RuntimeProviderManagementApi {
   ): Promise<RuntimeProviderManagementSetupFormResponse>;
   connectProvider(
     input: RuntimeProviderManagementConnectInput
-  ): Promise<RuntimeProviderManagementProviderResponse>;
+  ): Promise<RuntimeProviderManagementConnectResponse>;
   connectWithApiKey(
     input: RuntimeProviderManagementConnectApiKeyInput
   ): Promise<RuntimeProviderManagementProviderResponse>;

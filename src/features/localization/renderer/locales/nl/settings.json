@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Gebruik je Agent Teams AI-abonnement",
+    "connected": "Verbonden met Agent Teams AI",
+    "remainingAllowance": "Nog {{remaining}} {{unit}}",
+    "signIn": "Inloggen",
+    "unlimitedAllowance": "Onbeperkt {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Opties voor gevorderde gebruikers: configuratie exporteren/importeren, standaardwaarden resetten en ruwe configuratie bewerken.",

@@ -126,6 +126,8 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "此團隊尚未在任何專案中啟動。請選擇一個專案以在其中啟動。",
+    "chooseProject": "選擇專案",
     "loading": "正在載入團隊專案歷史紀錄…",
     "selectProject": "請開啟一個專案，以查看此團隊的任務與對話。",
     "empty": "{{team}} 在此專案中尚無任務或對話。點擊「啟動」即可在此開始。",
@@ -137,7 +139,8 @@
     "unknown": "尚未確認專案「{{project}}」中的上一次執行已停止。請先檢查狀態，再重新啟動。",
     "retryLaunch": "重試啟動",
     "recoveryProject": "編輯此團隊前，請檢查專案「{{project}}」中未完成的啟動。",
-    "openProject": "開啟專案"
+    "openProject": "開啟專案",
+    "runningElsewhere": "此團隊正在專案「{{project}}」中執行。"
   },
   "create": {
     "actions": {
@@ -146,7 +149,8 @@
       "creating": "正在建立…",
       "openExisting": "開啟現有團隊",
       "skipPreflightAndCreate": "跳過預檢並建立",
-      "backToTeams": "返回團隊"
+      "backToTeams": "返回團隊",
+      "queued": "正在檢查設定，完成後建立..."
     },
     "conflict": {
       "description": "在同一目錄中執行兩個團隊有風險：它們可能在編輯相同檔案時發生衝突。請考慮使用不同的目錄，或用 Git worktree 隔離。",
@@ -161,7 +165,8 @@
       "nameExists": "團隊名稱已存在",
       "nameLaunching": "具有此名稱的團隊目前正在啟動",
       "createConfigFailed": "無法建立團隊設定",
-      "loadProjectsFailed": "無法載入專案"
+      "loadProjectsFailed": "無法載入專案",
+      "contextChanged": "建立團隊時你切換了工作區。請切回原工作區並查看團隊清單，然後再重試。"
     },
     "fields": {
       "color": "顏色（選填）",
@@ -219,6 +224,8 @@
     "prepare": {
       "unsupportedPreload": "目前的 preload 版本不支援 team:prepareProvisioning。請重新啟動開發版應用程式。",
       "selectWorkingDirectory": "選擇一個工作目錄來驗證啟動環境。",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "部分選定供應商需要注意。",
       "readyWithNotes": "所有選定的供應商均已準備就緒，並附有註釋。",
       "ready": "所有選定供應商均已就緒。",
@@ -277,6 +284,11 @@
       "title": "團隊已建立，但未加入組織",
       "message": "已建立團隊 {{teamName}}。請從組織圖中指派它，不要重複建立。",
       "acknowledge": "知道了"
+    },
+    "partial": {
+      "title": "團隊已儲存",
+      "message": "團隊已儲存，但無法確認是否已啟動。請開啟團隊查看狀態，必要時再啟動。",
+      "open": "開啟團隊"
     }
   },
   "editTeam": {
@@ -307,7 +319,8 @@
       "unsupportedMixedPrimaryMutation": "尚不支援對混合 OpenCode 團隊中主要擁有的隊友進行即時編輯。停止團隊，編輯名單，然後重新啟動。受影響：{{names}}",
       "refusedProjectCopy": "這是某個團隊的專案副本。請在團隊本身變更其設定。",
       "refusedProjectUnreconciled": "此團隊的某個專案仍在準備中，或上次啟動被中斷。請在該專案中重新啟動團隊，然後再編輯。",
-      "refusedTeamUnreadable": "無法讀取此團隊已儲存的設定，因此沒有進行任何變更。"
+      "refusedTeamUnreadable": "無法讀取此團隊已儲存的設定，因此沒有進行任何變更。",
+      "savedSettingsUnavailable": "無法載入此團隊的已儲存設定。請關閉此視窗後重新開啟。"
     },
     "fields": {
       "colorOptional": "顏色（選填）",
@@ -405,7 +418,10 @@
     },
     "addMembers": {
       "title": "新增成員",
-      "description": "新增新成員至 {{teamName}}"
+      "description": "新增新成員至 {{teamName}}",
+      "errorEmpty": "請至少新增一位成員",
+      "submitOne": "新增成員",
+      "submitMany": "新增 {{count}} 位成員"
     },
     "placeholders": {
       "name": "成員名稱",
@@ -433,7 +449,8 @@
       "renamedHint": "重新命名隊友會移除閘道綁定。儲存後請用新金鑰手動重新綁定 — 舊金鑰的歷史擁有者不會變更。",
       "title": "閘道供應商",
       "unbindButton": "解除綁定",
-      "unavailable": "閘道目前無法使用。"
+      "unavailable": "閘道目前無法使用。",
+      "staleSnapshot": "載入過程中團隊資料已變更。請重試。"
     }
   },
   "detail": {
@@ -480,6 +497,12 @@
     "stopUnknown": {
       "title": "無法確認停止",
       "message": "未收到執行環境回應。請重新整理團隊狀態後再試。"
+    },
+    "hostUnavailable": {
+      "title": "團隊背景服務已停止",
+      "message": "點選「重新啟動」以恢復服務。團隊不會自動繼續：重新啟動後請再次啟動團隊。先前啟動的代理可能仍在完成其工作。",
+      "restart": "重新啟動",
+      "restartFailed": "無法重新啟動背景服務。請再試一次或重新啟動應用程式。"
     },
     "invalidTab": "團隊分頁無效",
     "kanbanSafeData": "無法完整載入看板，目前顯示安全資料。",
@@ -786,7 +809,8 @@
         "medium": "中等置信度",
         "low": "信心度低",
         "bestEffort": "盡力而為"
-      }
+      },
+      "changesMayBeIncomplete": "變更可能不完整"
     },
     "shortcuts": {
       "title": "鍵盤快速鍵",
@@ -1021,6 +1045,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "檢視 {{provider}} 不會取消 Agent Teams AI 付費支援。請確認切換服務商。",
+    "getTokOrdinaryActivate": "使用 {{provider}}",
     "codexCatalogFallbackMessage": "正在顯示備用模型清單。帳號專屬的模型和最新發布的模型可能會缺失。",
     "codexCatalogFallbackTitle": "即時 Codex 模型不可用",
     "badges": {
@@ -1166,6 +1192,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode 設定",
       "builtinFree": "免費內建",
@@ -1196,7 +1223,11 @@
     "defaultWithResolved": "預設 - {{model}}",
     "openCodeDefaultUnavailable": "OpenCode 在此專案中沒有可用的預設模型，請明確選擇一個模型。",
     "openCodeSelectedRouteUnavailable": "這個模型目前無法從其供應商取得。請選擇其他模型，或重新連接供應商後重新整理。",
-    "explicitChoice": "明確選擇 - {{model}}"
+    "explicitChoice": "明確選擇 - {{model}}",
+    "getTokFundingCheckRequired": "選擇模型前需要先檢查參與者的資金來源。請重新整理後再試。",
+    "getTokFundingChangeBlocked": "變更此參與者前需要先檢查 Agent Teams AI 訂閱的資金來源。請重新整理後再試。",
+    "getTokNameRequired": "選擇模型前，請先為團隊和參與者命名。",
+    "getTokRecoveryNeeded": "Agent Teams AI 訂閱的模型設定需要復原。請先重新整理參與者的資金來源。"
   },
   "taskDetail": {
     "navigation": {
@@ -1653,7 +1684,9 @@
       "relaunching": "重新啟動…",
       "saveChanges": "儲存變更",
       "saving": "儲存…",
-      "skipPreflightAndLaunch": "跳過預檢並啟動"
+      "skipPreflightAndLaunch": "跳過預檢並啟動",
+      "queuedLaunch": "正在檢查設定，完成後啟動...",
+      "queuedRelaunch": "正在檢查設定，完成後重新啟動..."
     },
     "billing": {
       "prefix": "自 2026 年 6 月 15 日起，Anthropic 帳單",
@@ -1750,7 +1783,10 @@
       "loadProjectsFailed": "無法載入專案",
       "saveScheduleFailed": "儲存排程失敗",
       "relaunchFailed": "無法重新啟動團隊",
-      "launchFailed": "啟動團隊失敗"
+      "launchFailed": "啟動團隊失敗",
+      "launchUnconfirmed": "團隊已儲存，但無法確認是否已啟動。再次啟動前，請開啟團隊查看狀態。",
+      "savedSettingsUnavailable": "無法載入此團隊的已儲存設定。請關閉此視窗後重新開啟啟動畫面。",
+      "stoppedTeamUnavailable": "無法載入此團隊。請嘗試重新選擇。"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 負責人需要選擇模型。",
@@ -1764,6 +1800,14 @@
       "title": "可選啟動設定",
       "relaunchDescription": "在重新啟動團隊之前，請檢查名單和負責人執行環境。",
       "description": "將啟動流程集中在專案路徑上，並且僅在需要額外控制時才擴充功能此流程。"
+    },
+    "hostResume": {
+      "waiting": "有一名成員仍在停止中。幾秒後即可啟動。",
+      "stuck": "有一名成員停止時間過長。團隊將重新開始，不保留先前的對話。",
+      "unavailable": "沒有團隊先前的對話。團隊將重新開始。",
+      "edited": "你變更了設定，因此團隊將重新開始，不保留先前的對話。",
+      "membersFailed": "部分團隊成員啟動失敗。請查看團隊啟動診斷。",
+      "stillStarting": "團隊仍在啟動中。請再次啟動以檢查其狀態。"
     }
   },
   "teamImport": {
@@ -1897,6 +1941,21 @@
       "title": "刪除團隊失敗",
       "fallbackMessage": "發生意外錯誤",
       "confirmLabel": "好的"
+    },
+    "aggregate": {
+      "title": "部分內容未載入",
+      "teamsDescription": "部分團隊無法載入，因此清單和數字可能不完整。按一下「重新整理」再試一次。",
+      "tasksDescription": "部分任務無法載入，因此清單和數字可能不完整。按一下「重新整理」再試一次。",
+      "staleDescription": "無法重新整理。目前顯示的是上次載入的資料，可能已過時。按一下「重新整理」再試一次。",
+      "unavailableTeams": "以下團隊未能載入：",
+      "loadedCount": "已載入 {{count}} 個",
+      "loadedTasks": "已載入的任務",
+      "unknown": "未知",
+      "unknownTasks": "任務未載入",
+      "emptyTeams": "沒有符合此檢視的已載入團隊。",
+      "emptyTasks": "沒有符合此檢視的已載入任務。",
+      "openTeam": "開啟 {{name}}",
+      "refresh": "重新整理"
     }
   },
   "messageComposer": {
@@ -2209,7 +2268,11 @@
       "footer_one": "{{count}} 工作階段·計算出的 {{computedAgo}}",
       "footer_few": "{{count}} 工作階段·計算出的 {{computedAgo}}",
       "footer_many": "{{count}} 工作階段·計算出的 {{computedAgo}}",
-      "footer_other": "{{count}} 工作階段·計算出的 {{computedAgo}}"
+      "footer_other": "{{count}} 工作階段·計算出的 {{computedAgo}}",
+      "tokensIn": "輸入 Token",
+      "tokensOut": "輸出 Token",
+      "cost": "成本",
+      "messages": "訊息"
     },
     "logs": {
       "searching": "正在搜尋記錄…",
@@ -2424,7 +2487,9 @@
     "removeFilter": "移除篩選條件",
     "filterBySession": "依此工作階段篩選",
     "openSession": "公開工作階段",
-    "title": "工作階段"
+    "title": "工作階段",
+    "previous": "上一頁",
+    "next": "下一頁"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2759,6 +2824,7 @@
     }
   },
   "reviewFlow": {
+    "unavailable": "無法讀取 {{count}} 個團隊或擁有者的設定。編輯這些團隊前請重試。",
     "title": "審查流程",
     "intro": "審查者檢查任務後，任務會直接變為「已核准」，或停在「完畢」等待您的決定。您可以在這裡設定所有團隊的預設值，並為個別團隊另行設定。",
     "flowLegend": "由誰做最終核准",
@@ -2932,7 +2998,8 @@
     "openInBrowser": "在瀏覽器中開啟",
     "open": "開啟",
     "pid": "PID{{pid}}",
-    "title": "CLI 處理程序"
+    "title": "CLI 處理程序",
+    "checkingStop": "正在檢查停止..."
   },
   "taskActivity": {
     "loadingDetails": "正在載入活動詳細資訊…",
@@ -3773,6 +3840,93 @@
       "savedBody": "“{{name}}” was updated.",
       "saving": "Saving…",
       "title": "Edit template"
+    }
+  },
+  "queuedSubmit": {
+    "draftChanged": "你修改了表單，因此已停止等待。準備好後請再按一次。",
+    "timeout": "設定檢查花費太久，因此已停止等待。請再按一次重試。"
+  },
+  "hostActivity": {
+    "partial": "部分歷史記錄無法使用",
+    "changed": "歷史記錄已變更。請重新整理以查看最新內容。",
+    "unavailable": "此活動已無法使用。"
+  },
+  "autonomousGoal": {
+    "title": "持續到完成",
+    "toggle": "目標",
+    "toggleOn": "目標 · 已開啟",
+    "description": "持續處理此請求，直到完成、需要你的輸入或達到上限。",
+    "limitsInvalid": "請選擇 1–{{maxHours}} 小時和 1–{{maxAttempts}} 次自動嘗試。",
+    "sharedNote": "上限由整個團隊共用。請保持應用程式執行。工具和供應商權限仍然適用。",
+    "fields": {
+      "hours": "小時",
+      "attempts": "自動嘗試",
+      "hoursFromNow": "從現在起的小時數",
+      "totalAttempts": "自動嘗試總數"
+    },
+    "state": {
+      "active": "正在繼續工作",
+      "finalizing": "正在檢查結果",
+      "publishing": "正在發布結果",
+      "stopped": "已停止繼續",
+      "completed": "已完成",
+      "timeUp": "已達到時間上限",
+      "attemptsUsedUp": "自動嘗試已用完"
+    },
+    "attempts": "自動嘗試：{{used}}/{{limit}}",
+    "until": "截止 {{time}}",
+    "reason": {
+      "deadlineReached": "已達到時間上限。延長時間以繼續，或關閉此目標。",
+      "attemptLimitReached": "自動嘗試已全部用完。提高上限以繼續，或關閉此目標。",
+      "stoppedByUser": "你已停止自動工作。可以恢復，或關閉此目標以開始新目標。",
+      "runtimeStopped": "團隊已停止。重新啟動團隊以恢復，或關閉此目標。",
+      "verificationChanged": "最終檢查期間工作發生了變化。團隊正在重新檢查。",
+      "verificationWaiting": "正在等待必要的檢查，之後才能接受結果。",
+      "waitingForInputSettlement": "正在等待進行中的工作完成，之後才能接受結果。",
+      "other": "團隊需要處理一些事項才能繼續。詳情請查看團隊訊息。"
+    },
+    "updating": "正在更新…",
+    "actions": {
+      "stop": "停止繼續",
+      "resume": "恢復繼續",
+      "close": "關閉",
+      "extend": "提高上限",
+      "applyExtension": "套用",
+      "checkOriginal": "檢查原始請求",
+      "refreshStatus": "重新整理狀態"
+    },
+    "extendHint": "設定更晚的截止時間和更高的嘗試總上限。已用的嘗試次數會保留。",
+    "extendNoChange": "請選擇比目前上限更多的小時數或嘗試次數後再套用。",
+    "errors": {
+      "refreshFailed": "無法重新整理團隊狀態。請再試一次。",
+      "appliedRefreshFailed": "變更已套用，但無法重新整理團隊狀態。",
+      "refused": "無法套用此變更。請先重新整理狀態再試一次。",
+      "unconfirmed": "變更尚未確認。進行其他變更前，請先檢查原始請求。",
+      "closeWaiting": "關閉正在等待原始請求完成。如果團隊已停止且請求尚未送達，請啟動團隊以便送達，然後再檢查。"
+    },
+    "restriction": {
+      "restoreOriginal": "請還原未修改的原始目標以檢查其傳送情況。",
+      "chooseMode": "請選擇 Do 或 Delegate 以持續到完成。",
+      "objectiveExists": "此團隊已有目標。請先關閉它，或關閉此選項。",
+      "needsLead": "需要正在執行的團隊，並直接傳訊息給其負責人。"
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "團隊移轉到 Host 的過程已中斷",
+    "retryMessage": "此團隊移轉到 Host 的過程在完成前停止了。要重試嗎？團隊檔案保持不變。",
+    "retryConfirm": "重試",
+    "retryCancel": "關閉",
+    "outcomeUnknown": "無法確認團隊是否已移轉到 Host。未啟動任何內容。請重新開啟「啟動」進行檢查。",
+    "liveProcess": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+    "held": {
+      "unsupported": "此團隊無法移轉到 Host，因為它的部分資料尚不受支援。團隊檔案保持不變。",
+      "invalid": "此團隊無法移轉到 Host，因為它的部分檔案已損壞或不完整。團隊檔案保持不變。",
+      "sourceChanged": "團隊檔案在移轉到 Host 期間發生變更。請重新開啟「啟動」以重試。",
+      "ownerActive": "Host 仍在完成此團隊的另一項操作。請稍候，然後重新開啟「啟動」。",
+      "commandUnknown": "Host 找不到此團隊先前的移轉紀錄。請重新開啟「啟動」檢查其狀態。",
+      "sourceUnreadable": "無法讀取團隊檔案。請確認檔案可以存取，然後重新開啟「啟動」。",
+      "paused": "此團隊移轉到 Host 的過程已暫停。請重新開啟「啟動」檢查其狀態。",
+      "unknown": "移轉此團隊到 Host 時發生問題。團隊檔案保持不變。請重新開啟「啟動」以重試。"
     }
   }
 }

@@ -76,6 +76,16 @@ export function normalizeEditableMemberSettings(
   };
 }
 
+export function hasEditableMemberSettingsValueChanges(
+  baseline: EditableMemberSettings,
+  settings: EditableMemberSettings
+): boolean {
+  return (
+    JSON.stringify(normalizeEditableMemberSettings(baseline)) !==
+    JSON.stringify(normalizeEditableMemberSettings(settings))
+  );
+}
+
 export function isCanonicalLeadTarget(target: MemberSettingsTargetSnapshot): boolean {
   return isCanonicalSettingsLeadMember({
     name: target.name,

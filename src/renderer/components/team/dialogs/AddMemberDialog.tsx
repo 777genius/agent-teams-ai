@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { getNextSuggestedMemberName } from '@renderer/components/team/members/memberNameSets';
@@ -49,6 +50,8 @@ interface AddMemberDialogProps {
   teamName: string;
   /** Shown instead of the internal name when the open copy is a project copy of a team. */
   displayName?: string;
+  /** Human-readable team name for the dialog text; falls back to displayName, then teamName. */
+  teamLabel?: string;
   existingNames: string[];
   onClose: () => void;
   /** Called with the list of new members to add. */
@@ -102,6 +105,7 @@ export const AddMemberDialog = ({
   projectPath,
   existingMembers,
   displayName,
+  teamLabel,
 }: AddMemberDialogProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   useOpenCodePassiveStatusPrefetch({
@@ -115,10 +119,12 @@ export const AddMemberDialog = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [addedNames, setAddedNames] = useState<readonly string[]>([]);
-  const gatewayBindings = useGatewayMemberBindings(open && !displayName ? teamName : undefined, {
-    memberNames: members.map((member) => member.name),
-    mode: 'addition',
-  });
+  // Names of the in-flight submission: the refreshed roster may list them before Add resolves.
+  const [submittedNames, setSubmittedNames] = useState<readonly string[]>([]);
+  const gatewayBindings = useGatewayMemberBindings(
+    open && (!displayName || isHostTeamSelectionKey(teamName)) ? teamName : undefined,
+    { memberNames: members.map((member) => member.name), mode: 'addition' }
+  );
   const wasOpenRef = useRef(open);
 
   const validateName = useCallback(
@@ -132,7 +138,11 @@ export const AddMemberDialog = ({
       if (trimmed === 'user' || trimmed === 'team-lead') return `Name "${trimmed}" is reserved`;
 
       // Check against existing team members
-      if (!addedNames.includes(trimmed) && existingNames.some((n) => n.toLowerCase() === trimmed))
+      if (
+        !addedNames.includes(trimmed) &&
+        !submittedNames.includes(trimmed) &&
+        existingNames.some((n) => n.toLowerCase() === trimmed)
+      )
         return 'Name is already taken';
 
       // Check for duplicates within the draft list
@@ -143,7 +153,7 @@ export const AddMemberDialog = ({
 
       return null;
     },
-    [existingNames, members, addedNames]
+    [existingNames, members, addedNames, submittedNames]
   );
 
   const hasValidMembers = useMemo(() => {
@@ -164,10 +174,11 @@ export const AddMemberDialog = ({
       return;
     }
     if (built.length === 0) {
-      setError('Add at least one member');
+      setError(t('memberDraft.addMembers.errorEmpty'));
       return;
     }
     setError(null);
+    setSubmittedNames(built.map((m) => m.name.trim().toLowerCase()));
     void gatewayBindings
       .run(
         () =>
@@ -192,13 +203,17 @@ export const AddMemberDialog = ({
           ),
         []
       )
-      .catch((error) => setError(error instanceof Error ? error.message : String(error)));
+      .catch((error) => {
+        setSubmittedNames([]);
+        setError(error instanceof Error ? error.message : String(error));
+      });
   };
 
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
       setMembers(buildInitialDrafts(existingNames, teammateWorktreeDefault));
       setAddedNames([]);
+      setSubmittedNames([]);
       setError(null);
       onClose();
     }
@@ -210,6 +225,7 @@ export const AddMemberDialog = ({
       setTeammateWorktreeDefault(existingWorktreeDefault);
       setMembers(buildInitialDrafts(existingNames, existingWorktreeDefault));
       setAddedNames([]);
+      setSubmittedNames([]);
       setError(null);
     }
     wasOpenRef.current = open;
@@ -223,7 +239,7 @@ export const AddMemberDialog = ({
         <DialogHeader>
           <DialogTitle>{t('memberDraft.addMembers.title')}</DialogTitle>
           <DialogDescription>
-            {t('memberDraft.addMembers.description', { teamName: displayName ?? teamName })}
+            {t('memberDraft.addMembers.description', { teamName: teamLabel ?? displayName ?? teamName })}
           </DialogDescription>
         </DialogHeader>
 
@@ -253,11 +269,14 @@ export const AddMemberDialog = ({
           </Button>
           <Button
             type="button"
+            data-testid="add-members-submit"
             disabled={adding || gatewayBindings.pending || !hasValidMembers}
             onClick={handleSubmit}
           >
             {adding ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
-            {memberCount > 1 ? `Add ${memberCount} members` : 'Add member'}
+            {memberCount > 1
+              ? t('memberDraft.addMembers.submitMany', { count: memberCount })
+              : t('memberDraft.addMembers.submitOne')}
           </Button>
         </DialogFooter>
       </DialogContent>

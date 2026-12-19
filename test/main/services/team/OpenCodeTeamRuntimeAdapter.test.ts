@@ -65,6 +65,29 @@ describe('OpenCodeTeamRuntimeAdapter', () => {
     expect(bridge.checkOpenCodeTeamLaunchReadiness).toHaveBeenCalledTimes(1);
   });
 
+  it('exposes readiness blocking reasons separately from informational diagnostics', async () => {
+    const adapter = new OpenCodeTeamRuntimeAdapter(
+      bridgePort(
+        readiness({
+          state: 'model_unavailable',
+          launchAllowed: false,
+          missing: ['Execution probe deadline expired'],
+          diagnostics: ['Source availability is verified by the execution probe.'],
+        })
+      )
+    );
+
+    await expect(adapter.prepare(launchInput())).resolves.toMatchObject({
+      ok: false,
+      reason: 'model_unavailable',
+      diagnostics: [
+        'Source availability is verified by the execution probe.',
+        'Execution probe deadline expired',
+      ],
+      blockingReasons: ['Execution probe deadline expired'],
+    });
+  });
+
   it('passes the runtime free-tier failure code through to the prepare block', async () => {
     const adapter = new OpenCodeTeamRuntimeAdapter(
       bridgePort(
@@ -882,6 +905,7 @@ describe('OpenCodeTeamRuntimeAdapter', () => {
       retryable: true,
       diagnostics: [...issueFailure.diagnostics, ...issueFailure.missing],
       warnings: [],
+      blockingReasons: issueFailure.missing,
     });
 
     expect(checkReadiness).toHaveBeenCalledTimes(1);

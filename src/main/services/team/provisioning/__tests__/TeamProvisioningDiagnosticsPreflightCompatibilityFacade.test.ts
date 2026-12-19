@@ -1,8 +1,9 @@
 import path from 'node:path';
 
 import { type TeamRuntimeLanePlan } from '@features/team-runtime-lanes';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ClaudeBinaryResolver } from '../../ClaudeBinaryResolver';
 import { TeamRuntimeAdapterRegistry } from '../../runtime';
 import { TeamProvisioningDiagnosticsPreflightCompatibilityFacade } from '../TeamProvisioningDiagnosticsPreflightCompatibilityFacade';
 
@@ -13,6 +14,14 @@ import type { TeamProvisioningMemberLifecyclePublicFacade } from '../TeamProvisi
 import type { TeamProvisioningPrepareFacade } from '../TeamProvisioningPrepareFacade';
 import type { ProvisioningRun } from '../TeamProvisioningRunModel';
 import type { TeamCreateRequest, TeamProviderId } from '@shared/types';
+
+vi.mock('../../ClaudeBinaryResolver', () => ({
+  ClaudeBinaryResolver: { resolveNative: vi.fn() },
+}));
+
+beforeEach(() => {
+  vi.mocked(ClaudeBinaryResolver.resolveNative).mockReset().mockResolvedValue('/fake/claude');
+});
 
 /** The facade resolves the cwd before probing, which anchors it to a drive on Windows. */
 const probedCwd = (cwd: string): string => path.resolve(cwd);
@@ -410,9 +419,25 @@ describe('TeamProvisioningDiagnosticsPreflightCompatibilityFacade', () => {
 
     expect(first).toBe('Usage');
     expect(second).toBe('Usage');
-    expect(facade.prepareFacadeMock.getCachedOrProbeResult).toHaveBeenCalledOnce();
+    expect(ClaudeBinaryResolver.resolveNative).toHaveBeenCalledOnce();
+    expect(facade.prepareFacadeMock.getCachedOrProbeResult).not.toHaveBeenCalled();
     expect(facade.providerRuntimeMock.buildProvisioningEnv).toHaveBeenCalledOnce();
     expect(facade.providerRuntimeMock.spawnProbe).toHaveBeenCalledOnce();
+    expect(facade.providerRuntimeMock.spawnProbe).toHaveBeenCalledWith(
+      '/fake/claude',
+      ['--help'],
+      probedCwd('/repo'),
+      { PATH: '/bin' },
+      10_000
+    );
+  });
+
+  it('refuses unavailable native help without probing or falling back to the orchestrator', async () => {
+    const facade = new TestDiagnosticsPreflightCompatibilityFacade();
+    vi.mocked(ClaudeBinaryResolver.resolveNative).mockResolvedValue(null);
+    await expect(facade.getCliHelpOutput('/repo')).rejects.toThrow('Claude Code CLI not found');
+    expect(facade.prepareFacadeMock.getCachedOrProbeResult).not.toHaveBeenCalled();
+    expect(facade.providerRuntimeMock.spawnProbe).not.toHaveBeenCalled();
   });
 
   it('keeps concurrent CLI help preflight probes isolated by working directory', async () => {
@@ -434,15 +459,8 @@ describe('TeamProvisioningDiagnosticsPreflightCompatibilityFacade', () => {
     expect(second).toBe(
       `Usage from ${probedCwd('/repo/second')}\nFlags from ${probedCwd('/repo/second')}`
     );
-    expect(facade.prepareFacadeMock.getCachedOrProbeResult).toHaveBeenCalledTimes(2);
-    expect(facade.prepareFacadeMock.getCachedOrProbeResult).toHaveBeenCalledWith(
-      probedCwd('/repo/first'),
-      'anthropic'
-    );
-    expect(facade.prepareFacadeMock.getCachedOrProbeResult).toHaveBeenCalledWith(
-      probedCwd('/repo/second'),
-      'anthropic'
-    );
+    expect(ClaudeBinaryResolver.resolveNative).toHaveBeenCalledTimes(2);
+    expect(facade.prepareFacadeMock.getCachedOrProbeResult).not.toHaveBeenCalled();
     expect(facade.providerRuntimeMock.buildProvisioningEnv).toHaveBeenCalledTimes(2);
     expect(facade.providerRuntimeMock.spawnProbe).toHaveBeenCalledTimes(2);
   });
@@ -462,7 +480,8 @@ describe('TeamProvisioningDiagnosticsPreflightCompatibilityFacade', () => {
       `Usage from ${probedCwd('/repo/second')}`
     );
 
-    expect(facade.prepareFacadeMock.getCachedOrProbeResult).toHaveBeenCalledTimes(2);
+    expect(ClaudeBinaryResolver.resolveNative).toHaveBeenCalledTimes(2);
+    expect(facade.prepareFacadeMock.getCachedOrProbeResult).not.toHaveBeenCalled();
     expect(facade.providerRuntimeMock.spawnProbe).toHaveBeenCalledTimes(2);
   });
 

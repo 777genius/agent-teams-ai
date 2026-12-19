@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getController } from '../controller';
 import { jsonTextContent } from '../utils/format';
 import { asClientRefusal } from '../utils/appRefusal';
-import { teamMemberMcpPolicySchema } from '../utils/schemas';
+import { teamCommandSchema, teamMemberMcpPolicySchema } from '../utils/schemas';
 
 const controlContextSchema = {
   claudeDir: z.string().min(1).optional(),
@@ -207,6 +207,7 @@ export function registerTeamTools(server: Pick<FastMCP, 'addTool'>) {
       .object({
         ...teamContextSchema,
         runtimeSelectionVersion: z.literal(1).optional(),
+        command: teamCommandSchema.optional(),
         projectContextMode: z.enum(['shared', 'per_project']),
         expectedContext: z
           .object({
@@ -246,6 +247,7 @@ export function registerTeamTools(server: Pick<FastMCP, 'addTool'>) {
       controlUrl,
       waitTimeoutMs,
       runtimeSelectionVersion,
+      command,
       projectContextMode,
       expectedContext,
       syncModelsWithLead,
@@ -269,6 +271,7 @@ export function registerTeamTools(server: Pick<FastMCP, 'addTool'>) {
         await getController(teamName, claudeDir).runtime.createTeam({
           ...controlFlags({ controlUrl, waitTimeoutMs }),
           ...(runtimeSelectionVersion !== undefined ? { runtimeSelectionVersion } : {}),
+          ...(command ? { command } : {}),
           projectContextMode,
           ...(expectedContext ? { expectedContext } : {}),
           ...(syncModelsWithLead !== undefined ? { syncModelsWithLead } : {}),

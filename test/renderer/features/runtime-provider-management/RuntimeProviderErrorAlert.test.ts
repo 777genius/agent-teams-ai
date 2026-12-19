@@ -8,6 +8,8 @@ import {
   RuntimeProviderErrorAlert,
 } from '../../../../src/features/runtime-provider-management/renderer/ui/RuntimeProviderErrorAlert';
 
+import type { RuntimeProviderManagementErrorDiagnosticsDto } from '../../../../src/features/runtime-provider-management/contracts';
+
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 afterEach(() => {
@@ -118,5 +120,62 @@ it('keeps compact catalog actions on one full-width row', async () => {
   expect(alert?.className).toContain('w-full');
   expect(actions?.className).toContain('flex-nowrap');
   expect(actions?.querySelectorAll('button')).toHaveLength(2);
+  await act(async () => root.unmount());
+});
+
+it('commits the compact version report identity with the corresponding Copy content', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const diagnostics = (reportId: string): RuntimeProviderManagementErrorDiagnosticsDto => ({
+    stage: 'version_probe',
+    reportId,
+    summary: 'OpenCode failed',
+    likelyCause: null,
+    binaryPath: null,
+    command: '--version',
+    projectPath: null,
+    exitCode: 9,
+    stderrPreview: null,
+    stdoutPreview: null,
+    hints: [],
+  });
+  for (const reportId of ['oc-' + 'a'.repeat(32), 'oc-' + 'b'.repeat(32)]) {
+    await act(async () =>
+      root.render(
+        React.createElement(RuntimeProviderErrorAlert, {
+          message: 'OpenCode failed',
+          diagnostics: diagnostics(reportId),
+          testId: 'error',
+          compact: true,
+        })
+      )
+    );
+    const alert = host.querySelector('[data-testid="error"]');
+    expect(alert?.getAttribute('data-diagnostic-report-id')).toBe(reportId);
+    expect(alert?.textContent).not.toContain(reportId);
+    await act(async () => host.querySelector('button')!.click());
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('reportId: ' + reportId));
+  }
+  for (const value of [diagnostics('DO_NOT_RETAIN'), null]) {
+    await act(async () =>
+      root.render(
+        React.createElement(RuntimeProviderErrorAlert, {
+          message: 'OpenCode failed',
+          diagnostics: value,
+          testId: 'error',
+          compact: true,
+        })
+      )
+    );
+    expect(
+      host.querySelector('[data-testid="error"]')?.hasAttribute('data-diagnostic-report-id')
+    ).toBe(false);
+  }
   await act(async () => root.unmount());
 });

@@ -1,3 +1,4 @@
+/* global require, __filename, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval */
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.dirname(__filename);
@@ -59,8 +60,10 @@ if (role === 'opencode' && exact('--version')) {
       JSON.stringify({ event: 'version-success', scenario, pid: process.pid, at: Date.now() }) +
         '\n'
     );
-    console.log('1.16.0');
+    console.log(scenario === 'startup-cleanup' ? '1.16.0' : '1.19.4');
   }
+} else if (role === 'opencode' && args[0] === 'serve') {
+  serveNativeCatalog();
 } else if (role === 'orchestrator' && exact('--version')) console.log('2.1.114 (Claude Code)');
 else if (role === 'orchestrator' && providerQuery('auth'))
   console.log(JSON.stringify({ loggedIn: true, authMethod: 'oauth' }));
@@ -129,6 +132,104 @@ else if (role === 'orchestrator' && providerQuery('runtime')) {
   cleanupCommand();
 } else {
   refuse();
+}
+
+function serveNativeCatalog() {
+  const assert = require('node:assert/strict');
+  const { createServer } = require('node:http');
+  const { randomUUID } = require('node:crypto');
+  assert(path.basename(root).startsWith('opencode-diagnostics-e2e-'));
+  assert.equal(fs.realpathSync(root), root);
+  assert.deepEqual(args.slice(0, 4), ['serve', '--hostname', '127.0.0.1', '--port']);
+  assert.equal(args.length, 5);
+  assert.match(args[4], /^[1-9][0-9]{0,4}$/);
+  assert(Number(args[4]) <= 65535);
+  const cwd = fs.realpathSync(process.cwd());
+  assert(cwd === root || cwd.startsWith(root + path.sep), 'Owned fixture cwd required');
+  assert(process.env.HOME?.startsWith(root + path.sep), 'Owned fixture home required');
+  assert.equal(process.env.OPENCODE_SERVER_USERNAME, 'opencode');
+  assert(process.env.OPENCODE_SERVER_PASSWORD);
+  const authorization = 'Basic ' + Buffer.from(
+    `opencode:${process.env.OPENCODE_SERVER_PASSWORD}`
+  ).toString('base64');
+  // The actual Host inserts a private readiness witness into this configuration.
+  const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || '{}');
+  assert(config && typeof config === 'object' && !Array.isArray(config));
+  const serviceId = randomUUID();
+  let requestId = 0;
+  const record = (event) => fs.appendFileSync(path.join(root, 'calls.ndjson'),
+    JSON.stringify({ ...event, serviceId, pid: process.pid, at: Date.now() }) + '\n');
+  const allowed = new Set(['/provider', '/config/providers', '/provider/auth', '/config']);
+  const server = createServer((request, response) => {
+    const selected = fs.readFileSync(path.join(root, 'scenario'), 'utf8').trim();
+    const identity = { requestId: ++requestId, scenario: selected,
+      method: request.method, path: request.url };
+    record({ event: 'native-request', ...identity });
+    let timer;
+    response.once('close', () => {
+      clearTimeout(timer);
+      if (!response.writableFinished) record({ event: 'native-aborted', ...identity });
+    });
+    const reply = (value, status = 200) => {
+      if (response.destroyed) return;
+      response.once('finish', () => record({ event: 'native-response', ...identity, status,
+        // Never record the actual private Host configuration or authentication header.
+        ...(request.url === '/config' ? { configWitnessReturned: status === 200 } : { value }) }));
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(value));
+    };
+    if (request.method !== 'GET' || !allowed.has(request.url) ||
+        request.headers.authorization !== authorization ||
+        request.headers['x-opencode-directory'] !== encodeURIComponent(cwd)) {
+      reply({ error: 'Finite native fixture refused request' }, 403);
+      return;
+    }
+    if (!['ready', 'delayed8s', 'directory-error', 'models-four-errors',
+      'partial-success', 'catalog-retry', 'connected-summary', 'catalog-timeout'].includes(selected)) {
+      reply({ error: 'Native fixture scenario unavailable' }, 503);
+      return;
+    }
+    const sources = ['opencode', 'anthropic', 'google', 'openrouter',
+      ...(selected === 'connected-summary' ? ['fixture-connected'] : [])];
+    const providers = sources.map((id) => ({
+      id, name: id, source: 'api',
+      options: { apiKey: 'DO_NOT_COPY_THIS_SECRET' },
+      models: { 'fixture-model': {
+        // Directory reads count entries; selected-source reads validate model bodies.
+        name: selected === 'models-four-errors' ||
+          (selected === 'partial-success' && id !== 'opencode') ? '' : `Fixture ${id} model`,
+        limit: { context: 16384, output: 4096 }, cost: { input: 0, output: 0 },
+      } },
+    }));
+    const available = selected === 'connected-summary'
+      ? Array.from({ length: 100 }, (_, index) => ({
+        id: `fixture-available-${String(index).padStart(3, '0')}`,
+        name: `Available fixture ${index}`, models: {},
+      })) : [];
+    const value = request.url === '/config' ? config
+      : request.url === '/config/providers' ? { providers: [] }
+        : request.url === '/provider/auth'
+          ? Object.fromEntries(sources.map((id) => [id, [{ type: 'api', label: 'API key' }]]))
+          : { all: [...available, ...providers], connected: sources, default: {} };
+    if (request.url === '/provider' && selected === 'directory-error') {
+      reply({ error: 'Fixture directory failed api_key=DO_NOT_COPY_THIS_SECRET' }, 503);
+    } else if (request.url === '/provider' && selected === 'catalog-timeout') {
+      // The real native client must abort at its existing 15-second endpoint limit.
+      // Keep this service owned for subsequent requests and final application cleanup.
+    } else if (request.url === '/provider' &&
+        ['delayed8s', 'connected-summary'].includes(selected)) {
+      // No HTTP filter/source selector exists. Delay actual snapshots uniformly;
+      // Main and the real UI retain sole ownership of filtering, pages and ordering.
+      timer = setTimeout(() => reply(value), selected === 'delayed8s' ? 8000 : 3000);
+    } else reply(value);
+  });
+  server.listen(Number(args[4]), '127.0.0.1', () => record({ event: 'native-listening' }));
+  const close = () => {
+    server.closeAllConnections();
+    server.close(() => process.exit(0));
+  };
+  process.once('SIGTERM', close);
+  process.once('SIGINT', close);
 }
 
 function catalogCommand(operation) {

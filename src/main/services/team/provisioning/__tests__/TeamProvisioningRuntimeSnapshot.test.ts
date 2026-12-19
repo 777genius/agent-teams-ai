@@ -1846,9 +1846,9 @@ describe('shouldReadWindowsHostRowsForMemberLane', () => {
     expect(
       shouldReadWindowsHostRowsForMemberLane({ ...nativeMember, recordedRuntimePid: undefined })
     ).toBe(false);
-    expect(
-      shouldReadWindowsHostRowsForMemberLane({ ...nativeMember, backendType: 'tmux' })
-    ).toBe(false);
+    expect(shouldReadWindowsHostRowsForMemberLane({ ...nativeMember, backendType: 'tmux' })).toBe(
+      false
+    );
     expect(
       shouldReadWindowsHostRowsForMemberLane({ ...nativeMember, evidenceOwner: 'secondary' })
     ).toBe(false);

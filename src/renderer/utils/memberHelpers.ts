@@ -551,7 +551,7 @@ function formatRuntimeAdvisoryBaseLabel(
   model?: string
 ): string {
   if (advisory.planLimit) {
-    return 'GetTok plan limit';
+    return 'Agent Teams AI subscription limit';
   }
   const providerLabel = getRuntimeAdvisoryProviderLabel(providerId, model);
   if (advisory.kind === 'api_error') {

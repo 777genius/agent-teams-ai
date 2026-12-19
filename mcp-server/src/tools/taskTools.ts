@@ -19,6 +19,7 @@ import {
   resolveOptionalTaskCreateCommandId,
 } from '../utils/taskCreationIdempotency';
 import { buildCommentCompletionInstruction } from './taskCommentInstruction';
+import { normalizeTaskListLimit } from '../utils/taskInventory';
 
 /** stripAgentBlocks from canonical agentBlocks module — single source of truth for the tag format. */
 const stripAgentBlocksFn = (text: string): string => agentBlocks.stripAgentBlocks(text);
@@ -40,16 +41,6 @@ const taskMutationActorSchema = z
   .string()
   .min(1)
   .describe('Your configured teammate name. Required for ownership and lifecycle enforcement.');
-const DEFAULT_TASK_LIST_LIMIT = 50;
-const MAX_TASK_LIST_LIMIT = 200;
-
-function normalizeTaskListLimit(limit: number | undefined): number {
-  if (limit == null) {
-    return DEFAULT_TASK_LIST_LIMIT;
-  }
-  return Math.min(Math.max(1, Math.floor(limit)), MAX_TASK_LIST_LIMIT);
-}
-
 /** Allowed message source types for task_create_from_message provenance. Fail closed — only explicit user-originated sources. */
 const USER_ORIGINATED_SOURCES = new Set(['user_sent']);
 

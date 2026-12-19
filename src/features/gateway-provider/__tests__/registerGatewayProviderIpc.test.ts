@@ -5,12 +5,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { GATEWAY_PROVIDER_CHANNELS } from '../contracts';
 import { registerGatewayProviderIpc } from '../main/adapters/input/registerGatewayProviderIpc';
 
+import type { GatewayMemberBindingDto } from '../contracts';
 import type { GatewayProviderFeatureFacade } from '../main/composition/createGatewayProviderFeature';
 import type { IpcMain } from 'electron';
 
 function setup() {
   const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
-  const sender = new EventEmitter();
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
   const unbindGatewayMember = vi.fn(async () => undefined);
   registerGatewayProviderIpc(
     {
@@ -45,6 +46,8 @@ describe('gateway unbind IPC boundary', () => {
         memberName: 'worker',
         expectedBinding,
       },
+      expect.any(Function),
+      undefined,
       expect.any(String)
     );
   });
@@ -53,7 +56,9 @@ describe('gateway unbind IPC boundary', () => {
     await invoke({ teamName: 'sandbox', memberName: 'worker' });
     expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
       { teamName: 'sandbox', memberName: 'worker' },
-      undefined
+      expect.any(Function),
+      undefined,
+      expect.any(String)
     );
   });
   it.each([{ discardDraft: true }, { retireSaved: true }])(
@@ -85,6 +90,7 @@ describe('gateway renderer ownership', () => {
   it.each(['render-process-gone', 'destroyed', 'navigation'])(
     'waits for an in-flight bind on %s and recovers only that document',
     async (eventName) => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
       let finish!: (value: unknown) => void;
       const bindGatewayMember = vi.fn((request: { memberName: string }, _owner: string) =>
@@ -105,8 +111,8 @@ describe('gateway renderer ownership', () => {
           recoverGatewayDraftBindings,
         } as unknown as GatewayProviderFeatureFacade
       );
-      const sender = new EventEmitter();
-      const other = new EventEmitter();
+      const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+      const other = Object.assign(new EventEmitter(), { isDestroyed: () => false });
       const request = {
         teamName: 'sandbox',
         memberName: 'alice',
@@ -126,8 +132,9 @@ describe('gateway renderer ownership', () => {
       else sender.emit(eventName);
       await Promise.resolve();
       expect(recoverGatewayDraftBindings).not.toHaveBeenCalled();
+      const closed = expect(pending).rejects.toThrow('The gateway participant document closed.');
       finish({});
-      await pending;
+      await closed;
       await vi.waitFor(() =>
         expect(recoverGatewayDraftBindings).toHaveBeenCalledExactlyOnceWith(owner)
       );
@@ -136,6 +143,195 @@ describe('gateway renderer ownership', () => {
       await vi.waitFor(() =>
         expect(recoverGatewayDraftBindings).toHaveBeenLastCalledWith(otherOwner)
       );
+      expect(warning).toHaveBeenCalledOnce();
+      warning.mockRestore();
     }
   );
+});
+
+describe('gateway Host selection translation', () => {
+  it('keeps the existing renderer receipt while resolving every store operation to its authored owner', async () => {
+    const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+    const receipt: GatewayMemberBindingDto = {
+      teamName: 'authored-team',
+      memberName: 'alice',
+      profileId: 'gettok',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: 'source-original',
+      boundAt: '2026-12-06T00:00:00.000Z',
+      credentialStatus: 'ready',
+    };
+    const listGatewayBindings = vi.fn(async () => [receipt]);
+    const bindGatewayMember = vi.fn(async () => receipt);
+    const unbindGatewayMember = vi.fn(async () => undefined);
+    const assertCurrent = vi.fn();
+    const selection = 'host-team:execution-handle';
+    const ownershipSelection = 'host-team:logical-handle';
+    const resolveTeamName = vi.fn(async () => ({
+      teamName: 'authored-team',
+      assertCurrent,
+      selection,
+      ownershipSelection,
+    }));
+    registerGatewayProviderIpc(
+      {
+        handle: (name: string, handler: (event: unknown, request: unknown) => unknown) =>
+          handlers.set(name, handler),
+      } as unknown as IpcMain,
+      {
+        listGatewayBindings,
+        bindGatewayMember,
+        unbindGatewayMember,
+      } as unknown as GatewayProviderFeatureFacade,
+      resolveTeamName
+    );
+    const invoke = (channel: string, request: unknown) =>
+      handlers.get(channel)!(
+        {
+          sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }),
+        },
+        request
+      );
+    expect(await invoke(GATEWAY_PROVIDER_CHANNELS.listBindings, selection)).toEqual([
+      { ...receipt, teamName: selection },
+    ]);
+    expect(listGatewayBindings).toHaveBeenCalledExactlyOnceWith(
+      'authored-team',
+      expect.any(String)
+    );
+    expect(
+      await invoke(GATEWAY_PROVIDER_CHANNELS.bindMember, {
+        teamName: selection,
+        memberName: 'alice',
+        profileId: 'gettok',
+        apiKey: 'synthetic-key',
+      })
+    ).toEqual({ ...receipt, teamName: selection });
+    expect(bindGatewayMember).toHaveBeenCalledWith(
+      {
+        teamName: 'authored-team',
+        memberName: 'alice',
+        profileId: 'gettok',
+        apiKey: 'synthetic-key',
+      },
+      expect.any(String),
+      expect.any(Function),
+      ownershipSelection
+    );
+    const expectedBinding = { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt };
+    await invoke(GATEWAY_PROVIDER_CHANNELS.unbindMember, {
+      teamName: selection,
+      memberName: 'alice',
+      expectedBinding,
+    });
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
+      { teamName: 'authored-team', memberName: 'alice', expectedBinding },
+      expect.any(Function),
+      ownershipSelection,
+      expect.any(String)
+    );
+    expect(resolveTeamName.mock.calls).toEqual([[selection], [selection], [selection]]);
+  });
+
+  it('does not publish an unbind after its requesting document closes during Host resolution', async () => {
+    const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+    let resolveOwner!: (owner: {
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }) => void;
+    const owner = new Promise<{
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }>((resolve) => {
+      resolveOwner = resolve;
+    });
+    const unbindGatewayMember = vi.fn(async () => undefined);
+    const recoverGatewayDraftBindings = vi.fn(async () => undefined);
+    registerGatewayProviderIpc(
+      {
+        handle: (name: string, handler: (event: unknown, request: unknown) => unknown) =>
+          handlers.set(name, handler),
+      } as unknown as IpcMain,
+      {
+        unbindGatewayMember,
+        recoverGatewayDraftBindings,
+      } as unknown as GatewayProviderFeatureFacade,
+      async () => owner
+    );
+    let destroyed = false;
+    const sender = Object.assign(new EventEmitter(), { isDestroyed: () => destroyed });
+    const pending = handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!(
+      { sender },
+      { teamName: 'host-team:original', memberName: 'alice' }
+    );
+    destroyed = true;
+    sender.emit('destroyed');
+    resolveOwner({
+      teamName: 'authored-team',
+      assertCurrent: () => {},
+      ownershipSelection: 'host-team:logical',
+    });
+    await expect(pending).rejects.toThrow('The gateway participant document closed.');
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(recoverGatewayDraftBindings).toHaveBeenCalledTimes(1));
+  });
+
+  it('retains the original document while Host ownership resolution is pending', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+    let resolveOwner!: (owner: {
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }) => void;
+    const owner = new Promise<{
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }>((resolve) => {
+      resolveOwner = resolve;
+    });
+    const bindGatewayMember = vi.fn(async () => ({ teamName: 'authored-team' }));
+    const recoverGatewayDraftBindings = vi.fn(async () => undefined);
+    registerGatewayProviderIpc(
+      {
+        handle: (name: string, handler: (event: unknown, request: unknown) => unknown) =>
+          handlers.set(name, handler),
+      } as unknown as IpcMain,
+      {
+        bindGatewayMember,
+        recoverGatewayDraftBindings,
+      } as unknown as GatewayProviderFeatureFacade,
+      async () => owner
+    );
+    let destroyed = false;
+    const sender = Object.assign(new EventEmitter(), {
+      isDestroyed: () => destroyed,
+    });
+    const pending = handlers.get(GATEWAY_PROVIDER_CHANNELS.bindMember)!(
+      { sender },
+      {
+        teamName: 'host-team:original',
+        memberName: 'alice',
+        profileId: 'gettok',
+        apiKey: 'synthetic-key',
+      }
+    );
+    destroyed = true;
+    sender.emit('destroyed');
+    await Promise.resolve();
+    expect(recoverGatewayDraftBindings).not.toHaveBeenCalled();
+    resolveOwner({
+      teamName: 'authored-team',
+      assertCurrent: () => {},
+      ownershipSelection: 'host-team:logical',
+    });
+    await expect(pending).rejects.toThrow('The gateway participant document closed.');
+    expect(bindGatewayMember).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(recoverGatewayDraftBindings).toHaveBeenCalledTimes(1));
+    expect(warning).toHaveBeenCalledOnce();
+    warning.mockRestore();
+  });
 });

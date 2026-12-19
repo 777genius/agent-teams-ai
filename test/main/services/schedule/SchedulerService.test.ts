@@ -3,13 +3,16 @@
  * concurrency locks, auto-pause on consecutive failures, and recovery.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { randomUUID } from 'crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Schedule, ScheduleChangeEvent, ScheduleRun } from '@shared/types';
-import type { ScheduleRepository } from '../../../../src/main/services/schedule/ScheduleRepository';
 import type { ExecutionRequest, ScheduledTaskResult } from '../../../../src/main/services/schedule/ScheduledTaskExecutor';
+import type { ScheduleRepository } from '../../../../src/main/services/schedule/ScheduleRepository';
 import type { WarmUpFn } from '../../../../src/main/services/schedule/SchedulerService';
+import type { ScheduleTargetAdmission } from '@main/services/schedule/scheduledTeamTarget';
+import type { ScheduleDispatcher } from '@main/services/schedule/SelectedScheduleDispatcher';
+import type { Schedule, ScheduleChangeEvent, ScheduleRun } from '@shared/types';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -106,11 +109,19 @@ function createMockRepository(): ScheduleRepository {
     getSchedulesByTeam: vi.fn(async (teamName: string) =>
       [...schedules.values()].filter((s) => s.teamName === teamName)
     ),
-    saveSchedule: vi.fn(async (schedule: Schedule) => {
+    saveSchedule: vi.fn(async (schedule: Schedule, options?: { mustExist: true }) => {
+      if (options?.mustExist && !schedules.has(schedule.id)) throw new Error('Schedule no longer exists');
       schedules.set(schedule.id, schedule);
     }),
-    deleteSchedule: vi.fn(async (id: string) => {
+    updateSchedule: vi.fn(async (id: string, update: (current: Schedule) => Schedule | null) => {
+      const current = schedules.get(id);
+      const updated = current ? update(current) : null;
+      if (updated) schedules.set(id, updated);
+      return updated;
+    }),
+    deleteSchedule: vi.fn(async (id: string, onCommitted?: () => void | Promise<void>) => {
       schedules.delete(id);
+      await onCommitted?.();
       runs.delete(id);
     }),
     listRuns: vi.fn(async (scheduleId: string) => runs.get(scheduleId) ?? []),
@@ -207,7 +218,11 @@ describe('SchedulerService', () => {
   });
 
   function createService() {
-    const service = new SchedulerService(repo, executor as any, warmUpFn);
+    const service = new SchedulerService(
+      repo,
+      executor as unknown as ConstructorParameters<typeof SchedulerService>[1],
+      warmUpFn
+    );
     service.setChangeEmitter((event) => events.push(event));
     return service;
   }
@@ -304,8 +319,8 @@ describe('SchedulerService', () => {
   it('start() loads schedules and creates cron jobs for active ones', async () => {
     const active = makeSchedule({ status: 'active' });
     const paused = makeSchedule({ status: 'paused' });
-    (repo.saveSchedule as any)(active);
-    (repo.saveSchedule as any)(paused);
+    await repo.saveSchedule(active);
+    await repo.saveSchedule(paused);
 
     const service = createService();
     await service.start();
@@ -580,7 +595,146 @@ describe('SchedulerService', () => {
     expect(updated.maxTurns).toBe(100);
     expect(events.length).toBeGreaterThanOrEqual(2);
 
+    const budget = await service.updateSchedule(schedule.id, { maxBudgetUsd: 0 });
+    expect(budget.maxBudgetUsd).toBe(0);
+    const cleared = await service.updateSchedule(schedule.id, { maxBudgetUsd: null });
+    expect(cleared.maxBudgetUsd).toBeUndefined();
+    expect(cleared.maxTurns).toBe(100);
+
     await service.stop();
+  });
+
+  describe('explicit stopped-import schedule update', () => {
+    async function fixture() {
+      const original = makeSchedule({ teamName: 'TEST-stopped-source', status: 'paused',
+        warmUpMinutes: 0, lastRunAt: '2026-01-02T00:00:00.000Z' });
+      await repo.saveSchedule(original);
+      const admission: ScheduleTargetAdmission = {
+        target: { kind: 'host', handleId: 'TEST-original-handle', contextId: 'TEST-project',
+          ownerResourceRef: 'TEST-original-owner', teamResourceRef: 'TEST-original-team' },
+        stoppedImport: { original: structuredClone(original) },
+        isCurrent: vi.fn(() => true),
+      };
+      const dispatcher: ScheduleDispatcher = {
+        supportsHost: true, assertCanSchedule: vi.fn(async () => {}),
+        dispatch: vi.fn(async () => ({ kind: 'skipped' as const, summary: 'TEST unused' })),
+      };
+      const allow = vi.fn(async () => true);
+      const service = new SchedulerService(repo, executor, warmUpFn, dispatcher, allow);
+      service.setChangeEmitter((event) => events.push(event));
+      return { original, admission, dispatcher, allow, service };
+    }
+
+    it('retains the same record and history while deriving its target only from Main admission', async () => {
+      const f = await fixture();
+      const history: ScheduleRun = { id: 'TEST-original-history', scheduleId: f.original.id,
+        teamName: f.original.teamName, status: 'completed', retryCount: 0,
+        scheduledFor: f.original.createdAt, startedAt: f.original.createdAt };
+      await repo.saveRun(history);
+      const patch = { label: 'TEST reviewed schedule', teamName: 'TEST-foreign',
+        hostTarget: { ...f.admission.target, handleId: 'TEST-foreign-handle' } };
+      const updated = await f.service.updateSchedule(f.original.id, patch, f.admission);
+      expect(updated).toEqual({ ...f.original, label: patch.label, maxBudgetUsd: undefined,
+        teamName: hostTeamSelectionKey(f.admission.target.handleId),
+        hostTarget: f.admission.target, updatedAt: expect.any(String) });
+      expect(await repo.getSchedule(f.original.id)).toEqual(updated);
+      expect(await repo.listRuns(f.original.id)).toEqual([history]);
+      expect(f.allow).toHaveBeenCalledWith(updated.teamName, { from: f.original.launchConfig.cwd });
+      expect(f.dispatcher.dispatch).not.toHaveBeenCalled();
+      expect(executor.execute).not.toHaveBeenCalled();
+      await f.service.stop();
+    });
+
+    it('keeps ordinary legacy Update unchanged and refuses a Host target without stopped-import proof', async () => {
+      const f = await fixture();
+      const ordinary = await f.service.updateSchedule(f.original.id, { label: 'TEST ordinary' });
+      expect(ordinary.teamName).toBe(f.original.teamName);
+      expect(ordinary.hostTarget).toBeUndefined();
+      await expect(f.service.updateSchedule(f.original.id, {}, {
+        target: f.admission.target, isCurrent: f.admission.isCurrent,
+      })).rejects.toThrow('require owner-aware scheduling');
+      expect(await repo.getSchedule(f.original.id)).toEqual(ordinary);
+      await f.service.stop();
+    });
+
+    it('refuses a stale full snapshot before admission even when id, name and timestamp match', async () => {
+      const f = await fixture();
+      const changed = { ...f.original, launchConfig: { ...f.original.launchConfig,
+        allowedTools: ['TEST-new-tool'] } };
+      await repo.saveSchedule(changed);
+      await expect(f.service.updateSchedule(f.original.id, {}, f.admission))
+        .rejects.toThrow('Scheduled team context changed');
+      expect(f.allow).not.toHaveBeenCalled();
+      expect(await repo.getSchedule(f.original.id)).toEqual(changed);
+      await f.service.stop();
+    });
+
+    it('does not use a stopped-import proof to replace an existing Host owner', async () => {
+      const f = await fixture();
+      const existing = { ...f.original, teamName: hostTeamSelectionKey('TEST-existing-handle'),
+        hostTarget: { ...f.admission.target, handleId: 'TEST-existing-handle' } };
+      await repo.saveSchedule(existing);
+      const admission = { ...f.admission, stoppedImport: { original: structuredClone(existing) } };
+      await expect(f.service.updateSchedule(existing.id, {}, admission))
+        .rejects.toThrow('Scheduled team context changed');
+      expect(await repo.getSchedule(existing.id)).toEqual(existing);
+      await f.service.stop();
+    });
+
+    it.each(['metadata', 'deleted', 'revoked'] as const)(
+      'rechecks the original record and authority after awaited admission: %s', async (change) => {
+        const f = await fixture();
+        const changed = { ...f.original, launchConfig: { ...f.original.launchConfig,
+          prompt: 'TEST concurrent saved prompt' } };
+        vi.mocked(f.dispatcher.assertCanSchedule).mockImplementationOnce(async () => {
+          if (change === 'metadata') await repo.saveSchedule(changed);
+          else if (change === 'deleted') await repo.deleteSchedule(f.original.id);
+          else vi.mocked(f.admission.isCurrent).mockReturnValue(false);
+        });
+        await expect(f.service.updateSchedule(f.original.id, {}, f.admission)).rejects.toThrow(
+          change === 'deleted' ? 'Schedule no longer exists' : 'Scheduled team context changed'
+        );
+        expect(await repo.getSchedule(f.original.id)).toEqual(
+          change === 'deleted' ? null : change === 'metadata' ? changed : f.original
+        );
+        expect(events).toEqual([]);
+        await f.service.stop();
+      }
+    );
+
+    it.each(['before-admission', 'during-admission'] as const)(
+      'preserves an active original occurrence %s instead of rebinding it', async (when) => {
+        const f = await fixture();
+        executor.execute.mockImplementation(() => new Promise(() => {}));
+        let active: ScheduleRun | undefined;
+        if (when === 'before-admission') active = await f.service.triggerNow(f.original.id);
+        else f.allow.mockImplementationOnce(async () => {
+          active = await f.service.triggerNow(f.original.id);
+          return true;
+        });
+        await expect(f.service.updateSchedule(f.original.id, {}, f.admission))
+          .rejects.toThrow('Scheduled team context changed');
+        expect(active?.teamName).toBe(f.original.teamName);
+        expect(await repo.getSchedule(f.original.id)).toEqual(f.original);
+        expect((await repo.listRuns(f.original.id)).map(run => run.id)).toContain(active!.id);
+        expect(events.filter(event => event.type === 'schedule-updated')).toEqual([]);
+        await f.service.stop();
+      }
+    );
+
+    it('checks currentness again inside the original metadata write fence', async () => {
+      const f = await fixture();
+      const update = vi.mocked(repo.updateSchedule).getMockImplementation()!;
+      vi.mocked(repo.updateSchedule).mockImplementationOnce(async (id, change) => {
+        vi.mocked(f.admission.isCurrent).mockReturnValue(false);
+        return update(id, change);
+      });
+      await expect(f.service.updateSchedule(f.original.id, {}, f.admission))
+        .rejects.toThrow('Scheduled team context changed');
+      expect(await repo.getSchedule(f.original.id)).toEqual(f.original);
+      expect(events).toEqual([]);
+      await f.service.stop();
+    });
   });
 
   it('deleteSchedule() removes schedule and emits event', async () => {
@@ -594,7 +748,7 @@ describe('SchedulerService', () => {
 
     await service.deleteSchedule(schedule.id);
 
-    expect(repo.deleteSchedule).toHaveBeenCalledWith(schedule.id);
+    expect(repo.deleteSchedule).toHaveBeenCalledWith(schedule.id, expect.any(Function));
     // executor.cancel not called when no active run exists for this schedule
     expect(executor.cancel).not.toHaveBeenCalled();
     const deleteEvent = events.find((e) => e.detail === 'deleted');
@@ -916,7 +1070,10 @@ describe('SchedulerService', () => {
     }).cronJobs.get(schedule.id);
     expect(cron).toBeDefined();
     const pauseSpy = vi.spyOn(cron!, 'pause');
-    vi.mocked(repo.saveSchedule).mockRejectedValueOnce(new Error('storage unavailable'));
+    vi.mocked(repo.updateSchedule).mockImplementationOnce(async (_id, update) => {
+      update(failing);
+      throw new Error('storage unavailable');
+    });
 
     const subject = service as unknown as {
       incrementConsecutiveFailures(input: Schedule): Promise<void>;
@@ -979,7 +1136,7 @@ describe('SchedulerService', () => {
 
   // --- Delete While Running ---
 
-  it('deleteSchedule() cancels active run by runId', async () => {
+  it('deleteSchedule() cancels the original run at commit and refuses delayed admission', async () => {
     executor.execute.mockImplementation(
       () => new Promise(() => {}) // never resolves
     );
@@ -995,11 +1152,63 @@ describe('SchedulerService', () => {
     const run = await service.triggerNow(schedule.id);
     await vi.advanceTimersByTimeAsync(50);
 
-    // Delete while run is active
-    await service.deleteSchedule(schedule.id);
-
-    // executor.cancel called with the run's ID (not schedule ID)
+    const remove = vi.mocked(repo.deleteSchedule).getMockImplementation()!;
+    let committed!: () => void;
+    const commit = new Promise<void>((resolve) => { committed = resolve; });
+    let finishCleanup!: () => void;
+    const cleanup = new Promise<void>((resolve) => { finishCleanup = resolve; });
+    vi.mocked(repo.deleteSchedule).mockImplementationOnce(async (id, onCommitted) => {
+      await remove(id, onCommitted);
+      committed();
+      await cleanup;
+    });
+    const deletion = service.deleteSchedule(schedule.id);
+    await commit;
     expect(executor.cancel).toHaveBeenCalledWith(run.id);
+    expect(await repo.getSchedule(schedule.id)).toBeNull();
+    finishCleanup();
+    await deletion;
+
+    for (const delayed of ['read', 'persist'] as const) {
+      const candidate = await service.createSchedule({
+        teamName: 'my-team', cronExpression: '0 9 * * *', timezone: 'UTC',
+        launchConfig: { cwd: '/tmp/project', prompt: `TEST delayed ${delayed}` },
+      });
+      let entered!: () => void;
+      const pending = new Promise<void>((resolve) => { entered = resolve; });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const save = vi.mocked(repo.saveRun).getMockImplementation()!;
+      if (delayed === 'read') {
+        vi.mocked(repo.getSchedule).mockImplementationOnce(async () => {
+          entered();
+          await held;
+          return candidate;
+        });
+      } else {
+        vi.mocked(repo.saveRun).mockImplementationOnce(async (value) => {
+          entered();
+          await held;
+          await save(value);
+        });
+      }
+      const refused = expect(service.triggerNow(candidate.id)).rejects.toThrow('before dispatch');
+      await pending;
+      const savedCount = vi.mocked(repo.saveRun).mock.calls.length;
+      await service.deleteSchedule(candidate.id);
+      release();
+      await refused;
+      expect(repo.saveRun).toHaveBeenCalledTimes(savedCount);
+      expect(executor.execute).toHaveBeenCalledOnce();
+    }
+
+    // Neither delayed operation leaves a CWD lock behind.
+    const next = await service.createSchedule({
+      teamName: 'my-team', cronExpression: '0 9 * * *', timezone: 'UTC',
+      launchConfig: { cwd: '/tmp/project', prompt: 'TEST next independent schedule' },
+    });
+    await service.triggerNow(next.id);
+    expect(executor.execute).toHaveBeenCalledTimes(2);
 
     await service.stop();
   });
@@ -1175,9 +1384,10 @@ describe('SchedulerService', () => {
 
   it('records smart dispatch without claiming task completion or starting the legacy CLI', async () => {
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(async () => ({ kind: 'dispatched' as const, summary: 'Task created' })),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'agent',
@@ -1198,9 +1408,10 @@ describe('SchedulerService', () => {
 
   it('records a safely skipped smart tick with a visible reason', async () => {
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(async () => ({ kind: 'skipped' as const, summary: 'Target not ready' })),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1217,8 +1428,11 @@ describe('SchedulerService', () => {
   });
 
   it('does not auto-retry a smart dispatch with an uncertain side effect', async () => {
-    const dispatcher = { dispatch: vi.fn(async () => { throw new Error('delivery unknown'); }) };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
+      dispatch: vi.fn(async () => { throw new Error('delivery unknown'); }),
+    };
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1235,9 +1449,41 @@ describe('SchedulerService', () => {
     await service.stop();
   });
 
+  it('allows cancellation to observe durable deletion without holding the mutation queue', async () => {
+    let finish!: () => void;
+    const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
+      dispatch: vi.fn(() => new Promise((resolve) => {
+        finish = () => resolve({ kind: 'skipped', summary: 'TEST cancelled' });
+      })),
+      cancel: vi.fn(async (_runId: string) => undefined),
+    };
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
+    const schedule = await service.createSchedule({
+      teamName: 'TEST-team',
+      executionMode: 'team',
+      cronExpression: '0 9 * * *',
+      timezone: 'UTC',
+      launchConfig: { cwd: '/tmp/TEST-schedule-delete', prompt: 'TEST cleanup' },
+    });
+    const run = await service.triggerNow(schedule.id);
+    await vi.advanceTimersByTimeAsync(50);
+    dispatcher.cancel.mockImplementation(async () => {
+      expect(await repo.getSchedule(schedule.id)).toBeNull();
+      await expect(service.pauseSchedule(schedule.id)).rejects.toThrow('Schedule not found');
+      finish();
+    });
+    await service.deleteSchedule(schedule.id);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(dispatcher.cancel).toHaveBeenCalledWith(run.id);
+    expect(await repo.getSchedule(schedule.id)).toBeNull();
+    await service.stop();
+  });
+
   it('keeps a pause made while a smart run was executing when that run then fails', async () => {
     let finish!: () => void;
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(
         () =>
           new Promise((_, reject) => {
@@ -1245,7 +1491,7 @@ describe('SchedulerService', () => {
           })
       ),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1268,6 +1514,7 @@ describe('SchedulerService', () => {
   it('keeps an edit made while a smart run was executing when that run then fails', async () => {
     let finish!: () => void;
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(
         () =>
           new Promise((_, reject) => {
@@ -1275,7 +1522,7 @@ describe('SchedulerService', () => {
           })
       ),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1322,6 +1569,7 @@ describe('SchedulerService', () => {
   it('does not save a deleted schedule again when its smart run then fails', async () => {
     let finish!: () => void;
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(
         () =>
           new Promise((_, reject) => {
@@ -1329,7 +1577,7 @@ describe('SchedulerService', () => {
           })
       ),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1346,9 +1594,10 @@ describe('SchedulerService', () => {
     await service.stop();
   });
 
-  it('does not start a cron job for a resume queued behind a run when the scheduler stops', async () => {
+  it('rejects a resume queued behind a finalizing run after the scheduler stops', async () => {
     let finish!: () => void;
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(
         () =>
           new Promise((_, reject) => {
@@ -1356,7 +1605,7 @@ describe('SchedulerService', () => {
           })
       ),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1369,35 +1618,53 @@ describe('SchedulerService', () => {
     await service.pauseSchedule(schedule.id);
 
     // Hold the run's failure-counter save so the resume waits behind it.
-    const save = vi.mocked(repo.saveSchedule).getMockImplementation()!;
+    const update = vi.mocked(repo.updateSchedule).getMockImplementation()!;
     let releaseCounterSave!: () => void;
     const counterSaveGate = new Promise<void>((resolve) => (releaseCounterSave = resolve));
     let counterSaveHeld = false;
-    vi.mocked(repo.saveSchedule).mockImplementation(async (saved) => {
-      if (!counterSaveHeld && saved.consecutiveFailures === 1) {
+    vi.mocked(repo.updateSchedule).mockImplementation(async (id, change) => {
+      const fresh = await repo.getSchedule(id);
+      const updated = fresh ? change(fresh) : null;
+      if (!counterSaveHeld && updated?.consecutiveFailures === 1) {
         counterSaveHeld = true;
         await counterSaveGate;
       }
-      return save(saved);
+      return update(id, () => updated);
     });
 
     finish();
     await vi.advanceTimersByTimeAsync(10);
     expect(counterSaveHeld).toBe(true);
-    const resuming = service.resumeSchedule(schedule.id);
+    let resumeSettled = false;
+    const resuming = service.resumeSchedule(schedule.id).then(
+      () => {
+        resumeSettled = true;
+        return null;
+      },
+      (error: unknown) => {
+        resumeSettled = true;
+        return error;
+      }
+    );
     const stopping = service.stop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(resumeSettled).toBe(false);
     releaseCounterSave();
-    await resuming;
+    expect(await resuming).toMatchObject({ message: 'Scheduler context changed' });
     await stopping;
     await vi.advanceTimersByTimeAsync(100);
 
-    expect((await repo.getSchedule(schedule.id))?.status).toBe('active');
+    expect(await repo.getSchedule(schedule.id)).toMatchObject({
+      status: 'paused',
+      consecutiveFailures: 1,
+    });
     expect((service as unknown as { cronJobs: Map<string, unknown> }).cronJobs.size).toBe(0);
   });
 
   it('keeps a pause that lands between the failure counter read and its save', async () => {
     let finish!: () => void;
     const dispatcher = {
+      assertCanSchedule: vi.fn(async () => undefined),
       dispatch: vi.fn(
         () =>
           new Promise((_, reject) => {
@@ -1405,7 +1672,7 @@ describe('SchedulerService', () => {
           })
       ),
     };
-    const service = new SchedulerService(repo, executor as any, warmUpFn, dispatcher as never);
+    const service = new SchedulerService(repo, executor, warmUpFn, dispatcher as never);
     const schedule = await service.createSchedule({
       teamName: 'my-team',
       executionMode: 'team',
@@ -1417,23 +1684,28 @@ describe('SchedulerService', () => {
     await vi.advanceTimersByTimeAsync(50);
 
     // Hold the run's failure-counter save after it has read the schedule.
-    const save = vi.mocked(repo.saveSchedule).getMockImplementation()!;
+    const update = vi.mocked(repo.updateSchedule).getMockImplementation()!;
     let releaseCounterSave!: () => void;
     const counterSaveGate = new Promise<void>((resolve) => (releaseCounterSave = resolve));
     let counterSaveHeld = false;
-    vi.mocked(repo.saveSchedule).mockImplementation(async (saved) => {
-      if (!counterSaveHeld && saved.consecutiveFailures === 1) {
+    vi.mocked(repo.updateSchedule).mockImplementation(async (id, change) => {
+      const fresh = await repo.getSchedule(id);
+      const updated = fresh ? change(fresh) : null;
+      if (!counterSaveHeld && updated?.consecutiveFailures === 1) {
         counterSaveHeld = true;
         await counterSaveGate;
       }
-      return save(saved);
+      return update(id, () => updated);
     });
 
     finish();
     await vi.advanceTimersByTimeAsync(10);
     expect(counterSaveHeld).toBe(true);
-    const pausing = service.pauseSchedule(schedule.id);
+    let pauseSettled = false;
+    const pausing = service.pauseSchedule(schedule.id).then(() => { pauseSettled = true; });
     await vi.advanceTimersByTimeAsync(10);
+    expect(pauseSettled).toBe(false);
+    expect((await repo.getSchedule(schedule.id))?.status).toBe('active');
     releaseCounterSave();
     await pausing;
     await vi.advanceTimersByTimeAsync(100);

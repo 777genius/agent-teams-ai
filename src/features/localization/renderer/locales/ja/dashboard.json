@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "OpenCode V2 のセットアップが見つからないか破損しているため、チームを起動できません。OpenCode セクションで「Finish OpenCode V2 setup」または「Reinstall V2 support」をクリックしてから、アプリを再起動してください。チームには影響ありません。",
+      "accountSettingsChanged": "これらのチームを設定した後にプロバイダーのアカウントが変わったため、起動できません。以前と同じアカウントで再度サインインしてから、アプリを再起動してください。チームには影響ありません。",
+      "missingComponents": "アプリの一部のファイルが見つからないため、チームを起動できません。最新バージョンのアプリをダウンロードしてインストールしてください。チームには影響ありません。",
+      "preparationFailed": "チームを起動できませんでした。アプリを再起動してもう一度試してください。チームには影響ありません。",
+      "downloadApp": "最新バージョンをダウンロード",
+      "restartApp": "アプリを再起動",
+      "restarting": "再起動しています…",
+      "restartFailed": "アプリを再起動できませんでした。閉じてからもう一度開いてください。"
+    },
     "actions": {
       "alreadyLoggedIn": "ログイン済みですか?",
       "becomeSponsor": "スポンサーになる",
@@ -294,7 +304,7 @@
       "label": "使用量のソース",
       "all": "すべて",
       "other": "その他",
-      "getTokHistory": "精算の遅延により、GetTok の履歴が後から変わることがあります。サブスクリプションの利用可能枠は GetTok カードに表示されます。"
+      "getTokHistory": "精算の遅延により、Agent Teams AI の履歴が後から変わることがあります。サブスクリプションの利用可能枠は Agent Teams AI カードに表示されます。"
     },
     "title": "使用量",
     "gateway": {

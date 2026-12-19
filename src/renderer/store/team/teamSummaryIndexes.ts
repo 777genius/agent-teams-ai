@@ -35,3 +35,21 @@ export function buildTeamSummaryIndexes(teams: readonly TeamSummary[]): {
   }
   return { teamByName, teamBySessionId };
 }
+
+/** A listed real team replaces its synthetic launching card. */
+export function removeProvisioningSnapshotsForTeams(
+  snapshots: Record<string, TeamSummary>,
+  teams: readonly TeamSummary[]
+): Record<string, TeamSummary> {
+  let nextSnapshots = snapshots;
+  for (const team of teams) {
+    if (!Object.prototype.hasOwnProperty.call(nextSnapshots, team.teamName)) {
+      continue;
+    }
+    if (nextSnapshots === snapshots) {
+      nextSnapshots = { ...snapshots };
+    }
+    delete nextSnapshots[team.teamName];
+  }
+  return nextSnapshots;
+}

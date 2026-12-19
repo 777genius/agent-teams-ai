@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Folosește abonamentul Agent Teams AI",
+    "connected": "Conectat la Agent Teams AI",
+    "remainingAllowance": "Au rămas {{remaining}} {{unit}}",
+    "signIn": "Conectează-te",
+    "unlimitedAllowance": "{{unit}} fără limită"
+  },
   "tabs": {
     "advanced": {
       "description": "Opțiuni pentru utilizatori avansați: export/import configurație, resetare la valori implicite și editare brută a configurației.",

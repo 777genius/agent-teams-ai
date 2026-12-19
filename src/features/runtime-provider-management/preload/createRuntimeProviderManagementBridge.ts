@@ -46,6 +46,7 @@ import type {
   RuntimeProviderManagementConfigureModelLimitsInput,
   RuntimeProviderManagementConnectApiKeyInput,
   RuntimeProviderManagementConnectInput,
+  RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementDirectoryResponse,
   RuntimeProviderManagementForgetInput,
   RuntimeProviderManagementLoadDirectoryInput,
@@ -125,7 +126,7 @@ export function createRuntimeProviderManagementBridge(
       ipcRenderer.invoke(RUNTIME_PROVIDER_MANAGEMENT_SETUP_FORM, input),
     connectProvider: (
       input: RuntimeProviderManagementConnectInput
-    ): Promise<RuntimeProviderManagementProviderResponse> =>
+    ): Promise<RuntimeProviderManagementConnectResponse> =>
       ipcRenderer.invoke(RUNTIME_PROVIDER_MANAGEMENT_CONNECT, input),
     connectWithApiKey: (
       input: RuntimeProviderManagementConnectApiKeyInput
