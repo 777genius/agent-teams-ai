@@ -6,6 +6,7 @@ import {
   verificationFrameDepth,
 } from '../adapters/fs/verificationPass.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
+import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import { displayVerdict, inDisplayRead } from './displayReadCache.js';
 
 /**
@@ -107,7 +108,7 @@ export function withPhysicalOriginalChecks<T>(run: () => T): T {
   current = undefined;
   physical++;
   try {
-    return run();
+    return withPhysicalChecks(run);
   } finally {
     physical--;
     current = outer;

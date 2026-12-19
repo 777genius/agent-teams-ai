@@ -34,6 +34,7 @@ import { noteVerificationFailure, withVerificationPass } from '../adapters/fs/ve
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { createHostPreparationTiming } from '../diagnostics/preparationTiming.js';
 import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';
+import { boundaryCheck } from '../adapters/fs/ownerBoundaryCheck.js';
 import { prepareRetainedHostLauncher } from './prepareRetainedHostLauncher.js';
 import type { PreparedRuntimeMemberLaunch } from './prepareRetainedHostLauncher.js';
 
@@ -170,52 +171,65 @@ export function prepareRuntimeOpenCodeMember(
       throw error;
     }
   };
-  const assertCurrent = () => {
+  const assertSnapshot = () => {
+    if (
+      options.isSealed() ||
+      ![...options.entries.values()].includes(entry) ||
+      entry.team !== team ||
+      team.owner !== owner ||
+      entry.baseProfileIdentity !== baseProfileIdentity ||
+      entry.profileIdentity !== profileIdentity ||
+      entry.readProfilePairs !== readProfilePairs ||
+      entry.readProfileOriginal !== readProfileOriginal ||
+      !isDeepStrictEqual(entry.baseProfile, originalBaseProfile) ||
+      !isDeepStrictEqual(entry.profile, originalProfile) ||
+      !isDeepStrictEqual(entry.binding, originalBinding) ||
+      !isDeepStrictEqual(entry.config, originalConfig) ||
+      !isDeepStrictEqual(request, originalRequest)
+    )
+      throw new RuntimeOwnerError('hold');
+  };
+  // Physical at entry, after an own write and in closing checks; nested ports between them compare
+  // only the in-memory snapshot (simple-owner-checks-plan.md). A refusal loses the preparation.
+  const lossy = (check: () => void) => () => {
     if (lost) throw new RuntimeOwnerError('hold');
-    const finishTiming = timing?.beginAuthority();
     try {
-      if (
-        options.isSealed() ||
-        ![...options.entries.values()].includes(entry) ||
-        entry.team !== team ||
-        team.owner !== owner ||
-        entry.baseProfileIdentity !== baseProfileIdentity ||
-        entry.profileIdentity !== profileIdentity ||
-        entry.readProfilePairs !== readProfilePairs ||
-        entry.readProfileOriginal !== readProfileOriginal ||
-        !isDeepStrictEqual(entry.baseProfile, originalBaseProfile) ||
-        !isDeepStrictEqual(entry.profile, originalProfile) ||
-        !isDeepStrictEqual(entry.binding, originalBinding) ||
-        !isDeepStrictEqual(entry.config, originalConfig) ||
-        !isDeepStrictEqual(request, originalRequest)
-      )
-        throw new RuntimeOwnerError('hold');
-      // One read-only observation checks the actual profile originals and Team authority at both
-      // boundaries. Nested source checks still validate every live in-memory input above and their
-      // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
-      if (!observing)
-        holdAuthority(() => {
-          const finishPairs = timing?.beginAuthorityPart(0);
-          try {
-            if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
-              throw new RuntimeOwnerError('hold');
-          } finally {
-            finishPairs?.();
-          }
-          const finishOwner = timing?.beginAuthorityPart(1);
-          try {
-            authority.assertCurrent();
-          } finally {
-            finishOwner?.();
-          }
-        });
+      check();
     } catch (error) {
       lost = true;
       throw error;
-    } finally {
-      finishTiming?.();
     }
   };
+  const assertCurrent = boundaryCheck(
+    lossy(() => {
+      const finishTiming = timing?.beginAuthority();
+      try {
+        assertSnapshot();
+        // One read-only observation checks the actual profile originals and Team authority at both
+        // boundaries. Nested source checks still validate every live in-memory input above and their
+        // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
+        if (!observing)
+          holdAuthority(() => {
+            const finishPairs = timing?.beginAuthorityPart(0);
+            try {
+              if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
+                throw new RuntimeOwnerError('hold');
+            } finally {
+              finishPairs?.();
+            }
+            const finishOwner = timing?.beginAuthorityPart(1);
+            try {
+              authority.assertCurrent();
+            } finally {
+              finishOwner?.();
+            }
+          });
+      } finally {
+        finishTiming?.();
+      }
+    }),
+    lossy(assertSnapshot)
+  );
   const current = () => {
     try {
       assertCurrent();
@@ -250,16 +264,19 @@ export function prepareRuntimeOpenCodeMember(
   let assertReadinessOriginal: (joinRuntime?: true) => boolean = () => false;
   // The Runtime check takes the member lock first and holds the Team lock inside it.
   preparation.wrapMemberCheck?.(holdAuthority);
+  const assertLaunchSnapshot = () => {
+    if (
+      preparation.launch !== launchAdmission ||
+      preparation.assertLaunchAttempt !== assertLaunchAttempt ||
+      launchAdmission?.deadlineMs !== originalDeadlineMs
+    )
+      throw new RuntimeOwnerError('hold');
+  };
   const checkPreparation = () => {
     assertCurrent();
     const finishLaunch = timing?.beginAuthorityPart(2);
     try {
-      if (
-        preparation.launch !== launchAdmission ||
-        preparation.assertLaunchAttempt !== assertLaunchAttempt ||
-        launchAdmission?.deadlineMs !== originalDeadlineMs
-      )
-        throw new RuntimeOwnerError('hold');
+      assertLaunchSnapshot();
       if (!assertReadinessOriginal(true)) preparation.assertCurrent();
     } finally {
       finishLaunch?.();
@@ -268,12 +285,12 @@ export function prepareRuntimeOpenCodeMember(
   // Only the OpenCode preparation shares capture checks; a non-OpenCode member prepares only the
   // retained Windows launcher, where every check stays physical (prepareRetainedHostLauncher.ts).
   const shared = originalProfile.provider === 'opencode';
-  const assertPreparationCurrent = () => {
+  const assertPreparationStep = () => {
     const finishTiming = timing?.beginAuthority();
     try {
       // A retained launch loads its record before, inside and after the body of each Team fence
       // this step opens. Inside one fence body those loads share one physical capture check;
-      // every other fence, the closing checks and the next step check again.
+      // every other fence, the closing checks and the next physical step check again.
       return withVerificationPass(() =>
         shared
           ? withOriginalCheckRegion(checkPreparation)
@@ -283,6 +300,12 @@ export function prepareRuntimeOpenCodeMember(
       finishTiming?.();
     }
   };
+  const assertPreparationCurrent = boundaryCheck(assertPreparationStep, () => {
+    assertCurrent();
+    assertLaunchSnapshot();
+    if (launchAdmission && (originalDeadlineMs === undefined || Date.now() >= originalDeadlineMs))
+      throw new RuntimeOwnerError('hold');
+  });
   const prepareLauncher = async (
     deadlineMs?: number
   ): Promise<PreparedRuntimeMemberLaunch | undefined> => {
@@ -300,7 +323,7 @@ export function prepareRuntimeOpenCodeMember(
       ...(timing ? { timing } : {}),
     });
   };
-  return (async () => {
+  const prepared = (async () => {
     assertPreparationCurrent();
     if (originalProfile.provider !== 'opencode') {
       const launch = await prepareLauncher(originalDeadlineMs);
@@ -582,4 +605,12 @@ export function prepareRuntimeOpenCodeMember(
         }),
     });
   })();
+  // The preparation ends with its result: the claim, the allocation after its first await and the
+  // Runtime member that keeps these guards check physically again, as every new operation does.
+  const end = () => {
+    assertCurrent.end();
+    assertPreparationCurrent.end();
+  };
+  prepared.then(end, end);
+  return prepared;
 }

@@ -1,3 +1,4 @@
+import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import {
   cancelCreateTeamPreparation,
   readCancelledCreateTeamPreparation,
@@ -571,8 +572,11 @@ export class CreateTeamLaunchCoordinator {
     if (!prepared.ready) throw new TeamLaunchError('conflict', 'creation-probe-required');
     if (captureCutoff !== undefined && Date.now() >= captureCutoff)
       throw new TeamLaunchError('hold', 'creation-readiness-expired');
-    this.options.assertCurrent();
-    preparedModels.assertOriginal();
+    // Closing check of the Team publication: physical, whatever the preparation verified.
+    withPhysicalChecks(() => {
+      this.options.assertCurrent();
+      preparedModels.assertOriginal();
+    });
     const creation = this.options.registry.create(commandId, input.draft);
     if (creation.phase !== 'published') throw new TeamLaunchError('hold', 'creation-pending');
     const team = this.options.team(creation.record.teamId);

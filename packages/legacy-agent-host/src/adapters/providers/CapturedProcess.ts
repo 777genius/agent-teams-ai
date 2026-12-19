@@ -4,6 +4,7 @@ import type {
   RegistrarBinding,
 } from '../../process/registeredProcessContracts.js';
 import { spawn } from 'node:child_process';
+import { withPhysicalChecks } from '../fs/ownerBoundaryCheck.js';
 import { closeSync, lstatSync, openSync, realpathSync, statSync } from 'node:fs';
 import { ChildProcess } from 'node:child_process';
 import { WindowsCapturedProcess } from './WindowsCapturedProcess.js';
@@ -98,6 +99,9 @@ export class CapturedProcess implements CapturedProcessPort {
     private readonly processTreeSource?: CapturedProcessTreeSource,
     retainedWindowsPort?: OwnedLaunchPort & Partial<Pick<RetainedWindowsLaunchPort, 'registeredProcesses' | 'originalLauncher'>>
   ) {
+    // Allocation and registered-process capture are closing checks (ownerBoundaryCheck.ts).
+    this.canAllocate = () => withPhysicalChecks(canAllocate);
+    this.canCaptureRegisteredProcess = () => withPhysicalChecks(canCaptureRegisteredProcess);
     this.profile = { provider: profile.provider, cwd: profile.cwd,
       environment: { ...profile.environment }, executable: { ...profile.executable },
       ...(profile.windowsBroker ? { windowsBroker: { ...profile.windowsBroker } } : {}) };

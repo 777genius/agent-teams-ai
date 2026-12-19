@@ -1,3 +1,4 @@
+import { withPhysicalChecks } from '../fs/ownerBoundaryCheck.js';
 import { randomBytes } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
@@ -145,9 +146,10 @@ export class OpenCodeManagementHost {
       ((selection, canAllocate) => new CapturedProcess(selection, canAllocate))
     )(
       structuredClone(this.profile),
-      () => !this.sealed && this.authority.canAllocate() && this.authority.isCurrent() &&
+      // The allocation gate is a closing check (ownerBoundaryCheck.ts).
+      () => withPhysicalChecks(() => !this.sealed && this.authority.canAllocate() && this.authority.isCurrent() &&
         (!this.coordination || this.coordination.isCurrent() && Date.now() < this.coordination.deadline) &&
-        (this.admittedDeadline === undefined || Date.now() < this.admittedDeadline)
+        (this.admittedDeadline === undefined || Date.now() < this.admittedDeadline))
     );
     this.fetchImpl = async (input, init) => {
         this.assertCurrent();
@@ -247,7 +249,7 @@ export class OpenCodeManagementHost {
     this.startupTiming = timing;
     timing?.mark('management-start', 'enter');
     try {
-      if (!this.authority.canAllocate() || !this.authority.isCurrent())
+      if (!withPhysicalChecks(() => this.authority.canAllocate() && this.authority.isCurrent()))
         throw new OpenCodeManagementError('unavailable');
       this.verifyDirectories();
       this.coordination?.beforeAllocation();

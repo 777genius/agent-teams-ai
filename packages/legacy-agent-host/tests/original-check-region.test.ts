@@ -538,7 +538,8 @@ test('only the release proof and the preparation step open a region, each exactl
   assert.equal(preparation.match(/\bwithOriginalCheckRegion\s*\(/gu)?.length, 1);
   assert.match(
     preparation,
-    /const shared = originalProfile\.provider === 'opencode';\n\s*const assertPreparationCurrent = \(\) => \{\n\s*const finishTiming = timing\?\.beginAuthority\(\);\n\s*try \{\n(?:\s*\/\/.*\n)*\s*return withVerificationPass\(\(\) =>\n\s*shared\n\s*\? withOriginalCheckRegion\(checkPreparation\)\n\s*: withPhysicalOriginalChecks\(checkPreparation\)\n/u
+    // A physical step (entry, after an own write, in closing checks: ownerBoundaryCheck.ts).
+    /const shared = originalProfile\.provider === 'opencode';\n\s*const assertPreparationStep = \(\) => \{\n\s*const finishTiming = timing\?\.beginAuthority\(\);\n\s*try \{\n(?:\s*\/\/.*\n)*\s*return withVerificationPass\(\(\) =>\n\s*shared\n\s*\? withOriginalCheckRegion\(checkPreparation\)\n\s*: withPhysicalOriginalChecks\(checkPreparation\)\n/u
   );
   // The step reaches the Windows launcher and its source only through prepareRetainedHostLauncher,
   // which runs it physically (the retained Windows launcher preparation test above).

@@ -30,6 +30,7 @@ import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.j
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { RuntimeOpenPreparation, RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { noteOriginalWrite } from '../dist/adapters/fs/verificationPass.js';
+import { withPhysicalChecks } from '../dist/adapters/fs/ownerBoundaryCheck.js';
 import { teamAuthorityCounters } from '../dist/diagnostics/teamAuthorityCounters.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamOwner } from '../dist/team/TeamOwner.js';
@@ -1291,7 +1292,8 @@ test('one OpenCode preparation check takes the Team authority lock three times, 
     // The Team part of the check holds the lock outside any member lock, the readiness read is one
     // Team fence of its own and the Runtime part holds the lock inside its member fence. A member
     // lock is never requested under a Team lock taken outside it.
-    let fences = 0, measured: Record<'step' | 'member', ReturnType<typeof count>> | undefined;
+    let fences = 0,
+      measured: Record<'step' | 'member' | 'nestedStep' | 'nestedMember', ReturnType<typeof count>> | undefined;
     let memberDepth = 0, memberFences = 0;
     const teamLocks: number[] = [], inversions: string[] = [];
     const memberFenced = FileRuntimeStore.prototype.fenced;
@@ -1326,7 +1328,11 @@ test('one OpenCode preparation check takes the Team authority lock three times, 
     ) {
       const { assertPreparationCurrent, assertCurrent } = args[0];
       assert.ok(assertPreparationCurrent && assertCurrent);
-      measured ??= { step: count(assertPreparationCurrent), member: count(assertCurrent) };
+      // A physical step (entry, own write, closing check) keeps its full shape; a nested port's
+      // call between those boundaries compares only in-process state (ownerBoundaryCheck.ts).
+      measured ??= { step: count(() => withPhysicalChecks(assertPreparationCurrent)),
+        member: count(() => withPhysicalChecks(assertCurrent)),
+        nestedStep: count(assertPreparationCurrent), nestedMember: count(assertCurrent) };
       return prepare.apply(this, args);
     });
     const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
@@ -1342,6 +1348,8 @@ test('one OpenCode preparation check takes the Team authority lock three times, 
     assert.ok(measured.member.fences >= 2, 'a member check opens its profile and authority fences');
     assert.equal(measured.member.locks, 1, 'the member check shares one lock');
     assert.equal(measured.member.scans, 2);
+    assert.deepEqual(measured.nestedStep, { fences: 0, locks: 0, scans: 0 }, 'a nested step call stays in memory');
+    assert.deepEqual(measured.nestedMember, { fences: 0, locks: 0, scans: 0 }, 'a nested member call stays in memory');
   });
 
 for (const fault of ['base proof', 'effective proof', 'base profile', 'pair reader', 'original reader',
@@ -1695,7 +1703,7 @@ function observeRetainedChecks(t: TestContext, retained: string,
   // Only the step of prepareRuntimeOpenCodeMember, however a source names it: V8 writes a call
   // through an options object as `Object.assertPreparationCurrent [as assertOperationOriginal]`.
   const inStep = (stack: string) =>
-    /\bat (?:\S+\.)?assertPreparationCurrent(?: \[as [^\]\n]+\])? \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u
+    /\bat (?:\S+\.)?(?:assertPreparationCurrent|assertPreparationStep)(?: \[as [^\]\n]+\])? \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u
       .test(stack);
   const inCommit = (stack: string) => /\bat RuntimeOpenPreparation\.commit \(/u.test(stack);
   const fences: RetainedFence[] = [], steps: { attempt: boolean }[] = [];
@@ -1803,7 +1811,10 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
       'the guarded loads of the retained launch are observed');
     assert.ok(fences.every(row => row.loads === 0 || row.checks > 0),
       'every Team fence that loads the retained record checks its captures physically at least once');
-    assert.ok(joined >= 10, 'the cold restore runs its preparation steps against the retained launch');
+    // Only the entry step checks physically before the claim; the nested step calls of the
+    // preparation compare in-process state, the closing checks below check everything again.
+    assert.equal(steps.length, 1, 'only the entry step of the preparation checks physically');
+    assert.equal(joined, 0, 'the entry step runs before the readiness original is captured');
     assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE],
       'every Team fence body of a step checks the retained captures physically exactly once');
     // A step before the readiness original is captured has no readiness read: one fence fewer.
@@ -1823,11 +1834,11 @@ test('a retained capture lost inside a preparation step is refused by that step 
   { timeout: 120000 }, async t => {
     const r = await retainedOpenCodeRestore(t);
     const before = r.sourceRecords();
-    // Lose the retained captures right after the physical check that opens the readiness read of
-    // a steady step: the rest of that fence body shares it, the next fence must check again.
-    let lost = false, readiness = 0, lostAt: number | undefined;
+    // Lose the retained captures right after the physical check that opens the first Team fence of
+    // the physical entry step: the rest of that fence body shares it, the next fence checks again.
+    let lost = false, lostAt: number | undefined;
     const observed = observeRetainedChecks(t, r.retained, (fence, index) => {
-      if (!lost && fence?.step && fence.readiness && fence.checks === 1 && ++readiness === 10) {
+      if (!lost && fence?.step && !fence.commit && fence.checks === 1) {
         lost = true;
         lostAt = index;
       }
@@ -1842,6 +1853,28 @@ test('a retained capture lost inside a preparation step is refused by that step 
     assert.equal(refusal.index, lostAt! + 1, 'the next Team fence of the launch checks physically');
     assert.equal(refusal.step, true, 'the same preparation step refuses');
     assert.equal(refusal.fence?.readiness, false, 'before any later step reads readiness again');
+    assert.equal(r.f.opens(), 1, 'no native factory is reached');
+    assert.deepEqual(r.sourceRecords(), before, 'no Runtime intent or generation is published');
+  });
+
+test('a retained capture lost after the entry step is refused by the closing check before claim',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const before = r.sourceRecords();
+    // Lose the captures once the physical entry step is over: the nested steps of the preparation
+    // do not observe it (they compare in-process state), the physical closing check must.
+    let entered = false, lost = false;
+    const observed = observeRetainedChecks(t, r.retained, (fence) => {
+      if (fence?.step && !fence.commit) entered = true;
+      else if (entered && !lost) lost = true;
+    }, () => lost);
+    const resumed = await r.restore() as { ok: boolean; value?: { phase: string; nativeReady: boolean } };
+    assert.equal(lost, true);
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(resumed.value?.phase, 'unopened'); assert.equal(resumed.value?.nativeReady, false);
+    assert.ok(observed.refusals.length > 0, 'a physical check refuses the lost captures');
+    assert.equal(observed.refusals.some(row => row.step && !row.fence?.commit), false,
+      'no nested step observes the loss');
     assert.equal(r.f.opens(), 1, 'no native factory is reached');
     assert.deepEqual(r.sourceRecords(), before, 'no Runtime intent or generation is published');
   });
@@ -1867,7 +1900,8 @@ test('an effect between two capture checks of one step fence forces the next che
     const resumed = await r.restore();
     assert.equal(resumed.ok, true, JSON.stringify(resumed));
     const stepFences = observed.fences.filter(row => row.step);
-    assert.ok(stepFences.length >= 30);
+    // Each write is an in-process authority write: the next nested step checks physically again.
+    assert.ok(stepFences.length >= 4, 'a write makes the following step physical');
     assert.ok(stepFences.every(row => written.has(row)));
     assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE + 1],
       'the check after the write checks physically; only the loads after it share again');
