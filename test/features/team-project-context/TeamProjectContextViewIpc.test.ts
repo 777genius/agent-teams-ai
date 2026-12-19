@@ -121,6 +121,10 @@ describe('project context view IPC (read-only)', () => {
       reason: 'create',
     });
     await registry.confirmReady('builders', f.projectA, reserved.executionTeamName);
+    expect(await f.resolve(f.projectB)).toEqual({
+      success: true,
+      data: { mode: 'per_project', state: 'empty', otherProjectPath: f.projectA },
+    });
     const handlerResult = await (() => {
       const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
       const ipc = {
