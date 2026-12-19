@@ -20,7 +20,7 @@ export function preflightTeamMessage(
   if (receipt.command.operation !== 'message.send') throw new TeamOwnerError('invalid');
   const payload = receipt.command.payload;
   const content = formatTeamMessage(payload, actor, receipt.effects.messageId,
-    receipt.messageRecipientRole, receipt.crossTeam, receipt.group);
+    receipt.messageRecipientRole, receipt.crossTeam, receipt.group, receipt.leadRoster);
   if (payload.to !== 'user' && !receipt.hostCommand) {
     if (!receipt.deliveryBinding) throw new TeamOwnerError('hold');
     if (!inputPreflight({ binding: receipt.deliveryBinding, content,

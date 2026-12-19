@@ -118,7 +118,10 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
     deliveryBinding,
     taskRecipients,
     taskStartLeadName,
-  } = captureCommandSelection(command, receipt, options.state().members, grant);
+    leadRoster: currentLeadRoster,
+  } = captureCommandSelection(command, receipt, options.state().members, grant, options.binding.teamName);
+  // A prepared flight keeps its first roster; a concurrent Add/Remove refreshes the next message.
+  const leadRoster = !receipt && expected ? expected.receipt.leadRoster : currentLeadRoster;
   const hostCommand = receipt?.hostCommand ?? (expected ? expected.receipt.hostCommand :
     (!receipt && prepareHostCost ? structuredClone(prepareHostCost()) : undefined));
   // A replay must retain the original absence of this marker, including pre-upgrade nudges.
@@ -149,6 +152,7 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
     ...(hostCommand ? { hostCommand } : {}),
     ...(workSyncNudge ? { workSyncNudge } : {}),
     ...(goal ? { goal } : {}),
+    ...(leadRoster ? { leadRoster } : {}),
   });
   if (receipt) {
     if (
@@ -205,6 +209,7 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
       ...(goal ? { goal } : {}),
       ...(taskStartLeadName ? { taskStartLeadName } : {}),
       ...(messageRecipientRole ? { messageRecipientRole } : {}),
+      ...(leadRoster ? { leadRoster: structuredClone(leadRoster) } : {}),
       effects: {
         taskId: effectId('task', ...seed),
         commentId: command.operation === 'task.comment' && command.payload.answerClarificationRequestId

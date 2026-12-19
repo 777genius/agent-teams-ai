@@ -222,7 +222,8 @@ export function createTeamDeliveryAuthority(options: {
           receipt.effects.messageId,
           receipt.messageRecipientRole,
           receipt.crossTeam,
-          receipt.group
+          receipt.group,
+          receipt.leadRoster
         ) !== intent.content ||
         digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? []) ||
         !receipt.deliveryBinding ||
@@ -314,7 +315,7 @@ export function createTeamDeliveryAuthority(options: {
           receipt.goal !== undefined || receipt.hostCommand !== undefined || receipt.workSyncNudge !== undefined ||
           receipt.command.operation !== 'message.send' ||
           formatTeamMessage(receipt.command.payload, 'user', intent.messageId,
-            receipt.messageRecipientRole) !== intent.content ||
+            receipt.messageRecipientRole, undefined, undefined, receipt.leadRoster) !== intent.content ||
           digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
       let inbox = inboxes.get(member.name);
       if (!inbox) {

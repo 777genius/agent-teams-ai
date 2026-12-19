@@ -56,7 +56,7 @@ export function lookupHistoricalGoalInputTaskScope(
           typeof message.from !== 'string' || message.to !== receipt.command.payload.to ||
           message.text !== receipt.command.payload.text || message.timestamp !== receipt.createdAt)) ||
         formatTeamMessage(receipt.command.payload, actor, intent.messageId, receipt.messageRecipientRole,
-          receipt.crossTeam, receipt.group) !== intent.content)
+          receipt.crossTeam, receipt.group, receipt.leadRoster) !== intent.content)
       throw new TeamOwnerError('hold');
   } else if (!receipt.command.operation.startsWith('task.')) {
     throw new TeamOwnerError('hold');

@@ -35,6 +35,11 @@ export interface TeamMember {
   settings?: import('./rosterContracts.js').TeamMemberSettings | undefined;
 }
 
+export interface LeadRosterContext {
+  teamName: string;
+  teammates: { name: string; role?: string }[];
+}
+
 export interface TeamGrant {
   principalId: string;
   memberName: string;
@@ -203,6 +208,8 @@ export interface CommandReceipt {
   deliveryBinding?: DeliveryBinding;
   /** Captured for immutable rich native content; renderer cannot select or change this role. */
   messageRecipientRole?: 'lead' | 'member';
+  /** Teammate roster captured for a user message to the lead; part of its immutable native content. */
+  leadRoster?: LeadRosterContext;
   authorityRevision?: number;
   /** New Task publication never changes product bytes before its durable file plan exists. */
   taskPlanVersion?: 1;

@@ -17,6 +17,7 @@ const taskStartNotification = require('./internal/taskStartNotification.js');
 const actionModeInstructions = require('./internal/actionModeInstructions.js');
 const taskCompletionClaim = require('./internal/taskCompletionClaim.js');
 const reviewFlow = require('./internal/reviewFlow.js');
+const leadRosterContext = require('./internal/leadRosterContext.js');
 const {
   buildChatVisualizationProtocolText,
   buildChatVisualizationRefreshInstruction,
@@ -72,6 +73,7 @@ module.exports = {
     buildActionModeProtocolText: tasks.buildActionModeProtocolText,
     MEMBER_DELEGATE_DESCRIPTION: tasks.MEMBER_DELEGATE_DESCRIPTION,
     buildProcessProtocolText: tasks.buildProcessProtocolText,
+    buildLeadRosterContextBlock: leadRosterContext.buildLeadRosterContextBlock,
   },
   tasks,
   kanban,
