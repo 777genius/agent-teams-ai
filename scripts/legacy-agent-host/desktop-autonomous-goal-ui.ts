@@ -15,7 +15,7 @@ export async function startDesktopAutonomousGoalStream(cdp: UiCdpPort, options: 
 }) {
   const { ui, proof } = options;
   await ui.click('.message-composer-flat-layout button[role="radio"]', 'select original Do mode', 'Do');
-  await ui.click('button', 'open original continuation option', 'Continue until done');
+  await ui.click('button', 'open original continuation option', 'Goal');
   await ui.click('[role="dialog"] [role="checkbox"]', 'opt in once to original objective');
   await ui.waitRead(`document.querySelector('[role="dialog"] [role="checkbox"]')?.getAttribute('data-state')==='checked'`,
     'original continuation selection is visible');

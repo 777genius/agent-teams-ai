@@ -3386,8 +3386,9 @@
     "unavailable": "Aktivitas ini sudah tidak tersedia."
   },
   "autonomousGoal": {
-    "toggle": "Lanjutkan sampai selesai",
-    "toggleOn": "Lanjutkan sampai selesai · Aktif",
+    "title": "Lanjutkan sampai selesai",
+    "toggle": "Tujuan",
+    "toggleOn": "Tujuan · Aktif",
     "description": "Terus kerjakan permintaan ini sampai selesai, membutuhkan masukan Anda, atau mencapai batas.",
     "limitsInvalid": "Pilih 1–{{maxHours}} jam dan 1–{{maxAttempts}} percobaan otomatis.",
     "sharedNote": "Batas berlaku untuk seluruh tim. Biarkan aplikasi tetap berjalan. Izin alat dan penyedia tetap berlaku.",

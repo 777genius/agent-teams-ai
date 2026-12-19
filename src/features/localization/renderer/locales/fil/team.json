@@ -3386,8 +3386,9 @@
     "unavailable": "Hindi na available ang activity na ito."
   },
   "autonomousGoal": {
-    "toggle": "Ituloy hanggang matapos",
-    "toggleOn": "Ituloy hanggang matapos · Naka-on",
+    "title": "Ituloy hanggang matapos",
+    "toggle": "Layunin",
+    "toggleOn": "Layunin · Naka-on",
     "description": "Patuloy na gawin ang request na ito hanggang matapos, kailanganin ang iyong sagot, o maabot ang limit.",
     "limitsInvalid": "Pumili ng 1–{{maxHours}} oras at 1–{{maxAttempts}} awtomatikong pagsubok.",
     "sharedNote": "Ang mga limit ay para sa buong team. Panatilihing bukas ang app. Patuloy na nalalapat ang mga pahintulot ng tool at provider.",

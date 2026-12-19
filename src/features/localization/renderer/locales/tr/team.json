@@ -3386,8 +3386,9 @@
     "unavailable": "Bu etkinlik artık kullanılamıyor."
   },
   "autonomousGoal": {
-    "toggle": "Bitene kadar devam et",
-    "toggleOn": "Bitene kadar devam et · Açık",
+    "title": "Bitene kadar devam et",
+    "toggle": "Hedef",
+    "toggleOn": "Hedef · Açık",
     "description": "Bu istek tamamlanana, yanıtınız gerekene veya bir sınıra ulaşılana kadar üzerinde çalışmaya devam et.",
     "limitsInvalid": "1–{{maxHours}} saat ve 1–{{maxAttempts}} otomatik deneme seçin.",
     "sharedNote": "Sınırlar tüm ekip için ortaktır. Uygulamayı açık tutun. Araç ve sağlayıcı izinleri geçerli olmaya devam eder.",

@@ -3386,8 +3386,9 @@
     "unavailable": "이 활동은 더 이상 사용할 수 없습니다."
   },
   "autonomousGoal": {
-    "toggle": "완료될 때까지 계속",
-    "toggleOn": "완료될 때까지 계속 · 켜짐",
+    "title": "완료될 때까지 계속",
+    "toggle": "목표",
+    "toggleOn": "목표 · 켜짐",
     "description": "이 요청이 완료되거나, 입력이 필요하거나, 한도에 도달할 때까지 계속 작업합니다.",
     "limitsInvalid": "1~{{maxHours}}시간, 1~{{maxAttempts}}회의 자동 시도를 선택하세요.",
     "sharedNote": "한도는 팀 전체가 공유합니다. 앱을 계속 실행해 두세요. 도구와 제공자 권한은 계속 적용됩니다.",

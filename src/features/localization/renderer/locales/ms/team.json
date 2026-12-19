@@ -3386,8 +3386,9 @@
     "unavailable": "Aktiviti ini tidak lagi tersedia."
   },
   "autonomousGoal": {
-    "toggle": "Teruskan sehingga selesai",
-    "toggleOn": "Teruskan sehingga selesai · Hidup",
+    "title": "Teruskan sehingga selesai",
+    "toggle": "Matlamat",
+    "toggleOn": "Matlamat · Hidup",
     "description": "Terus bekerja pada permintaan ini sehingga ia selesai, memerlukan input anda, atau mencapai had.",
     "limitsInvalid": "Pilih 1–{{maxHours}} jam dan 1–{{maxAttempts}} cubaan automatik.",
     "sharedNote": "Had dikongsi oleh seluruh pasukan. Biarkan apl terus berjalan. Kebenaran alat dan pembekal masih terpakai.",

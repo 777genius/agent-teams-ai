@@ -3386,8 +3386,9 @@
     "unavailable": "Această activitate nu mai este disponibilă."
   },
   "autonomousGoal": {
-    "toggle": "Continuă până la final",
-    "toggleOn": "Continuă până la final · Activat",
+    "title": "Continuă până la final",
+    "toggle": "Obiectiv",
+    "toggleOn": "Obiectiv · Activat",
     "description": "Continuă să lucreze la această cerere până când este gata, are nevoie de răspunsul tău sau atinge o limită.",
     "limitsInvalid": "Alege între 1 și {{maxHours}} ore și între 1 și {{maxAttempts}} încercări automate.",
     "sharedNote": "Limitele sunt comune pentru toată echipa. Ține aplicația deschisă. Permisiunile pentru instrumente și furnizori se aplică în continuare.",

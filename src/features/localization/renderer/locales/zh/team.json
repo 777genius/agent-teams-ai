@@ -3386,8 +3386,9 @@
     "unavailable": "此活动已不可用。"
   },
   "autonomousGoal": {
-    "toggle": "持续到完成",
-    "toggleOn": "持续到完成 · 已开启",
+    "title": "持续到完成",
+    "toggle": "目标",
+    "toggleOn": "目标 · 已开启",
     "description": "持续处理此请求，直到完成、需要你的输入或达到上限。",
     "limitsInvalid": "请选择 1–{{maxHours}} 小时和 1–{{maxAttempts}} 次自动尝试。",
     "sharedNote": "上限由整个团队共享。请保持应用运行。工具和提供商权限仍然适用。",

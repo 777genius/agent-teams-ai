@@ -3386,8 +3386,9 @@
     "unavailable": "Ta aktywność nie jest już dostępna."
   },
   "autonomousGoal": {
-    "toggle": "Kontynuuj do skutku",
-    "toggleOn": "Kontynuuj do skutku · Wł.",
+    "title": "Kontynuuj do skutku",
+    "toggle": "Cel",
+    "toggleOn": "Cel · Wł.",
     "description": "Pracuj nad tym zgłoszeniem, dopóki nie zostanie ukończone, nie będzie potrzebna Twoja odpowiedź lub nie zostanie osiągnięty limit.",
     "limitsInvalid": "Wybierz od 1 do {{maxHours}} godzin i od 1 do {{maxAttempts}} automatycznych prób.",
     "sharedNote": "Limity są wspólne dla całego zespołu. Nie zamykaj aplikacji. Uprawnienia narzędzi i dostawców nadal obowiązują.",

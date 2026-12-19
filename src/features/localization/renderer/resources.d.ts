@@ -4097,8 +4097,9 @@ export default interface Resources {
         "stopped": "Continuation stopped",
         "timeUp": "Time limit reached"
       },
-      "toggle": "Continue until done",
-      "toggleOn": "Continue until done · On",
+      "title": "Continue until done",
+      "toggle": "Goal",
+      "toggleOn": "Goal · On",
       "until": "Until {{time}}",
       "updating": "Updating…"
     },

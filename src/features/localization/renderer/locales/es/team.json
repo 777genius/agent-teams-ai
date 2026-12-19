@@ -3386,8 +3386,9 @@
     "unavailable": "Esta actividad ya no está disponible."
   },
   "autonomousGoal": {
-    "toggle": "Continuar hasta terminar",
-    "toggleOn": "Continuar hasta terminar · Activado",
+    "title": "Continuar hasta terminar",
+    "toggle": "Meta",
+    "toggleOn": "Meta · Activado",
     "description": "Seguir trabajando en esta solicitud hasta que esté terminada, necesite tu respuesta o alcance un límite.",
     "limitsInvalid": "Elige de 1 a {{maxHours}} horas y de 1 a {{maxAttempts}} intentos automáticos.",
     "sharedNote": "Los límites son compartidos por todo el equipo. Mantén la aplicación abierta. Los permisos de herramientas y proveedores siguen aplicándose.",

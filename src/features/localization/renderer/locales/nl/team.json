@@ -3386,8 +3386,9 @@
     "unavailable": "Deze activiteit is niet meer beschikbaar."
   },
   "autonomousGoal": {
-    "toggle": "Doorgaan tot het klaar is",
-    "toggleOn": "Doorgaan tot het klaar is · Aan",
+    "title": "Doorgaan tot het klaar is",
+    "toggle": "Doel",
+    "toggleOn": "Doel · Aan",
     "description": "Blijf aan dit verzoek werken tot het klaar is, jouw input nodig heeft of een limiet bereikt.",
     "limitsInvalid": "Kies 1–{{maxHours}} uur en 1–{{maxAttempts}} automatische pogingen.",
     "sharedNote": "De limieten gelden voor het hele team. Houd de app open. Machtigingen voor tools en providers blijven gelden.",

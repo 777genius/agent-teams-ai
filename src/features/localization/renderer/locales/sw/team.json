@@ -3388,8 +3388,9 @@
     "unavailable": "Shughuli hii haipatikani tena."
   },
   "autonomousGoal": {
-    "toggle": "Endelea hadi ikamilike",
-    "toggleOn": "Endelea hadi ikamilike · Imewashwa",
+    "title": "Endelea hadi ikamilike",
+    "toggle": "Lengo",
+    "toggleOn": "Lengo · Imewashwa",
     "description": "Endelea kufanyia kazi ombi hili hadi likamilike, lihitaji jibu lako, au lifikie kikomo.",
     "limitsInvalid": "Chagua saa 1–{{maxHours}} na majaribio ya kiotomatiki 1–{{maxAttempts}}.",
     "sharedNote": "Vikomo vinashirikiwa na timu nzima. Acha programu ikiendelea kufanya kazi. Ruhusa za zana na watoa huduma bado zinatumika.",

@@ -103,12 +103,12 @@ export const ContinueUntilDoneControl = ({
           variant={value ? 'secondary' : 'ghost'}
           size="sm"
           disabled={disabled}
-          className="h-7 text-xs"
+          className="h-6 shrink-0 gap-1 whitespace-nowrap px-2 text-xs"
         >
           {value ? t('autonomousGoal.toggleOn') : t('autonomousGoal.toggle')}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="space-y-3 text-xs">
+      <PopoverContent align="start" className="space-y-3 p-3 text-xs leading-snug">
         <div className="flex items-center gap-2">
           <Checkbox
             id={id}
@@ -118,7 +118,9 @@ export const ContinueUntilDoneControl = ({
               onChange(checked === true ? { ...DEFAULT_AUTONOMOUS_GOAL_OPTIONS } : undefined)
             }
           />
-          <Label htmlFor={id}>{t('autonomousGoal.toggle')}</Label>
+          <Label htmlFor={id} className="cursor-pointer leading-none">
+            {t('autonomousGoal.title')}
+          </Label>
         </div>
         <p>{t('autonomousGoal.description')}</p>
         {value ? (

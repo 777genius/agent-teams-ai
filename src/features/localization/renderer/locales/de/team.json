@@ -3386,8 +3386,9 @@
     "unavailable": "Diese Aktivität ist nicht mehr verfügbar."
   },
   "autonomousGoal": {
-    "toggle": "Bis zur Fertigstellung fortsetzen",
-    "toggleOn": "Bis zur Fertigstellung fortsetzen · An",
+    "title": "Bis zur Fertigstellung fortsetzen",
+    "toggle": "Ziel",
+    "toggleOn": "Ziel · An",
     "description": "An dieser Anfrage weiterarbeiten, bis sie erledigt ist, deine Eingabe braucht oder ein Limit erreicht.",
     "limitsInvalid": "Wähle 1–{{maxHours}} Stunden und 1–{{maxAttempts}} automatische Versuche.",
     "sharedNote": "Die Limits gelten für das ganze Team. Lass die App geöffnet. Berechtigungen für Tools und Anbieter gelten weiterhin.",

@@ -3386,8 +3386,9 @@
     "unavailable": "Hoạt động này không còn khả dụng."
   },
   "autonomousGoal": {
-    "toggle": "Tiếp tục đến khi xong",
-    "toggleOn": "Tiếp tục đến khi xong · Bật",
+    "title": "Tiếp tục đến khi xong",
+    "toggle": "Mục tiêu",
+    "toggleOn": "Mục tiêu · Bật",
     "description": "Tiếp tục làm yêu cầu này cho đến khi hoàn tất, cần bạn phản hồi hoặc chạm giới hạn.",
     "limitsInvalid": "Chọn 1–{{maxHours}} giờ và 1–{{maxAttempts}} lần thử tự động.",
     "sharedNote": "Giới hạn được dùng chung cho cả nhóm. Hãy giữ ứng dụng chạy. Quyền của công cụ và nhà cung cấp vẫn được áp dụng.",

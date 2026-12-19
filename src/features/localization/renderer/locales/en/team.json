@@ -3899,8 +3899,9 @@
     "unavailable": "This activity is no longer available."
   },
   "autonomousGoal": {
-    "toggle": "Continue until done",
-    "toggleOn": "Continue until done · On",
+    "title": "Continue until done",
+    "toggle": "Goal",
+    "toggleOn": "Goal · On",
     "description": "Keep working on this request until it is finished, needs your input, or reaches a limit.",
     "limitsInvalid": "Choose 1–{{maxHours}} hours and 1–{{maxAttempts}} automatic attempts.",
     "sharedNote": "Limits are shared by the whole team. Keep the app running. Tool and provider permissions still apply.",
