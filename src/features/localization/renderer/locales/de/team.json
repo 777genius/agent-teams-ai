@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Ein Teammitglied wird noch gestoppt. Sie können in wenigen Sekunden starten.",
       "stuck": "Ein Teammitglied braucht zu lange zum Stoppen. Das Team startet neu, ohne seine bisherige Unterhaltung.",
-      "unavailable": "Die bisherige Unterhaltung des Teams konnte nicht geladen werden. Das Team startet neu.",
+      "unavailable": "Es gibt keine bisherige Unterhaltung des Teams. Das Team startet neu.",
       "edited": "Sie haben die Einstellungen geändert, daher startet das Team neu, ohne seine bisherige Unterhaltung."
     }
   },

@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Um membro da equipe ainda está parando. Você poderá iniciar em alguns segundos.",
       "stuck": "Um membro da equipe está demorando demais para parar. A equipe começará do zero, sem a conversa anterior.",
-      "unavailable": "Não foi possível carregar a conversa anterior da equipe. A equipe começará do zero.",
+      "unavailable": "Não há conversa anterior da equipe. A equipe começará do zero.",
       "edited": "Você alterou as configurações, então a equipe começará do zero, sem a conversa anterior."
     }
   },

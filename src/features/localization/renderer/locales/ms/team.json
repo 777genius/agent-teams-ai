@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Seorang ahli pasukan masih berhenti. Anda boleh mula dalam beberapa saat.",
       "stuck": "Seorang ahli pasukan mengambil masa terlalu lama untuk berhenti. Pasukan akan bermula semula, tanpa perbualan sebelumnya.",
-      "unavailable": "Perbualan pasukan sebelumnya tidak dapat dimuatkan. Pasukan akan bermula semula.",
+      "unavailable": "Tiada perbualan pasukan sebelumnya. Pasukan akan bermula semula.",
       "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya."
     }
   },

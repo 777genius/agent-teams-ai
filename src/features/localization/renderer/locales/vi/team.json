@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Một thành viên vẫn đang dừng. Bạn có thể khởi chạy sau vài giây.",
       "stuck": "Một thành viên dừng quá lâu. Nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
-      "unavailable": "Không thể tải cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
+      "unavailable": "Không có cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
       "edited": "Bạn đã thay đổi cài đặt, nên nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó."
     }
   },

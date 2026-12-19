@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Un miembro del equipo todavía se está deteniendo. Podrás iniciar en unos segundos.",
       "stuck": "Un miembro del equipo tarda demasiado en detenerse. El equipo empezará de nuevo, sin su conversación anterior.",
-      "unavailable": "No se pudo cargar la conversación anterior del equipo. El equipo empezará de nuevo.",
+      "unavailable": "No hay una conversación anterior del equipo. El equipo empezará de nuevo.",
       "edited": "Cambiaste la configuración, así que el equipo empezará de nuevo, sin su conversación anterior."
     }
   },

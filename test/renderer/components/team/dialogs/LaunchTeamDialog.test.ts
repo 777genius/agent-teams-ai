@@ -1013,7 +1013,7 @@ const HOST_LAUNCH_NOTICE_TEXT = {
   waiting: 'A teammate is still stopping. You can launch in a few seconds.',
   stuck:
     'A teammate is taking too long to stop. The team will start fresh, without its previous conversation.',
-  unavailable: "The team's previous conversation could not be loaded. The team will start fresh.",
+  unavailable: 'There is no previous conversation for this team. The team will start fresh.',
   edited:
     'You changed the settings, so the team will start fresh, without its previous conversation.',
 } as const;

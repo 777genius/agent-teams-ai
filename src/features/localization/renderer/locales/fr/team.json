@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Un membre de l'équipe est encore en train de s'arrêter. Vous pourrez lancer dans quelques secondes.",
       "stuck": "Un membre de l'équipe met trop de temps à s'arrêter. L'équipe repartira de zéro, sans sa conversation précédente.",
-      "unavailable": "La conversation précédente de l'équipe n'a pas pu être chargée. L'équipe repartira de zéro.",
+      "unavailable": "Il n'y a pas de conversation précédente pour l'équipe. L'équipe repartira de zéro.",
       "edited": "Vous avez modifié les paramètres, l'équipe repartira donc de zéro, sans sa conversation précédente."
     }
   },

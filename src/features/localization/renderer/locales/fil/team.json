@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Humihinto pa ang isang kasapi ng team. Maaari kang maglunsad sa loob ng ilang segundo.",
       "stuck": "Masyadong matagal huminto ang isang kasapi ng team. Magsisimula ulit ang team, nang wala ang dating usapan nito.",
-      "unavailable": "Hindi ma-load ang dating usapan ng team. Magsisimula ulit ang team.",
+      "unavailable": "Walang dating usapan ang team. Magsisimula ulit ang team.",
       "edited": "Binago mo ang mga setting, kaya magsisimula ulit ang team, nang wala ang dating usapan nito."
     }
   },

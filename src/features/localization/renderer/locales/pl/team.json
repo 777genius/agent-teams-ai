@@ -1589,7 +1589,7 @@
     "hostResume": {
       "waiting": "Jeden z członków zespołu wciąż się zatrzymuje. Uruchomienie będzie możliwe za kilka sekund.",
       "stuck": "Członek zespołu zbyt długo się zatrzymuje. Zespół zacznie od nowa, bez poprzedniej rozmowy.",
-      "unavailable": "Nie udało się wczytać poprzedniej rozmowy zespołu. Zespół zacznie od nowa.",
+      "unavailable": "Brak poprzedniej rozmowy zespołu. Zespół zacznie od nowa.",
       "edited": "Zmieniono ustawienia, więc zespół zacznie od nowa, bez poprzedniej rozmowy."
     }
   },
