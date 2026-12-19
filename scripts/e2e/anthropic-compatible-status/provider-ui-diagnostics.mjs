@@ -67,6 +67,8 @@ export const verifiedCompatibleProviderSummary = `(() => {
     ? authenticated[0].textContent.trim() : null;
 })()`;
 
+import { projectClaudeLaunchCodes } from '../opencode-diagnostics/real-runtime-diagnostics.mjs';
+
 const packagedStatusPhases = [
   'mock-listening', 'startup-status', 'startup-ready', 'packaged-runtime-resolved',
   'settings-fields-entered', 'connection-method-radio-invariant', 'settings-saved',
@@ -108,8 +110,10 @@ export function projectPackagedStatusFailure(value) {
     : error.startsWith('AssertionError') ? 'assertion'
     : message.startsWith('Packaged app exited during startup') ||
       message.startsWith('App startup failed: ') ? 'startup' : 'other';
+  const claudeLaunch = projectClaudeLaunchCodes(value.createCheckDiagnostics);
   return { diagnosticOnly: true, lastPhase, errorKind,
     failureSite: site === undefined && !Object.hasOwn(value, 'error') ? 'unobserved'
       : packagedFailureSites.get(site) ?? 'unknown',
-    cleanupError: Object.hasOwn(value, 'cleanupError') };
+    cleanupError: Object.hasOwn(value, 'cleanupError'),
+    ...(claudeLaunch.length > 0 ? { claudeLaunch } : {}) };
 }

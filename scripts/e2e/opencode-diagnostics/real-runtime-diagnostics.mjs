@@ -335,6 +335,23 @@ const claudeCodes = new Set([
   'claude.launch.exit-ntstatus-other',
 ]);
 
+/** Closed `claude.launch.*` codes of the last Host probe launch observations (at most 4), for the one-line stdout failure. */
+export function projectClaudeLaunchCodes(receipt) {
+  const rows = Array.isArray(receipt?.claudeStages) ? receipt.claudeStages : [];
+  return rows
+    .filter(
+      (row) =>
+        row !== null &&
+        typeof row === 'object' &&
+        row.stage === 'host-probe-launch' &&
+        typeof row.code === 'string' &&
+        row.code.startsWith('claude.launch.') &&
+        claudeCodes.has(row.code)
+    )
+    .map((row) => row.code)
+    .slice(-4);
+}
+
 /** Validate existing Claude records, then omit every private join hash. */
 // Closed Create check vocabulary, kept in sync with src/main/composition/reportCreateCheckRefusal.ts.
 const createCheckStages = new Set(['capture', 'draft', 'prepare', 'create', 'submit']);
