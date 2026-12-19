@@ -843,14 +843,10 @@ async function run(): Promise<void> {
         })),
       })
     );
-    await retainDiagnosticEvidence(
-      desktop,
-      'runtime-lifecycle-after-failure.json',
-      async () => ({
-        phase: 'before-desktop-stop',
-        observation: await observeNativeLifecycle(desktop.dirs.data),
-      })
-    );
+    await retainDiagnosticEvidence(desktop, 'runtime-lifecycle-after-failure.json', async () => ({
+      phase: 'before-desktop-stop',
+      observation: await observeNativeLifecycle(desktop.dirs.data),
+    }));
     await captureOriginalModelProbeReceipts(desktop);
     await captureOriginalHostProbeDiagnostics(desktop, 'after-failure');
     console.error(

@@ -744,7 +744,9 @@ async function verifyCopyProviderMode(providerlessName: string): Promise<void> {
         const source = await evaluate(
           active,
           async (name: string) => {
-            const teams = await (window as unknown as { electronAPI: HarnessApi }).electronAPI.teams.list();
+            const teams = await (
+              window as unknown as { electronAPI: HarnessApi }
+            ).electronAPI.teams.list();
             if (!Array.isArray(teams)) throw new Error('Expected a complete original Team list');
             return teams.find((team) => team.teamName === name);
           },

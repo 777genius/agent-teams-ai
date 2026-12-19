@@ -20,19 +20,31 @@ export function hostDiagnosticProgress(
   requirement: DiagnosticRequirement,
   model: string
 ) {
-  const messages = requests.filter((entry) => entry.method === 'POST' && entry.path === '/v1/messages');
+  const messages = requests.filter(
+    (entry) => entry.method === 'POST' && entry.path === '/v1/messages'
+  );
   const selected = messages.filter((entry) => entry.model === model);
-  const fresh = requests.slice(priorCount).filter((entry) =>
-    entry.method === 'POST' && entry.path === '/v1/messages' && entry.model === model);
-  const allSucceeded = messages.every((entry) => !entry.completed || (entry.authorized && entry.allowed));
+  const fresh = requests
+    .slice(priorCount)
+    .filter(
+      (entry) => entry.method === 'POST' && entry.path === '/v1/messages' && entry.model === model
+    );
+  const allSucceeded = messages.every(
+    (entry) => !entry.completed || (entry.authorized && entry.allowed)
+  );
   return {
     requestCount: messages.length,
     completedCount: messages.filter((entry) => entry.completed).length,
     selectedCount: selected.length,
     freshSelectedCount: fresh.length,
     allSucceeded,
-    ready: Number.isSafeInteger(priorCount) && priorCount >= 0 && priorCount <= requests.length &&
-      allSucceeded && selected.length > 0 && messages.every((entry) => entry.completed === true) &&
+    ready:
+      Number.isSafeInteger(priorCount) &&
+      priorCount >= 0 &&
+      priorCount <= requests.length &&
+      allSucceeded &&
+      selected.length > 0 &&
+      messages.every((entry) => entry.completed === true) &&
       (requirement === 'quiet-drain' || fresh.length > 0),
   };
 }

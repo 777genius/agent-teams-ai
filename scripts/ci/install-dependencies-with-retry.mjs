@@ -21,8 +21,17 @@ function stripColorCodes(output) {
 function hasTerminalInstallFailure(output) {
   // pnpm may warn about an unrelated workspace's Node engine before a
   // transient Electron download 5xx. A warning must not suppress retries.
-  return TERMINAL_INSTALL_ERROR.test(output) || output.split(/\r?\n/).some((line) =>
-    ENGINE_FAILURE.test(line) && !ENGINE_WARNING.test(line) && !ENGINE_WARNING_PREFIX.test(line));
+  return (
+    TERMINAL_INSTALL_ERROR.test(output) ||
+    output
+      .split(/\r?\n/)
+      .some(
+        (line) =>
+          ENGINE_FAILURE.test(line) &&
+          !ENGINE_WARNING.test(line) &&
+          !ENGINE_WARNING_PREFIX.test(line)
+      )
+  );
 }
 
 export function isRetryableInstallFailure(output) {
@@ -54,7 +63,8 @@ export function createInstallFailureTracker() {
       lines.forEach((line, index) => {
         const warning =
           (index === 0 && warningLines[source]) ||
-          ENGINE_WARNING_PREFIX.test(line) || ENGINE_WARNING.test(line);
+          ENGINE_WARNING_PREFIX.test(line) ||
+          ENGINE_WARNING.test(line);
         if (ENGINE_FAILURE.test(line) && !warning) terminalFailureSeen = true;
         if (index === lines.length - 1) warningLines[source] = warning;
       });
@@ -69,17 +79,16 @@ export function createInstallFailureTracker() {
 
 function runInstall(installArgs) {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
-      installArgs,
-      {
-        env: process.env,
-        shell: process.platform === 'win32',
-        stdio: ['inherit', 'pipe', 'pipe'],
-      }
-    );
+    const child = spawn(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', installArgs, {
+      env: process.env,
+      shell: process.platform === 'win32',
+      stdio: ['inherit', 'pipe', 'pipe'],
+    });
     const tracker = createInstallFailureTracker();
-    for (const [source, stream] of [['stdout', child.stdout], ['stderr', child.stderr]]) {
+    for (const [source, stream] of [
+      ['stdout', child.stdout],
+      ['stderr', child.stderr],
+    ]) {
       stream.on('data', (chunk) => {
         tracker.observe(source, chunk);
         const destination = source === 'stdout' ? process.stdout : process.stderr;
@@ -99,15 +108,14 @@ function runInstall(installArgs) {
 }
 
 export function frozenInstallArgs(options, platform, arch) {
-  if (options.length > 1 || options.length === 1 && options[0] !== '--child-concurrency=1') {
+  if (options.length > 1 || (options.length === 1 && options[0] !== '--child-concurrency=1')) {
     throw new TypeError('Unsupported frozen-install option');
   }
   // On Windows x64 CI, native TS7 has resolved a hardlinked executable into
   // pnpm's content store, where its adjacent lib.d.ts does not exist.
   // Keep the same pinned packages and frozen lockfile, but import physical copies.
-  const importMethod = platform === 'win32' && arch === 'x64'
-    ? ['--package-import-method=copy']
-    : [];
+  const importMethod =
+    platform === 'win32' && arch === 'x64' ? ['--package-import-method=copy'] : [];
   return ['install', '--frozen-lockfile', ...importMethod, ...options];
 }
 

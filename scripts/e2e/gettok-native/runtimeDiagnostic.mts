@@ -29,11 +29,7 @@ import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
 import { retainDiagnosticEvidence } from './diagnosticEvidence.mts';
 import { createHostPreparationTail } from './preparationDiagnostics.mts';
-import {
-  nativeDesktopInheritedEnvironment,
-  nativeStagedOpenCodePath,
-  repo,
-} from './support.mts';
+import { nativeDesktopInheritedEnvironment, nativeStagedOpenCodePath, repo } from './support.mts';
 import type { DesktopFixture } from './support.mts';
 
 const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
@@ -79,9 +75,14 @@ function parsePrivateReceipt(bytes: Uint8Array): Json {
 /** Main's fixed queue-loss record is completeness evidence, never a retained log event. */
 function isPersistentLogDrop(value: unknown): boolean {
   const row = record(value);
-  return row.v === 1 && row.process === 'main' && row.level === 'warn' &&
-    row.namespace === 'PersistentAppLog' && typeof row.message === 'string' &&
-    /^Dropped [1-9][0-9]* log entries because the write queue was full$/.test(row.message);
+  return (
+    row.v === 1 &&
+    row.process === 'main' &&
+    row.level === 'warn' &&
+    row.namespace === 'PersistentAppLog' &&
+    typeof row.message === 'string' &&
+    /^Dropped [1-9][0-9]* log entries because the write queue was full$/.test(row.message)
+  );
 }
 const pause = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -331,75 +332,157 @@ const hostNativeFailureCodes = new Set([
   'catalog_model_limit',
 ]);
 const hostProbePhases = new Set([
-  'run', 'graph-start', 'graph-done',
-  'native-launch', 'native-ready', 'graph-manifest-verified',
-  'graph-inventory-indexed', 'graph-census-returned', 'graph-files-quarter',
-  'graph-files-half', 'graph-files-three-quarters', 'graph-files-returned',
-  'native-launch-returned', 'native-endpoint-resolved', 'startup-timer-aborted',
-  'startup-parent-aborted', 'startup-lifecycle-aborted', 'startup-failed',
-  'identity-start', 'identity-request-start', 'identity-custody-start',
-  'identity-custody-returned', 'identity-request-admitted', 'catalog-1-request-start',
-  'catalog-1-custody-start', 'catalog-1-custody-returned', 'catalog-1-request-admitted',
-  'catalog-1-lease-released', 'catalog-2-request-start', 'catalog-2-custody-start',
-  'catalog-2-custody-returned', 'catalog-2-request-admitted', 'catalog-2-lease-released',
-  'catalog-3-request-start', 'catalog-3-custody-start', 'catalog-3-custody-returned',
-  'catalog-3-request-admitted', 'catalog-3-lease-released', 'credential-catalog-start',
-  'credential-catalog-returned', 'credential-directory-start', 'credential-directory-returned',
-  'credential-connect-start', 'credential-connect-returned', 'credential-restore-start',
-  'credential-restore-returned', 'credential-dispose-start', 'credential-dispose-returned',
-  'credential-returned', 'driver-readiness-session-start', 'driver-readiness-session-settled',
-  'driver-readiness-permissions-start', 'driver-readiness-permissions-settled', 'driver-readiness-plugins-start',
-  'driver-readiness-plugins-settled', 'driver-readiness-mcp-start', 'driver-readiness-mcp-settled',
-  'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat',
-  'attestation-observe-returned', 'session-current-returned', 'session-create-returned',
-  'credential', 'attestation', 'attestation-returned',
-  'session-create', 'driver-open', 'first-submit',
-  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned',
+  'run',
+  'graph-start',
+  'graph-done',
+  'native-launch',
+  'native-ready',
+  'graph-manifest-verified',
+  'graph-inventory-indexed',
+  'graph-census-returned',
+  'graph-files-quarter',
+  'graph-files-half',
+  'graph-files-three-quarters',
+  'graph-files-returned',
+  'native-launch-returned',
+  'native-endpoint-resolved',
+  'startup-timer-aborted',
+  'startup-parent-aborted',
+  'startup-lifecycle-aborted',
+  'startup-failed',
+  'identity-start',
+  'identity-request-start',
+  'identity-custody-start',
+  'identity-custody-returned',
+  'identity-request-admitted',
+  'catalog-1-request-start',
+  'catalog-1-custody-start',
+  'catalog-1-custody-returned',
+  'catalog-1-request-admitted',
+  'catalog-1-lease-released',
+  'catalog-2-request-start',
+  'catalog-2-custody-start',
+  'catalog-2-custody-returned',
+  'catalog-2-request-admitted',
+  'catalog-2-lease-released',
+  'catalog-3-request-start',
+  'catalog-3-custody-start',
+  'catalog-3-custody-returned',
+  'catalog-3-request-admitted',
+  'catalog-3-lease-released',
+  'credential-catalog-start',
+  'credential-catalog-returned',
+  'credential-directory-start',
+  'credential-directory-returned',
+  'credential-connect-start',
+  'credential-connect-returned',
+  'credential-restore-start',
+  'credential-restore-returned',
+  'credential-dispose-start',
+  'credential-dispose-returned',
+  'credential-returned',
+  'driver-readiness-session-start',
+  'driver-readiness-session-settled',
+  'driver-readiness-permissions-start',
+  'driver-readiness-permissions-settled',
+  'driver-readiness-plugins-start',
+  'driver-readiness-plugins-settled',
+  'driver-readiness-mcp-start',
+  'driver-readiness-mcp-settled',
+  'catalog-read-returned',
+  'catalog-current-returned',
+  'catalog-repeat',
+  'attestation-observe-returned',
+  'session-current-returned',
+  'session-create-returned',
+  'credential',
+  'attestation',
+  'attestation-returned',
+  'session-create',
+  'driver-open',
+  'first-submit',
+  'driver-open-returned',
+  'first-submit-current-returned',
+  'first-submit-returned',
 ]);
 const hostCurrentnessPhases = new Set([
-  'identity-currentness-summary', 'catalog-1-currentness-summary', 'catalog-2-currentness-summary',
-  'catalog-3-currentness-summary', 'credential-catalog-currentness-summary', 'credential-directory-currentness-summary',
-  'credential-connect-currentness-summary', 'driver-readiness-currentness-summary',
+  'identity-currentness-summary',
+  'catalog-1-currentness-summary',
+  'catalog-2-currentness-summary',
+  'catalog-3-currentness-summary',
+  'credential-catalog-currentness-summary',
+  'credential-directory-currentness-summary',
+  'credential-connect-currentness-summary',
+  'driver-readiness-currentness-summary',
 ]);
 const hostSubmitFailureCodes = new Set([
-  'invalid-config', 'unavailable', 'dependency-unavailable',
-  'backpressure', 'stale', 'unsupported',
-  'checkpoint-incompatible', 'checkpoint-missing', 'provider-failure',
-  'output-limit', 'unknown',
+  'invalid-config',
+  'unavailable',
+  'dependency-unavailable',
+  'backpressure',
+  'stale',
+  'unsupported',
+  'checkpoint-incompatible',
+  'checkpoint-missing',
+  'provider-failure',
+  'output-limit',
+  'unknown',
 ]);
-const hostProbeCloseRunStates = new Set([
-  'not-started', 'pending', 'true',
-  'false', 'threw',
-]);
+const hostProbeCloseRunStates = new Set(['not-started', 'pending', 'true', 'false', 'threw']);
 const hostProbeCloseOutcomes = new Set([
-  'unobserved', 'succeeded', 'failed',
-  'cancelled', 'unknown',
+  'unobserved',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'unknown',
 ]);
 const hostProbeCloseErrorClasses = new Set([
-  'none', 'held', 'invalid',
-  'conflict', 'busy', 'unknown',
+  'none',
+  'held',
+  'invalid',
+  'conflict',
+  'busy',
+  'unknown',
 ]);
 const hostProbeCloseStages = new Set([
-  'request-drain', 'owner-client', 'driver-close',
-  'server-stop', 'namespace', 'close-result',
+  'request-drain',
+  'owner-client',
+  'driver-close',
+  'server-stop',
+  'namespace',
+  'close-result',
 ]);
-const hostProbeCloseReasons = new Set([
-  'unconfirmed', 'threw', 'identity',
-]);
+const hostProbeCloseReasons = new Set(['unconfirmed', 'threw', 'identity']);
 const hostProbeCloseCodes = new Set([
-  'ABORT_ERR', 'ECONNRESET', 'ECONNREFUSED',
-  'EPIPE', 'ETIMEDOUT', 'UND_ERR_ABORTED',
-  'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
-  'cleanup_unknown', 'authority_or_deadline', 'authority_mismatch',
-  'transport_failure', 'http_failure', 'invalid_response',
+  'ABORT_ERR',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EPIPE',
+  'ETIMEDOUT',
+  'UND_ERR_ABORTED',
+  'UND_ERR_SOCKET',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'cleanup_unknown',
+  'authority_or_deadline',
+  'authority_mismatch',
+  'transport_failure',
+  'http_failure',
+  'invalid_response',
   'disposed',
 ]);
 
 /** Project only already decoded Main Host observations; never retain identities or text. */
 export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
   const entry = record(row);
-  if (entry.v !== 1 || entry.process !== 'main' || entry.level !== 'diagnostic' ||
-      typeof entry.message !== 'string' || Buffer.byteLength(entry.message) > 16_384) return;
+  if (
+    entry.v !== 1 ||
+    entry.process !== 'main' ||
+    entry.level !== 'diagnostic' ||
+    typeof entry.message !== 'string' ||
+    Buffer.byteLength(entry.message) > 16_384
+  )
+    return;
   const close = entry.namespace === 'Host:OpenCodeProbeClose';
   const metadata = entry.namespace === 'Host:OpenCodeMetadata';
   const prefix = metadata
@@ -413,10 +496,15 @@ export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
   )
     return;
   let value: Json;
-  try { value = record(JSON.parse(entry.message.slice(prefix.length))); } catch { return; }
+  try {
+    value = record(JSON.parse(entry.message.slice(prefix.length)));
+  } catch {
+    return;
+  }
   const integer = (v: unknown, min: number, max: number): v is number =>
     typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
-  const closed = (v: unknown, values: ReadonlySet<string>) => typeof v === 'string' && values.has(v);
+  const closed = (v: unknown, values: ReadonlySet<string>) =>
+    typeof v === 'string' && values.has(v);
   if (metadata) {
     const keys = [
       'profileHash',
@@ -465,56 +553,140 @@ export function projectOriginalHostProbeEvent(row: unknown): Json | undefined {
     };
   }
   const identity = ['profileHash', 'commandHash', 'probeDigest', 'hostPid'];
-  if (!identity.slice(0, 3).every(key => typeof value[key] === 'string' && /^[a-f0-9]{64}$/.test(value[key] as string)) ||
-      !integer(value.hostPid, 2, Number.MAX_SAFE_INTEGER)) return;
-  const exact = (keys: string[]) => Object.keys(value).length === identity.length + keys.length &&
+  if (
+    !identity
+      .slice(0, 3)
+      .every(
+        (key) => typeof value[key] === 'string' && /^[a-f0-9]{64}$/.test(value[key] as string)
+      ) ||
+    !integer(value.hostPid, 2, Number.MAX_SAFE_INTEGER)
+  )
+    return;
+  const exact = (keys: string[]) =>
+    Object.keys(value).length === identity.length + keys.length &&
     [...identity, ...keys].every((key) => Object.hasOwn(value, key));
   if (close) {
     const threw = value.runState === 'threw';
-    if (!exact(['runState', 'outcome', 'errorClass', 'stage', 'reason', ...(threw ? ['runErrorCode', 'runCauseCode'] : [])]) ||
-        !closed(value.runState, hostProbeCloseRunStates) || !closed(value.outcome, hostProbeCloseOutcomes) ||
-        !closed(value.errorClass, hostProbeCloseErrorClasses) || !closed(value.stage, hostProbeCloseStages) ||
-        !closed(value.reason, hostProbeCloseReasons) ||
-        (threw && ![value.runErrorCode, value.runCauseCode].every(v => v === null || closed(v, hostProbeCloseCodes)))) return;
-    return { kind: 'close', runState: value.runState, outcome: value.outcome, errorClass: value.errorClass,
-      stage: value.stage, reason: value.reason,
-      ...(threw ? { runErrorCode: value.runErrorCode, runCauseCode: value.runCauseCode } : {}) };
+    if (
+      !exact([
+        'runState',
+        'outcome',
+        'errorClass',
+        'stage',
+        'reason',
+        ...(threw ? ['runErrorCode', 'runCauseCode'] : []),
+      ]) ||
+      !closed(value.runState, hostProbeCloseRunStates) ||
+      !closed(value.outcome, hostProbeCloseOutcomes) ||
+      !closed(value.errorClass, hostProbeCloseErrorClasses) ||
+      !closed(value.stage, hostProbeCloseStages) ||
+      !closed(value.reason, hostProbeCloseReasons) ||
+      (threw &&
+        ![value.runErrorCode, value.runCauseCode].every(
+          (v) => v === null || closed(v, hostProbeCloseCodes)
+        ))
+    )
+      return;
+    return {
+      kind: 'close',
+      runState: value.runState,
+      outcome: value.outcome,
+      errorClass: value.errorClass,
+      stage: value.stage,
+      reason: value.reason,
+      ...(threw ? { runErrorCode: value.runErrorCode, runCauseCode: value.runCauseCode } : {}),
+    };
   }
-  const summary = closed(value.phase, hostCurrentnessPhases), submitted = value.phase === 'first-submit-returned';
+  const summary = closed(value.phase, hostCurrentnessPhases),
+    submitted = value.phase === 'first-submit-returned';
   const catalog = Object.hasOwn(value, 'catalogProviderPresent');
-  const extra = summary ? ['currentCalls', 'currentElapsedMs'] : submitted ? ['submitStatus', 'submitCode', 'submitDelivery']
-    : catalog ? ['catalogProviderPresent', 'catalogModelPresent'] : [];
-  if (!exact(['phase', 'sequence', 'elapsedMs', ...extra]) ||
-      !(summary || closed(value.phase, hostProbePhases)) || !integer(value.sequence, 1, hostProbePhases.size) ||
-      !integer(value.elapsedMs, 0, 3_600_000) ||
-      (summary && (!integer(value.currentCalls, 0, 1_000_000) || !integer(value.currentElapsedMs, 0, 3_600_000))) ||
-      (submitted && (!(value.submitStatus === 'ok' || value.submitStatus === 'refused' || value.submitStatus === 'unclassified') ||
+  const extra = summary
+    ? ['currentCalls', 'currentElapsedMs']
+    : submitted
+      ? ['submitStatus', 'submitCode', 'submitDelivery']
+      : catalog
+        ? ['catalogProviderPresent', 'catalogModelPresent']
+        : [];
+  if (
+    !exact(['phase', 'sequence', 'elapsedMs', ...extra]) ||
+    !(summary || closed(value.phase, hostProbePhases)) ||
+    !integer(value.sequence, 1, hostProbePhases.size) ||
+    !integer(value.elapsedMs, 0, 3_600_000) ||
+    (summary &&
+      (!integer(value.currentCalls, 0, 1_000_000) ||
+        !integer(value.currentElapsedMs, 0, 3_600_000))) ||
+    (submitted &&
+      (!(
+        value.submitStatus === 'ok' ||
+        value.submitStatus === 'refused' ||
+        value.submitStatus === 'unclassified'
+      ) ||
         !(value.submitCode === null || closed(value.submitCode, hostSubmitFailureCodes)) ||
         !(value.submitDelivery === 'known-not-sent' || value.submitDelivery === 'unobserved') ||
-        (value.submitStatus !== 'refused' && (value.submitCode !== null || value.submitDelivery !== 'unobserved')))) ||
-      (catalog && (value.phase !== 'catalog-repeat' || typeof value.catalogProviderPresent !== 'boolean' ||
-        typeof value.catalogModelPresent !== 'boolean' || (value.catalogProviderPresent && value.catalogModelPresent)))) return;
-  return { kind: 'probe', phase: value.phase, sequence: value.sequence, elapsedMs: value.elapsedMs,
-    ...(summary ? { currentCalls: value.currentCalls, currentElapsedMs: value.currentElapsedMs } : {}),
-    ...(submitted ? { submitStatus: value.submitStatus, submitCode: value.submitCode, submitDelivery: value.submitDelivery } : {}),
-    ...(catalog ? { catalogProviderPresent: value.catalogProviderPresent, catalogModelPresent: value.catalogModelPresent } : {}) };
+        (value.submitStatus !== 'refused' &&
+          (value.submitCode !== null || value.submitDelivery !== 'unobserved')))) ||
+    (catalog &&
+      (value.phase !== 'catalog-repeat' ||
+        typeof value.catalogProviderPresent !== 'boolean' ||
+        typeof value.catalogModelPresent !== 'boolean' ||
+        (value.catalogProviderPresent && value.catalogModelPresent)))
+  )
+    return;
+  return {
+    kind: 'probe',
+    phase: value.phase,
+    sequence: value.sequence,
+    elapsedMs: value.elapsedMs,
+    ...(summary
+      ? { currentCalls: value.currentCalls, currentElapsedMs: value.currentElapsedMs }
+      : {}),
+    ...(submitted
+      ? {
+          submitStatus: value.submitStatus,
+          submitCode: value.submitCode,
+          submitDelivery: value.submitDelivery,
+        }
+      : {}),
+    ...(catalog
+      ? {
+          catalogProviderPresent: value.catalogProviderPresent,
+          catalogModelPresent: value.catalogModelPresent,
+        }
+      : {}),
+  };
 }
 
 /** Passive evidence from fixed files under the original private Desktop root. */
-export async function observeOriginalHostProbeDiagnostics(dataRoot: string, deadline = Date.now() + 5_000) {
-  const events: Json[] = [], files: { kind: string; state: string; bytesRead: number }[] = [];
-  const identities = new Map<string, (Pick<Stats, 'dev' | 'ino'> & { bytesRead?: number }) | null>();
+export async function observeOriginalHostProbeDiagnostics(
+  dataRoot: string,
+  deadline = Date.now() + 5_000
+) {
+  const events: Json[] = [],
+    files: { kind: string; state: string; bytesRead: number }[] = [];
+  const identities = new Map<
+    string,
+    (Pick<Stats, 'dev' | 'ino'> & { bytesRead?: number }) | null
+  >();
   const preparation = createHostPreparationTail();
-  let sourceTruncated = false, eventsTruncated = false;
+  let sourceTruncated = false,
+    eventsTruncated = false;
   const snapshot = (code: 'observed' | 'unknown' | DiagnosticCode) => ({
-    diagnosticOnly: true, code, correlation: 'file-order-only',
-    files: files.map(file => ({ ...file })), sourceTruncated, eventsTruncated, events: [...events],
+    diagnosticOnly: true,
+    code,
+    correlation: 'file-order-only',
+    files: files.map((file) => ({ ...file })),
+    sourceTruncated,
+    eventsTruncated,
+    events: [...events],
     preparation: preparation.snapshot(),
   });
   try {
     await verifyFixtureDataRoot(dataRoot, deadline);
     checkDiagnosticDeadline(deadline);
-    for (const [kind, name] of [['rotated', 'app-errors.1.ndjson'], ['current', 'app-errors.ndjson']] as const) {
+    for (const [kind, name] of [
+      ['rotated', 'app-errors.1.ndjson'],
+      ['current', 'app-errors.ndjson'],
+    ] as const) {
       checkDiagnosticDeadline(deadline);
       const source = { kind, state: 'unavailable', bytesRead: 0 };
       files.push(source);
@@ -524,17 +696,36 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
         const before = await lstat(filename);
         checkDiagnosticDeadline(deadline);
         identities.set(filename, { dev: before.dev, ino: before.ino });
-        if (!before.isFile() || before.nlink !== 1 || before.uid !== process.getuid?.() ||
-            (await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+        if (
+          !before.isFile() ||
+          before.nlink !== 1 ||
+          before.uid !== process.getuid?.() ||
+          (await realpath(filename)) !== filename
+        )
+          throw new DiagnosticFault('receipt_invalid');
         checkDiagnosticDeadline(deadline);
-        file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        file = await open(
+          filename,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+        );
         checkDiagnosticDeadline(deadline);
         const stat = await file.stat();
         checkDiagnosticDeadline(deadline);
-        if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() ||
-            stat.dev !== before.dev || stat.ino !== before.ino || !Number.isSafeInteger(stat.size) || stat.size < 0)
+        if (
+          !stat.isFile() ||
+          stat.nlink !== 1 ||
+          stat.uid !== process.getuid?.() ||
+          stat.dev !== before.dev ||
+          stat.ino !== before.ino ||
+          !Number.isSafeInteger(stat.size) ||
+          stat.size < 0
+        )
           throw new DiagnosticFault('receipt_invalid');
-        if (stat.size > 2 * 1024 * 1024) { source.state = 'refused'; sourceTruncated = true; continue; }
+        if (stat.size > 2 * 1024 * 1024) {
+          source.state = 'refused';
+          sourceTruncated = true;
+          continue;
+        }
         const buffer = Buffer.alloc(stat.size);
         checkDiagnosticDeadline(deadline);
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
@@ -544,9 +735,18 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
         checkDiagnosticDeadline(deadline);
         const retained = await file.stat();
         checkDiagnosticDeadline(deadline);
-        if (!after.isFile() || after.nlink !== 1 || after.uid !== stat.uid || retained.nlink !== 1 ||
-            retained.uid !== stat.uid || after.dev !== stat.dev || after.ino !== stat.ino ||
-            retained.dev !== stat.dev || retained.ino !== stat.ino || (await realpath(filename)) !== filename)
+        if (
+          !after.isFile() ||
+          after.nlink !== 1 ||
+          after.uid !== stat.uid ||
+          retained.nlink !== 1 ||
+          retained.uid !== stat.uid ||
+          after.dev !== stat.dev ||
+          after.ino !== stat.ino ||
+          retained.dev !== stat.dev ||
+          retained.ino !== stat.ino ||
+          (await realpath(filename)) !== filename
+        )
           throw new DiagnosticFault('receipt_invalid');
         checkDiagnosticDeadline(deadline);
         await verifyFixtureDataRoot(dataRoot, deadline);
@@ -559,7 +759,10 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
         for (const line of lines) {
           checkDiagnosticDeadline(deadline);
           if (!line.trim()) continue;
-          if (Buffer.byteLength(line) > 16_384) { sourceTruncated = true; continue; }
+          if (Buffer.byteLength(line) > 16_384) {
+            sourceTruncated = true;
+            continue;
+          }
           try {
             const row: unknown = JSON.parse(line);
             if (isPersistentLogDrop(row)) sourceTruncated = true;
@@ -567,8 +770,13 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
             const event = projectOriginalHostProbeEvent(row);
             if (!event || Buffer.byteLength(JSON.stringify(event)) > 512) continue;
             events.push(event);
-            if (events.length > 64) { events.shift(); eventsTruncated = true; }
-          } catch { /* An unrelated or malformed record provides no observation. */ }
+            if (events.length > 64) {
+              events.shift();
+              eventsTruncated = true;
+            }
+          } catch {
+            /* An unrelated or malformed record provides no observation. */
+          }
         }
       } catch (error) {
         if (error instanceof DiagnosticFault && error.code === 'observation_deadline') throw error;
@@ -578,9 +786,14 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
         if (absentAtSelection) identities.set(filename, null);
         // Rotation is optional, but a selected unreadable or lost file is incomplete.
         sourceTruncated ||= kind !== 'rotated' || !absentAtSelection;
-        source.state = missing ? 'missing'
-          : error instanceof DiagnosticFault ? 'refused' : 'unavailable';
-      } finally { await file?.close().catch(() => {}); }
+        source.state = missing
+          ? 'missing'
+          : error instanceof DiagnosticFault
+            ? 'refused'
+            : 'unavailable';
+      } finally {
+        await file?.close().catch(() => {});
+      }
     }
     // Per-file stability does not cover rotation between the two scans. Recheck each
     // selected name once, retaining partial evidence without retrying either read.
@@ -590,9 +803,12 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
         const after = await lstat(filename);
         checkDiagnosticDeadline(deadline);
         if (
-          before === null || after.dev !== before.dev || after.ino !== before.ino ||
+          before === null ||
+          after.dev !== before.dev ||
+          after.ino !== before.ino ||
           (before.bytesRead !== undefined && after.size !== before.bytesRead)
-        ) sourceTruncated = true;
+        )
+          sourceTruncated = true;
       } catch (error) {
         checkDiagnosticDeadline(deadline);
         if (before !== null || (error as NodeJS.ErrnoException).code !== 'ENOENT')
@@ -601,20 +817,27 @@ export async function observeOriginalHostProbeDiagnostics(dataRoot: string, dead
     }
     await verifyFixtureDataRoot(dataRoot, deadline);
     checkDiagnosticDeadline(deadline);
-    const result = snapshot(events.length || preparation.snapshot().events.length ? 'observed' : 'unknown');
+    const result = snapshot(
+      events.length || preparation.snapshot().events.length ? 'observed' : 'unknown'
+    );
     const size = Buffer.byteLength(JSON.stringify(result));
     checkDiagnosticDeadline(deadline);
     if (size <= 192 * 1024) return result;
-    events.length = 0; eventsTruncated = true;
+    events.length = 0;
+    eventsTruncated = true;
     preparation.clear();
     return snapshot('receipt_limit');
   } catch (error) {
     eventsTruncated ||= events.length > 0;
     events.length = 0;
     preparation.clear();
-    return snapshot(Date.now() >= deadline
-      ? 'observation_deadline'
-      : error instanceof DiagnosticFault ? error.code : 'operation_failed');
+    return snapshot(
+      Date.now() >= deadline
+        ? 'observation_deadline'
+        : error instanceof DiagnosticFault
+          ? error.code
+          : 'operation_failed'
+    );
   }
 }
 
@@ -635,10 +858,14 @@ export async function captureOriginalModelProbeReceipts(
   desktop: Pick<DesktopFixture, 'dirs' | 'evidence'>,
   observe: typeof observeOriginalModelProbeReceipts = observeOriginalModelProbeReceipts
 ): Promise<void> {
-  await retainDiagnosticEvidence(desktop, 'runtime-model-probes-after-failure.json', async (deadline) => ({
-    phase: 'before-desktop-stop',
-    observation: await observe(desktop.dirs.data, deadline),
-  }));
+  await retainDiagnosticEvidence(
+    desktop,
+    'runtime-model-probes-after-failure.json',
+    async (deadline) => ({
+      phase: 'before-desktop-stop',
+      observation: await observe(desktop.dirs.data, deadline),
+    })
+  );
 }
 
 /** Failure-only projection of the existing private journal; never grants launch authority. */
@@ -821,18 +1048,23 @@ export async function observeOriginalModelProbeReceipts(dataRoot: string, deadli
         Number(body.expiresAt) <= 0 ||
         (body.purpose !== undefined &&
           (typeof body.purpose !== 'string' ||
-            !['native-local-coordination-v1', 'native-local-readiness-v1'].includes(body.purpose))) ||
+            !['native-local-coordination-v1', 'native-local-readiness-v1'].includes(
+              body.purpose
+            ))) ||
         ((body.purpose !== undefined || body.context !== undefined) && !hash(body.context)) ||
         (body.preparationContext !== undefined &&
           (!hash(body.preparationContext) || !hash(body.context))) ||
         (body.readinessRetired !== undefined && body.readinessRetired !== true) ||
         (body.purpose === 'native-local-readiness-v1' &&
-          body.phase === 'completed' && body.readiness === undefined) ||
+          body.phase === 'completed' &&
+          body.readiness === undefined) ||
         (body.readiness !== undefined &&
           (body.purpose !== 'native-local-readiness-v1' ||
             body.phase !== 'completed' ||
             Object.keys(readiness).length !== 3 ||
-            !['context', 'selectionDigest', 'evidence'].every((key) => Object.hasOwn(readiness, key)) ||
+            !['context', 'selectionDigest', 'evidence'].every((key) =>
+              Object.hasOwn(readiness, key)
+            ) ||
             ![readiness.context, readiness.selectionDigest].every(hash) ||
             readiness.context !== body.context ||
             readiness.selectionDigest !== body.selectionDigest ||
@@ -1168,51 +1400,90 @@ export async function observeOriginalLaunchReceipt(
         typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
       const additionCommands = new Set<string>();
       const addCaptured = (member: Json, capture: Json, commandId: unknown, attemptId: string) => {
-        const identity = record(capture.member), binding = record(member.binding);
+        const identity = record(capture.member),
+          binding = record(member.binding);
         if (
-          !id(commandId) || additionCommands.has(commandId) ||
-          capture.schemaVersion !== 1 || capture.commandId !== commandId ||
-          capture.launchId !== selected.launchId || !id(member.memberId) ||
-          identity.memberId !== member.memberId || identity.role !== 'member' ||
-          typeof identity.name !== 'string' || !names.includes(identity.name) ||
-          member.skipped !== false || binding.backendId !== owner.ownerId ||
-          binding.teamId !== scope.teamId || binding.runId !== selected.launchId ||
-          binding.memberId !== member.memberId || !id(binding.generation) ||
-          !expected.some(row => row.memberId === member.memberId) ||
-          list(members.find(row => row.memberId === member.memberId)?.attempts, 65)[0]?.attemptId !== attemptId
-        ) return invalid();
+          !id(commandId) ||
+          additionCommands.has(commandId) ||
+          capture.schemaVersion !== 1 ||
+          capture.commandId !== commandId ||
+          capture.launchId !== selected.launchId ||
+          !id(member.memberId) ||
+          identity.memberId !== member.memberId ||
+          identity.role !== 'member' ||
+          typeof identity.name !== 'string' ||
+          !names.includes(identity.name) ||
+          member.skipped !== false ||
+          binding.backendId !== owner.ownerId ||
+          binding.teamId !== scope.teamId ||
+          binding.runId !== selected.launchId ||
+          binding.memberId !== member.memberId ||
+          !id(binding.generation) ||
+          !expected.some((row) => row.memberId === member.memberId) ||
+          list(members.find((row) => row.memberId === member.memberId)?.attempts, 65)[0]
+            ?.attemptId !== attemptId
+        )
+          return invalid();
         additionCommands.add(commandId);
         captured.push(identity);
         if (captured.length > 16) throw new DiagnosticFault('receipt_limit');
       };
-      for (const addition of value.nativeAdditions === undefined ? [] : list(value.nativeAdditions)) {
+      for (const addition of value.nativeAdditions === undefined
+        ? []
+        : list(value.nativeAdditions)) {
         checkDiagnosticDeadline(deadline);
         const { fingerprint, ...input } = addition;
-        const member = record(input.member), capture = record(input.capture);
-        if (!hash(input.inputAuthority) || !hash(input.rosterRevision) ||
-            capture.configurationRevision !== input.rosterRevision ||
-            fingerprint !== launchDigest(input)) invalid();
-        addCaptured(member, capture, input.commandId,
-          'native-add-' + launchDigest({ commandId: input.commandId, memberId: member.memberId }));
+        const member = record(input.member),
+          capture = record(input.capture);
+        if (
+          !hash(input.inputAuthority) ||
+          !hash(input.rosterRevision) ||
+          capture.configurationRevision !== input.rosterRevision ||
+          fingerprint !== launchDigest(input)
+        )
+          invalid();
+        addCaptured(
+          member,
+          capture,
+          input.commandId,
+          'native-add-' + launchDigest({ commandId: input.commandId, memberId: member.memberId })
+        );
       }
       for (const row of value.liveMembership === undefined ? [] : list(value.liveMembership, 64)) {
         checkDiagnosticDeadline(deadline);
         const intent = record(row.intent);
         // Restore/remove and uncommitted additions do not create a new captured member.
-        if (intent.kind !== 'add' || intent.source !== null ||
-            (row.phase !== 'selected' && row.phase !== 'compensated')) continue;
-        const capture = record(row.capture), member = record(row.selected);
-        if (intent.launchId !== selected.launchId || intent.previous !== null ||
-            intent.memberId !== member.memberId || !id(intent.commandId) ||
-            !hash(intent.requestDigest) || !hash(intent.expectedRevision) ||
-            !hash(intent.sourceCaptureDigest) || !hash(row.rosterRevision) ||
-            capture.requestDigest !== intent.requestDigest ||
-            capture.expectedRevision !== intent.expectedRevision ||
-            capture.sourceCaptureDigest !== intent.sourceCaptureDigest ||
-            capture.previous !== null ||
-            row.fingerprint !== launchDigest(intent) ||
-            row.captureDigest !== launchDigest(capture)) invalid();
-        addCaptured(member, capture, intent.commandId, 'live-' + launchDigest(String(intent.commandId)));
+        if (
+          intent.kind !== 'add' ||
+          intent.source !== null ||
+          (row.phase !== 'selected' && row.phase !== 'compensated')
+        )
+          continue;
+        const capture = record(row.capture),
+          member = record(row.selected);
+        if (
+          intent.launchId !== selected.launchId ||
+          intent.previous !== null ||
+          intent.memberId !== member.memberId ||
+          !id(intent.commandId) ||
+          !hash(intent.requestDigest) ||
+          !hash(intent.expectedRevision) ||
+          !hash(intent.sourceCaptureDigest) ||
+          !hash(row.rosterRevision) ||
+          capture.requestDigest !== intent.requestDigest ||
+          capture.expectedRevision !== intent.expectedRevision ||
+          capture.sourceCaptureDigest !== intent.sourceCaptureDigest ||
+          capture.previous !== null ||
+          row.fingerprint !== launchDigest(intent) ||
+          row.captureDigest !== launchDigest(capture)
+        )
+          invalid();
+        addCaptured(
+          member,
+          capture,
+          intent.commandId,
+          'live-' + launchDigest(String(intent.commandId))
+        );
       }
       for (const rows of [expected, members, captured])
         if (
@@ -1255,9 +1526,15 @@ export async function observeOriginalLaunchReceipt(
             'skipped',
           ].includes(attempt.status) ||
           typeof attempt.hostIncarnation !== 'string' ||
-          !['claimed', 'noAllocation', 'nativeReady', 'contextApplied', 'everReady', 'usable', 'controlAvailable'].every(
-            (key) => typeof attempt[key] === 'boolean'
-          ) ||
+          ![
+            'claimed',
+            'noAllocation',
+            'nativeReady',
+            'contextApplied',
+            'everReady',
+            'usable',
+            'controlAvailable',
+          ].every((key) => typeof attempt[key] === 'boolean') ||
           !time(attempt.startedAtMs) ||
           !time(attempt.deadlineMs) ||
           typeof attempt.reason !== 'string' ||

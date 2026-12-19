@@ -393,5 +393,9 @@ export async function captureNativeLaunchAcceptanceFailure(
     // The same closed dialog facts as a failed preparation; never raw text or notices.
     readLaunchDialog(desktop.page).catch(() => null),
   ]);
-  await retainDiagnosticEvidence(desktop, 'launch-acceptance-failure.json', () => ({ ui, runtime, dialog }));
+  await retainDiagnosticEvidence(desktop, 'launch-acceptance-failure.json', () => ({
+    ui,
+    runtime,
+    dialog,
+  }));
 }

@@ -4,7 +4,12 @@ import { readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pause } from './packaged-default-cdp.ts';
 // @ts-expect-error Existing shared JavaScript process-identity helpers have no declarations.
-import { ownedTree, processes, sameIdentity, windowsProcessesAsync } from '../opencode-diagnostics/platform.mjs';
+import {
+  ownedTree,
+  processes,
+  sameIdentity,
+  windowsProcessesAsync,
+} from '../opencode-diagnostics/platform.mjs';
 
 export interface ProcessIdentity {
   pid: number;
@@ -55,7 +60,10 @@ export async function stopUnregisteredApp(child: ChildProcess) {
     clearTimeout(timeout);
   }
 }
-type AsyncProcessCensus = (requiredPids: number[], signal: AbortSignal) => Promise<ProcessIdentity[]>;
+type AsyncProcessCensus = (
+  requiredPids: number[],
+  signal: AbortSignal
+) => Promise<ProcessIdentity[]>;
 export class DefaultProcessLedger {
   readonly observed = new Map<string, ProcessIdentity>();
   readonly roots: ProcessIdentity[] = [];
@@ -80,7 +88,7 @@ export class DefaultProcessLedger {
     killProcess: (pid: number, signal: NodeJS.Signals) => boolean = process.kill,
     // A Windows census starts PowerShell; the 1 Hz timer must not block the harness event loop.
     readProcessesAsync: AsyncProcessCensus | undefined = readProcesses === processes &&
-      process.platform === 'win32'
+    process.platform === 'win32'
       ? windowsProcessesAsync
       : undefined
   ) {
@@ -160,11 +168,19 @@ export class DefaultProcessLedger {
     const current = this.sample();
     if (originalHost) {
       const host = current.find((entry) => entry.pid === originalHost.pid);
-      assert(host && originalHost.executable && host.birth === originalHost.birth &&
-        host.parent === originalHost.parent && host.executable === originalHost.executable &&
-        this.roots.some((root) => root.pid === originalHost.parent &&
-          current.some((entry) => this.key(entry) === this.key(root))),
-      'The original packaged Host must remain in its original app tree');
+      assert(
+        host &&
+          originalHost.executable &&
+          host.birth === originalHost.birth &&
+          host.parent === originalHost.parent &&
+          host.executable === originalHost.executable &&
+          this.roots.some(
+            (root) =>
+              root.pid === originalHost.parent &&
+              current.some((entry) => this.key(entry) === this.key(root))
+          ),
+        'The original packaged Host must remain in its original app tree'
+      );
     }
     const active = [];
     for (const identity of current) {

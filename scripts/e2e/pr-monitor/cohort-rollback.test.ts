@@ -120,7 +120,10 @@ test('a registry deprecation notice is not a resolution change, but every other 
     nonCohortDependencyGraph(lock({ resolution: { integrity: 'sha512-other' }, deprecated: 'x' })),
     before
   );
-  assert.notDeepEqual(nonCohortDependencyGraph(lock({ resolution: integrity, os: ['linux'] })), before);
+  assert.notDeepEqual(
+    nonCohortDependencyGraph(lock({ resolution: integrity, os: ['linux'] })),
+    before
+  );
 });
 
 test('rollback requires one qualified whole cohort, exact source and pinned archive identities', () => {
@@ -284,7 +287,8 @@ test('qualification downloads confine tokens and fail closed without retries', a
       'https://api.github.com/repos/777genius/pr-monitor-other/actions/runs/1',
       'https://api.github.com/repos/777genius/pr-monitor/../other/actions/runs/1',
       'https://user:password@api.github.com/repos/777genius/pr-monitor/actions/runs/1',
-    ]) await assert.rejects(download(invalid, token), /Unexpected qualification input origin/);
+    ])
+      await assert.rejects(download(invalid, token), /Unexpected qualification input origin/);
     assert.equal(calls.length, 1);
     await download(url);
     assert.equal(new Headers(calls[1]!.init?.headers).has('Authorization'), false);
@@ -299,7 +303,9 @@ test('qualification downloads confine tokens and fail closed without retries', a
       assert.equal(calls.length, before + 1);
     }
     const originalError = new Error('TEST transport unavailable');
-    globalThis.fetch = async () => { throw originalError; };
+    globalThis.fetch = async () => {
+      throw originalError;
+    };
     await assert.rejects(download(url, token), (error: unknown) => error === originalError);
   } finally {
     globalThis.fetch = originalFetch;
@@ -319,7 +325,8 @@ test('qualification scopes token removal across setup and raw children', async (
   try {
     await writeFile(blocked, 'TEST owned non-directory');
     process.env.PR_MONITOR_COHORT_TEST_SENTINEL = 'TEST-kept';
-    const script = 'process.stdout.write(JSON.stringify({' +
+    const script =
+      'process.stdout.write(JSON.stringify({' +
       'tokenPresent:Object.hasOwn(process.env,"PR_MONITOR_COHORT_GITHUB_TOKEN"),' +
       'sentinel:process.env.PR_MONITOR_COHORT_TEST_SENTINEL,ci:process.env.CI??null}))';
     for (const token of ['TEST-scoped-token', undefined]) {
@@ -343,10 +350,14 @@ test('qualification scopes token removal across setup and raw children', async (
           concurrent,
         ]);
         assert.deepEqual(JSON.parse(ordinary), {
-          tokenPresent: false, sentinel: 'TEST-kept', ci: 'true',
+          tokenPresent: false,
+          sentinel: 'TEST-kept',
+          ci: 'true',
         });
         assert.deepEqual(JSON.parse(raw.stdout.toString('utf8')), {
-          tokenPresent: false, sentinel: 'TEST-kept', ci,
+          tokenPresent: false,
+          sentinel: 'TEST-kept',
+          ci,
         });
       }
       assert.equal(process.env.PR_MONITOR_COHORT_GITHUB_TOKEN, token);
