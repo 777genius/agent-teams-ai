@@ -245,7 +245,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
       assert.equal(management[0]!.profileId, 'TEST-opencode-source-management');
       assert.equal(management[0]!.configRevision, 'TEST-opencode-management');
       const projectPath = join(root, 'workspace/opencode.json'), project = await readJson(projectPath, 64 * 1024);
-      assert.deepEqual(Object.keys(project), ['provider']);
+      assert.deepEqual(Object.keys(project), ['$schema', 'provider']);
       const projectProviders = record(project.provider), projectProvider = record(projectProviders['test-local']);
       assert.deepEqual(Object.keys(projectProviders), ['test-local']); assert.equal(projectProvider.npm, '@ai-sdk/openai-compatible');
       assert.equal(record(projectProvider.options).baseURL, model.url + '/host/v1');
