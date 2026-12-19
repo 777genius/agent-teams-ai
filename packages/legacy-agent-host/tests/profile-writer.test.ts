@@ -103,7 +103,9 @@ for (const boundary of ['acquired-check', 'current', 'release'] as const) {
   }
 }
 
-// The Windows rules of the writer root run on any host through the platform they read.
+// The Windows rules of the writer root run on any host through the platform they read. The
+// absolute POSIX rule needs POSIX paths: a real Windows root resolves natively to another spelling.
+const posixRuleSkip = process.platform === 'win32' ? 'the POSIX rule needs a POSIX host path' : false;
 function asPlatform(t: TestContext, platform: NodeJS.Platform) {
   const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { ...original, value: platform });
@@ -145,7 +147,7 @@ test('Windows writer fences compare the native root resolution with its own acce
   lease.release();
 });
 
-test('other platforms keep the absolute native rule for writer fences', (t) => {
+test('other platforms keep the absolute native rule for writer fences', { skip: posixRuleSkip }, (t) => {
   const root = writerRoot(t, 'TEST-posix-writer-');
   asPlatform(t, 'linux');
   // A stable native spelling other than the root itself is refused: no reference is adopted.
@@ -180,7 +182,8 @@ test('a refused Windows native resolution fails closed and names only its errno 
 });
 
 for (const platform of ['linux', 'win32'] as const)
-  test(`an ancestor alias after acceptance refuses the writer (${platform} rule)`, (t) => {
+  test(`an ancestor alias after acceptance refuses the writer (${platform} rule)`,
+    { skip: platform === 'linux' && posixRuleSkip }, (t) => {
     const parent = writerRoot(t, 'TEST-writer-ancestor-');
     const original = join(parent, 'original-parent'), retained = join(parent, 'retained-parent');
     const root = join(original, 'host');

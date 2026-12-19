@@ -45,7 +45,7 @@ function factoryAccountGuard(context: Record<string, unknown>): () => void {
   const source = readFileSync(
     new URL('../src/composition/createRuntimeMemberProviderFactory.ts', import.meta.url),
     'utf8'
-  );
+  ).replace(/\r\n/gu, '\n'); // A Windows checkout may convert the markers below to CRLF.
   const begin = '        const assertCurrent = () => {\n';
   const end = '\n        return consumeMemberModelReadiness(';
   assert.equal(source.split(begin).length, 2);
@@ -1566,7 +1566,7 @@ function profile(root: string): TeamHostProfile {
             CLAUDE_CONFIG_DIR: root,
             TEST_TOKEN: 'PRIVATE-environment-token',
           },
-          executable: { path: '/TEST/nonexistent-no-execution', sha256: 'c'.repeat(64) },
+          executable: { path: join(root, 'TEST-nonexistent-no-execution'), sha256: 'c'.repeat(64) },
           nativeTools: [],
           autoAllowedTools: [],
           limits: {
