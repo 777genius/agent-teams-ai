@@ -28,6 +28,11 @@ export interface CapturedTeamCreationPort {
     input: CreateTeamLaunchPreparationInput,
     readiness?: LocalModelReadinessContext
   ): Promise<CreateTeamLaunchPreparationSnapshot>;
+  /**
+   * Waiting observation of one running model group, never its outcome: `true` only means "still
+   * running, read again later"; any other answer or failure requires the full `probe.read`.
+   */
+  status(probeCommandId: string, input: CreateTeamLaunchPreparationInput): Promise<boolean>;
   submit(
     commandId: string,
     input: CreateTeamLaunchPreparationInput
@@ -92,6 +97,11 @@ export async function prepareCreatedHostTeam(options: {
       ? options.target.prepare('prepare', input, readiness)
       : options.target.prepare('prepare', input);
   };
+  const stillRunning = async (probeCommandId: string): Promise<boolean> => {
+    const running = await options.target.status(probeCommandId, input).catch(() => false);
+    current();
+    return running === true;
+  };
   let active = false;
   try {
     current();
@@ -138,8 +148,19 @@ export async function prepareCreatedHostTeam(options: {
           ready: false,
           message: 'Captured Host model verification timed out. Refresh status before retrying.',
         };
-      await (options.wait?.() ?? delay(200));
-      current();
+      // While the last full read shows a running group, only its light status is polled on the same
+      // interval. Its end, a failure, an unknown answer or the unchanged deadline returns to the full
+      // verified read, which alone yields a phase, readiness, the draft digest or the timeout above.
+      const running = snapshot.probes.find((probe) => probe.phase === 'running')?.commandId;
+      do {
+        await (options.wait?.() ?? delay(200));
+        current();
+      } while (
+        running !== undefined &&
+        performance.now() < groupDeadline &&
+        performance.now() - startedAt < OVERALL_BUDGET_MS &&
+        (await stillRunning(running))
+      );
       snapshot = await options.target.prepare('probe.read', input);
       current();
       if (

@@ -3441,5 +3441,23 @@
       "objectiveExists": "Pasukan ini sudah mempunyai objektif. Tutupnya dahulu, atau matikan pilihan ini.",
       "needsLead": "Memerlukan pasukan yang sedang berjalan dan mesej terus kepada ketuanya."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Pemindahan pasukan ke Host terganggu",
+    "retryMessage": "Pemindahan pasukan ini ke Host berhenti sebelum selesai. Cuba lagi? Fail pasukan kekal tidak berubah.",
+    "retryConfirm": "Cuba lagi",
+    "retryCancel": "Tutup",
+    "outcomeUnknown": "Tidak dapat mengesahkan sama ada pasukan telah dipindahkan ke Host. Tiada apa-apa yang dilancarkan. Buka Lancarkan sekali lagi untuk menyemak.",
+    "liveProcess": "Pasukan ini belum boleh dipindahkan ke Host: larian sebelumnya mungkin masih aktif, tetingkap Agent Teams lain mungkin terbuka, atau proses yang sedang berjalan tidak dapat disemak. Tunggu sehingga pasukan selesai, tutup tetingkap aplikasi lain, kemudian lancarkan semula.",
+    "held": {
+      "unsupported": "Pasukan ini tidak boleh dipindahkan ke Host kerana sebahagian datanya belum disokong. Fail pasukan kekal tidak berubah.",
+      "invalid": "Pasukan ini tidak boleh dipindahkan ke Host kerana sesetengah failnya rosak atau tidak lengkap. Fail pasukan kekal tidak berubah.",
+      "sourceChanged": "Fail pasukan berubah semasa dipindahkan ke Host. Buka Lancarkan sekali lagi untuk mencuba semula.",
+      "ownerActive": "Host masih menyelesaikan operasi lain untuk pasukan ini. Tunggu sebentar, kemudian buka Lancarkan sekali lagi.",
+      "commandUnknown": "Host tidak menemui pemindahan pasukan ini sebelum ini. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
+      "sourceUnreadable": "Fail pasukan tidak dapat dibaca. Pastikan fail boleh diakses, kemudian buka Lancarkan sekali lagi.",
+      "paused": "Pemindahan pasukan ini ke Host dijeda. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
+      "unknown": "Berlaku masalah semasa memindahkan pasukan ini ke Host. Fail pasukan kekal tidak berubah. Buka Lancarkan sekali lagi untuk mencuba semula."
+    }
   }
 }

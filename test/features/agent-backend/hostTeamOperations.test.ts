@@ -50,6 +50,7 @@ function fixture() {
       ready: false,
       probes: [],
     })),
+    status: vi.fn(async () => false),
     submit: vi.fn(async () => {
       throw new Error('TEST submit not expected');
     }),

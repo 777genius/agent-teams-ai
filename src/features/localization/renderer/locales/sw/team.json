@@ -3443,5 +3443,23 @@
       "objectiveExists": "Timu hii tayari ina lengo. Lifunge kwanza, au zima chaguo hili.",
       "needsLead": "Inahitaji timu inayofanya kazi na ujumbe wa moja kwa moja kwa kiongozi wake."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Kuhamisha timu kwenda Host kumekatizwa",
+    "retryMessage": "Kuhamisha timu hii kwenda Host kulisimama kabla ya kukamilika. Ujaribu tena? Faili za timu hazibadiliki.",
+    "retryConfirm": "Jaribu tena",
+    "retryCancel": "Funga",
+    "outcomeUnknown": "Haikuweza kuthibitisha kama timu imehamishiwa Host. Hakuna kilichozinduliwa. Fungua Zindua tena ili kuangalia.",
+    "liveProcess": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+    "held": {
+      "unsupported": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya data zake bado hazitumiki. Faili za timu hazibadiliki.",
+      "invalid": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya faili zake zimeharibika au hazijakamilika. Faili za timu hazibadiliki.",
+      "sourceChanged": "Faili za timu zilibadilika wakati ikihamishiwa Host. Fungua Zindua tena ili kujaribu tena.",
+      "ownerActive": "Host bado inakamilisha operesheni nyingine kwa timu hii. Subiri kidogo, kisha ufungue Zindua tena.",
+      "commandUnknown": "Host haikupata uhamisho wa awali wa timu hii. Fungua Zindua tena ili kuangalia hali yake.",
+      "sourceUnreadable": "Faili za timu hazikuweza kusomwa. Hakikisha zinafikika, kisha ufungue Zindua tena.",
+      "paused": "Kuhamisha timu hii kwenda Host kumesitishwa. Fungua Zindua tena ili kuangalia hali yake.",
+      "unknown": "Hitilafu fulani imetokea wakati wa kuhamisha timu hii kwenda Host. Faili za timu hazibadiliki. Fungua Zindua tena ili kujaribu tena."
+    }
   }
 }

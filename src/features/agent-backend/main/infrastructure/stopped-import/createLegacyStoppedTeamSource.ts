@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isCrossTeamHistoryWithoutRequiredRuntimeDelivery } from '@agent-teams/legacy-agent-host/cross-team';
 import { readImportBytes } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
@@ -12,15 +11,7 @@ import {
   isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
-import {
-  ensureLegacyColdCustodyRelease,
-  type LegacyColdCustodyRelease,
-} from '@main/services/team/provisioning/LegacyColdCustodyRelease';
-import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
-import {
-  readLegacyEmptyWorkSyncCensus,
-  readLegacyEmptyWorkSyncFailureStage,
-} from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
+import { findLiveLegacyTeamProcess } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
 import { createLogger } from '@shared/utils/logger';
 
@@ -29,7 +20,6 @@ import { captureConfiguredHostTeamDraft } from '../../application/createConfigur
 
 import { rememberLegacyStoppedSourceBoundary } from './legacyStoppedSourceDiagnostic';
 
-import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic';
 import type { LegacyStoppedSourceDiagnosticBoundary } from './legacyStoppedSourceDiagnosticContract';
 import type {
   SnapshotHeader,
@@ -150,7 +140,7 @@ function privateConfiguration(value: unknown, depth = 0): boolean {
   );
 }
 
-/** Captured existing owners/fences only; missing cold custody evidence stays HOLD. */
+/** Captured existing owners/fences only; a Team with a live process stays HOLD. */
 export function createLegacyStoppedTeamSource(
   selected: CapturedLegacyStoppedSource,
   owners: LegacyStoppedSourceOwners
@@ -170,6 +160,8 @@ export function createLegacyStoppedTeamSource(
         )
       )
     );
+  // Export describes the source twice; once no process was found, reuse that one table read.
+  let noLiveProcess = false;
   return {
     roots: binding.roots,
     fenced: (capture) => {
@@ -183,7 +175,6 @@ export function createLegacyStoppedTeamSource(
     async describe(): Promise<SnapshotHeader> {
       current();
       let boundary: LegacyStoppedSourceDiagnosticBoundary = 'config-read';
-      let nativeCustody: LegacyStoppedNativeCustodyFacts | undefined;
       try {
         let config: Record<string, unknown> | null = null;
         try {
@@ -191,10 +182,34 @@ export function createLegacyStoppedTeamSource(
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
+        // Teams created before team.meta.json/members.meta.json existed keep their settings
+        // in config.json only; read them from there, as the legacy runtime does.
+        const readOrFromConfig = (
+          name: string,
+          fromConfig: (value: Record<string, unknown>) => unknown
+        ) => {
+          try {
+            return read(name);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || config === null) throw error;
+            return row(fromConfig(config));
+          }
+        };
         boundary = 'team-meta-read';
-        const meta = read('team.meta.json');
+        const meta = readOrFromConfig('team.meta.json', (value) => ({
+          version: 1,
+          ...(typeof value.projectPath === 'string' ? { cwd: value.projectPath } : {}),
+        }));
         boundary = 'members-meta-read';
-        const roster = read('members.meta.json');
+        const roster = readOrFromConfig('members.meta.json', (value) => ({
+          version: 1,
+          members: Array.isArray(value.members)
+            ? value.members.map((member) => {
+                const item = row(member);
+                return pick(item, ['name', 'agentType', ...memberSettings]);
+              })
+            : value.members,
+        }));
         boundary = 'private-configuration';
         if ([config, meta, roster].some((value) => privateConfiguration(value)))
           return hold('source-unreadable');
@@ -309,93 +324,26 @@ export function createLegacyStoppedTeamSource(
           binding.teamName
         );
         if (!notifications.known || notifications.pending) return hold('delivery-unknown');
-        boundary = 'delivery-outbox';
-        try {
-          const outbox = JSON.parse(
-            new TextDecoder('utf-8', { fatal: true }).decode(
-              readImportBytes(join(team, 'sent-cross-team.json'), 512 * 1024)
-            )
-          );
-          if (!isCrossTeamHistoryWithoutRequiredRuntimeDelivery(outbox, binding.teamName))
-            return hold('delivery-unknown');
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return hold('delivery-unknown');
-        }
+        // Sent cross-team messages of a stopped Team are history and archive as they are
+        // (owner decision 2026-12-18); released versions did not record their delivery.
         boundary = 'command-facts';
         const command = await owners.data.readStoppedTeamImportCommandFacts(binding.teamName);
         if (!command.known || command.pending) return hold('command-unknown');
         boundary = 'launch-state';
+        // Launch state and stop markers are history, not custody: earlier versions left
+        // any of them behind after a stop. Only a live process keeps the Team (owner
+        // decision 2026-12-18); a saved draft never ran.
         const launch = await owners.launch.readResult(binding.teamName);
-        // Exact original owner release is independent of stopped display or PID liveness.
-        boundary = 'native-release';
-        const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
-        let emptyWorkSync: unknown;
-        let emptyWorkSyncStage: LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
-        // Explicit census outcome; the diagnostic stage above may be absent for any failure.
-        let workSyncCensus: 'unread' | 'absent' | 'empty' | 'failed' = 'unread';
-        let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
-          'not-read';
-        const nativeBlocked =
-          launch.status === 'absent' &&
-          !nativeRelease &&
-          (nativeIdentity !== 'empty' ||
-            readdirSync(team).some((name) => {
-              const blocked =
-                /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
-                  name
-                );
-              if (name === '.member-work-sync') {
-                try {
-                  emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
-                  workSyncCensus = 'empty';
-                  return false;
-                } catch (error) {
-                  workSyncCensus = 'failed';
-                  emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
-                  // Unknown or changed WorkSync remains the original native custody refusal.
-                }
-              }
-              if (blocked)
-                firstBlockingArtifact = name.startsWith('.member-work-sync')
-                  ? 'work-sync'
-                  : 'other-native';
-              return blocked;
-            }));
-        // The cold proof covers processes only: retained WorkSync must still be the exact empty census.
-        if (nativeBlocked && config && workSyncCensus === 'unread') {
-          // lstat: a dangling symlink is not an absent WorkSync and holds.
-          if (!lstatSync(join(team, '.member-work-sync'), { throwIfNoEntry: false }))
-            workSyncCensus = 'absent';
-          else
-            try {
-              emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
-              workSyncCensus = 'empty';
-            } catch (error) {
-              workSyncCensus = 'failed';
-              emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
-              firstBlockingArtifact = 'work-sync';
-            }
-        }
-        // An earlier app version's Stop has no in-session proof; prove process absence cold.
-        const coldCustodyRelease: LegacyColdCustodyRelease | null =
-          nativeBlocked && config && (workSyncCensus === 'absent' || workSyncCensus === 'empty')
-            ? ensureLegacyColdCustodyRelease(team, binding.teamName, {
-                onHold: (reason) =>
-                  createLogger('StoppedTeamImport').diagnostic('Cold custody release held', {
-                    reason,
-                  }),
-              })
-            : null;
-        if (launch.status !== 'absent' || (nativeBlocked && !coldCustodyRelease)) {
-          nativeCustody = {
-            launchAbsent: launch.status === 'absent',
-            nativeIdentityEmpty: nativeIdentity === 'empty',
-            originalReleasePresent: Boolean(nativeRelease),
-            firstBlockingArtifact,
-            ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }),
-          };
+        boundary = 'live-process';
+        const live =
+          config && !noLiveProcess ? await findLiveLegacyTeamProcess(binding.teamName) : null;
+        if (live) {
+          createLogger('StoppedTeamImport').diagnostic('Legacy team process is still running', {
+            reason: live,
+          });
           return hold('native-custody-unverified');
         }
+        noLiveProcess = true;
         boundary = 'source-roots';
         const gaps: SnapshotHeader['gaps'] = [];
         for (const root of binding.roots) {
@@ -409,7 +357,7 @@ export function createLegacyStoppedTeamSource(
         }
         current();
         boundary = 'snapshot-header';
-        // Each release derives from the checked owner maps, strict command read and absent native census above.
+        // Each release derives from the checked owner maps, strict command read and live-process check above.
         const released = 'released' as const;
         return {
           sourceOwnerId: binding.sourceOwnerId,
@@ -423,9 +371,6 @@ export function createLegacyStoppedTeamSource(
             notifications,
             command,
             launch,
-            nativeRelease,
-            ...(coldCustodyRelease ? { coldCustodyRelease } : {}),
-            ...(emptyWorkSync === undefined ? {} : { emptyWorkSync }),
           }),
           ...(config === null ? { sourceKind: 'saved-draft' as const } : {}),
           savedSettings: draft.savedSettings,
@@ -460,7 +405,7 @@ export function createLegacyStoppedTeamSource(
         };
       } catch (error) {
         if (error instanceof LegacyStoppedImportHold) {
-          rememberLegacyStoppedSourceBoundary(error, boundary, nativeCustody);
+          rememberLegacyStoppedSourceBoundary(error, boundary);
           throw error;
         }
         return hold('source-unreadable', boundary);

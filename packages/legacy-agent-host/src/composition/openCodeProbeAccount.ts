@@ -214,7 +214,9 @@ export async function prepareOpenCodeProbeAccount(options: {
   target: PreparedManagementTarget;
   isCurrent(): boolean;
   assertOperationOriginal(): void;
-  /** V1 only: the owning Runtime brackets a synchronous, read-only account observation. */
+  /** Owner bracket (Runtime `observe`, V1 observeOpenCodeV1Account) around one synchronous read: it
+   * refuses a thenable, checks owner authority before and physically after `read` (never the opening
+   * verdict) and propagates a refusal; nested checks see in-memory inputs; crypto and awaits outside. */
   withAccountRead?: <T>(read: () => T) => T;
   original?: Readonly<StoredModelProbe>;
   capturedOrigin?: StoredModelProbe['localModelReadinessOrigin'];
@@ -237,7 +239,6 @@ export async function prepareOpenCodeProbeAccount(options: {
   } = options;
   if (options.inputMode && options.configurationPurpose) held();
   const withAccountRead = options.withAccountRead;
-  if (withAccountRead && profile.nativeGeneration === 'v2') held();
   let readingAccount = false;
   const readAccount = <T>(read: () => T): T => {
     if (!withAccountRead || readingAccount) return read();

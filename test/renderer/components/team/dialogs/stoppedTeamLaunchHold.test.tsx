@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE,
-  LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE,
   LEGACY_TEAM_RUNNING_HOLD_MESSAGE,
   loadExistingTeamLaunchDialog,
+  stoppedImportHoldMessage,
   StoppedTeamLaunchHold,
   stoppedTeamLaunchSelection,
 } from '../../../../../src/renderer/components/team/dialogs/stoppedTeamLaunch';
@@ -111,7 +111,7 @@ describe('Host-mode Launch of a legacy team', () => {
 
   it('holds a native-custody import refusal without a retry or a legacy launch', async () => {
     await expect(stoppedTeamLaunchSelection('TEST-legacy', false)).rejects.toThrow(
-      LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE
+      stoppedImportHoldMessage('native-custody-unverified')
     );
     expect(f.stoppedImport).toHaveBeenCalledExactlyOnceWith({
       teamName: 'TEST-legacy',
@@ -123,7 +123,7 @@ describe('Host-mode Launch of a legacy team', () => {
 
   it.each([
     [true, LEGACY_TEAM_RUNNING_HOLD_MESSAGE],
-    [false, LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE],
+    [false, stoppedImportHoldMessage('native-custody-unverified')],
   ] as const)(
     'shows the hold from the team list Launch (alive=%s) and opens no dialog',
     async (alive, message) => {
@@ -163,6 +163,35 @@ describe('Host-mode Launch of a legacy team', () => {
     } finally {
       act(() => root.unmount());
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('explains every import hold in plain language without internal codes', async () => {
+    const reasons = [
+      'unsupported',
+      'invalid',
+      'source-changed',
+      'owner-active',
+      'command-unknown',
+      'native-custody-unverified',
+      'source-unreadable',
+      'delivery-unknown',
+      'held',
+      'unknown',
+    ] as const;
+    const texts = reasons.map((reason) => stoppedImportHoldMessage(reason));
+    // Pending notifications and a paused move share one text.
+    expect(new Set(texts).size).toBe(reasons.length - 1);
+    expect(stoppedImportHoldMessage('delivery-unknown')).toBe(stoppedImportHoldMessage('held'));
+    for (const [index, text] of texts.entries()) {
+      expect(text).not.toContain(reasons[index]);
+      expect(text).not.toMatch(/stoppedImport\.|Stop the team|import held/i);
+    }
+    for (const reason of reasons) {
+      f.stoppedImport.mockResolvedValueOnce({ ok: false, reason, outcome: 'unknown' });
+      await expect(stoppedTeamLaunchSelection('TEST-legacy', false)).rejects.toThrow(
+        stoppedImportHoldMessage(reason)
+      );
     }
   });
 });

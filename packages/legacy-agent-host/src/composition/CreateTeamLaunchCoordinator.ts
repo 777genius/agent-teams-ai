@@ -3,6 +3,7 @@ import {
   readCancelledCreateTeamPreparation,
 } from './createTeamPreparationCancellation.js';
 import { prepareCreateTeamModels } from './createTeamCreationMethods.js';
+import { readCreateTeamProbeStatus } from './createTeamProbeStatus.js';
 import { CreateTeamCaptureCache } from './createTeamCaptureCache.js';
 import type { CapturedCreateTeamDraft } from './captureCreateTeamDraft.js';
 import { runtimeDigest } from '../runtime/identity.js';
@@ -298,6 +299,17 @@ export class CreateTeamLaunchCoordinator {
       if (observed) return observed;
     }
     return (await this.prepareModels(action, raw, origin, undefined, action === 'read')).snapshot;
+  }
+
+  /** Waiting observation of one running model group; never an outcome (see createTeamProbeStatus). */
+  status(commandId: string, raw: unknown): { commandId: string; running: boolean } {
+    return readCreateTeamProbeStatus({
+      probes: this.options.management.probes,
+      commandId,
+      input: this.input(raw),
+      probeCommand: this.probeCommand.bind(this),
+      original: this.original.bind(this),
+    });
   }
 
   private prepareModels(

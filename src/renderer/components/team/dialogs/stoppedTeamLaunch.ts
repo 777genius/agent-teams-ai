@@ -2,6 +2,7 @@ import {
   isHostTeamSelectionKey,
   parseHostTeamSelectionKey,
 } from '@features/agent-backend/contracts';
+import { getAppTranslator } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { confirm } from '@renderer/components/common/ConfirmDialog';
 import { useStore } from '@renderer/store';
@@ -17,6 +18,7 @@ import {
 } from '../teamProjectSelection';
 
 import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
+import type { StoppedTeamImportResult } from '@features/agent-backend/contracts';
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
 import type { ResolvedTeamMember, TeamMemberSnapshot } from '@shared/types';
 
@@ -30,8 +32,27 @@ export const LEGACY_TEAM_RUNNING_HOLD_MESSAGE =
   'This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.';
 export const LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE =
   "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
-export const LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE =
-  "This team's legacy processes are not confirmed stopped, so it can't be moved to Host yet. Stop the team or wait for its processes to exit, then try again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
+
+type StoppedImportHoldReason = Extract<StoppedTeamImportResult, { ok: false }>['reason'];
+const HELD_MESSAGE_KEYS = {
+  unsupported: 'stoppedImport.held.unsupported',
+  invalid: 'stoppedImport.held.invalid',
+  'source-changed': 'stoppedImport.held.sourceChanged',
+  'owner-active': 'stoppedImport.held.ownerActive',
+  'command-unknown': 'stoppedImport.held.commandUnknown',
+  // One text for a running team process, another app window, or an unreadable process table.
+  'native-custody-unverified': 'stoppedImport.liveProcess',
+  'source-unreadable': 'stoppedImport.held.sourceUnreadable',
+  // Pending comment notifications settle on their own; the move is retried later.
+  'delivery-unknown': 'stoppedImport.held.paused',
+  held: 'stoppedImport.held.paused',
+  unknown: 'stoppedImport.held.unknown',
+} as const satisfies Record<StoppedImportHoldReason, string>;
+
+/** Plain-language reason a legacy team was not moved to Host; internal codes stay in diagnostics. */
+export function stoppedImportHoldMessage(reason: StoppedImportHoldReason): string {
+  return getAppTranslator('team')(HELD_MESSAGE_KEYS[reason] ?? HELD_MESSAGE_KEYS.unknown);
+}
 
 export function resolveLaunchDialogMembers(
   members: readonly TeamMemberSnapshot[]
@@ -189,30 +210,24 @@ export async function stoppedTeamLaunchSelection(
       result.outcome === 'not-dispatched' &&
       current()
     ) {
+      const t = getAppTranslator('team');
       const retry = await confirm({
-        title: 'Stopped Team import held',
-        message: 'Retry the original detached import? The legacy Team will remain unchanged.',
-        confirmLabel: 'Retry original import',
-        cancelLabel: 'Close',
+        title: t('stoppedImport.retryTitle'),
+        message: t('stoppedImport.retryMessage'),
+        confirmLabel: t('stoppedImport.retryConfirm'),
+        cancelLabel: t('stoppedImport.retryCancel'),
       });
       if (retry && current())
         result = await api.agentBackend.stoppedImport({ teamName, action: 'retry' });
     }
   } catch {
-    throw new StoppedTeamLaunchHold(
-      'Import outcome unknown. Reopen Launch to query the original import; no launch was sent.'
-    );
+    throw new StoppedTeamLaunchHold(getAppTranslator('team')('stoppedImport.outcomeUnknown'));
   }
   if (!current())
     throw new StoppedTeamLaunchHold(
       'Team context changed. Reopen Launch to recover the original import.'
     );
-  if (!result.ok)
-    throw new StoppedTeamLaunchHold(
-      result.reason === 'native-custody-unverified'
-        ? LEGACY_TEAM_NATIVE_CUSTODY_HOLD_MESSAGE
-        : `Stopped Team import held: ${result.reason}. Reopen Launch to recover the original import.`
-    );
+  if (!result.ok) throw new StoppedTeamLaunchHold(stoppedImportHoldMessage(result.reason));
   try {
     parseHostTeamSelectionKey(result.selection);
   } catch {

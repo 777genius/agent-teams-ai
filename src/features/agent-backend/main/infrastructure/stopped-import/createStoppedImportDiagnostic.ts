@@ -1,9 +1,4 @@
-import {
-  readLegacyStoppedNativeCustody,
-  readLegacyStoppedSourceBoundary,
-} from './legacyStoppedSourceDiagnostic.js';
-
-import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic.js';
+import { readLegacyStoppedSourceBoundary } from './legacyStoppedSourceDiagnostic.js';
 
 export type StoppedImportDiagnosticSource = 'desktop' | 'application';
 export const STOPPED_IMPORT_PREPARE_BOUNDARIES = [
@@ -75,8 +70,8 @@ export interface StoppedImportDiagnostic {
   category: StoppedImportDiagnosticCategory;
   outcome: 'not-dispatched' | 'unknown';
   prepareBoundary?: StoppedImportPrepareBoundary;
-  nativeCustody?: LegacyStoppedNativeCustodyFacts;
-  sourceBoundary?: 'notification-facts' | 'delivery-outbox';
+  /** Delivery holds name their unknown fact; a custody hold names the live-process check. */
+  sourceBoundary?: 'notification-facts' | 'live-process';
 }
 export type StoppedImportDiagnosticSink = (observation: StoppedImportDiagnostic) => unknown;
 
@@ -174,12 +169,7 @@ function captureImportRefusalForTest(observation: StoppedImportDiagnostic): void
       observation.source !== 'application' ||
       observation.phase !== 'prepare' ||
       observation.outcome !== 'not-dispatched' ||
-      !(
-        (observation.category === 'native-custody-unverified' && observation.nativeCustody) ||
-        (observation.category === 'delivery-unknown' &&
-          (observation.sourceBoundary === 'notification-facts' ||
-            observation.sourceBoundary === 'delivery-outbox'))
-      ) ||
+      observation.sourceBoundary === undefined ||
       capturedImportRefusals > 32
     )
       return;
@@ -232,15 +222,14 @@ export function createStoppedImportDiagnostic(
       )
         return;
       const classified = explicitCategory ?? category(error);
-      const nativeCustody =
-        source === 'application' &&
-        phase === 'prepare' &&
-        classified === 'native-custody-unverified'
-          ? readLegacyStoppedNativeCustody(error)
+      const read =
+        source === 'application' && phase === 'prepare'
+          ? readLegacyStoppedSourceBoundary(error)
           : undefined;
       const sourceBoundary =
-        source === 'application' && phase === 'prepare' && classified === 'delivery-unknown'
-          ? readLegacyStoppedSourceBoundary(error)
+        (classified === 'delivery-unknown' && read === 'notification-facts') ||
+        (classified === 'native-custody-unverified' && read === 'live-process')
+          ? read
           : undefined;
       const observation: StoppedImportDiagnostic = {
         source,
@@ -250,10 +239,7 @@ export function createStoppedImportDiagnostic(
         ...(boundary === undefined
           ? {}
           : { prepareBoundary: boundary as StoppedImportPrepareBoundary }),
-        ...(nativeCustody ? { nativeCustody } : {}),
-        ...(sourceBoundary === 'notification-facts' || sourceBoundary === 'delivery-outbox'
-          ? { sourceBoundary }
-          : {}),
+        ...(sourceBoundary === undefined ? {} : { sourceBoundary }),
       };
       captureImportRefusalForTest(observation);
       void Promise.resolve(sink(observation)).catch(() => {

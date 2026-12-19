@@ -3441,5 +3441,23 @@
       "objectiveExists": "Esta equipe já tem um objetivo. Feche-o primeiro ou desative esta opção.",
       "needsLead": "É preciso uma equipe em execução e uma mensagem direta para o líder dela."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "A transferência da equipa para o Host foi interrompida",
+    "retryMessage": "A transferência desta equipa para o Host parou antes de terminar. Tentar novamente? Os ficheiros da equipa permanecem inalterados.",
+    "retryConfirm": "Tentar novamente",
+    "retryCancel": "Fechar",
+    "outcomeUnknown": "Não foi possível confirmar se a equipa foi transferida para o Host. Nada foi iniciado. Abra Iniciar novamente para verificar.",
+    "liveProcess": "Esta equipa ainda não pode ser transferida para o Host: a execução anterior pode ainda estar ativa, outra janela do Agent Teams pode estar aberta ou não foi possível verificar os processos em execução. Aguarde que a equipa termine, feche as outras janelas da aplicação e inicie-a novamente.",
+    "held": {
+      "unsupported": "Esta equipa não pode ser transferida para o Host porque alguns dos seus dados ainda não são suportados. Os ficheiros da equipa permanecem inalterados.",
+      "invalid": "Esta equipa não pode ser transferida para o Host porque alguns dos seus ficheiros estão danificados ou incompletos. Os ficheiros da equipa permanecem inalterados.",
+      "sourceChanged": "Os ficheiros da equipa mudaram durante a transferência para o Host. Abra Iniciar novamente para tentar de novo.",
+      "ownerActive": "O Host ainda está a concluir outra operação para esta equipa. Aguarde um momento e abra Iniciar novamente.",
+      "commandUnknown": "O Host não encontrou a transferência anterior desta equipa. Abra Iniciar novamente para verificar o estado.",
+      "sourceUnreadable": "Não foi possível ler os ficheiros da equipa. Certifique-se de que estão acessíveis e abra Iniciar novamente.",
+      "paused": "A transferência desta equipa para o Host está em pausa. Abra Iniciar novamente para verificar o estado.",
+      "unknown": "Ocorreu um problema ao transferir esta equipa para o Host. Os ficheiros da equipa permanecem inalterados. Abra Iniciar novamente para tentar de novo."
+    }
   }
 }

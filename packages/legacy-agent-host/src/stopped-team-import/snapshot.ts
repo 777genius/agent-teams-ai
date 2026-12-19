@@ -90,6 +90,18 @@ export function readImportBytes(path: string, limit: number): Buffer {
     closeSync(fd);
   }
 }
+/** The pinned controller stores task attachments inside the team directory itself. */
+function isTeamTaskAttachment(category: ImportCategory, path: string): boolean {
+  return category === 'team' && path.startsWith('task-attachments/');
+}
+/** User attachment bytes are opaque: never parsed or rewritten, whatever their extension. */
+export function isStoppedAttachment(file: Pick<SnapshotFile, 'category' | 'path'>): boolean {
+  return (
+    file.category === 'attachments' ||
+    file.category === 'task-attachments' ||
+    isTeamTaskAttachment(file.category, file.path)
+  );
+}
 function disposition(category: ImportCategory, path: string): SnapshotFile['disposition'] {
   const name = path.split('/').at(-1)!;
   if (
@@ -105,24 +117,14 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     if (path === '.lock') return 'excluded';
     if (path.startsWith('_internal/')) return 'archive';
     if (!path.includes('/') && name.endsWith('.json')) return 'product';
-    return hold();
+    return 'excluded';
   }
   if (path.startsWith('.host-owner/')) return hold();
+  if (isTeamTaskAttachment(category, path)) return 'product';
   // Main-owned profile/recovery state and derived lookup caches never grant the new Host authority.
   // Their bytes still participate in both exhaustive source censuses, but are not transported.
   if (path === '.agent-teams-owner.json' || path === '.team-runtime-recovery/state.json')
     return 'excluded';
-  const affinity = /^cache\/transcript-affinity\/([^/]+)\.json$/.exec(path);
-  if (affinity) {
-    let canonical = false;
-    try {
-      canonical = encodeURIComponent(decodeURIComponent(affinity[1]!)) === affinity[1];
-    } catch {
-      // The Main writer only creates encodeURIComponent(projectId) file names.
-    }
-    if (!canonical) return hold();
-    return 'excluded';
-  }
   if (
     /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime\/|\.member-work-sync\/)/.test(
       path
@@ -151,10 +153,13 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     path === 'comment-notification-journal.json.sqlite-fallback-replica'
   )
     return 'archive';
-  return hold(); // Unknown files are censused as refusal, never silently omitted.
+  // Unknown legacy files (backups, replicas, retired runtime state) stay in the source and are
+  // censused but not transported, so an existing Team imports as it is (owner decision 2026-12-18).
+  return 'excluded';
 }
 function json(file: SnapshotFile): unknown[] {
-  if (file.base64 === undefined || !/\.jsonl?$/.test(file.path)) return [];
+  if (file.base64 === undefined || !/\.jsonl?$/.test(file.path) || isStoppedAttachment(file))
+    return [];
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(
       Buffer.from(file.base64, 'base64')
@@ -345,9 +350,7 @@ function validateProduct(
     }
   const blobs = new Map<string, StoppedTeamSnapshot['blobs'][number]>();
   const attachments = snapshot.files.filter(
-    (file) =>
-      file.disposition !== 'excluded' &&
-      (file.category === 'attachments' || file.category === 'task-attachments')
+    (file) => file.disposition !== 'excluded' && isStoppedAttachment(file)
   );
   const visit = (value: unknown, depth = 0): void => {
     if (depth > 64) hold();
@@ -365,7 +368,12 @@ function validateProduct(
       if (typeof row.filePath === 'string') {
         if (!isAbsolute(row.filePath) || resolve(row.filePath) !== row.filePath) hold();
         const selected = source.roots
-          .filter((root) => root.category === 'attachments' || root.category === 'task-attachments')
+          .filter(
+            (root) =>
+              root.category === 'attachments' ||
+              root.category === 'task-attachments' ||
+              root.category === 'team'
+          )
           .flatMap((root) => {
             const path = relativeImportPath(root.path, row.filePath as string);
             return attachments.filter(
@@ -376,7 +384,7 @@ function validateProduct(
         const file = selected[0]!;
         blobs.set(row.filePath, {
           originalPath: row.filePath,
-          category: file.category as 'attachments' | 'task-attachments',
+          category: file.category as StoppedTeamSnapshot['blobs'][number]['category'],
           path: file.path,
         });
       } else if (
@@ -427,11 +435,8 @@ export async function exportStoppedTeam(source: StoppedTeamSource): Promise<Stop
       )
         hold();
       const first = captureFiles(source);
-      if (
-        !hasSourceConfiguration(header, first.files) ||
-        !first.roots.find((root) => root.category === 'tasks')?.exists
-      )
-        hold();
+      // A Team that never created a task has no tasks root; it is an already-missing gap.
+      if (!hasSourceConfiguration(header, first.files)) hold();
       for (const root of first.roots)
         if (
           !root.exists &&
@@ -537,7 +542,6 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
     hold();
   if (
     !raw.roots.find((root) => root.category === 'team')?.exists ||
-    !raw.roots.find((root) => root.category === 'tasks')?.exists ||
     !hasSourceConfiguration(raw.header, raw.files)
   )
     hold();

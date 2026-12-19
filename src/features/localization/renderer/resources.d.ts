@@ -7238,6 +7238,24 @@ export default interface Resources {
       "showAllSessions": "Show for all sessions",
       "title": "Sessions"
     },
+    "stoppedImport": {
+      "held": {
+        "commandUnknown": "Host couldn't find the earlier move of this team. Open Launch again to check its state.",
+        "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
+        "ownerActive": "Host is still finishing another operation for this team. Wait a moment, then open Launch again.",
+        "paused": "Moving this team to Host is paused. Open Launch again to check its state.",
+        "sourceChanged": "The team's files changed while it was being moved to Host. Open Launch again to retry.",
+        "sourceUnreadable": "The team's files couldn't be read. Make sure they're accessible, then open Launch again.",
+        "unknown": "Something went wrong while moving this team to Host. The team's files stay unchanged. Open Launch again to retry.",
+        "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged."
+      },
+      "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+      "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
+      "retryCancel": "Close",
+      "retryConfirm": "Try again",
+      "retryMessage": "Moving this team to Host stopped before it finished. Try again? The team's files stay unchanged.",
+      "retryTitle": "Moving the team to Host was interrupted"
+    },
     "taskActivity": {
       "contextUnavailable": "Detailed transcript context is no longer available for this activity.",
       "description": "Key explicit runtime activity linked to this task from transcript metadata.",

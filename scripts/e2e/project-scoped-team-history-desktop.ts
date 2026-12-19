@@ -2416,15 +2416,8 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   assert(cdp && f.host && externalMcpConnection && externalMcpClient && neverCapturedMcpRefusal);
   await externalMcpConnection.assertCurrent();
   const { call, refusal } = externalMcpConnection;
-  // Earlier positive cross-team sends leave A's original required delivery unresolved.
-  // Its stopped import must stay held; board compatibility uses the quiescent shared C owner.
+  // Board compatibility uses the quiescent shared C owner.
   const nativeBeforeShared = nativeObservations.length;
-  await selectProject(f, 'project-a'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
-  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch team"]', 'original pending-delivery partner Launch');
-  await waitFor('document.querySelector("[role=dialog]")?.textContent.includes("Stopped Team import held: delivery-unknown")',
-    'original partner A pending delivery remains held');
-  await clickText('[role=dialog] button', 'Close');
-  await assertSourceArchive(f);
   await selectProject(f, 'project-empty'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
   await clickSelector('div[role=button][data-team-name="' + f.partnerC + '"] button[aria-label="Launch team"]', 'original quiescent shared partner Launch');
   const selectedHost = 'Array.from(document.querySelector("[role=dialog]")?.querySelectorAll("span") ?? [])' +
@@ -2517,7 +2510,7 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   await cdp.screenshot(path.join(f.screenshots, 'mcp-board-project-a.png'));
   await externalMcpClient.close(); externalMcpClient = undefined; externalMcpConnection = undefined;
   return { transport: 'real Copy / private native credential / authenticated HTTP',
-    sharedSource: f.partnerC, heldSource: { team: f.partnerA, reason: 'delivery-unknown' },
+    sharedSource: f.partnerC,
     messageScope: 'never-captured B refusal before any Schedule/launch-settings capture; later spoofed actor refusal; no inbox/outbox/native effects; positive native peer delivery is qualified separately',
     refusals: [noProject.code, noHistory.code, mismatch.code, spoofed.code, neverCapturedMcpRefusal] };
 }

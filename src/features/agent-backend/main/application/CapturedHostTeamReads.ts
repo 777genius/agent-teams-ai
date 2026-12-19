@@ -27,7 +27,7 @@ export interface CapturedHostReadScope {
   isCurrent(): boolean;
 }
 
-const fingerprint = (snapshot: BackendConnectionSnapshot): string =>
+const fingerprint = (snapshot: Pick<BackendConnectionSnapshot, 'state' | 'bindings'>): string =>
   JSON.stringify({
     state: snapshot.state,
     bindings: snapshot.bindings,
@@ -39,6 +39,7 @@ export class CapturedHostTeamReads {
   readonly bindings: readonly Connection[];
   readonly unavailableOwners: NonNullable<BackendConnectionSnapshot['unavailableOwners']>;
   private readonly signature: string;
+  private readonly state: BackendConnectionSnapshot['state'];
   private readonly order = new TeamProductReadOrder();
   /** Immutable binding identities are shared only inside this original catalog capture. */
   private readonly identities = new Map<
@@ -62,15 +63,28 @@ export class CapturedHostTeamReads {
     this.bindings = structuredClone(snapshot.bindings);
     this.unavailableOwners = structuredClone(snapshot.unavailableOwners ?? []);
     this.signature = fingerprint(snapshot);
+    this.state = snapshot.state;
     if (new Set(this.bindings.map((row) => row.handle.handleId)).size !== this.bindings.length)
       throw new Error('Ambiguous Host catalog');
     this.assertCurrent();
   }
 
-  assertCurrent(): void {
+  /**
+   * `created` names only the bindings the original Create itself published (its logical and
+   * project execution handles from the Host creation result). Those are left out on both sides,
+   * so they may appear (or already be present after a lost reply); every other binding must still
+   * equal the original capture.
+   */
+  assertCurrent(created: readonly string[] = []): void {
+    if (!this.scope.isCurrent()) throw new Error('Host source context changed');
+    const current = this.scope.feature.listBindings(this.contextId);
+    const others = (rows: readonly Connection[]) =>
+      rows.filter((row) => !created.includes(row.handle.handleId));
     if (
-      !this.scope.isCurrent() ||
-      fingerprint(this.scope.feature.listBindings(this.contextId)) !== this.signature
+      created.length
+        ? fingerprint({ state: current.state, bindings: others(current.bindings) }) !==
+          fingerprint({ state: this.state, bindings: others(this.bindings) })
+        : fingerprint(current) !== this.signature
     )
       throw new Error('Host source context changed');
     for (const binding of this.bindings)

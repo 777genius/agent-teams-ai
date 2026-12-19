@@ -1,8 +1,8 @@
 // @vitest-environment node
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -13,6 +13,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { digest } from '../../../packages/legacy-agent-host/dist/team/identity.js';
 import { legacyStoppedSourceOperationKey } from '../../../src/features/agent-backend/main';
 import { TeamProjectContextRegistry } from '../../../src/features/team-project-context/main';
 import { createDesktopStoppedTeamOperations } from '../../../src/main/composition/createDesktopStoppedTeamOperations';
@@ -20,7 +21,6 @@ import {
   configureLegacyLaunchAdmission,
   withLegacyLaunchAdmission,
 } from '../../../src/main/services/runtime/LegacyLaunchAdmission';
-import { ensureLegacyColdCustodyRelease } from '../../../src/main/services/team/provisioning/LegacyColdCustodyRelease';
 import { claimTeamForThisProfile } from '../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import { TeamProvisioningService } from '../../../src/main/services/team/TeamProvisioningService';
 import { addLogSink } from '../../../src/shared/utils/logger';
@@ -29,11 +29,20 @@ import type { StoppedTeamImportResult } from '../../../src/features/agent-backen
 import type {
   CapturedLegacyStoppedSource,
   DesktopBackendFeature,
+  importStoppedLegacyTeam,
 } from '../../../src/features/agent-backend/main';
+
+type ImportOptions = Parameters<typeof importStoppedLegacyTeam>[0];
+/** Stands in for the Host writing its import record for `commandId` into its store. */
+function writeHostImportRecord(storageRoot: string, commandId: string): void {
+  const imports = join(storageRoot, '.host-team-registry', 'imports');
+  mkdirSync(imports, { recursive: true });
+  writeFileSync(join(imports, `${digest(commandId)}.json`), '{}');
+}
 
 const state = vi.hoisted(() => ({
   root: '/TEST-unconfigured',
-  import: vi.fn<() => Promise<StoppedTeamImportResult>>(),
+  import: vi.fn<(options: ImportOptions) => Promise<StoppedTeamImportResult>>(),
 }));
 vi.mock('@main/utils/pathDecoder', async (original) => ({
   ...(await original<typeof import('../../../src/main/utils/pathDecoder')>()),
@@ -44,7 +53,7 @@ vi.mock('@main/utils/pathDecoder', async (original) => ({
 }));
 vi.mock('@features/agent-backend/main', async (original) => ({
   ...(await original<typeof import('../../../src/features/agent-backend/main')>()),
-  importStoppedLegacyTeam: () => state.import(),
+  importStoppedLegacyTeam: (options: ImportOptions) => state.import(options),
 }));
 const roots: string[] = [];
 afterEach(() => {
@@ -196,6 +205,70 @@ describe('legacy Launch admission versus stopped import', () => {
     await expect(launching).rejects.toMatchObject({ reason: 'not-eligible' });
     expect(launch).not.toHaveBeenCalled();
     await f.owner.shutdown();
+  });
+
+  it('refuses legacy Launch of a Team published to Host without touching its files', async () => {
+    const f = fixture(),
+      launch = vi.fn(() => Promise.resolve('TEST'));
+    const team = join(state.root, 'claude', 'teams', f.teamName);
+    const store = join(state.root, 'host-store');
+    state.import.mockResolvedValueOnce({ ok: false, reason: 'held', outcome: 'not-dispatched' });
+    await f.importTeam();
+    f.selectLegacy();
+    // A refused import leaves the original legacy Team launchable.
+    await expect(withLegacyLaunchAdmission(f.teamName, launch)).resolves.toBe('TEST');
+    state.import.mockImplementationOnce(async (options) => {
+      await options.noteHostImport!('TEST-command', store);
+      writeHostImportRecord(store, 'TEST-command');
+      return { ok: true, selection: 'host-team:TEST' };
+    });
+    await expect(f.importTeam()).resolves.toMatchObject({ ok: true });
+    expect(readdirSync(team)).toEqual([]);
+    expect(readdirSync(join(state.root, 'app', 'stopped-import-published'))).toHaveLength(1);
+    f.selectLegacy();
+    await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+      reason: 'imported-to-host',
+      message: expect.stringContaining('moved to Host'),
+    });
+    expect(launch).toHaveBeenCalledOnce();
+    await f.owner.shutdown();
+  });
+
+  it('refuses legacy Launch while Host holds the record whatever the outcome, and drops a note Host never saw', async () => {
+    const notes = () => readdirSync(join(state.root, 'app', 'stopped-import-published'));
+    for (const outcome of ['unknown', 'throws', 'never-reached-host', 'no-host-store'] as const) {
+      const f = fixture(),
+        launch = vi.fn(() => Promise.resolve('TEST')),
+        store = join(state.root, 'host-store');
+      state.import.mockImplementationOnce(async (options) => {
+        await options.noteHostImport!('TEST-command', store);
+        // Without its imports directory the Host store cannot prove the record absent.
+        if (outcome === 'no-host-store')
+          return { ok: false, reason: 'unknown', outcome: 'unknown' };
+        if (outcome === 'never-reached-host') {
+          mkdirSync(join(store, '.host-team-registry', 'imports'), { recursive: true });
+          return { ok: false, reason: 'unknown', outcome: 'unknown' };
+        }
+        writeHostImportRecord(store, 'TEST-command');
+        if (outcome === 'throws') throw new Error('TEST-crash');
+        return { ok: false, reason: 'unknown', outcome: 'unknown' };
+      });
+      await f.importTeam();
+      expect(notes()).toHaveLength(1);
+      f.selectLegacy();
+      if (outcome === 'never-reached-host') {
+        // No manual step: the stale note is removed and the original launches as before.
+        await expect(withLegacyLaunchAdmission(f.teamName, launch)).resolves.toBe('TEST');
+        expect(notes()).toEqual([]);
+      } else {
+        await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
+          reason: 'imported-to-host',
+        });
+        expect(launch).not.toHaveBeenCalled();
+        expect(notes()).toHaveLength(1);
+      }
+      await f.owner.shutdown();
+    }
   });
 
   it('keeps the existing direct service API when Host is not selected', async () => {
@@ -352,186 +425,5 @@ describe('actual Main stopped import refusal diagnostics', () => {
     } finally {
       await f.owner.shutdown();
     }
-  });
-});
-
-describe('cold custody fence between stopped import and legacy Launch', () => {
-  const record = (teamName: string) =>
-    join(state.root, 'claude', 'teams', teamName, 'stop-cold-custody-release.json');
-  const writeRecord = (teamName: string, nonce: string, ownerPid = process.pid) =>
-    writeFileSync(
-      record(teamName),
-      JSON.stringify({
-        version: 1,
-        kind: 'cold-process-absence',
-        state: 'released',
-        teamName,
-        nonce,
-        ownerPid,
-      })
-    );
-
-  it('refuses legacy Launch with an explained manual exit while a cold record exists', async () => {
-    const f = fixture(),
-      launch = vi.fn(() => Promise.resolve('TEST'));
-    writeRecord(f.teamName, 'TEST-released');
-    await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
-      code: 'LEGACY_COLD_CUSTODY_FENCE',
-      state: 'released',
-      message: expect.stringContaining(record(f.teamName)),
-    });
-    writeFileSync(record(f.teamName), '{TEST-torn');
-    await expect(withLegacyLaunchAdmission(f.teamName, launch)).rejects.toMatchObject({
-      state: 'unreadable',
-    });
-    expect(launch).not.toHaveBeenCalled();
-    rmSync(record(f.teamName));
-    expect(await withLegacyLaunchAdmission(f.teamName, launch)).toBe('TEST');
-    await f.owner.shutdown();
-  });
-
-  // Publication goes through the real owner with a controlled process table.
-  const publish = (teamName: string) => {
-    const team = join(state.root, 'claude', 'teams', teamName);
-    mkdirSync(team, { recursive: true });
-    const stopId = `TEST-stop-${teamName}`;
-    writeFileSync(
-      join(team, 'launch-stopped.json'),
-      JSON.stringify({ version: 1, teamName, stopId, stoppedAt: '2026-10-23T23:24:07.351Z' })
-    );
-    writeFileSync(
-      join(team, 'launch-freshness.json'),
-      JSON.stringify({ version: 1, teamName, kind: 'stop', stopId })
-    );
-    return ensureLegacyColdCustodyRelease(team, teamName, {
-      probe: {
-        platform: 'linux',
-        selfPid: process.pid,
-        appExecutable: null,
-        readProcessTable: () => [
-          { pid: 1, parentPid: 0, startedAtMs: 0, command: '/sbin/init', cwd: '/' },
-        ],
-      },
-    });
-  };
-  const CHILD = 'test-legacy-child';
-
-  it('withdraws every family record published by an import the Host did not receive', async () => {
-    const f = fixture();
-    const importing = (result: StoppedTeamImportResult) => () => {
-      expect(publish(f.teamName)).not.toBeNull();
-      expect(publish(CHILD)).not.toBeNull();
-      return Promise.resolve(result);
-    };
-    state.import.mockImplementationOnce(
-      importing({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' })
-    );
-    await f.importTeam();
-    expect(existsSync(record(f.teamName))).toBe(false);
-    expect(existsSync(record(CHILD))).toBe(false);
-    state.import.mockImplementationOnce(() => {
-      publish(f.teamName);
-      return Promise.reject(new Error('TEST-import-threw'));
-    });
-    await f.importTeam();
-    expect(existsSync(record(f.teamName))).toBe(false);
-    // An effect the Host may have received keeps the fences.
-    state.import.mockImplementationOnce(
-      importing({ ok: false, reason: 'unknown', outcome: 'unknown' })
-    );
-    await f.importTeam();
-    expect(existsSync(record(f.teamName))).toBe(true);
-    expect(existsSync(record(CHILD))).toBe(true);
-    // A record that existed before this import stays even if the import is refused.
-    state.import.mockImplementationOnce(() =>
-      Promise.resolve({ ok: false, reason: 'held', outcome: 'not-dispatched' })
-    );
-    await f.importTeam();
-    expect(existsSync(record(f.teamName))).toBe(true);
-    await f.owner.shutdown();
-  });
-
-  it('a refused direct import of a family child never withdraws the family import record', async () => {
-    const f = fixture();
-    mkdirSync(join(state.root, 'claude', 'teams', CHILD), { recursive: true });
-    const childEntered = deferred(),
-      familyPublished = deferred();
-    state.import.mockImplementation(async () => {
-      if (state.import.mock.calls.length === 1) {
-        // Direct child import under its own queue key starts first and is refused late.
-        childEntered.resolve();
-        await familyPublished.promise;
-        return { ok: false, reason: 'held', outcome: 'not-dispatched' };
-      }
-      // Family import under the parent key publishes the parent and child records meanwhile.
-      publish(f.teamName);
-      publish(CHILD);
-      familyPublished.resolve();
-      return { ok: true, selection: 'TEST-family' };
-    });
-    const child = f.importTeam(CHILD);
-    await childEntered.promise;
-    await f.importTeam();
-    await child;
-    expect(existsSync(record(f.teamName))).toBe(true);
-    expect(existsSync(record(CHILD))).toBe(true);
-    state.import.mockReset();
-    await f.owner.shutdown();
-  });
-
-  it('a family import that reused a child record keeps it after the creating child import is refused', async () => {
-    const f = fixture();
-    mkdirSync(join(state.root, 'claude', 'teams', CHILD), { recursive: true });
-    const childPublished = deferred(),
-      familyAccepted = deferred();
-    state.import.mockImplementation(async () => {
-      if (state.import.mock.calls.length === 1) {
-        // Direct child import creates the child record, then is refused after the family is accepted.
-        expect(publish(CHILD)).not.toBeNull();
-        childPublished.resolve();
-        await familyAccepted.promise;
-        return { ok: false, reason: 'held', outcome: 'not-dispatched' };
-      }
-      // Family import under the parent key re-verifies and relies on the same child record.
-      publish(f.teamName);
-      expect(publish(CHILD)).not.toBeNull();
-      return { ok: true, selection: 'TEST-family' };
-    });
-    const child = f.importTeam(CHILD);
-    await childPublished.promise;
-    await f.importTeam();
-    familyAccepted.resolve();
-    await child;
-    expect(existsSync(record(f.teamName))).toBe(true);
-    expect(existsSync(record(CHILD))).toBe(true);
-    state.import.mockReset();
-    await f.owner.shutdown();
-  });
-
-  it('withdraws a shared record only after every relying import was refused', async () => {
-    const f = fixture();
-    mkdirSync(join(state.root, 'claude', 'teams', CHILD), { recursive: true });
-    const childPublished = deferred(),
-      familyRefused = deferred();
-    state.import.mockImplementation(async () => {
-      if (state.import.mock.calls.length === 1) {
-        publish(CHILD);
-        childPublished.resolve();
-        await familyRefused.promise;
-        // The family import is done, but this operation still relies on the record.
-        expect(existsSync(record(CHILD))).toBe(true);
-        return { ok: false, reason: 'held', outcome: 'not-dispatched' };
-      }
-      publish(CHILD);
-      return { ok: false, reason: 'held', outcome: 'not-dispatched' };
-    });
-    const child = f.importTeam(CHILD);
-    await childPublished.promise;
-    await f.importTeam();
-    familyRefused.resolve();
-    await child;
-    expect(existsSync(record(CHILD))).toBe(false);
-    state.import.mockReset();
-    await f.owner.shutdown();
   });
 });

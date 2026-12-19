@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { importStoppedLegacyTeam } from '../../../src/features/agent-backend/main/application/importStoppedLegacyTeam';
 import { LegacyStoppedImportHold } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createStoppedImportDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createStoppedImportDiagnostic';
-import { readLegacyStoppedNativeCustody, rememberLegacyStoppedSourceBoundary } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
+import { rememberLegacyStoppedSourceBoundary } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { formatPersistentLogMessage } from '../../../src/main/utils/persistentAppLog';
 import { addLogSink, createLogger } from '../../../src/shared/utils/logger';
 
@@ -84,75 +84,36 @@ function fixture() {
 }
 
 describe('stopped import refusal diagnostics at the actual application boundary', () => {
-  it('copies finite original custody or delivery boundaries to a bounded TEST stream without changing the refusal or sink', async () => {
+  it('copies finite original delivery boundaries to a bounded TEST stream without changing the refusal or sink', async () => {
     const saved = process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS, chunks: string[] = [];
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { chunks.push(String(chunk)); return true; });
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     const getter = vi.fn(() => { throw new Error('PRIVATE-getter'); });
-    const facts = { launchAbsent: true, nativeIdentityEmpty: true,
-      originalReleasePresent: false, firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-entry-limit' };
-    const original = (emptyWorkSyncStage = facts.emptyWorkSyncStage) => {
-      const error = new LegacyStoppedImportHold('native-custody-unverified');
-      rememberLegacyStoppedSourceBoundary(error, 'native-release',
-        Object.defineProperty({ ...facts, emptyWorkSyncStage }, 'PRIVATE', { get: getter }));
-      return error;
-    };
-    const deliveryOriginal = (boundary: 'notification-facts' | 'delivery-outbox') => {
+    const deliveryOriginal = (boundary: 'notification-facts') => {
       const error = new LegacyStoppedImportHold('delivery-unknown');
       rememberLegacyStoppedSourceBoundary(error, boundary);
       Object.defineProperty(error, 'sourceBoundary', { get: getter });
       return error;
     };
-    const refuseOriginal = async () => {
-      const f = fixture(); prepared.mockRejectedValue(original());
-      expect(await importStoppedLegacyTeam(f.options))
-        .toEqual({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' });
-      expect(f.observeFailure).toHaveBeenCalledTimes(1);
-      expect(f.client.publish).not.toHaveBeenCalled(); expect(f.client.retry).not.toHaveBeenCalled();
-    };
-    const observation = { source: 'application', phase: 'prepare', category: 'native-custody-unverified',
-      outcome: 'not-dispatched', nativeCustody: facts };
     const marker = (value: unknown) => '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify(value) + '\n';
     try {
       delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
-      await refuseOriginal();
-      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = 'true';
       createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
-      await refuseOriginal(); expect(write).not.toHaveBeenCalled();
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
+      // A live-process hold carries no custody facts and is never copied.
       createStoppedImportDiagnostic('application', vi.fn())('prepare', new LegacyStoppedImportHold('native-custody-unverified'), 'not-dispatched');
-      createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'unknown');
       const unrelated = new LegacyStoppedImportHold('delivery-unknown');
       rememberLegacyStoppedSourceBoundary(unrelated, 'command-facts');
       const reused = deliveryOriginal('notification-facts');
-      rememberLegacyStoppedSourceBoundary(reused, 'delivery-outbox');
+      rememberLegacyStoppedSourceBoundary(reused, 'command-facts');
       for (const error of [new LegacyStoppedImportHold('delivery-unknown'), unrelated, reused])
         createStoppedImportDiagnostic('application', vi.fn())('prepare', error, 'not-dispatched');
-      createStoppedImportDiagnostic('application', vi.fn())('host-capture', deliveryOriginal('delivery-outbox'), 'not-dispatched');
-      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'unknown');
+      createStoppedImportDiagnostic('application', vi.fn())('host-capture', deliveryOriginal('notification-facts'), 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'unknown');
       expect(write).not.toHaveBeenCalled();
-      await refuseOriginal();
-      expect(chunks).toEqual([marker({ schemaVersion: 1, atMs: 1_700_000_000_000, observation })]);
-      const sink = vi.fn(value => { value.category = 'unknown'; value.PRIVATE = 'PRIVATE-sink'; });
-      const observe = createStoppedImportDiagnostic('application', sink);
-      observe('prepare', original(), 'not-dispatched', undefined, { boundary: 'source-describe' });
-      observe('prepare', original(), 'not-dispatched');
-      expect(sink).toHaveBeenCalledTimes(1);
-      expect(chunks[1]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000,
-        observation: { source: 'application', phase: 'prepare', category: 'native-custody-unverified',
-          outcome: 'not-dispatched', prepareBoundary: 'source-describe', nativeCustody: facts } }));
-      write.mockImplementationOnce(() => { throw new Error('PRIVATE-stream'); });
-      await refuseOriginal();
-      for (const emptyWorkSyncStage of ['work-sync-root-stat', 'work-sync-root-identity',
-        'work-sync-root-entries', 'work-sync-root-shape']) {
-        const count = chunks.length;
-        createStoppedImportDiagnostic('application', vi.fn())('prepare', original(emptyWorkSyncStage), 'not-dispatched');
-        expect(chunks).toHaveLength(count + 1);
-        expect(chunks[count]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000,
-          observation: { ...observation, nativeCustody: { ...facts, emptyWorkSyncStage } } }));
-      }
-      for (const sourceBoundary of ['notification-facts', 'delivery-outbox'] as const) {
+      for (const sourceBoundary of ['notification-facts'] as const) {
         const f = fixture(), count = chunks.length, error = deliveryOriginal(sourceBoundary);
         prepared.mockImplementationOnce(async (options: { observation: StoppedImportPrepareObservation }) => {
           options.observation.boundary = 'source-describe';
@@ -168,7 +129,7 @@ describe('stopped import refusal diagnostics at the actual application boundary'
         expect(chunks[count]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000, observation: delivery }));
       }
       for (let index = 0; index < 40; index++)
-        createStoppedImportDiagnostic('application', vi.fn())('prepare', original(), 'not-dispatched');
+        createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
       expect(write).toHaveBeenCalledTimes(33);
       expect(chunks.filter(line => line.includes('"truncated":true')))
         .toEqual([marker({ schemaVersion: 1, atMs: 1_700_000_000_000, truncated: true })]);
@@ -235,42 +196,6 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     ]);
     expect(f.client.publish).not.toHaveBeenCalled();
     expect(f.client.retry).not.toHaveBeenCalled();
-  });
-
-  it('keeps original custody facts immutable through the durable logger and drops reused-error evidence', async () => {
-    const f = fixture(), messages: string[] = [], original = new LegacyStoppedImportHold('native-custody-unverified');
-    let reads = 0;
-    const facts = { launchAbsent: true, nativeIdentityEmpty: true,
-      originalReleasePresent: false, firstBlockingArtifact: 'work-sync' };
-    Object.defineProperty(facts, 'PRIVATE-extra', { get() { reads++; throw new Error('PRIVATE'); } });
-    rememberLegacyStoppedSourceBoundary(original, 'native-release', facts);
-    facts.firstBlockingArtifact = 'PRIVATE-mutated';
-    prepared.mockRejectedValue(original);
-    const remove = addLogSink(entry => {
-      if (entry.namespace === 'StoppedTeamImport') messages.push(formatPersistentLogMessage(entry.args));
-    });
-    try {
-      expect(await importStoppedLegacyTeam({ ...f.options, observeFailure: observation =>
-        createLogger('StoppedTeamImport').diagnostic('Stopped Team import refusal', observation) }))
-        .toEqual({ ok: false, reason: 'native-custody-unverified', outcome: 'not-dispatched' });
-      expect(messages).toEqual(['Stopped Team import refusal ' + JSON.stringify({
-        source: 'application', phase: 'prepare', category: 'native-custody-unverified',
-        outcome: 'not-dispatched', nativeCustody: { launchAbsent: true, nativeIdentityEmpty: true,
-          originalReleasePresent: false, firstBlockingArtifact: 'work-sync' },
-      })]);
-      expect(messages.join()).not.toMatch(/PRIVATE|TEST-private/);
-      expect(f.client.publish).not.toHaveBeenCalled();
-      expect(f.client.retry).not.toHaveBeenCalled();
-      rememberLegacyStoppedSourceBoundary(original, 'native-release', facts);
-      expect(readLegacyStoppedNativeCustody(original)).toBeUndefined();
-      const malformed = new LegacyStoppedImportHold('native-custody-unverified');
-      rememberLegacyStoppedSourceBoundary(malformed, 'native-release',
-        Object.defineProperty({}, 'launchAbsent', { get() { reads++; return true; } }));
-      expect(readLegacyStoppedNativeCustody(malformed)).toBeUndefined();
-      expect(reads).toBe(0);
-      const observer = createStoppedImportDiagnostic('application', () => { throw new Error('PRIVATE-sink'); });
-      expect(() => observer('prepare', malformed, 'not-dispatched')).not.toThrow();
-    } finally { remove(); }
   });
 
   it('retains one closed prepare boundary through the original logger and persistent message formatter', async () => {

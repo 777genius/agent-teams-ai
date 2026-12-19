@@ -108,6 +108,8 @@ head, so for any other release commit run them with
 `test/workflows/intelMacLanePolicy.test.ts` fails if a PR workflow schedules an
 Intel job outside this policy or the release gate misses one of them.
 
+Before pushing any workflow change, run `node --test test/scripts/ciOptionalWorkflows.test.mts scripts/ci/*policy*.test.mts`, `pnpm vitest run test/workflows test/scripts` and `actionlint`: CI only runs the workflow contract tests inside the `plan` job, and a red `plan` skips every job that needs it.
+
 ## Run supersession
 
 Workflow concurrency decides which runs a newer run may cancel. Automatic check
@@ -209,3 +211,18 @@ already used by Host Emulated Acceptance: app stdout/stderr, the two durable
 log rotations and Runtime session JSON. No new read, RPC, replay or product
 behavior is introduced. Their later capture cannot prove atomic cleanup
 at the original failure; the real scenario remains unqualified.
+
+## Manual check first, long E2E lines second
+
+Before debugging a long Desktop E2E line (for example `Host OpenCode V1 and V2
+source selection Desktop`), check the product behavior by hand with `dev:mcp`
+in an isolated profile (own HOME/XDG/userData/tmp; on Hetzner under
+`/srv/workers/<name>`; never the real `~/.claude` or app data). A line that
+stays red only because of harness drift may be frozen with a note here and
+re-enabled once `dev:mcp` confirms the product works. Freezing a required job
+needs an explicit owner decision; do not disable it silently.
+
+Current note: the V1 source-selection line has had its harness repaired up to
+the final Stop/history steps. If it is still red after wave 6.6 and `dev:mcp`
+confirms Create, reply, Stop and history work, freeze it here and re-enable it
+when the harness is stable. Do not spend more than one agent pass on it.

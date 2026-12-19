@@ -390,9 +390,15 @@ export class PreparedOpenCodeConfigurationSource {
     const unchanged = () => managementValuesEqual(inputValue(raw), input) &&
       managementValuesEqual(descriptor, originalDescriptor) &&
       managementValuesEqual(expected ?? null, originalReference ?? null);
+    // captured.isCurrent() brackets its read of the original files with an owner check on both
+    // sides, so a separate owner check next to it would add nothing: only in-memory comparisons run
+    // between them. Both checks are physical on the first read of a verification pass; later reads
+    // in the same pass may share that pass's owner verdict (verificationPass.ts).
+    // isCurrent() turns every failure, including an error thrown by ownerCurrent itself or by a
+    // file read, into `false`, so stable() reports all of them as a configuration change.
     const stable = () => {
-      if (!ownerCurrent() || !unchanged() || !captured.isCurrent()) changed();
-      if (!ownerCurrent() || !unchanged()) changed();
+      if (!unchanged() || !captured.isCurrent()) changed();
+      if (!unchanged()) changed();
     };
     // assertPreparing is foreign: the closing check after it never joins an earlier observation.
     const current = () => {

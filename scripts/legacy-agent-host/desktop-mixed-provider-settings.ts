@@ -317,6 +317,9 @@ export async function createMixedProviderSettingsProof(options: {
     let stored = await assertPreferences(null);
     globalSha = stored[0]!.sha256!;
     await defaultId(ui, 'project', modelA);
+    // The view shows the new global default before the save settles: both default controls stay
+    // disabled while the save refreshes the OpenCode provider status. Wait for that explicitly.
+    await waitOpenCodeProjectScopeReady(ui, 'workspace');
     await choose(cdp, ui, 'project');
     await originalStep('project-test', ui,
       '[role="dialog"] [data-testid=' + JSON.stringify('runtime-provider-model-test-' + modelB) + ']',

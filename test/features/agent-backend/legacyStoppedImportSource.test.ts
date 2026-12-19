@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import fs, {
+import {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,10 +11,8 @@ import fs, {
   realpathSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -33,10 +31,7 @@ import {
   createLegacyStoppedTeamSource,
   LegacyStoppedImportHold,
 } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
-import {
-  readLegacyStoppedNativeCustody,
-  readLegacyStoppedSourceBoundary,
-} from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
+import { readLegacyStoppedSourceBoundary } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { prepareStoppedLegacyImport } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/prepareStoppedLegacyImport';
 import { ApplicationCommandRunner } from '../../../src/features/application-command-ledger';
 import { InternalStorageBackendSelector } from '../../../src/features/internal-storage/main/composition/InternalStorageBackendSelector';
@@ -63,11 +58,6 @@ import {
   captureLegacyNativeStop,
   readLegacyNativeStopRelease,
 } from '../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
-import {
-  type LegacyEmptyWorkSyncFailureStage,
-  readLegacyEmptyWorkSyncCensus,
-  readLegacyEmptyWorkSyncFailureStage,
-} from '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
 import { TeamBackupService } from '../../../src/main/services/team/TeamBackupService';
 import { TeamConfigReader } from '../../../src/main/services/team/TeamConfigReader';
 import { TeamDataService } from '../../../src/main/services/team/TeamDataService';
@@ -92,25 +82,6 @@ import type { ServiceContext } from '../../../src/main/services/infrastructure/S
 import type { ChildProcess } from 'node:child_process';
 
 const paths = vi.hoisted(() => ({ root: '/TEST-unconfigured-stopped-import' }));
-const workSyncCensus = vi.hoisted(() => ({ fail: undefined as (() => never) | undefined }));
-vi.mock(
-  '../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus',
-  async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import('../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus')
-      >();
-    return {
-      ...original,
-      readLegacyEmptyWorkSyncCensus: (
-        ...args: Parameters<typeof original.readLegacyEmptyWorkSyncCensus>
-      ) =>
-        workSyncCensus.fail
-          ? workSyncCensus.fail()
-          : original.readLegacyEmptyWorkSyncCensus(...args),
-    };
-  }
-);
 vi.mock('@main/utils/pathDecoder', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/utils/pathDecoder')>()),
   getClaudeBasePath: () => join(paths.root, 'claude'),
@@ -493,81 +464,24 @@ function writeEmptyCaughtUpWorkSync(f: ReturnType<typeof fixture>) {
   return { incarnation, journalPath, journal };
 }
 
-function seedEmptyWorkSyncReplica(f: ReturnType<typeof fixture>) {
-  const directory = join(f.team, '.member-work-sync');
-  const path = join(directory, 'sqlite-fallback-replica.json');
-  const value = {
-    schemaVersion: 1, state: 'clean', updatedAt: '2026-12-12T00:00:00.000Z',
-    snapshot: { statuses: [], reportIntents: [], outboxItems: [], metricEvents: [], filesToArchive: [] },
-  };
-  mkdirSync(directory);
-  writeFileSync(path, JSON.stringify(value));
-  return { directory, path, value };
-}
-
-async function expectEmptyWorkSyncHold(
-  f: ReturnType<typeof fixture>, emptyWorkSyncStage?: LegacyEmptyWorkSyncFailureStage
-) {
-  const error = await f.source.fenced(() => f.source.describe()).catch((caught: unknown) => caught);
-  expect(error).toMatchObject({ reason: 'native-custody-unverified' });
-  expect(readLegacyStoppedNativeCustody(error)).toEqual({
-    launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-    firstBlockingArtifact: 'work-sync',
-    ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }),
-  });
-}
-
-function inboxOnlyCrossTeamRow(fromTeam: string) {
-  return { messageId: 'TEST-original-message', fromTeam, fromMember: 'team-lead',
-    toTeam: 'test-recipient', toMember: 'team-lead', conversationId: 'TEST-original-conversation',
-    text: 'TEST delivered ordinary message', chainDepth: 0,
-    timestamp: '2026-12-13T00:00:00.000Z', runtimeDeliveryRequired: false };
+function sentCrossTeamRow(fromTeam: string) {
+  return { messageId: 'TEST-message', fromTeam, fromMember: 'team-lead', toTeam: 'test-recipient',
+    toMember: 'team-lead', text: 'TEST message', chainDepth: 0, timestamp: '2026-12-13T00:00:00.000Z' };
 }
 
 describe('actual legacy source owners and existing fences', () => {
-  it('archives explicit inbox-only CrossTeam history unchanged while retaining ambiguous and required delivery HOLD', async () => {
-    const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = inboxOnlyCrossTeamRow(f.teamName);
-    const contents = JSON.stringify([row], null, 2);
-    writeFileSync(file, contents);
-    const snapshot = await exportStoppedTeam(f.source);
-    const archived = snapshot.files.find(entry => entry.category === 'team' && entry.path === 'sent-cross-team.json');
-    expect(archived?.disposition).toBe('archive');
-    expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(contents);
-    expect(readFileSync(file, 'utf8')).toBe(contents);
-    const legacy: Record<string, unknown> = { ...row };
-    delete legacy.runtimeDeliveryRequired;
-    for (const rows of [[legacy], [{ ...row, runtimeDeliveryRequired: true }],
-      [{ ...row, runtimeDeliveryRequired: true, runtimeDeliveryAcceptedAt: row.timestamp }],
-      [{ ...row, runtimeDeliveryAcceptedAt: row.timestamp }], [{ ...row, runtimeDeliveryRequired: 'false' }],
-      [{ ...row, fromTeam: 'foreign-team' }], [{ ...row, authorityFingerprint: 'a'.repeat(64) }],
-      [{ ...row, unknownDebt: true }], [{ runtimeDeliveryRequired: false }], [row, legacy]]) {
-      const before = JSON.stringify(rows);
-      writeFileSync(file, before);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'delivery-unknown' });
-      await expect(exportStoppedTeam(f.source)).rejects.toMatchObject({ code: 'hold' });
-      expect(readFileSync(file, 'utf8')).toBe(before);
+  it('archives sent CrossTeam history of a stopped Team unchanged whatever its rows hold', async () => {
+    const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = sentCrossTeamRow(f.teamName);
+    // Released versions did not record delivery; nothing is in flight once the Team stopped.
+    for (const rows of [[row], [{ ...row, fromTeam: 'foreign-team', unknownField: true }], { not: 'a list' }]) {
+      const contents = JSON.stringify(rows, null, 2);
+      writeFileSync(file, contents);
+      const snapshot = await exportStoppedTeam(f.source);
+      const archived = snapshot.files.find(entry => entry.category === 'team' && entry.path === 'sent-cross-team.json');
+      expect(archived?.disposition).toBe('archive');
+      expect(Buffer.from(archived!.base64!, 'base64').toString('utf8')).toBe(contents);
+      expect(readFileSync(file, 'utf8')).toBe(contents);
     }
-  });
-
-  it('retains source revalidation when inbox history becomes runtime-required during the original export', async () => {
-    const f = fixture(), file = join(f.team, 'sent-cross-team.json'), row = inboxOnlyCrossTeamRow(f.teamName);
-    writeFileSync(file, JSON.stringify([row]));
-    const original = f.source.describe.bind(f.source);
-    let changed = false;
-    const describe = vi.spyOn(f.source, 'describe').mockImplementation(async () => {
-      const header = await original();
-      if (!changed) {
-        changed = true;
-        writeFileSync(file, JSON.stringify([{ ...row, runtimeDeliveryRequired: true }]));
-      }
-      return header;
-    });
-    try {
-      await expect(exportStoppedTeam(f.source)).rejects.toMatchObject({ code: 'hold' });
-      expect(describe).toHaveBeenCalledTimes(2);
-      expect(changed).toBe(true);
-      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([{ ...row, runtimeDeliveryRequired: true }]);
-    } finally { describe.mockRestore(); }
   });
 
   it('preserves never-launched source admission after an ordinary empty WorkSync metrics read', async () => {
@@ -676,153 +590,6 @@ describe('actual legacy source owners and existing fences', () => {
       expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
     } finally {
       core.close();
-    }
-  });
-
-  it('keeps malformed, bound, dirty and nonempty WorkSync replicas held', async () => {
-    const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
-    for (const value of [
-      null, '{', ' '.repeat(1024 * 1024 + 1),
-      { ...replica.value, schemaVersion: 2 },
-      { ...replica.value, state: 'dirty' },
-      { ...replica.value, updatedAt: 'invalid' },
-      { ...replica.value, incarnation: 'TEST-owned-incarnation' },
-      { ...replica.value, candidate: {} },
-      { ...replica.value, reportToken: 'TEST-owned-token' },
-      { ...replica.value, snapshot: { ...replica.value.snapshot, unknown: [] } },
-      ...Object.keys(replica.value.snapshot).map((key) => ({
-        ...replica.value, snapshot: { ...replica.value.snapshot, [key]: [{}] },
-      })),
-    ]) {
-      writeFileSync(replica.path, typeof value === 'string' ? value : JSON.stringify(value));
-      await expectEmptyWorkSyncHold(f,
-        typeof value === 'string' && value.length > 1024 * 1024 ? 'replica-read' : 'replica-record');
-    }
-  });
-
-  it('keeps foreign WorkSync entries, nested journals and physical aliases held', async () => {
-    for (const kind of ['extra-file', 'empty-root', 'wrong-name', 'root-file', 'prefix', 'nested', 'hard-link', 'directory-link', 'member-link'] as const) {
-      const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
-      if (kind === 'extra-file') writeFileSync(join(replica.directory, 'report-token-secret.json'), '{}');
-      if (kind === 'empty-root') rmSync(replica.path);
-      if (kind === 'wrong-name') renameSync(replica.path, join(replica.directory, 'TEST-other-replica'));
-      if (kind === 'root-file') {
-        rmSync(replica.directory, { recursive: true });
-        writeFileSync(replica.directory, '{}');
-      }
-      if (kind === 'prefix') renameSync(replica.directory, `${replica.directory}-other`);
-      if (kind === 'nested') mkdirSync(join(f.team, 'members/team-lead/.member-work-sync-extra'), { recursive: true });
-      if (kind === 'hard-link') fs.linkSync(replica.path, join(f.root, 'TEST-other-link'));
-      if (kind === 'directory-link') {
-        const retained = join(f.root, 'TEST-retained-replica');
-        renameSync(replica.directory, retained);
-        fs.symlinkSync(retained, replica.directory, 'junction');
-      }
-      if (kind === 'member-link') {
-        mkdirSync(join(f.team, 'members'));
-        fs.symlinkSync(replica.directory, join(f.team, 'members/team-lead'), 'junction');
-      }
-      await expectEmptyWorkSyncHold(f, {
-        'extra-file': 'work-sync-root-excess', 'empty-root': 'work-sync-root-empty',
-        'wrong-name': 'work-sync-root-name', 'root-file': 'work-sync-root-directory',
-        prefix: undefined, nested: 'member-tree', 'hard-link': 'replica-read',
-        'directory-link': 'work-sync-root-directory', 'member-link': 'member-tree',
-      }[kind] as LegacyEmptyWorkSyncFailureStage | undefined);
-    }
-    const f = fixture();
-    seedEmptyWorkSyncReplica(f);
-    expect(() => readLegacyEmptyWorkSyncCensus(`${f.team}/.`)).toThrow();
-  });
-
-  it.each(['team-path', 'work-sync-root-lstat', 'work-sync-root-canonical', 'work-sync-root-readdir'] as const)(
-    'records a frozen original %s census error without replacing it and leaves reuse unclassified',
-    (stage) => {
-      const f = fixture();
-      seedEmptyWorkSyncReplica(f);
-      const original = Object.freeze(new Error('TEST-private-original'));
-      const ownKeys = Reflect.ownKeys(original), originalRealpath = fs.realpathSync;
-      const realpath = vi.spyOn(fs, 'realpathSync'), stat = vi.spyOn(fs, 'lstatSync'),
-        entries = vi.spyOn(fs, 'readdirSync');
-      const fail = () => { throw original; };
-      const capture = () => {
-        if (stage === 'team-path') realpath.mockImplementationOnce(fail);
-        else if (stage === 'work-sync-root-lstat') stat.mockImplementationOnce(fail);
-        else if (stage === 'work-sync-root-canonical')
-          realpath.mockImplementationOnce(() => originalRealpath(f.team)).mockImplementationOnce(fail);
-        else entries.mockImplementationOnce(fail);
-        try { return readLegacyEmptyWorkSyncCensus(f.team); } catch (error) { return error; }
-      };
-      syncBuiltinESMExports();
-      try {
-        const first = capture();
-        expect(first).toBe(original);
-        expect(readLegacyEmptyWorkSyncFailureStage(first)).toBe(stage);
-        expect(capture()).toBe(original);
-        expect(readLegacyEmptyWorkSyncFailureStage(first)).toBeUndefined();
-        expect(readLegacyEmptyWorkSyncFailureStage(new Error('TEST-private-original'))).toBeUndefined();
-        expect(readLegacyEmptyWorkSyncFailureStage('TEST-private-original')).toBeUndefined();
-        expect(Reflect.ownKeys(original)).toEqual(ownKeys);
-        expect(original.message).toBe('TEST-private-original');
-        expect(realpath).toHaveBeenCalledTimes(stage === 'team-path' || stage === 'work-sync-root-lstat' ? 2 : 4);
-        expect(stat).toHaveBeenCalledTimes(stage === 'team-path' ? 0 : 2);
-        expect(entries).toHaveBeenCalledTimes(stage === 'work-sync-root-readdir' ? 2 : 0);
-      } finally {
-        realpath.mockRestore(); stat.mockRestore(); entries.mockRestore();
-        syncBuiltinESMExports();
-      }
-    }
-  );
-
-  it('refuses replacement of an empty WorkSync file during its original bounded read', async () => {
-    const f = fixture(), replica = seedEmptyWorkSyncReplica(f), originalOpen = fs.openSync;
-    const bytes = readFileSync(replica.path);
-    let replaced = false;
-    const open = vi.spyOn(fs, 'openSync').mockImplementation((...args: Parameters<typeof originalOpen>) => {
-      const fd = originalOpen(...args);
-      if (args[0] === replica.path && !replaced) {
-        replaced = true;
-        renameSync(replica.path, join(f.root, 'TEST-original-replica'));
-        writeFileSync(replica.path, bytes);
-      }
-      return fd;
-    });
-    syncBuiltinESMExports();
-    try {
-      await expectEmptyWorkSyncHold(f, 'replica-read');
-      expect(replaced).toBe(true);
-      expect(readFileSync(replica.path)).toEqual(bytes);
-    } finally {
-      open.mockRestore();
-      syncBuiltinESMExports();
-    }
-  });
-
-  it('binds empty WorkSync content and physical ownership across the original export descriptions', async () => {
-    for (const kind of ['content', 'file', 'directory'] as const) {
-      const f = fixture(), replica = seedEmptyWorkSyncReplica(f);
-      const original = f.source.describe.bind(f.source), revisions: string[] = [];
-      const bytes = readFileSync(replica.path);
-      const describe = vi.spyOn(f.source, 'describe').mockImplementation(async () => {
-        const header = await original();
-        revisions.push(header.sourceRevision);
-        if (revisions.length === 1) {
-          if (kind === 'content') {
-            writeFileSync(replica.path, JSON.stringify({ ...replica.value, updatedAt: '2026-12-12T00:00:00.001Z' }));
-          } else {
-            renameSync(kind === 'file' ? replica.path : replica.directory, join(f.root, 'TEST-original-replica'));
-            if (kind === 'directory') mkdirSync(replica.directory);
-            writeFileSync(replica.path, bytes);
-          }
-        }
-        return header;
-      });
-      try {
-        await expect(exportStoppedTeam(f.source)).rejects.toMatchObject({ code: 'hold' });
-        expect(describe).toHaveBeenCalledTimes(2);
-        expect(revisions[1]).not.toBe(revisions[0]);
-      } finally {
-        describe.mockRestore();
-      }
     }
   });
 
@@ -954,7 +721,7 @@ describe('actual legacy source owners and existing fences', () => {
     } finally { read.mockRestore(); await f.dispose(); }
   });
 
-  it('keeps explicit refresh persistence and its existing import HOLD while ignoring later automatic events', async () => {
+  it('keeps explicit refresh persistence importable as it is while ignoring later automatic events', async () => {
     const f = await automaticWorkSyncFixture();
     try {
       const stored = await f.feature.refreshStatus({ teamName: f.teamName, memberName: 'alice' });
@@ -964,8 +731,9 @@ describe('actual legacy source owners and existing fences', () => {
       f.notify();
       await f.drain();
       expect(workSyncInputSnapshot(f.team)).toEqual(before);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
+      // Stored WorkSync state of a stopped Team is data, not custody (owner decision 2026-12-18).
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        sourceTeamName: f.teamName,
       });
       expect(workSyncInputSnapshot(f.team)).toEqual(before);
     } finally { await f.dispose(); }
@@ -1028,12 +796,10 @@ describe('actual legacy source owners and existing fences', () => {
       expect(issue).not.toHaveBeenCalled();
       expect(reconcile).not.toHaveBeenCalled();
       expect(snapshot(f.team)).toEqual(persisted);
-      const held = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
-      expect(held).toBeInstanceOf(LegacyStoppedImportHold);
-      expect(readLegacyStoppedNativeCustody(held)).toEqual({
-        launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-        firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-excess',
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        sourceTeamName: f.teamName,
       });
+      expect(snapshot(f.team)).toEqual(persisted);
       expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
     } finally {
       issue.mockRestore(); reconcile.mockRestore();
@@ -1042,7 +808,7 @@ describe('actual legacy source owners and existing fences', () => {
     }
   });
 
-  it('retains stopped-import HOLD after a real inactive Main SQLite refresh', async () => {
+  it('imports a stopped Team as it is after a real inactive Main SQLite refresh', async () => {
     const f = fixture();
     const storePaths = new MemberWorkSyncStorePaths(join(f.root, 'claude/teams'));
     const core = new InternalStorageWorkerCore({
@@ -1119,11 +885,8 @@ describe('actual legacy source owners and existing fences', () => {
         expect(audit).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'team_inactive' })]));
         // The real Main fence has drained its gate, queue and audit before these immutable read observations.
         const before = snapshot(f.team);
-        const held = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
-        expect(held).toBeInstanceOf(LegacyStoppedImportHold);
-        expect(readLegacyStoppedNativeCustody(held)).toEqual({
-          launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
-          firstBlockingArtifact: 'work-sync', emptyWorkSyncStage: 'work-sync-root-excess',
+        await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+          sourceTeamName: f.teamName,
         });
         expect(snapshot(f.team)).toEqual(before);
         expect(await gateway.listTeamSnapshot(f.teamName)).toEqual(primary);
@@ -1140,67 +903,137 @@ describe('actual legacy source owners and existing fences', () => {
     }
   });
 
-  it('retains the actual native-custody guard facts without another census or staging', async () => {
-    for (const kind of ['launch', 'identity', 'work-sync', 'other-native'] as const) {
-      const f = fixture(), targetRoot = join(f.root, 'TEST-diagnostic-target');
-      mkdirSync(targetRoot);
-      if (kind === 'launch') writeFileSync(join(f.team, 'launch-state.json'), '{');
-      if (kind === 'identity') {
-        const path = join(f.team, 'config.json');
-        writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')),
-          leadSessionId: 'TEST-private-original-native' }));
-      }
-      if (kind === 'work-sync') {
-        mkdirSync(join(f.team, '.member-work-sync'));
-        writeFileSync(join(f.team, '.member-work-sync', 'metrics.json'), '{"TEST-private":true}');
-      }
-      if (kind === 'other-native') writeFileSync(join(f.team, 'runtime-TEST-private.json'), '{}');
-      const before = readFileSync(join(f.team, 'config.json'), 'utf8');
-      const census = vi.spyOn(fs, 'readdirSync'), stage = vi.spyOn(FileStoppedSnapshotResolver.prototype, 'stage');
-      let guardStart = 0;
-      const originalLaunchRead = f.owners.launch.readResult.bind(f.owners.launch);
-      const launchRead = vi.spyOn(f.owners.launch, 'readResult').mockImplementation(async teamName => {
-        const result = await originalLaunchRead(teamName);
-        guardStart = census.mock.calls.length;
-        return result;
-      });
-      syncBuiltinESMExports();
-      try {
-        const error = await prepareStoppedLegacyImport({
-          source: captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true),
-          owners: f.owners,
-          target: { root: targetRoot, ownerId: 'TEST-host', profileId: 'TEST-profile',
-            principalId: 'TEST-human', contextIds: ['TEST-context'], assertCurrent() {} },
-          destinationTeamName: f.teamName,
-        }).catch((error: unknown) => error);
-        expect(error).toBeInstanceOf(LegacyStoppedImportHold);
-        expect(error).toMatchObject({ reason: 'native-custody-unverified', message: 'native-custody-unverified' });
-        const facts = readLegacyStoppedNativeCustody(error);
-        expect(facts).toEqual({
-          launchAbsent: kind !== 'launch', nativeIdentityEmpty: kind !== 'identity',
-          originalReleasePresent: false,
-          firstBlockingArtifact: kind === 'work-sync' || kind === 'other-native' ? kind : 'not-read',
-          ...(kind === 'work-sync' ? { emptyWorkSyncStage: 'work-sync-root-name' } : {}),
-        });
-        expect(Object.isFrozen(facts)).toBe(true);
-        expect(Object.hasOwn(error as object, 'nativeCustody')).toBe(false);
-        expect(JSON.stringify(facts)).not.toMatch(/TEST-|private|test-source/);
-        expect(launchRead).toHaveBeenCalledOnce();
-        expect(census.mock.calls.slice(guardStart).filter(([path]) => path === f.team)).toHaveLength(
-          kind === 'work-sync' || kind === 'other-native' ? 1 : 0
-        );
-        expect(census.mock.calls.slice(guardStart).filter(([path]) =>
-          path === join(f.team, '.member-work-sync'))).toHaveLength(kind === 'work-sync' ? 1 : 0);
-        expect(stage).not.toHaveBeenCalled();
-        expect(readdirSync(targetRoot)).toEqual([]);
-        expect(readFileSync(join(f.team, 'config.json'), 'utf8')).toBe(before);
-      } finally {
-        launchRead.mockRestore();
-        stage.mockRestore();
-        census.mockRestore();
-        syncBuiltinESMExports();
-      }
+  // Owner decision 2026-12-18: an existing Team of an earlier version imports as it is.
+  it('imports an old stopped Team without stop marker, metadata or tasks as it is, without rewriting it', async () => {
+    const f = fixture();
+    // The shape earlier versions leave: config only, a last launch snapshot, retained
+    // native lead identity, non-empty WorkSync, a pre-SQLite journal backup, no tasks.
+    rmSync(join(f.team, 'team.meta.json'));
+    rmSync(join(f.team, 'members.meta.json'));
+    rmSync(join(f.root, 'claude/tasks', f.teamName), { recursive: true });
+    const files: Record<string, string> = {
+      'config.json': JSON.stringify({
+        name: f.teamName,
+        projectPath: '/TEST/workspace',
+        leadSessionId: 'TEST-old-lead-session',
+        members: [
+          { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model' },
+          { name: 'alice', agentType: 'teammate', model: 'TEST-model', agentId: 'alice@test-source' },
+        ],
+      }),
+      'launch-state.json': JSON.stringify({ version: 1, teamName: f.teamName, state: 'active' }),
+      '.member-work-sync/metrics.json': '{"TEST":true}',
+      'comment-notification-journal.json.pre-sqlite': '{"TEST":true}',
+    };
+    mkdirSync(join(f.team, '.member-work-sync'));
+    for (const [name, contents] of Object.entries(files)) writeFileSync(join(f.team, name), contents);
+    expect(existsSync(join(f.team, 'launch-stopped.json'))).toBe(false);
+
+    const snapshot = await exportStoppedTeam(f.source);
+    expect(snapshot.header.members.map((member) => member.name)).toEqual(['team-lead', 'alice']);
+    expect(snapshot.header.savedSettings.cwd).toBe('/TEST/workspace');
+    expect(snapshot.header.gaps).toContainEqual({
+      category: 'tasks',
+      resourceId: 'root',
+      reason: 'already-missing',
+    });
+    const destination = join(f.root, 'TEST-destination');
+    mkdirSync(destination);
+    const receipt = new FileStoppedTeamImport({
+      root: destination,
+      ownerId: 'TEST-host',
+      profileId: 'TEST-profile',
+      principalId: 'TEST-human',
+      contextIds: ['TEST-context'],
+      assertWriter() {},
+      existingRecords: () => [],
+      bindOrigin() {},
+      validateConfiguration() {},
+      attach() {},
+    }).import(
+      'TEST-import-old-team',
+      {
+        contextId: 'TEST-context',
+        sourceId: 'TEST-source-identity',
+        snapshotDigest: snapshot.digest,
+        teamName: 'TEST-imported',
+      },
+      snapshot
+    );
+    expect(receipt.phase).toBe('published');
+    // Source data is only read: the legacy Team stays byte-for-byte as it was.
+    for (const [name, contents] of Object.entries(files))
+      expect(readFileSync(join(f.team, name), 'utf8')).toBe(contents);
+    expect(readdirSync(f.team).sort()).toEqual(
+      ['.member-work-sync', 'comment-notification-journal.json.pre-sqlite', 'config.json', 'launch-state.json'].sort()
+    );
+  });
+
+  it('imports task attachments the controller stored inside the team directory', async () => {
+    const f = fixture();
+    const stored = join(f.team, 'task-attachments', 'TEST-task', 'TEST-att--notes.txt');
+    // A .json attachment is opaque user bytes: kept exactly, even when it is not valid JSON.
+    const raw = join(f.team, 'task-attachments', 'TEST-task', 'TEST-raw--data.json');
+    const rawBytes = '{ "TEST": [1,\n  2 ';
+    mkdirSync(join(stored, '..'), { recursive: true });
+    writeFileSync(stored, 'TEST attachment bytes');
+    writeFileSync(raw, rawBytes);
+    const attachment = { id: 'TEST-att', filename: 'notes.txt', mimeType: 'text/plain', size: 21,
+      addedAt: '2026-10-01T00:00:00.000Z', filePath: stored };
+    const rawAttachment = { id: 'TEST-raw', filename: 'data.json', mimeType: 'application/json',
+      size: Buffer.byteLength(rawBytes), addedAt: '2026-10-01T00:00:00.000Z', filePath: raw };
+    writeFileSync(join(f.root, 'claude/tasks', f.teamName, 'TEST-task.json'), JSON.stringify({
+      id: 'TEST-task', subject: 'TEST', status: 'pending', attachments: [attachment, rawAttachment] }));
+    const snapshot = await exportStoppedTeam(f.source);
+    expect(snapshot.blobs).toEqual([{ originalPath: stored, category: 'team',
+      path: 'task-attachments/TEST-task/TEST-att--notes.txt' }, { originalPath: raw, category: 'team',
+      path: 'task-attachments/TEST-task/TEST-raw--data.json' }]);
+    expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
+    const destination = join(f.root, 'TEST-destination');
+    mkdirSync(destination);
+    const host = new FileStoppedTeamImport({
+      root: destination, ownerId: 'TEST-host', profileId: 'TEST-profile', principalId: 'TEST-human',
+      contextIds: ['TEST-context'], assertWriter() {}, existingRecords: () => [], bindOrigin() {},
+      validateConfiguration() {}, attach() {},
+    });
+    const receipt = host.import('TEST-import-team-attachment', { contextId: 'TEST-context',
+      sourceId: 'TEST-source-identity', snapshotDigest: snapshot.digest, teamName: 'TEST-imported' }, snapshot);
+    expect(receipt.phase).toBe('published');
+    const task = JSON.parse(readFileSync(join(destination, 'tasks/TEST-imported/TEST-task.json'), 'utf8'));
+    const imported = task.attachments[0].filePath as string;
+    expect(imported).toBe(join(destination,
+      'teams/TEST-imported/.host-owner/import/blobs/team/task-attachments/TEST-task/TEST-att--notes.txt'));
+    expect(readFileSync(imported, 'utf8')).toBe('TEST attachment bytes');
+    expect(readFileSync(task.attachments[1].filePath, 'utf8')).toBe(rawBytes);
+    expect(readFileSync(stored, 'utf8')).toBe('TEST attachment bytes');
+    expect(readFileSync(raw, 'utf8')).toBe(rawBytes);
+    // Host serves both in-team attachments byte-for-byte.
+    for (const [attachmentId, bytes] of [['TEST-att', 'TEST attachment bytes'], ['TEST-raw', rawBytes]]) {
+      const read = host.readTaskAttachment(receipt.record.teamId, task, {
+        taskId: 'TEST-task', attachmentId, offset: 0 }) as { base64: string } | null;
+      expect(Buffer.from(read!.base64, 'base64').toString('utf8')).toBe(bytes);
     }
+  });
+
+  it('holds a Team whose process is still alive and imports it once the process exits', async () => {
+    const f = fixture();
+    const child = spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName, '--agent-id', 'TEST'],
+      { stdio: 'ignore' }
+    );
+    try {
+      await once(child, 'spawn');
+      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+    } finally {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    }
+    await expect(exportStoppedTeam(f.source)).resolves.toMatchObject({
+      header: { sourceTeamName: f.teamName },
+    });
   });
 
   it('distinguishes original unreadable source boundaries without changing refusal or saved bytes', async () => {
@@ -1355,7 +1188,7 @@ describe('actual legacy source owners and existing fences', () => {
     }
   );
   it.each([false, true])(
-    'exports retained native IDs only after original release, with empty caught-up WorkSync=%s',
+    'exports retained native IDs of a stopped Team with or without its Stop release, with empty caught-up WorkSync=%s',
     async (withWorkSync) => {
       const f = fixture();
       const workSync = withWorkSync ? writeEmptyCaughtUpWorkSync(f) : null;
@@ -1428,9 +1261,8 @@ describe('actual legacy source owners and existing fences', () => {
         fence !== null
       )!;
       expect(captured).not.toBeNull();
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
-      });
+      // No process of the Team is alive, so the branded release is not needed to import it.
+      await expect(f.source.describe()).resolves.toMatchObject({ sourceTeamName: f.teamName });
       recordVerifiedCliProcessRelease(child, [identity]);
       if (fence) expect(captured.complete(fence.assertDrained)).toBeNull();
       await fence?.drain();
@@ -1500,9 +1332,7 @@ describe('actual legacy source owners and existing fences', () => {
         ...config,
         leadSessionId: 'TEST-foreign-session',
       });
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
-      });
+      await expect(f.source.describe()).resolves.toMatchObject({ sourceTeamName: f.teamName });
     }
   );
 
@@ -1542,7 +1372,7 @@ describe('actual legacy source owners and existing fences', () => {
     const f = await savedProjectFamilyFixture();
     const historySource = f.options.family.entries.at(-1)!.source;
     const historyPath = join(historySource.roots.find(root => root.category === 'team')!.path, 'sent-cross-team.json');
-    const history = JSON.stringify([inboxOnlyCrossTeamRow(historySource.teamName)], null, 2);
+    const history = JSON.stringify([sentCrossTeamRow(historySource.teamName)], null, 2);
     writeFileSync(historyPath, history);
     const request = await prepareStoppedLegacyImport(f.options);
     expect(request.family).toEqual(
@@ -1693,7 +1523,7 @@ describe('actual legacy source owners and existing fences', () => {
     } finally { stage.mockRestore(); }
   });
 
-  it('refuses one retained native child before staging any member of the saved project family', async () => {
+  it('prepares a saved project family with a retained native child as it is', async () => {
     const f = await savedProjectFamilyFixture();
     const child = f.options.family.entries[1]!.source;
     const team = child.roots.find((root) => root.category === 'team')!.path;
@@ -1705,19 +1535,10 @@ describe('actual legacy source owners and existing fences', () => {
       members: [{ name: 'team-lead', agentType: 'team-lead' }],
     });
     writeFileSync(path, retained);
-    const stage = vi.spyOn(FileStoppedSnapshotResolver.prototype, 'stage');
-    try {
-      await expect(prepareStoppedLegacyImport(f.options)).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
-      });
-      expect(stage).not.toHaveBeenCalled();
-      expect(readdirSync(f.options.target.root)).toEqual([]);
-      expect(readFileSync(path, 'utf8')).toBe(retained);
-      expect(readLegacyNativeStopRelease(team, child.teamName)).toBeNull();
-      for (const [file, contents] of f.unchanged) expect(readFileSync(file, 'utf8')).toBe(contents);
-    } finally {
-      stage.mockRestore();
-    }
+    await expect(prepareStoppedLegacyImport(f.options)).resolves.toBeDefined();
+    expect(readFileSync(path, 'utf8')).toBe(retained);
+    expect(readLegacyNativeStopRelease(team, child.teamName)).toBeNull();
+    for (const [file, contents] of f.unchanged) expect(readFileSync(file, 'utf8')).toBe(contents);
   });
 
   it('refuses a saved project family revoked during the original asynchronous owner read before staging', async () => {
@@ -1750,7 +1571,7 @@ describe('actual legacy source owners and existing fences', () => {
     }
   });
 
-  it('accepts only exact roster-bound product agent keys and holds physical or foreign identities', async () => {
+  it('accepts product agent keys and retained or foreign native identities of a stopped Team', async () => {
     const f = fixture();
     const config = {
       name: f.teamName,
@@ -1765,9 +1586,7 @@ describe('actual legacy source owners and existing fences', () => {
       { extra: { agentId: `team-lead@${f.teamName}` } },
     ]) {
       writeFileSync(join(f.team, 'config.json'), JSON.stringify({ ...config, ...fields }));
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
-      });
+      await expect(f.source.describe()).resolves.toMatchObject({ sourceTeamName: f.teamName });
     }
   });
   it('rejects duplicate product member names in either metadata or configured roster', () => {
@@ -1784,7 +1603,7 @@ describe('actual legacy source owners and existing fences', () => {
       })
     ).toBe(false);
   });
-  it('holds malformed or native-bearing no-config draft records', async () => {
+  it('holds malformed but imports native-bearing no-config draft records', async () => {
     const f = fixture();
     rmSync(join(f.team, 'config.json'));
     for (const members of [
@@ -1792,12 +1611,12 @@ describe('actual legacy source owners and existing fences', () => {
       [{ name: 'alice', sessionId: 'TEST-native' }],
     ]) {
       writeFileSync(join(f.team, 'members.meta.json'), JSON.stringify({ version: 1, members }));
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason: members[0]!.name === 'alice' ? 'native-custody-unverified' : 'source-unreadable',
-      });
+      if (members[0]!.name === 'alice')
+        await expect(f.source.describe()).resolves.toMatchObject({ sourceKind: 'saved-draft' });
+      else await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
     }
   });
-  it('retained lead/history native identity and private raw configuration never qualify as empty custody', async () => {
+  it('imports retained lead/history native identity but never private raw configuration', async () => {
     const f = fixture(),
       path = join(f.team, 'config.json'),
       original = JSON.parse(readFileSync(path, 'utf8'));
@@ -1809,12 +1628,11 @@ describe('actual legacy source owners and existing fences', () => {
       { env: { TEST_API_KEY: 'TEST-DUMMY' } },
     ]) {
       writeFileSync(path, JSON.stringify({ ...original, ...fields }));
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason:
-          'credentials' in fields || 'env' in fields
-            ? 'source-unreadable'
-            : 'native-custody-unverified',
-      });
+      if (!('credentials' in fields || 'env' in fields)) {
+        await expect(f.source.describe()).resolves.toMatchObject({ sourceTeamName: f.teamName });
+        continue;
+      }
+      await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
       const current = captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true);
       await expect(
         prepareStoppedLegacyImport({
@@ -1830,12 +1648,7 @@ describe('actual legacy source owners and existing fences', () => {
           },
           destinationTeamName: f.teamName,
         })
-      ).rejects.toMatchObject({
-        reason:
-          'credentials' in fields || 'env' in fields
-            ? 'source-unreadable'
-            : 'native-custody-unverified',
-      });
+      ).rejects.toMatchObject({ reason: 'source-unreadable' });
     }
   });
   it.each([
@@ -1879,16 +1692,7 @@ describe('actual legacy source owners and existing fences', () => {
       if (boundary === 'source-construction') source.roots = [];
       if (boundary === 'snapshot-export')
         source.roots = source.roots.filter((root) => root.category !== 'tasks');
-      if (boundary === 'source-describe') {
-        const path = join(f.team, 'config.json');
-        writeFileSync(
-          path,
-          JSON.stringify({
-            ...JSON.parse(readFileSync(path, 'utf8')),
-            leadSessionId: 'TEST-retained-native',
-          })
-        );
-      }
+      if (boundary === 'source-describe') writeFileSync(join(f.team, 'members.meta.json'), '{');
       if (boundary === 'source-fence-before-callback' || boundary === 'final-source-guard') {
         owners = {
           ...owners,
@@ -1921,7 +1725,7 @@ describe('actual legacy source owners and existing fences', () => {
       if (boundary === 'initial-target-guard' || boundary === 'final-target-guard')
         expect(error).toBe(original);
       else if (boundary === 'source-describe')
-        expect(error).toMatchObject({ reason: 'native-custody-unverified' });
+        expect(error).toMatchObject({ reason: 'source-unreadable' });
       else if (boundary === 'source-construction')
         expect(error).toMatchObject({ reason: 'source-unreadable' });
       else if (boundary === 'initial-source-guard' || boundary === 'final-source-guard')
@@ -2079,7 +1883,7 @@ describe('actual legacy source owners and existing fences', () => {
     unknown.data.setTaskBoardCommandFacade(null);
     await expect(unknown.source.describe()).rejects.toMatchObject({ reason: 'command-unknown' });
   });
-  it('cold native identity, stopped-display marker, unreadable launch and corrupt saved metadata remain HOLD', async () => {
+  it('imports retained native identity, an old stop marker or unreadable launch state, but holds corrupt saved metadata', async () => {
     for (const state of ['identity', 'stopped', 'unreadable', 'corrupt']) {
       const f = fixture();
       if (state === 'identity')
@@ -2096,8 +1900,10 @@ describe('actual legacy source owners and existing fences', () => {
           JSON.stringify({ version: 1, teamName: f.teamName, stoppedAt: '2026-10-23' })
         );
       if (state === 'unreadable') writeFileSync(join(f.team, 'launch-state.json'), '{');
-      if (state === 'corrupt') writeFileSync(join(f.team, 'members.meta.json'), '{');
-      await expect(f.source.describe()).rejects.toBeInstanceOf(Error);
+      if (state === 'corrupt') {
+        writeFileSync(join(f.team, 'members.meta.json'), '{');
+        await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+      } else await expect(exportStoppedTeam(f.source)).resolves.toBeDefined();
     }
   });
   it('source capture holds the actual operation fence against another request until completion', async () => {
@@ -2129,86 +1935,4 @@ describe('actual legacy source owners and existing fences', () => {
     f.revoke();
     await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-changed' });
   });
-  it.runIf(process.platform !== 'win32')(
-    'imports a team stopped by an earlier app version only once no process names it',
-    async () => {
-      const f = fixture();
-      const stopId = 'TEST-earlier-app-stop';
-      writeFileSync(
-        join(f.team, 'launch-stopped.json'),
-        JSON.stringify({
-          version: 1,
-          teamName: f.teamName,
-          stopId,
-          stoppedAt: '2026-10-23T23:24:07.351Z',
-        })
-      );
-      writeFileSync(
-        join(f.team, 'launch-freshness.json'),
-        JSON.stringify({ version: 1, teamName: f.teamName, kind: 'stop', stopId })
-      );
-      const record = join(f.team, 'stop-cold-custody-release.json');
-      const live = spawn(
-        process.execPath,
-        ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName],
-        { stdio: 'ignore' }
-      );
-      const exited = once(live, 'exit');
-      try {
-        await once(live, 'spawn');
-        await expect(f.source.describe()).rejects.toMatchObject({
-          reason: 'native-custody-unverified',
-        });
-        expect(existsSync(record)).toBe(false);
-      } finally {
-        live.kill('SIGKILL');
-        await exited;
-      }
-      const header = await f.source.describe();
-      expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
-        state: 'released',
-        teamName: f.teamName,
-        stopId,
-      });
-      expect(await f.source.describe()).toEqual(header);
-      const snapshot = await exportStoppedTeam(f.source);
-      expect(snapshot.header).toEqual(header);
-      // Unverified retained WorkSync keeps the original hold despite process absence.
-      rmSync(record);
-      mkdirSync(join(f.team, '.member-work-sync'));
-      writeFileSync(join(f.team, '.member-work-sync', 'TEST-unknown.json'), '{}');
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
-      });
-      expect(existsSync(record)).toBe(false);
-      // Release needs explicit census success, not an absent diagnostic stage.
-      const rethrown = new Error('TEST-rethrown-census-failure');
-      for (const fail of [
-        () => {
-          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a non-object failure is the case under test
-          throw 'TEST-non-object-census-failure';
-        },
-        () => {
-          throw rethrown;
-        },
-      ]) {
-        workSyncCensus.fail = fail as () => never;
-        try {
-          await expect(f.source.describe()).rejects.toMatchObject({
-            reason: 'native-custody-unverified',
-          });
-        } finally {
-          workSyncCensus.fail = undefined;
-        }
-        expect(existsSync(record)).toBe(false);
-      }
-      // A dangling WorkSync symlink is not an absent WorkSync.
-      rmSync(join(f.team, '.member-work-sync'), { recursive: true });
-      symlinkSync(join(f.team, 'TEST-missing-work-sync'), join(f.team, '.member-work-sync'));
-      await expect(f.source.describe()).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
-      });
-      expect(existsSync(record)).toBe(false);
-    }
-  );
 });

@@ -3441,5 +3441,23 @@
       "objectiveExists": "Tim ini sudah memiliki tujuan. Tutup dulu, atau matikan opsi ini.",
       "needsLead": "Diperlukan tim yang sedang berjalan dan pesan langsung ke pemimpinnya."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Pemindahan tim ke Host terputus",
+    "retryMessage": "Pemindahan tim ini ke Host berhenti sebelum selesai. Coba lagi? File tim tidak berubah.",
+    "retryConfirm": "Coba lagi",
+    "retryCancel": "Tutup",
+    "outcomeUnknown": "Tidak dapat memastikan apakah tim sudah dipindahkan ke Host. Tidak ada yang diluncurkan. Buka Luncurkan lagi untuk memeriksa.",
+    "liveProcess": "Tim ini belum dapat dipindahkan ke Host: proses sebelumnya mungkin masih aktif, jendela Agent Teams lain mungkin terbuka, atau proses yang berjalan tidak dapat diperiksa. Tunggu hingga tim selesai, tutup jendela aplikasi lainnya, lalu luncurkan lagi.",
+    "held": {
+      "unsupported": "Tim ini tidak dapat dipindahkan ke Host karena sebagian datanya belum didukung. File tim tidak berubah.",
+      "invalid": "Tim ini tidak dapat dipindahkan ke Host karena beberapa filenya rusak atau tidak lengkap. File tim tidak berubah.",
+      "sourceChanged": "File tim berubah saat sedang dipindahkan ke Host. Buka Luncurkan lagi untuk mencoba ulang.",
+      "ownerActive": "Host masih menyelesaikan operasi lain untuk tim ini. Tunggu sebentar, lalu buka Luncurkan lagi.",
+      "commandUnknown": "Host tidak dapat menemukan pemindahan tim ini sebelumnya. Buka Luncurkan lagi untuk memeriksa statusnya.",
+      "sourceUnreadable": "File tim tidak dapat dibaca. Pastikan file dapat diakses, lalu buka Luncurkan lagi.",
+      "paused": "Pemindahan tim ini ke Host dijeda. Buka Luncurkan lagi untuk memeriksa statusnya.",
+      "unknown": "Terjadi masalah saat memindahkan tim ini ke Host. File tim tidak berubah. Buka Luncurkan lagi untuk mencoba ulang."
+    }
   }
 }

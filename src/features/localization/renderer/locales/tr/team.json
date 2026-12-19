@@ -3441,5 +3441,23 @@
       "objectiveExists": "Bu ekibin zaten bir hedefi var. Önce onu kapatın veya bu seçeneği kapatın.",
       "needsLead": "Bunun için çalışan bir ekip ve ekip liderine doğrudan bir mesaj gerekir."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Ekibin Host'a taşınması yarıda kesildi",
+    "retryMessage": "Bu ekibin Host'a taşınması tamamlanmadan durdu. Tekrar denensin mi? Ekibin dosyaları değişmeden kalır.",
+    "retryConfirm": "Tekrar dene",
+    "retryCancel": "Kapat",
+    "outcomeUnknown": "Ekibin Host'a taşınıp taşınmadığı doğrulanamadı. Hiçbir şey başlatılmadı. Kontrol etmek için Başlat'ı yeniden açın.",
+    "liveProcess": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+    "held": {
+      "unsupported": "Bu ekip Host'a taşınamıyor çünkü bazı verileri henüz desteklenmiyor. Ekibin dosyaları değişmeden kalır.",
+      "invalid": "Bu ekip Host'a taşınamıyor çünkü bazı dosyaları hasarlı veya eksik. Ekibin dosyaları değişmeden kalır.",
+      "sourceChanged": "Ekibin dosyaları Host'a taşınırken değişti. Yeniden denemek için Başlat'ı tekrar açın.",
+      "ownerActive": "Host bu ekip için hâlâ başka bir işlemi tamamlıyor. Biraz bekleyin, ardından Başlat'ı yeniden açın.",
+      "commandUnknown": "Host bu ekibin önceki taşınmasını bulamadı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
+      "sourceUnreadable": "Ekibin dosyaları okunamadı. Erişilebilir olduklarından emin olun, ardından Başlat'ı yeniden açın.",
+      "paused": "Bu ekibin Host'a taşınması duraklatıldı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
+      "unknown": "Bu ekip Host'a taşınırken bir sorun oluştu. Ekibin dosyaları değişmeden kalır. Yeniden denemek için Başlat'ı tekrar açın."
+    }
   }
 }

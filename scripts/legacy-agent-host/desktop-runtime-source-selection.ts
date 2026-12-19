@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
-import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import { storedManagementCommandSchema, storedModelProbeCancellationSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { protectedRuntimeSourceFingerprint } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
@@ -21,6 +21,7 @@ import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts
 import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
+import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { linuxProcessIdentity, originalLinuxProcessPresent, startRetainedOpenCodeApp,
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
@@ -112,6 +113,11 @@ async function managementRows(root: string) {
   for (const name of names.filter(value => /^[a-f0-9]{64}\.json$/.test(value))) {
     const { digest, ...body } = await readJson(join(directory, name), 4 * 1024 * 1024);
     assert.equal(digest, managementDigest(body));
+    // Like the Host store, a probe cancellation marker is not a management command.
+    if (body.kind === 'model.probe.cancelled') {
+      const marker = storedModelProbeCancellationSchema.parse(body);
+      assert.equal(name, managementDigest(marker.commandId) + '.json'); continue;
+    }
     const parsed = storedManagementCommandSchema.parse(body);
     assert.equal(name, managementDigest(parsed.commandId) + '.json'); selected.push(parsed);
   }
@@ -488,14 +494,15 @@ export async function runDesktopRuntimeSourceSelection(input: {
             if (!originalLinuxProcessPresent(candidate)) continue;
             if (argv.length === 6 && argv[0] === path && argv[1] === 'serve' &&
                 argv[2] === '--hostname' && argv[3] === '127.0.0.1' && argv[4] === '--port' &&
-                argv[5] === String(memberPort)) matches.push(candidate);
+                // Each V1 member serves on its own private loopback port behind the account endpoint.
+                /^[1-9][0-9]*$/.test(argv[5]!) && argv[5] !== String(memberPort) &&
+                argv[5] !== String(metadataPort)) matches.push(candidate);
           }
-          assert.ok(matches.length <= 1, 'one original member endpoint, separate from metadata');
+          assert.ok(matches.length <= 1, 'one original member server, separate from metadata');
           return matches;
-        }, value => value.length === 1, 'actual selected member executable and fixed endpoint');
+        }, value => value.length === 1, 'actual selected member executable and private loopback server');
         return found[0]!;
       };
-      const teamState = (name: string) => readJson(join(root, 'hoststore/teams', name, '.host-owner/state.json'));
       const launchRecord = (name: string, launchId: string) =>
         readJson(join(root, 'hoststore/teams', name, '.host-owner/launches', runtimeDigest(launchId) + '.json'));
       const session = async (launchId: string, expectedInputs: number, stopped = false) => {
@@ -531,11 +538,20 @@ export async function runDesktopRuntimeSourceSelection(input: {
         await ui.click(selector, 'open original captured Team');
         await ui.click('button[aria-label^="lead,"]', 'open original lead thread');
       };
-      const readData = async (key: string) => {
-        const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
-        assert.ok(Array.isArray(data.tasks) && Array.isArray(data.messages));
-        return data;
-      };
+      const readData = (key: string) => poll(async () => {
+        try {
+          const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
+          // Host Team views carry tasks; messages come from the ordinary messages page.
+          const page = record(await app!.call(`window.__TEST_retainedApi.teams.getMessagesPage(${literal(key)},{limit:100})`));
+          assert.ok(Array.isArray(data.tasks) && Array.isArray(page.messages));
+          assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
+          return { ...data, messages: page.messages } as Row;
+        } catch (error) {
+          // A read that overlapped the Host's own post-Stop writes proves nothing; read again.
+          if (error instanceof Error && /^(?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(error.message)) return undefined;
+          throw error;
+        }
+      }, value => value !== undefined, 'original Team history read after its writes settle') as Promise<Row>;
       const prepareCreate = async (name: string) => {
         await openOriginalCreateForm(app!.cdp, ui, join(root, 'workspace'), name);
         assert.equal((await readdir(join(root, 'hoststore/teams'))).includes(name), false);
@@ -569,21 +585,26 @@ export async function runDesktopRuntimeSourceSelection(input: {
           'original initial prompt retained');
         assert.equal(await app!.cdp.evaluate(`document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')`), 'checked');
         if (v2) await poll(census, values => values.length === 0, 'zero unclassified Bun before original Create');
+        // The retained renderer settles promises only through its call slots, not through plain CDP evaluate.
+        const retained = app!, reads = { send: retained.cdp.send.bind(retained.cdp), evaluate: (value: string) => retained.call(value) };
+        const oracle = await captureDesktopProjectOracle(reads, selectedFixture, join(root, 'workspace'));
         model.expectSourceInput(marker);
         await ui.scrollTo('[data-testid="create-team-page"] button', 'original Create submit', 'Create');
         await ui.click('[data-testid="create-team-page"] button', 'one original Create and initial input', 'Create');
         await ui.waitRead(`!document.querySelector('[data-testid="create-team-page"] #team-name')`,
           'original Create closes after admitted launch', 90_000);
-        const state = await poll(() => teamState(name), value => rows(value.runtimeCaptures).length === 1,
-          'one original created capture');
+        const { selection, state } = (await poll(createDesktopProjectLaunchRead(() => oracle.observe(name),
+          value => readJson(join(value.executionRoot, '.host-owner/state.json'))), value => value !== undefined,
+        'one original created capture'))!;
+        const executionName = selection.execution.teamName;
         const registration = rows(state.runtimeCaptures)[0]!, launchId = text(registration.launchId);
         const saved = record(state.savedSettings);
         assert.equal(saved.providerId, 'opencode'); assert.equal(saved.model, 'test-local/TEST-model');
-        assert.equal(saved.prompt, marker); assert.equal(saved.cwd, join(root, 'workspace'));
+        assert.equal(saved.prompt, marker); assert.equal(saved.cwd, selection.owner.workspace);
         assert.ok(saved.allowExperimentalLocalModels === undefined || saved.allowExperimentalLocalModels === false,
           'test-local uses original completed Host readiness without a local-model override');
         const runtime = await session(launchId, 1);
-        const launch = await launchRecord(name, launchId), definition = record(launch.definition);
+        const launch = await launchRecord(executionName, launchId), definition = record(launch.definition);
         assert.equal(launch.fingerprint, runtimeDigest(definition)); assert.equal(definition.launchId, launchId);
         assert.ok(typeof launch.startedAtMs === 'number' && launch.startedAtMs > 0 && text(launch.startCommandId));
         assert.equal(rows(definition.members).length, 1); assert.equal(rows(launch.members).length, 1);
@@ -602,20 +623,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const initialInput = rows(runtime.inputs)[0]!, intent = record(initialInput.intent);
         assert.ok(text(intent.content).includes(marker));
         assert.deepEqual(binding(intent.binding), binding(runtime.binding));
-        const registry = join(root, 'hoststore/.host-team-registry/records');
-        const names = await readdir(registry);
-        assert.ok(names.length <= 8);
-        const entries = await Promise.all(names.filter(value => /^[a-f0-9]{64}\.json$/.test(value))
-          .map(value => readJson(join(registry, value), 2 * 1024 * 1024)));
-        const matching = entries.filter(value => record(value.record).teamName === name);
-        assert.equal(matching.length, 1); assert.equal(matching[0]!.phase, 'published');
-        const handle = text(record(record(matching[0]!.record).binding).handleId), key = hostTeamSelectionKey(handle);
+        const key = hostTeamSelectionKey(selection.logical.binding.handleId);
         const native = await memberBirth(selected);
         assert.equal(model.observations.filter(value => value.marker === marker).length, 1);
-        await ui.click('button[aria-label^="lead,"]', 'open created original lead thread');
+        await showTeam(key);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'actual first native reply visible', 90_000);
-        const result = { name, key, marker, registration, launch, runtime, native, source: selected };
+        const history = hostTeamSelectionKey(selection.execution.binding.handleId);
+        const result = { name, executionName, key, history, marker, registration, launch, runtime, native, source: selected };
         phase.teams = [...(phase.teams as unknown[] ?? []), result]; await pins(); await save();
         return result;
       };
@@ -626,7 +641,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(sessionIdentity(final), sessionIdentity(team.runtime));
         await poll(async () => originalLinuxProcessPresent(team.native), value => !value,
           'original member birth absent before another capture');
-        return { runtime: final, history: await readData(team.key) };
+        return { runtime: final, history: await readData(team.history) };
       };
       if (v2) {
         await openSettings();
@@ -673,7 +688,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(selectedB.index.records.slice(0, selectedA.index.records.length), selectedA.index.records);
         assert.equal(selectedB.selected.previousRevision, selectedA.selected.revision);
         assert.equal(originalLinuxProcessPresent(teamA.native), true, 'live A survives B source publication');
-        assert.deepEqual(await launchRecord(teamA.name, text(teamA.registration.launchId)), teamA.launch);
+        assert.deepEqual(await launchRecord(teamA.executionName, text(teamA.registration.launchId)), teamA.launch);
         const afterPublish = await session(text(teamA.registration.launchId), 1);
         assert.deepEqual(sessionIdentity(afterPublish), sessionIdentity(teamA.runtime));
         assert.deepEqual(afterPublish.inputs, aInputs);
@@ -734,12 +749,12 @@ export async function runDesktopRuntimeSourceSelection(input: {
           await showTeam(team.key);
           await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + team.marker)})`,
             'same-profile cold UI retains original reply', 90_000);
-          const data = await readData(team.key);
+          const data = await readData(team.history);
           assert.deepEqual(data.tasks, stopped.history.tasks); assert.deepEqual(data.messages, stopped.history.messages);
           const retained = await session(text(team.registration.launchId), team === teamA ? 2 : 1, true);
           assert.deepEqual(sessionIdentity(retained), sessionIdentity(stopped.runtime));
           assert.deepEqual(retained.inputs, stopped.runtime.inputs);
-          assert.deepEqual(await launchRecord(team.name, text(team.registration.launchId)), team.launch);
+          assert.deepEqual(await launchRecord(team.executionName, text(team.registration.launchId)), team.launch);
         }
         if (v2) await poll(census, values => values.length === 0, 'cold metadata never creates a member');
         assert.deepEqual(await sourceIndex(root), indexBeforeCold);

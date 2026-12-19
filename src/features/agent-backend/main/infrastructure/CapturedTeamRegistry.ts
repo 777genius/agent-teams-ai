@@ -1,5 +1,6 @@
 import {
   createTeamRegistryPayloadSchema,
+  MAX_HOST_TEAMS,
   teamRegistryListResponseSchema,
   teamRegistryListSchema,
   teamRegistryReceiptSchema,
@@ -10,6 +11,7 @@ import {
   createTeamLaunchPreparationInputSchema,
   createTeamLaunchPreparationSnapshotSchema,
   createTeamLaunchSubmitResultSchema,
+  modelProbeWaitingStatusSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 
 import { TeamCreationRefusal } from '../../contracts/creation';
@@ -54,6 +56,7 @@ export class CapturedTeamRegistry {
       | 'team.registry.list'
       | 'team.creation.prepare'
       | 'team.creation.probe.read'
+      | 'team.creation.probe.status'
       | 'team.creation.probe.cancel'
       | 'team.creation.capture'
       | 'team.creation.submit'
@@ -172,7 +175,8 @@ export class CapturedTeamRegistry {
     const refuse = () => {
       throw new BackendRoutingError('hold');
     };
-    for (let page = 0; page < 256; page++) {
+    // Every page carries at least one Team.
+    for (let page = 0; page < MAX_HOST_TEAMS; page++) {
       const value = teamRegistryListResponseSchema.parse(
         await this.request(
           'team.registry.list',
@@ -200,7 +204,7 @@ export class CapturedTeamRegistry {
         totalTeams = value.teams.length;
         totalHeld = value.held.length;
       }
-      if (totalTeams + totalHeld > 256) refuse();
+      if (totalTeams + totalHeld > MAX_HOST_TEAMS) refuse();
       for (const row of [...value.teams, ...value.held.map((entry) => entry.record)]) {
         const name = row.teamName.toLowerCase();
         if (
@@ -282,6 +286,23 @@ export class CapturedTeamRegistry {
         readiness
       )
     );
+  }
+
+  /**
+   * The Host's lighter waiting read of one running model group: it never yields a phase,
+   * readiness or digest. `true` only means "still running"; any other answer needs the full read.
+   */
+  async creationProbeStatus(
+    probeCommandId: string,
+    input: CreateTeamLaunchPreparationInput,
+    guard?: BackendRequestGuard
+  ): Promise<boolean> {
+    const captured = createTeamLaunchPreparationInputSchema.parse(structuredClone(input));
+    const status = modelProbeWaitingStatusSchema.parse(
+      await this.request('team.creation.probe.status', probeCommandId, captured, guard)
+    );
+    if (status.commandId !== probeCommandId) throw new BackendRoutingError('hold', 'unknown');
+    return status.running;
   }
 
   async submitCreation(

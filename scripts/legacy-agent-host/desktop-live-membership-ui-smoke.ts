@@ -101,7 +101,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   const recipe = (provider: Provider) => {
     const selected = templates.filter(row => row.provider === provider); assert.equal(selected.length, 1); return selected[0]!;
   };
-  // The fixture also retains a workspace-other profile. Select the original
+  // The fixture also retains a project grant on the same profile. Select the original
   // global grant before matching its complete management identity.
   const metadataGrants = rows(descriptor.management).filter(row => row.runtimeId === 'opencode' &&
     row.contextId === 'local' && row.projectPath === null);

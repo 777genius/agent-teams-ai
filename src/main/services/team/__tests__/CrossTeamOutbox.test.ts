@@ -1,18 +1,11 @@
-import {
-  CrossTeamOutbox as PortableOutbox,
-  isCrossTeamHistoryWithoutRequiredRuntimeDelivery,
-  withFileLock,
-} from '@agent-teams/legacy-agent-host/cross-team';
 import { setClaudeBasePathOverride } from '@main/utils/pathDecoder';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { atomicWriteAsync } from '../atomicWrite';
 import { CrossTeamOutbox } from '../CrossTeamOutbox';
 
-import type { CrossTeamOutboxIo } from '@agent-teams/legacy-agent-host/cross-team';
 import type { CrossTeamMessage } from '@shared/types';
 
 function makeMessage(overrides: Partial<CrossTeamMessage> = {}): CrossTeamMessage {
@@ -44,125 +37,6 @@ describe('CrossTeamOutbox runtime delivery dedupe', () => {
     setClaudeBasePathOverride(null);
     if (tempRoot) {
       fs.rmSync(tempRoot, { recursive: true, force: true });
-    }
-  });
-
-  it('qualifies only complete explicit inbox history and keeps old, required and contradictory rows unknown', async () => {
-    const row = { ...makeMessage(), runtimeDeliveryRequired: false };
-    const outbox = new CrossTeamOutbox();
-    await outbox.append('source-team', row);
-    expect(await outbox.read('source-team')).toEqual([row]);
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery([row], 'source-team')).toBe(true);
-    expect(
-      isCrossTeamHistoryWithoutRequiredRuntimeDelivery([{ ...row, taskRefs: [] }], 'source-team')
-    ).toBe(true);
-    expect(
-      isCrossTeamHistoryWithoutRequiredRuntimeDelivery(
-        [
-          {
-            ...row,
-            taskRefs: [{ taskId: ' task-1 ', displayId: ' #1 ', teamName: ' source-team ' }],
-          },
-        ],
-        'source-team'
-      )
-    ).toBe(true);
-    expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery([], 'source-team')).toBe(true);
-    for (const value of [
-      null,
-      {},
-      [makeMessage()],
-      [{ runtimeDeliveryRequired: false }],
-      [{ ...row, runtimeDeliveryRequired: true }],
-      [{ ...row, runtimeDeliveryRequired: 'false' }],
-      [{ ...row, runtimeDeliveryAcceptedAt: '2026-12-13T00:00:00.000Z' }],
-      [{ ...row, runtimeDeliveryAcceptedAt: null }],
-      [{ ...row, authorityFingerprint: 'a'.repeat(64) }],
-      [{ ...row, fromTeam: 'foreign-team' }],
-      [{ ...row, toMember: undefined }],
-      [{ ...row, conversationId: undefined }],
-      [{ ...row, text: '' }],
-      [{ ...row, taskRefs: [{ taskId: 'corrupt' }] }],
-      [{ ...row, taskRefs: [{ ...row.taskRefs![0], unknownDebt: true }] }],
-      [{ ...row, unknownDebt: true }],
-      [row, makeMessage({ messageId: 'old-row' })],
-    ])
-      expect(isCrossTeamHistoryWithoutRequiredRuntimeDelivery(value, 'source-team')).toBe(false);
-  });
-
-  it('persists runtime escalation monotonically under the original outbox lock and refuses failed or ambiguous publication', async () => {
-    const file = path.join(tempRoot, 'teams/source-team/sent-cross-team.json');
-    const write = vi.fn<CrossTeamOutboxIo['atomicWrite']>((target, contents, options) =>
-      atomicWriteAsync(target, contents, options)
-    );
-    const outbox = new PortableOutbox({ filePath: () => file, withFileLock, atomicWrite: write });
-    const message = { ...makeMessage(), runtimeDeliveryRequired: false };
-    const input = {
-      messageId: message.messageId,
-      toTeam: message.toTeam,
-      toMember: message.toMember!,
-    };
-    let release!: () => void, entered!: () => void;
-    const ack = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const pending = outbox.appendIfNotRecent('source-team', message, async () => {
-      entered();
-      await ack;
-    });
-    try {
-      await started;
-      expect(fs.existsSync(file)).toBe(false);
-    } finally {
-      release();
-      await pending;
-    }
-    expect(write).toHaveBeenLastCalledWith(file, expect.any(String), {
-      durability: 'strict',
-      syncDirectory: true,
-    });
-    await outbox.markRuntimeDeliveryRequired('source-team', input);
-    expect(write).toHaveBeenLastCalledWith(file, expect.any(String), {
-      durability: 'strict',
-      syncDirectory: true,
-    });
-    const required = { ...message, runtimeDeliveryRequired: true };
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual([required]);
-    const beforeDuplicate = fs.readFileSync(file);
-    const effect = vi.fn(async () => {});
-    await outbox.appendIfNotRecent('source-team', message, effect);
-    expect(effect).not.toHaveBeenCalled();
-    expect(fs.readFileSync(file)).toEqual(beforeDuplicate);
-    const legacy = makeMessage();
-    fs.writeFileSync(file, JSON.stringify([legacy]));
-    await outbox.markRuntimeDeliveryRequired('source-team', input);
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual([
-      { ...legacy, runtimeDeliveryRequired: true },
-    ]);
-    fs.writeFileSync(file, JSON.stringify([message]));
-    const original = fs.readFileSync(file);
-    write.mockRejectedValueOnce(new Error('TEST-requirement-publication-failed'));
-    await expect(outbox.markRuntimeDeliveryRequired('source-team', input)).rejects.toThrow(
-      'TEST-requirement-publication-failed'
-    );
-    expect(fs.readFileSync(file)).toEqual(original);
-    write.mockResolvedValueOnce(undefined);
-    await expect(outbox.markRuntimeDeliveryRequired('source-team', input)).rejects.toThrow(
-      'Failed to persist'
-    );
-    expect(fs.readFileSync(file)).toEqual(original);
-    for (const rows of [[], [message, message], [{ ...message, fromTeam: 'foreign-team' }]]) {
-      fs.writeFileSync(file, JSON.stringify(rows));
-      const before = fs.readFileSync(file),
-        writes = write.mock.calls.length;
-      await expect(outbox.markRuntimeDeliveryRequired('source-team', input)).rejects.toThrow(
-        'Ambiguous'
-      );
-      expect(write).toHaveBeenCalledTimes(writes);
-      expect(fs.readFileSync(file)).toEqual(before);
     }
   });
 

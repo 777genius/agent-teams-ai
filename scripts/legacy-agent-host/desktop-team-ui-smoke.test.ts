@@ -6291,8 +6291,9 @@ test('offline Runtime census treats only the absent store root as empty and reta
 
 test('History failure text projection is closed, bounded and preserves ambiguous observations', () => {
   const secret = 'TEST-private-value https://TEST-private.example/token /TEST-secret/path';
-  const held = 'Stopped Team import held: source-unreadable. Reopen Launch to recover the original import.';
-  const native = "This team's legacy processes are not confirmed stopped, so it can't be moved to Host yet. Stop the team or wait for its processes to exit, then try again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
+  const copy = JSON.parse(readFileSync(new URL('../../src/features/localization/renderer/locales/en/team.json', import.meta.url), 'utf8')).stoppedImport;
+  const held: string = copy.held.sourceUnreadable;
+  const native: string = copy.liveProcess;
   const body = 'Team Launch unavailable\n' + held + '\n' + secret;
   const original = body;
   const result = projectHistoryScheduleImportFailure(body);
@@ -6304,7 +6305,7 @@ test('History failure text projection is closed, bounded and preserves ambiguous
   assert.equal(body, original);
   assert.equal(projectHistoryScheduleImportFailure(native).message, 'import:native-custody-unverified');
   assert.equal(projectHistoryScheduleImportFailure(held + '\n' + native).message, 'unknown');
-  assert.equal(projectHistoryScheduleImportFailure('Stopped Team import held: ' + secret).message, 'unknown');
+  assert.equal(projectHistoryScheduleImportFailure(held.slice(0, -8) + secret).message, 'unknown');
   const boundary = held + ' '.repeat(64 * 1024 - held.length);
   assert.equal(projectHistoryScheduleImportFailure(boundary).message, 'import:source-unreadable');
   const overflow = projectHistoryScheduleImportFailure(boundary + ' ');
@@ -6317,7 +6318,7 @@ test('History failure text projection is closed, bounded and preserves ambiguous
     assert.equal(missing.message, 'unknown');
   }
   for (const value of [result, overflow, projectHistoryScheduleImportFailure(held + '\n' + native)]) {
-    assert.doesNotMatch(JSON.stringify(value), /TEST-private|https:|\/TEST-secret|Stopped Team import held/);
+    assert.doesNotMatch(JSON.stringify(value), /TEST-private|https:|\/TEST-secret|couldn't be read/);
     assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 512);
   }
 });

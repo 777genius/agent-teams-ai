@@ -3441,5 +3441,23 @@
       "objectiveExists": "Nhóm này đã có mục tiêu. Hãy đóng nó trước, hoặc tắt tùy chọn này.",
       "needsLead": "Cần một nhóm đang chạy và một tin nhắn trực tiếp tới trưởng nhóm."
     }
+  },
+  "stoppedImport": {
+    "retryTitle": "Việc chuyển đội ngũ sang Host đã bị gián đoạn",
+    "retryMessage": "Việc chuyển đội ngũ này sang Host đã dừng trước khi hoàn tất. Thử lại? Các tệp của đội ngũ vẫn giữ nguyên.",
+    "retryConfirm": "Thử lại",
+    "retryCancel": "Đóng",
+    "outcomeUnknown": "Không thể xác nhận đội ngũ đã được chuyển sang Host hay chưa. Chưa có gì được khởi chạy. Hãy mở lại Khởi chạy để kiểm tra.",
+    "liveProcess": "Chưa thể chuyển đội ngũ này sang Host: lần chạy trước có thể vẫn đang hoạt động, có thể đang mở một cửa sổ Agent Teams khác, hoặc không thể kiểm tra các tiến trình đang chạy. Hãy đợi đội ngũ hoàn tất, đóng các cửa sổ ứng dụng khác rồi khởi chạy lại.",
+    "held": {
+      "unsupported": "Không thể chuyển đội ngũ này sang Host vì một số dữ liệu của nó chưa được hỗ trợ. Các tệp của đội ngũ vẫn giữ nguyên.",
+      "invalid": "Không thể chuyển đội ngũ này sang Host vì một số tệp của nó bị hỏng hoặc không đầy đủ. Các tệp của đội ngũ vẫn giữ nguyên.",
+      "sourceChanged": "Các tệp của đội ngũ đã thay đổi trong khi đang chuyển sang Host. Hãy mở lại Khởi chạy để thử lại.",
+      "ownerActive": "Host vẫn đang hoàn tất một thao tác khác cho đội ngũ này. Hãy đợi một chút rồi mở lại Khởi chạy.",
+      "commandUnknown": "Host không tìm thấy lần chuyển trước đó của đội ngũ này. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
+      "sourceUnreadable": "Không thể đọc các tệp của đội ngũ. Hãy đảm bảo có thể truy cập chúng rồi mở lại Khởi chạy.",
+      "paused": "Việc chuyển đội ngũ này sang Host đang tạm dừng. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
+      "unknown": "Đã xảy ra sự cố khi chuyển đội ngũ này sang Host. Các tệp của đội ngũ vẫn giữ nguyên. Hãy mở lại Khởi chạy để thử lại."
+    }
   }
 }

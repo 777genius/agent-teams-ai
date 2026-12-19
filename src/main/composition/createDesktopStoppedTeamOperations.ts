@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { hasStoppedImportRecord } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import {
   captureLegacyStoppedProjectFamily,
   captureLegacyStoppedSource,
@@ -10,11 +15,9 @@ import {
 } from '@features/agent-backend/main';
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { configureLegacyLaunchAdmission } from '@main/services/runtime/LegacyLaunchAdmission';
-import {
-  assertNoLegacyColdCustodyFence,
-  runLegacyColdCustodyOperation,
-} from '@main/services/team/provisioning/LegacyColdCustodyRelease';
 import { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
+import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { getAppDataPath } from '@main/utils/pathDecoder';
 import { createLogger } from '@shared/utils/logger';
 
 import type { StoppedTeamImportResult } from '@features/agent-backend/contracts';
@@ -25,6 +28,53 @@ import type {
   StoppedImportDiagnostic,
   StoppedImportDiagnosticPhase,
 } from '@features/agent-backend/main';
+
+/**
+ * App-owned note naming the Host import record of a legacy Team, kept in app data and never in
+ * the Team's own files. It is written before the import can reach Host. Legacy Launch refuses
+ * the Team only while that record exists in the Host store, so the original and its Host copy
+ * never run side by side; a note whose import never reached Host is removed on the next Launch.
+ */
+function importedToHostMarker(teamDir: string): string {
+  const key = createHash('sha256').update(teamDir).digest('hex');
+  return join(getAppDataPath(), 'stopped-import-published', `${key}.json`);
+}
+
+async function noteHostImport(
+  teamDir: string,
+  teamName: string,
+  commandId: string,
+  storageRoot: string
+): Promise<void> {
+  const path = importedToHostMarker(teamDir);
+  mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
+  await atomicWriteAsync(path, JSON.stringify({ version: 2, teamName, commandId, storageRoot }), {
+    mode: 0o600,
+  });
+}
+
+/** Unreadable notes and unreadable Host stores refuse: only a proven absence allows legacy Launch. */
+function isImportedToHost(teamDir: string): boolean {
+  const path = importedToHostMarker(teamDir);
+  let note: { commandId?: unknown; storageRoot?: unknown };
+  try {
+    note = JSON.parse(readFileSync(path, 'utf8')) as typeof note;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+  if (typeof note.commandId !== 'string' || typeof note.storageRoot !== 'string') return true;
+  try {
+    if (hasStoppedImportRecord(note.storageRoot, note.commandId)) return true;
+  } catch {
+    return true;
+  }
+  try {
+    unlinkSync(path);
+  } catch {
+    // A note left behind is checked again on the next Launch.
+  }
+  return false;
+}
 
 interface ShellOwner {
   feature: DesktopBackendFeature;
@@ -62,14 +112,13 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
     }
     const team = source.roots.find((root) => root.category === 'team')?.path;
     return queue.run(key, async () => {
+      if (team && isImportedToHost(team)) throw new StoppedSourceRefusal('imported-to-host');
       const assertCurrent = () => {
         if (readShell() !== shell || readShell()?.selected)
           throw new StoppedSourceRefusal('not-eligible');
         if (!source.isCurrent() || legacyStoppedSourceOperationKey(source) !== key)
           throw new StoppedSourceRefusal('source-changed');
         if (!team) throw new StoppedSourceRefusal('source-changed');
-        // A cold custody record (pending, released or unreadable) hands this Team to the Host.
-        assertNoLegacyColdCustodyFence(team);
       };
       assertCurrent();
       return operation(assertCurrent);
@@ -119,6 +168,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           throw new StoppedSourceRefusal('not-eligible');
         if (!isCurrent() || (source && !source.isCurrent()))
           throw new StoppedSourceRefusal('source-changed');
+        const team = source?.roots.find((root) => root.category === 'team')?.path;
         const run = () =>
           importStoppedLegacyTeam({
             feature: original.feature,
@@ -128,6 +178,12 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
             owners: captured.value,
             captureFamily: captureLegacyStoppedProjectFamily,
             observeFailure: observeImportFailure,
+            ...(team
+              ? {
+                  noteHostImport: (commandId: string, storageRoot: string) =>
+                    noteHostImport(team, input.teamName, commandId, storageRoot),
+                }
+              : {}),
             captureSource: () => {
               if (!source)
                 throw Object.assign(new Error('Missing source'), {
@@ -136,15 +192,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
               return source;
             },
           });
-        // Cold custody records this import relies on (parent and family) must not outlive
-        // an import the Host did not receive; an unknown outcome keeps them.
-        const runWithColdCustody = () =>
-          runLegacyColdCustodyOperation(
-            run,
-            (outcome) =>
-              !outcome.ok || (!outcome.value.ok && outcome.value.outcome === 'not-dispatched')
-          );
-        if (!source) return await runWithColdCustody();
+        if (!source) return await run();
         phase = 'source-key';
         const key = legacyStoppedSourceOperationKey(source);
         phase = 'source-queue';
@@ -152,7 +200,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           phase = 'queued-source';
           if (!isCurrent() || !source.isCurrent()) throw new StoppedSourceRefusal('source-changed');
           phase = 'application';
-          return runWithColdCustody();
+          return await run();
         });
       } catch (error) {
         observe(phase, error, 'not-dispatched');

@@ -1,30 +1,4 @@
 /** Closed stopped-source diagnostic vocabulary; values never carry a team, path or credential. */
-export const LEGACY_EMPTY_WORK_SYNC_FAILURE_STAGES = [
-  'team-path',
-  'work-sync-root',
-  'work-sync-root-stat',
-  'work-sync-root-identity',
-  'work-sync-root-entries',
-  'work-sync-root-shape',
-  'work-sync-root-lstat',
-  'work-sync-root-directory',
-  'work-sync-root-symlink',
-  'work-sync-root-canonical',
-  'work-sync-root-readdir',
-  'work-sync-root-entry-limit',
-  'work-sync-root-count',
-  'work-sync-root-empty',
-  'work-sync-root-excess',
-  'work-sync-root-name',
-  'team-root',
-  'member-tree',
-  'replica-read',
-  'replica-record',
-  'directory-recheck',
-  'file-recheck',
-  'census-identity',
-] as const;
-
 export const LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES = [
   'config-read',
   'team-meta-read',
@@ -39,10 +13,9 @@ export const LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES = [
   'product-records',
   'owner-facts',
   'notification-facts',
-  'delivery-outbox',
   'command-facts',
   'launch-state',
-  'native-release',
+  'live-process',
   'source-roots',
   'snapshot-header',
 ] as const;

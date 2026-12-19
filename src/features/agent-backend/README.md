@@ -514,45 +514,50 @@ original-runtime Launch choice was removed.
 
 Ordinary stopped Launch of a raw legacy Team uses the detached import conversation
 (`stoppedImport` / `importStoppedLegacyTeam`) and then opens the imported Host Team.
-If that Team is still running under the legacy runtime, or import refuses with
-`native-custody-unverified`, the Launch dialog shows a hold that asks the user to
-stop the Team first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. A
+If that Team is still running under the legacy runtime, the Launch dialog asks the
+user to stop it first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. Import
+holds are shown in plain language from the `team:stoppedImport` catalog; reason codes
+stay in diagnostics only. A
 member-settings relaunch of a not yet imported legacy Team holds the same way and
 asks for one ordinary Launch first. None of these holds dispatches a Launch. Stop
 of a live legacy Team remains available in Host mode.
 
-A Team stopped by an earlier app version has stop markers but no in-session
-native release proof. For it the import consults the cold custody owner
-(`src/main/services/team/provisioning/LegacyColdCustodyRelease.ts`) after every
-other import fact has passed and retained WorkSync is the exact empty census.
-It only reads files and the process table and never starts or signals a
-process. It releases only when the stop markers agree, no recorded pid is alive
-unless it provably started more than 2 s after the Stop, no process names the
-Team in argv or works in its directory, no OpenCode serve host older than the
-Stop runs for a Team with OpenCode lanes, and no other instance of this app runs.
-Windows always holds. The decision is persisted as
-`<team>/stop-cold-custody-release.json` (pending before the table read, then
-released with a digest of the checked evidence). That record fences legacy
-Launch, including each child spawn. Each import operation registers in process
-every record it relies on, published or re-verified, for the parent and every
-saved project family child. A record this process published is withdrawn only
-when the last operation relying on it has finished and none of them finished
-with an outcome the Host may have received: all were `not-dispatched` or threw.
-An `unknown` or accepted outcome of any relying operation keeps it, and a record
-that existed before this process started is never withdrawn by an import.
+Owner decision of 2026-12-18: existing Teams of earlier versions import as they
+are, without stop markers, a native release proof or any user action. The only
+guard is liveness (`src/main/services/team/provisioning/LegacyTeamLiveProcess.ts`):
+import holds with `native-custody-unverified` while a process carries
+`--team-name <team>`, while another instance of this app runs (it may own the
+lead, whose argv does not name the Team), or while the process table cannot be
+read. It only reads the process table, asynchronously and once per import; it never
+starts, signals or writes. Before an import can reach Host, Main notes the Host import
+record it will use (command and Host store) in its own app data
+(`stopped-import-published/`, never in the Team's files). A later legacy Launch with
+`AGENT_TEAMS_BACKEND=legacy` refuses the Team with `imported-to-host` while that record
+exists in the Host store (`hasStoppedImportRecord`), whatever the import outcome was, so
+the original and its Host copy do not run side by side. A note whose import never reached
+Host is removed on that Launch and the original launches as before; an unreadable note, or
+a Host store without its imports directory, refuses and keeps the note. Task attachments the controller stored inside the Team directory
+(`task-attachments/`) import like the app-data ones, and every attachment keeps its exact
+bytes (a `.json` attachment is never parsed or rewritten). Sent cross-team messages
+(`sent-cross-team.json`) archive as history whatever their rows hold: a stopped Team has
+nothing in flight, and released versions did not record delivery. Launch
+state, stop markers, WorkSync files, a missing `team.meta.json` or
+`members.meta.json` (settings then come from `config.json`) and a missing tasks
+directory do not hold. Unknown Team files stay in the source and are not
+transported. Known false hold: an orphaned process of this app's executable
+reparented to init, or helpers that do not descend from the main process
+(AppImage launchers). Known gap: the app takes no single-instance lock, so a
+second install with another executable is not recognised; a lead it runs is not
+detected, its teammates are.
 
-Known false holds (safe, but the Team stays held): an orphaned process of this
-app's executable reparented to init (ppid 1), AppImage or other launchers where
-helper processes do not descend from the main process, a user-run OpenCode
-serve host older than the Stop for a Team with OpenCode lanes, a Team name that
-appears as a word in an unrelated command line, and `record-busy` when the pid
-of an interrupted pending record has been reused by another process. Recovery
-when legacy Launch or import reports the fence: open the Team without the
-legacy flag; if that import was abandoned, check that no process of the Team
-runs and delete `<team>/stop-cold-custody-release.json`. Known gap: the app
-takes no single-instance lock, and a second install with another executable is
-not recognised as an app instance (its Team processes are still caught by argv,
-cwd and recorded pids).
+Host keeps every import record and every staged snapshot (`FileStoppedSnapshotResolver`);
+nothing deletes them, so their count is bounded by `MAX_HOST_TEAMS`. List reads keep
+an in-memory summary per record keyed by its file identity (device, inode, size,
+mtime, ctime): the file is stat'ed on every read, a changed file is verified in full
+again, refusals are never kept, and only operations that need the files (attachment
+reads, publication) read a record in full. One record that no longer verifies is listed
+held by its name; the other Teams keep working. A record without a readable name moves
+to `imports/.unreadable/<name>.<sha256>.json` with its bytes and blocks nothing.
 
 `StoppedSourceOperationQueue` serializes import publication per physical source and
 seals at shutdown. Direct legacy service launches pass through

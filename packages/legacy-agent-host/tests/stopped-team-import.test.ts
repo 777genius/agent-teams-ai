@@ -7,7 +7,9 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -954,7 +956,8 @@ test('canonical Main source artifacts stay censused without transferring ownersh
   assert.equal(state.runtimeCaptures, undefined);
 });
 
-test('canonical Main artifact exceptions keep neighbouring unknown paths refused', async (t) => {
+test('unknown legacy team files and derived caches stay in the source and are not transported', async (t) => {
+  // Owner decision 2026-12-18: an existing Team imports as it is; unknown files are not transported.
   for (const path of [
     '.agent-teams-owner.json.extra',
     '.team-runtime-recovery/other.json',
@@ -962,14 +965,17 @@ test('canonical Main artifact exceptions keep neighbouring unknown paths refused
     'cache/transcript-affinity/nested/TEST.json',
     'cache/transcript-affinity/raw space.json',
     'cache/transcript-affinity/%ZZ.json',
-    'cache/transcript-affinity/TEST%2fworkspace.json',
     'comment-notification-journal.json.sqlite-fallback-replica.extra',
+    'comment-notification-journal.json.pre-sqlite',
+    'unsupported-product.dat',
   ]) {
     const f = fixture(t);
     mkdirSync(join(f.path('team', path), '..'), { recursive: true });
     writeFileSync(f.path('team', path), '{}');
-    await assert.rejects(exportStoppedTeam(f.source), { code: 'hold' }, path);
-    assert.deepEqual(readdirSync(f.destination), []);
+    const snapshot = await exportStoppedTeam(f.source);
+    const file = snapshot.files.find((entry) => entry.category === 'team' && entry.path === path);
+    assert.equal(file?.disposition, 'excluded', path);
+    assert.equal(file && 'base64' in file, false, path);
   }
 });
 
@@ -980,7 +986,6 @@ test('active/UNKNOWN closure, source changes/corrupt bytes, missing required blo
     'blob',
     'cap',
     'changed',
-    'unknown-file',
     'symlink',
   ] as const) {
     const f = fixture(t);
@@ -990,8 +995,6 @@ test('active/UNKNOWN closure, source changes/corrupt bytes, missing required blo
     if (condition === 'blob') rmSync(f.path('attachments', 'TEST-message/TEST-blob--diagram.png'));
     if (condition === 'cap')
       truncateSync(f.path('history', 'TEST-source.jsonl'), STOPPED_IMPORT_LIMITS.fileBytes + 1);
-    if (condition === 'unknown-file')
-      writeFileSync(f.path('team', 'unsupported-product.dat'), 'TEST');
     if (condition === 'symlink')
       symlinkSync(f.path('tasks', 'TEST-a.json'), f.path('tasks', 'TEST-symlink.json'));
     if (condition === 'changed') {
@@ -1096,6 +1099,58 @@ test('changed partial product and missing published owner remain held without ov
     if (phase === 'partial') assert.equal(readFileSync(path, 'utf8'), 'TEST-foreign-bytes');
     else assert.throws(() => readFileSync(path), { code: 'ENOENT' });
   }
+});
+
+test('a broken import record is held alone, an unreadable one moves aside, and a rewritten record is verified again', async (t) => {
+  const f = fixture(t),
+    snapshot = await exportStoppedTeam(f.source);
+  const published = f.importer.import('TEST-good', requestFor(snapshot), snapshot);
+  assert.equal(published.phase, 'published');
+  const imports = join(f.destination, '.host-team-registry', 'imports');
+  const goodPath = join(imports, `${digest('TEST-good')}.json`);
+  const good = JSON.parse(readFileSync(goodPath, 'utf8'));
+  const brokenRecord = { ...good.record, teamId: 'TEST-broken-id', teamName: 'TEST-broken' };
+  writeFileSync(join(imports, `${digest('TEST-broken')}.json`),
+    JSON.stringify({ ...good, commandId: 'TEST-broken', record: brokenRecord }));
+  const garbageName = digest('TEST-garbage'), garbageBytes = '{ TEST not json';
+  writeFileSync(join(imports, `${garbageName}.json`), garbageBytes);
+  const host = new FileStoppedTeamImport(f.options);
+  for (let pass = 0; pass < 2; pass++) {
+    const catalog = host.catalog();
+    assert.deepEqual(catalog.teams.map((row) => row.teamName), ['TEST-imported']);
+    assert.deepEqual(catalog.held.map((row) => row.record.teamName), ['TEST-broken']);
+  }
+  // A record without a readable name never blocks the others: its bytes move aside unchanged.
+  const aside = join(imports, '.unreadable');
+  const sha = createHash('sha256').update(garbageBytes).digest('hex');
+  assert.deepEqual(readdirSync(aside), [`${garbageName}.${sha}.json`]);
+  assert.equal(readFileSync(join(aside, `${garbageName}.${sha}.json`), 'utf8'), garbageBytes);
+  assert.equal(existsSync(join(imports, `${garbageName}.json`)), false);
+  assert.equal(host.listImports('TEST-context', 'TEST-imported').length, 1);
+  assert.equal(host.import('TEST-new', { ...requestFor(snapshot), teamName: 'TEST-new' }, snapshot).phase, 'published');
+  // A new name next to a broken record still sees its registry claim.
+  assert.throws(
+    () => host.import('TEST-claim-broken', { ...requestFor(snapshot), teamName: 'TEST-broken' }, snapshot),
+    { code: 'conflict' });
+  // A record rewritten in place (same inode, same size) is verified again, never served from the summary.
+  const sameInode = readFileSync(goodPath, 'utf8');
+  const inode = statSync(goodPath).ino;
+  host.catalog();
+  const tampered = sameInode.replace(/("fingerprint"\s*:\s*")(.)/, (_all, head: string, first: string) =>
+    head + (first === '0' ? '1' : '0'));
+  assert.notEqual(tampered, sameInode);
+  assert.equal(tampered.length, sameInode.length);
+  writeFileSync(goodPath, tampered);
+  assert.equal(statSync(goodPath).ino, inode);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName), ['TEST-new']);
+  writeFileSync(goodPath, sameInode);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName).sort(), ['TEST-imported', 'TEST-new']);
+  // Rewriting a verified record replaces its file; the cached summary is never trusted for it.
+  const replacement = join(f.destination, 'TEST-replacement.json');
+  writeFileSync(replacement, JSON.stringify({ ...good, fingerprint: 'TEST-tampered' }));
+  renameSync(replacement, goodPath);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName), ['TEST-new']);
+  assert.deepEqual(host.catalog().held.map((row) => row.record.teamName).sort(), ['TEST-broken', 'TEST-imported']);
 });
 
 test('detached reference-map tampering, admission collision and capability refusal happen before intent/product writes', async (t) => {
@@ -2149,7 +2204,9 @@ test('retained schema1 import rejects mixed projections, missing archives and ch
     assert.throws(() => cold.lookup(changed.commandId, changed.request.contextId), {
       code: 'hold',
     });
-    assert.throws(() => cold.attachPublished(), { code: 'hold' });
+    // The broken record is isolated: nothing reconnects, and the catalog lists it held.
+    cold.attachPublished();
+    assert.deepEqual(cold.catalog().held.map((row) => row.commandId), [changed.commandId]);
     assert.throws(() => cold.retry(changed.commandId, changed.request.contextId), { code: 'hold' });
     assert.equal(readFileSync(f.intentPath, 'utf8'), changedJson);
     assert.equal(f.attached.length, 0);
@@ -2191,7 +2248,9 @@ test('new schema2 intent requires every inbox projection and never accepts the o
     const changedJson = JSON.stringify(changed, null, 2);
     writeFileSync(intentPath, changedJson);
     assert.throws(() => cold.lookup(commandId, request.contextId), { code: 'hold' });
-    assert.throws(() => cold.attachPublished(), { code: 'hold' });
+    // The broken record is isolated: nothing reconnects, and the catalog lists it held.
+    cold.attachPublished();
+    assert.deepEqual(cold.catalog().held.map((row) => row.commandId), [commandId]);
     assert.throws(() => cold.retry(commandId, request.contextId), { code: 'hold' });
     assert.equal(readFileSync(intentPath, 'utf8'), changedJson);
     for (const file of intent.files)

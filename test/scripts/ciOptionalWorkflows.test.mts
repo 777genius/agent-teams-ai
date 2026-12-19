@@ -34,6 +34,42 @@ const workflow = (name: string) =>
 // Exact text of the canonical run supersession policy. Its behavior for every
 // event is evaluated by test/workflows/runSupersession.test.ts.
 const canonicalConcurrency = `\nconcurrency:\n  group: ${SUPERSESSION_GROUP}\n  cancel-in-progress: ${SUPERSESSION_CANCEL}\n`;
+// This file runs before dependency installation, so workflow structure is read
+// by indentation instead of a YAML parser.
+const jobBody = (source: string, name: string): string => {
+  const body = source.split(`\n  ${name}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+  assert.ok(body, `Missing ${name}`);
+  return body;
+};
+const jobNeeds = (body: string): string[] => {
+  const value = /^ {4}needs: (.+)$/m.exec(body)?.[1]?.trim();
+  if (!value) return [];
+  return value.startsWith('[') ? value.slice(1, -1).split(',').map(need => need.trim()) : [value];
+};
+const DRAFT_GATE = /^ {4}if: \(?github.event_name != 'pull_request' \|\| github.event.pull_request.draft != true/m;
+// A job is Draft-deferred by its own gate or by needing a Draft-gated job:
+// a skipped need skips the dependent unless its if: uses a status function.
+const isDraftDeferred = (source: string, name: string): boolean => {
+  const body = jobBody(source, name);
+  if (DRAFT_GATE.test(body)) return true;
+  if (/^ {4}if: .*\b(always|cancelled|failure)\(\)/m.test(body)) return false;
+  return jobNeeds(body).some(need => isDraftDeferred(source, need));
+};
+// Intel-bearing matrices are owned by the intel-policy reusable workflow call
+// (docs/ci-qualification.md#intel-macos-lanes); this returns its include rows
+// and proves the named job consumes exactly that selected matrix.
+const intelPolicyMatrix = (source: string, consumer: string): Record<string, string>[] => {
+  const policy = jobBody(source, 'intel-policy');
+  assert.match(policy, /^ {4}uses: \.\/\.github\/workflows\/intel-mac-lane-policy\.yml$/m);
+  const lines = policy.split('\n      matrix-include: |\n')[1]?.split('\n') ?? [];
+  const end = lines.findIndex(line => line.trim() !== '' && !line.startsWith('        '));
+  const rows = JSON.parse(lines.slice(0, end < 0 ? lines.length : end).join('\n'));
+  assert.ok(Array.isArray(rows) && rows.length > 0, 'intel-policy matrix-include must be a JSON array');
+  const job = jobBody(source, consumer);
+  assert.ok(jobNeeds(job).includes('intel-policy'), consumer + ' must need intel-policy');
+  assert.match(job, /^ {6}matrix: \$\{\{ fromJSON\(needs\.intel-policy\.outputs\.matrix\) \}\}$/m);
+  return rows;
+};
 
 for (const [name, job] of Object.entries(deferredJobs)) {
   test(`${name}: defer drafts and run on Ready`, () => {
@@ -44,12 +80,7 @@ for (const [name, job] of Object.entries(deferredJobs)) {
       /pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/
     );
     assert.match(trigger, /workflow_dispatch:/);
-    const body = source.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
-    assert.ok(body, `Missing ${job}`);
-    assert.match(
-      body,
-      /if: \(?github.event_name != 'pull_request' \|\| github.event.pull_request.draft != true/
-    );
+    assert.ok(isDraftDeferred(source, job), `${job} must defer Draft directly or through a Draft-gated need`);
   });
 }
 
@@ -206,11 +237,12 @@ test('existing Darwin V2 UI lanes declare an exact TEST candidate without produc
     return { env, evidence };
   };
   const nativeWorkflow = workflow('opencode-v2-stage1-preflight');
-  const nativeJob = nativeWorkflow.split('\n  embedded-v2-native-host:\n')[1]?.split('\n    env:\n')[0];
-  assert.ok(nativeJob);
-  const nativeCandidate = nativeJob.match(
-    /\n {10}- os: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: (\S+)\n/
-  )?.[1];
+  assert.match(jobBody(nativeWorkflow, 'embedded-v2-native-host'),
+    /OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: \$\{\{ matrix\.candidate-build \}\}/);
+  const nativeRows = intelPolicyMatrix(nativeWorkflow, 'embedded-v2-native-host')
+    .filter(row => row.runner === 'macos-15' && row.platform === 'darwin-arm64');
+  assert.equal(nativeRows.length, 1, 'exactly one native darwin-arm64 row');
+  const nativeCandidate = nativeRows[0]?.['candidate-build'];
   assert.equal(qualify(nativeCandidate).env.OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED, '0');
   for (const candidate of [undefined, '24H232']) assert.throws(() => qualify(candidate), { code: 'ERR_ASSERTION' });
   assert.deepEqual(qualify('24H241'), { env: {
@@ -545,14 +577,21 @@ test('PR packaged smoke uses fast installer compression while release keeps defa
   const source = workflow('electron-packaged-ci');
   const trigger = source.split('\njobs:')[0];
   assert.match(trigger, /^ {2}pull_request:$/m);
-  assert.doesNotMatch(trigger, /^ {2}(push|workflow_dispatch|workflow_call|release|schedule|merge_group):/m,
-    'fast compression must stay limited to pull_request runs');
+  // Nightly and manual runs only add the Intel macOS lanes
+  // (docs/ci-qualification.md#intel-macos-lanes); like PR runs they build unsigned
+  // TEST bundles. Anything that ships or gates main must not reach this workflow.
+  assert.doesNotMatch(trigger, /^ {2}(push|workflow_call|release|merge_group):/m,
+    'fast compression must stay limited to unsigned test bundle runs');
+  assert.doesNotMatch(source, /gh release|action-gh-release/, 'packaged smoke must never publish a bundle');
   const pack = source.split('      - name: Package unsigned test bundle\n')[1]?.split('\n      - name:')[0] ?? '';
-  assert.match(pack, /run: pnpm \$\{\{ matrix\.pack \}\} .*\$\{\{ matrix\.installer-compression \}\}/);
+  assert.match(pack, /run: pnpm \$\{\{ matrix\.pack \}\} --publish never .*\$\{\{ matrix\.installer-compression \}\}/);
   assert.match(pack, /needs\.packaged-scope\.outputs\.scope == 'app' && '--dir'/, 'installers still built in full scope');
-  const rows = source.split(/\n {10}- platform: /).slice(1);
-  const option = (platform: string) => rows.find((row) => row.startsWith(platform + '\n'))
-    ?.match(/^ {12}installer-compression: (.+)$/m)?.[1];
+  const rows = intelPolicyMatrix(source, 'packaged-smoke');
+  const option = (platform: string) => {
+    const matches = rows.filter(row => row.platform === platform);
+    assert.equal(matches.length, 1, platform + ': exactly one packaged row');
+    return matches[0]?.['installer-compression'];
+  };
   assert.equal(option('linux-x64'),
     '--config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd');
   assert.equal(option('darwin-x64'), '--config.compression=store');
@@ -571,28 +610,30 @@ test('PR packaged smoke uses fast installer compression while release keeps defa
 
 test('packaged policy selection and result gate free native Linux runner capacity', () => {
   const source = workflow('electron-packaged-ci');
-  const job = (name: string): string => {
-    const start = source.indexOf('\n  ' + name + ':\n');
-    assert.ok(start >= 0, name + ': missing job');
-    const after = source.slice(start + name.length + 5);
-    const end = after.search(/\n {2}[a-z][\w-]*:\n/);
-    return end < 0 ? after : after.slice(0, end);
-  };
-  const scope = job('packaged-scope');
-  const smoke = job('packaged-smoke');
-  const gate = job('packaged-full-gate');
+  const scope = jobBody(source, 'packaged-scope');
+  const smoke = jobBody(source, 'packaged-smoke');
+  const gate = jobBody(source, 'packaged-full-gate');
+  // The Intel decision is a reusable workflow whose only job runs on hosted Linux.
+  assert.match(workflow('intel-mac-lane-policy'), /\n {2}decide:\n(?: {4}.*\n)*? {4}runs-on: ubuntu-latest\n/);
+  assert.doesNotMatch(workflow('intel-mac-lane-policy'), /vars\.CI_LINUX_RUNNER/);
   assert.match(scope, /^ {4}runs-on: ubuntu-latest$/m);
   assert.match(gate, /^ {4}runs-on: ubuntu-latest$/m);
   assert.doesNotMatch(scope + gate, /vars\.CI_LINUX_RUNNER/);
   assert.match(scope, /node --test scripts\/ci\/packaged-ci-policy\.test\.mts/);
   assert.match(scope, /node scripts\/ci\/packaged-ci-cli\.mts classify/);
   assert.match(smoke, /^ {4}runs-on: \$\{\{ matrix\.runner \}\}$/m);
-  assert.match(smoke, /needs: packaged-scope/);
-  assert.match(gate, /needs: \[packaged-scope, packaged-smoke\]/);
+  assert.deepEqual(jobNeeds(smoke), ['packaged-scope', 'intel-policy']);
+  assert.match(smoke, /^ {4}if: needs\.packaged-scope\.outputs\.run == 'true' && /m);
+  assert.doesNotMatch(smoke, /^ {4}if: .*\b(always|cancelled|failure)\(\)/m);
+  // The gate must see a skipped or failed policy/smoke result, then recompute
+  // the Intel policy and require exactly the selected platforms.
+  assert.deepEqual(jobNeeds(gate), ['packaged-scope', 'intel-policy', 'packaged-smoke']);
+  assert.match(gate, /^ {4}if: always\(\) && !cancelled\(\)$/m);
+  assert.match(gate, /INTEL_POLICY_RESULT: \$\{\{ needs\.intel-policy\.result \}\}/);
+  assert.match(gate, /PACKAGED_PLATFORMS: \$\{\{ needs\.intel-policy\.outputs\.platforms \}\}/);
   assert.match(gate, /node scripts\/ci\/packaged-ci-cli\.mts gate/);
-  for (const platform of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64']) {
-    assert.match(smoke, new RegExp('^          - platform: ' + platform + '$', 'm'));
-  }
+  assert.deepEqual(intelPolicyMatrix(source, 'packaged-smoke').map(row => row.platform),
+    ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64']);
   assert.match(source, /ready_for_review/);
 });
 
