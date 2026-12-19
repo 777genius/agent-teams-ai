@@ -535,8 +535,11 @@ export async function runDesktopRuntimeSourceSelection(input: {
       };
       const readData = async (key: string) => {
         const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
-        assert.ok(Array.isArray(data.tasks) && Array.isArray(data.messages));
-        return data;
+        // Host Team views carry tasks; messages come from the ordinary messages page.
+        const page = record(await app!.call(`window.__TEST_retainedApi.teams.getMessagesPage(${literal(key)},{limit:100})`));
+        assert.ok(Array.isArray(data.tasks) && Array.isArray(page.messages));
+        assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
+        return { ...data, messages: page.messages } as Row;
       };
       const prepareCreate = async (name: string) => {
         await openOriginalCreateForm(app!.cdp, ui, join(root, 'workspace'), name);
