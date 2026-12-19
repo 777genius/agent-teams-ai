@@ -100,10 +100,14 @@ export const OpenCodeV2InstallAction = ({
     !status.sourceRevision &&
     !status.engineVersion &&
     Boolean(status.compatibleV2Version);
+  // A captured V1 engine carries no CLI version; it is still a selected V1, not an unknown platform.
   if (
     maintenance?.kind !== 'missing' &&
     ((!status.installed && !freshV2 && status.source !== 'override') ||
-      (status.installed && (status.version?.startsWith('1.') || status.version?.startsWith('2.'))))
+      (status.installed &&
+        (status.nativeGeneration === 'v1' ||
+          status.version?.startsWith('1.') ||
+          status.version?.startsWith('2.'))))
   )
     return null;
   if (status.source === 'override' && maintenance?.kind !== 'missing') {

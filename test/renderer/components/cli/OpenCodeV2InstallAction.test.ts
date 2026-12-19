@@ -53,6 +53,22 @@ describe('OpenCode V2 installation offer', () => {
     }
   );
 
+  it.each([undefined, { generation: 'v1', kind: 'missing' } as const])(
+    'does not call V2 unavailable for a captured V1 engine without a CLI version (%o)',
+    (cliMaintenance) => {
+      expect(
+        render({
+          installed: true,
+          source: 'captured-host',
+          nativeGeneration: 'v1',
+          sourceRevision: 'TEST original source',
+          state: 'ready',
+          ...(cliMaintenance ? { cliMaintenance } : {}),
+        })
+      ).toBe('');
+    }
+  );
+
   it.each([false, true])('requires confirmation before support-only repair (maintenance=%s)', async (maintenance) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
