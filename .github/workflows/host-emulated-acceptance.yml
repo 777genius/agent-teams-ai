@@ -130,7 +130,7 @@ jobs:
           pnpm --filter @agent-teams/legacy-agent-host build
           pnpm --filter agent-teams-controller build
           pnpm --filter agent-teams-mcp build
-          node --test scripts/legacy-agent-host/desktop-backend-observations.test.ts scripts/legacy-agent-host/desktop-file-digest.test.ts scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/test-child-process-trace.test.ts scripts/legacy-agent-host/desktop-emulated-settings.test.ts scripts/legacy-agent-host/desktop-emulated-codex-catalog.test.ts scripts/legacy-agent-host/desktop-resume-records.test.ts scripts/legacy-agent-host/desktop-captured-app-exit.test.ts scripts/legacy-agent-host/desktop-relaunch-cdp-listener.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-records.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts
+          node --test scripts/legacy-agent-host/desktop-backend-observations.test.ts scripts/legacy-agent-host/desktop-file-digest.test.ts scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/test-child-process-trace.test.ts scripts/legacy-agent-host/desktop-emulated-settings.test.ts scripts/legacy-agent-host/desktop-emulated-codex-catalog.test.ts scripts/legacy-agent-host/desktop-resume-records.test.ts scripts/legacy-agent-host/desktop-captured-app-exit.test.ts scripts/legacy-agent-host/desktop-relaunch-cdp-listener.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-records.test.ts scripts/legacy-agent-host/desktop-proof-currency-budget.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts
           node --test test/scripts/installDependenciesWithRetry.test.mjs
           if [[ "$HOST_EMULATED_LANE" == skills ]]; then
             node --test scripts/e2e/pr-monitor/keyring-readiness.test.ts
@@ -186,6 +186,8 @@ jobs:
             scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts \
             scripts/legacy-agent-host/desktop-opencode-v2-management-ui.ts \
             scripts/legacy-agent-host/desktop-opencode-settings-readiness.ts \
+            scripts/legacy-agent-host/desktop-proof-currency-budget.ts \
+            scripts/legacy-agent-host/desktop-proof-currency-budget.test.ts \
             scripts/legacy-agent-host/desktop-owner-routing-availability-ui.ts \
             scripts/legacy-agent-host/desktop-packaged-relaunch-smoke.ts \
             scripts/legacy-agent-host/desktop-proof-supplementary-sources.ts \

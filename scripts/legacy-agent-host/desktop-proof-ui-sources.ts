@@ -35,6 +35,8 @@ export const desktopProofUiSources = [
   'scripts/legacy-agent-host/desktop-mixed-native-fixture.ts',
   'scripts/legacy-agent-host/desktop-mixed-dialog-settings.ts',
   'scripts/legacy-agent-host/desktop-opencode-settings-readiness.ts',
+  'scripts/legacy-agent-host/desktop-proof-currency-budget.ts',
+  'scripts/legacy-agent-host/desktop-proof-currency-budget.test.ts',
   'scripts/legacy-agent-host/desktop-mixed-provider-settings.ts',
   'scripts/legacy-agent-host/desktop-mixed-create-launch-ui-smoke.ts',
   'packages/legacy-agent-host/tests/fixtures/native-codex-team/model.ts',

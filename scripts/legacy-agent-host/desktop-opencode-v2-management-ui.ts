@@ -12,6 +12,7 @@ import { desktopV2ProviderId, desktopV2RejectedKey, desktopV2SelectedKey } from 
 import { assertDesktopV2ManagementSourceHistory, bindDesktopV2ManagementReceipt, captureDesktopV2ManagementAuthority,
   prepareDesktopV2ManagementSourceProofs, readDesktopV2ManagementCommands, readDesktopV2ManagementJson } from './desktop-opencode-v2-management-records.ts';
 import { OPENCODE_SETTINGS_MODELS_TAB, waitOpenCodeProjectScopeReady, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
+import { createDesktopProofCurrencyBudget } from './desktop-proof-currency-budget.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 
 import type { DesktopV2ManagementFixture } from './desktop-opencode-v2-management-fixture.ts';
@@ -59,6 +60,13 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     return { path, sha256: await fileDigest(path) };
   };
   const commands = () => readDesktopV2ManagementCommands(root);
+  // Existing proof budgets; the check count is quadratic in the publication count, so the final proof gets the larger one.
+  const sourceProofsFor = async (rows: Awaited<ReturnType<typeof commands>>, label: string, budgetMs: number, verifyConfiguration?: true) => {
+    const budget = createDesktopProofCurrencyBudget(options.assertOwnedRenderer, { label, budgetMs });
+    const proofs = await prepareDesktopV2ManagementSourceProofs(authority, rows, budget.check, verifyConfiguration);
+    console.log(JSON.stringify({ kind: 'TEST_V2_MANAGEMENT_PROOF', facts: budget.finish() }));
+    return proofs;
+  };
   const preferencePaths = [join(root, 'preferences/global/global-runtime-preferences.json'),
     join(root, 'preferences/workspace/agent-teams-runtime-preferences.json'),
     join(root, 'preferences/workspace-other/agent-teams-runtime-preferences.json')];
@@ -114,7 +122,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     const originalSources = retainedCommands.filter(row => row.kind === 'runtime.source' &&
       originalProfileId === 'runtime-source:' + row.revision);
     assert.equal(originalSources.length, 1);
-    const sourceProofs = await prepareDesktopV2ManagementSourceProofs(authority, originalSources, options.assertOwnedRenderer);
+    const sourceProofs = await sourceProofsFor(originalSources, 'original source proof ' + step, 60_000);
     options.assertOwnedRenderer();
     assert.ok(Date.now() < deadline, 'original V2 Settings proof completes before its deadline');
     const selectedSource = bindDesktopV2ManagementReceipt(authority, retainedCommands, receipt, step, sourceProofs);
@@ -273,8 +281,10 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   model.assertComplete();
   proof.inheritanceScreenshot = await screenshot('ui-v2-management-inherited.png');
   const priorEpoch = await cdp.evaluate('performance.timeOrigin');
+  const reloadStarted = Date.now();
   await cdp.send('Page.reload', { ignoreCache: false });
   await ui.waitRead(`performance.timeOrigin!==${desktopJsLiteral(priorEpoch)}&&Boolean(window.electronAPI)&&!document.getElementById('splash')`, 'actual renderer reload');
+  console.log(JSON.stringify({ kind: 'TEST_V2_MANAGEMENT_RELOAD', elapsedMs: Date.now() - reloadStarted }));
   await ui.observeInput(); await openSettings(); await modelsTab(); await selectProject('workspace');
   await defaultId('base', modelA); await defaultId('project', modelA);
   model.assertComplete(); assert.deepEqual(await preferences(), finalPreferences);
@@ -284,12 +294,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   assert.equal(intents.length, 5); assert.ok(finalCommands.every(row => !row.resourceHeld));
   assert.deepEqual(intents.map(row => row.commandId).sort(), effects.map(row => row.commandId).sort());
   const sourceIndexPath = join(root, 'hoststore/runtime-sources/index.json');
-  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(
-    authority,
-    finalCommands,
-    options.assertOwnedRenderer,
-    true
-  );
+  const sourceProofs = await sourceProofsFor(finalCommands, 'final source proof', 120_000, true);
   proof.sourcePublications = assertDesktopV2ManagementSourceHistory(authority, finalCommands,
     await readDesktopV2ManagementJson(sourceIndexPath, 8 * 1024 * 1024), true, sourceProofs);
   proof.sourceIndexSha256 = await fileDigest(sourceIndexPath);
