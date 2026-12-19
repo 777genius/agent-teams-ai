@@ -8,6 +8,21 @@ export type OpenCodeProbeClient = Pick<
   Partial<Pick<OpenCodeClient, 'getSessionStatus' | 'abortSession'>>;
 
 const REFUSAL_POLL_MS = 500;
+const ZEN_PROVIDER_ID = 'opencode';
+const ZEN_PROBE_TOOLS = ['read', 'list', 'glob', 'grep'] as const;
+
+/**
+ * OpenCode Zen refuses free requests that carry no tools (free_tier_limit). Offer only
+ * read-only tools there; the probe config still denies every permission, and any tool
+ * call in the reply fails the probe.
+ */
+function probeTools(providerId: string, toolIds: string[]): Record<string, boolean> {
+  const tools: Record<string, boolean> = Object.fromEntries(
+    ['*', ...toolIds].map((id) => [id, false])
+  );
+  if (providerId === ZEN_PROVIDER_ID) for (const id of ZEN_PROBE_TOOLS) tools[id] = true;
+  return tools;
+}
 
 /**
  * OpenCode keeps the message request open while it retries a provider refusal
@@ -20,13 +35,27 @@ function watchProviderRefusal(client: OpenCodeProbeClient, sessionId: string) {
     while (!stopped && client.getSessionStatus) {
       await new Promise((resolve) => setTimeout(resolve, REFUSAL_POLL_MS));
       if (stopped) break;
-      const entry = await client.getSessionStatus().then((all) => all[sessionId], () => undefined);
-      if (entry && typeof entry === 'object' && entry.type === 'retry' && 'action' in entry && entry.action)
+      const entry = await client.getSessionStatus().then(
+        (all) => all[sessionId],
+        () => undefined
+      );
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        entry.type === 'retry' &&
+        'action' in entry &&
+        entry.action
+      )
         return true;
     }
     return false;
   })();
-  return { refused, stop: () => { stopped = true; } };
+  return {
+    refused,
+    stop: () => {
+      stopped = true;
+    },
+  };
 }
 
 /** The native reply, or null after an explicit refusal that aborted the owned session. */
@@ -113,7 +142,7 @@ export async function runOpenCodeModelProbe(
     toolIds.some((id) => typeof id !== 'string' || !id || id.length > 1024)
   )
     throw new Error('Tool policy unavailable');
-  const tools = Object.fromEntries(['*', ...toolIds].map((id) => [id, false]));
+  const tools = probeTools(input.providerId, toolIds);
   if (input.isCurrent && !input.isCurrent()) throw new Error('Model probe authority changed');
   const session = await client.createSession({ title: 'Agent Teams model connection test' });
   if (!session.id || typeof session.id !== 'string')

@@ -218,3 +218,50 @@ test('a provider refusal retried by OpenCode ends the probe at once and aborts t
   assert.ok(Date.now() - started < 5000, 'the refusal does not wait for the probe window');
   assert.deepEqual(aborted, ['TEST-owned-session']);
 });
+
+test('an OpenCode Zen probe offers only read-only tools so the free tier accepts it', async () => {
+  const sent: Record<string, boolean>[] = [];
+  const client = (providerId: string): OpenCodeProbeClient => ({
+    async getConfig() {
+      return { permission: { '*': 'deny' } };
+    },
+    async getProviders() {
+      return { all: [{ id: providerId, models: { 'TEST-model': {} } }] };
+    },
+    async listExperimentalToolIds() {
+      return ['bash', 'write', 'read', 'TEST-mcp-tool'];
+    },
+    async createSession() {
+      return { id: 'TEST-owned-session' };
+    },
+    async sendSessionMessage(session, body) {
+      sent.push(body.tools as Record<string, boolean>);
+      return {
+        info: {
+          role: 'assistant',
+          sessionID: session,
+          providerID: providerId,
+          modelID: 'TEST-model',
+          time: { completed: 1 },
+        },
+        parts: [{ type: 'text', text: 'OK' }],
+      };
+    },
+  });
+  for (const providerId of ['opencode', 'TEST-provider'])
+    assert.equal(
+      await runOpenCodeModelProbe(client(providerId), {
+        providerId,
+        modelId: 'TEST-model',
+        cwd: '/TEST-workspace',
+      }),
+      true
+    );
+  assert.deepEqual(sent[0], {
+    '*': false, bash: false, write: false, read: true, 'TEST-mcp-tool': false,
+    list: true, glob: true, grep: true,
+  });
+  assert.deepEqual(sent[1], {
+    '*': false, bash: false, write: false, read: false, 'TEST-mcp-tool': false,
+  });
+});
