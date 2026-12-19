@@ -114,7 +114,7 @@ describe('member addition acknowledgement retry', () => {
       );
     await act(async () => render());
     const submit = () =>
-      [...host.querySelectorAll('button')].find((button) => button.textContent === 'Add member')!;
+      [...host.querySelectorAll('button')].find((button) => button.textContent === 'memberDraft.addMembers.submitOne')!;
     await act(async () => submit().click());
     expect(added).toHaveBeenCalledOnce();
     expect(existingNames).toEqual(['alice']);
@@ -144,7 +144,7 @@ describe('member addition acknowledgement retry', () => {
       );
     await act(async () => render([]));
     const submit = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Add member'
+      (button) => button.textContent === 'memberDraft.addMembers.submitOne'
     )!;
     await act(async () => submit.click());
     // The refreshed roster shows the new member before Add resolves.
@@ -168,7 +168,7 @@ describe('member addition acknowledgement retry', () => {
       )
     );
     const submit = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Add member'
+      (button) => button.textContent === 'memberDraft.addMembers.submitOne'
     )!;
     expect(submit.disabled).toBe(true);
     await act(async () => submit.click());
