@@ -141,7 +141,7 @@ function profile(root: string): TeamHostProfile {
       configRevision: `TEST-${name}-config`, cwd: root, model: 'TEST-model', accountBinding: `TEST-${name}-account`,
       provider: 'claude' as const, environment: { HOME: root, PATH: '/TEST/no-native-execution', CLAUDE_CONFIG_DIR: root },
       nativeTools: [], autoAllowedTools: [],
-      executable: { path: '/TEST/nonexistent-no-execution', sha256: 'c'.repeat(64) },
+      executable: { path: join(root, 'TEST-nonexistent-no-execution'), sha256: 'c'.repeat(64) },
       limits: { queuedInputs: 8, inputBytes: 65536, outputBytes: 65536, outputEvents: 256,
         pendingInteractions: 8, timeoutMs: 30000 } })) },
   };

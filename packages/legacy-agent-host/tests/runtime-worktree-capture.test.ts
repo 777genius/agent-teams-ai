@@ -163,7 +163,7 @@ async function fixture(t: TestContext) {
           model: 'TEST-model',
           accountBinding: 'TEST-private-account',
           cwd: repo,
-          executable: { path: '/TEST/never-native', sha256: 'a'.repeat(64) },
+          executable: { path: join(root, 'TEST-never-native'), sha256: 'a'.repeat(64) },
           environment: { HOME: root, CLAUDE_CONFIG_DIR: root },
           nativeTools: [],
           autoAllowedTools: [],

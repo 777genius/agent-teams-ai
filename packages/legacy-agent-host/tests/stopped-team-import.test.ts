@@ -315,8 +315,10 @@ async function projectFamilyFixture(t: TestContext, reviewFlowSettings?: Snapsho
       projectContextMode: 'per_project', reviewFlowSettings }));
   }
   const contexts = children.map((child, index) => {
-    const teamName = `test-copy-${index}`, projectPath = join(logical.root, `project-${index}`);
-    mkdirSync(projectPath);
+    const teamName = `test-copy-${index}`, created = join(logical.root, `project-${index}`);
+    mkdirSync(created);
+    // Host project identity is the native resolution (Windows expands short temp names).
+    const projectPath = realpathSync.native(created);
     child.header.sourceId = `TEST-family-source-${index}`;
     child.header.sourceTeamName = teamName;
     child.header.savedSettings = { ...child.header.savedSettings, cwd: projectPath, projectContextMode: 'shared' };

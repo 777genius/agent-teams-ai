@@ -4975,7 +4975,7 @@ function profile(root: string): TeamHostProfile {
           model: 'PRIVATE-model',
           accountBinding: 'PRIVATE-account',
           environment: { HOME: root, PATH: '/TEST/no-native-execution', CLAUDE_CONFIG_DIR: root, TEST_TOKEN: 'PRIVATE-environment-token' },
-          executable: { path: '/TEST/nonexistent-no-execution', sha256: 'c'.repeat(64) },
+          executable: { path: join(root, 'TEST-nonexistent-no-execution'), sha256: 'c'.repeat(64) },
           nativeTools: [],
           autoAllowedTools: [],
           limits: {
