@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isSettledCrossTeamHistory } from '@agent-teams/legacy-agent-host/cross-team';
 import { readImportBytes } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
@@ -325,18 +324,8 @@ export function createLegacyStoppedTeamSource(
           binding.teamName
         );
         if (!notifications.known || notifications.pending) return hold('delivery-unknown');
-        boundary = 'delivery-outbox';
-        try {
-          const outbox = JSON.parse(
-            new TextDecoder('utf-8', { fatal: true }).decode(
-              readImportBytes(join(team, 'sent-cross-team.json'), 512 * 1024)
-            )
-          );
-          if (!isSettledCrossTeamHistory(outbox, binding.teamName))
-            return hold('delivery-unknown');
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return hold('delivery-unknown');
-        }
+        // Sent cross-team messages of a stopped Team are history and archive as they are
+        // (owner decision 2026-12-18); released versions did not record their delivery.
         boundary = 'command-facts';
         const command = await owners.data.readStoppedTeamImportCommandFacts(binding.teamName);
         if (!command.known || command.pending) return hold('command-unknown');

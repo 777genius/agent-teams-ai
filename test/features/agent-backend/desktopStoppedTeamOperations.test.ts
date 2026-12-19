@@ -236,14 +236,19 @@ describe('legacy Launch admission versus stopped import', () => {
 
   it('refuses legacy Launch while Host holds the record whatever the outcome, and drops a note Host never saw', async () => {
     const notes = () => readdirSync(join(state.root, 'app', 'stopped-import-published'));
-    for (const outcome of ['unknown', 'throws', 'never-reached-host'] as const) {
+    for (const outcome of ['unknown', 'throws', 'never-reached-host', 'no-host-store'] as const) {
       const f = fixture(),
         launch = vi.fn(() => Promise.resolve('TEST')),
         store = join(state.root, 'host-store');
       state.import.mockImplementationOnce(async (options) => {
         await options.noteHostImport!('TEST-command', store);
-        if (outcome === 'never-reached-host')
+        // Without its imports directory the Host store cannot prove the record absent.
+        if (outcome === 'no-host-store')
           return { ok: false, reason: 'unknown', outcome: 'unknown' };
+        if (outcome === 'never-reached-host') {
+          mkdirSync(join(store, '.host-team-registry', 'imports'), { recursive: true });
+          return { ok: false, reason: 'unknown', outcome: 'unknown' };
+        }
         writeHostImportRecord(store, 'TEST-command');
         if (outcome === 'throws') throw new Error('TEST-crash');
         return { ok: false, reason: 'unknown', outcome: 'unknown' };

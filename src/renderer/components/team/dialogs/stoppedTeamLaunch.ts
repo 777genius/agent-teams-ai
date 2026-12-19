@@ -43,7 +43,8 @@ const HELD_MESSAGE_KEYS = {
   // One text for a running team process, another app window, or an unreadable process table.
   'native-custody-unverified': 'stoppedImport.liveProcess',
   'source-unreadable': 'stoppedImport.held.sourceUnreadable',
-  'delivery-unknown': 'stoppedImport.held.deliveryUnknown',
+  // Pending comment notifications settle on their own; the move is retried later.
+  'delivery-unknown': 'stoppedImport.held.paused',
   held: 'stoppedImport.held.paused',
   unknown: 'stoppedImport.held.unknown',
 } as const satisfies Record<StoppedImportHoldReason, string>;

@@ -3456,7 +3456,6 @@
       "ownerActive": "Host termine encore une autre opération pour cette équipe. Patientez un instant, puis rouvrez Lancer.",
       "commandUnknown": "Host n'a pas trouvé le transfert précédent de cette équipe. Rouvrez Lancer pour vérifier son état.",
       "sourceUnreadable": "Impossible de lire les fichiers de l'équipe. Vérifiez qu'ils sont accessibles, puis rouvrez Lancer.",
-      "deliveryUnknown": "Cette équipe a des messages inter-équipes dont la livraison n'est pas confirmée ; elle ne peut donc pas encore être transférée vers Host. Les fichiers de l'équipe restent inchangés.",
       "paused": "Le transfert de cette équipe vers Host est en pause. Rouvrez Lancer pour vérifier son état.",
       "unknown": "Un problème est survenu lors du transfert de cette équipe vers Host. Les fichiers de l'équipe restent inchangés. Rouvrez Lancer pour réessayer."
     }

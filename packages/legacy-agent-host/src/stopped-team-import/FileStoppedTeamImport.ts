@@ -7,6 +7,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -73,14 +74,24 @@ const hold = (): never => {
 };
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
+const importsDirectory = (root: string) => join(root, '.host-team-registry', 'imports');
 const importRecordPath = (root: string, commandId: string) =>
-  join(root, '.host-team-registry', 'imports', `${digest(commandId)}.json`);
+  join(importsDirectory(root), `${digest(commandId)}.json`);
+/** Unreadable records move here with their bytes; they never block the other imports. */
+const UNREADABLE = '.unreadable';
+const isImportEntry = (name: string, info: Stats) =>
+  name === UNREADABLE ? info.isDirectory() : info.isFile() && !info.isSymbolicLink();
+const isRecordName = (name: string) =>
+  name !== UNREADABLE && !name.startsWith('.candidate-') && !name.startsWith('.tmp.');
 /**
  * Whether a Host store holds the import record of `commandId`, read without opening the Host.
  * Desktop uses it to tell a Team that really moved to Host from an attempt that never reached it.
+ * Only an existing imports directory proves absence: a missing or replaced one throws.
  */
 export function hasStoppedImportRecord(root: string, commandId: string): boolean {
   if (!commandId || commandId.length > 256 || commandId.includes('\0')) throw new TeamOwnerError('invalid');
+  const directory = lstatSync(importsDirectory(root));
+  if (!directory.isDirectory() || directory.isSymbolicLink()) hold();
   try {
     return lstatSync(importRecordPath(root, commandId)).isFile();
   } catch (error) {
@@ -88,6 +99,8 @@ export function hasStoppedImportRecord(root: string, commandId: string): boolean
     throw error;
   }
 }
+/** Shape checks only; `prepareImportedProjectFamily` verifies the children themselves. */
+const importChildrenSchema = z.array(z.looseObject({ snapshot: z.looseObject({}) })).max(128).optional();
 /** What list reads need from one import record; file bodies and snapshot files stay on disk. */
 interface ImportSummary {
   commandId: string;
@@ -101,15 +114,11 @@ interface ImportSummary {
   origin?: Pick<ProductFile, 'path' | 'sha256'>;
   children?: ImportSummary[];
 }
-/**
- * A record that no longer verifies: listed held by name, never installed or reused. Without a
- * readable registry record its name is unknown, so it only blocks new imports.
- */
+/** A record that no longer verifies but still names its Team: listed held, never installed or reused. */
 interface BrokenImport {
-  commandId?: string;
-  record?: TeamRegistryRecord;
+  commandId: string;
+  record: TeamRegistryRecord;
 }
-const isNamed = (row: BrokenImport): row is Required<BrokenImport> => row.record !== undefined;
 const ORIGIN_SUFFIX = '/.host-owner/import/source.json';
 const originOf = (intent: ImportSummary & { files?: ProductFile[] }) =>
   intent.origin ?? intent.files?.find((file) => file.path.endsWith(ORIGIN_SUFFIX));
@@ -155,7 +164,7 @@ export class FileStoppedTeamImport {
   private readonly summaries = new Map<string, { key: string; summary: ImportSummary }>();
   constructor(private readonly options: StoppedImportOptions) {
     plainImportAncestors(options.root);
-    this.directory = join(options.root, '.host-team-registry', 'imports');
+    this.directory = importsDirectory(options.root);
   }
   private authorize(contextId: string, retained = false): void {
     if (retained && this.options.assertLifecycleWriter) this.options.assertLifecycleWriter();
@@ -234,9 +243,7 @@ export class FileStoppedTeamImport {
     )
       hold();
     this.authorize(value.request.contextId, retained);
-    if (value.children !== undefined && (!Array.isArray(value.children) || value.children.length > 128 ||
-        value.children.some((child) => !child || typeof child !== 'object')))
-      hold();
+    if (!importChildrenSchema.safeParse(value.children).success) hold();
     const expected = prepareImportedProjectFamily(this.options,
       value.commandId,
       value.request,
@@ -512,10 +519,7 @@ export class FileStoppedTeamImport {
         for (const product of products) this.options.validateConfiguration(structuredClone(product.definition));
         const broken: BrokenImport[] = [];
         const existingRecords = this.options.existingRecords(),
-          readable = this.readAll(false, broken);
-        // An unreadable record may own any name, so no new name can be proven free.
-        if (!broken.every(isNamed)) hold();
-        const imports = [...readable, ...broken.filter(isNamed)];
+          imports = [...this.readAll(false, broken), ...broken];
         if (existingRecords.length + imports.length + products.length > MAX_HOST_TEAMS) hold();
         for (const product of products) {
           if (existingRecords.some(row => row.teamName.toLowerCase() === product.record.teamName.toLowerCase() ||
@@ -672,13 +676,14 @@ export class FileStoppedTeamImport {
       teams: rows.filter(({ listed }) => listed).map(({ row }) => structuredClone(row.record)),
       held: [
         ...rows.filter(({ listed }) => !listed).map(({ row }) => held(row)),
-        ...broken.filter(isNamed).map(held),
+        ...broken.map(held),
       ],
     };
   }
   /**
-   * All listed products. A record that fails verification is isolated: it goes to `broken`
-   * (when its registry record is still readable) and the other Teams keep working.
+   * All listed products. A record that fails verification is isolated and the other Teams keep
+   * working: it goes to `broken` while its registry record still names its Team, otherwise it
+   * moves to `.unreadable/` with its bytes.
    */
   private readAll(retained = false, broken?: BrokenImport[]): ImportSummary[] {
     if (retained && this.options.assertLifecycleWriter) this.options.assertLifecycleWriter();
@@ -696,12 +701,10 @@ export class FileStoppedTeamImport {
     const infos = new Map<string, Stats>();
     for (const name of names) {
       const info = lstatSync(join(this.directory, name));
-      if (!info.isFile() || info.isSymbolicLink()) hold();
+      if (!isImportEntry(name, info)) hold();
       infos.set(name, info);
     }
-    const records = names.filter(
-      (name) => !name.startsWith('.candidate-') && !name.startsWith('.tmp.')
-    );
+    const records = names.filter(isRecordName);
     if (records.length > MAX_HOST_TEAMS || names.length > 2 * MAX_HOST_TEAMS) hold();
     const present = new Set(records.map((name) => join(this.directory, name)));
     for (const path of this.summaries.keys()) if (!present.has(path)) this.summaries.delete(path);
@@ -719,24 +722,45 @@ export class FileStoppedTeamImport {
       } catch (error) {
         // Writer, authority and filesystem failures still refuse the whole read.
         if (!isRecordDefect(error)) throw error;
-        let raw: unknown;
-        try {
-          raw = JSON.parse(readImportBytes(path, 192 * 1024 * 1024).toString('utf8'));
-        } catch (reread) {
-          if (!(reread instanceof SyntaxError)) throw reread;
-        }
-        const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-        const record = teamRegistryRecordSchema.safeParse(row.record);
-        broken?.push(
-          record.success && typeof row.commandId === 'string'
-            ? { commandId: row.commandId, record: record.data }
-            : {}
-        );
+        this.isolate(name, infos.get(name)!, retained, broken);
         return [];
       }
     });
     if (products.length + (broken?.length ?? 0) > MAX_HOST_TEAMS) hold();
     return products;
+  }
+  /** A record that failed verification stays held by its name, or moves aside without one. */
+  private isolate(name: string, listed: Stats, retained: boolean, broken?: BrokenImport[]): void {
+    const bytes = readImportBytes(join(this.directory, name), 192 * 1024 * 1024);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(bytes.toString('utf8'));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const record = teamRegistryRecordSchema.safeParse(row.record);
+    if (record.success && typeof row.commandId === 'string')
+      broken?.push({ commandId: row.commandId, record: record.data });
+    else this.setAside(name, listed, bytes, retained);
+  }
+  /**
+   * Moves an unreadable record out of the catalog with its bytes, in one rename and only while
+   * the file is still the one listed and read; a record replaced meanwhile stays where it is.
+   */
+  private setAside(name: string, listed: Stats, bytes: Buffer, retained: boolean): void {
+    const path = join(this.directory, name),
+      aside = join(this.directory, UNREADABLE);
+    if (retained && this.options.assertLifecycleWriter) this.options.assertLifecycleWriter();
+    else this.options.assertWriter();
+    try {
+      mkdirSync(aside, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    plainImportAncestors(aside);
+    if (statKey(lstatSync(path)) !== statKey(listed)) return;
+    renameSync(path, join(aside, `${name.slice(0, -'.json'.length)}.${sha(bytes)}.json`));
   }
   lookup(
     commandId: string,

@@ -3456,7 +3456,6 @@
       "ownerActive": "Host încă finalizează o altă operațiune pentru această echipă. Așteaptă puțin, apoi deschide din nou Lansare.",
       "commandUnknown": "Host nu a găsit mutarea anterioară a acestei echipe. Deschide din nou Lansare pentru a-i verifica starea.",
       "sourceUnreadable": "Fișierele echipei nu au putut fi citite. Asigură-te că sunt accesibile, apoi deschide din nou Lansare.",
-      "deliveryUnknown": "Această echipă are mesaje între echipe a căror livrare nu este confirmată, așa că nu poate fi mutată încă în Host. Fișierele echipei rămân neschimbate.",
       "paused": "Mutarea acestei echipe în Host este întreruptă temporar. Deschide din nou Lansare pentru a-i verifica starea.",
       "unknown": "A apărut o problemă la mutarea acestei echipe în Host. Fișierele echipei rămân neschimbate. Deschide din nou Lansare pentru a reîncerca."
     }

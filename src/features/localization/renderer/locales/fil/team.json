@@ -3456,7 +3456,6 @@
       "ownerActive": "Tinatapos pa ng Host ang ibang operasyon para sa team na ito. Maghintay sandali, at saka buksan muli ang Ilunsad.",
       "commandUnknown": "Hindi mahanap ng Host ang naunang paglipat ng team na ito. Buksan muli ang Ilunsad para tingnan ang estado nito.",
       "sourceUnreadable": "Hindi mabasa ang mga file ng team. Tiyaking naa-access ang mga ito, at saka buksan muli ang Ilunsad.",
-      "deliveryUnknown": "May mga mensahe sa pagitan ng mga team ang team na ito na hindi pa kumpirmado ang paghahatid, kaya hindi pa ito maililipat sa Host. Hindi nagbabago ang mga file ng team.",
       "paused": "Naka-pause ang paglipat ng team na ito sa Host. Buksan muli ang Ilunsad para tingnan ang estado nito.",
       "unknown": "Nagkaproblema habang inililipat ang team na ito sa Host. Hindi nagbabago ang mga file ng team. Buksan muli ang Ilunsad para subukan ulit."
     }

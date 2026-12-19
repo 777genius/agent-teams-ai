@@ -71,7 +71,7 @@ export interface StoppedImportDiagnostic {
   outcome: 'not-dispatched' | 'unknown';
   prepareBoundary?: StoppedImportPrepareBoundary;
   /** Delivery holds name their unknown fact; a custody hold names the live-process check. */
-  sourceBoundary?: 'notification-facts' | 'delivery-outbox' | 'live-process';
+  sourceBoundary?: 'notification-facts' | 'live-process';
 }
 export type StoppedImportDiagnosticSink = (observation: StoppedImportDiagnostic) => unknown;
 
@@ -227,8 +227,7 @@ export function createStoppedImportDiagnostic(
           ? readLegacyStoppedSourceBoundary(error)
           : undefined;
       const sourceBoundary =
-        (classified === 'delivery-unknown' &&
-          (read === 'notification-facts' || read === 'delivery-outbox')) ||
+        (classified === 'delivery-unknown' && read === 'notification-facts') ||
         (classified === 'native-custody-unverified' && read === 'live-process')
           ? read
           : undefined;

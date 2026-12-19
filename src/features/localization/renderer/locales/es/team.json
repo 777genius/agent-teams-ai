@@ -3456,7 +3456,6 @@
       "ownerActive": "Host todavía está terminando otra operación para este equipo. Espera un momento y vuelve a abrir Iniciar.",
       "commandUnknown": "Host no encontró el traslado anterior de este equipo. Abre Iniciar de nuevo para comprobar su estado.",
       "sourceUnreadable": "No se pudieron leer los archivos del equipo. Asegúrate de que estén accesibles y vuelve a abrir Iniciar.",
-      "deliveryUnknown": "Este equipo tiene mensajes entre equipos cuya entrega no está confirmada, por lo que aún no se puede trasladar a Host. Los archivos del equipo no cambian.",
       "paused": "El traslado de este equipo a Host está en pausa. Abre Iniciar de nuevo para comprobar su estado.",
       "unknown": "Algo salió mal al trasladar este equipo a Host. Los archivos del equipo no cambian. Abre Iniciar de nuevo para reintentarlo."
     }

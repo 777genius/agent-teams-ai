@@ -187,7 +187,7 @@ interface HistoryDeliveryProjection {
   readonly category: 'delivery-unknown';
   readonly outcome: 'not-dispatched';
   readonly prepareBoundary?: (typeof importPrepareBoundaries)[number];
-  readonly sourceBoundary: 'notification-facts' | 'delivery-outbox';
+  readonly sourceBoundary: 'notification-facts';
 }
 type HistoryObservedProjection = HistoryNativeCustodyProjection | HistoryDeliveryProjection;
 type HistoryImportDiagnosticProjection = HistoryObservedProjection | UnknownProjection;
@@ -215,7 +215,7 @@ function projectHistoryPayload(parsed: unknown, message: string): HistoryObserve
     refuse('invalid-log');
   const prepareBoundary = boundary === undefined ? {} : { prepareBoundary: boundary };
   if (delivery) {
-    if (!oneOf(sourceBoundary, ['notification-facts', 'delivery-outbox'] as const)) refuse('invalid-log');
+    if (!oneOf(sourceBoundary, ['notification-facts'] as const)) refuse('invalid-log');
     return Object.freeze({ status: 'observed', phase: 'prepare', category: 'delivery-unknown',
       outcome: 'not-dispatched', ...prepareBoundary, sourceBoundary });
   }

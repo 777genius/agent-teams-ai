@@ -164,8 +164,8 @@ const historyStreamLine = (fields: Record<string, unknown> = {}, outer: Record<s
   '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify({ schemaVersion: 1,
     atMs: Date.parse('2026-11-18T10:00:00.000Z'), observation: { ...historyPayload, ...fields }, ...outer }) + '\n';
 
-test('History projects only the two original delivery refusal boundaries without promoting them to authority', () => {
-  for (const sourceBoundary of ['notification-facts', 'delivery-outbox'] as const) {
+test('History projects only the original delivery refusal boundary without promoting it to authority', () => {
+  for (const sourceBoundary of ['notification-facts'] as const) {
     const fields = { category: 'delivery-unknown', sourceBoundary };
     const expected = { status: 'observed', phase: 'prepare', category: 'delivery-unknown',
       outcome: 'not-dispatched', prepareBoundary: 'source-describe', sourceBoundary };
@@ -181,12 +181,13 @@ test('History projects only the two original delivery refusal boundaries without
 });
 
 test('History delivery projection retains unknown for absent foreign mixed stale and duplicate evidence', () => {
-  const delivery = { category: 'delivery-unknown', sourceBoundary: 'delivery-outbox' };
+  const delivery = { category: 'delivery-unknown', sourceBoundary: 'notification-facts' };
   for (const fields of [
     { ...delivery, sourceBoundary: undefined },
+    { ...delivery, sourceBoundary: 'delivery-outbox' },
     { ...delivery, sourceBoundary: 'command-facts' },
-    { ...delivery, sourceBoundary: 'delivery-outbox/PRIVATE' },
-    { ...delivery, sourceBoundary: { boundary: 'delivery-outbox' } },
+    { ...delivery, sourceBoundary: 'notification-facts/PRIVATE' },
+    { ...delivery, sourceBoundary: { boundary: 'notification-facts' } },
     { ...delivery, sourceBoundary: 'live-process' },
     { ...delivery, category: 'held' },
     { ...delivery, outcome: 'unknown' },

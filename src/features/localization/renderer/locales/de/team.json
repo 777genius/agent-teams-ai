@@ -3456,7 +3456,6 @@
       "ownerActive": "Host schließt noch einen anderen Vorgang für dieses Team ab. Warte einen Moment und öffne dann den Start-Dialog erneut.",
       "commandUnknown": "Host konnte das frühere Verschieben dieses Teams nicht finden. Öffne den Start-Dialog erneut, um den Status zu prüfen.",
       "sourceUnreadable": "Die Dateien des Teams konnten nicht gelesen werden. Stelle sicher, dass sie zugänglich sind, und öffne dann den Start-Dialog erneut.",
-      "deliveryUnknown": "Dieses Team hat teamübergreifende Nachrichten, deren Zustellung nicht bestätigt ist, daher kann es noch nicht zu Host verschoben werden. Die Dateien des Teams bleiben unverändert.",
       "paused": "Das Verschieben dieses Teams zu Host ist pausiert. Öffne den Start-Dialog erneut, um den Status zu prüfen.",
       "unknown": "Beim Verschieben dieses Teams zu Host ist ein Fehler aufgetreten. Die Dateien des Teams bleiben unverändert. Öffne den Start-Dialog erneut, um es noch einmal zu versuchen."
     }

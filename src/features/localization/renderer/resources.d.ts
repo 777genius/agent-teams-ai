@@ -7241,7 +7241,6 @@ export default interface Resources {
     "stoppedImport": {
       "held": {
         "commandUnknown": "Host couldn't find the earlier move of this team. Open Launch again to check its state.",
-        "deliveryUnknown": "This team has cross-team messages whose delivery isn't confirmed, so it can't be moved to Host yet. The team's files stay unchanged.",
         "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
         "ownerActive": "Host is still finishing another operation for this team. Wait a moment, then open Launch again.",
         "paused": "Moving this team to Host is paused. Open Launch again to check its state.",

@@ -537,7 +537,7 @@ export function projectDesktopSelectionTargetFailure(value: unknown) {
 interface StoppedImportCopy {
   liveProcess: string; retryMessage: string; outcomeUnknown: string;
   held: Record<'unsupported' | 'invalid' | 'sourceChanged' | 'ownerActive' | 'commandUnknown' |
-    'sourceUnreadable' | 'deliveryUnknown' | 'paused' | 'unknown', string>;
+    'sourceUnreadable' | 'paused' | 'unknown', string>;
 }
 /** The English UI copy the Desktop harness runs with; read from the catalog so it cannot drift. */
 function stoppedImportCopy(): StoppedImportCopy {
@@ -560,7 +560,8 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
   const copy = stoppedImportCopy();
   for (const [reason, key] of [['unsupported', 'unsupported'], ['invalid', 'invalid'],
     ['source-changed', 'sourceChanged'], ['owner-active', 'ownerActive'], ['command-unknown', 'commandUnknown'],
-    ['source-unreadable', 'sourceUnreadable'], ['delivery-unknown', 'deliveryUnknown'], ['held', 'paused'],
+    // Pending notifications ('delivery-unknown') share the paused text and project as held.
+    ['source-unreadable', 'sourceUnreadable'], ['held', 'paused'],
     ['unknown', 'unknown']] as const) {
     if (body.includes(copy.held[key])) matches.add('import:' + reason);
   }

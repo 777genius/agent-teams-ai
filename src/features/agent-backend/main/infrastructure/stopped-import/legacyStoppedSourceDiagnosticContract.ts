@@ -13,7 +13,6 @@ export const LEGACY_STOPPED_SOURCE_DIAGNOSTIC_BOUNDARIES = [
   'product-records',
   'owner-facts',
   'notification-facts',
-  'delivery-outbox',
   'command-facts',
   'launch-state',
   'live-process',

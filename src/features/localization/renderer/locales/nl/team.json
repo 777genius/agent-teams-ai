@@ -3456,7 +3456,6 @@
       "ownerActive": "Host rondt nog een andere bewerking voor dit team af. Wacht even en open Starten daarna opnieuw.",
       "commandUnknown": "Host kon de eerdere verplaatsing van dit team niet vinden. Open Starten opnieuw om de status te controleren.",
       "sourceUnreadable": "De bestanden van het team konden niet worden gelezen. Zorg dat ze toegankelijk zijn en open Starten daarna opnieuw.",
-      "deliveryUnknown": "Dit team heeft berichten tussen teams waarvan de bezorging niet is bevestigd, dus het kan nog niet naar Host worden verplaatst. De bestanden van het team blijven ongewijzigd.",
       "paused": "Het verplaatsen van dit team naar Host is gepauzeerd. Open Starten opnieuw om de status te controleren.",
       "unknown": "Er ging iets mis bij het verplaatsen van dit team naar Host. De bestanden van het team blijven ongewijzigd. Open Starten opnieuw om het nog eens te proberen."
     }

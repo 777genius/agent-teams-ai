@@ -535,15 +535,12 @@ record it will use (command and Host store) in its own app data
 `AGENT_TEAMS_BACKEND=legacy` refuses the Team with `imported-to-host` while that record
 exists in the Host store (`hasStoppedImportRecord`), whatever the import outcome was, so
 the original and its Host copy do not run side by side. A note whose import never reached
-Host is removed on that Launch and the original launches as before; an unreadable note or
-Host store refuses. Task attachments the controller stored inside the Team directory
+Host is removed on that Launch and the original launches as before; an unreadable note, or
+a Host store without its imports directory, refuses and keeps the note. Task attachments the controller stored inside the Team directory
 (`task-attachments/`) import like the app-data ones, and every attachment keeps its exact
-bytes (a `.json` attachment is never parsed or rewritten). Cross-team rows archive as
-history when the runtime confirmed delivery (`runtimeDeliveryAcceptedAt`), when the sender
-recorded an accepted inbox-only send (`runtimeDeliveryRequired: false`), or when the row
-has no `toMember`: rows gained `toMember` before runtime-required delivery existed and
-were appended only after a successful inbox write. A row with a recipient and neither
-fact may still await runtime delivery and holds (`isSettledCrossTeamHistory`). Launch
+bytes (a `.json` attachment is never parsed or rewritten). Sent cross-team messages
+(`sent-cross-team.json`) archive as history whatever their rows hold: a stopped Team has
+nothing in flight, and released versions did not record delivery. Launch
 state, stop markers, WorkSync files, a missing `team.meta.json` or
 `members.meta.json` (settings then come from `config.json`) and a missing tasks
 directory do not hold. Unknown Team files stay in the source and are not
@@ -559,8 +556,8 @@ an in-memory summary per record keyed by its file identity (device, inode, size,
 mtime, ctime): the file is stat'ed on every read, a changed file is verified in full
 again, refusals are never kept, and only operations that need the files (attachment
 reads, publication) read a record in full. One record that no longer verifies is listed
-held by its name; the other Teams keep working. A record that is not even readable JSON
-has no known name, so it blocks new imports until it is readable again.
+held by its name; the other Teams keep working. A record without a readable name moves
+to `imports/.unreadable/<name>.<sha256>.json` with its bytes and blocks nothing.
 
 `StoppedSourceOperationQueue` serializes import publication per physical source and
 seals at shutdown. Direct legacy service launches pass through

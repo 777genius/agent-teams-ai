@@ -1101,7 +1101,7 @@ test('changed partial product and missing published owner remain held without ov
   }
 });
 
-test('a broken import record is held alone and a rewritten record is verified again', async (t) => {
+test('a broken import record is held alone, an unreadable one moves aside, and a rewritten record is verified again', async (t) => {
   const f = fixture(t),
     snapshot = await exportStoppedTeam(f.source);
   const published = f.importer.import('TEST-good', requestFor(snapshot), snapshot);
@@ -1112,22 +1112,26 @@ test('a broken import record is held alone and a rewritten record is verified ag
   const brokenRecord = { ...good.record, teamId: 'TEST-broken-id', teamName: 'TEST-broken' };
   writeFileSync(join(imports, `${digest('TEST-broken')}.json`),
     JSON.stringify({ ...good, commandId: 'TEST-broken', record: brokenRecord }));
-  const garbage = join(imports, `${digest('TEST-garbage')}.json`);
-  writeFileSync(garbage, '{ TEST not json');
+  const garbageName = digest('TEST-garbage'), garbageBytes = '{ TEST not json';
+  writeFileSync(join(imports, `${garbageName}.json`), garbageBytes);
   const host = new FileStoppedTeamImport(f.options);
   for (let pass = 0; pass < 2; pass++) {
     const catalog = host.catalog();
     assert.deepEqual(catalog.teams.map((row) => row.teamName), ['TEST-imported']);
     assert.deepEqual(catalog.held.map((row) => row.record.teamName), ['TEST-broken']);
   }
+  // A record without a readable name never blocks the others: its bytes move aside unchanged.
+  const aside = join(imports, '.unreadable');
+  const sha = createHash('sha256').update(garbageBytes).digest('hex');
+  assert.deepEqual(readdirSync(aside), [`${garbageName}.${sha}.json`]);
+  assert.equal(readFileSync(join(aside, `${garbageName}.${sha}.json`), 'utf8'), garbageBytes);
+  assert.equal(existsSync(join(imports, `${garbageName}.json`)), false);
   assert.equal(host.listImports('TEST-context', 'TEST-imported').length, 1);
-  // An unreadable record may own any name: no new import until it is readable again.
-  const claim = () =>
-    host.import('TEST-claim-broken', { ...requestFor(snapshot), teamName: 'TEST-broken' }, snapshot);
-  assert.throws(claim, { code: 'hold' });
-  rmSync(garbage);
+  assert.equal(host.import('TEST-new', { ...requestFor(snapshot), teamName: 'TEST-new' }, snapshot).phase, 'published');
   // A new name next to a broken record still sees its registry claim.
-  assert.throws(claim, { code: 'conflict' });
+  assert.throws(
+    () => host.import('TEST-claim-broken', { ...requestFor(snapshot), teamName: 'TEST-broken' }, snapshot),
+    { code: 'conflict' });
   // A record rewritten in place (same inode, same size) is verified again, never served from the summary.
   const sameInode = readFileSync(goodPath, 'utf8');
   const inode = statSync(goodPath).ino;
@@ -1138,14 +1142,14 @@ test('a broken import record is held alone and a rewritten record is verified ag
   assert.equal(tampered.length, sameInode.length);
   writeFileSync(goodPath, tampered);
   assert.equal(statSync(goodPath).ino, inode);
-  assert.deepEqual(host.catalog().teams, []);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName), ['TEST-new']);
   writeFileSync(goodPath, sameInode);
-  assert.deepEqual(host.catalog().teams.map((row) => row.teamName), ['TEST-imported']);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName).sort(), ['TEST-imported', 'TEST-new']);
   // Rewriting a verified record replaces its file; the cached summary is never trusted for it.
   const replacement = join(f.destination, 'TEST-replacement.json');
   writeFileSync(replacement, JSON.stringify({ ...good, fingerprint: 'TEST-tampered' }));
   renameSync(replacement, goodPath);
-  assert.deepEqual(host.catalog().teams, []);
+  assert.deepEqual(host.catalog().teams.map((row) => row.teamName), ['TEST-new']);
   assert.deepEqual(host.catalog().held.map((row) => row.record.teamName).sort(), ['TEST-broken', 'TEST-imported']);
 });
 

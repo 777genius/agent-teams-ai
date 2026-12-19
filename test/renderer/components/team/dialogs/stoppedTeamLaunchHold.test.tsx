@@ -180,7 +180,9 @@ describe('Host-mode Launch of a legacy team', () => {
       'unknown',
     ] as const;
     const texts = reasons.map((reason) => stoppedImportHoldMessage(reason));
-    expect(new Set(texts).size).toBe(reasons.length);
+    // Pending notifications and a paused move share one text.
+    expect(new Set(texts).size).toBe(reasons.length - 1);
+    expect(stoppedImportHoldMessage('delivery-unknown')).toBe(stoppedImportHoldMessage('held'));
     for (const [index, text] of texts.entries()) {
       expect(text).not.toContain(reasons[index]);
       expect(text).not.toMatch(/stoppedImport\.|Stop the team|import held/i);

@@ -89,7 +89,7 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { chunks.push(String(chunk)); return true; });
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     const getter = vi.fn(() => { throw new Error('PRIVATE-getter'); });
-    const deliveryOriginal = (boundary: 'notification-facts' | 'delivery-outbox') => {
+    const deliveryOriginal = (boundary: 'notification-facts') => {
       const error = new LegacyStoppedImportHold('delivery-unknown');
       rememberLegacyStoppedSourceBoundary(error, boundary);
       Object.defineProperty(error, 'sourceBoundary', { get: getter });
@@ -98,7 +98,7 @@ describe('stopped import refusal diagnostics at the actual application boundary'
     const marker = (value: unknown) => '\nTEST_STOPPED_IMPORT_NATIVE_CUSTODY ' + JSON.stringify(value) + '\n';
     try {
       delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
-      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = 'true';
       createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
       process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
@@ -107,13 +107,13 @@ describe('stopped import refusal diagnostics at the actual application boundary'
       const unrelated = new LegacyStoppedImportHold('delivery-unknown');
       rememberLegacyStoppedSourceBoundary(unrelated, 'command-facts');
       const reused = deliveryOriginal('notification-facts');
-      rememberLegacyStoppedSourceBoundary(reused, 'delivery-outbox');
+      rememberLegacyStoppedSourceBoundary(reused, 'command-facts');
       for (const error of [new LegacyStoppedImportHold('delivery-unknown'), unrelated, reused])
         createStoppedImportDiagnostic('application', vi.fn())('prepare', error, 'not-dispatched');
-      createStoppedImportDiagnostic('application', vi.fn())('host-capture', deliveryOriginal('delivery-outbox'), 'not-dispatched');
-      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'unknown');
+      createStoppedImportDiagnostic('application', vi.fn())('host-capture', deliveryOriginal('notification-facts'), 'not-dispatched');
+      createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'unknown');
       expect(write).not.toHaveBeenCalled();
-      for (const sourceBoundary of ['notification-facts', 'delivery-outbox'] as const) {
+      for (const sourceBoundary of ['notification-facts'] as const) {
         const f = fixture(), count = chunks.length, error = deliveryOriginal(sourceBoundary);
         prepared.mockImplementationOnce(async (options: { observation: StoppedImportPrepareObservation }) => {
           options.observation.boundary = 'source-describe';
@@ -129,7 +129,7 @@ describe('stopped import refusal diagnostics at the actual application boundary'
         expect(chunks[count]).toBe(marker({ schemaVersion: 1, atMs: 1_700_000_000_000, observation: delivery }));
       }
       for (let index = 0; index < 40; index++)
-        createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('delivery-outbox'), 'not-dispatched');
+        createStoppedImportDiagnostic('application', vi.fn())('prepare', deliveryOriginal('notification-facts'), 'not-dispatched');
       expect(write).toHaveBeenCalledTimes(33);
       expect(chunks.filter(line => line.includes('"truncated":true')))
         .toEqual([marker({ schemaVersion: 1, atMs: 1_700_000_000_000, truncated: true })]);

@@ -3456,7 +3456,6 @@
       "ownerActive": "Host bu ekip için hâlâ başka bir işlemi tamamlıyor. Biraz bekleyin, ardından Başlat'ı yeniden açın.",
       "commandUnknown": "Host bu ekibin önceki taşınmasını bulamadı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
       "sourceUnreadable": "Ekibin dosyaları okunamadı. Erişilebilir olduklarından emin olun, ardından Başlat'ı yeniden açın.",
-      "deliveryUnknown": "Bu ekibin teslimi doğrulanmamış ekipler arası mesajları var, bu yüzden henüz Host'a taşınamıyor. Ekibin dosyaları değişmeden kalır.",
       "paused": "Bu ekibin Host'a taşınması duraklatıldı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
       "unknown": "Bu ekip Host'a taşınırken bir sorun oluştu. Ekibin dosyaları değişmeden kalır. Yeniden denemek için Başlat'ı tekrar açın."
     }

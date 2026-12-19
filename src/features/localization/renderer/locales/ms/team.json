@@ -3456,7 +3456,6 @@
       "ownerActive": "Host masih menyelesaikan operasi lain untuk pasukan ini. Tunggu sebentar, kemudian buka Lancarkan sekali lagi.",
       "commandUnknown": "Host tidak menemui pemindahan pasukan ini sebelum ini. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
       "sourceUnreadable": "Fail pasukan tidak dapat dibaca. Pastikan fail boleh diakses, kemudian buka Lancarkan sekali lagi.",
-      "deliveryUnknown": "Pasukan ini mempunyai mesej antara pasukan yang penghantarannya belum disahkan, jadi ia belum boleh dipindahkan ke Host. Fail pasukan kekal tidak berubah.",
       "paused": "Pemindahan pasukan ini ke Host dijeda. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
       "unknown": "Berlaku masalah semasa memindahkan pasukan ini ke Host. Fail pasukan kekal tidak berubah. Buka Lancarkan sekali lagi untuk mencuba semula."
     }
