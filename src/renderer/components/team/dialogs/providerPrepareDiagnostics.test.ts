@@ -5,6 +5,16 @@ import { runProviderPrepareDiagnostics } from './providerPrepareDiagnostics';
 
 import type { TeamProvisioningPrepareResult } from '@shared/types';
 
+function runOneModelPrepareDiagnostics(modelId: string, prepared: TeamProvisioningPrepareResult) {
+  const prepareProvisioning = vi.fn(async () => prepared);
+  return runProviderPrepareDiagnostics({
+    cwd: '/workspace/test-project',
+    providerId: 'opencode',
+    selectedModelIds: [modelId],
+    prepareProvisioning,
+  }).then((result) => ({ result, prepareProvisioning }));
+}
+
 describe('runProviderPrepareDiagnostics', () => {
   it.each(['compatible', 'deferred'] as const)(
     'requires OpenCode %s status to pass deep verification',
@@ -221,15 +231,8 @@ describe('runProviderPrepareDiagnostics', () => {
       selectionSignature: 'TEST-signature',
       expiresAt: Date.now() + 60_000,
     };
-    const run = (prepared: TeamProvisioningPrepareResult) => {
-      const prepareProvisioning = vi.fn(async () => prepared);
-      return runProviderPrepareDiagnostics({
-        cwd: '/workspace/test-project',
-        providerId: 'opencode',
-        selectedModelIds: [modelId],
-        prepareProvisioning,
-      }).then((result) => ({ result, prepareProvisioning }));
-    };
+    const run = (prepared: TeamProvisioningPrepareResult) =>
+      runOneModelPrepareDiagnostics(modelId, prepared);
 
     it('never turns a proof on a result that is not ready into a verified model', async () => {
       const { result } = await run({
@@ -267,15 +270,8 @@ describe('runProviderPrepareDiagnostics', () => {
       draftDigest: 'a'.repeat(64),
       expiresAt: Date.now() + 60_000,
     };
-    const run = (prepared: TeamProvisioningPrepareResult) => {
-      const prepareProvisioning = vi.fn(async () => prepared);
-      return runProviderPrepareDiagnostics({
-        cwd: '/workspace/test-project',
-        providerId: 'opencode',
-        selectedModelIds: [modelId],
-        prepareProvisioning,
-      }).then((result) => ({ result, prepareProvisioning }));
-    };
+    const run = (prepared: TeamProvisioningPrepareResult) =>
+      runOneModelPrepareDiagnostics(modelId, prepared);
 
     it('ends with the one completed Host check instead of a second deep check', async () => {
       const { result, prepareProvisioning } = await run({
