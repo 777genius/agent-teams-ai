@@ -7,6 +7,7 @@ import { Script } from 'node:vm';
 import { it as test } from 'vitest';
 
 import { claudeLaunchCodes, claudeLaunchErrorCode, claudeLaunchExitCode, createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
+import { withPhysicalChecks } from '../../../packages/legacy-agent-host/src/adapters/fs/ownerBoundaryCheck';
 import { createCapturedHostDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
 import { addLogSink } from '../../../src/shared/utils/logger';
@@ -792,7 +793,7 @@ test('original V1 native catch retains finite cause before normalization without
   const subject = (failure?: unknown, sinkThrows = false) => {
     let elapsed = 0;
     const host = original.runInNewContext({
-      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure,
+      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure, withPhysicalChecks,
       performance: { now: () => elapsed }, AbortSignal, URL, delay: async (ms: number) => { elapsed += ms; },
       createOpenCodeMetadataDiagnostic: (profile: { profileId: string; configRevision: string }) =>
         createOpenCodeMetadataDiagnostic(profile, undefined, line => {
