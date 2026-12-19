@@ -615,7 +615,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
         await showTeam(key);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'actual first native reply visible', 90_000);
-        const result = { name, executionName, key, marker, registration, launch, runtime, native, source: selected };
+        // Tasks and messages of a per-project Create live in its execution team.
+        const history = hostTeamSelectionKey(selection.execution.binding.handleId);
+        const result = { name, executionName, key, history, marker, registration, launch, runtime, native, source: selected };
         phase.teams = [...(phase.teams as unknown[] ?? []), result]; await pins(); await save();
         return result;
       };
@@ -626,7 +628,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(sessionIdentity(final), sessionIdentity(team.runtime));
         await poll(async () => originalLinuxProcessPresent(team.native), value => !value,
           'original member birth absent before another capture');
-        return { runtime: final, history: await readData(team.key) };
+        return { runtime: final, history: await readData(team.history) };
       };
       if (v2) {
         await openSettings();
@@ -734,7 +736,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           await showTeam(team.key);
           await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + team.marker)})`,
             'same-profile cold UI retains original reply', 90_000);
-          const data = await readData(team.key);
+          const data = await readData(team.history);
           assert.deepEqual(data.tasks, stopped.history.tasks); assert.deepEqual(data.messages, stopped.history.messages);
           const retained = await session(text(team.registration.launchId), team === teamA ? 2 : 1, true);
           assert.deepEqual(sessionIdentity(retained), sessionIdentity(stopped.runtime));
