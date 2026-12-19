@@ -412,6 +412,16 @@ const timer = setInterval(() => {
       const cleanupConfirmed = await custody.confirmStopped();
       assert.equal(cleanupConfirmed, true);
       assert.throws(() => process.kill(descendant, 0), { code: 'ESRCH' });
+      if (parentExited) {
+        // A later close never signals the old PGID, even if a probe now reports it present.
+        const late: (NodeJS.Signals | number | undefined)[] = [];
+        const kill = t.mock.method(process, 'kill', (_pid: number, signal?: NodeJS.Signals | number) => {
+          late.push(signal);
+          return true;
+        });
+        try { await custody.confirmStopped(); } finally { kill.mock.restore(); }
+        assert.deepEqual(late.filter(signal => signal !== 0), [], 'no late TERM/KILL after close');
+      }
       assert.equal(neighbor.exitCode, null);
       assert.equal(neighbor.signalCode, null);
       assert.ok(neighbor.pid);
