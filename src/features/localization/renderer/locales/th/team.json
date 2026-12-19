@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "เวอร์ชัน preload ปัจจุบันไม่รองรับ team:prepareProvisioning รีสตาร์ทแอป dev",
       "selectWorkingDirectory": "เลือกไดเรกทอรีทำงานเพื่อตรวจสอบความถูกต้องของสภาพแวดล้อมการเริ่ม",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "ผู้ให้บริการบางรายที่เลือกต้องการความสนใจ",
       "readyWithNotes": "ผู้ให้บริการที่เลือกทั้งหมดพร้อมแล้ว พร้อมหมายเหตุ",
       "ready": "ผู้ให้บริการที่เลือกทั้งหมดพร้อมแล้ว",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "การตั้งค่า OpenCode",
       "builtinFree": "ในตัวฟรี",

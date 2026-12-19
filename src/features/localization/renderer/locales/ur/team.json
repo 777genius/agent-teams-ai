@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "حالیہ پری ذمہ داری کا ورژن ٹیم کی حمایت نہیں کرتا:پراپری تقسیم۔ ڈی وی ایپ کو ختم کریں.",
       "selectWorkingDirectory": "لانچ ماحول کو تبدیل کرنے کے لئے ایک ورک ڈائریکٹر منتخب کریں.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "بعض منتخب‌شُدہ لوگوں کو توجہ کی ضرورت ہوتی ہے ۔",
       "readyWithNotes": "تمام منتخب فراہم کاروں کو نوٹس کے ساتھ تیار کیا جاتا ہے۔",
       "ready": "تمام منتخب فراہم کنندہ تیار ہیں۔",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "کھلے/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "کھولیں",
       "builtinFree": "مفت تعمیر کیا گیا",

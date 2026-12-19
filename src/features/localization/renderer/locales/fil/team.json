@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Hindi sinusuportahan ng kasalukuyang preload version ang team:prepareProvisioning. I-restart ang dev app.",
       "selectWorkingDirectory": "Pumili ng working directory para i-validate ang launch environment.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "May ilang napiling provider na nangangailangan ng atensyon.",
       "readyWithNotes": "Handa na ang lahat ng napiling provider, may mga nota.",
       "ready": "Handa na ang lahat ng napiling provider.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode config",
       "builtinFree": "Libreng built-in",

@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Bieżąca wersja preload nie obsługuje team:prepareProvisioning. Uruchom ponownie aplikację deweloperską.",
       "selectWorkingDirectory": "Wybierz katalog roboczy, aby zweryfikować środowisko uruchamiania.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Niektórzy wybrani dostawcy wymagają uwagi.",
       "readyWithNotes": "Wszyscy wybrani dostawcy są gotowi, z uwagami.",
       "ready": "Wszyscy wybrani dostawcy są gotowi.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Konfiguracja OpenCode",
       "builtinFree": "Darmowe wbudowane",

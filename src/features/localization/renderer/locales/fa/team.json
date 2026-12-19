@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "نسخه preload فعلی از team:prepareProvisioning پشتیبانی نمی‌کند. برنامه dev را مجدداً راه‌اندازی کنید.",
       "selectWorkingDirectory": "برای اعتبارسنجی محیط راه‌اندازی، یک دایرکتوری کاری انتخاب کنید.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "برخی از ارائه‌دهندگان انتخاب‌شده نیازمند توجه هستند.",
       "readyWithNotes": "همه ارائه‌دهندگان انتخاب‌شده آماده‌اند، همراه با یادداشت‌ها.",
       "ready": "همه ارائه‌دهندگان انتخاب‌شده آماده‌اند.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "پیکربندی OpenCode",
       "builtinFree": "رایگان داخلی",

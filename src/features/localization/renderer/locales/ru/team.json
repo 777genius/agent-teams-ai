@@ -216,6 +216,8 @@
     "prepare": {
       "unsupportedPreload": "Текущая версия preload не поддерживает team:prepareProvisioning. Перезапустите dev-приложение.",
       "selectWorkingDirectory": "Выберите рабочую директорию, чтобы проверить окружение запуска.",
+      "capturedVerificationIncomplete": "Проверка модели на захваченном Host не завершилась успешно. Обновите форму без изменений.",
+      "capturedVerificationTimedOut": "Проверка модели на захваченном Host не уложилась в срок. Обновите статус и повторите.",
       "someProvidersNeedAttention": "Некоторым выбранным провайдерам нужно внимание.",
       "readyWithNotes": "Все выбранные провайдеры готовы, есть заметки.",
       "ready": "Все выбранные провайдеры готовы.",
@@ -1149,6 +1151,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Нужно обновить",
     "routeGroups": {
       "openCodeConfig": "Конфиг OpenCode",
       "builtinFree": "Бесплатные встроенные",

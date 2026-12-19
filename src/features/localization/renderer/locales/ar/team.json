@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "والنسخة الحالية من النسخ المسبقة لا تدعم الفريق: تنقيح المشاريع. أعيدي تطبيق الدي في",
       "selectWorkingDirectory": "اختيار دليل عمل للتحقق من بيئة الإطلاق.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Some selected providers need attention.",
       "readyWithNotes": "جميع المُقدّمين المُختارين مُستعدّين، مع ملاحظات.",
       "ready": "جميع الموردين المختارين جاهزون",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "مفتوحة/مبتدئ"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "مجلس النواب المفتوح",
       "builtinFree": "مجانية مبنية",

@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Versi pramuat saat ini tidak mendukung tim: Mempersiapkan Provisioning. Nyalakan kembali aplikasi dev.",
       "selectWorkingDirectory": "Pilih direktori kerja untuk memvalidasi lingkungan peluncuran.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Beberapa penyedia yang dipilih butuh perhatian.",
       "readyWithNotes": "Semua penyedia yang dipilih siap, dengan catatan.",
       "ready": "Semua penyedia terpilih siap.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai / gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Konfig OpenCode",
       "builtinFree": "Free built-in",

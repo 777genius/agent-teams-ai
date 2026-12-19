@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "現在のプリロードバージョンは、チーム:prepareProvisioning をサポートしていません。 dev アプリを再起動します。",
       "selectWorkingDirectory": "起動環境を検証するために、作業ディレクトリを選択します。",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "一部のプロバイダーには、注意が必要です。",
       "readyWithNotes": "選択したすべてのプロバイダは、メモで準備が整っています。",
       "ready": "選択したプロバイダはすべて準備完了です。",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20bの特長"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode の設定",
       "builtinFree": "無料ビルトイン",

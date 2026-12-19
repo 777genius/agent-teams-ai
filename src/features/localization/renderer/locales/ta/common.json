@@ -34,6 +34,11 @@
     "linesParenthesized": "(வரிகள் {{from}}-{{to}})",
     "mermaidSyntaxError": "Mermaid தொடரியல் பிழை"
   },
+  "composerTips": {
+    "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+    "mention": "Tip: Use @ for members/files and # for tasks",
+    "task": "Tip: Mention "create a task" to add it to the kanban"
+  },
   "contextBadge": {
     "badge": "Context",
     "breakdown": {

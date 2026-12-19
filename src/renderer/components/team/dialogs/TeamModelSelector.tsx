@@ -2893,7 +2893,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   ) : openCodeSourcesUnavailable ? (
                     <span className="flex items-center gap-1 normal-case tracking-normal text-amber-700/80 dark:text-amber-200/80">
                       <AlertTriangle className="size-2.5" aria-hidden="true" />
-                      Refresh needed
+                      {t('modelSelector.refreshNeeded')}
                     </span>
                   ) : null}
                 </div>

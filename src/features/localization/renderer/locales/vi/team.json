@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Phiên bản preload hiện tại không hỗ trợ team:prepareProvisioning. Hãy khởi động lại ứng dụng dev.",
       "selectWorkingDirectory": "Chọn một thư mục làm việc để xác thực môi trường khởi chạy.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Một số nhà cung cấp đã chọn cần được chú ý.",
       "readyWithNotes": "Tất cả nhà cung cấp đã chọn đều sẵn sàng, kèm ghi chú.",
       "ready": "Tất cả nhà cung cấp đã chọn đều sẵn sàng.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Cấu hình OpenCode",
       "builtinFree": "Tích hợp sẵn miễn phí",

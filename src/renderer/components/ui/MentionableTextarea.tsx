@@ -1,5 +1,6 @@
 import * as React from 'react';
 
+import { useAppTranslation } from '@features/localization/renderer';
 import { PROSE_LINK } from '@renderer/constants/cssVariables';
 import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useFileSuggestions } from '@renderer/hooks/useFileSuggestions';
@@ -328,6 +329,7 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
     const backdropRef = React.useRef<HTMLDivElement>(null);
     const surfaceShellRef = React.useRef<HTMLDivElement | null>(null);
     const [scrollTop, setScrollTop] = React.useState(0);
+    const { t } = useAppTranslation('common');
     const { isLight } = useTheme();
     const orbitGlowId = React.useId();
     const [surfaceShellMetrics, setSurfaceShellMetrics] = React.useState(() => ({
@@ -1023,12 +1025,12 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
     // --- Rotating tips ---
     const rotatingTips = React.useMemo(
       () => [
-        'Tip: Use @ for members/files and # for tasks',
-        'Tip: Mention "create a task" to add it to the kanban',
-        "Tip: Don't overload the team lead with tasks — ask them to delegate to teammates",
+        t('composerTips.mention'),
+        t('composerTips.task'),
+        t('composerTips.delegate'),
         ...extraTips,
       ],
-      [extraTips]
+      [extraTips, t]
     );
     const [tipIndex, setTipIndex] = React.useState(0);
     const [tipVisible, setTipVisible] = React.useState(true);

@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "ప్రస్తుత ప్రీలోడ్ వెర్షన్ team:prepareProvisioning కు మద్దతు ఇవ్వదు. dev యాప్‌ను పునఃప్రారంభించండి.",
       "selectWorkingDirectory": "లాంచ్ ఎన్విరాన్‌మెంట్‌ను ధృవీకరించడానికి వర్కింగ్ డైరెక్టరీని ఎంచుకోండి.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "ఎంచుకున్న కొన్ని ప్రొవైడర్లకు శ్రద్ధ అవసరం.",
       "readyWithNotes": "ఎంచుకున్న అన్ని ప్రొవైడర్లు సిద్ధం, గమనికలతో.",
       "ready": "ఎంచుకున్న అన్ని ప్రొవైడర్లు సిద్ధం.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode కాన్ఫిగ్",
       "builtinFree": "ఉచిత అంతర్నిర్మిత",

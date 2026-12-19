@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "当前preload 版本不支持 team:prepareProvisioning。重新启动开发应用。",
       "selectWorkingDirectory": "选择一个工作目录来验证启动环境。",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "部分选定提供商需要注意。",
       "readyWithNotes": "所有选定的提供商均已准备就绪，并附有注释。",
       "ready": "所有选定提供商均已就绪。",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode 配置",
       "builtinFree": "免费内置",

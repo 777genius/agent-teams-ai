@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "தற்போதைய preload பதிப்பு team:prepareProvisioning ஐ ஆதரிக்கவில்லை. dev app ஐ மறுதொடக்கம் செய்யவும்.",
       "selectWorkingDirectory": "launch சூழலை சரிபார்க்க ஒரு working directory ஐத் தேர்ந்தெடுக்கவும்.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "சில தேர்ந்தெடுத்த வழங்குநர்களுக்கு கவனம் தேவை.",
       "readyWithNotes": "அனைத்து தேர்ந்தெடுத்த வழங்குநர்களும் தயார், குறிப்புகளுடன்.",
       "ready": "அனைத்து தேர்ந்தெடுத்த வழங்குநர்களும் தயார்.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode config",
       "builtinFree": "இலவச உள்ளமைந்தது",

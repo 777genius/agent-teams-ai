@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Toleo la sasa la preload haliungi mkono team:prepareProvisioning. Anzisha upya programu ya maendeleo.",
       "selectWorkingDirectory": "Chagua saraka ya kazi ili kuthibitisha mazingira ya uzinduzi.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Baadhi ya watoa huduma waliochaguliwa wanahitaji uangalifu.",
       "readyWithNotes": "Watoa huduma wote waliochaguliwa wako tayari, wakiwa na madokezo.",
       "ready": "Watoa huduma wote waliochaguliwa wako tayari.",
@@ -1027,6 +1029,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Usanidi wa OpenCode",
       "builtinFree": "Bure iliyojengwa ndani",

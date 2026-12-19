@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Versiunea curentă de preload nu acceptă team:prepareProvisioning. Repornește aplicația de dezvoltare.",
       "selectWorkingDirectory": "Selectează un director de lucru pentru a valida mediul de lansare.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Unii furnizori selectați necesită atenție.",
       "readyWithNotes": "Toți furnizorii selectați sunt pregătiți, cu observații.",
       "ready": "Toți furnizorii selectați sunt pregătiți.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Configurație OpenCode",
       "builtinFree": "Gratuit încorporat",

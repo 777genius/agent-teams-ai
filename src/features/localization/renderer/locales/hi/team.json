@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "वर्तमान प्रीलोड संस्करण टीम का समर्थन नहीं करता है:prepareProvision. देव ऐप को फिर से शुरू करें।",
       "selectWorkingDirectory": "लॉन्च पर्यावरण को मान्य करने के लिए एक कार्यशील निर्देशिका का चयन करें।",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "कुछ चयनित प्रदाताओं को ध्यान देने की जरूरत है।",
       "readyWithNotes": "सभी चयनित प्रदाता नोट्स के साथ तैयार हैं।",
       "ready": "सभी चयनित प्रदाता तैयार हैं।",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "Openai/gpt-os-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode विन्यास",
       "builtinFree": "नि: शुल्क निर्मित",

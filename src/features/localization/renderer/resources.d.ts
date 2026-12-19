@@ -257,6 +257,11 @@ export default interface Resources {
       "switchWorkspace": "Switch Workspace",
       "switchingTo": "Switching to {{workspace}}"
     },
+    "composerTips": {
+      "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+      "mention": "Tip: Use @ for members/files and # for tasks",
+      "task": "Tip: Mention "create a task" to add it to the kanban"
+    },
     "contextBadge": {
       "badge": "Context",
       "breakdown": {
@@ -4274,6 +4279,8 @@ export default interface Resources {
         "title": "Team created, but not added to the organization"
       },
       "prepare": {
+        "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+        "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
         "checkingProviders": "Checking selected providers...",
         "failed": "Failed to prepare selected providers",
         "preparingEnvironment": "Preparing environment...",
@@ -6120,6 +6127,7 @@ export default interface Resources {
         "perMillionSummary": "{{summary}} / 1M"
       },
       "reason": "Reason: {{reason}}",
+      "refreshNeeded": "Refresh needed",
       "routeGroups": {
         "builtinFree": "Free built-in",
         "connectedProviders": "Connected providers",

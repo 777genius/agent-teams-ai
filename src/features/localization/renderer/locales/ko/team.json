@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "현재 사전 로드 버전은 팀 지원하지 않습니다:prepareProvisioning. dev 앱을 재시작합니다.",
       "selectWorkingDirectory": "실행 환경을 검증하기 위해 작업 디렉토리를 선택합니다.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "몇몇 선택된 공급자는 주의를 필요로 합니다.",
       "readyWithNotes": "선택한 모든 공급자는 노트와 함께 준비됩니다.",
       "ready": "선택된 모든 공급자는 준비되어 있습니다.",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "오픈아이/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode 설정",
       "builtinFree": "무료 내장",

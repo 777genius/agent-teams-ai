@@ -189,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "বর্তমানে লোড করার পূর্ববর্তী সংস্করণ দ্বারা সমর্থন ব্যবস্থা সমর্থিত হয় না: লোড করা হচ্ছে। অ্যাপ্লিকেশন পুনরায় চালু করুন।",
       "selectWorkingDirectory": "আরম্ভ করার উদ্দেশ্যে একটি কর্ম নির্বাচন করুন।",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "কিছু নির্বাচিত প্রোভাইডারদের মনোযোগের প্রয়োজন।",
       "readyWithNotes": "নির্বাচিত সকল প্রোভাইডাররা প্রস্তুত, নোট সহ।",
       "ready": "নির্বাচিত সকল সরবরাহকারী প্রস্তুত।",
@@ -1025,6 +1027,7 @@
     "placeholders": {
       "customModelId": "উন্মুক্ত/gip-s-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Opencdo কনফিগার করুন",
       "builtinFree": "মুক্ত-ইন",

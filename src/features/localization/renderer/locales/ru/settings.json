@@ -171,7 +171,7 @@
     },
     "tabs": {
       "models": "Модели",
-      "providers": "Providers"
+      "providers": "Провайдеры"
     },
     "modelRoutes": {
       "searchPlaceholder": "Поиск маршрутов моделей"
