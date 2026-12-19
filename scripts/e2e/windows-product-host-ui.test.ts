@@ -238,7 +238,7 @@ test('same Create DOM sample retains facts when optional notice attributes fail'
     }, get textContent() { throw new Error('PRIVATE text must not be read'); } };
     const notices = mode === 'absent' ? [] : mode === 'multiple' ? [notice, notice] : [notice];
     const page = { querySelectorAll(selector: string) {
-      if (selector === 'button' || selector === '[aria-invalid="true"]') return [];
+      if (selector === 'button' || selector === '[aria-invalid="true"]' || selector === 'button[data-submit-state]') return [];
       if (selector === '#create-team-launch-authority-blocker') return notices;
       assert(['[role="alert"]', 'svg.animate-spin,svg[class~="motion-safe:animate-spin"]'].includes(selector));
       return [{}];
