@@ -33,9 +33,7 @@ export const RuntimeProviderAccountSelect = ({
 }): JSX.Element | null => {
   const selectId = useId();
   const ambiguous =
-    required === true &&
-    !value &&
-    choices.filter((choice) => !choice.unavailable).length > 1;
+    required === true && !value && choices.filter((choice) => !choice.unavailable).length > 1;
   if (!ambiguous && !choices.some((choice) => choice.notice)) return null;
   return (
     <div className="space-y-1.5" data-testid="runtime-provider-account-select">

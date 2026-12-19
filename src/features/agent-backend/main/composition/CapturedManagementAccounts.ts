@@ -100,7 +100,9 @@ export class CapturedManagementAccounts {
       };
     });
     const preferred = this.candidates(choices).length > 1 ? this.preferred(choices) : undefined;
-    return choices.map((choice) => (choice === preferred ? { ...choice, preferred: true } : choice));
+    return choices.map((choice) =>
+      choice === preferred ? { ...choice, preferred: true } : choice
+    );
   }
 
   async select(
