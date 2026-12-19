@@ -5,6 +5,8 @@ export interface RuntimeProviderAccountChoiceDto {
   connected: boolean;
   notice?: string;
   unavailable?: boolean;
+  /** Main's default among several usable accounts (the one saved in Agent Teams). */
+  preferred?: true;
 }
 
 export interface RuntimeProviderAccountContextInput {

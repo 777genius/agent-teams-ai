@@ -55,3 +55,41 @@ it.each([false, true])(
     }
   }
 );
+
+it('does not show the account choice when Main has a default account', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const choices: RuntimeProviderAccountChoiceDto[] = [
+    { label: 'OpenCode on this computer', connectionContextToken: 'TEST-native', connected: true },
+    {
+      label: 'Saved in Agent Teams',
+      connectionContextToken: 'TEST-managed',
+      connected: true,
+      preferred: true,
+    },
+  ];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <RuntimeProviderAccountSelectionNotice
+          accounts={{
+            choices,
+            connectionContextToken: 'TEST-managed',
+            requiresSelection: false,
+            select: vi.fn(),
+            error: null,
+            refresh: vi.fn(),
+          }}
+        />
+      )
+    );
+    expect(host.querySelector('[data-testid="runtime-provider-account-select"]')).toBeNull();
+    expect(host.textContent).not.toContain('OpenCode account');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

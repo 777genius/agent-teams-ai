@@ -62,7 +62,7 @@ export class CapturedManagementAccounts {
     if (!descriptor || this.context.sealed || this.context.state !== 'ready')
       throw new BackendRoutingError('unavailable');
     const path = projectPath === null ? null : resolve(projectPath);
-    return this.rows(contextId, path).map((row) => {
+    const choices = this.rows(contextId, path).map((row) => {
       let token = [...this.selections].find(
         ([, value]) =>
           value.descriptor === descriptor &&
@@ -98,6 +98,8 @@ export class CapturedManagementAccounts {
           : {}),
       };
     });
+    const preferred = this.candidates(choices).length > 1 ? this.preferred(choices) : undefined;
+    return choices.map((choice) => (choice === preferred ? { ...choice, preferred: true } : choice));
   }
 
   async select(
@@ -109,10 +111,10 @@ export class CapturedManagementAccounts {
     const choices = await this.list(contextId, projectPath, guard);
     const path = projectPath === null ? null : resolve(projectPath);
     if (!token) {
-      // Binding paths (Create, install, provider changes) never guess between several accounts.
-      const candidates = this.candidates(choices);
-      if (candidates.length !== 1) throw new BackendRoutingError('binding-conflict');
-      token = candidates[0].connectionContextToken;
+      // Binding paths (Create, install, provider changes) use the sole usable account or, with
+      // several, the one saved in Agent Teams. Any other ambiguity is still refused.
+      token = this.preferred(choices)?.connectionContextToken;
+      if (!token) throw new BackendRoutingError('binding-conflict');
     }
     const original = this.selections.get(token);
     if (
@@ -148,14 +150,12 @@ export class CapturedManagementAccounts {
     guard: BackendRequestGuard
   ): Promise<string | undefined> {
     const choices = await this.list(contextId, projectPath, guard);
-    const candidates = this.candidates(choices);
-    if (candidates.length < 2) return candidates[0]?.connectionContextToken;
-    const rows = candidates.flatMap((choice) => {
+    const preferred = this.preferred(choices);
+    if (preferred) return preferred.connectionContextToken;
+    const rows = this.candidates(choices).flatMap((choice) => {
       const row = this.selections.get(choice.connectionContextToken)?.row;
       return row ? [{ token: choice.connectionContextToken, row }] : [];
     });
-    const saved = rows.filter((entry) => entry.row.accountScoped === true);
-    if (saved.length === 1) return saved[0].token;
     const fallback = this.defaultRow(rows.map((entry) => entry.row));
     return rows.find((entry) => entry.row === fallback)?.token;
   }
@@ -177,6 +177,22 @@ export class CapturedManagementAccounts {
       (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding
     );
     return seed ? rows.find((row) => row.profileId === seed.profileId) : undefined;
+  }
+
+  /**
+   * The account used when the user did not choose one: the sole usable account, or with several
+   * the single one saved in Agent Teams (the data home the legacy runtime used). Undefined means a
+   * real ambiguity that callers must not resolve by guessing.
+   */
+  private preferred(
+    choices: RuntimeProviderAccountChoiceDto[]
+  ): RuntimeProviderAccountChoiceDto | undefined {
+    const candidates = this.candidates(choices);
+    if (candidates.length < 2) return candidates[0];
+    const saved = candidates.filter(
+      (choice) => this.selections.get(choice.connectionContextToken)?.row.accountScoped === true
+    );
+    return saved.length === 1 ? saved[0] : undefined;
   }
 
   private candidates(

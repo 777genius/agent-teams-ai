@@ -13,7 +13,11 @@ import {
 import type { RuntimeProviderAccountChoiceDto } from '../../contracts';
 import type { JSX } from 'react';
 
-/** Both namespaces remain separate, even when their provider and model names match. */
+/**
+ * Both namespaces remain separate, even when their provider and model names match. Main picks the
+ * account (the sole usable one, else the one saved in Agent Teams), so the choice control appears
+ * only for a real ambiguity Main cannot resolve. Account notices are always shown.
+ */
 export const RuntimeProviderAccountSelect = ({
   choices,
   value,
@@ -28,31 +32,34 @@ export const RuntimeProviderAccountSelect = ({
   readonly onValueChange: (token: string) => void;
 }): JSX.Element | null => {
   const selectId = useId();
-  if (
-    choices.length < 2 &&
-    !required &&
-    !choices.some((choice) => choice.notice || choice.unavailable)
-  )
-    return null;
+  const ambiguous =
+    required === true &&
+    !value &&
+    choices.filter((choice) => !choice.unavailable).length > 1;
+  if (!ambiguous && !choices.some((choice) => choice.notice)) return null;
   return (
     <div className="space-y-1.5" data-testid="runtime-provider-account-select">
-      <Label htmlFor={selectId}>OpenCode account</Label>
-      <Select value={value ?? ''} disabled={disabled} onValueChange={onValueChange}>
-        <SelectTrigger id={selectId} className="h-8 text-xs">
-          <SelectValue placeholder="Choose an account source" />
-        </SelectTrigger>
-        <SelectContent>
-          {choices.map((choice) => (
-            <SelectItem
-              key={choice.connectionContextToken}
-              value={choice.connectionContextToken}
-              disabled={choice.unavailable}
-            >
-              {choice.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {ambiguous ? (
+        <>
+          <Label htmlFor={selectId}>OpenCode account</Label>
+          <Select value={value ?? ''} disabled={disabled} onValueChange={onValueChange}>
+            <SelectTrigger id={selectId} className="h-8 text-xs">
+              <SelectValue placeholder="Choose an account source" />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((choice) => (
+                <SelectItem
+                  key={choice.connectionContextToken}
+                  value={choice.connectionContextToken}
+                  disabled={choice.unavailable}
+                >
+                  {choice.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </>
+      ) : null}
       {choices.map((choice) =>
         choice.notice ? (
           <p key={choice.connectionContextToken} role="status" className="text-xs text-text-muted">
@@ -61,7 +68,7 @@ export const RuntimeProviderAccountSelect = ({
           </p>
         ) : null
       )}
-      {!value && choices.some((choice) => !choice.unavailable) ? (
+      {ambiguous ? (
         <p className="text-xs text-text-muted">
           Choose which saved connection to use for this team.
         </p>

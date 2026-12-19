@@ -66,14 +66,6 @@ export function useRuntimeProviderAccounts(input: {
           const choices =
             response.view?.accountChoices ?? (previous?.scope === scope ? previous.choices : []);
           const available = choices.filter((choice) => !choice.unavailable);
-          const selectionRequired =
-            previous?.scope === scope &&
-            (previous.selectionRequired ||
-              (!response.error &&
-                Boolean(previous.selectedToken) &&
-                !available.some(
-                  (choice) => choice.connectionContextToken === previous.selectedToken
-                )));
           const selected =
             previous?.scope === scope
               ? available.find((choice) => choice.connectionContextToken === previous.selectedToken)
@@ -84,7 +76,18 @@ export function useRuntimeProviderAccounts(input: {
               ? connected[0]
               : available.length === 1
                 ? available[0]
-                : undefined;
+                : (connected.length ? connected : available).find((choice) => choice.preferred);
+          // The account choice is not shown, so a vanished account falls back to Main's default
+          // account. Only a real ambiguity without such a default still requires a selection.
+          const selectionRequired =
+            previous?.scope === scope &&
+            !automatic &&
+            (previous.selectionRequired ||
+              (!response.error &&
+                Boolean(previous.selectedToken) &&
+                !available.some(
+                  (choice) => choice.connectionContextToken === previous.selectedToken
+                )));
           return {
             scope,
             choices,

@@ -135,13 +135,15 @@ it('reads status and models through the saved Agent Teams account when two OpenC
     (row) => row.runtimeId === 'opencode'
   );
   expect(targets.accounts.defaultRow(descriptorRows)?.profileId).toBe('TEST-native-management');
-  // Binding paths still refuse to guess between the two accounts.
-  await expect(targets.accounts.select('local', null, guard)).rejects.toMatchObject({
-    code: 'binding-conflict',
-  });
-  await expect(
-    targets.captureRuntimeSources('local', null, 'opencode', guard)
-  ).rejects.toMatchObject({ code: 'binding-conflict' });
+  // With the account choice hidden, binding paths (Create, install, provider changes) use the
+  // saved Agent Teams account too, like the single data home on main.
+  expect(choices.map((choice) => choice.preferred)).toEqual([undefined, true]);
+  expect((await targets.accounts.select('local', null, guard)).row.profileId).toBe(
+    'TEST-managed-management'
+  );
+  await expect(targets.captureRuntimeSources('local', null, 'opencode', guard)).rejects.toThrow(
+    'TEST-selected:TEST-managed-management'
+  );
   await expect(
     targets.creationAccounts.bind(
       'local',
@@ -154,7 +156,7 @@ it('reads status and models through the saved Agent Teams account when two OpenC
       },
       guard
     )
-  ).rejects.toMatchObject({ code: 'binding-conflict' });
+  ).rejects.toThrow('TEST-selected:TEST-managed-management');
   // An explicit account choice still wins over the default.
   const computer = choices.find((choice) => choice.label === 'OpenCode on this computer')!;
   await expect(
