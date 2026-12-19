@@ -573,7 +573,7 @@ jobs:
         needs.plan.outputs.full == 'true' && needs.plan.outputs.reuse == 'false' &&
         ((github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
         (github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository &&
-        (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1'))))
+        (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
       ) ||
       (
         needs.plan.result == 'success' &&
@@ -882,6 +882,7 @@ jobs:
         (github.event.pull_request.base.ref == 'feat/provider-host-frontend-parity-20261112' ||
          github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' ||
          github.event.pull_request.head.ref == 'feat/provider-host-frontend-parity-20261112' ||
+         github.event.pull_request.number == 1394 ||
          (github.event.pull_request.number == 982 &&
           github.event.pull_request.head.ref == 'feat/provider-migration-stage-1'))))
     runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubicloud-standard-4' }}
@@ -1068,7 +1069,7 @@ jobs:
       needs.plan.outputs.metadata == 'false' &&
       (
         (github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
-        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394) && github.event.pull_request.head.repo.full_name == github.repository)))
       )
     runs-on: ${{ vars.CI_MACOS_ARM_RUNNER || 'macos-15' }}
     timeout-minutes: 45
@@ -2527,7 +2528,7 @@ jobs:
       needs.plan.outputs.metadata == 'false' &&
       (
         (github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
-        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394) && github.event.pull_request.head.repo.full_name == github.repository)))
       )
     runs-on: ${{ vars.CI_MACOS_ARM_RUNNER || 'macos-15' }}
     timeout-minutes: 45
@@ -2602,7 +2603,7 @@ jobs:
       needs.plan.outputs.metadata == 'false' &&
       (
         (github.event_name == 'workflow_dispatch' && inputs.stage1_process_qualification) ||
-        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+        (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394) && github.event.pull_request.head.repo.full_name == github.repository)))
       )
     runs-on: ${{ vars.CI_MACOS_ARM_RUNNER || 'macos-15' }}
     timeout-minutes: 45
@@ -2803,6 +2804,7 @@ jobs:
             (github.event.pull_request.base.ref == 'feat/provider-host-frontend-parity-20261112' ||
              github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' ||
              github.event.pull_request.head.ref == 'feat/provider-host-frontend-parity-20261112' ||
+             github.event.pull_request.number == 1394 ||
              (github.event.pull_request.number == 982 &&
               github.event.pull_request.head.ref == 'feat/provider-migration-stage-1'))))
         env:
@@ -2814,7 +2816,7 @@ jobs:
             needs.plan.outputs.full == 'true' && needs.plan.outputs.reuse == 'false' &&
             ((github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
             (github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository &&
-            (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1'))))
+            (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
           ) ||
           (
             needs.plan.result == 'success' &&
@@ -2839,7 +2841,7 @@ jobs:
           needs.plan.outputs.metadata == 'false' &&
           (
             (github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
-            (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+            (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394) && github.event.pull_request.head.repo.full_name == github.repository)))
           )
         env:
           STAGE1_DESKTOP_RESULT: ${{ needs.stage1-desktop.result }}
@@ -2850,7 +2852,7 @@ jobs:
           needs.plan.outputs.metadata == 'false' &&
           (
             (github.event_name == 'workflow_dispatch' && inputs.stage1_process_qualification) ||
-            (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+            (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394) && github.event.pull_request.head.repo.full_name == github.repository)))
           )
         env:
           STAGE1_PROCESS_RESULT: ${{ needs.stage1-process-qualification.result }}

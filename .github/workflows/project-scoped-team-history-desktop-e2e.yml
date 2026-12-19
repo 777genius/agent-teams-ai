@@ -171,7 +171,7 @@ jobs:
             ${{ runner.temp }}/project-team-history-evidence/*.json
 
   desktop-history-baseline:
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 982 && github.event.pull_request.draft != true
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 982 || github.event.pull_request.number == 1394) && github.event.pull_request.draft != true
     name: Team history A-B-A baseline (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 60

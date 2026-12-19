@@ -87,7 +87,8 @@ export function supplementalNativeJobs(
   );
   const sameRepository = headRepository === repository;
   const stage1Base = base.ref === 'feat/provider-migration-stage-1';
-  const stage1Head = head.ref === 'feat/provider-migration-stage-1';
+  // #1394 is the CI-only frozen snapshot of #982: it runs the same lanes, acceptance stays with #982.
+  const stage1Head = head.ref === 'feat/provider-migration-stage-1' || pr.number === 1394;
   const main = base.ref === 'main';
   const frontend = 'feat/provider-host-frontend-parity-20261112';
   const full = mode === 'full';
@@ -106,7 +107,7 @@ export function supplementalNativeJobs(
     (base.ref === frontend ||
       stage1Base ||
       head.ref === frontend ||
-      (pr.number === 982 && stage1Head));
+      ((pr.number === 982 || pr.number === 1394) && stage1Head));
   const job = (
     name: string,
     selected: boolean,
