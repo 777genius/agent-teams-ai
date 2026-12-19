@@ -2,7 +2,11 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import { canonicalRootResolution } from '../fs/recentRealpath.js';
+import {
+  acceptRootResolution,
+  nativeResolutionCode,
+  rootResolutionCurrent,
+} from '../fs/recentRealpath.js';
 import { passObservation } from '../fs/verificationPass.js';
 
 const require = createRequire(import.meta.url);
@@ -11,8 +15,13 @@ const locks = require('agent-teams-controller/src/internal/fileLock.js') as {
 };
 
 export class ProfileWriterUnavailable extends Error {
-  constructor() {
-    super('Profile writer unavailable');
+  /** The errno code of a refused native root resolution, when that is the cause. */
+  readonly nativeCode: string | undefined;
+
+  constructor(cause?: unknown) {
+    const code = nativeResolutionCode(cause);
+    super(code ? `Profile writer unavailable: native realpath ${code}` : 'Profile writer unavailable');
+    this.nativeCode = code;
   }
 }
 
@@ -55,18 +64,18 @@ class AcquiredProfileWriterLease implements ProfileWriterLease {
   readonly assertCurrent = (): void => {
     try {
       this.#current();
-    } catch {
+    } catch (error) {
       this.#authorityLost = true;
-      throw new ProfileWriterUnavailable();
+      throw new ProfileWriterUnavailable(error);
     }
   };
 
   readonly release = (): void => {
     try {
       this.#release();
-    } catch {
+    } catch (error) {
       this.#authorityLost = true;
-      throw new ProfileWriterUnavailable();
+      throw new ProfileWriterUnavailable(error);
     }
   };
 
@@ -77,9 +86,9 @@ class AcquiredProfileWriterLease implements ProfileWriterLease {
     if (lease.#root !== root || lease.#authorityLost) throw new ProfileWriterUnavailable();
     try {
       lease.#current();
-    } catch {
+    } catch (error) {
       lease.#authorityLost = true;
-      throw new ProfileWriterUnavailable();
+      throw new ProfileWriterUnavailable(error);
     }
   }
 }
@@ -98,13 +107,14 @@ export function assertAcquiredProfileWriterLease(lease: ProfileWriterLease, root
  */
 export function acquireProfileWriterLease(root: string): ProfileWriterLease {
   try {
-    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
-      throw new ProfileWriterUnavailable();
-    const identity = lstatSync(root);
-    if (!identity.isDirectory() || identity.isSymbolicLink()) throw new ProfileWriterUnavailable();
-    // The accepted root's own native resolution: every fence resolves the path natively again and
-    // compares it with this one, never with a spelling another resolver produced.
-    const resolved = canonicalRootResolution(root);
+    if (!isAbsolute(root) || resolve(root) !== root) throw new ProfileWriterUnavailable();
+    // Windows: the native reference brackets the JS proof and the lstat (recentRealpath.ts).
+    const { reference, proof: identity } = acceptRootResolution(root, () => {
+      if (realpathSync(root) !== root) throw new ProfileWriterUnavailable();
+      const stat = lstatSync(root);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new ProfileWriterUnavailable();
+      return stat;
+    });
     const unlock = locks.acquireFileLockSync(join(root, '.legacy-agent-host-writer'), {
       acquireTimeoutMs: 0,
     });
@@ -117,7 +127,7 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         current.isSymbolicLink() ||
         current.dev !== identity.dev ||
         current.ino !== identity.ino ||
-        canonicalRootResolution(root) !== resolved
+        !rootResolutionCurrent(root, reference)
       )
         throw new ProfileWriterUnavailable();
       return true;
@@ -134,12 +144,12 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         observe();
         unlock();
         released = true;
-      } catch {
+      } catch (error) {
         // Changed/unknown storage identity cannot authorize touching its lock.
-        throw new ProfileWriterUnavailable();
+        throw new ProfileWriterUnavailable(error);
       }
     });
-  } catch {
-    throw new ProfileWriterUnavailable();
+  } catch (error) {
+    throw new ProfileWriterUnavailable(error);
   }
 }

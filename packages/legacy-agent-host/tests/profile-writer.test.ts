@@ -103,29 +103,102 @@ for (const boundary of ['acquired-check', 'current', 'release'] as const) {
   }
 }
 
-test('writer fences compare the native root resolution with its own accepted result', (t) => {
-  // Windows can resolve an accepted JS-canonical root natively to another spelling of the same
-  // directory (short names, case, extended prefix). Only a change of that native result refuses.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-writer-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+// The Windows rules of the writer root run on any host through the platform they read.
+function asPlatform(t: TestContext, platform: NodeJS.Platform) {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...original, value: platform });
+  t.after(() => Object.defineProperty(process, 'platform', original));
+}
+
+/** Replace the native resolution of `root` only; `answer` sees the call number from 1. */
+function nativeFor(t: TestContext, root: string, answer: (call: number) => string) {
   const originalNative = fs.realpathSync.native;
-  let native = root + '-TEST-native-spelling';
+  let calls = 0;
   t.mock.method(fs.realpathSync, 'native', (...args: Parameters<typeof originalNative>) =>
-    args[0] === root ? native : originalNative(...args));
+    args[0] === root ? answer(++calls) : originalNative(...args));
   syncBuiltinESMExports();
-  try {
-    const lease = acquireProfileWriterLease(root);
-    lease.assertCurrent();
-    assertAcquiredProfileWriterLease(lease, root);
-    native = root + '-TEST-moved';
-    assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
-    native = root + '-TEST-native-spelling';
-    lease.release();
-  } finally {
+  t.after(() => {
     t.mock.restoreAll();
     syncBuiltinESMExports();
-  }
+  });
+}
+
+function writerRoot(t: TestContext, prefix: string) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('Windows writer fences compare the native root resolution with its own accepted result', (t) => {
+  // Windows can resolve an accepted JS-canonical root natively to another spelling of the same
+  // directory (short names, case, extended prefix). Only a change of that native result refuses.
+  const root = writerRoot(t, 'TEST-native-writer-');
+  asPlatform(t, 'win32');
+  let native = root + '-TEST-native-spelling';
+  nativeFor(t, root, () => native);
+  const lease = acquireProfileWriterLease(root);
+  lease.assertCurrent();
+  assertAcquiredProfileWriterLease(lease, root);
+  native = root + '-TEST-moved';
+  assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  native = root + '-TEST-native-spelling';
+  lease.release();
 });
+
+test('other platforms keep the absolute native rule for writer fences', (t) => {
+  const root = writerRoot(t, 'TEST-posix-writer-');
+  asPlatform(t, 'linux');
+  // A stable native spelling other than the root itself is refused: no reference is adopted.
+  nativeFor(t, root, () => root + '-TEST-native-spelling');
+  const lease = acquireProfileWriterLease(root);
+  assert.throws(() => lease.assertCurrent(), ProfileWriterUnavailable);
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
+  lease.release();
+});
+
+test('a Windows ancestor replaced between the JS proof and the native reference is refused', (t) => {
+  const root = writerRoot(t, 'TEST-window-writer-');
+  asPlatform(t, 'win32');
+  // The first native resolution precedes the JS proof; the change appears only after it.
+  nativeFor(t, root, (call) => (call === 1 ? root : root + '-TEST-replaced-ancestor'));
+  assert.throws(() => acquireProfileWriterLease(root), ProfileWriterUnavailable);
+  assert.deepEqual(readdirSync(root), [], 'no writer lock is published');
+});
+
+test('a refused Windows native resolution fails closed and names only its errno code', (t) => {
+  const root = writerRoot(t, 'TEST-native-error-writer-');
+  asPlatform(t, 'win32');
+  nativeFor(t, root, () => {
+    throw Object.assign(new Error(`TEST refused ${root}`), { code: 'EISDIR' });
+  });
+  assert.throws(() => acquireProfileWriterLease(root), (error: unknown) =>
+    error instanceof ProfileWriterUnavailable &&
+    error.message === 'Profile writer unavailable: native realpath EISDIR' &&
+    !error.message.includes(root));
+  assert.deepEqual(readdirSync(root), []);
+});
+
+for (const platform of ['linux', 'win32'] as const)
+  test(`an ancestor alias after acceptance refuses the writer (${platform} rule)`, (t) => {
+    const parent = writerRoot(t, 'TEST-writer-ancestor-');
+    const original = join(parent, 'original-parent'), retained = join(parent, 'retained-parent');
+    const root = join(original, 'host');
+    mkdirSync(root, { recursive: true });
+    asPlatform(t, platform);
+    const lease = acquireProfileWriterLease(root);
+    lease.assertCurrent();
+    renameSync(original, retained);
+    symlinkSync(retained, original, process.platform === 'win32' ? 'junction' : 'dir');
+    try {
+      assert.throws(() => lease.assertCurrent(), ProfileWriterUnavailable);
+      assert.throws(() => acquireProfileWriterLease(root), ProfileWriterUnavailable);
+    } finally {
+      rmSync(original, { force: true });
+      renameSync(retained, original);
+    }
+    lease.release();
+  });
 
 test('structural, copied, forged and proxied leases cannot issue acquired authority', (t) => {
   const { root, lease } = acquiredFixture(t);

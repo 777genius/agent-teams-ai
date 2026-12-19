@@ -15,7 +15,11 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { secretFingerprintKdfSchema } from '../../management/secretFingerprint.js';
-import { canonicalRootResolution } from '../fs/recentRealpath.js';
+import {
+  acceptRootResolution,
+  nativeResolutionCode,
+  rootResolutionCurrent,
+} from '../fs/recentRealpath.js';
 import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import type { BigIntStats } from 'node:fs';
 import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
@@ -64,8 +68,17 @@ export interface CapturedHostFingerprintIdentity {
   assertCurrent(): void;
 }
 export class HostFingerprintIdentityUnavailable extends Error {
-  constructor() {
-    super('Host fingerprint identity unavailable');
+  /** The errno code of a refused native root resolution, when that is the cause. */
+  readonly nativeCode: string | undefined;
+
+  constructor(cause?: unknown) {
+    const code = nativeResolutionCode(cause);
+    super(
+      code
+        ? `Host fingerprint identity unavailable: native realpath ${code}`
+        : 'Host fingerprint identity unavailable'
+    );
+    this.nativeCode = code;
   }
 }
 
@@ -113,7 +126,7 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
 export class FileHostFingerprintIdentity {
   private readonly path: string;
   private readonly directoryIdentity: BigIntStats;
-  private readonly resolvedRoot: string;
+  private readonly resolvedRoot: string | undefined;
   private readonly expected: Readonly<{ ownerId: string; profileId: string }>;
   private original: Original | undefined;
   private lost = false;
@@ -126,21 +139,23 @@ export class FileHostFingerprintIdentity {
     try {
       this.expected = Object.freeze(identitySchema.parse(expected));
       assertWriter();
-      if (
-        !isAbsolute(root) ||
-        !samePathIdentity(resolve(root), root) ||
-        !samePathIdentity(realpathSync(root), root)
-      )
+      if (!isAbsolute(root) || !samePathIdentity(resolve(root), root))
         throw new HostFingerprintIdentityUnavailable();
-      this.directoryIdentity = lstatSync(root, { bigint: true });
-      if (!this.directoryIdentity.isDirectory() || this.directoryIdentity.isSymbolicLink())
-        throw new HostFingerprintIdentityUnavailable();
-      // Every directory check resolves the root natively again and compares it with this result.
-      this.resolvedRoot = canonicalRootResolution(root);
+      // Windows: the native reference brackets the JS proof and the lstat (recentRealpath.ts).
+      const accepted = acceptRootResolution(root, () => {
+        if (!samePathIdentity(realpathSync(root), root))
+          throw new HostFingerprintIdentityUnavailable();
+        const stat = lstatSync(root, { bigint: true });
+        if (!stat.isDirectory() || stat.isSymbolicLink())
+          throw new HostFingerprintIdentityUnavailable();
+        return stat;
+      });
+      this.resolvedRoot = accepted.reference;
+      this.directoryIdentity = accepted.proof;
       this.path = join(root, filename);
       this.checkDirectory();
-    } catch {
-      throw new HostFingerprintIdentityUnavailable();
+    } catch (error) {
+      throw new HostFingerprintIdentityUnavailable(error);
     }
   }
 
@@ -333,16 +348,16 @@ export class FileHostFingerprintIdentity {
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        canonicalRootResolution(this.root) !== this.resolvedRoot
+        !rootResolutionCurrent(this.root, this.resolvedRoot, samePathIdentity)
       )
         this.fail();
-    } catch {
-      this.fail();
+    } catch (error) {
+      this.fail(error);
     }
   }
 
-  private fail(): never {
+  private fail(cause?: unknown): never {
     this.lost = true;
-    throw new HostFingerprintIdentityUnavailable();
+    throw new HostFingerprintIdentityUnavailable(cause);
   }
 }
