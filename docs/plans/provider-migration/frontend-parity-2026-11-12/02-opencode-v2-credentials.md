@@ -1030,3 +1030,5 @@ still pass on the newly published source head.
 - Поэтому обновлённые OAuth-токены в V2 не теряются и не возвращаются: они туда не импортируются. Встроенный V2-сервер работает в своём каталоге DB и получает только выбранный ключ.
 - V1 получает `XDG_DATA_HOME` самого аккаунта; обновление OAuth делает сам OpenCode в тот же `auth.json` (поведение upstream, отдельно не проверялось).
 - Отключение провайдера (`credential.forget`) в V2 отклоняется как `invalid` (`createProviderManagementMethods`); работает только V1 forget. Удалить V2-ключ можно вне приложения в `auth.json` аккаунта.
+
+Open question (owner, 2026-12-19): V2 accepts only API keys, rejects OAuth routes and does not support provider forget. This matches the current main, so it is not a parity gap. Decide later how to solve it (OAuth routes and forget for V2), as a separate task after the Stage 1 merge.
