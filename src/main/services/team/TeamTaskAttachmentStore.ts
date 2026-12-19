@@ -2,7 +2,7 @@ import {
   type DurablePathRemovalProofHooks,
   removePathWithIdentityFenceAsync,
 } from '@main/utils/atomicWrite';
-import { getAppDataPath } from '@main/utils/pathDecoder';
+import { getAppDataPath, getTeamsBasePath } from '@main/utils/pathDecoder';
 import { createLogger } from '@shared/utils/logger';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -165,20 +165,76 @@ export class TeamTaskAttachmentStore {
     teamName: string,
     taskId: string,
     attachmentId: string,
-    mimeType: AttachmentMediaType
+    mimeType: AttachmentMediaType,
+    getHistoricalPath?: () => Promise<string | undefined>
   ): Promise<string | null> {
-    const filePath = await this.findAttachmentFilePath(teamName, taskId, attachmentId, mimeType);
-    if (!filePath) return null;
-
     try {
+      const currentPath = await this.findAttachmentFilePath(teamName, taskId, attachmentId, mimeType);
+      const filePath =
+        currentPath ??
+        (getHistoricalPath &&
+          (await this.resolveHistoricalPath(await getHistoricalPath(), taskId, attachmentId)));
+      if (!filePath) return null;
       const buffer = await fs.promises.readFile(filePath);
       return buffer.toString('base64');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return null;
-      }
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     }
+  }
+
+  private async resolveHistoricalPath(
+    storedPath: string | undefined,
+    taskId: string,
+    attachmentId: string
+  ): Promise<string | null> {
+    if (!storedPath || !path.isAbsolute(storedPath)) return null;
+    const taskDirectory = path.dirname(storedPath);
+    if (
+      path.basename(taskDirectory) !== taskId ||
+      !path.basename(storedPath).startsWith(`${attachmentId}--`)
+    ) {
+      return null;
+    }
+
+    const attachmentDirectory = path.dirname(taskDirectory);
+    const parentDirectory = path.dirname(attachmentDirectory);
+    const appRoot = path.join(getAppDataPath(), 'task-attachments');
+    const teamsRoot = getTeamsBasePath();
+    const inAppStore = path.relative(appRoot, parentDirectory) === '';
+    const inLegacyStore =
+      path.basename(attachmentDirectory) === 'task-attachments' &&
+      path.relative(teamsRoot, path.dirname(parentDirectory)) === '';
+    if (!inAppStore && !inLegacyStore) return null;
+
+    const root = inAppStore ? appRoot : teamsRoot;
+    const relative = path.relative(root, storedPath);
+    // The layout check collapses `..` segments lexically, so a stored path such
+    // as `<root>/../other/<id>--file` can still look like it lives in the store.
+    // Require a real descendant before and after realpath: reject empty, parent
+    // traversal (`..` or `..<sep>`), and absolute relatives.
+    if (!this.isContainedRelativePath(relative)) return null;
+
+    const [realRoot, realFile] = await Promise.all([
+      fs.promises.realpath(root),
+      fs.promises.realpath(storedPath),
+    ]);
+    // Keep references under the current profile and reject filesystem redirects.
+    const realRelative = path.relative(realRoot, realFile);
+    if (realRelative !== relative || !this.isContainedRelativePath(realRelative)) {
+      return null;
+    }
+    return realFile;
+  }
+
+  /**
+   * True only when `relative` is a proper descendant of its root: a non-empty
+   * path that is not absolute and does not escape via a leading `..` segment.
+   */
+  private isContainedRelativePath(relative: string): boolean {
+    if (relative.length === 0 || path.isAbsolute(relative)) return false;
+    if (relative === '..') return false;
+    return !relative.startsWith(`..${path.sep}`) && !relative.startsWith('../');
   }
 
   /**
