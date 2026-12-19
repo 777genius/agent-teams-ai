@@ -3387,7 +3387,8 @@
     "unknown": "L’arrêt de l’exécution précédente dans le projet « {{project}} » n’est pas confirmé. Vérifiez son état avant de relancer.",
     "retryLaunch": "Relancer",
     "recoveryProject": "Vérifiez le démarrage inachevé dans le projet « {{project}} » avant de modifier cette équipe.",
-    "openProject": "Ouvrir le projet"
+    "openProject": "Ouvrir le projet",
+    "runningElsewhere": "Cette équipe est lancée dans le projet « {{project}} »."
   },
   "queuedSubmit": {
     "draftChanged": "Vous avez modifié le formulaire, l'attente a donc été arrêtée. Cliquez à nouveau quand vous êtes prêt.",

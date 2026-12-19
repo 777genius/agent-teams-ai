@@ -6486,6 +6486,7 @@ export default interface Resources {
       "recoveryProject": "Check the unfinished launch in project “{{project}}” before editing this team.",
       "retry": "Retry",
       "retryLaunch": "Retry launch",
+      "runningElsewhere": "This team is running in project “{{project}}”.",
       "selectProject": "Open a project to see this team's tasks and chats.",
       "unknown": "The previous run in project “{{project}}” has not been confirmed stopped. Check its status before launching again."
     },

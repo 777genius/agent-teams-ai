@@ -3387,7 +3387,8 @@
     "unknown": "尚未确认项目“{{project}}”中的上一次运行已停止。请先检查状态，再重新启动。",
     "retryLaunch": "重试启动",
     "recoveryProject": "编辑此团队前，请检查项目“{{project}}”中未完成的启动。",
-    "openProject": "打开项目"
+    "openProject": "打开项目",
+    "runningElsewhere": "该团队正在项目“{{project}}”中运行。"
   },
   "queuedSubmit": {
     "draftChanged": "你修改了表单，因此已停止等待。准备好后请再次点击。",

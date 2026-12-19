@@ -139,7 +139,8 @@
     "unknown": "The previous run in project “{{project}}” has not been confirmed stopped. Check its status before launching again.",
     "retryLaunch": "Retry launch",
     "recoveryProject": "Check the unfinished launch in project “{{project}}” before editing this team.",
-    "openProject": "Open project"
+    "openProject": "Open project",
+    "runningElsewhere": "This team is running in project “{{project}}”."
   },
   "create": {
     "actions": {

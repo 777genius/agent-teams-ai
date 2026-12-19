@@ -3389,7 +3389,8 @@
     "unknown": "Haijathibitishwa kuwa utekelezaji wa awali katika mradi “{{project}}” umesimama. Angalia hali yake kabla ya kuanzisha tena.",
     "retryLaunch": "Jaribu kuanzisha tena",
     "recoveryProject": "Angalia uanzishaji ambao haujakamilika katika mradi “{{project}}” kabla ya kuhariri timu hii.",
-    "openProject": "Fungua mradi"
+    "openProject": "Fungua mradi",
+    "runningElsewhere": "Timu hii inaendeshwa katika mradi “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Umebadilisha fomu, kwa hiyo tumeacha kusubiri. Bofya tena ukiwa tayari.",

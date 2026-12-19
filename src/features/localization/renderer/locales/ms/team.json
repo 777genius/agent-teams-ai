@@ -3387,7 +3387,8 @@
     "unknown": "Proses sebelumnya dalam projek “{{project}}” belum disahkan berhenti. Semak statusnya sebelum melancarkan semula.",
     "retryLaunch": "Cuba lancarkan semula",
     "recoveryProject": "Semak pelancaran yang belum selesai dalam projek “{{project}}” sebelum menyunting pasukan ini.",
-    "openProject": "Buka projek"
+    "openProject": "Buka projek",
+    "runningElsewhere": "Pasukan ini sedang berjalan dalam projek “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Anda menukar borang, jadi kami berhenti menunggu. Klik sekali lagi apabila anda bersedia.",

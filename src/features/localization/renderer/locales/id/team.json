@@ -3387,7 +3387,8 @@
     "unknown": "Proses sebelumnya di proyek “{{project}}” belum dipastikan berhenti. Periksa statusnya sebelum meluncurkan lagi.",
     "retryLaunch": "Coba luncurkan lagi",
     "recoveryProject": "Periksa peluncuran yang belum selesai di proyek “{{project}}” sebelum mengedit tim ini.",
-    "openProject": "Buka proyek"
+    "openProject": "Buka proyek",
+    "runningElsewhere": "Tim ini berjalan di proyek “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Anda mengubah formulir, jadi kami berhenti menunggu. Klik lagi saat Anda siap.",

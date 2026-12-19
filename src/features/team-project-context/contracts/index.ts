@@ -16,7 +16,12 @@ export type TeamProjectContextView =
       /** Newest project with a ready history; the renderer opens it when nothing is selected. */
       lastProjectPath?: string;
     }
-  | { mode: 'per_project'; state: 'empty' }
+  | {
+      mode: 'per_project';
+      state: 'empty';
+      /** Another project where the team has a history (a ready one first). */
+      otherProjectPath?: string;
+    }
   | {
       mode: 'per_project';
       state: 'pending';

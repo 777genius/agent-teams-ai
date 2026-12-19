@@ -3387,7 +3387,8 @@
     "unknown": "Chưa xác nhận lần chạy trước trong dự án “{{project}}” đã dừng. Kiểm tra trạng thái trước khi khởi chạy lại.",
     "retryLaunch": "Thử khởi chạy lại",
     "recoveryProject": "Kiểm tra lần khởi chạy chưa hoàn tất trong dự án “{{project}}” trước khi chỉnh sửa nhóm.",
-    "openProject": "Mở dự án"
+    "openProject": "Mở dự án",
+    "runningElsewhere": "Nhóm này đang chạy trong dự án “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Bạn đã thay đổi biểu mẫu nên chúng tôi đã dừng chờ. Nhấn lại khi bạn sẵn sàng.",

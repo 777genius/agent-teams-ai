@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
+import { confirm } from '@renderer/components/common/ConfirmDialog';
 import { Button } from '@renderer/components/ui/button';
 import { useStore } from '@renderer/store';
 import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
@@ -13,6 +14,9 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 
 import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDialog';
+import { TeamDeleteButton } from './TeamDeleteButton';
+import { showTeamDeleteError } from './teamDeleteErrorDialog';
+import { runTeamDeleteOnce } from './teamDeleteProgress';
 import { TeamDetailView } from './TeamDetailView';
 import {
   findTeamProjectSelectionTarget,
@@ -260,6 +264,26 @@ export const ProjectScopedTeamDetailView = ({
     useStore.getState().openTeamTab(teamName, lastProjectPath);
   }, [isActive, isPaneFocused, lastProjectPath, selectedProjectPath, teamName]);
 
+  const otherProjectPath = context?.state === 'empty' ? (context.otherProjectPath ?? null) : null;
+  const handleDeleteTeam = useCallback((): void => {
+    void (async () => {
+      const confirmed = await confirm({
+        title: t('list.moveToTrash.title'),
+        message: t('list.moveToTrash.message', { teamName: logicalDisplayName }),
+        confirmLabel: t('list.moveToTrash.confirmLabel'),
+        cancelLabel: t('list.moveToTrash.cancelLabel'),
+        variant: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        const { deleteTeam, openTeamsTab } = useStore.getState();
+        if (await runTeamDeleteOnce(teamName, () => deleteTeam(teamName))) openTeamsTab();
+      } catch (deleteError) {
+        showTeamDeleteError(t, deleteError);
+      }
+    })();
+  }, [logicalDisplayName, t, teamName]);
+
   const start = useCallback(
     async (request: TeamLaunchRequest): Promise<void> => {
       const cwd = request.cwd.trim();
@@ -433,11 +457,34 @@ export const ProjectScopedTeamDetailView = ({
             {t('projectContextView.chooseProject')}
           </Button>
         )}
+        {otherProjectPath && (
+          <div className="flex items-center gap-2 text-xs text-text-secondary">
+            <span role="status">
+              {t('projectContextView.runningElsewhere', {
+                project: otherProjectPath.split(/[\\/]/).filter(Boolean).pop() ?? otherProjectPath,
+              })}
+            </span>
+            <Button
+              size="sm"
+              onClick={() => useStore.getState().openTeamTab(teamName, otherProjectPath)}
+            >
+              {t('projectContextView.openProject')}
+            </Button>
+          </div>
+        )}
         {canEditHere && (
           // A team without a history in this project is still one team: it stays editable.
           <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
             {t('detail.tooltips.editTeam')}
           </Button>
+        )}
+        {canEditHere && (
+          <TeamDeleteButton
+            teamName={teamName}
+            placement="header"
+            label={t('list.moveToTrash.title')}
+            onClick={handleDeleteTeam}
+          />
         )}
       </div>
       {editOpen && (

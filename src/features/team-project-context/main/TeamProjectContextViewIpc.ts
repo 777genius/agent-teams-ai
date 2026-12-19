@@ -114,7 +114,15 @@ async function resolveContextView(
       };
     }
     const entry = await registry.inspect(checked.value!, projectPath);
-    if (!entry) return { success: true, data: { mode, state: 'empty' } };
+    if (!entry) {
+      // The team may run in another project: point at it, ready copies first.
+      const contexts = await registry.list(checked.value!);
+      const other = contexts.findLast((row) => row.state === 'ready') ?? contexts.at(-1);
+      return {
+        success: true,
+        data: { mode, state: 'empty', ...(other ? { otherProjectPath: other.projectPath } : {}) },
+      };
+    }
     if (entry.state === 'reserved') {
       return {
         success: true,

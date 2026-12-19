@@ -3387,7 +3387,8 @@
     "unknown": "Es ist nicht bestätigt, dass der vorherige Lauf im Projekt „{{project}}“ gestoppt wurde. Prüfe seinen Status vor einem erneuten Start.",
     "retryLaunch": "Erneut starten",
     "recoveryProject": "Prüfe den unvollständigen Start im Projekt „{{project}}“, bevor du dieses Team bearbeitest.",
-    "openProject": "Projekt öffnen"
+    "openProject": "Projekt öffnen",
+    "runningElsewhere": "Dieses Team läuft im Projekt „{{project}}“."
   },
   "queuedSubmit": {
     "draftChanged": "Sie haben das Formular geändert, daher wurde das Warten beendet. Klicken Sie erneut, wenn Sie bereit sind.",

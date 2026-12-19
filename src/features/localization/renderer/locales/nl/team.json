@@ -3387,7 +3387,8 @@
     "unknown": "Het is niet bevestigd dat de vorige uitvoering in project “{{project}}” is gestopt. Controleer de status voordat je opnieuw start.",
     "retryLaunch": "Opnieuw starten",
     "recoveryProject": "Controleer de onvoltooide start in project “{{project}}” voordat je dit team bewerkt.",
-    "openProject": "Project openen"
+    "openProject": "Project openen",
+    "runningElsewhere": "Dit team draait in project “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Je hebt het formulier gewijzigd, dus het wachten is gestopt. Klik opnieuw wanneer je klaar bent.",

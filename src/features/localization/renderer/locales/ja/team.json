@@ -3387,7 +3387,8 @@
     "unknown": "プロジェクト「{{project}}」で前回の実行が停止したことを確認できません。再起動する前に状態を確認してください。",
     "retryLaunch": "起動を再試行",
     "recoveryProject": "このチームを編集する前に、プロジェクト「{{project}}」の未完了の起動を確認してください。",
-    "openProject": "プロジェクトを開く"
+    "openProject": "プロジェクトを開く",
+    "runningElsewhere": "このチームはプロジェクト「{{project}}」で実行中です。"
   },
   "queuedSubmit": {
     "draftChanged": "フォームが変更されたため、待機を中止しました。準備ができたらもう一度クリックしてください。",

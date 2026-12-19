@@ -3387,7 +3387,8 @@
     "unknown": "“{{project}}” projesindeki önceki çalışmanın durduğu doğrulanmadı. Yeniden başlatmadan önce durumunu kontrol edin.",
     "retryLaunch": "Yeniden başlatmayı dene",
     "recoveryProject": "Bu ekibi düzenlemeden önce “{{project}}” projesindeki tamamlanmamış başlatmayı kontrol edin.",
-    "openProject": "Projeyi aç"
+    "openProject": "Projeyi aç",
+    "runningElsewhere": "Bu ekip “{{project}}” projesinde çalışıyor."
   },
   "queuedSubmit": {
     "draftChanged": "Formu değiştirdiniz, bu yüzden beklemeyi durdurduk. Hazır olduğunuzda tekrar tıklayın.",

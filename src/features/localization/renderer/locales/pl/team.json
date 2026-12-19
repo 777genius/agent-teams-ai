@@ -3387,7 +3387,8 @@
     "unknown": "Nie potwierdzono zatrzymania poprzedniego uruchomienia w projekcie „{{project}}”. Sprawdź jego stan przed ponownym uruchomieniem.",
     "retryLaunch": "Uruchom ponownie",
     "recoveryProject": "Sprawdź nieukończone uruchomienie w projekcie „{{project}}” przed edycją zespołu.",
-    "openProject": "Otwórz projekt"
+    "openProject": "Otwórz projekt",
+    "runningElsewhere": "Ten zespół działa w projekcie „{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Zmieniono formularz, więc oczekiwanie zostało przerwane. Kliknij ponownie, gdy będziesz gotowy.",

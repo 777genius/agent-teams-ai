@@ -67,6 +67,10 @@ vi.mock('./TeamProvisioningBanner', () => ({
       state.provisioningErrorByTeam[teamName] ?? 'Launching'
     ),
 }));
+vi.mock('./TeamDeleteButton', () => ({
+  TeamDeleteButton: ({ onClick }: { onClick: () => void }) =>
+    React.createElement('button', { onClick }, 'team-delete'),
+}));
 vi.mock('./TeamDetailView', () => ({
   TeamDetailView: ({
     teamName,
@@ -566,6 +570,30 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.querySelector('button')).toBeNull();
   });
 
+  it('points an empty project at the project where the team already has a history', async () => {
+    getView.mockResolvedValue({ mode: 'per_project', state: 'empty', otherProjectPath: '/TEST/b' });
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    await settle();
+    expect(host.textContent).toContain('projectContextView.runningElsewhere');
+    expect(host.textContent).toContain('detail.actions.launch');
+    const open = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === 'projectContextView.openProject'
+    );
+    await act(async () => open?.click());
+    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/b');
+  });
+
+  it('shows no running-elsewhere row for an empty project without other history', async () => {
+    getView.mockResolvedValue({ mode: 'per_project', state: 'empty' });
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    await settle();
+    expect(host.textContent).not.toContain('projectContextView.runningElsewhere');
+  });
+
   it('edits the logical team from the screen of a project without history', async () => {
     getView.mockResolvedValue({ mode: 'per_project', state: 'empty' });
     await act(async () =>
@@ -696,6 +724,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(Array.from(host.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
       'detail.actions.launch',
       'detail.tooltips.editTeam',
+      'team-delete',
     ]);
     const button = host.querySelector('button');
     expect(button?.textContent).toBe('detail.actions.launch');

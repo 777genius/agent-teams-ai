@@ -3387,7 +3387,8 @@
     "unknown": "Não foi confirmado que a execução anterior no projeto “{{project}}” parou. Verifique o estado antes de iniciar novamente.",
     "retryLaunch": "Tentar iniciar novamente",
     "recoveryProject": "Verifique a inicialização incompleta no projeto “{{project}}” antes de editar esta equipe.",
-    "openProject": "Abrir projeto"
+    "openProject": "Abrir projeto",
+    "runningElsewhere": "Esta equipe está em execução no projeto “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Você alterou o formulário, então paramos de esperar. Clique novamente quando estiver pronto.",

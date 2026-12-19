@@ -139,7 +139,8 @@
     "unknown": "尚未確認專案「{{project}}」中的上一次執行已停止。請先檢查狀態，再重新啟動。",
     "retryLaunch": "重試啟動",
     "recoveryProject": "編輯此團隊前，請檢查專案「{{project}}」中未完成的啟動。",
-    "openProject": "開啟專案"
+    "openProject": "開啟專案",
+    "runningElsewhere": "此團隊正在專案「{{project}}」中執行。"
   },
   "create": {
     "actions": {

@@ -3387,7 +3387,8 @@
     "unknown": "Hindi pa nakumpirmang huminto ang nakaraang proseso sa project na “{{project}}”. Suriin ang status bago ilunsad muli.",
     "retryLaunch": "Subukang ilunsad muli",
     "recoveryProject": "Suriin ang hindi natapos na paglulunsad sa project na “{{project}}” bago i-edit ang team.",
-    "openProject": "Buksan ang project"
+    "openProject": "Buksan ang project",
+    "runningElsewhere": "Tumatakbo ang team na ito sa proyektong “{{project}}”."
   },
   "queuedSubmit": {
     "draftChanged": "Binago mo ang form, kaya itinigil namin ang paghihintay. Mag-click ulit kapag handa ka na.",
