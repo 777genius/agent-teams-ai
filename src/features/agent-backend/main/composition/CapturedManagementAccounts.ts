@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { selectDefaultOpenCodeAccount } from '@features/runtime-provider-management';
 
 import {
   assertBackendRequestGuard,
@@ -179,20 +180,18 @@ export class CapturedManagementAccounts {
     return seed ? rows.find((row) => row.profileId === seed.profileId) : undefined;
   }
 
-  /**
-   * The account used when the user did not choose one: the sole usable account, or with several
-   * the single one saved in Agent Teams (the data home the legacy runtime used). Undefined means a
-   * real ambiguity that callers must not resolve by guessing.
-   */
+  /** The account used when the user did not choose one (`selectDefaultOpenCodeAccount`). */
   private preferred(
     choices: RuntimeProviderAccountChoiceDto[]
   ): RuntimeProviderAccountChoiceDto | undefined {
-    const candidates = this.candidates(choices);
-    if (candidates.length < 2) return candidates[0];
-    const saved = candidates.filter(
-      (choice) => this.selections.get(choice.connectionContextToken)?.row.accountScoped === true
+    return selectDefaultOpenCodeAccount(
+      choices.filter((choice) => !choice.unavailable),
+      (choice) => ({
+        connected: choice.connected,
+        savedInAgentTeams:
+          this.selections.get(choice.connectionContextToken)?.row.accountScoped === true,
+      })
     );
-    return saved.length === 1 ? saved[0] : undefined;
   }
 
   private candidates(

@@ -17,6 +17,7 @@ import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/o
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { staticCodexDefaultLaunchModel } from '@features/codex-model-catalog/main';
+import { selectDefaultOpenCodeAccount } from '@features/runtime-provider-management';
 import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
 import { getAutoDetectedClaudeBasePath, getClaudeBasePath } from '@main/utils/pathDecoder';
 
@@ -466,7 +467,14 @@ function prepareHostSelectionLocked(
               };
             }
           );
-          return { opencode: accounts[0], opencodeAccounts: accounts };
+          // New Host profiles default to the same account as every unbound path. A retained
+          // profile keeps its captured default template (seed preservation), so saved teams stay.
+          const preferred =
+            selectDefaultOpenCodeAccount(accounts, (account) => ({
+              connected: account.connected,
+              savedInAgentTeams: account.credentialSource === 'app-managed',
+            })) ?? accounts[0];
+          return { opencode: preferred, opencodeAccounts: accounts };
         })()
       : {}),
     ...(input.codexPath

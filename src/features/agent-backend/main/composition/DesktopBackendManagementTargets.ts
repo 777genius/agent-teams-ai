@@ -676,8 +676,15 @@ export class DesktopBackendManagementTargets {
     const openCodeRows = selected.filter(
       (entry) => entry.runtimeId === 'opencode' && !this.accountIsBlocked(entry)
     );
+    // Skills roots are the user's real HOME folders, not an account choice: the account saved in
+    // Agent Teams runs with a private HOME, so Skills use the account on this computer.
+    const computerRows = openCodeRows.filter((entry) => entry.accountScoped !== true);
     const defaultOpenCode = () =>
-      openCodeRows.length === 1 ? openCodeRows[0] : this.accounts.defaultRow(openCodeRows);
+      openCodeRows.length === 1
+        ? openCodeRows[0]
+        : computerRows.length === 1
+          ? computerRows[0]
+          : this.accounts.defaultRow(openCodeRows);
     const common = claude ?? codex ?? defaultOpenCode();
     if (!common)
       throw new BackendRoutingError(openCodeRows.length > 1 ? 'invalid-binding' : 'unavailable');

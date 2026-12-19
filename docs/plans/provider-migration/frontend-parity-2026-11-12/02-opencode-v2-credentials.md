@@ -1022,3 +1022,11 @@ fixture and accepts only the corrected exact private-account seed.
 These are local source/retained-evidence checks, with no engine process
 launched. The full original Electron/V2 journey and five native probes must
 still pass on the newly published source head.
+
+## Known limits (V2 accounts)
+
+- Аккаунт по умолчанию один для всех путей без явного выбора: «Saved in Agent Teams», если в нём есть провайдеры, иначе единственный доступный (`selectDefaultOpenCodeAccount`). Сохранённые привязки команд и шаблон уже сохранённого Host-профиля не меняются.
+- V2 работает только с API-ключами (`type: 'api'`). OAuth в V2 отклоняется (`prepareOpenCodeOAuthConversation`), а OAuth-запись выбранного провайдера в `auth.json` аккаунта переводит его в held (`OpenCodeV2CredentialScope.selected`).
+- Поэтому обновлённые OAuth-токены в V2 не теряются и не возвращаются: они туда не импортируются. Встроенный V2-сервер работает в своём каталоге DB и получает только выбранный ключ.
+- V1 получает `XDG_DATA_HOME` самого аккаунта; обновление OAuth делает сам OpenCode в тот же `auth.json` (поведение upstream, отдельно не проверялось).
+- Отключение провайдера (`credential.forget`) в V2 отклоняется как `invalid` (`createProviderManagementMethods`); работает только V1 forget. Удалить V2-ключ можно вне приложения в `auth.json` аккаунта.

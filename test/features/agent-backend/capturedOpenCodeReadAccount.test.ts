@@ -130,7 +130,11 @@ it('reads status and models through the saved Agent Teams account when two OpenC
     expect.objectContaining({ profileId: 'TEST-managed-management' }),
     expect.anything()
   );
-  // Skills user roots follow the profile default account's real HOME.
+  // Skills user roots follow the computer account's real HOME, not the private Agent Teams HOME.
+  await expect(targets.captureSkillsManagement('local', null, guard)).rejects.toThrow(
+    'TEST-selected:TEST-native-management'
+  );
+  // A retained profile keeps its saved default template (the computer account).
   const descriptorRows = context.descriptor!.management!.filter(
     (row) => row.runtimeId === 'opencode'
   );

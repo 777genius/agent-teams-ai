@@ -15,3 +15,4 @@ export {
   resolveOpenCodeQuickConnectRuntimeRevision,
 } from './core/domain';
 export { validManagedModelId } from './core/domain/managedProviderPreferences';
+export { selectDefaultOpenCodeAccount } from './core/domain/openCodeDefaultAccount';
