@@ -103,6 +103,20 @@ test('failed Create retains only closed button facts and the same error without 
   assert(!JSON.stringify(rows).includes(source.privateText));
 });
 
+test('Create failure retains only closed submit-state facts', async () => {
+  const run = async (submit: unknown) => {
+    const rows: unknown[] = [];
+    await assert.rejects(retainWindowsCreateFailure({ evaluate: async () => ({ ...createObservation(), submit }) },
+      { assertOwnedRenderer() {}, step(row) { rows.push(row); } }, new Error('x'), 'create-completion-unavailable'));
+    return (rows[0] as { submit?: unknown }).submit;
+  };
+  assert.deepEqual(await run({ state: 'pending', prepare: 'loading', gates: 'gateway-pending,prepare-loading' }),
+    { state: 'pending', prepare: 'loading', gates: 'gateway-pending,prepare-loading' });
+  assert.deepEqual(await run({ state: 'C:\\Users\\x', prepare: 'idle', gates: '' }),
+    { state: undefined, prepare: 'idle', gates: '' });
+  assert.equal((await run({ state: 'ready', prepare: 'ready', gates: 'PRIVATE path' }) as { gates?: string }).gates, undefined);
+});
+
 test('malformed or oversized observations stay unknown instead of inventing absent buttons', async () => {
   for (const value of [null, { pageCount: 257 }, { ...createObservation(), buttonCount: 257 },
     { ...createObservation(), launch: ['checked'] }, { ...createObservation(), alerts: 'PRIVATE' },

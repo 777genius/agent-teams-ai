@@ -107,10 +107,12 @@ export async function retainWindowsCreateFailure(
           if(typeof marker==='string'&&marker.length<=${PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT})authorityMarker=marker;
         } catch {}
       }
+      const gate=page.querySelectorAll('button[data-submit-state]');
+      const submit=gate.length===1?{state:gate[0].getAttribute('data-submit-state'),prepare:gate[0].getAttribute('data-prepare-state'),gates:gate[0].getAttribute('data-submit-gates')}:undefined;
       const launch=page.querySelector('#launch-team')?.getAttribute('data-state');
       return {pageCount:1,buttonCount:buttons.length,actions,launch:launch===undefined?'missing':launch==='checked'||launch==='unchecked'?launch:'other',
         alerts:page.querySelectorAll('[role="alert"]').length,invalid:page.querySelectorAll('[aria-invalid="true"]').length,
-        authorityNotices:notices.length,authorityRole,authorityMarker,
+        authorityNotices:notices.length,authorityRole,authorityMarker,submit,
         spinners:page.querySelectorAll('svg.animate-spin,svg[class~="motion-safe:animate-spin"]').length};
     })()`));
     options.assertOwnedRenderer();
@@ -136,7 +138,15 @@ export async function retainWindowsCreateFailure(
         ? Object.getOwnPropertyDescriptor(value, 'authorityMarker')?.value : undefined;
       const authority = { role: role === 'status' || role === 'alert' ? role : 'unknown',
         ...row(JSON.parse(readProviderLaunchAuthorityMarker(marker))) };
+      const gates = (input: unknown): string | undefined => typeof input === 'string' && /^[a-z-]+(,[a-z-]+)*$/.test(input) && input.length <= 200 ? input : undefined;
+      const oneOf = (input: unknown, allowed: string[]): string | undefined => typeof input === 'string' && allowed.includes(input) ? input : undefined;
+      const rawSubmit = value.submit === undefined || value.submit === null ? undefined : row(value.submit);
+      const submit = rawSubmit === undefined ? undefined : {
+        state: oneOf(rawSubmit.state, ['ready', 'pending', 'blocked']),
+        prepare: oneOf(rawSubmit.prepare, ['idle', 'loading', 'ready', 'failed']),
+        gates: rawSubmit.gates === '' ? '' : gates(rawSubmit.gates) };
       facts = { status: 'observed', pageCount, buttonCount, actions, launch: value.launch,
+        ...(submit === undefined ? {} : { submit }),
         alerts: count(value.alerts), invalid: count(value.invalid),
         authorityNotices, spinners: count(value.spinners), authority };
     }

@@ -2454,6 +2454,20 @@ export const CreateTeamDialog = ({
     (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
     hasCreateFormErrors ||
     prepareBlocksCreate;
+  // Passive E2E diagnostics only: which gates currently hold the Create button (no behavior depends on it).
+  const createSubmitGates = [
+    ['no-create', !canCreate],
+    ['draft-loading', !draftLoaded],
+    ['gateway-pending', launchTeam && gatewayBindings.pending],
+    ['submitting', isSubmitting],
+    ['selection-not-ready', launchTeam && !launchPreflightSelectionReady],
+    ['prepare-loading', launchTeam && prepareState === 'loading' && !canSkipPreflight()],
+    ['form-errors', hasCreateFormErrors],
+    ['prepare-blocks', prepareBlocksCreate],
+  ]
+    .filter(([, held]) => held)
+    .map(([name]) => name)
+    .join(',');
   const createSubmitDefinitelyBlocked =
     !canCreate ||
     !draftLoaded ||
@@ -2636,6 +2650,9 @@ export const CreateTeamDialog = ({
                   <Button
                     size="lg"
                     className="min-w-32 text-sm"
+                    data-submit-state={createSubmitState}
+                    data-prepare-state={prepareState}
+                    data-submit-gates={createSubmitGates}
                     aria-describedby={
                       launchAuthorityBlocked &&
                       presentedPrepareState !== 'idle' &&
