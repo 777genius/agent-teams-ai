@@ -267,7 +267,8 @@ export function setupGetTokNativeRuntime(options: {
       };
       assertCurrent();
       const teamName = (selected?.teamName ?? request.teamName).trim();
-      if (!teamName || teamName.length > 120) throw new Error('Invalid Agent Teams AI subscription participant.');
+      if (!teamName || teamName.length > 120)
+        throw new Error('Invalid Agent Teams AI subscription participant.');
       await requireController();
       assertCurrent();
       const binding = await recipients!.ensure(

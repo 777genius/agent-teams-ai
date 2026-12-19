@@ -523,7 +523,7 @@ describe('GetTok initiating renderer ownership', () => {
   it('requires the renderer-selected account id and forwards it through disconnect IPC', async () => {
     const f = await setup();
     await expect(f.invoke(GETTOK_CHANNELS.disconnect)).rejects.toThrow(
-      'Select the GetTok account to disconnect.'
+      'Select the Agent Teams AI account to disconnect.'
     );
     await expect(f.invoke(GETTOK_CHANNELS.disconnect, '2')).rejects.toThrow(
       'account changed before disconnect'

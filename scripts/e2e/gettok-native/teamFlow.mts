@@ -227,7 +227,10 @@ async function chooseGetTok(
  * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
  */
 /** Diagnostic only: the option's state and status text when it never became eligible. */
-async function captureOrdinaryModelEvidence(desktop: DesktopFixture, model: Locator): Promise<void> {
+async function captureOrdinaryModelEvidence(
+  desktop: DesktopFixture,
+  model: Locator
+): Promise<void> {
   try {
     await desktop.evidence('ordinary-model-ineligible.json', {
       ariaDisabled: await model.getAttribute('aria-disabled'),
@@ -457,7 +460,9 @@ export async function prepareTeamThroughUi(
   );
   reportStage?.('refresh-browsed-profile');
   const beforeRefresh = await nativeSnapshot(page);
-  await metered.getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true }).click();
+  await metered
+    .getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true })
+    .click();
   await poll('fresh catalog and settled participant funding', async () => {
     const snapshot = await nativeSnapshot(page);
     return (

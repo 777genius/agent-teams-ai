@@ -200,7 +200,9 @@ export async function resolveMemberGatewayRuntimeArgs(
   }
   assertGatewayProviderSupported(input.providerId);
   if (connection.managed && input.providerId !== connection.managed.runtimeId)
-    throw new Error('This Agent Teams AI subscription model requires its selected OpenCode runtime.');
+    throw new Error(
+      'This Agent Teams AI subscription model requires its selected OpenCode runtime.'
+    );
 
   if (input.providerId === 'opencode') {
     const artifact = buildOpenCodeGatewayArtifactConfigureInput(connection);

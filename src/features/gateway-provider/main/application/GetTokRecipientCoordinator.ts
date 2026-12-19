@@ -137,7 +137,9 @@ export class GetTokRecipientCoordinator {
               item.available
           )
         )
-          throw new Error('This Agent Teams AI subscription model is not available for the selected runtime.');
+          throw new Error(
+            'This Agent Teams AI subscription model is not available for the selected runtime.'
+          );
       }
       const admitted = await this.deps.connection.withCurrentGrant(
         grantId,
@@ -196,10 +198,14 @@ export class GetTokRecipientCoordinator {
                   current.phase === 'revoked' ||
                   current.phase === 'revoking'
                 )
-                  throw new Error('Agent Teams AI subscription setup receipt changed before replay.');
+                  throw new Error(
+                    'Agent Teams AI subscription setup receipt changed before replay.'
+                  );
                 if (current.phase === 'pending' && current.dispatchState === 'not_dispatched') {
                   if (current.revision !== undefined)
-                    throw new Error('Agent Teams AI subscription setup receipt changed before dispatch.');
+                    throw new Error(
+                      'Agent Teams AI subscription setup receipt changed before dispatch.'
+                    );
                   current.dispatchState = 'may_have_dispatched';
                   return;
                 }
@@ -277,8 +283,7 @@ export class GetTokRecipientCoordinator {
       assertCurrent?.();
       const profile =
         profiles.find(
-          (item) =>
-            MANAGED_PROFILE_NAMES.includes(item.displayName) && item.baseUrl === endpoint
+          (item) => MANAGED_PROFILE_NAMES.includes(item.displayName) && item.baseUrl === endpoint
         ) ??
         (await this.deps.gateway.saveGatewayProfile({
           displayName: MANAGED_PROFILE_NAME,
@@ -361,7 +366,10 @@ export class GetTokRecipientCoordinator {
     }
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1)
-      throw new AggregateError(failures, 'Agent Teams AI subscription participant cleanup could not finish.');
+      throw new AggregateError(
+        failures,
+        'Agent Teams AI subscription participant cleanup could not finish.'
+      );
   }
 
   private async retireUnusedReceipt(
@@ -458,7 +466,8 @@ export class GetTokRecipientCoordinator {
         if (current?.operationId !== operation.operationId || current.phase === 'revoked')
           return null;
         if (current.phase !== 'revoking') {
-          if (!current.revision) throw new Error('Agent Teams AI subscription cleanup revision is unknown.');
+          if (!current.revision)
+            throw new Error('Agent Teams AI subscription cleanup revision is unknown.');
           current.phase = 'revoking';
           current.operationId = randomUUID();
           current.expectedRevision = current.revision;

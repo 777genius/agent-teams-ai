@@ -241,7 +241,9 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
       () => nativeSnapshot(page),
       5_000
     );
-    await card.getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true }).click();
+    await card
+      .getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true })
+      .click();
     await poll('requested native subscription refresh completes', async () => {
       const snapshot = await nativeSnapshot(page);
       return (

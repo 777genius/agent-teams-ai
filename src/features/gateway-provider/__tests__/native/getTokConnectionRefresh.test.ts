@@ -137,7 +137,7 @@ describe('GetTok background participant cleanup', () => {
         phase: 'connected',
         stale: false,
         refreshing: false,
-        message: 'GetTok participant cleanup is pending and will be retried.',
+        message: 'Agent Teams AI subscription participant cleanup is pending and will be retried.',
       })
     );
     await f.controller.refresh();

@@ -183,7 +183,8 @@ export async function refreshGetTokToken(
             delete pending.refreshAttemptId;
             return true;
           });
-          if (!rolledBack) throw new Error('Agent Teams AI subscription connection changed during refresh.');
+          if (!rolledBack)
+            throw new Error('Agent Teams AI subscription connection changed during refresh.');
         } catch {
           // A rollback can remove our marker and then report a post-rename
           // directory-sync failure. Re-read both durable authorities before
@@ -308,7 +309,9 @@ export async function refreshGetTokToken(
               pending.revoked ||
               pending.revocationPending
             )
-              throw new Error('Agent Teams AI subscription refresh custody changed during recovery.');
+              throw new Error(
+                'Agent Teams AI subscription refresh custody changed during recovery.'
+              );
             pending.revision = rotated!.connection.revision;
             delete pending.refreshUnknown;
             delete pending.refreshAttemptId;

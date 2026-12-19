@@ -216,7 +216,8 @@ export class JsonGetTokConnectionStore {
         if (receipt.phase === 'revoked') delete state.recipients[id];
       body = JSON.stringify(state);
     }
-    if (requiredStateBytes(state, body) > cap) throw new Error('Agent Teams AI subscription state exceeds its limit.');
+    if (requiredStateBytes(state, body) > cap)
+      throw new Error('Agent Teams AI subscription state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;
@@ -270,7 +271,8 @@ export class JsonGetTokConnectionStore {
       if ((await stat(this.file)).size > 1024 * 1024)
         throw new Error('Agent Teams AI subscription state exceeds its limit.');
       const raw = await readFile(this.file, 'utf8');
-      if (Buffer.byteLength(raw) > 1024 * 1024) throw new Error('Agent Teams AI subscription state exceeds its limit.');
+      if (Buffer.byteLength(raw) > 1024 * 1024)
+        throw new Error('Agent Teams AI subscription state exceeds its limit.');
       const value: unknown = JSON.parse(raw);
       if (!value || typeof value !== 'object' || Array.isArray(value))
         throw new Error('Invalid Agent Teams AI subscription state.');

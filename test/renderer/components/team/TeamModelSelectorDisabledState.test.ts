@@ -484,15 +484,19 @@ describe('TeamModelSelector disabled Codex models', () => {
     const refresh = createDeferred<undefined>();
     nativeConnectionRefresh.mockReturnValueOnce(refresh.promise);
     const refreshButton = subscription!.querySelector<HTMLButtonElement>(
-      'button[aria-label="Refresh GetTok subscription"]'
+      'button[aria-label="Refresh Agent Teams AI subscription"]'
     )!;
     await act(async () => refreshButton.click());
     expect(nativeConnectionRefresh).toHaveBeenCalledOnce();
-    expect(host.textContent).toContain('Preparing Agent Teams AI subscription for this participant');
+    expect(host.textContent).toContain(
+      'Preparing Agent Teams AI subscription for this participant'
+    );
     expect(activeGroup()).toBe('10');
     expect(receipt).toEqual(expectedReceipt);
     await act(async () => refresh.resolve(undefined));
-    expect(host.textContent).not.toContain('Preparing Agent Teams AI subscription for this participant');
+    expect(host.textContent).not.toContain(
+      'Preparing Agent Teams AI subscription for this participant'
+    );
     expect(nativeConnectionRefresh).toHaveBeenCalledOnce();
     expect(activeGroup()).toBe('10');
     expect(receipt).toEqual(expectedReceipt);
@@ -509,7 +513,9 @@ describe('TeamModelSelector disabled Codex models', () => {
     expect(host.querySelector('[aria-label="Agent Teams AI subscription models"]')).toBe(pane);
     expect(host.querySelector('[data-testid="gettok-subscription-card"]')).toBe(subscription);
     expect(pane?.closest('[hidden]')).toBeNull();
-    expect(subscription?.textContent).toContain('Could not complete the Agent Teams AI subscription action.');
+    expect(subscription?.textContent).toContain(
+      'Could not complete the Agent Teams AI subscription action.'
+    );
     expect(ensureRecipient).not.toHaveBeenCalled();
     expect(unbind).not.toHaveBeenCalled();
     expect(onRuntimeSelectionChange).not.toHaveBeenCalled();
@@ -833,7 +839,9 @@ describe('TeamModelSelector disabled Codex models', () => {
         await act(async () => option?.click());
         expect(ensureRecipient).not.toHaveBeenCalled();
         expect(onRuntimeSelectionChange).not.toHaveBeenCalled();
-        expect(host.querySelector('[aria-label="Agent Teams AI subscription models"]')).not.toBeNull();
+        expect(
+          host.querySelector('[aria-label="Agent Teams AI subscription models"]')
+        ).not.toBeNull();
       } finally {
         storeState.appConfig.general.multimodelEnabled = true;
         await act(async () => root.unmount());
@@ -5517,7 +5525,9 @@ describe('TeamModelSelector disabled Codex models', () => {
           .click();
         await Promise.resolve();
       });
-      expect(host.querySelector('[aria-label="Agent Teams AI subscription models"]')).not.toBeNull();
+      expect(
+        host.querySelector('[aria-label="Agent Teams AI subscription models"]')
+      ).not.toBeNull();
       await act(async () => {
         host
           .querySelector<HTMLButtonElement>(

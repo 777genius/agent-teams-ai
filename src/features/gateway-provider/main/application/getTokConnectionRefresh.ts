@@ -53,7 +53,10 @@ function retireUnusedInBackground(context: RefreshContext, generation: number): 
     })
     .catch(() => {
       if (current() && !context.state.withdrawalNeedsAction)
-        context.publish({ message: 'Agent Teams AI subscription participant cleanup is pending and will be retried.' });
+        context.publish({
+          message:
+            'Agent Teams AI subscription participant cleanup is pending and will be retried.',
+        });
     })
     .finally(() => {
       if (context.getRecipientCleanup() === cleanup) context.setRecipientCleanup(undefined);

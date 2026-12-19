@@ -64,7 +64,8 @@ export function getTokSubscriptionView(
   let title = plan?.planName ?? 'Agent Teams AI subscription';
   let detail = 'Use your Agent Teams AI subscription';
   if (snapshot.phase === 'authorizing') detail = 'Finish signing in in your browser';
-  else if (snapshot.phase === 'reauth_required') detail = 'Sign in again to continue using your Agent Teams AI subscription';
+  else if (snapshot.phase === 'reauth_required')
+    detail = 'Sign in again to continue using your Agent Teams AI subscription';
   else if (snapshot.phase === 'revocation_pending')
     detail = 'Disconnecting Agent Teams AI subscription; new launches are paused';
   else if (snapshot.phase === 'unavailable')

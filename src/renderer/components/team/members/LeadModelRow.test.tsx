@@ -325,7 +325,7 @@ describe('LeadModelRow', () => {
     expect(sync?.checked).toBe(false);
     expect(sync?.disabled).toBe(true);
     const help = host.querySelector<HTMLButtonElement>(
-      'button[aria-label="GetTok requires a separate model and funding for each participant."]'
+      'button[aria-label="Agent Teams AI subscription requires a separate model and funding for each participant."]'
     );
     expect(help).not.toBeNull();
     expect(help?.closest('[title]')).toBeNull();

@@ -115,7 +115,9 @@ it.each(['card', 'compact'] as const)(
       updated.phase = 'reauth_required';
       await render(updated);
       expect(host.querySelector('[aria-live="polite"]')).toBe(live);
-      expect(live?.textContent).toContain('Sign in again to continue using your Agent Teams AI subscription');
+      expect(live?.textContent).toContain(
+        'Sign in again to continue using your Agent Teams AI subscription'
+      );
     } finally {
       await act(async () => root.unmount());
     }

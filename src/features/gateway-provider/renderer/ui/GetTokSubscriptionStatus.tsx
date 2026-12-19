@@ -37,7 +37,9 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
     setError(null);
     void Promise.resolve()
       .then(action)
-      .catch(() => setError('Could not complete the Agent Teams AI subscription action. Please try again.'));
+      .catch(() =>
+        setError('Could not complete the Agent Teams AI subscription action. Please try again.')
+      );
   };
   if (variant === 'compact') {
     if (!view.visible) return null;
@@ -111,7 +113,9 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
           </h3>
           <p className="mt-1 text-sm text-text-secondary">{view.detail}</p>
           {snapshot.accountId && (
-            <p className="mt-1 text-xs text-text-muted">Agent Teams AI account {snapshot.accountId}</p>
+            <p className="mt-1 text-xs text-text-muted">
+              Agent Teams AI account {snapshot.accountId}
+            </p>
           )}
           {connected && snapshot.status?.subscription?.renewalStatus && (
             <p className="mt-1 text-xs text-text-muted">

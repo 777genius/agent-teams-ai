@@ -128,7 +128,9 @@ export function createGetTokConnectionAccess(options: Options) {
           credential.connection.revision !== connection.revision ||
           Date.parse(credential.expiresAt) <= options.now() + 30_000
         )
-          throw new Error('Agent Teams AI subscription credential changed during setup. Retry the participant setup.');
+          throw new Error(
+            'Agent Teams AI subscription credential changed during setup. Retry the participant setup.'
+          );
         assertToken(credential, local.installationId);
         // Cancellation can advance the generation while the secure read is awaiting IO.
         assertGeneration(accountId, generation);

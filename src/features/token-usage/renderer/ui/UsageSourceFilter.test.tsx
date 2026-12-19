@@ -59,7 +59,9 @@ it('updates labels and history guidance with the selected locale while keeping f
       'Usage source'
     );
     expect(host.querySelector('[role="tab"]')).toBeNull();
-    expect(host.textContent).toContain('Agent Teams AI subscription history can change after delayed settlement.');
+    expect(host.textContent).toContain(
+      'Agent Teams AI subscription history can change after delayed settlement.'
+    );
     await act(async () => instance.changeLanguage('ru'));
     expect(host.querySelector('[role="combobox"]')?.getAttribute('aria-label')).toBe(
       'Источник запросов'

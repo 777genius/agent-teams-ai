@@ -88,7 +88,7 @@ describe('shared native GetTok renderer snapshot freshness', () => {
     await mount();
     expect(current).toMatchObject({ phase: 'unavailable', stale: true });
     const refresh = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Refresh GetTok subscription"]'
+      '[aria-label="Refresh Agent Teams AI subscription"]'
     );
     expect(refresh).not.toBeNull();
     await act(async () => refresh!.click());
@@ -107,7 +107,7 @@ describe('shared native GetTok renderer snapshot freshness', () => {
       sequence,
       accountId: '1',
       stale: true,
-      message: 'Could not read GetTok status',
+      message: 'Could not read Agent Teams AI subscription status',
     });
     await emit(healthy(sequence + 1));
     expect(current).toEqual(healthy(sequence + 1));

@@ -1184,9 +1184,11 @@ describe('memberHelpers spawn-aware presence', () => {
         upgradeUrl: 'https://gettok.example/subscriptions?intent=upgrade',
       },
     };
-    expect(getMemberRuntimeAdvisoryLabel(advisory, 'opencode')).toBe('Agent Teams AI subscription limit');
+    expect(getMemberRuntimeAdvisoryLabel(advisory, 'opencode')).toBe(
+      'Agent Teams AI subscription limit'
+    );
     expect(getMemberRuntimeAdvisoryTitle(advisory, 'opencode')).toBe(
-      'GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.'
+      'Agent Teams AI Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan to continue.'
     );
   });
 

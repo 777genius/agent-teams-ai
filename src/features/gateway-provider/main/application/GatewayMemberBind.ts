@@ -74,7 +74,9 @@ export async function bindGatewayMember(
             current.gatewayUsageRef !== expectedBinding.gatewayUsageRef ||
             current.boundAt !== expectedBinding.boundAt
       )
-        throw new GatewayValidationError('The participant connection changed during Agent Teams AI subscription setup.');
+        throw new GatewayValidationError(
+          'The participant connection changed during Agent Teams AI subscription setup.'
+        );
     }
     const profile = state.profiles.find((candidate) => candidate.id === request.profileId);
     if (!profile) throw new GatewayValidationError('Gateway profile was not found.');
@@ -85,7 +87,9 @@ export async function bindGatewayMember(
     // The GetTok endpoint was authenticated before profile lookup; a concurrent
     // settings edit must not redirect the newly issued managed credential.
     if (managed && baseUrl !== expectedManagedEndpoint)
-      throw new GatewayValidationError('Agent Teams AI subscription gateway endpoint changed during setup.');
+      throw new GatewayValidationError(
+        'Agent Teams AI subscription gateway endpoint changed during setup.'
+      );
 
     let source: GatewayUsageSource | undefined;
     for (const candidate of state.sources) {
@@ -172,7 +176,8 @@ export async function bindGatewayMember(
     if (storageRef !== source?.secretStorageRef) createdStorageRef = storageRef;
     assertCurrent?.();
     if (managed) {
-      if (!deps.validateManagedBinding) throw new Error('Agent Teams AI subscription is unavailable.');
+      if (!deps.validateManagedBinding)
+        throw new Error('Agent Teams AI subscription is unavailable.');
       await deps.validateManagedBinding(managed);
     }
     assertCurrent?.();

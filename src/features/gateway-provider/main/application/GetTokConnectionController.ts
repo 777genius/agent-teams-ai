@@ -109,9 +109,13 @@ export class GetTokConnectionController {
       this.deps.store.mutate(
         (stored) => {
           if (stored.resource && stored.resource !== this.deps.resource)
-            throw new Error('Saved Agent Teams AI subscription connection belongs to another service origin.');
+            throw new Error(
+              'Saved Agent Teams AI subscription connection belongs to another service origin.'
+            );
           if (!stored.resource && (Object.keys(stored.connections).length > 0 || stored.enrollment))
-            throw new Error('Saved Agent Teams AI subscription connection has no confirmed service origin.');
+            throw new Error(
+              'Saved Agent Teams AI subscription connection has no confirmed service origin.'
+            );
           stored.resource = this.deps.resource;
           if (stored.enrollment) stored.enrollment.phase = 'unknown';
         },
@@ -509,7 +513,10 @@ export class GetTokConnectionController {
     } catch {
       if (custodyCommitted) {
         if (this.generation === generation && !this.attempt)
-          this.publish({ stale: true, message: 'Agent Teams AI subscription cleanup is pending. Refresh to retry.' });
+          this.publish({
+            stale: true,
+            message: 'Agent Teams AI subscription cleanup is pending. Refresh to retry.',
+          });
         return;
       }
       if (this.generation === generation || exchanging) {
@@ -692,7 +699,8 @@ export class GetTokConnectionController {
     if (!selectedAccountId) throw new Error('Select the Agent Teams AI account to disconnect.');
     if (this.committingAttempt) {
       const finishing = this.finishWork;
-      if (!finishing) throw new Error('Agent Teams AI sign-in is already completing. Retry disconnect.');
+      if (!finishing)
+        throw new Error('Agent Teams AI sign-in is already completing. Retry disconnect.');
       await finishing;
     }
 

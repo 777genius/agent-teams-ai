@@ -283,10 +283,7 @@ export async function assertSourcePartitions(
       );
     });
     await page.screenshot({
-      path: path.join(
-        desktop.dirs.evidence,
-        `usage-filter${evidenceSuffix}-${source}.png`
-      ),
+      path: path.join(desktop.dirs.evidence, `usage-filter${evidenceSuffix}-${source}.png`),
       fullPage: true,
     });
   }

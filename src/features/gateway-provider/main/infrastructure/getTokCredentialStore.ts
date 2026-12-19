@@ -20,7 +20,8 @@ export function getTokCredentialStore(
     },
     async read(grantId: string): Promise<NativeTokenResult | null> {
       const records = await vault.findIdsByEnvVarName(marker(grantId));
-      if (records.length > 1) throw new Error('Agent Teams AI subscription credential state is ambiguous.');
+      if (records.length > 1)
+        throw new Error('Agent Teams AI subscription credential state is ambiguous.');
       if (!records[0]) return null;
       const raw = await vault.readValueById(records[0]);
       if (!raw) return null;

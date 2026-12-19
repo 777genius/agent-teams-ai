@@ -304,5 +304,5 @@ export function formatGetTokPlanLimitSummary(
     options.link !== false && limit.upgradeUrl && limit.upgradeUrl.length <= MAX_SUMMARY_LINK_CHARS
       ? `: ${limit.upgradeUrl}`
       : '.';
-  return `${plan}: ${window}usage limit exceeded.${blockEndSentence(limit)} Upgrade your Agent Teams AI subscription to continue${link}`;
+  return `${plan}: ${window}usage limit exceeded.${blockEndSentence(limit)} Upgrade the plan to continue${link}`;
 }

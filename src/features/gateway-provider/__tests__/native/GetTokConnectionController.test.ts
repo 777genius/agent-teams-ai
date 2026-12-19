@@ -1082,7 +1082,7 @@ describe('GetTok native connection custody', () => {
       });
       release.resolve();
       await expect(disconnect).rejects.toThrow(
-        'GetTok account changed before disconnect could commit.'
+        'Agent Teams AI account changed before disconnect could commit.'
       );
     } finally {
       release.resolve();
@@ -2346,7 +2346,7 @@ describe('joined Desktop connection guards', () => {
     });
 
     await expect(f.controller.token('grant-1')).rejects.toThrow(
-      'GetTok refresh could not start. Retry the connection.'
+      'Agent Teams AI subscription refresh could not start. Retry the connection.'
     );
     const current = await otherOwner.read();
     expect(current.connections['grant-1'].refreshUnknown).toBe(true);
@@ -2588,13 +2588,13 @@ describe('joined Desktop readiness and enrollment completion', () => {
     await f.connect();
     expect(f.controller.snapshot()).toMatchObject({
       status: null,
-      message: 'Could not load GetTok status. Refresh to retry.',
+      message: 'Could not load Agent Teams AI subscription status. Refresh to retry.',
     });
     await f.controller.refresh();
     f.client.status.mockRejectedValueOnce(new Error('status unavailable'));
     await f.controller.refresh();
     expect(f.controller.snapshot().message).toBe(
-      'Could not update GetTok. The last known status is shown.'
+      'Could not update Agent Teams AI subscription. The last known status is shown.'
     );
   });
 
@@ -2619,7 +2619,7 @@ describe('joined Desktop readiness and enrollment completion', () => {
     }
     expect(f.controller.snapshot().phase).toBe('authorizing');
     expect(f.controller.snapshot().message).not.toBe(
-      'GetTok participant cleanup is pending and will be retried.'
+      'Agent Teams AI subscription participant cleanup is pending and will be retried.'
     );
     await f.controller.cancelSignIn();
     f.callbacks[0]?.reject(new Error('fixture canceled'));

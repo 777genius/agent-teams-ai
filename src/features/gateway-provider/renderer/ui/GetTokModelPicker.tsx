@@ -202,14 +202,19 @@ export function GetTokModelPane({
           >
             <span className="block font-medium">{model.displayName}</span>
             <span className="mt-1 block text-xs text-text-muted">
-              {model.available ? 'OpenCode · Agent Teams AI subscription' : (model.reason ?? 'Unavailable')}
+              {model.available
+                ? 'OpenCode · Agent Teams AI subscription'
+                : (model.reason ?? 'Unavailable')}
             </span>
           </button>
         ))}
       </div>
     );
   return (
-    <div className="flex min-h-[320px] min-w-0 flex-col gap-3 p-4" aria-label="Agent Teams AI subscription models">
+    <div
+      className="flex min-h-[320px] min-w-0 flex-col gap-3 p-4"
+      aria-label="Agent Teams AI subscription models"
+    >
       <h3 className="text-sm font-semibold">Agent Teams AI subscription models</h3>
       <p className="text-xs text-text-muted">
         Use your Agent Teams AI subscription for this participant. These models run with OpenCode.

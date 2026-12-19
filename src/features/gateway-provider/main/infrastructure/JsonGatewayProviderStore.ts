@@ -244,7 +244,9 @@ function normalizeState(value: unknown): GatewayProviderState {
         hasManagedStorageRef !== Boolean(managed) ||
         (hasManagedStorageRef && secretStorageRef.length === 'gettok:'.length)
       )
-        throw new Error('Gateway credential storage does not match its Agent Teams AI subscription ownership.');
+        throw new Error(
+          'Gateway credential storage does not match its Agent Teams AI subscription ownership.'
+        );
       const encodedCreation = asRecord(source?.hostCreation);
       const payloadRef = encodedCreation?.payloadRef;
       let originalCreation = source?.hostCreation;

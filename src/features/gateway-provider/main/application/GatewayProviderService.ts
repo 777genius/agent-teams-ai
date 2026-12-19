@@ -489,7 +489,9 @@ export class GatewayProviderService {
           getManagedModelRoute(draftSource) !== submittedRoute &&
           getManagedModelRoute(retainedSource) !== submittedRoute
         )
-          throw new Error('The submitted Agent Teams AI subscription lead route changed. Select its model again.');
+          throw new Error(
+            'The submitted Agent Teams AI subscription lead route changed. Select its model again.'
+          );
       }
       if (!liveDraft || draft.draftChange.kind !== 'detach')
         await reconcileManagedGatewayBindingDraft({
@@ -546,7 +548,9 @@ export class GatewayProviderService {
         saved.model !== options.submittedManagedRoute ||
         (saved.providerId !== undefined && saved.providerId !== 'opencode')
       )
-        throw new Error('The submitted Agent Teams AI subscription lead route changed. Select its model again.');
+        throw new Error(
+          'The submitted Agent Teams AI subscription lead route changed. Select its model again.'
+        );
     }
     const source = state.sources.find(
       (candidate) => candidate.gatewayUsageRef === binding.gatewayUsageRef
@@ -582,9 +586,12 @@ export class GatewayProviderService {
       options?.submittedManagedRoute &&
       getManagedModelRoute(source) !== options.submittedManagedRoute
     )
-      throw new Error('The submitted Agent Teams AI subscription lead route changed. Select its model again.');
+      throw new Error(
+        'The submitted Agent Teams AI subscription lead route changed. Select its model again.'
+      );
     if (source.managed) {
-      if (!this.deps.validateManagedBinding) throw new Error('Agent Teams AI subscription is unavailable.');
+      if (!this.deps.validateManagedBinding)
+        throw new Error('Agent Teams AI subscription is unavailable.');
       await this.deps.validateManagedBinding(source.managed);
       if (model !== source.managed.modelId)
         throw new Error('Choose an available Agent Teams AI subscription model before launching.');
@@ -666,7 +673,8 @@ export class GatewayProviderService {
     if (!source)
       throw new GatewayCredentialError('Gateway usage source was not found.', 'credential_missing');
     if (source.managed) {
-      if (!this.deps.readManagedUsageDay) throw new Error('Agent Teams AI subscription usage is unavailable.');
+      if (!this.deps.readManagedUsageDay)
+        throw new Error('Agent Teams AI subscription usage is unavailable.');
       return this.deps.readManagedUsageDay(source.managed, normalizedDay);
     }
     const baseUrl = normalizeGatewayBaseUrl({

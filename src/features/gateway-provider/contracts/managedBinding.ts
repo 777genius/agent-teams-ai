@@ -15,7 +15,8 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
       throw new Error('Invalid Agent Teams AI subscription ownership receipt.');
   const hasGroupId = v.groupId !== undefined;
   const hasSubscriptionId = v.subscriptionId !== undefined;
-  if (hasGroupId !== hasSubscriptionId) throw new Error('Incomplete Agent Teams AI subscription profile identity.');
+  if (hasGroupId !== hasSubscriptionId)
+    throw new Error('Incomplete Agent Teams AI subscription profile identity.');
   for (const key of ['groupId', 'subscriptionId'])
     if (v[key] !== undefined && (typeof v[key] !== 'string' || !/^[1-9][0-9]{0,63}$/.test(v[key])))
       throw new Error('Invalid Agent Teams AI subscription profile identity.');
