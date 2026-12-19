@@ -143,12 +143,14 @@ test('actual Runtime store receives original cancellation tombstones after revok
     canDispatch: () => false });
   const delivery = { fingerprintDelivery: runtime.fingerprintDelivery.bind(runtime), admitDelivery: runtime.admitDelivery.bind(runtime), lookupDelivery: runtime.lookupDelivery.bind(runtime), cancelDelivery: runtime.cancelDelivery.bind(runtime) };
   const options = { commandId: 'TEST-actual-cleanup', lifecycle: f.owner.lifecycleContinuation(), store: f.store, runtime, delivery };
-  let unknown = true, unresolved = false;
+  let unknown = true, unresolved = false, confirmed = false;
   const observing = { stopCapturedSession: runtime.stopCapturedSession.bind(runtime), readCapturedSession(selected: typeof binding) {
     const value = runtime.readCapturedSession(selected);
     return value.record ? { ...value, record: { ...value.record,
       ...(unknown ? { custody: 'unknown' as const } : {}),
-      ...(unresolved ? { inputs: value.record.inputs.map(input => ({ ...input, phase: 'unknown' as const })) } : {}),
+      ...(unresolved || confirmed ? { inputs: value.record.inputs.map(input => ({ ...input, phase: 'unknown' as const })) } : {}),
+      // Only a close confirmed by its own driver (sealed) turns uncertain input into history.
+      ...(unresolved ? { sealed: false } : {}),
     } } : value;
   } };
   assert.deepEqual(await continueTeamLifecycleCleanup({ ...options, runtime: observing }), { cleanupPending: true });
@@ -157,13 +159,16 @@ test('actual Runtime store receives original cancellation tombstones after revok
   assert.equal(cancelled.phase, 'closed'); assert.equal(cancelled.inputs[0]!.phase, 'cancelled');
   const operationRef = cancelled.inputs[0]!.operationRef;
   unknown = false; unresolved = true;
-  assert.deepEqual(await continueTeamLifecycleCleanup({ ...options, runtime: observing }), { cleanupPending: true }, 'released custody cannot conceal unresolved original input debt');
+  assert.deepEqual(await continueTeamLifecycleCleanup({ ...options, runtime: observing }), { cleanupPending: true }, 'released custody cannot conceal unresolved original input debt of an unconfirmed close');
   unresolved = false;
   assert.deepEqual(await continueTeamLifecycleCleanup({ ...options, runtime: {
     readCapturedSession: runtime.readCapturedSession.bind(runtime),
     async stopCapturedSession(selected) { await runtime.stopCapturedSession(selected); throw new Error('TEST-provider-cleanup-held'); },
   } }), { cleanupPending: true }, 'released Runtime record cannot forgive failed original provider/endpoint cleanup');
-  assert.deepEqual(await continueTeamLifecycleCleanup(options), { cleanupPending: false });
+  // Delete after Stop interrupted a turn: the sealed, released close owns nothing, so cleanup settles.
+  confirmed = true;
+  assert.equal(runtime.readCapturedSession(binding).record!.sealed, true);
+  assert.deepEqual(await continueTeamLifecycleCleanup({ ...options, runtime: observing }), { cleanupPending: false });
   assert.equal(runtime.readCapturedSession(binding).record!.inputs[0]!.operationRef, operationRef, 'same input tombstone retained');
   assert.equal(opens, 0);
   assert.equal(f.store.read<{ content: string }>('outbox/TEST-input.json')!.content, intent.content);

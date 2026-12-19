@@ -22,6 +22,8 @@ import type { RuntimeSessionPreparationRequest } from '../dist/runtime/RuntimeOp
 import { readRuntimeAllocationOriginal } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
+import { settledRuntimeWork } from '../dist/runtime/settledRuntimeInput.js';
+import { assertUnavailableRuntimeReleased } from '../dist/composition/runtimeControlAuthority.js';
 import {
   assertLaunchReadinessConsumable,
   launchReadinessSchema,
@@ -1386,6 +1388,81 @@ test('initial release keeps unresolved durable work and orphan original activity
     assert.equal(f.writes.length, writes);
   } finally {
     writeFileSync(originalPath(f.root), bytes);
+  }
+});
+
+/** A closed, sealed, released record whose interrupted work was left uncertain. */
+async function interruptedRecord(t: TestContext) {
+  const f = fixture(t, true), selected = binding();
+  const delivery = { binding: selected, deliveryId: 'TEST-queued', inputId: 'TEST-queued',
+    messageId: 'TEST-message', content: 'TEST original' };
+  await f.owner.admitDelivery(delivery);
+  await f.owner.cancelDelivery(delivery);
+  await f.owner.openSession({ binding: selected, config: config() });
+  await f.owner.stopCapturedSession(selected);
+  const record = f.owner.readCapturedSession(selected).record!;
+  const input = record.inputs[0]!, base = { inputId: input.intent.inputId, operationRef: input.operationRef };
+  const unknownWork: Record<string, (row: RuntimeSessionRecord) => void> = {
+    input: (row) => { row.inputs[0]!.phase = 'unknown'; },
+    interaction: (row) => { row.interactions.push({ ...base, interactionRef: 'TEST-unknown',
+      kind: 'permission', expiresAt: Date.now() + 1000, phase: 'unknown' }); },
+    control: (row) => { row.control = { ...base, phase: 'unknown' }; },
+  };
+  return { f, selected, record, unknownWork };
+}
+
+test('a confirmed close turns unknown work into history; anything less keeps it held', async (t) => {
+  const { f, selected, record, unknownWork } = await interruptedRecord(t);
+  assert.equal(record.phase, 'closed');
+  assert.equal(record.sealed, true);
+  assert.equal(record.custody, 'released');
+  const live: Record<string, (row: RuntimeSessionRecord) => void> = {
+    claimedInput: (row) => { row.inputs[0]!.phase = 'consumed'; },
+    pendingControl: (row) => { row.control = { inputId: row.inputs[0]!.intent.inputId,
+      operationRef: row.inputs[0]!.operationRef, phase: 'pending' }; },
+  };
+  const weaken: Record<string, (row: RuntimeSessionRecord) => void> = {
+    unsealed: (row) => { row.sealed = false; },
+    custodyUnknown: (row) => { row.custody = 'unknown'; },
+    custodyOwned: (row) => { row.custody = 'owned'; },
+  };
+  for (const [kind, apply] of Object.entries(unknownWork)) {
+    const row = structuredClone(record);
+    apply(row);
+    assert.equal(settledRuntimeWork(row), true, kind + ' is history after a confirmed close');
+    f.files.fenced(selected, (tx) => tx.put(row));
+    assert.doesNotThrow(() => f.owner.assertMemberReleased(selected), kind);
+    for (const [how, weakenRow] of Object.entries(weaken)) {
+      const weak = structuredClone(row);
+      weakenRow(weak);
+      assert.equal(settledRuntimeWork(weak), false, kind + ' stays held when ' + how);
+    }
+  }
+  for (const [kind, apply] of Object.entries(live)) {
+    const row = structuredClone(record);
+    apply(row);
+    assert.equal(settledRuntimeWork(row), false, kind + ' is never history');
+  }
+});
+
+test('unavailable-material release accepts unknown work only after a confirmed close', async (t) => {
+  const { record, unknownWork } = await interruptedRecord(t);
+  const check = (row: RuntimeSessionRecord) => () => assertUnavailableRuntimeReleased({
+    unavailable: new Map([['TEST-team', []]]),
+    teams: new Map([['TEST-team', { definition: { binding: { backendId: 'TEST-backend', teamId: 'TEST-team' },
+      scope: { runId: 'TEST-run' }, members: [{ delivery: binding() }] } } as never]]),
+    store: () => ({}) as never,
+    record: () => undefined,
+    assertRecordScope() {},
+    source: () => undefined,
+    readRuntimeSiblings: () => [row],
+  });
+  for (const [kind, apply] of Object.entries(unknownWork)) {
+    const row = structuredClone(record);
+    apply(row);
+    assert.doesNotThrow(check(row), kind);
+    row.sealed = false;
+    assert.throws(check(row), held, kind + ' without a seal');
   }
 });
 
