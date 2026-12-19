@@ -1,6 +1,5 @@
 import * as React from 'react';
 
-import { useAppTranslation } from '@features/localization/renderer';
 import { PROSE_LINK } from '@renderer/constants/cssVariables';
 import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useFileSuggestions } from '@renderer/hooks/useFileSuggestions';
@@ -35,6 +34,7 @@ import { MentionSuggestionsPopup } from './MentionSuggestionsPopup';
 import { SlashCommandInteractionLayer } from './SlashCommandInteractionLayer';
 import { TaskReferenceInteractionLayer } from './TaskReferenceInteractionLayer';
 import { UrlInteractionLayer } from './UrlInteractionLayer';
+import { useComposerTips } from './useComposerTips';
 
 import type { AutoResizeTextareaProps } from './auto-resize-textarea';
 import type { InlineChip } from '@renderer/types/inlineChip';
@@ -329,7 +329,6 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
     const backdropRef = React.useRef<HTMLDivElement>(null);
     const surfaceShellRef = React.useRef<HTMLDivElement | null>(null);
     const [scrollTop, setScrollTop] = React.useState(0);
-    const { t } = useAppTranslation('common');
     const { isLight } = useTheme();
     const orbitGlowId = React.useId();
     const [surfaceShellMetrics, setSurfaceShellMetrics] = React.useState(() => ({
@@ -1023,15 +1022,7 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
       : style;
 
     // --- Rotating tips ---
-    const rotatingTips = React.useMemo(
-      () => [
-        t('composerTips.mention'),
-        t('composerTips.task'),
-        t('composerTips.delegate'),
-        ...extraTips,
-      ],
-      [extraTips, t]
-    );
+    const rotatingTips = useComposerTips(extraTips);
     const [tipIndex, setTipIndex] = React.useState(0);
     const [tipVisible, setTipVisible] = React.useState(true);
 
