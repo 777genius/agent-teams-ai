@@ -116,6 +116,8 @@ export const AddMemberDialog = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [addedNames, setAddedNames] = useState<readonly string[]>([]);
+  // Names of the in-flight submission: the refreshed roster may list them before Add resolves.
+  const [submittedNames, setSubmittedNames] = useState<readonly string[]>([]);
   const gatewayBindings = useGatewayMemberBindings(
     open && (!displayName || isHostTeamSelectionKey(teamName)) ? teamName : undefined,
     { memberNames: members.map((member) => member.name), mode: 'addition' }
@@ -133,7 +135,11 @@ export const AddMemberDialog = ({
       if (trimmed === 'user' || trimmed === 'team-lead') return `Name "${trimmed}" is reserved`;
 
       // Check against existing team members
-      if (!addedNames.includes(trimmed) && existingNames.some((n) => n.toLowerCase() === trimmed))
+      if (
+        !addedNames.includes(trimmed) &&
+        !submittedNames.includes(trimmed) &&
+        existingNames.some((n) => n.toLowerCase() === trimmed)
+      )
         return 'Name is already taken';
 
       // Check for duplicates within the draft list
@@ -144,7 +150,7 @@ export const AddMemberDialog = ({
 
       return null;
     },
-    [existingNames, members, addedNames]
+    [existingNames, members, addedNames, submittedNames]
   );
 
   const hasValidMembers = useMemo(() => {
@@ -169,6 +175,7 @@ export const AddMemberDialog = ({
       return;
     }
     setError(null);
+    setSubmittedNames(built.map((m) => m.name.trim().toLowerCase()));
     void gatewayBindings
       .run(
         () =>
@@ -193,13 +200,17 @@ export const AddMemberDialog = ({
           ),
         []
       )
-      .catch((error) => setError(error instanceof Error ? error.message : String(error)));
+      .catch((error) => {
+        setSubmittedNames([]);
+        setError(error instanceof Error ? error.message : String(error));
+      });
   };
 
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
       setMembers(buildInitialDrafts(existingNames, teammateWorktreeDefault));
       setAddedNames([]);
+      setSubmittedNames([]);
       setError(null);
       onClose();
     }
@@ -211,6 +222,7 @@ export const AddMemberDialog = ({
       setTeammateWorktreeDefault(existingWorktreeDefault);
       setMembers(buildInitialDrafts(existingNames, existingWorktreeDefault));
       setAddedNames([]);
+      setSubmittedNames([]);
       setError(null);
     }
     wasOpenRef.current = open;

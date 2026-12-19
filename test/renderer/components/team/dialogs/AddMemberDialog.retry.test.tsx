@@ -32,7 +32,20 @@ vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
   createMemberDraft: (value: { name: string }) => ({ ...value, id: 'test-member' }),
   buildMembersFromDrafts: (members: AddMemberEntry[]) => members,
   validateMemberNameInline: () => null,
-  MembersEditorSection: ({ fieldError }: { fieldError?: string }) => <div>{fieldError}</div>,
+  MembersEditorSection: ({
+    fieldError,
+    members,
+    validateMemberName,
+  }: {
+    fieldError?: string;
+    members: { name: string }[];
+    validateMemberName?: (name: string) => string | null;
+  }) => (
+    <div>
+      {fieldError}
+      {members.map((member) => validateMemberName?.(member.name))}
+    </div>
+  ),
 }));
 vi.mock('@renderer/components/ui/button', () => ({
   Button: ({
@@ -113,6 +126,32 @@ describe('member addition acknowledgement retry', () => {
     expect(added).toHaveBeenCalledOnce();
     expect(funding.markSaved).toHaveBeenCalledTimes(2);
     expect(progress.get('alice')?.acknowledged).toBe(true);
+  });
+
+  it('does not report the member being added as taken once the roster lists it', async () => {
+    let finish!: () => void;
+    const onAdd = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onClose = vi.fn();
+    const render = (existingNames: string[]) =>
+      root.render(
+        <AddMemberDialog
+          open
+          teamName="test-only"
+          existingNames={existingNames}
+          onClose={onClose}
+          onAdd={onAdd}
+        />
+      );
+    await act(async () => render([]));
+    const submit = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Add member'
+    )!;
+    await act(async () => submit.click());
+    // The refreshed roster shows the new member before Add resolves.
+    await act(async () => render(['alice']));
+    expect(host.textContent).not.toContain('Name is already taken');
+    await act(async () => finish());
+    expect(host.textContent).not.toContain('Name is already taken');
   });
 
   it('continues to reject an unrelated pre-existing member with the same name', async () => {
