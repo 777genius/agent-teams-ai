@@ -107,7 +107,7 @@ for (let index = 0; index < argv.length; index++) {
   const value = argv[++index]; assert.equal(typeof value, 'string');
   const separator = value.indexOf('='), key = value.slice(0, separator);
   assert.ok(separator > 0 && !Object.hasOwn(options, key));
-  assert.ok(['model_reasoning_effort', 'service_tier', 'features.apps', 'mcp_servers', 'mcp_servers.team.enabled', 'mcp_servers.team.url',
+  assert.ok(['model_reasoning_effort', 'service_tier', 'features.apps', 'features.plugins', 'mcp_servers', 'mcp_servers.team.enabled', 'mcp_servers.team.url',
     'mcp_servers.team.bearer_token_env_var', 'mcp_servers.team.enabled_tools',
     'mcp_servers.team.startup_timeout_sec', 'mcp_servers.team.tool_timeout_sec'].includes(key) ||
     /^mcp_servers\.team\.tools\.[a-z_]+\.approval_mode$/.test(key), 'Finite captured native argv');
@@ -123,11 +123,12 @@ const managedMcp = options.mcp_servers;
 const standaloneMcp = provider === 'codex' && role === 'runtime' && managedMcp !== undefined && Object.keys(managedMcp).length === 0;
 if (managedMcp !== undefined) {
   assert.equal(options['features.apps'], false); assert.equal(Object.keys(options).some(key => key.startsWith('mcp_servers.')), false);
+  assert.ok([undefined, false].includes(options['features.plugins']), 'Plugin MCP servers stay off under a captured policy');
   if (managedMcp.team) {
     for (const [key, value] of Object.entries(managedMcp.team)) if (key !== 'tools') options['mcp_servers.team.' + key] = value;
     for (const name of managedMcp.team.enabled_tools) options[`mcp_servers.team.tools.${name}.approval_mode`] = 'approve';
   }
-} else assert.equal(options['features.apps'], undefined);
+} else { assert.equal(options['features.apps'], undefined); assert.equal(options['features.plugins'], undefined); }
 effect({ event: 'launch', parentPid: process.ppid, argc: argv.length });
 let mcp, server, tools = [];
 if (provider === 'opencode' && config.plugin !== undefined) {
