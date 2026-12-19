@@ -612,7 +612,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const key = hostTeamSelectionKey(selection.logical.binding.handleId);
         const native = await memberBirth(selected);
         assert.equal(model.observations.filter(value => value.marker === marker).length, 1);
-        await ui.click('button[aria-label^="lead,"]', 'open created original lead thread');
+        await showTeam(key);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'actual first native reply visible', 90_000);
         const result = { name, executionName, key, marker, registration, launch, runtime, native, source: selected };
