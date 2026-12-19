@@ -67,12 +67,37 @@ export function createClaudeCloseDiagnostic(
 export type ClaudeManagementStage = 'auth-cleanup' | 'host-metadata-guard' | 'host-metadata' | 'host-probe-guard' | 'host-probe'
   | 'host-probe-entry' | 'host-probe-current' | 'host-probe-result'
   | 'host-cleanup' | 'host-result-current' | 'probe-target' | 'probe-current' | 'probe-aborted'
-  | 'probe-namespace-held' | 'probe-live' | 'probe-metadata-missing' | 'probe-metadata-wait' | 'probe-host' | 'probe-native';
+  | 'probe-namespace-held' | 'probe-live' | 'probe-metadata-missing' | 'probe-metadata-wait' | 'probe-host' | 'probe-native'
+  | 'host-probe-launch';
 const managementStages = new Set<ClaudeManagementStage>(['auth-cleanup', 'host-metadata-guard', 'host-metadata', 'host-probe-guard', 'host-probe',
-  'host-probe-entry', 'host-probe-current', 'host-probe-result',
+  'host-probe-entry', 'host-probe-current', 'host-probe-result', 'host-probe-launch',
   'host-cleanup', 'host-result-current', 'probe-target', 'probe-current', 'probe-aborted', 'probe-namespace-held',
   'probe-live', 'probe-metadata-missing', 'probe-metadata-wait', 'probe-host', 'probe-native']);
 const managementCodes = new Set(['invalid', 'conflict', 'busy', 'held']);
+const launchErrors = ['ENOENT', 'EACCES', 'EPERM', 'EINVAL', 'EBUSY', 'ENAMETOOLONG', 'EMFILE', 'UNKNOWN'] as const;
+const launchStatuses: ReadonlyMap<number, string> = new Map([[0xc0000135, 'c0000135'], [0xc0000005, 'c0000005'],
+  [0xc0000409, 'c0000409'], [0xc000013a, 'c000013a'], [0xc0000142, 'c0000142']]);
+/** Closed launch observations of a model probe child: no path, argument, environment or stderr. */
+export const claudeLaunchCodes: readonly string[] = Object.freeze([
+  'claude.launch.command-mismatch', 'claude.launch.cwd-mismatch', 'claude.launch.refused',
+  ...launchErrors.map(code => `claude.launch.error-${code}`), 'claude.launch.error-other',
+  'claude.launch.exit-0', 'claude.launch.exit-1', 'claude.launch.exit-2', 'claude.launch.exit-signal',
+  'claude.launch.exit-other', ...[...launchStatuses.values()].map(code => `claude.launch.exit-ntstatus-${code}`),
+  'claude.launch.exit-ntstatus-other',
+]);
+/** The closed code of a spawn `error` event. */
+export function claudeLaunchErrorCode(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null | undefined)?.code;
+  return (launchErrors as readonly unknown[]).includes(code) ? `claude.launch.error-${code}` : 'claude.launch.error-other';
+}
+/** The closed code of an early child exit; Windows NTSTATUS exits keep only known loader/crash values. */
+export function claudeLaunchExitCode(exitCode: number | null, signal: NodeJS.Signals | null): string {
+  if (exitCode === null) return signal ? 'claude.launch.exit-signal' : 'claude.launch.exit-other';
+  if (exitCode === 0 || exitCode === 1 || exitCode === 2) return `claude.launch.exit-${exitCode}`;
+  const status = exitCode >>> 0, known = launchStatuses.get(status);
+  if (known) return `claude.launch.exit-ntstatus-${known}`;
+  return status >= 0xc0000000 ? 'claude.launch.exit-ntstatus-other' : 'claude.launch.exit-other';
+}
 const nativeCodes = new Set(['claude.probe.invalid-config', 'claude.probe.cancelled', 'claude.probe.timeout',
   'claude.probe.started', 'claude.probe.confirmed', 'claude.probe.refused',
   'claude.probe.refused.eof', 'claude.probe.refused.initialization-invalid',
@@ -93,7 +118,8 @@ const nativeCodes = new Set(['claude.probe.invalid-config', 'claude.probe.cancel
   'claude.probe.refused.forbidden-event', 'claude.probe.refused.authority-lost',
   'claude.probe.invalid-response', 'claude.probe.output-limit', 'claude.probe.unavailable', 'claude.probe.cleanup-unconfirmed',
   'claude.metadata.invalid-config', 'claude.metadata.cancelled', 'claude.metadata.timeout',
-  'claude.metadata.invalid-response', 'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed']);
+  'claude.metadata.invalid-response', 'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed',
+  ...claudeLaunchCodes]);
 /** Private observations only: no raw IDs, paths, error strings, stderr or auth enter the sink. */
 export function createClaudeManagementDiagnostic(
   selected: { profileId: string; configRevision: string; environment: Record<string, string> },

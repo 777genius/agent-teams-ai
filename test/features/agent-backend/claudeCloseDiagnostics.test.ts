@@ -6,7 +6,7 @@ import { Script } from 'node:vm';
 
 import { it as test } from 'vitest';
 
-import { createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
+import { claudeLaunchCodes, claudeLaunchErrorCode, claudeLaunchExitCode, createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
 import { createCapturedHostDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
 import { addLogSink } from '../../../src/shared/utils/logger';
@@ -124,6 +124,27 @@ test('finite Claude refusal predicates reach Main while unknown provider text st
   }
   assert.deepEqual(values.map(value => value.code), [...reasons.map(reason => `claude.probe.refused.${reason}`), 'unavailable']);
   assert.equal(JSON.stringify(values).includes('TEST-private-provider-error'), false);
+});
+
+test('every closed Claude probe launch code reaches Main and the E2E collector without private text', () => {
+  const values: { stage: string; code: string }[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, value => { values.push(value); });
+  for (const code of claudeLaunchCodes) {
+    const observe = createClaudeManagementDiagnostic({ profileId: 'TEST-profile', configRevision: 'TEST-revision', environment: {} },
+      undefined, line => decode(Buffer.from(line)));
+    observe('host-probe-launch', new Error(code));
+  }
+  assert.deepEqual(values.map(({ stage, code }) => [stage, code]), claudeLaunchCodes.map(code => ['host-probe-launch', code]));
+  const collector = readFileSync('scripts/e2e/opencode-diagnostics/real-runtime-diagnostics.mjs', 'utf8');
+  for (const value of ['host-probe-launch', ...claudeLaunchCodes]) assert.ok(collector.includes(`'${value}'`), value);
+  // Windows loader and crash exits keep only known NTSTATUS values; errno and unknown values stay closed.
+  assert.equal(claudeLaunchExitCode(0xc0000135 | 0, null), 'claude.launch.exit-ntstatus-c0000135');
+  assert.equal(claudeLaunchExitCode(0xc0000135, null), 'claude.launch.exit-ntstatus-c0000135');
+  assert.equal(claudeLaunchExitCode(0xc0001234, null), 'claude.launch.exit-ntstatus-other');
+  assert.equal(claudeLaunchExitCode(null, 'SIGTERM'), 'claude.launch.exit-signal');
+  assert.equal(claudeLaunchExitCode(77, null), 'claude.launch.exit-other');
+  assert.equal(claudeLaunchErrorCode(Object.assign(new Error('TEST C:/private/claude.exe'), { code: 'ENOENT' })), 'claude.launch.error-ENOENT');
+  assert.equal(claudeLaunchErrorCode(Object.assign(new Error('x'), { code: 'TEST-private' })), 'claude.launch.error-other');
 });
 
 test('detailed Claude refusals cannot exhaust the bounded terminal cleanup diagnostics', () => {

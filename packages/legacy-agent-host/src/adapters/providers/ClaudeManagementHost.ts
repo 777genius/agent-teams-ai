@@ -3,12 +3,16 @@ import { join } from 'node:path';
 
 import { probeClaudeModel, readClaudeMetadata } from '@agent-teams/provider-implementations/claude';
 
-import { createClaudeManagementDiagnostic } from './createClaudeCloseDiagnostic.js';
+import {
+  claudeLaunchErrorCode,
+  claudeLaunchExitCode,
+  createClaudeManagementDiagnostic,
+} from './createClaudeCloseDiagnostic.js';
 import { CapturedProcess } from './CapturedProcess.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { claudeManagementProfileSchema } from '../../management/profile.js';
 
-import type { CapturedProcessPort } from './CapturedProcess.js';
+import type { CapturedProcessLaunch, CapturedProcessPort } from './CapturedProcess.js';
 import type { ClaudeMetadataSnapshot } from '../../management/contracts.js';
 import type { ClaudeManagementProfile } from '../../management/profile.js';
 import type { ClaudeModelProbeConfig } from '@agent-teams/provider-implementations/claude';
@@ -135,7 +139,7 @@ export class ClaudeManagementHost {
           model,
           ...(options?.effort === undefined ? {} : { effort: options.effort }),
           ...(options?.context === undefined ? {} : { context: options.context }),
-          launch: this.custody.launch,
+          launch: (request: CapturedProcessLaunch) => this.launchProbe(request),
           confirmStopped: () => this.close(),
           observeRefusal: (reason) =>
             this.diagnostic('host-probe-result', new Error(`claude.probe.refused.${reason}`)),
@@ -154,6 +158,41 @@ export class ClaudeManagementHost {
       );
       return result;
     });
+  }
+
+  /**
+   * The probe child through the same custody, observed with closed codes only: why a launch was
+   * refused, a spawn error, and an exit before cleanup started (sealed). Observations never change
+   * the launch, its result or cleanup.
+   */
+  private launchProbe(request: CapturedProcessLaunch): ReturnType<CapturedProcessPort['launch']> {
+    let child: ReturnType<CapturedProcessPort['launch']>;
+    try {
+      child = this.custody.launch(request);
+    } catch (error) {
+      this.diagnostic(
+        'host-probe-launch',
+        new Error(
+          request.command !== this.profile.executable.path
+            ? 'claude.launch.command-mismatch'
+            : request.cwd !== this.profile.cwd
+              ? 'claude.launch.cwd-mismatch'
+              : 'claude.launch.refused'
+        )
+      );
+      throw error;
+    }
+    // One launch observation per child keeps the probe result line inside the bounded sink.
+    let observed = false;
+    const observe = (code: string) => {
+      if (observed || this.sealed) return;
+      observed = true;
+      this.diagnostic('host-probe-launch', new Error(code));
+    };
+    child.once('error', (error: unknown) => observe(claudeLaunchErrorCode(error)));
+    child.once('exit', (exitCode: number | null, signal: NodeJS.Signals | null) =>
+      observe(claudeLaunchExitCode(exitCode, signal)));
+    return child;
   }
 
   private async run<T>(stage: 'metadata' | 'probe', action: () => Promise<T>): Promise<T> {
