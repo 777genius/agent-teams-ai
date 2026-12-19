@@ -374,6 +374,8 @@ export class OpenCodeManagementHost {
           listExperimentalToolIds: client.listExperimentalToolIds.bind(client),
           createSession: client.createSession.bind(client),
           sendSessionMessage: client.sendSessionMessage.bind(client),
+          getSessionStatus: client.getSessionStatus.bind(client),
+          abortSession: client.abortSession.bind(client),
         } : client, {
           ...input,
           cwd: this.profile.cwd,

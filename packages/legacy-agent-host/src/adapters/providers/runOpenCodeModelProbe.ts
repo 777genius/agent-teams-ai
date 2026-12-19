@@ -4,7 +4,48 @@ import type { OpenCodeClient } from '@agent-teams/provider-implementations/openc
 export type OpenCodeProbeClient = Pick<
   OpenCodeClient,
   'getProviders' | 'getConfig' | 'listExperimentalToolIds' | 'createSession' | 'sendSessionMessage'
->;
+> &
+  Partial<Pick<OpenCodeClient, 'getSessionStatus' | 'abortSession'>>;
+
+const REFUSAL_POLL_MS = 500;
+
+/**
+ * OpenCode keeps the message request open while it retries a provider refusal
+ * (for example `free_tier_limit`). A retry carrying a provider `action` is an
+ * explicit refusal, so the probe ends now instead of waiting for its window.
+ */
+function watchProviderRefusal(client: OpenCodeProbeClient, sessionId: string) {
+  let stopped = false;
+  const refused = (async () => {
+    while (!stopped && client.getSessionStatus) {
+      await new Promise((resolve) => setTimeout(resolve, REFUSAL_POLL_MS));
+      if (stopped) break;
+      const entry = await client.getSessionStatus().then((all) => all[sessionId], () => undefined);
+      if (entry && typeof entry === 'object' && entry.type === 'retry' && 'action' in entry && entry.action)
+        return true;
+    }
+    return false;
+  })();
+  return { refused, stop: () => { stopped = true; } };
+}
+
+/** The native reply, or null after an explicit refusal that aborted the owned session. */
+async function sendUnlessRefused(
+  client: OpenCodeProbeClient,
+  sessionId: string,
+  body: Parameters<OpenCodeProbeClient['sendSessionMessage']>[1]
+): Promise<Awaited<ReturnType<OpenCodeProbeClient['sendSessionMessage']>> | null> {
+  const sent = client.sendSessionMessage(sessionId, body);
+  sent.catch(() => undefined); // An aborted request after a refusal has no further owner.
+  const watch = watchProviderRefusal(client, sessionId);
+  const outcome = await Promise.race([
+    sent.then((value) => ({ value })),
+    watch.refused.then((refused) => (refused ? null : new Promise<never>(() => undefined))),
+  ]).finally(watch.stop);
+  if (outcome) return outcome.value;
+  await client.abortSession?.(sessionId).catch(() => false);
+  return null;
+}
 
 /** Explicit no-tool model request. Auth/catalog presence alone cannot produce success. */
 export async function runOpenCodeModelProbe(
@@ -78,7 +119,7 @@ export async function runOpenCodeModelProbe(
   if (!session.id || typeof session.id !== 'string')
     throw new Error('Model probe session unavailable');
   if (input.isCurrent && !input.isCurrent()) throw new Error('Model probe authority changed');
-  const message = await client.sendSessionMessage(session.id, {
+  const message = await sendUnlessRefused(client, session.id, {
     model: { providerID: input.providerId, modelID: modelId },
     tools,
     ...(input.variant === undefined ? {} : { variant: input.variant }),
@@ -86,6 +127,7 @@ export async function runOpenCodeModelProbe(
       { type: 'text', text: 'Reply only OK. Do not use tools, access files or run commands.' },
     ],
   });
+  if (!message) return false;
   const info = message.info;
   const time =
     info.time && typeof info.time === 'object' ? (info.time as Record<string, unknown>) : {};
