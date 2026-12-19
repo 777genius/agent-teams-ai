@@ -548,7 +548,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           return { ...data, messages: page.messages } as Row;
         } catch (error) {
           // A read that overlapped the Host's own post-Stop writes proves nothing; read again.
-          if (error instanceof Error && /^(?:Error: )?Host read crossed a mutation boundary$/.test(error.message)) return undefined;
+          if (error instanceof Error && /^(?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(error.message)) return undefined;
           throw error;
         }
       }, value => value !== undefined, 'original Team history read after its writes settle') as Promise<Row>;
