@@ -149,13 +149,15 @@ const code = (error: unknown): TeamOwnerErrorCode =>
   error instanceof TeamOwnerError ? error.code : 'hold';
 // A capture or a continuation is one operation (simple-owner-checks-plan.md): its nested ports reuse
 // these verdicts, `closing` before each effect checks physically and `end` makes later calls physical.
-function flightOperation(physicalCurrent: () => void, physicalOriginal: () => void) {
+function flightOperation(physicalCurrent: () => void, physicalOriginal: () => void, cutoff: () => number) {
   const checks: BoundaryCheck[] = [];
   const check = (physical: () => void, inMemory?: () => void) =>
     checks[checks.push(boundaryCheck(physical, inMemory)) - 1]!;
-  const current = check(physicalCurrent);
+  const current = check(physicalCurrent, () => { if (Date.now() >= cutoff()) held(); });
+  const original = check(physicalOriginal);
   const end = () => checks.forEach((row) => row.end());
-  return { check, current, original: check(physicalOriginal), end, closing: () => withPhysicalChecks(current) };
+  // The closing check rereads the flight and the captured recipe and proofs, as every check did before.
+  return { check, current, original, end, closing: () => withPhysicalChecks(() => { current(); original(); }) };
 }
 type FlightOperation = ReturnType<typeof flightOperation>;
 
@@ -344,7 +346,7 @@ async function continueFirst(
     )
       return held();
     flight.cutoff = Math.min(flight.cutoff, Date.now() + input.conversation.remainingMs);
-    op = flightOperation(() => assertFlight(options, flight, true), captured.assertOriginal);
+    op = flightOperation(() => assertFlight(options, flight, true), captured.assertOriginal, () => flight.cutoff);
     const { current, original, closing } = op;
     closing();
     flight.owner.preparing(flight.original, captured.view.captureDigest);
@@ -518,7 +520,8 @@ async function captureFirst(
   options: LiveRosterExecutionOptions,
   flight: Flight
 ): Promise<LiveRosterResponse> {
-  const op = flightOperation(() => assertFlight(options, flight, true, false), flight.original.assertCurrent);
+  const op = flightOperation(() => assertFlight(options, flight, true, false), flight.original.assertCurrent,
+    () => flight.cutoff);
   try {
     if (flight.intent.kind === 'remove') {
       await closeOriginalTargets(options, flight);

@@ -34,8 +34,10 @@ Host CPU out of 90 s. The memoization layer meant to soften this costs more than
    A native probe is one operation for its whole run: its claim, spawn and result write are closing
    checks, the provider reads between them are nested. No realpath cache.
    A live roster capture and its continuation are one operation each (`flightOperation`); their
-   publication, file-key install, Runtime opening guard, worktree effects and completion close
-   physically.
+   publication, file-key install, Runtime opening guard, worktree effects, launch journal writes and
+   completion close physically and reread both the flight and the captured original. Most of them
+   follow an own write, so they would check physically anyway; the publication closing check follows
+   only an await and is pinned by a test.
 6. Lock order stays Runtime member -> Team. Timeouts and budgets are not raised.
    The Host entry `cli.ts` stays frozen (donor 1d0f97f5).
 

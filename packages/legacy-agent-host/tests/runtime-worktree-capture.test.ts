@@ -29,6 +29,7 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
 import {
   capturedTeam,
   runtimeCaptureRecipeCandidates,
@@ -598,6 +599,48 @@ test(`actual qualified live member keeps selected profile choices and rejects a 
     assert.deepEqual(readFileSync(artifactPath), originalBytes);
   }
   assert.equal(f.observed.length, opens, 'original resource verification allocates no provider');
+});
+
+// An original replaced on disk (no own write) after the qualification await is seen only by the
+// physical closing check before publication, never by the operation's earlier in-memory verdict.
+for (const loss of ['Team', 'recipe'] as const)
+test(`live Add refuses a ${loss} original replaced before its publication closing check`, async t => {
+  const f = await fixture(t);
+  await f.capture('TEST-closing-base');
+  await f.runtime().execute(f.team.definition.binding.teamId, 'open', { memberId: 'lead' });
+  const roster = f.connection.readRoster(), commandId = 'TEST-closing-add';
+  const payload = { expectedRevision: roster.revision, members: [
+    ...roster.members.filter(member => member.role !== 'lead').map(member => ({ name: member.name, ...member.settings })),
+    { name: 'charlie', isolation: 'worktree' as const }] };
+  const invoke = (conversation: LiveRosterPrivateInput) => f.runtime().executeLiveRoster({
+    teamId: f.team.definition.binding.teamId, commandId, payload, conversation, method: 'team.roster.replace',
+    binding: { schemaVersion: 1, handleId: 'TEST-closing-handle', owner: f.profile.owner, scope: f.team.definition.scope } });
+  const captured = await invoke({ phase: 'capture', remainingMs: 100_000 });
+  assert.ok(captured.ok && 'liveRosterCapture' in captured, JSON.stringify(captured));
+  const path = loss === 'Team' ? join(f.store.directory, 'state.json') : join(f.store.directory,
+    'launches/mcp-recipes', `${runtimeDigest([commandId, captured.liveRosterCapture.target.memberId])}.json`);
+  let original: Buffer | undefined;
+  for (const name of ['prepare', 'prepareDerived'] as const) {
+    const prepare = PreparedRuntimeProfileIdentity[name] as (...args: unknown[]) => Promise<unknown>;
+    t.mock.method(PreparedRuntimeProfileIdentity, name, async (...args: unknown[]) => {
+      const value = await prepare.apply(PreparedRuntimeProfileIdentity, args);
+      if (!original) {
+        original = readFileSync(path);
+        const replaced = JSON.parse(original.toString('utf8'));
+        if (loss === 'Team') replaced.savedSettings = { ...replaced.savedSettings, prompt: 'TEST foreign' };
+        else replaced.baseRecipeDigest = '0'.repeat(64);
+        writeFileSync(path, JSON.stringify(replaced));
+      }
+      return value;
+    });
+  }
+  const publish = t.mock.method(TeamLiveRosterMembership.prototype, 'publishTarget');
+  const completed = await invoke({ phase: 'continue', captureDigest: captured.liveRosterCapture.captureDigest,
+    remainingMs: 100_000 });
+  assert.ok(original, 'the original was replaced after the qualification await');
+  writeFileSync(path, original); // Only the original Team releases the refused Add.
+  assert.equal(completed.ok, false, JSON.stringify(completed));
+  assert.equal(publish.mock.callCount(), 0, 'nothing is published after the replacement');
 });
 
 test('fresh capture after cold relaunch reuses exact owned named/member paths and keeps progress bytes', async (t) => {

@@ -292,7 +292,7 @@ export async function captureLiveRosterMember(options: {
     templateDigestIdentity: structuredClone(templateProof.identity),
     previous: intent.previous,
   });
-  current();
+  withPhysicalChecks(current); // Journal write after an await: a closing check.
   launch.seed(intent.commandId, json(seed));
   let workspace = sourceCwd,
     worktree: LiveRuntimeCapture['worktree'];
@@ -321,7 +321,7 @@ export async function captureLiveRosterMember(options: {
       slot: isolated ? { kind: 'member', name: member.memberId } : { kind: 'named', name: named! },
       ...(previous ? { previous } : {}),
     });
-    current();
+    withPhysicalChecks(current); // Journal write after an await: a closing check.
     launch.plan(intent.commandId, plan);
     const binding = await materializeWorktree(plan, git, {
       // Each worktree effect closes with a physical check, never with the capture's verdict.
@@ -483,7 +483,7 @@ export async function captureLiveRosterMember(options: {
       resolvedTemplate,
     }
   );
-  current();
+  withPhysicalChecks(current); // Journal write after an await: a closing check.
   launch.capture(intent.commandId, json(capture), compiled.expected);
   if (
     !isDeepStrictEqual(

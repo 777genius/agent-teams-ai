@@ -589,6 +589,9 @@ export async function prepareCreateTeamModels(
                   }
                 : undefined;
             // The native lifetime retains its own claimed group, not the outer preparation-only anchor.
+            // The probe run is its own operation (simple-owner-checks-plan.md): this guard is first checked
+            // physically at the probe claim, its claim, spawn and result write are forced closing checks, and
+            // it is not ended with this preparation, which would make every nested provider read physical.
             return owner.startPrepared(
               originalInput,
               boundaryCurrent(() => groupCurrent() && sourceCurrent()),
