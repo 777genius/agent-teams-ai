@@ -312,6 +312,18 @@ export function projectLaunchRecord(
       attempt.reason = 'stopped';
       continue;
     }
+    // A lost process ends Runtime observation for good: nativeReady is only set when a session
+    // opens. Report it instead of waiting on a bootstrap that cannot finish. The session stays
+    // owned, so no retry allocates until its custody is released.
+    if (
+      source.phase === 'allocated' &&
+      !source.closeClaimed &&
+      (source.diagnostic === 'observe-ended' || source.diagnostic === 'observe-failed')
+    ) {
+      attempt.status = 'failed';
+      attempt.reason = 'runtime-lost';
+      continue;
+    }
     if (attempt.status === 'failed' && attempt.reason === 'bootstrap-timeout') continue;
     attempt.usable = attempt.nativeReady && attempt.contextApplied;
     if (attempt.usable) {

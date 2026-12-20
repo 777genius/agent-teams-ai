@@ -1572,6 +1572,22 @@ test('missing/skipped members remain in the persisted expected roster; changed d
   launch.seal();
 });
 
+test('a ready member whose observation ended is reported lost, not pending bootstrap', async (t) => {
+  const f = await setup(t, ['A']);
+  const { launch } = f.make();
+  launch.start('launch-command');
+  await settle(launch);
+  assert.equal(launch.read().members[0]!.attempt.status, 'ready');
+  f.sessions.get('A')!.end();
+  await settle(launch);
+  launch.refresh();
+  const state = launch.read().members[0]!.attempt;
+  assert.equal(state.status, 'failed');
+  assert.equal(state.reason, 'runtime-lost');
+  assert.equal(state.usable, false);
+  launch.seal();
+});
+
 test('current authorization gates read/retry and corrupt expected roster is HOLD instead of a smaller launch', async (t) => {
   const f = await setup(t, ['A', 'B']);
   const { launch } = f.make();
