@@ -760,13 +760,21 @@ describe('saved custom Team project navigation', () => {
     apiMock.getRepositoryGroups.mockResolvedValue([
       repositoryGroup('other', '/TEST/registry-project'),
     ]);
-    store
-      .getState()
-      .openTeamTab('builders', '/TEST/registry-project', { registryVerified: true });
+    store.getState().openTeamTab('builders', '/TEST/registry-project', { registryVerified: true });
     await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('other-worktree'));
     expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(
       '/TEST/registry-project'
     );
+  });
+
+  it('registers a registry-verified project while the Host team list is unavailable', async () => {
+    const store = savedNavigationStore();
+    store.setState({ teamsError: 'Host teams unavailable' });
+    apiMock.getRepositoryGroups.mockResolvedValue([
+      repositoryGroup('other', '/TEST/registry-project'),
+    ]);
+    store.getState().openTeamTab('builders', '/TEST/registry-project', { registryVerified: true });
+    await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('other-worktree'));
   });
 
   it('does not register a project the team has no history in', () => {

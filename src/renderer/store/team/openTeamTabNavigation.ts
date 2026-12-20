@@ -177,11 +177,15 @@ export function createOpenTeamTabAction(
     const knownPath = (team: TeamSummary): string | undefined =>
       options?.registryVerified && projectPath ? projectPath : teamKnownProjectPath(team, path);
     const savedPath = knownPath(target);
+    // A path from Main's verified registry needs no readable Team data: a busy Host list must
+    // not turn Open project into a silent no-op. Saved-history paths still require a clean read.
+    const readable = (current: AppState, team: TeamSummary): boolean =>
+      !!options?.registryVerified ||
+      (!current.teamsError && !isTeamReadUnavailable(current.teamsUnavailable, team));
     const canRegister =
       state.activeContextId === 'local' &&
       target.deletedAt === undefined &&
-      !state.teamsError &&
-      !isTeamReadUnavailable(state.teamsUnavailable, target) &&
+      readable(state, target) &&
       savedPath !== undefined;
     const focus = focusedNavigation(state);
     if (
@@ -220,8 +224,7 @@ export function createOpenTeamTabAction(
         (!canRegister ||
           (savedPath !== undefined &&
             knownPath(currentTarget) === savedPath &&
-            !current.teamsError &&
-            !isTeamReadUnavailable(current.teamsUnavailable, currentTarget))) &&
+            readable(current, currentTarget))) &&
         sameValues(focus, focusedNavigation(current)) &&
         sameValues(expectedProject, projectSelection(current))
       );
