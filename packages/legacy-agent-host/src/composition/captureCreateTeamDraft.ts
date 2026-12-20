@@ -633,9 +633,9 @@ export function captureCreateTeamDraftOriginal(
     const preparedProfiles: { recipe: RuntimeMemberProfile; profile: ProviderManagementProfile }[] =
       [];
     const selections = [];
+    // Each iteration's first guard is the next check: the trailing one below for a reused profile,
+    // or the probe proof's synchronous KDF opening (current() and preparing()) for a new one.
     for (const row of captured.selections) {
-      current();
-      preparing();
       let preparedSelection = preparedProfiles.find((value) =>
         managementValuesEqual(value.recipe, row.recipe)
       );
@@ -671,8 +671,11 @@ export function captureCreateTeamDraftOriginal(
         recipe: structuredClone(row.recipe),
       });
     }
-    current();
-    preparing();
+    // After the last iteration only the pure selection rows were built since its closing check.
+    if (!selections.length) {
+      current();
+      preparing();
+    }
     return {
       input: captured.input,
       draftDigest: captured.draftDigest,

@@ -929,8 +929,9 @@ test('one Create draft check observes its material on both bracket sides, not on
   const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, guard, true,
     f.sources!.index, undefined, f.captureTemplates());
   // Guard calls count every nested stable check. The quadratic form needed 3058 per prepare and 167
-  // per check here, because each nested recipe proof re-read the whole material again.
-  assert.ok(calls <= 800, `prepare ran ${calls} guard checks`);
+  // per check here, because each nested recipe proof re-read the whole material again; adjacent
+  // duplicate checks in the probe proof brought one prepare from 772 down to 492.
+  assert.ok(calls <= 520, `prepare ran ${calls} guard checks`);
   calls = 0;
   captured.assertCurrent();
   const check = calls;
