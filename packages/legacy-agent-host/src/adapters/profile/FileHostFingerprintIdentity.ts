@@ -19,7 +19,9 @@ import {
   acceptRootResolution,
   nativeResolutionCode,
   rootResolutionCurrent,
+  rootResolutionMatches,
 } from '../fs/recentRealpath.js';
+import type { WriterRootObservation } from './ProfileWriterLease.js';
 import { passObservation, verificationBarrier } from '../fs/verificationPass.js';
 import type { BigIntStats } from 'node:fs';
 import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
@@ -134,7 +136,12 @@ export class FileHostFingerprintIdentity {
   constructor(
     private readonly root: string,
     expected: { ownerId: string; profileId: string },
-    private readonly assertWriter: () => void
+    private readonly assertWriter: () => void,
+    /**
+     * The writer check that also returns its fresh observation of this same root (an acquired
+     * lease of exactly this root), or undefined when the caller's writer is anything else.
+     */
+    private readonly observeWriterRoot?: () => WriterRootObservation | undefined
   ) {
     try {
       this.expected = Object.freeze(identitySchema.parse(expected));
@@ -341,14 +348,18 @@ export class FileHostFingerprintIdentity {
   private checkDirectory(): void {
     if (this.lost) throw new HostFingerprintIdentityUnavailable();
     try {
-      this.assertWriter();
-      const current = lstatSync(this.root, { bigint: true });
+      // A writer lease of this same root observes it freshly for both identities at once.
+      const shared = this.observeWriterRoot?.();
+      if (shared === undefined) this.assertWriter();
+      const current = shared?.stat ?? lstatSync(this.root, { bigint: true });
       if (
         !current.isDirectory() ||
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        !rootResolutionCurrent(this.root, this.resolvedRoot, samePathIdentity)
+        !(shared
+          ? rootResolutionMatches(shared.resolution, this.root, this.resolvedRoot, samePathIdentity)
+          : rootResolutionCurrent(this.root, this.resolvedRoot, samePathIdentity))
       )
         this.fail();
     } catch (error) {

@@ -1,5 +1,5 @@
 import { FileHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import { isAcquiredProfileWriterCheck } from '../adapters/profile/ProfileWriterLease.js';
+import { isAcquiredProfileWriterCheck, observeAcquiredWriterRoot } from '../adapters/profile/ProfileWriterLease.js';
 import { isGenuineManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import { isRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
 import {
@@ -182,12 +182,19 @@ export class ManagementFingerprintIdentity {
     catch (error) { this.identityLost = true; throw error; }
   }
 
+  /** assertIdentityCurrent whose acquired lease hands its fresh root observation to the Header. */
+  private observeWriterRoot(): ReturnType<typeof observeAcquiredWriterRoot> {
+    if (this.identityLost) throw new ManagementCommandError('held');
+    try { return observeAcquiredWriterRoot(this.assertWriter, this.storageRoot); }
+    catch (error) { this.identityLost = true; throw error; }
+  }
+
   private fileOwner(): FileHostFingerprintIdentity {
     this.assertIdentityCurrent();
     if (!this.file) {
       try {
         this.file = new FileHostFingerprintIdentity(this.storageRoot, this.owner,
-          () => this.assertIdentityCurrent());
+          () => this.assertIdentityCurrent(), () => this.observeWriterRoot());
       } catch (error) { this.identityLost = true; throw error; }
     }
     return this.file;

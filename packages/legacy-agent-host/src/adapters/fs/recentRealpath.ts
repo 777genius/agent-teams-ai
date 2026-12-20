@@ -66,6 +66,20 @@ export function rootResolutionCurrent(
   reference: string | undefined,
   same: (left: string, right: string) => boolean = (left, right) => left === right
 ): boolean {
-  const current = nativeResolution(root);
+  return rootResolutionMatches(nativeResolution(root), root, reference, same);
+}
+
+/** A fresh native resolution of an accepted root (never cached), for rootResolutionMatches. */
+export function currentRootResolution(root: string): string {
+  return nativeResolution(root);
+}
+
+/** The rootResolutionCurrent comparison of one fresh resolution `current` of `root`. */
+export function rootResolutionMatches(
+  current: string,
+  root: string,
+  reference: string | undefined,
+  same: (left: string, right: string) => boolean = (left, right) => left === right
+): boolean {
   return reference === undefined ? same(current, root) : current === reference;
 }
