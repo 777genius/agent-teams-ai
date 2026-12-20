@@ -29,11 +29,11 @@ function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 function identity(path: string): WorktreePathIdentity {
-  const value = lstatSync(path);
+  const value = lstatSync(path, { bigint: true });
   if (!value.isDirectory() || value.isSymbolicLink() || realpathSync(path) !== path) {
     throw new LaunchWorktreeError('directory-identity-invalid');
   }
-  return { path, device: value.dev, inode: value.ino };
+  return { path, device: value.dev.toString(), inode: value.ino.toString() };
 }
 function same(a: WorktreePathIdentity, b: WorktreePathIdentity): boolean {
   return a.path === b.path && a.device === b.device && a.inode === b.inode;
@@ -289,13 +289,13 @@ export class HostWorktreeGit implements LaunchWorktreePort {
       if (relative(cwd, absolute).startsWith(`..${sep}`) || !absolute.startsWith(`${cwd}${sep}`)) {
         throw new LaunchWorktreeError('untracked-path-invalid');
       }
-      const stat = lstatSync(absolute);
+      const stat = lstatSync(absolute, { bigint: true });
       const hash = createHash('sha256');
       if (stat.isSymbolicLink()) hash.update(readlinkSync(absolute));
       else if (stat.isFile()) {
         const fd = openSync(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
-          const before = fstatSync(fd);
+          const before = fstatSync(fd, { bigint: true });
           if (before.dev !== stat.dev || before.ino !== stat.ino || before.size !== stat.size)
             throw new LaunchWorktreeError('workspace-file-changed');
           if (before.size) {
@@ -303,16 +303,16 @@ export class HostWorktreeGit implements LaunchWorktreePort {
               fd,
               autoClose: false,
               start: 0,
-              end: before.size - 1,
+              end: Number(before.size - 1n),
             }))
               hash.update(bytes);
           }
-          const after = fstatSync(fd),
-            current = lstatSync(absolute);
+          const after = fstatSync(fd, { bigint: true }),
+            current = lstatSync(absolute, { bigint: true });
           if (
             after.size !== before.size ||
-            after.mtimeMs !== before.mtimeMs ||
-            after.ctimeMs !== before.ctimeMs ||
+            after.mtimeNs !== before.mtimeNs ||
+            after.ctimeNs !== before.ctimeNs ||
             current.dev !== before.dev ||
             current.ino !== before.ino ||
             current.isSymbolicLink()
@@ -322,7 +322,7 @@ export class HostWorktreeGit implements LaunchWorktreePort {
           closeSync(fd);
         }
       } else throw new LaunchWorktreeError('untracked-file-kind-unsupported');
-      untracked.push([path, stat.mode, hash.digest('hex')]);
+      untracked.push([path, Number(stat.mode), hash.digest('hex')]);
     }
     return {
       head,

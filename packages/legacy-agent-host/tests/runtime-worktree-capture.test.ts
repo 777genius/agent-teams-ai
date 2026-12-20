@@ -483,12 +483,12 @@ test('actual capture persists worktree intent before Git, then captures real tar
   const wrong = await invoke({ phase: 'continue', captureDigest: 'f'.repeat(64), remainingMs: 100_000 });
   assert.deepEqual(wrong, pending);
   assert.equal(live.observed.length, 1);
-  const retainedWorkspace = { inode: lstatSync(capture.workspace).ino, head: git(capture.workspace, 'rev-parse', 'HEAD') };
+  const retainedWorkspace = { inode: lstatSync(capture.workspace, { bigint: true }).ino.toString(), head: git(capture.workspace, 'rev-parse', 'HEAD') };
   await live.restart();
   assert.deepEqual(await invoke({ phase: 'read' }), pending);
   assert.deepEqual(await invoke({ phase: 'continue', captureDigest: view.captureDigest, remainingMs: 100_000 }), pending);
   assert.equal(live.observed.length, 1, 'cold lookup cannot recreate the first continuation');
-  assert.equal(lstatSync(capture.workspace).ino, retainedWorkspace.inode);
+  assert.equal(lstatSync(capture.workspace, { bigint: true }).ino.toString(), retainedWorkspace.inode);
   assert.equal(git(capture.workspace, 'rev-parse', 'HEAD'), retainedWorkspace.head);
   assert.deepEqual(live.record(baseCommand).liveMembership, captured.liveMembership);
 });
@@ -655,7 +655,7 @@ test('fresh capture after cold relaunch reuses exact owned named/member paths an
   }
   const before = first.worktrees!.map((row) => ({
     path: row.target.path,
-    inode: lstatSync(row.target.path).ino,
+    inode: lstatSync(row.target.path, { bigint: true }).ino.toString(),
     head: git(row.target.path, 'rev-parse', 'HEAD'),
     status: git(row.target.path, 'status', '--porcelain=v1'),
   }));
@@ -667,7 +667,7 @@ test('fresh capture after cold relaunch reuses exact owned named/member paths an
     before.map((row) => row.path)
   );
   for (const expected of before) {
-    assert.equal(lstatSync(expected.path).ino, expected.inode);
+    assert.equal(lstatSync(expected.path, { bigint: true }).ino.toString(), expected.inode);
     assert.equal(git(expected.path, 'rev-parse', 'HEAD'), expected.head);
     assert.equal(git(expected.path, 'status', '--porcelain=v1'), expected.status);
     assert.deepEqual(readFileSync(join(expected.path, 'scratch.bin')), Buffer.from([0, 1, 2, 255]));
@@ -794,7 +794,7 @@ test('cold replay after completed-receipt ACK loss keeps original plans when bas
   for (const row of completed.worktrees!) {
     const original = originalPlans.find((plan) => plan.plan.slotId === row.binding!.slotId)!;
     assert.equal(git(row.target.path, 'rev-parse', 'HEAD'), original.plan.capturedCommit);
-    assert.equal(row.target.inode, lstatSync(row.target.path).ino);
+    assert.equal(row.target.inode, lstatSync(row.target.path, { bigint: true }).ino.toString());
   }
   assert.equal(f.owner.runtimeCaptures('human').length, 1);
 });

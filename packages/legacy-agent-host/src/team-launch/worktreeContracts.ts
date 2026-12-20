@@ -1,10 +1,11 @@
 import { TeamLaunchError } from './contracts.js';
 
 /** Private launch capture facts. Persist the plan in definition.capture before any Git effect. */
+/** `device`/`inode` are exact unsigned decimal strings from a bigint stat: NTFS file ids exceed 2^53. */
 export interface WorktreePathIdentity {
   path: string;
-  device: number;
-  inode: number;
+  device: string;
+  inode: string;
 }
 export interface WorktreeProof {
   head: string;

@@ -7,11 +7,17 @@ const path = z
   .min(1)
   .max(16 * 1024)
   .refine((value) => isAbsolute(value) && resolve(value) === value && !value.includes('\0'));
+// Exact decimal u64 from a bigint stat; numbers would round NTFS file ids above 2^53.
+const statId = z
+  .string()
+  .refine(
+    (value) => /^(?:0|[1-9][0-9]{0,19})$/.test(value) && BigInt(value) <= 0xffff_ffff_ffff_ffffn
+  );
 const identity = z
   .object({
     path,
-    device: z.number().int().nonnegative().safe(),
-    inode: z.number().int().nonnegative().safe(),
+    device: statId,
+    inode: statId,
   })
   .strict();
 const commit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
