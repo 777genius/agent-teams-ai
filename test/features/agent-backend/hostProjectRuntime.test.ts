@@ -99,6 +99,21 @@ function fixture() {
 }
 
 describe('logical Host runtime controls retain original physical histories', () => {
+  it('joins the initial alive-list observation but keeps the final check and Stop fresh', async () => {
+    const f = fixture();
+    const fresh = vi.mocked(f.backend.getConnections);
+    const observed = vi.fn(() => fresh());
+    f.backend.observeConnections = observed;
+
+    await f.api.aliveList();
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(fresh).toHaveBeenCalledTimes(2); // observed source plus final family check
+
+    fresh.mockClear();
+    await f.api.stop(f.key);
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(fresh.mock.calls.length).toBeGreaterThan(1);
+  });
   it('reports a stopped Host family as not running and refuses Stop before any dispatch', async () => {
     const f = fixture();
     const standalone: BackendConnectionSnapshot['bindings'][number] = {

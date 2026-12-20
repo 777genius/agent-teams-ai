@@ -2,6 +2,7 @@ import { isHostUnavailableBinding, isHostUnavailableError } from '../contracts/c
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
+import { observeConnections } from './coalesceConnectionReads';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
@@ -29,9 +30,15 @@ export function createHostProjectRuntimeApi(options: {
   const check = (current: () => boolean) => {
     if (!current()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
   };
-  async function catalog(current: () => boolean, allowEmptyUnconfigured = false) {
+  async function catalog(
+    current: () => boolean,
+    allowEmptyUnconfigured = false,
+    observing = false
+  ) {
     check(current);
-    const value = await options.backend.getConnections();
+    const value = await (observing
+      ? observeConnections(options.backend)
+      : options.backend.getConnections());
     check(current);
     if (
       value.state !== 'ready' &&
@@ -158,7 +165,7 @@ export function createHostProjectRuntimeApi(options: {
     },
     async aliveList(): Promise<string[]> {
       const current = options.captureScope(),
-        snapshot = await catalog(current, true);
+        snapshot = await catalog(current, true, true);
       const observations = new Map<string, Awaited<ReturnType<typeof observe>>>();
       // A stopped Host has no readable runtime: its teams are not reported as running.
       for (const binding of snapshot.bindings)
