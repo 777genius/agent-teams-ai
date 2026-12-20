@@ -9,7 +9,7 @@ export async function requestCloseReadiness(
   reason: AppCloseReason,
   unsafeActionLabel: string,
   dialog: Pick<Dialog, 'showMessageBox'>,
-  /** Dev server renderers reload and stall constantly; an unresponsive one is not worth a prompt. */
+  /** Skips the prompt when the only failure is an unresponsive renderer (dev server). */
   options: { skipUnresponsiveWarning?: boolean } = {}
 ): Promise<boolean> {
   if (windows.length === 0) return true;

@@ -1152,6 +1152,11 @@ function hasActiveTeamRuntimesForWindowClose(): boolean {
   }
 }
 
+/** A dev-server renderer stalls during reloads and HMR, so an unresponsive one is not worth a prompt. */
+function closeReadinessOptions(): { skipUnresponsiveWarning: boolean } {
+  return { skipUnresponsiveWarning: getDevRendererLocation(process.env).configured };
+}
+
 async function requestWindowCloseReadiness(
   window: BrowserWindow,
   reason: AppCloseReason,
@@ -1162,7 +1167,8 @@ async function requestWindowCloseReadiness(
     [window],
     reason,
     unsafeActionLabel,
-    dialog
+    dialog,
+    closeReadinessOptions()
   );
 }
 
@@ -1176,7 +1182,7 @@ async function requestAllWindowsCloseReadiness(
     reason,
     unsafeActionLabel,
     dialog,
-    { skipUnresponsiveWarning: getDevRendererLocation(process.env).configured }
+    closeReadinessOptions()
   );
 }
 
