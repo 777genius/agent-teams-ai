@@ -21,14 +21,18 @@ const inspect = (store: TeamOwnerStore) =>
 
 // Keep the independent segment/join walk as the path oracle. Stable empty trees
 // also require BigInt observations and stamps around each final directory read.
+// One census observes each ancestor shared by the Team and Tasks walks once.
 function originalTraversal(namespace: Namespace, api: PathApi): void {
+  const observed = new Set<string>();
   const directoryPath = (target: string, required = false): boolean => {
     let part = api.parse(target).root;
     for (const segment of target.slice(part.length).split(api.sep)) {
       part = api.join(part, segment);
+      if (observed.has(part)) continue;
       try {
         const stat = fs.lstatSync(part, { bigint: true });
         if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
+        observed.add(part);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           if (required) throw new TeamOwnerError('hold');

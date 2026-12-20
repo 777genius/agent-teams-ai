@@ -373,12 +373,13 @@ export class TeamOwnerStore implements TeamStore {
         const ownerPrefix = this.directory + sep;
         const isOwnerPath = (path: string) => path === this.directory || path.startsWith(ownerPrefix);
         let fullCensusRequired = false;
-        let ownerCensusRequired = previous.lockHeld !== lockHeld;
         // The first observation under a newly acquired lock always rescans the owner tree and then
         // checks every outside directory and missing path in full against `previous`. That closing
-        // check covers this opening pass completely (a change seen here forces the census it also
-        // forces), and the pinned owner root was just checked above, so it is not taken twice.
-        if (!ownerCensusRequired) for (const expected of previous.directories) {
+        // check covers an opening pass completely (a change seen there forces the census it also
+        // forces), and the pinned owner root was just checked above, so none is taken.
+        const lockTransition = previous.lockHeld !== lockHeld;
+        let ownerCensusRequired = lockTransition;
+        if (!lockTransition) for (const expected of previous.directories) {
           let stat: BigIntStats;
           try {
             stat = lstatSync(expected.path, { bigint: true });
@@ -407,8 +408,7 @@ export class TeamOwnerStore implements TeamStore {
             break;
           }
         }
-        // With an owner rescan ahead, its closing check below observes the missing paths too.
-        if (!fullCensusRequired && !ownerCensusRequired) {
+        if (!fullCensusRequired && !lockTransition) {
           for (const missing of previous.missingPaths) {
             try {
               lstatSync(missing, { bigint: true });
