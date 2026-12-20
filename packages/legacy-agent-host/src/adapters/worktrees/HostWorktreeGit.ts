@@ -371,7 +371,8 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     let entry: { path: string; branch?: string } | undefined;
     for (const field of fields) {
       if (field.startsWith('worktree ')) {
-        entry = { path: field.slice(9) };
+        // Git reports `D:/x` on Windows; compare against native resolved paths or nothing ever matches.
+        entry = { path: resolve(field.slice(9)) };
         entries.push(entry);
       } else if (field.startsWith('branch ') && entry) entry.branch = field.slice(7);
     }
