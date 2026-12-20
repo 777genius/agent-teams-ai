@@ -177,6 +177,12 @@ export async function verifyRuntimeSourceCandidate(
   return configuration;
 }
 
+/**
+ * Executable digest read size. Every read is followed by a full owner check that costs far more
+ * than reading a few MiB, so the read count, not the byte count, sets the qualification cost.
+ */
+const EXECUTABLE_DIGEST_READ_BYTES = 8 * 1024 * 1024;
+
 /** Bounded reads retain the original descriptor until the caller's synchronous acceptance. */
 export async function verifyRuntimeSourceExecutable(
   executable: { path: string; sha256: string },
@@ -224,7 +230,7 @@ export async function verifyRuntimeSourceExecutable(
   try {
     assertCurrent();
     const hash = createHash('sha256'),
-      buffer = Buffer.allocUnsafe(1024 * 1024),
+      buffer = Buffer.allocUnsafe(EXECUTABLE_DIGEST_READ_BYTES),
       size = Number(before.size);
     let position = 0;
     // Between chunk reads one verification pass per owner check; the opening and closing
