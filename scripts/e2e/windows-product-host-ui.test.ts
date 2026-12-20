@@ -4,7 +4,41 @@ import { runInNewContext } from 'node:vm';
 
 import { createDesktopUiControls } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
-  readWindowsHostTeam, retainWindowsCreateFailure } from './windows-product-host-ui.ts';
+  readWindowsHostTeam, retainWindowsCreateFailure, windowsModelStabilityExpression } from './windows-product-host-ui.ts';
+
+test('model stability follows the selected grid, not an unrelated provider spinner', () => {
+  let now = 0, x = 10, gridBusy = false, visible = true;
+  const model = {
+    getClientRects: () => visible ? [{}] : [],
+    getAttribute: () => 'claude-sonnet-4-6',
+    getBoundingClientRect: () => ({ x, y: 20, width: 100, height: 40 }),
+    closest: () => grid,
+  };
+  const grid = {
+    querySelectorAll: () => [model],
+    matches: () => false,
+    querySelector: () => gridBusy ? {} : null,
+  };
+  const document = { querySelectorAll: () => [model], querySelector: () => ({ unrelatedSpinner: true }) };
+  const context = { document, window: {}, Date: { now: () => now }, Math };
+  const expression = windowsModelStabilityExpression('[data-model-id="claude-sonnet-4-6"]');
+  const read = () => runInNewContext(expression, context);
+  assert.equal(read(), false);
+  now = 300;
+  assert.equal(read(), true, 'an unrelated loading indicator cannot block the selected grid');
+  x++;
+  assert.equal(read(), false, 'a geometry change restarts the observation');
+  now = 600;
+  gridBusy = true;
+  assert.equal(read(), false, 'loading inside the selected grid still blocks');
+  gridBusy = false;
+  visible = false;
+  assert.equal(read(), false, 'a hidden or missing target cannot qualify');
+  visible = true;
+  assert.equal(read(), false);
+  now = 900;
+  assert.equal(read(), true);
+});
 
 test('native Windows focus observation never enables Chromium focus emulation', async () => {
   const calls: string[] = [];
