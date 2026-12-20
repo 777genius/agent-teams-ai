@@ -72,6 +72,9 @@ jobs:
           CI_LINUX_RUNNER: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
         run: |
           node --test test/scripts/ciOptionalWorkflows.test.mts
+          # Planning runs before dependency installation. MCP integration tests
+          # run in agent-debug-desktop-e2e after the isolated tools are installed.
+          node --test tools/agent-debug/config.test.mts tools/agent-debug/group-members.test.mts tools/agent-debug/supervisor.test.mts
           node scripts/ci/ci-feedback.mts plan
 
   feedback:

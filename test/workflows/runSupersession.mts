@@ -21,6 +21,7 @@ export const SUPERSESSION_CANCEL = `\${{ github.event_name == 'pull_request' || 
 export const RUN_SUPERSESSION_POLICY = {
   // Automatic checks: the canonical expression, verbatim.
   canonical: [
+    'agent-debug-desktop-e2e',
     'announcements-content',
     'anthropic-compatible-status-e2e',
     'anthropic-env-portability',
