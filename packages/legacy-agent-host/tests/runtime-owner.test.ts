@@ -528,6 +528,30 @@ test('known-not-sent differs from uncertain submit, and fresh host cannot answer
   assert.equal(session.replies.length, 0);
 });
 
+test('input admitted after the native session ended is settled not-sent instead of queued forever', async (t) => {
+  const f = await setup(t);
+  const runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const session = f.sessions.get('session-A')!;
+  session.events.end();
+  await tick();
+  await runtime.admitDelivery(delivery('late'));
+  const record = runtime.reconcileSession(binding());
+  assert.equal(record.inputs[0]?.phase, 'not-sent');
+  assert.equal(session.submits.length, 0);
+});
+
+test('queued unclaimed input becomes not-sent when the native session ends', async (t) => {
+  const f = await setup(t);
+  const runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const session = f.sessions.get('session-A')!;
+  await runtime.admitDelivery(delivery('queued'));
+  session.events.end();
+  await tick();
+  assert.equal(runtime.reconcileSession(binding()).inputs[0]?.phase, 'not-sent');
+});
+
 test('corrupt runtime obligation is HOLD rather than an empty session or permission to replace it', async (t) => {
   const f = await setup(t);
   const runtime = f.make('host-1');

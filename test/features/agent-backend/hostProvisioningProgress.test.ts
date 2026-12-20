@@ -662,6 +662,12 @@ describe('existing Host provisioning status API', () => {
       status: 'failed',
       reason: 'preparation-unavailable',
     });
+    // The Host reports a member whose runtime process vanished with this reason; refusing it
+    // made every launch read of the Team fail.
+    expect(projectLaunchSnapshot(raw('runtime-lost', 'failed')).members[0]).toMatchObject({
+      status: 'failed',
+      reason: 'runtime-lost',
+    });
     expect(() => projectLaunchSnapshot(raw('made-up', 'pending-bootstrap'))).toThrow();
   });
   it('validates optional source timestamp pairs at the Main projection boundary', () => {

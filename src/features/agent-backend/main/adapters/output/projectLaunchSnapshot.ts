@@ -77,6 +77,7 @@ export function projectLaunchSnapshot(value: unknown): BackendLaunchSnapshot {
         'human-decision',
         'context-applied',
         'bootstrap-timeout',
+        'runtime-lost',
         'dependency-unavailable',
         'context-unconfirmed',
         'launch-policy',

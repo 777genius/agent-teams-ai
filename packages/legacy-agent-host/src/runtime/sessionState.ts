@@ -15,6 +15,29 @@ import type {
 export const activeInput = (input: RuntimeInput): boolean =>
   ['claimed', 'consumed', 'unknown'].includes(input.phase);
 
+/** The native process is gone and observation cannot resume. */
+export function observationEnded(record: RuntimeSessionRecord, hostIncarnation: string): boolean {
+  return (
+    record.hostIncarnation === hostIncarnation &&
+    record.phase === 'allocated' &&
+    !record.sealed &&
+    (record.diagnostic === 'observe-ended' || record.diagnostic === 'observe-failed')
+  );
+}
+
+/** Claimed work is uncertain; unclaimed work is known not sent and must not stay queued forever. */
+export function endObservation(
+  record: RuntimeSessionRecord,
+  diagnostic: 'observe-ended' | 'observe-failed'
+): void {
+  record.diagnostic = diagnostic;
+  record.nativeReady = false;
+  for (const input of record.inputs) {
+    if (activeInput(input)) input.phase = 'unknown';
+    else if (input.phase === 'admitted') input.phase = 'not-sent';
+  }
+}
+
 export function requireSessionRecord(tx: RuntimeTransaction): RuntimeSessionRecord {
   const record = tx.get();
   if (!record) throw new RuntimeOwnerError('hold');

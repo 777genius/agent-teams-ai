@@ -24,7 +24,9 @@ import {
   assertExplicitStopCommandId,
   createRuntimeSessionReads,
   emptySession,
+  endObservation,
   normalizeOpenConfig,
+  observationEnded,
   persistExplicitStop,
   requireSessionRecord,
 } from './sessionState.js';
@@ -308,7 +310,8 @@ export class RuntimeOwner {
         intent,
         fingerprint: deliveryFingerprint(intent),
         operationRef: randomUUID(),
-        phase: 'admitted',
+        // A gone native process never submits it.
+        phase: observationEnded(record, this.options.hostIncarnation) ? 'not-sent' : 'admitted',
       };
       record.inputs.push(input);
       tx.put(record, 'growth');
@@ -739,9 +742,7 @@ export class RuntimeOwner {
         const record = requireSessionRecord(tx);
         if (record.hostIncarnation !== this.options.hostIncarnation || record.phase === 'closed')
           return;
-        record.diagnostic = diagnostic;
-        record.nativeReady = false;
-        for (const input of record.inputs) if (active(input)) input.phase = 'unknown';
+        endObservation(record, diagnostic);
         tx.put(record);
       });
     } catch {
