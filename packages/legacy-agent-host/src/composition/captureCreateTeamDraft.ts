@@ -1,7 +1,11 @@
 import { captureRuntimeAccountTemplateView, selectedRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { realpathSync, statSync } from 'node:fs';
 import { digest, effectId } from '../team/identity.js';
-import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import {
+  bracketedCheck,
+  withCheckBracket,
+  withVerificationPass,
+} from '../adapters/fs/verificationPass.js';
 
 import { teamRosterRevision } from '../team/rosterSchema.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
@@ -334,7 +338,10 @@ export function captureCreateTeamDraftOriginal(
     started = false;
   // Each guard call is one verification pass: identical nested checks of the same originals
   // (Header, account view, sources) observe once per call and nothing is shared across calls.
-  const stable = () => withVerificationPass(() => {
+  // Inside a check bracket (an enclosing Host guard) repeats are covered by its closing check.
+  const stableOwner = {};
+  const stable = () => bracketedCheck(stableOwner, stableCheck);
+  const stableCheck = () => withVerificationPass(() => {
     if (lost) return held();
     try {
       assertCurrent();
@@ -550,29 +557,18 @@ export function captureCreateTeamDraftOriginal(
       )
     )
       held();
-    // A material check nested in one bracketed synchronous call is covered by that bracket's own
-    // full opening and closing checks, so it does not re-read the whole material again per recipe.
-    let bracketDepth = 0;
-    const materialCurrent = () => withVerificationPass(() => {
-      if (bracketDepth > 0) return;
+    // A draft capture is one check bracket: the material is checked in full before it and again
+    // when it closes; the nested recipe proofs inside it do not re-read the whole material.
+    const materialOwner = {};
+    const materialCurrent = () => bracketedCheck(materialOwner, materialCheck);
+    const materialCheck = () => withVerificationPass(() => {
       seed.assertCurrent();
       if (!managementValuesEqual(material, readMaterial(seed.fingerprint))) held();
     });
-    const bracketed = <T>(run: () => T): T => {
+    const bracketed = <T>(run: () => T): T => withCheckBracket(() => {
       materialCurrent();
-      bracketDepth++;
-      let value: T;
-      try {
-        value = run();
-      } finally {
-        bracketDepth--;
-      }
-      // The bracket covers synchronous work only: after an await its nested checks would be skipped.
-      if (typeof (value as { then?: unknown } | null | undefined)?.then === 'function')
-        throw new Error('A Create draft bracket must run synchronously');
-      materialCurrent();
-      return value;
-    };
+      return run();
+    });
     const proofs: { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [];
     for (const recipe of material.recipes) {
       const proof = await PreparedRuntimeProfileIdentity.prepare({

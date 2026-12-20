@@ -44,6 +44,7 @@ export function withVerificationPass<T>(run: () => T): T {
   } catch (error) {
     // Nothing verified before a failure is reused after it (see verificationEpoch).
     failures++;
+    bracket?.fresh.clear();
     throw error;
   }
 }
@@ -176,6 +177,8 @@ export function verificationBarrier(
   kind: 'write' | 'runtime-session' | 'opaque-check' = 'write'
 ): void {
   writes++;
+  // Effect-free foreign verification is closed by the bracket like any other skipped repeat.
+  if (kind !== 'opaque-check') bracket?.fresh.clear();
   if (kind === 'write') originalWrites++;
   if (memo !== undefined) memo = new Map();
 }
@@ -207,6 +210,7 @@ export function verificationEpoch(): number {
 /** A refused check: nothing verified before it is reused after it, in the epoch or in a pass. */
 export function noteVerificationFailure(): void {
   failures++;
+  bracket?.fresh.clear();
   if (memo !== undefined) memo = new Map();
 }
 
@@ -255,4 +259,48 @@ export function verificationFence<T>(run: () => T): T {
     depth = outerDepth;
     memo = outerDepth > 0 ? new Map() : undefined;
   }
+}
+
+/** Owners checked in the open check bracket, and those checked since its last effect or failure. */
+let bracket: { all: Map<object, () => void>; fresh: Set<object> } | undefined;
+
+/**
+ * One synchronous check bracket around a composite guard. Inside it the first bracketedCheck of an
+ * owner, and the first after any effect or failure, runs in full; identical repeats are skipped.
+ * When run returns, every owner seen runs once more in full (its closing check), so a change at
+ * any point inside is still refused by this same call. A nested bracket joins the outer one.
+ */
+export function withCheckBracket<T>(run: () => T): T {
+  if (bracket) return run();
+  const opened = { all: new Map<object, () => void>(), fresh: new Set<object>() };
+  bracket = opened;
+  let value: T;
+  try {
+    value = run();
+  } finally {
+    bracket = undefined;
+  }
+  // After an await the skipped repeats would have no closing check.
+  if (typeof (value as { then?: unknown } | null | undefined)?.then === 'function')
+    throw new Error('A check bracket must run synchronously');
+  // Closing phase: each owner runs in full once; one nested in another's closing check runs then
+  // (and is not repeated), so no owner closes on an observation from before the bracketed work.
+  const closing = { all: new Map<object, () => void>(), fresh: new Set<object>() };
+  bracket = closing;
+  try {
+    for (const [owner, check] of opened.all) bracketedCheck(owner, check);
+  } finally {
+    bracket = undefined;
+  }
+  return value;
+}
+
+/** A full check outside a bracket; inside one, see withCheckBracket. A refusal is never kept. */
+export function bracketedCheck(owner: object, check: () => void): void {
+  const open = bracket;
+  if (open === undefined) return check();
+  if (open.fresh.has(owner)) return;
+  check();
+  open.fresh.add(owner);
+  open.all.set(owner, check);
 }

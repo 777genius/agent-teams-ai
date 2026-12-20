@@ -1,6 +1,7 @@
 import { assertRuntimeAccountTemplateViewOriginal, type RuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
@@ -350,20 +351,22 @@ export function createHostProviderManagementComposition(
         let preparedSource: PreparedRuntimeSourceManagement | undefined;
         let preparedRuntime: PreparedRuntimeSourceLauncher | undefined;
         const captured: { header?: CapturedHostFingerprintIdentity; cutoff?: number | undefined } = {};
-        const stable = () => {
+        // Each guard is one check bracket: the draft and source checks it repeats run in full
+        // once on each side instead of once per nested original (withCheckBracket).
+        const stable = () => withCheckBracket(() => {
           assertOriginal();
           captured.header?.assertCurrent();
           preparedSource?.assertCurrent();
           preparedRuntime?.assertCurrent();
           assertOriginal();
-        };
-        const preparing = () => {
+        });
+        const preparing = () => withCheckBracket(() => {
           stable();
           assertOperation();
           if (captured.cutoff !== undefined && (!Number.isFinite(captured.cutoff) || Date.now() >= captured.cutoff))
             throw new ManagementCommandError('held');
           stable();
-        };
+        });
         observe('prepare-source-failed');
         preparing();
         if (managementOriginal)
@@ -417,7 +420,7 @@ export function createHostProviderManagementComposition(
         if (expected !== undefined && !managementValuesEqual({ origin }, { origin: expected }))
           throw new ManagementCommandError('held');
         launcher?.assertProcessOrigin(origin);
-        const assertCurrent = () => {
+        const assertCurrent = () => withCheckBracket(() => {
           stable();
           target.assertMatches(selected);
           launcher?.assertCurrent();
@@ -429,7 +432,7 @@ export function createHostProviderManagementComposition(
           if (!managementValuesEqual({ origin: currentOrigin }, { origin }))
             throw new ManagementCommandError('held');
           launcher?.assertProcessOrigin(origin);
-        };
+        });
         assertCurrent();
         preparing();
         return Object.freeze({
