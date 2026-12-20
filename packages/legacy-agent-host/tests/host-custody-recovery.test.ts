@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { performance } from 'node:perf_hooks';
 import { PassThrough } from 'node:stream';
+import { bracketedCheck } from '../dist/adapters/fs/verificationPass.js';
 import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
 import {
   HostCustodyClient,
@@ -997,7 +998,7 @@ test('incomplete native drain replies before the original queued Host deadline a
 });
 
 async function resumeGuardFixture(
-  preparation: { failAt?: number; holdCommit?: () => void } = {}
+  preparation: { failAt?: number; holdCommit?: () => void; closingFailAt?: number } = {}
 ) {
   const launcher = launcherFixture();
   let guard = 0,
@@ -1009,6 +1010,7 @@ async function resumeGuardFixture(
     launchChecks = 0,
     commitHeld = false;
   const sent: string[] = [];
+  const closingOwner = {};
   const failure = new Error('TEST original currentness error'),
     order: string[] = [],
     wire: string[] = [];
@@ -1151,6 +1153,14 @@ async function resumeGuardFixture(
     () => {
       launchChecks++;
       if (launchChecks === preparation.failAt) return false;
+      if (launchChecks === preparation.closingFailAt) {
+        // A nested guard check that passes when first run in the launch guard's bracket and is
+        // refused by that bracket's closing check.
+        let runs = 0;
+        bracketedCheck(closingOwner, () => {
+          if (++runs > 1) throw new Error('TEST lost in the closing check');
+        });
+      }
       if (!failAt) return true;
       guard++;
       order.push('current-' + guard);
@@ -1185,7 +1195,10 @@ async function resumeGuardFixture(
     cwd: profile.cwd,
     environment: [],
   });
-  const refusing = preparation.failAt !== undefined || preparation.holdCommit !== undefined;
+  const refusing =
+    preparation.failAt !== undefined ||
+    preparation.holdCommit !== undefined ||
+    preparation.closingFailAt !== undefined;
   if (!refusing) {
     assert.equal(prepared.kind, 'prepared');
     assert.ok(capability);
@@ -1262,6 +1275,25 @@ for (const [failAt, lastSent] of [
     if (failAt <= 4) assert.ok(!f.sent.includes('launch-commit'), 'no commit after a refused check');
     assert.ok(!f.sent.includes('prepare'));
   });
+
+test('a nested guard refused by the launch guard closing check refuses the launch', async () => {
+  const diagnostic = channel('agent-teams.legacy-host.first-refusal'),
+    observed: Record<string, unknown>[] = [];
+  const receive = (value: unknown) => {
+    observed.push(value as Record<string, unknown>);
+  };
+  diagnostic.subscribe(receive);
+  try {
+    // Check 2 is the allocate check right before its send.
+    const f = await resumeGuardFixture({ closingFailAt: 2 });
+    assert.equal(f.refused, 'failed');
+    assert.deepEqual(f.sent, [], 'no allocate or launch frame after the closing refusal');
+    // The closing refusal throws from the launch guard rather than returning false.
+    assert.equal(observed[0]?.reason, 'current-threw');
+  } finally {
+    diagnostic.unsubscribe(receive);
+  }
+});
 
 test('a launch-commit waiting for capacity checks currentness again before its send', async () => {
   let held = 0;

@@ -650,6 +650,8 @@ export function prepareProviderNativeProbe(
   if (ports.captureProcessPreparation && !selection) throw new ManagementCommandError('held');
   selection?.assertCurrent();
   // One check bracket: selection and operation guards share their draft and header checks.
+  // Alone it returns false on any refusal; nested in a launch guard's bracket, a refusal in the
+  // closing check throws from that guard instead, and the launch is refused either way.
   const current = () => {
     try {
       return withCheckBracket(() => { selection?.assertCurrent(); return isCurrent(); });
