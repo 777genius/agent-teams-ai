@@ -1003,7 +1003,8 @@ async function resumeGuardFixture() {
     throwing = false,
     refusalReply = false,
     ownerInstalls = 0,
-    nativeResumes = 0;
+    nativeResumes = 0,
+    launchChecks = 0;
   const failure = new Error('TEST original currentness error'),
     order: string[] = [],
     wire: string[] = [];
@@ -1133,6 +1134,7 @@ async function resumeGuardFixture() {
   const port = bridge.port(
     profile,
     () => {
+      launchChecks++;
       if (!failAt) return true;
       guard++;
       order.push('current-' + guard);
@@ -1166,7 +1168,9 @@ async function resumeGuardFixture() {
   assert.ok(capability);
   assert.equal(wire.length, 0);
   assert.equal(nativeResumes, 0);
+  const preparationChecks = launchChecks;
   return {
+    preparationChecks,
     failure,
     order,
     wire,
@@ -1204,6 +1208,18 @@ async function resumeGuardFixture() {
     },
   };
 }
+
+test('one Windows launch preparation runs one full currentness check per launch step', async () => {
+  const f = await resumeGuardFixture();
+  try {
+    // capture, allocate (before its send), one launch chunk, launch-commit (its closing check),
+    // post-commit, prepare (before its send) and post-prepare: a check just before a request is
+    // run by that request's own builder or send check, not twice.
+    assert.equal(f.preparationChecks, 7);
+  } finally {
+    await f.close();
+  }
+});
 
 for (const [index, site] of [
   'before-owner',

@@ -344,7 +344,8 @@ export async function stageRemoteLaunch(
   spec: ResolvedLaunchSpec
 ): Promise<void> {
   pending.phase('staging');
-  pending.assertInput(true);
+  // The allocate frame's own full check below runs before anything is built or sent; until then
+  // this step only reads flags and encodes the captured spec, so no earlier check is repeated.
   if (pending.isDispatched()) {
     pending.refuse('preparation-failed');
     remoteUnavailable();
@@ -355,7 +356,7 @@ export async function stageRemoteLaunch(
   await pending.source.request(
     'allocate',
     () => {
-      pending.assertInput(true);
+      // beforeSend runs the full check synchronously after this pure builder, before the send.
       return {
         operation: 'allocate',
         capability: pending.key,
@@ -385,7 +386,7 @@ export async function stageRemoteLaunch(
   );
   for (let offset = 0; offset < bytes.length; offset += HOST_CUSTODY_CHUNK_BYTES) {
     pending.phase('launch-chunk');
-    pending.assertInput(true);
+    // The chunk builder's full check precedes its send (synchronously, or after the queue).
     const chunk = bytes.subarray(offset, offset + HOST_CUSTODY_CHUNK_BYTES);
     const result = await pending.source.request(
       'launch-chunk',
@@ -407,7 +408,7 @@ export async function stageRemoteLaunch(
     }
   }
   pending.phase('launch-commit');
-  pending.assertInput(true);
+  // The commit builder's full check is the closing check before the irreversible commit.
   await pending.source.request(
     'launch-commit',
     () => {
@@ -425,7 +426,7 @@ export async function stageRemoteLaunch(
 export async function prepareRemoteLaunch(pending: RemoteLaunchPreparation): Promise<Preparation> {
   pending.phase('prepare');
   try {
-    pending.assertInput(true);
+    // The prepare builder's full check precedes its send; this step only reads flags.
     if (!pending.isStaged() || pending.readRoot()) remoteUnavailable();
     const prepared = await pending.source.request(
       'prepare',
