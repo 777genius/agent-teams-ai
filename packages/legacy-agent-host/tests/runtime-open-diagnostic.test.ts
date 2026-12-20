@@ -114,7 +114,6 @@ test('original namespace validation preserves every filesystem call and exact th
     'lstat:/TEST/teams',
     'lstat:/TEST/teams/team',
     'lstat:/TEST/teams/team/.host-owner',
-    'lstat:/TEST',
     'lstat:/TEST/tasks',
     'lstat:/TEST/tasks/team',
     'lstat:/TEST/teams/team',
@@ -184,7 +183,7 @@ test('original namespace validation preserves every filesystem call and exact th
       }
       assert.deepEqual(
         calls,
-        expected.slice(0, refusal === 'directory' ? 2 : refusal === 'tree' ? 11 : 16)
+        expected.slice(0, refusal === 'directory' ? 2 : refusal === 'tree' ? 10 : 15)
       );
       const result = timing.snapshot();
       // The original sample finish uses one clock; only the validator's added clocks are counted here.
@@ -199,7 +198,7 @@ test('original namespace validation preserves every filesystem call and exact th
       } else
         assert.deepEqual(result.namespace, {
           referenceSamples: 1,
-          referenceDirectoryPathMs: refusal === 'directory' ? 2 : 7,
+          referenceDirectoryPathMs: refusal === 'directory' ? 2 : 6,
           referenceTreeMs: refusal === 'directory' ? 0 : refusal === 'tree' ? 6 : 12,
           accountSamples: 0,
           accountDirectoryPathMs: 0,

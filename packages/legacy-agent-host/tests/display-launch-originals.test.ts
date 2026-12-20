@@ -204,7 +204,7 @@ async function retainedHost(t: TestContext, cleanup?: 'failed') {
   return { f, launchId: initial.launchId, assertOriginals, originals, checked };
 }
 
-test('a restarted Host checks a retained launch once per display read and fully otherwise', async (t) => {
+test('a restarted Host checks retained originals once per read fence and again for later operations', async (t) => {
   const r = await retainedHost(t);
   for (const [method, payload] of [
     ['team.launch.read', {}],
@@ -220,15 +220,15 @@ test('a restarted Host checks a retained launch once per display read and fully 
     assert.equal(result.ok, true, `${method}: ${JSON.stringify(result)}`);
     assert.equal(checks, 1, `${method} checks the retained captures once for both members`);
   }
-  // A released proof request and a public read are not display reads: three launch loads, each
-  // checked before and after its record read.
+  // These are not display reads, but each read owns a Team fence whose unchanged loads share a
+  // successful original check. Every later operation opens a fresh region.
   for (const [method, payload] of [
     ['team.launch.read', { requireReleased: true }],
     ['team.launch.restorations.read', { launchId: r.launchId }],
   ] as const) {
     const { result, checks } = await r.checked(method, payload);
     assert.equal(result.ok, true, `${method}: ${JSON.stringify(result)}`);
-    assert.equal(checks, 6, `${method} checks the captures on every launch load`);
+    assert.equal(checks, 1, `${method} checks the captures in its own read fence`);
   }
   const current = success<Launch>(await r.f.rpc('team.launch.read', {}));
   // An action is never a display read, even when it is refused: every one of its loads is checked.
