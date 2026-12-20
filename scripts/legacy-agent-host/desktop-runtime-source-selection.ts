@@ -1,7 +1,7 @@
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs'; import { createHash } from 'node:crypto';
-import { lstat, open, readdir, realpath, writeFile } from 'node:fs/promises';
+import { lstat, open, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net'; import { performance } from 'node:perf_hooks';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -364,19 +364,36 @@ export async function runDesktopRuntimeSourceSelection(input: {
         if (commands.some(row => row.resourceHeld)) throw new SnapshotChanged('Original management cleanup is pending');
         const captured = readDesktopNativeHostProcesses(selectedFixture, app!.original.group);
         const natives = await app!.nativeChildren(text(bun.path)); remember(natives);
+        const direct = natives.filter(row => row.ppid === captured.host.pid);
+        const observed = processFacts();
+        // Linux ps reports comm as a basename. Promote only the already-owned,
+        // kernel-verified children to their executable path, with both ps samples
+        // and the exact kernel birth, ancestry, executable and argv still intact.
+        for (const native of direct) {
+          const initial = captured.children.filter(row => row.pid === native.pid);
+          const current = observed.filter(row => row.pid === native.pid);
+          assert.equal(initial.length, 1); assert.equal(current.length, 1);
+          assert.deepEqual(current[0], initial[0], 'same physical ps observation');
+          assert.equal(current[0]!.parentPid, native.ppid);
+          assert.equal(current[0]!.groupId, native.group);
+          assert.equal(native.group, native.pid);
+          const sameBirth = () => {
+            const now = linuxProcessIdentity(native.pid);
+            assert.equal(now.pid, native.pid); assert.equal(now.ppid, native.ppid);
+            assert.equal(now.group, native.group); assert.equal(now.birth, native.birth);
+            assert.notEqual(now.state, 'Z');
+          };
+          sameBirth();
+          assert.equal(await readlink(`/proc/${native.pid}/exe`), text(bun.path));
+          assert.deepEqual(await originalCmdline(native.pid),
+            [text(bun.path), '--no-env-file', '--config=/dev/null', '--no-install', embeddedEntry]);
+          sameBirth();
+          current[0]!.command = text(bun.path);
+        }
         const lineage = captureDesktopSourceMetadataLineage({ root, host: captured.host,
           profileHashes: before.records.map(row => desktopMetadataProfileHash({
             profileId: 'runtime-source:' + row.revision, configRevision: 'runtime-source:' + row.revision })),
-          observed: processFacts(), executable: text(bun.path), ...(sourceMetadata ? { original: sourceMetadata } : {}) });
-        const direct = natives.filter(row => row.ppid === captured.host.pid);
-        assert.deepEqual(direct.map(row => row.pid).sort(), captured.children
-          .filter(row => row.command === bun.path).map(row => row.pid).sort());
-        for (const native of direct) {
-          assert.equal(originalLinuxProcessPresent(native), true); assert.equal(native.group, native.pid);
-          assert.deepEqual(await originalCmdline(native.pid),
-            [text(bun.path), '--no-env-file', '--config=/dev/null', '--no-install', embeddedEntry]);
-          assert.equal(originalLinuxProcessPresent(native), true);
-        }
+          observed, executable: text(bun.path), ...(sourceMetadata ? { original: sourceMetadata } : {}) });
         for (const birth of lineage.live) {
           const native = direct.find(row => row.pid === birth.pid); assert.ok(native);
           const ready = lineage.events.find(row => row.pid === birth.pid && row.stage === 'ready'); assert.ok(ready);
