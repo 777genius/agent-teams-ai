@@ -920,3 +920,28 @@ test('Create cannot transfer real templates between distinct actual Header obser
   assert.equal(f.counts().nativeRuns, before.nativeRuns);
   assert.equal(f.counts().registryEffects, before.registryEffects);
 });
+
+test('one Create draft check observes its material on both bracket sides, not once per nested recipe check', options, async t => {
+  const f = await fixture(t, 'claude', true);
+  await f.sources!.publish('TEST-check-cost');
+  let calls = 0, failAt = 0;
+  const guard = () => { calls++; if (calls === failAt) throw new TeamLaunchError('hold', 'model-identity-original'); };
+  const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, guard, true,
+    f.sources!.index, undefined, f.captureTemplates());
+  // Guard calls count every nested stable check. The quadratic form needed 3058 per prepare and 167
+  // per check here, because each nested recipe proof re-read the whole material again.
+  assert.ok(calls <= 800, `prepare ran ${calls} guard checks`);
+  calls = 0;
+  captured.assertCurrent();
+  const check = calls;
+  assert.ok(check <= 40, `one check ran ${check} guard checks`);
+  calls = 0;
+  captured.assertCurrent();
+  assert.equal(calls, check, 'a later check observes again; nothing is shared across calls');
+  // The closing side of the bracket runs after all nested work, so a loss there still refuses.
+  calls = 0;
+  failAt = check;
+  assert.throws(() => captured.assertCurrent(), { code: 'hold', reason: 'model-identity-original' });
+  failAt = 0;
+  assert.throws(() => captured.assertCurrent(), 'a refused draft stays retired');
+});

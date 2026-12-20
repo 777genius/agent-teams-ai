@@ -550,10 +550,26 @@ export function captureCreateTeamDraftOriginal(
       )
     )
       held();
+    // A material check nested in one bracketed synchronous call is covered by that bracket's own
+    // full opening and closing checks, so it does not re-read the whole material again per recipe.
+    let bracketDepth = 0;
     const materialCurrent = () => withVerificationPass(() => {
+      if (bracketDepth > 0) return;
       seed.assertCurrent();
       if (!managementValuesEqual(material, readMaterial(seed.fingerprint))) held();
     });
+    const bracketed = <T>(run: () => T): T => {
+      materialCurrent();
+      bracketDepth++;
+      let value: T;
+      try {
+        value = run();
+      } finally {
+        bracketDepth--;
+      }
+      materialCurrent();
+      return value;
+    };
     const proofs: { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [];
     for (const recipe of material.recipes) {
       const proof = await PreparedRuntimeProfileIdentity.prepare({
@@ -580,37 +596,35 @@ export function captureCreateTeamDraftOriginal(
         return row.processOrigin ? structuredClone(row.processOrigin) : undefined;
       },
     };
-    const captured = captureDraftSource(
-      profile,
-      input,
-      seed.fingerprint,
-      validateWorkspace,
-      fixedSources,
-      references,
-      originalTemplates,
-      prepared
+    const captured = bracketed(() =>
+      captureDraftSource(
+        profile,
+        input,
+        seed.fingerprint,
+        validateWorkspace,
+        fixedSources,
+        references,
+        originalTemplates,
+        prepared
+      )
     );
     const originalSource = structuredClone(captured);
     const current = (): void => withVerificationPass(() => {
       if (lost) return held();
       try {
-        materialCurrent();
-        if (
-          !managementValuesEqual(
-            originalSource,
-            captureDraftSource(
-              profile,
-              input,
-              seed.fingerprint,
-              validateWorkspace,
-              fixedSources,
-              references,
-              originalTemplates,
-              prepared
-            )
+        const source = bracketed(() =>
+          captureDraftSource(
+            profile,
+            input,
+            seed.fingerprint,
+            validateWorkspace,
+            fixedSources,
+            references,
+            originalTemplates,
+            prepared
           )
-        )
-          held();
+        );
+        if (!managementValuesEqual(originalSource, source)) held();
       } catch (error) {
         lost = true;
         throw error;
