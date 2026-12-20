@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { createOpenCodeV1DriverFactory } from '@agent-teams/provider-implementations/opencode';
 
+import { OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
 import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import type { PreparedOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import { coordinationAgent, coordinationV1Permissions, selectOpenCodeCoordinationProvider,
@@ -115,7 +116,7 @@ export function captureCoordinationConfiguration(profile: OpenCodeManagementProf
   };
   beforeAllocation();
   const provider = !v2 ? row(row(original.provider)[input.providerId]) : undefined;
-  if (provider && provider.npm !== '@ai-sdk/openai-compatible') invalid();
+  if (provider && provider.npm !== OPENCODE_LOCAL_PROVIDER_SDK) invalid();
   return Object.freeze({
     isCurrent: () => { try { assertCurrent(); return true; } catch { return false; } },
     beforeAllocation,

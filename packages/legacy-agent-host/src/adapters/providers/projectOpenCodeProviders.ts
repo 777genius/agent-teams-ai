@@ -3,6 +3,8 @@ import { isAbsolute, join } from 'node:path';
 
 import { parse as parseJsonc } from 'jsonc-parser';
 
+import { baseUrl as admittedBaseUrl, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
+
 import type { ParseError } from 'jsonc-parser';
 
 /**
@@ -77,12 +79,12 @@ function readContained(workspace: string, name: string): string | null {
 
 function definition(raw: unknown): ProjectOpenCodeProviderDefinition | undefined {
   if (!isRecord(raw)) invalid();
-  const npm = text(raw.npm, 256);
-  const baseURL = isRecord(raw.options) ? text(raw.options.baseURL, 2048) : undefined;
-  // Only custom SDK definitions with their own endpoint qualify; anything else stays native-owned.
-  if (!npm || !baseURL) return undefined;
-  const url = URL.canParse(baseURL) ? new URL(baseURL) : invalid();
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) invalid();
+  // Only an exact allow-listed SDK with its own admitted endpoint qualifies; the provider is skipped
+  // as a whole otherwise, so nothing of it reaches the native package loader.
+  if (raw.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !isRecord(raw.options)) return undefined;
+  const npm = OPENCODE_LOCAL_PROVIDER_SDK;
+  const baseURL = raw.options.baseURL;
+  if (typeof baseURL !== 'string' || baseURL !== baseURL.trim() || !admittedBaseUrl(baseURL)) return undefined;
   const name = text(raw.name, 256);
   if (!isRecord(raw.models)) invalid();
   const entries = Object.entries(raw.models);
@@ -124,6 +126,12 @@ function credentialProviderIds(environment: Readonly<Record<string, string>>): S
   return new Set(Object.keys(value));
 }
 
+/** Native providers read keys such as LLAMA_CPP_API_KEY from the environment by provider id. */
+function hasEnvironmentCredential(environment: Readonly<Record<string, string>>, id: string): boolean {
+  const prefix = id.toUpperCase().replace(/[^A-Z0-9]/gu, '_') + '_';
+  return Object.keys(environment).some((key) => key.toUpperCase().startsWith(prefix));
+}
+
 /** Public provider definitions of the captured workspace, keyed by provider id. */
 export function readProjectOpenCodeProviders(input: {
   cwd: string;
@@ -150,7 +158,14 @@ export function readProjectOpenCodeProviders(input: {
   const providers: Record<string, ProjectOpenCodeProviderDefinition> = {};
   for (const [id, raw] of entries) {
     if (!PROVIDER_ID.test(id)) invalid();
-    if (RESERVED_PROVIDER_IDS.has(id) || input.defined.has(id) || credentials.has(id)) continue;
+    // Only new custom ids: a project never shares an id (and so a credential) with another source.
+    if (
+      RESERVED_PROVIDER_IDS.has(id) ||
+      input.defined.has(id) ||
+      credentials.has(id) ||
+      hasEnvironmentCredential(input.environment, id)
+    )
+      continue;
     const admitted = definition(raw);
     if (admitted) providers[id] = admitted;
   }

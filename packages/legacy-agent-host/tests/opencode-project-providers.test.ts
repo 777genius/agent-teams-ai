@@ -77,7 +77,7 @@ test('project provider definitions keep only the public allow-listed shape', (t)
   assert.doesNotMatch(JSON.stringify(merged), /TEST-secret|TEST_SECRET|TEST-plugin|TEST injected/u);
 });
 
-test('a project cannot redefine Host-owned, credentialed or reserved providers', (t) => {
+test('a project cannot redefine Host-owned, auth.json-credentialed or reserved providers', (t) => {
   const { project, env } = workspace(t);
   mkdirSync(join(env.XDG_DATA_HOME!, 'opencode'));
   writeFileSync(join(env.XDG_DATA_HOME!, 'opencode', 'auth.json'), JSON.stringify({ openai: {} }));
@@ -87,6 +87,33 @@ test('a project cannot redefine Host-owned, credentialed or reserved providers',
   );
   const config = { provider: { global: { npm: 'TEST-global' } } };
   assert.deepEqual(withProjectOpenCodeProviders(config, { cwd: project, environment: env }), config);
+});
+
+test('only the exact allow-listed SDK package and an admitted endpoint qualify', (t) => {
+  const { project, env } = workspace(t);
+  const variants: Record<string, unknown> = {
+    'other-package': { ...localProvider, npm: 'TEST-evil-package' },
+    'pinned-version': { ...localProvider, npm: '@ai-sdk/openai-compatible@1.0.0' },
+    'file-alias': { ...localProvider, npm: 'file:../TEST-evil' },
+    'npm-alias': { ...localProvider, npm: 'npm:@ai-sdk/openai-compatible' },
+    'git-alias': { ...localProvider, npm: 'git+https://example.com/TEST.git' },
+    userinfo: { ...localProvider, options: { baseURL: 'http://TEST:secret@127.0.0.1:1/v1' } },
+    scheme: { ...localProvider, options: { baseURL: 'file:///TEST/v1' } },
+    'public-http': { ...localProvider, options: { baseURL: 'http://example.com/v1' } },
+    unusable: { ...localProvider, options: { baseURL: 'http://0.0.0.0:1/v1' } },
+    'private-http': { ...localProvider, options: { baseURL: 'http://192.168.1.2:11434/v1' } },
+    'public-https': { ...localProvider, options: { baseURL: 'https://example.com/v1' } },
+  };
+  writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: variants }));
+  const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
+  assert.deepEqual(Object.keys(merged.provider as object).sort(), ['private-http', 'public-https']);
+});
+
+test('a built-in id with an environment credential is refused rather than redirected', (t) => {
+  const { project, env } = workspace(t);
+  env.OPENAI_API_KEY = 'TEST-secret-env-key';
+  writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: { openai: localProvider } }));
+  assert.deepEqual(withProjectOpenCodeProviders({}, { cwd: project, environment: env }), {});
 });
 
 test('a linked project configuration is refused instead of followed outside the workspace', (t) => {

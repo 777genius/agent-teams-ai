@@ -10,6 +10,7 @@ import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
 import { ManagementCommandError, nativeLocalReadinessEvidenceSchema } from '../../management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
 import { resolveOpenCodeEnvironment } from './resolveOpenCodeEnvironment.js';
+import { baseUrl, network, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
 
 import type { NativeCoordinationObservation } from './OpenCodeCoordinationProbe.js';
 import type { ModelProbeInput, NativeModelProbe } from '../../management/ModelProbeOwner.js';
@@ -31,41 +32,6 @@ const positive = (value: unknown): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
 const configuredIds = new Set(['ollama', 'lmstudio', 'atomic-chat', 'llama.cpp', 'local']);
 
-/** Same hostname distinctions as the existing Main local-provider policy. No DNS expansion. */
-function normalizedHost(hostname: string): string {
-  const normalized = hostname.toLowerCase().replace(/(?:^\[|\]$)/g, '');
-  if (!normalized.includes(':')) return normalized;
-  const canonical = new URL('https://[' + normalized + ']').hostname;
-  const mapped = /^\[::ffff:([a-f0-9]+):([a-f0-9]+)\]$/.exec(canonical);
-  if (!mapped) return normalized;
-  const high = Number.parseInt(mapped[1]!, 16), low = Number.parseInt(mapped[2]!, 16);
-  return [high >>> 8, high & 255, low >>> 8, low & 255].join('.');
-}
-function network(hostname: string) {
-  const host = normalizedHost(hostname);
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  const octets = match?.slice(1).map(Number);
-  const ipv4 = octets?.every(value => value <= 255) ? octets : undefined;
-  const loopback = host === 'localhost' || host.endsWith('.localhost') || host === '::1' || ipv4?.[0] === 127;
-  const privateNetwork = !loopback && (host.endsWith('.local') ||
-    host.includes(':') && /^f[cd]|^fe[89ab]/.test(host) ||
-    ipv4 !== undefined && (ipv4[0] === 10 || ipv4[0] === 172 && ipv4[1]! >= 16 && ipv4[1]! <= 31 ||
-      ipv4[0] === 192 && ipv4[1] === 168 || ipv4[0] === 169 && ipv4[1] === 254));
-  const unusable = host === '0.0.0.0' || host === '::' || host === '255.255.255.255' ||
-    host.includes(':') && host.startsWith('ff') || ipv4 !== undefined && ipv4[0]! >= 224;
-  return { loopback, privateNetwork, unusable };
-}
-function baseUrl(value: unknown): URL | undefined {
-  if (typeof value !== 'string' || !value.trim() || value.length > 2048) return undefined;
-  let url: URL;
-  try { url = new URL(value.trim()); } catch { return undefined; }
-  const host = network(url.hostname);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
-      host.unusable || !host.loopback && !host.privateNetwork && url.protocol !== 'https:') return undefined;
-  const path = url.pathname.replace(/\/+$/, '');
-  url.pathname = path && path !== '/' ? path : '/v1';
-  return url;
-}
 function nativeUrl(base: URL, path: string): URL {
   const url = new URL(base), root = url.pathname.replace(/\/+$/, '');
   url.pathname = (root.endsWith('/v1') ? root.slice(0, -3) : root) + path;
@@ -108,7 +74,7 @@ export function createOpenCodeLocalModelReadiness(
   const options = configured && object(configured.options) ? configured.options : {};
   const resolveString = (value: unknown): unknown =>
     resolveOpenCodeEnvironment(value, profile.environment, 256 * 1024, invalid);
-  const compatible = configured?.npm === '@ai-sdk/openai-compatible';
+  const compatible = configured?.npm === OPENCODE_LOCAL_PROVIDER_SDK;
   const selectedUrl = policyOrigin ? baseUrl(policyOrigin.policy?.baseUrl)
     : compatible ? baseUrl(resolveString(options.baseURL)) : undefined;
   const requirePrivateApproval = (value: unknown) => {
@@ -193,7 +159,7 @@ export function createOpenCodeLocalModelReadiness(
     if (policyOrigin && actualUrl && network(actualUrl.hostname).privateNetwork &&
         (!policyOrigin.privateNetworkApproved || actualUrl.toString() !== selectedUrl?.toString())) held();
     if (compatible && !policyOrigin || policyOrigin?.policy) {
-      if (next.npm !== '@ai-sdk/openai-compatible' || !actualUrl || !selectedUrl ||
+      if (next.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !actualUrl || !selectedUrl ||
           actualUrl.toString() !== selectedUrl.toString()) held();
     }
     const v2 = profile.nativeGeneration === 'v2';
