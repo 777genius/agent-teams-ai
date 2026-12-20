@@ -175,9 +175,7 @@ export function createOpenTeamTabAction(
     // A path from the team's context registry (Main) is verified; any other path must
     // come from the team's own saved history.
     const knownPath = (team: TeamSummary): string | undefined =>
-      options?.registryVerified && projectPath
-        ? projectPath
-        : teamKnownProjectPath(team, path);
+      options?.registryVerified && projectPath ? projectPath : teamKnownProjectPath(team, path);
     const savedPath = knownPath(target);
     const canRegister =
       state.activeContextId === 'local' &&

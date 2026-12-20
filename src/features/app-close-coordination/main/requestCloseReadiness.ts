@@ -38,7 +38,10 @@ export async function requestCloseReadiness(
     parent.focus();
     const failures = [...latest.values()].filter((result) => !result.ok);
     const unresponsive = failures.some((result) => result.failure === 'unresponsive');
-    if (options.skipUnresponsiveWarning && failures.every((result) => result.failure === 'unresponsive')) {
+    if (
+      options.skipUnresponsiveWarning &&
+      failures.every((result) => result.failure === 'unresponsive')
+    ) {
       return true;
     }
     const choice = await dialog.showMessageBox(parent, {

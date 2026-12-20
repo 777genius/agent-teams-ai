@@ -155,15 +155,22 @@ export async function prepareCreatedHostTeam(options: {
             (probe.phase === 'completed' && (!probe.ok || probe.expiresAt <= Date.now()))
         )
       ) {
-        preflightLog.info(`[Preflight] code=host-verification-incomplete phase=${phases} ms=${ms()}`);
+        preflightLog.info(
+          `[Preflight] code=host-verification-incomplete phase=${phases} ms=${ms()}`
+        );
         return {
           ready: false,
           message:
             'Captured Host model verification did not complete successfully. Refresh the unchanged form.',
         };
       }
-      if (performance.now() >= groupDeadline || performance.now() - startedAt >= OVERALL_BUDGET_MS) {
-        preflightLog.info(`[Preflight] code=host-verification-timed-out phase=${phases} ms=${ms()}`);
+      if (
+        performance.now() >= groupDeadline ||
+        performance.now() - startedAt >= OVERALL_BUDGET_MS
+      ) {
+        preflightLog.info(
+          `[Preflight] code=host-verification-timed-out phase=${phases} ms=${ms()}`
+        );
         return {
           ready: false,
           message: 'Captured Host model verification timed out. Refresh status before retrying.',

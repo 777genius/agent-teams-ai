@@ -323,7 +323,7 @@ export const ProjectScopedTeamDetailView = ({
     // missing/unknown project or discard pending physical task navigation.
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <p role="status" className="border-b border-border px-4 py-2 text-xs text-text-muted">
+        <p role="status" className="border-border text-text-muted border-b px-4 py-2 text-xs">
           {t('projectContextView.projectMissing')}
         </p>
         <div className="flex min-h-0 min-w-0 flex-1" data-team-name={teamName}>
@@ -423,12 +423,12 @@ export const ProjectScopedTeamDetailView = ({
       )}
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         <h2
-          className={showEmptyPrompt ? 'text-sm font-medium text-text' : 'text-base font-semibold'}
+          className={showEmptyPrompt ? 'text-text text-sm font-medium' : 'text-base font-semibold'}
         >
           {showEmptyPrompt ? t('projectContextView.emptyTitle') : logicalDisplayName}
         </h2>
         {(!(showPendingBanner && provisioningError) || incomplete || unresolved) && (
-          <p className="max-w-md text-xs text-text-secondary" role={error ? 'alert' : 'status'}>
+          <p className="text-text-secondary max-w-md text-xs" role={error ? 'alert' : 'status'}>
             {message}
           </p>
         )}
@@ -458,7 +458,7 @@ export const ProjectScopedTeamDetailView = ({
           </Button>
         )}
         {otherProjectPath && (
-          <div className="flex items-center gap-2 text-xs text-text-secondary">
+          <div className="text-text-secondary flex items-center gap-2 text-xs">
             <span role="status">
               {t('projectContextView.runningElsewhere', {
                 project: otherProjectPath.split(/[\\/]/).filter(Boolean).pop() ?? otherProjectPath,

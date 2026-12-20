@@ -5,11 +5,15 @@ import { type ProvisioningProviderCheck, updateProviderCheck } from './provision
 
 describe('getPreflightDomAttrs', () => {
   it('exposes state, reason code and check duration for a failed provider', () => {
-    let checks: ProvisioningProviderCheck[] = [{ providerId: 'opencode', status: 'pending', details: [] }];
+    let checks: ProvisioningProviderCheck[] = [
+      { providerId: 'opencode', status: 'pending', details: [] },
+    ];
     checks = updateProviderCheck(checks, 'opencode', { status: 'checking' });
     checks = updateProviderCheck(checks, 'opencode', {
       status: 'failed',
-      details: ['Captured Host model verification did not complete successfully. Refresh the unchanged form.'],
+      details: [
+        'Captured Host model verification did not complete successfully. Refresh the unchanged form.',
+      ],
     });
     const attrs = getPreflightDomAttrs(checks[0]);
     expect(attrs['data-testid']).toBe('preflight-provider-opencode');
