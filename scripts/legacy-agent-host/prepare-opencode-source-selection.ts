@@ -14,9 +14,9 @@ assert.equal(process.version, 'v24.21.0');
 const sourceHead = process.env.OPENCODE_V2_TEST_SOURCE_HEAD!;
 assertNativeV1Source(repo, sourceHead);
 const readJson = async (file: string) => JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-async function pin(file: string) {
+async function pin(file: string, maximumBytes = 256 * 1024 * 1024) {
   const path = await realpath(file), stat = await lstat(path);
-  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size > 0 && stat.size <= 256 * 1024 * 1024);
+  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size > 0 && stat.size <= maximumBytes);
   return { path, sha256: createHash('sha256').update(await readFile(path)).digest('hex') };
 }
 
@@ -88,7 +88,8 @@ try {
       assert.equal((rootMetadata.optionalDependencies as Record<string, unknown>)?.['@opencode/cli-linux-x64'], version);
       // Published root stubs are unexecuted evidence. Only the separate native input is put on PATH.
       const rootLauncher = await pin(join(root, 'bin/opencode.exe'));
-      const binary = await pin(join(native, 'bin/opencode'));
+      // Native V2 binaries can exceed 256 MiB; use the same bound as other native proofs.
+      const binary = await pin(join(native, 'bin/opencode'), 512 * 1024 * 1024);
       assert.equal(rootLauncher.path, join(root, 'bin/opencode.exe'));
       assert.equal(binary.path, join(native, 'bin/opencode'));
       const packageLock = await pin(join(directory, 'pnpm-lock.yaml'));
