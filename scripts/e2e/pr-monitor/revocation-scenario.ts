@@ -5,7 +5,20 @@ import path from 'node:path';
 import { boardRoot, hostButton } from './scenario.ts';
 import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 
+import type { FixtureCdp } from './cdp.ts';
 import type { NativeScenario } from './scenario.ts';
+
+/** Fixed fixture probe: no selector or user data is interpolated into code. */
+export function cachedDetailDiagnostics(cdp: Pick<FixtureCdp, 'evaluate'>): Promise<unknown> {
+  return cdp.evaluate(`(()=>{
+    const section=Array.from(document.querySelectorAll('section[aria-label="Pull Requests"]'))
+      .find(e=>e.getBoundingClientRect().width>0&&e.querySelector('header p')?.textContent?.toLowerCase()==='test/fixture');
+    const root=section?.querySelector('.inflight-board');
+    const row=root?.querySelector('[data-pr="3"]');
+    const refresh=Array.from(section?.querySelectorAll('button')??[]).find(e=>e.textContent?.trim()==='Refresh');
+    return {board:Boolean(root),row:Boolean(row),selected:row?.getAttribute('aria-pressed')??null,detail:Boolean(root?.querySelector('[aria-label="PR 3"]')),refreshDisabled:refresh?.disabled??null};
+  })()`);
+}
 
 /** Observe the real feature promise beyond the coordinator's early abort reply.
  * This test-bundle transform changes neither the request, signal nor result.
@@ -107,11 +120,7 @@ export async function qualifyPendingRevocation(
     );
   } catch (error) {
     // Preserve the failed condition without recording private board content.
-    const state = await cdp
-      .evaluate(
-        `(()=>{const root=${boardRoot()};const row=root?.querySelector('[data-pr="3"]');const refresh=${hostButton('Refresh')};return {board:Boolean(root),row:Boolean(row),selected:row?.getAttribute('aria-pressed')??null,detail:Boolean(root?.querySelector('[aria-label="PR 3"]')),refreshDisabled:refresh?.disabled??null};})()`
-      )
-      .catch(() => null);
+    const state = await cachedDetailDiagnostics(cdp).catch(() => null);
     throw new Error(
       `Cached detail was not ready: ${String(error)}; state=${JSON.stringify(state)}`,
       {
