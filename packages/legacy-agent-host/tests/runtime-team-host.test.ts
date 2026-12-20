@@ -639,7 +639,7 @@ test('first saved capture still refuses an actually attached original initial Ru
   assert.equal(opens, 1);
   assert.deepEqual(await f.rpc('team.launch.capture', { rosterCommandId }, {
     commandId: 'TEST-attached-initial-release-capture',
-  }), { ok: false, code: 'hold', outcome: 'unknown' });
+  }), { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' });
   assert.deepEqual(readFileSync(statePath), stateBytes);
   assert.deepEqual(fs.readdirSync(join(store.directory, 'launches')).sort(), launchNames);
   z.object({ ok: z.literal(true), value: z.object({ phase: z.literal('allocated'), attached: z.literal(true) }).passthrough() })
@@ -2385,7 +2385,8 @@ test('cold unavailable Team history retains original resources while an independ
     ['team.roster.replace', { expectedRevision: rosterA.value.revision,
       members: [{ name: 'bob', workflow: 'TEST refused unavailable history mutation' }] }],
   ] as const) {
-    assert.deepEqual(await f.rpc(method, payload), { ok: false, code: 'hold', outcome: 'unknown' },
+    assert.deepEqual(await f.rpc(method, payload), { ok: false, code: 'hold', outcome: 'unknown',
+      ...(method.startsWith('team.launch.') ? { reason: 'runtime-owner' } : {}) },
       'unavailable history cannot become a fresh executable target: ' + method);
   }
   const bindingB = { ...f.binding, scope: f.selected.teams[1]!.scope };
@@ -2467,7 +2468,7 @@ test('a superseded unstarted capture cannot inject its prompt into a newer launc
       { launchId: first.value.launch.launchId, rosterRevision: first.value.launch.rosterRevision },
       { commandId: 'TEST-stale-start' }
     ),
-    { ok: false, code: 'hold', outcome: 'unknown' }
+    { ok: false, code: 'hold', outcome: 'unknown', reason: 'team-owner' }
   );
   const snapshot = (await f.rpc('team.snapshot', {})) as { value: { messages: unknown[] } };
   assert.equal(snapshot.value.messages.length, 0);
@@ -2631,7 +2632,7 @@ test('saved configuration captures fresh native identities, preserves historical
   assert.deepEqual(await readStats(), originalStats, 'unused configured recipe is not activity');
   // A second capture while this exact native session is live must hold without switching selection.
   const denied = await f.rpc('team.launch.capture', input, { commandId: 'TEST-second-capture' });
-  assert.deepEqual(denied, { ok: false, code: 'hold', outcome: 'unknown' });
+  assert.deepEqual(denied, { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' });
   assert.equal(
     ((await f.rpc('team.launch.read', {})) as { value: { launchId: string } }).value.launchId,
     start.launchId
@@ -3637,7 +3638,7 @@ test('configured OpenCode Launch adopts its selected profile before its local mo
   // The adopted configured profile must reach the one original model preparation, not a reasonless hold.
   assert.equal(preparations, 1, JSON.stringify(started));
   assert.equal(runs, 1);
-  assert.deepEqual(started, { ok: false, code: 'hold', outcome: 'unknown' },
+  assert.deepEqual(started, { ok: false, code: 'hold', outcome: 'unknown', reason: 'unexpected' },
     'the controlled failed probe keeps the original unknown refusal');
   assert.equal(f.opens(), 0, 'a failed model preparation cannot allocate the configured Runtime');
 });

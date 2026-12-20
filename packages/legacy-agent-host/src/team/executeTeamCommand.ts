@@ -13,7 +13,8 @@ import { requiresHumanTaskActor } from './taskStartIntent.js';
 import { commitTeamMessage, preflightTeamMessage } from './commitTeamMessage.js';
 import { digest, effectId } from './identity.js';
 import { TeamOwnerError } from './contracts.js';
-import { TaskPolicyRejected, TaskPreparationCleanupUnconfirmed } from './ports.js';
+import { TaskPolicyRejected, TaskPreparationCleanupUnconfirmed, TeamMessageDeduplicated } from './ports.js';
+import { MAX_TASK_REJECTION_MESSAGE_LENGTH } from './commandProof.js';
 import { validateTeamCommand } from './validateTeamCommand.js';
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
 import { validateHostCostCommand } from './hostCostCommand.js';
@@ -303,6 +304,25 @@ function commitCapturedCommand(options: TeamCommandExecution, captured: CommandC
         rejected: true,
         reason: 'policy',
         ...(error.detail ? { message: error.detail } : {}),
+      };
+      options.store.write(location, receipt);
+      return receipt;
+    }
+    if (
+      command.operation === 'message.send' &&
+      error instanceof TeamMessageDeduplicated &&
+      options.store.productFingerprint(options.binding.teamName) === before &&
+      !receipt.result
+    ) {
+      // A held receipt would block every later runtime registration of this Team.
+      receipt.phase = 'rejected';
+      receipt.result = {
+        rejected: true,
+        reason: 'duplicate',
+        duplicateOfMessageId: error.duplicateOfMessageId,
+        ...(error.notice
+          ? { message: error.notice.slice(0, MAX_TASK_REJECTION_MESSAGE_LENGTH) }
+          : {}),
       };
       options.store.write(location, receipt);
       return receipt;

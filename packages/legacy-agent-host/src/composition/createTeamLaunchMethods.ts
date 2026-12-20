@@ -24,6 +24,13 @@ function requestsReleasedAbsence(payload: unknown): boolean {
   );
 }
 
+/** Closed provenance for an owner hold that carries no launch reason of its own. */
+function launchHoldOwnerReason(error: unknown): string {
+  if (error instanceof TeamOwnerError) return error.reason ?? 'team-owner';
+  if (error instanceof RuntimeOwnerError) return 'runtime-owner';
+  return 'unexpected';
+}
+
 /** Captured launch and original model-readiness routes share the project admission gate. */
 export function createTeamLaunchMethods(options: {
   profile: Pick<TeamHostProfile, 'owner' | 'principalId'>; teams: ReadonlyMap<string, HostedTeam>;
@@ -138,10 +145,10 @@ export function createTeamLaunchMethods(options: {
             ok: false,
             code,
             outcome: code === 'hold' ? 'unknown' : 'rejected',
-            ...(error instanceof TeamLaunchError
+            ...(error instanceof TeamLaunchError || error instanceof ActionModelReadinessHeld
               ? { reason: error.reason }
-              : error instanceof ActionModelReadinessHeld
-                ? { reason: error.reason }
+              : code === 'hold'
+                ? { reason: launchHoldOwnerReason(error) }
                 : {}),
           };
         }

@@ -71,7 +71,7 @@ function loseRetainedOriginal(t: TestContext, retained: string, lost: () => bool
   });
 }
 
-const refusedHold = { ok: false, code: 'hold', outcome: 'unknown' };
+const refusedHold = { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' };
 
 test('a relaunch capture runs one release proof per preparation check', async t => {
   const r = await relaunchHost(t);

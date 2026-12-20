@@ -269,7 +269,11 @@ export interface DeliveryResumeResult {
 export type TeamOwnerErrorCode = 'invalid' | 'conflict' | 'forbidden' | 'hold';
 
 export class TeamOwnerError extends Error {
-  constructor(readonly code: TeamOwnerErrorCode) {
+  /** `reason` is a closed, path-free diagnostic token; it never changes the refusal. */
+  constructor(
+    readonly code: TeamOwnerErrorCode,
+    readonly reason?: string
+  ) {
     super(`Team operation ${code}`);
   }
 }

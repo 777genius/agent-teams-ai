@@ -287,7 +287,7 @@ export class TeamRuntimeRegistration {
     if (captured.prior) return captured;
     const old = captured.state!;
     if (old.runtimeCaptures?.length && !this.options.hasRuntimeProof)
-      throw new TeamOwnerError('hold');
+      throw new TeamOwnerError('hold', 'runtime-proof-unavailable');
     this.options.assertEditable(structuredClone(old.members), excludeOpening);
     return captured;
   }
@@ -534,13 +534,16 @@ export class TeamRuntimeRegistration {
     if (
       listTeamCommandEntries(this.options.store).some(
         (item) => !['completed', 'rejected'].includes(item.phase)
-      ) ||
+      )
+    )
+      throw new TeamOwnerError('hold', 'team-command-unsettled');
+    if (
       this.options.store.list<DeliveryIntent>('outbox').some((item) => {
         if (!['pending', 'admitted', 'not_admitted'].includes(item.phase))
-          throw new TeamOwnerError('hold');
+          throw new TeamOwnerError('hold', 'team-delivery-invalid');
         return item.phase === 'pending';
       })
     )
-      throw new TeamOwnerError('hold');
+      throw new TeamOwnerError('hold', 'team-delivery-pending');
   }
 }

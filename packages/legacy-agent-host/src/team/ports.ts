@@ -130,6 +130,14 @@ export interface TeamTaskInventoryFilters {
   limit?: number;
 }
 
+/** The canonical inbox writer's result; a duplicate names the earlier row it kept instead. */
+export interface TeamMessageWriteResult {
+  messageId: string;
+  message: JsonValue;
+  deduplicated?: boolean;
+  deduplicationNotice?: string;
+}
+
 export interface TeamPolicyPort {
   attachments?: TeamAttachmentPort;
   /** Optional only for product-only/test policies without a portable read adapter. */
@@ -139,13 +147,13 @@ export interface TeamPolicyPort {
   sendMessage(
     actor: string,
     flags: Record<string, unknown>
-  ): { messageId: string; message: JsonValue };
+  ): TeamMessageWriteResult;
   readInbox(member: string): JsonValue[];
   /** Strict retained-history provenance read; missing files are unavailable, not empty. */
   readInboxStrict?(member: string): JsonValue[];
   /** Trusted paired-source provenance has already been verified by TeamOwner. */
-  sendGroupMessage?(flags: Record<string, unknown>): { messageId: string; message: JsonValue };
-  sendCrossTeamMessage?(flags: Record<string, unknown>): { messageId: string; message: JsonValue };
+  sendGroupMessage?(flags: Record<string, unknown>): TeamMessageWriteResult;
+  sendCrossTeamMessage?(flags: Record<string, unknown>): TeamMessageWriteResult;
   readSentMessages?(): JsonValue[];
   appendSentMessage?(flags: Record<string, unknown>): JsonValue;
 }
@@ -167,6 +175,16 @@ export interface PreparedTaskMutation {
 }
 
 /** `detail` reaches the rejected receipt so the caller can correct its command. */
+/** The canonical inbox writer kept an earlier row instead of this message; nothing was written. */
+export class TeamMessageDeduplicated extends Error {
+  constructor(
+    readonly duplicateOfMessageId: string,
+    readonly notice?: string
+  ) {
+    super('Team message was deduplicated');
+    this.name = 'TeamMessageDeduplicated';
+  }
+}
 export class TaskPolicyRejected extends Error {
   constructor(readonly detail?: string) {
     super('Task policy rejected the command');

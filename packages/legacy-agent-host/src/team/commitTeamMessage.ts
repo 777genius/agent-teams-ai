@@ -1,5 +1,6 @@
 import { crossTeamInboundRow } from '../cross-team/crossTeamInbound.js';
 import { TeamOwnerError } from './contracts.js';
+import { TeamMessageDeduplicated } from './ports.js';
 import { digest } from './identity.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { commitHostCostReply, validateHostCostCommand } from './hostCostCommand.js';
@@ -106,6 +107,19 @@ export function commitTeamMessage(
             ...(receipt.goal?.kind === 'result' ? { exactIdentityOnly: true } : {}),
           });
     if (!applied) throw new TeamOwnerError('hold');
+    // A semantic duplicate returns the earlier row it kept; this message was never written.
+    // The caller settles it as rejected only after proving the product unchanged.
+    if (
+      applied.deduplicated === true &&
+      typeof applied.messageId === 'string' &&
+      applied.messageId !== row.messageId &&
+      !receipt.group &&
+      !receipt.crossTeam
+    )
+      throw new TeamMessageDeduplicated(
+        applied.messageId,
+        typeof applied.deduplicationNotice === 'string' ? applied.deduplicationNotice : undefined
+      );
     if (applied.messageId !== row.messageId || digest(applied.message) !== digest(row))
       throw new TeamOwnerError('hold');
   }
