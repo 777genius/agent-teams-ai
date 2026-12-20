@@ -20,6 +20,7 @@ import { test, type TestContext } from 'node:test';
 import {
   acquireProfileWriterLease,
   assertAcquiredProfileWriterLease,
+  observeAcquiredWriterRoot,
   ProfileWriterUnavailable,
 } from '../dist/adapters/profile/ProfileWriterLease.js';
 
@@ -365,6 +366,31 @@ test('failed release cannot touch a replacement root and still cleans its restor
   } finally {
     next.release();
   }
+});
+
+test('a shared writer root observation is fresh, exact and refuses like the lease check', (t) => {
+  const { root, lease } = acquiredFixture(t),
+    moved = root + '-TEST-shared-original';
+  const observed = observeAcquiredWriterRoot(lease.assertCurrent, root)!;
+  assert.ok(Object.isFrozen(observed));
+  assert.equal(observed.resolution, realpathSync.native(root));
+  assert.equal(observed.stat.ino, fs.lstatSync(root, { bigint: true }).ino);
+  // Only the exact acquired check of exactly its root shares; anything else observes itself.
+  assert.equal(observeAcquiredWriterRoot(() => lease.assertCurrent(), root), undefined);
+  assert.equal(observeAcquiredWriterRoot(lease.assertCurrent, root + '-TEST-other'), undefined);
+  renameSync(root, moved);
+  try {
+    mkdirSync(root);
+    assert.throws(() => observeAcquiredWriterRoot(lease.assertCurrent, root), ProfileWriterUnavailable);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    renameSync(moved, root);
+  }
+  // The refusal is the lease's own: its acquired authority stays lost, nothing is remembered.
+  assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+  assert.ok(observeAcquiredWriterRoot(lease.assertCurrent, root));
+  lease.release();
+  assert.throws(() => observeAcquiredWriterRoot(lease.assertCurrent, root), ProfileWriterUnavailable);
 });
 
 test(

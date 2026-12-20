@@ -169,7 +169,7 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         throw new ProfileWriterUnavailable();
       const resolution = currentRootResolution(root);
       if (!rootResolutionMatches(resolution, root, reference)) throw new ProfileWriterUnavailable();
-      return { stat, resolution };
+      return Object.freeze({ stat, resolution });
     };
     const observe = (): true => {
       observeRoot();
