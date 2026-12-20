@@ -262,8 +262,8 @@ try {
     }
   }
   const snapshotText = firstText(snap);
-  const button = [...snapshotText.matchAll(/button "([^"\n]+)" \[ref=(e\d+)\]/g)].find((match) =>
-    labels.has(match[1])
+  const button = [...snapshotText.matchAll(/button "([^"\n]+)" \[ref=((?:f\d+)?e\d+)\]/g)].find(
+    (match) => labels.has(match[1])
   );
   assert(button, 'New-tab button missing from the accessibility snapshot');
   const activeTab = {
