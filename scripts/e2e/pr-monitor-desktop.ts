@@ -17,6 +17,7 @@ import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
 import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
 import { observeInitialBoardRead } from './pr-monitor/initial-read.ts';
+import { requestNormalShutdown } from './pr-monitor/normal-shutdown.ts';
 import { qualifyObservedAccuracy } from './pr-monitor/accuracy-scenario.ts';
 import {
   qualifyDeviceLogin,
@@ -624,6 +625,8 @@ async function launchApp() {
 
 async function restartApp() {
   const previousPid = app?.pid;
+  assert(app, 'Owned app is required for a normal restart');
+  await requestNormalShutdown(app, client());
   await client().close();
   cdp = undefined;
   await appOwnership.stop();
