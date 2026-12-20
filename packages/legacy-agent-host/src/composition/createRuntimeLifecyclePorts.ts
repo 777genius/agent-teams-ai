@@ -25,7 +25,7 @@ import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort, TeamBinding } from '../team/contracts.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { ModelProbeOwner } from '../management/ModelProbeOwner.js';
-import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { withCheckBracket, withVerificationPass } from '../adapters/fs/verificationPass.js';
 
 /** Revoke and join the exact existing member endpoint; no replacement is constructed. */
 export async function closeRuntimeEndpoint(entry: MemberEntry): Promise<void> {
@@ -426,24 +426,29 @@ export function createRuntimeLaunchOpeningPorts(
           )
             throw new RuntimeOwnerError('hold');
         });
-      const assertAttempt: typeof original.assertAttempt = (before, current) => {
-        stable();
-        const phase = original.assertAttempt(before, current);
-        stable();
-        return phase;
-      };
+      // Each evidence check is one check bracket: the launch guards repeated by its member reads
+      // run in full once and once more when it closes (withCheckBracket).
+      const assertAttempt: typeof original.assertAttempt = (before, current) =>
+        withCheckBracket(() => {
+          stable();
+          const phase = original.assertAttempt(before, current);
+          stable();
+          return phase;
+        });
       const evidence = Object.freeze({
         deadlineMs: original.deadlineMs,
-        assertCurrent() {
-          stable();
-          original.assertCurrent();
-          stable();
-        },
-        assertClaimed() {
-          stable();
-          original.assertClaimed();
-          stable();
-        },
+        assertCurrent: () =>
+          withCheckBracket(() => {
+            stable();
+            original.assertCurrent();
+            stable();
+          }),
+        assertClaimed: () =>
+          withCheckBracket(() => {
+            stable();
+            original.assertClaimed();
+            stable();
+          }),
         assertAttempt,
       });
       const authority =

@@ -33,11 +33,8 @@ import {
   type PrepareRuntimeRecipeTemplates,
 } from './PreparedRuntimeRecipeTemplates.js';
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
-import {
-  runtimeRecipeRawSelection,
-  resolveRuntimeRecipe,
-  runtimeRecipeSelection,
-} from './runtimeRecipe.js';
+import { runtimeRecipeRawSelection, resolveRuntimeRecipe, runtimeRecipeSelection } from './runtimeRecipe.js';
+import { bracketedCheck } from '../adapters/fs/verificationPass.js';
 import { captureRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
 import {
   compileRuntimeCapture,
@@ -435,7 +432,9 @@ export async function prepareRuntimeCaptureProfiles(options: {
   });
   const capturedPreparation: { header?: CapturedHostFingerprintIdentity; profiles?: ReadonlyMap<string, PreparedRuntimeProfileIdentity> } = {};
   let lost = false;
-  const stable = () => {
+  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+  const stable = () => bracketedCheck(stable, checkStable), recipeStable = () => bracketedCheck(recipeStable, checkRecipeStable);
+  const checkStable = () => {
     if (lost) held();
     try {
       options.assertStableOriginal();
@@ -639,7 +638,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     recipes,
   });
   const baseProofs = proofs.rows.map((row) => row.identity);
-  const recipeStable = () => {
+  const checkRecipeStable = () => {
     try {
       if (material.mcpRecipeReferences || recipeOriginal.references) {
         // The whole Team guard brackets all member checks once; base proofs never re-run it per member.
