@@ -285,6 +285,26 @@ describe('runProviderPrepareDiagnostics', () => {
       expect(result.createdTeamReadiness).toEqual(createdTeamReadiness);
     });
 
+    it.each(['anthropic', 'codex'] as const)(
+      'ends a %s row of a mixed form with the one Host check instead of a second deep check',
+      async (providerId) => {
+        const prepareProvisioning = vi.fn(async () => ({
+          ready: true,
+          message: 'All selected providers are ready.',
+          createdTeamReadiness,
+        }));
+        const result = await runProviderPrepareDiagnostics({
+          cwd: '/workspace/test-project',
+          providerId,
+          selectedModelIds: ['TEST-model'],
+          prepareProvisioning,
+        });
+        expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+        expect(result.status).toBe('ready');
+        expect(result.createdTeamReadiness).toEqual(createdTeamReadiness);
+      }
+    );
+
     it('keeps a model warning visible next to a Create proof and drops the proof', async () => {
       const { result, prepareProvisioning } = await run({
         ready: true,

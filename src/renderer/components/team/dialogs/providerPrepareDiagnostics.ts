@@ -1364,7 +1364,9 @@ async function runProviderPrepareDiagnosticsCore({
           );
         }
         emitProgress();
-        if (!hasFailure) {
+        // A Host proof covers every model group of the draft; deep would rerun that Host check.
+        const finalProof = !hasModelScopedEntries && hasFinalCapturedProof(compatibilityResult, []);
+        if (!hasFailure && !finalProof) {
           try {
             const deepResult = await prepareProvisioning(
               cwd,

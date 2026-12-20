@@ -8,6 +8,8 @@ import {
 } from '../../../src/features/agent-backend/main/application/createdHostTeam';
 import { createdTeamSelectionSignature } from '../../../src/shared/utils/createdTeamReadiness';
 import { ForegroundModelChecks } from '../../../src/features/agent-backend/main/application/ForegroundModelChecks';
+import { CapturedCreationAccounts } from '../../../src/features/agent-backend/main/composition/CapturedCreationAccounts';
+import { prepareCreatedAccountTeam } from '../../../src/features/agent-backend/main/composition/prepareCreatedAccountTeam';
 
 import type { CapturedTeamCreationPort } from '../../../src/features/agent-backend/main/application/createdHostTeam';
 import type { TeamCreateRequest } from '../../../src/shared/types/team';
@@ -232,6 +234,58 @@ describe('captured Create application boundary', () => {
     ).rejects.toThrow();
     expect(target.submit).not.toHaveBeenCalled();
     expect(JSON.stringify(checked)).not.toContain('profileId');
+  });
+  it('runs one Host check for the Claude and Codex rows of a mixed form and Create accepts that proof', async () => {
+    const mixed: TeamCreateRequest = {
+      ...draft,
+      members: [{ name: 'cx', providerId: 'codex' }] as TeamCreateRequest['members'],
+    };
+    const calls: string[] = [];
+    const target: CapturedTeamCreationPort = {
+      prepare: vi.fn(async (action) => {
+        calls.push(action);
+        return snapshot(action !== 'prepare');
+      }),
+      status: vi.fn(async () => false),
+      submit: vi.fn(async () => {
+        throw new Error('TEST submitted');
+      }),
+    };
+    const shared = {
+      checks: new ForegroundModelChecks(),
+      accounts: new CapturedCreationAccounts(async () => undefined),
+      capture: async () => target,
+      contextId: 'local',
+      preparationId: 'TEST-preparation',
+      guard: { isCurrent: () => true },
+    };
+    // The dialog checks each provider row with its own copy of the same form.
+    const [claude, codex] = await Promise.all([
+      prepareCreatedAccountTeam({ ...shared, draft: structuredClone(mixed) }),
+      prepareCreatedAccountTeam({ ...shared, draft: structuredClone(mixed) }),
+    ]);
+    expect(codex).toEqual(claude);
+    expect(claude.createdTeamReadiness?.selectionSignature).toBe(
+      createdTeamSelectionSignature(mixed)
+    );
+    expect(calls).toEqual(['prepare', 'probe.read', 'probe.cancel']);
+    await expect(
+      createLaunchedHostTeam({
+        target,
+        contextId: 'local',
+        guard: { isCurrent: () => true },
+        request: {
+          ...structuredClone(mixed),
+          command: { commandId: 'TEST-create', idempotencyKey: 'TEST-create' },
+          createdTeamReadiness: claude.createdTeamReadiness,
+        },
+      })
+    ).rejects.toThrow('TEST submitted');
+    expect(target.submit).toHaveBeenCalledTimes(1);
+    // Create submits the very draft input the preflight prepared, under the same preparation.
+    expect(vi.mocked(target.submit).mock.calls[0]?.[1]).toEqual(
+      vi.mocked(target.prepare).mock.calls[0]?.[1]
+    );
   });
   it('gives every provider group a request budget up to the readiness epoch so three slow groups outlast the old 100 s clock', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'Date'] });
