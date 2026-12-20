@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const child = spawn(
   process.execPath,
-  [resolve(root, 'scripts/dev-with-runtime.mjs'), '--remoteDebuggingPort', '9222'],
+  [
+    resolve(root, 'scripts/dev-with-runtime.mjs'),
+    '--remoteDebuggingPort',
+    '9222',
+    ...process.argv.slice(2),
+  ],
   {
     cwd: root,
     stdio: 'inherit',

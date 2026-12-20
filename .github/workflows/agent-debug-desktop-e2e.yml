@@ -11,6 +11,8 @@ on:
       - package.json
       - pnpm-lock.yaml
       - src/renderer/index.html
+      - src/renderer/entry.ts
+      - src/types/react-devtools-cdt-mcp.d.ts
       - src/renderer/store/index.ts
       - tools/agent-debug/**
 

@@ -1435,10 +1435,7 @@
       }
     </script>
     <script type="module">
-      if (import.meta.env.DEV && import.meta.env.VITE_AGENT_TEAMS_REACT_DEBUG === '1') {
-        await import('react-devtools-cdt-mcp/register');
-      }
-      await import('./main.tsx');
+      import('./entry.ts');
     </script>
   </body>
 </html>

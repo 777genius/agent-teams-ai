@@ -37,13 +37,13 @@ const isolated = Object.fromEntries(
 );
 await Promise.all(Object.values(isolated).map((dir) => mkdir(dir, { recursive: true })));
 await chmod(isolated.XDG_RUNTIME_DIR, 0o700);
-const runtime = path.join(sandbox, 'deny-runtime.cjs');
+const runtime = path.join(sandbox, 'deny-runtime.sh');
 const runtimeVersion = JSON.parse(
   await readFile(path.join(root, 'runtime.lock.json'), 'utf8')
 ).version;
 await writeFile(
   runtime,
-  `#!${process.execPath}\nif (process.argv.slice(2).join(' ') === '--version') console.log(${JSON.stringify(runtimeVersion)}); else process.exitCode = 77;\n`,
+  `#!/bin/sh\nif [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then printf '%s\\n' '${String(runtimeVersion).replaceAll("'", "'\\''")}'; else exit 77; fi\n`,
   { mode: 0o755 }
 );
 const env: Record<string, string> = {
@@ -58,13 +58,19 @@ const env: Record<string, string> = {
   CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
   CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtime,
 };
-if (process.getuid?.() === 0) env.NO_SANDBOX = '1';
-const app = spawn('pnpm', [reactEnabled ? 'dev:mcp:react' : 'dev:mcp'], {
-  cwd: root,
-  env,
-  detached: true,
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
+// Match the existing desktop E2E launcher on Linux CI, where Chromium's sandbox
+// is unavailable. Regular developer launches keep their normal sandbox settings.
+const noSandbox = process.platform === 'linux' && (process.env.CI || process.getuid?.() === 0);
+const app = spawn(
+  'pnpm',
+  [reactEnabled ? 'dev:mcp:react' : 'dev:mcp', ...(noSandbox ? ['--noSandbox'] : [])],
+  {
+    cwd: root,
+    env,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }
+);
 let output = '';
 let launchError: Error | undefined;
 app.on('error', (error) => {
@@ -75,6 +81,53 @@ for (const stream of [app.stdout, app.stderr])
     output = (output + chunk).slice(-2_000_000);
   });
 const clients: { client: Client; transport: StdioClientTransport }[] = [];
+let cleanupPromise: Promise<void> | undefined;
+function cleanup(): Promise<void> {
+  return (cleanupPromise ??= (async () => {
+    try {
+      if (app.pid) {
+        const group = -app.pid;
+        const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
+          try {
+            process.kill(group, signal);
+            return true;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+            throw error;
+          }
+        };
+        if (signalGroup('SIGTERM')) {
+          for (let i = 0; i < 50 && signalGroup(0); i++) await delay(100);
+          if (signalGroup(0)) {
+            signalGroup('SIGKILL');
+            for (let i = 0; i < 50 && signalGroup(0); i++) await delay(100);
+            if (signalGroup(0)) throw new Error('Owned desktop process group did not exit');
+          }
+        }
+      }
+      for (const { client, transport } of clients.reverse()) {
+        await client.close().catch(() => {});
+        (transport.stderr as Readable | null)?.destroy();
+      }
+    } finally {
+      app.stdout.destroy();
+      app.stderr.destroy();
+      await writeFile(path.join(sandbox, 'desktop.log'), output);
+      console.log(`Disposable smoke artifacts: ${sandbox}`);
+    }
+  })());
+}
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    void cleanup().then(
+      () => process.exit(signal === 'SIGINT' ? 130 : 143),
+      (error: unknown) => {
+        console.error(error);
+        process.exit(1);
+      }
+    );
+  });
+}
 async function waitForPort() {
   const until = Date.now() + 120000;
   while (Date.now() < until) {
@@ -240,35 +293,16 @@ try {
   const beforeSidebar = content(await call(playwright, 'browser_evaluate', sidebar));
   const clicked = await call(stage, 'electron_click', { ref: Number(collapse[1]) });
   assert.equal(clicked.structuredContent?.ok, true, 'Stagewright sidebar click failed');
-  const afterSidebar = content(await call(playwright, 'browser_evaluate', sidebar));
+  let afterSidebar = beforeSidebar;
+  for (let i = 0; i < 50 && afterSidebar === beforeSidebar; i++) {
+    await delay(100);
+    afterSidebar = content(await call(playwright, 'browser_evaluate', sidebar));
+  }
   assert.notEqual(afterSidebar, beforeSidebar, 'Stagewright click did not change sidebar state');
   await call(stage, 'electron_detach');
   console.log(
     `PASS: Playwright click and Zustand, React bridge ${reactEnabled ? 'tree and hooks' : 'disabled'}, Stagewright click (port ${port}).`
   );
 } finally {
-  for (const { client, transport } of clients.reverse()) {
-    await client.close().catch(() => {});
-    (transport.stderr as Readable | null)?.destroy();
-  }
-  if (app.exitCode === null && app.signalCode === null && app.pid) {
-    try {
-      process.kill(-app.pid, 'SIGTERM');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
-    for (let i = 0; i < 50 && app.exitCode === null && app.signalCode === null; i++)
-      await delay(100);
-    if (app.exitCode === null && app.signalCode === null) {
-      try {
-        process.kill(-app.pid, 'SIGKILL');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
-    }
-  }
-  app.stdout.destroy();
-  app.stderr.destroy();
-  await writeFile(path.join(sandbox, 'desktop.log'), output);
-  console.log(`Disposable smoke artifacts: ${sandbox}`);
+  await cleanup();
 }
