@@ -1656,7 +1656,7 @@ for (const fileVersion of [1, 2] as const)
 const CHECKS_PER_STEP_FENCE = 1;
 /** A step joined to its launch attempt reads readiness, then the attempt's activity and launch. */
 const CHECKS_PER_PREPARATION_STEP = 3;
-/** Every Team fence outside a step, including each closing check before claim, checks every load. */
+/** Each closing check before claim (a physical scope) checks every load. */
 const CHECKS_PER_UNSHARED_LOAD = 2;
 
 /** Open, checkpoint and Stop the actual inline-key OpenCode member, then restart the Host: its launch
@@ -1690,7 +1690,9 @@ async function retainedOpenCodeRestore(t: TestContext) {
       reference: checkpoint.value.reference }, { commandId: 'TEST-retained-step-restore' }) as Promise<{ ok: boolean }> };
 }
 
-type RetainedFence = { loads: number; checks: number; step: boolean; commit: boolean; readiness: boolean };
+type RetainedFence = { loads: number; checks: number; step: boolean; commit: boolean; readiness: boolean;
+  /** Record writes, and those a later guarded load of the same fence followed. */ writes: number; writeEpochs: number;
+  pendingWrite: boolean; /** Opened inside a physical scope (withPhysicalOriginalChecks). */ physical: boolean };
 /**
  * Count the guarded record loads and physical capture checks of one retained launch per outermost
  * Team fence (its launch authority), noting whether a preparation step or the Runtime claim commit
@@ -1718,7 +1720,8 @@ function observeRetainedChecks(t: TestContext, retained: string,
     if (fence) return withLaunchAuthority.apply(this, args);
     const stack = new Error().stack ?? '';
     const opened: RetainedFence = fence = { loads: 0, checks: 0, step: inStep(stack), commit: inCommit(stack),
-      readiness: /\bat TeamLaunchOwner\.readModelReadiness \(/u.test(stack) };
+      readiness: /\bat TeamLaunchOwner\.readModelReadiness \(/u.test(stack), writes: 0, writeEpochs: 0,
+      pendingWrite: false, physical: /\bat withPhysicalOriginalChecks \(/u.test(stack) };
     try {
       return withLaunchAuthority.apply(this, args);
     } finally {
@@ -1734,8 +1737,24 @@ function observeRetainedChecks(t: TestContext, retained: string,
     this: { originalGuard?: unknown; path?: unknown }, ...args: unknown[]
   ) {
     // Every guarded load calls the capture guard before and after reading the record.
-    if (fence && this.originalGuard !== undefined && this.path === path) fence.loads++;
+    if (fence && this.originalGuard !== undefined && this.path === path) {
+      fence.loads++;
+      if (fence.pendingWrite) {
+        fence.writeEpochs++;
+        fence.pendingWrite = false;
+      }
+    }
     return load.apply(this, args);
+  });
+  const write = (launchPrototype as unknown as { write(...args: unknown[]): unknown }).write;
+  t.mock.method(launchPrototype as unknown as { write(...args: unknown[]): unknown }, 'write', function (
+    this: { path?: unknown }, ...args: unknown[]
+  ) {
+    if (fence && this.path === path) {
+      fence.writes++;
+      fence.pendingWrite = true;
+    }
+    return write.apply(this, args);
   });
   const assertOriginals = RuntimeTeamCaptures.prototype.assertOriginals;
   t.mock.method(RuntimeTeamCaptures.prototype, 'assertOriginals', function (
@@ -1804,10 +1823,10 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     const { fences, steps } = observed;
     const stepFences = fences.filter(row => row.step && !row.commit), closing = fences.filter(row => row.commit);
     const joined = steps.filter(row => row.attempt).length;
-    const unshared = fences.filter(row => !row.step || row.commit);
+    const unshared = fences.filter(row => !row.step && !row.commit);
     t.diagnostic('retained restore: ' + JSON.stringify({ steps: steps.length, joined, stepFences: stepFences.length,
       closing: closing.map(row => `${row.checks}/${row.loads}`), other: fences.length - stepFences.length - closing.length,
-      unequal: unshared.filter(row => row.checks !== CHECKS_PER_UNSHARED_LOAD * row.loads) }));
+      others: unshared.map(row => `${row.checks}/${row.loads}/${row.writeEpochs}${row.physical ? 'p' : ''}`) }));
     // Loads are seen through a private member; a renamed one must not empty the checks below.
     assert.ok(stepFences.every(row => row.loads > 0) && closing.every(row => row.loads > 0),
       'the guarded loads of the retained launch are observed');
@@ -1826,8 +1845,13 @@ test('a retained OpenCode restore checks captures once per step fence and fully 
     assert.ok(closing.some(row => row.step), 'the retained step ran inside the claim commit');
     assert.ok(closing.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
       'each closing check before claim checks the captures at every load, unshared');
-    assert.ok(unshared.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
-      'no Team fence outside a preparation step shares a capture check');
+    // Every other fence of the retained launch is one original check region
+    // (TeamLaunchComposition.ts): its loads share one physical check, and any launch
+    // record write moves the verification epoch, so the next load checks physically again.
+    assert.ok(unshared.every(row => row.checks === (row.physical ? CHECKS_PER_UNSHARED_LOAD * row.loads
+      : 1 + row.writeEpochs)),
+    'every other Team fence checks once per body and once again after each record write; a physical scope at every load');
+    assert.ok(unshared.some(row => row.writeEpochs > 0), 'a retained launch fence writes its record');
     assert.throws(() => retainedStep!(), (error: unknown) => (error as { code?: unknown }).code === 'hold',
       'a retained step run after the claim holds');
   });

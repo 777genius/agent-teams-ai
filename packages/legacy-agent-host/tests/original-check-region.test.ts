@@ -22,6 +22,7 @@ import {
 } from '../dist/composition/originalCheckRegion.js';
 import { prepareRetainedHostLauncher } from '../dist/composition/prepareRetainedHostLauncher.js';
 import { installRuntimeTeamLaunchMetadata } from '../dist/composition/retainedRuntimeCapture.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 
 /**
@@ -231,6 +232,28 @@ test('a verdict never outlives the file lock hold it was computed under', (t) =>
     });
     assert.equal(launch.counts.originals, 6);
   });
+});
+
+test('a retained launch fence that writes its record checks the captures again after the write', (t) => {
+  // TeamLaunchComposition opens one region per retained launch fence and its callback may write the
+  // record: the actual Team store write must move the epoch, so the next load checks physically.
+  const store = new TeamOwnerStore(lockRoot(t), 'TEST-team');
+  const launch = retainedLaunch();
+  withOriginalCheckRegion(() =>
+    store.fenced(() => {
+      launch.guard();
+      launch.guard();
+      assert.equal(launch.counts.originals, 1, 'loads of one fence body share one check');
+      store.write('TEST-record.json', { ok: true });
+      launch.guard();
+      assert.equal(launch.counts.originals, 2, 'the load after a record write checks physically');
+      launch.failOriginals(true);
+      store.write('TEST-record.json', { ok: false });
+      assert.throws(() => launch.guard(), /TEST-original/);
+      assert.throws(() => launch.guard(), /TEST-original/, 'a refusal is never shared');
+      assert.equal(launch.counts.originals, 4);
+    })
+  );
 });
 
 test('a refusal is never shared and the next call or proof checks physically again', () => {
@@ -476,10 +499,10 @@ test('a release proof region must complete synchronously', async () => {
   assert.equal(launch.counts.originals, 3, 'a reentrant success cannot survive the outer refusal');
 });
 
-// Original check memoization belongs to its two reviewed synchronous checks: the release proof
-// and the OpenCode preparation step. An additional caller or reexport would extend that
-// authority boundary and must fail.
-test('only the release proof and the preparation step open a region, each exactly once', () => {
+// Original check memoization belongs to its three reviewed openers: each Team fence of a retained
+// original launch, the release proof and the OpenCode preparation step. An additional caller or
+// reexport would extend that authority boundary and must fail.
+test('only the release proof, the preparation step and a retained launch fence open a region', () => {
   const root = fileURLToPath(new URL('../src/', import.meta.url));
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.ts'))
@@ -495,6 +518,7 @@ test('only the release proof and the preparation step open a region, each exactl
       .map(({ file }) => file)
       .sort();
   assert.deepEqual(importing('withOriginalCheckRegion'), [
+    'composition/TeamLaunchComposition.ts',
     'composition/prepareRuntimeOpenCodeMember.ts',
     'composition/runtimeControlAuthority.ts',
   ]);
@@ -513,6 +537,7 @@ test('only the release proof and the preparation step open a region, each exactl
       .map((line) => `${file}: ${line.trim()}`)
   );
   assert.deepEqual(references.sort(), [
+    "composition/TeamLaunchComposition.ts: import { withOriginalCheckRegion } from './originalCheckRegion.js';",
     "composition/createRuntimeLifecyclePorts.ts: import { withPhysicalOriginalChecks } from './originalCheckRegion.js';",
     "composition/prepareRetainedHostLauncher.ts: import { withPhysicalOriginalChecks } from './originalCheckRegion.js';",
     "composition/prepareRuntimeOpenCodeMember.ts: import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';",
@@ -532,6 +557,16 @@ test('only the release proof and the preparation step open a region, each exactl
   assert.deepEqual(releaseProof.match(/withOriginalCheckRegion\([^;]*;/gu), [
     'withOriginalCheckRegion(() => row.launch.assertControlOriginal());',
   ]);
+  // Each fence of a retained original launch, and nothing else there, is one region.
+  const launchPorts = read('composition/TeamLaunchComposition.ts');
+  assert.equal(launchPorts.match(/\bwithOriginalCheckRegion\s*\(/gu)?.length, 1);
+  assert.ok(launchPorts.includes('? withOriginalCheckRegion(() => authorizedRead(callback))'));
+  // Only the retained original reopen builds those ports (createNamespace false).
+  assert.deepEqual(launchPorts.match(/\bcapturedLaunchPorts\(options, (?:true|false)\)/gu)?.sort(), [
+    'capturedLaunchPorts(options, false)',
+    'capturedLaunchPorts(options, true)',
+  ]);
+  assert.match(launchPorts, /export function reopenCapturedTeamLaunch\([^]*?capturedLaunchPorts\(options, false\)/u);
   // The OpenCode preparation step opens it once, around its whole synchronous check; the same
   // check for a non-OpenCode member runs physically.
   const preparation = read('composition/prepareRuntimeOpenCodeMember.ts');

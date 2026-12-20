@@ -12,7 +12,12 @@ import { displayVerdict, inDisplayRead } from './displayReadCache.js';
 /**
  * originalCheckRegion.ts scopes the original capture check of a retained launch inside one
  * reviewed synchronous check that loads that launch record several times (see the allow-list
- * test). There are two:
+ * test). There are three:
+ * - each Team fence of a retained original launch (TeamLaunchComposition.ts): its body loads the
+ *   record before, inside and after its callback; every check before or after that fence, the
+ *   closing original guards included, stays physical. A callback there may write the launch
+ *   record: that is safe only because every Team store write moves the epoch
+ *   (TeamOwnerStore.write -> noteOriginalWrite), so the next load checks physically;
  * - the release proof: its custody-only read validates the actual launch record inside its own
  *   Team fence and runs a fresh closing original guard after that fence;
  * - one OpenCode preparation step (assertPreparationCurrent in prepareRuntimeOpenCodeMember.ts):
