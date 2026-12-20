@@ -127,17 +127,48 @@ test('ids of every non-project OpenCode layer keep their definition and key', (t
     writeFileSync(path, jsonc ? `// TEST\n${body.slice(0, -1)},}` : body);
   };
   layer(join(env.HOME!, '.config', 'opencode', 'opencode.json'), ['litellm']);
+  layer(join(env.XDG_CONFIG_HOME!, 'opencode', 'config.json'), ['localai']);
   layer(join(env.XDG_CONFIG_HOME!, 'opencode', 'opencode.jsonc'), ['ollama'], true);
   layer(join(root, 'explicit.json'), ['lmstudio']);
   env.OPENCODE_CONFIG = join(root, 'explicit.json');
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ provider: { vllm: {} } });
-  const ids = ['litellm', 'ollama', 'lmstudio', 'vllm', 'fresh'];
+  const ids = ['litellm', 'localai', 'ollama', 'lmstudio', 'vllm', 'fresh'];
   writeFileSync(
     join(project, 'opencode.json'),
     JSON.stringify({ provider: Object.fromEntries(ids.map((id) => [id, localProvider])) })
   );
   const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
   assert.deepEqual(Object.keys(merged.provider as object), ['fresh']);
+});
+
+test('a layer whose providers cannot be enumerated admits no project provider', (t) => {
+  const cases: Record<string, (env: Record<string, string>) => void> = {
+    'OPENCODE_CONFIG_DIR': (env) => {
+      env.OPENCODE_CONFIG_DIR = join(env.HOME!, 'TEST-config-dir');
+    },
+    'home .opencode': (env) => {
+      mkdirSync(join(env.HOME!, '.opencode'));
+      writeFileSync(join(env.HOME!, '.opencode', 'opencode.jsonc'), '{}');
+    },
+    'legacy toml': (env) => {
+      mkdirSync(join(env.XDG_CONFIG_HOME!, 'opencode'));
+      writeFileSync(join(env.XDG_CONFIG_HOME!, 'opencode', 'config'), 'TEST = 1');
+    },
+    'well-known auth': (env) => {
+      mkdirSync(join(env.XDG_DATA_HOME!, 'opencode'));
+      writeFileSync(
+        join(env.XDG_DATA_HOME!, 'opencode', 'auth.json'),
+        JSON.stringify({ 'https://TEST.example': { type: 'wellknown', key: 'TEST', token: 'TEST-secret' } })
+      );
+    },
+  };
+  for (const [name, arrange] of Object.entries(cases)) {
+    const { project, env } = workspace(t);
+    writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: { fresh: localProvider } }));
+    assert.ok(withProjectOpenCodeProviders({}, { cwd: project, environment: env }).provider, name);
+    arrange(env);
+    assert.deepEqual(withProjectOpenCodeProviders({}, { cwd: project, environment: env }), {}, name);
+  }
 });
 
 test('an unreadable non-project layer admits no project provider', (t) => {

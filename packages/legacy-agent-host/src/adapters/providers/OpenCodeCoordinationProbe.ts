@@ -1,12 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { lstatSync, readdirSync, realpathSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { createOpenCodeV1DriverFactory } from '@agent-teams/provider-implementations/opencode';
 
 import { OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
-import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, openCodeManagedConfigurationPaths } from './OpenCodeConfigurationSource.js';
 import type { PreparedOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import { coordinationAgent, coordinationV1Permissions, selectOpenCodeCoordinationProvider,
   buildOpenCodeCoordinationEnvironment, buildOpenCodeCoordinationConfig } from './nativeLaunchEnvironment.js';
@@ -309,15 +308,7 @@ function captureLocalCoordinationConfiguration(profile: OpenCodeManagementProfil
   const source = captureOpenCodeConfigurationSource(profile, undefined, ownerCurrent);
   const provider = selectOpenCodeCoordinationProvider(selected.provider, input, selected.key);
   if (!provider) return undefined;
-  const system = process.platform === 'win32' ? join(profile.environment.ProgramData || 'C:\\ProgramData', 'opencode')
-    : process.platform === 'darwin' ? '/Library/Application Support/opencode' : '/etc/opencode';
-  const managed = ['opencode.json', 'opencode.jsonc'].map(name => join(system, name));
-  if (process.platform === 'darwin') {
-    let username: string;
-    try { username = userInfo().username || 'user'; } catch { username = 'user'; }
-    managed.push(join('/Library/Managed Preferences', username, 'ai.opencode.managed.plist'),
-      '/Library/Managed Preferences/ai.opencode.managed.plist');
-  }
+  const managed = openCodeManagedConfigurationPaths(profile.environment);
   // Managed configuration loads after inline data; its presence is a concrete inability to isolate.
   const missing = (path: string) => {
     try { lstatSync(path); return false; }

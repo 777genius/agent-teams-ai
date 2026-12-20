@@ -8,6 +8,7 @@ import {
   readSync,
   realpathSync,
 } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'node:path';
 
 import { getNodeValue, parseTree } from 'jsonc-parser';
@@ -84,7 +85,7 @@ function sources(input: Input, scope: 'global' | 'project') {
   const files = [...global.filter((path) => !project.includes(path)), ...project];
   const inline = value('OPENCODE_CONFIG_CONTENT');
   return { files, projectStart: files.length - project.length, inline,
-    rawInline: value('OPENCODE_CONFIG_CONTENT', false) };
+    rawInline: value('OPENCODE_CONFIG_CONTENT', false), home, xdg, configDir: value('OPENCODE_CONFIG_DIR') };
 }
 
 /** Read-only donor paths may contain links; their original mapping belongs to the capture. */
@@ -235,19 +236,53 @@ function merge(base: Config, override: Config): Config {
   );
 }
 
+/** System-managed OpenCode files; they load after inline and project data and cannot be isolated. */
+export function openCodeManagedConfigurationPaths(environment: Readonly<Record<string, string>>): string[] {
+  const system = process.platform === 'win32' ? join(environment.ProgramData || 'C:\\ProgramData', 'opencode')
+    : process.platform === 'darwin' ? '/Library/Application Support/opencode' : '/etc/opencode';
+  const managed = ['opencode.json', 'opencode.jsonc'].map((name) => join(system, name));
+  if (process.platform === 'darwin') {
+    let username: string;
+    try { username = userInfo().username || 'user'; } catch { username = 'user'; }
+    managed.push(join('/Library/Managed Preferences', username, 'ai.opencode.managed.plist'),
+      '/Library/Managed Preferences/ai.opencode.managed.plist');
+  }
+  return managed;
+}
+
+const present = (path: string) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+};
+
 /**
- * Provider ids of every non-project layer OpenCode merges (HOME/XDG files, OPENCODE_CONFIG, inline).
- * A layer that exists but cannot be read or parsed throws, so callers fail closed.
+ * Provider ids of every non-project layer OpenCode merges. HOME/XDG `config.json`/`opencode.json[c]`,
+ * OPENCODE_CONFIG and inline content are read; layers this module cannot read the same way
+ * (OPENCODE_CONFIG_DIR, ~/.opencode, the legacy TOML `config`, managed files) throw when present, so
+ * callers fail closed. Any unreadable or unparsable layer throws too.
  */
 export function nonProjectOpenCodeProviderIds(input: Input): ReadonlySet<string> {
-  const { files, inline } = sources(input, 'global');
+  const { files, inline, home, xdg, configDir } = sources(input, 'global');
+  const roots = [...new Set([join(home!, '.config'), xdg!])].map((root) => resolve(root, 'opencode'));
+  if (
+    configDir ||
+    ['opencode.json', 'opencode.jsonc'].some((name) => present(join(home!, '.opencode', name))) ||
+    roots.some((root) => present(join(root, 'config'))) ||
+    openCodeManagedConfigurationPaths(input.environment).some(present)
+  )
+    invalid();
   const ids = new Set<string>();
   const add = (config: Config) => {
     if (config.provider === undefined) return;
     if (!record(config.provider)) invalid();
     for (const id of Object.keys(config.provider)) ids.add(id);
   };
-  for (const path of files) {
+  for (const path of [...roots.map((root) => join(root, 'config.json')), ...files]) {
     const { bytes } = readSource(path);
     if (bytes !== undefined) add(parse(bytes));
   }

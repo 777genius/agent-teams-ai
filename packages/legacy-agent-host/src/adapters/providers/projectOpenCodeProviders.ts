@@ -71,6 +71,8 @@ const substitution = /[{}$]|%7[bd]|%24/iu;
 const literal = (value: string): boolean =>
   !substitution.test(value) &&
   ![...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f);
+/** A non-project layer whose providers this module cannot enumerate. */
+class UnisolatedLayer extends Error {}
 /** A provider entry this module cannot admit; it is skipped, never fatal for the workspace. */
 class Skip extends Error {}
 function skip(): never {
@@ -169,6 +171,9 @@ function credentialProviderIds(environment: Readonly<Record<string, string>>): S
     invalid();
   }
   if (!isRecord(value)) invalid();
+  // A well-known entry makes OpenCode fetch a remote config layer this module cannot see.
+  if (Object.values(value).some((entry) => isRecord(entry) && entry.type === 'wellknown'))
+    throw new UnisolatedLayer();
   return new Set(Object.keys(value));
 }
 
@@ -222,7 +227,13 @@ export function readProjectOpenCodeProviders(input: {
   } catch {
     return {};
   }
-  const credentials = credentialProviderIds(input.environment);
+  let credentials: Set<string>;
+  try {
+    credentials = credentialProviderIds(input.environment);
+  } catch (error) {
+    if (error instanceof UnisolatedLayer) return {};
+    throw error;
+  }
   const providers: Record<string, ProjectOpenCodeProviderDefinition> = {};
   for (const [id, raw] of entries) {
     if (!PROVIDER_ID.test(id)) continue;
