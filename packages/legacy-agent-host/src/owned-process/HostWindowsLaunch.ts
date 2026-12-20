@@ -1,4 +1,5 @@
 import { createWindowsLaunchRefusalDiagnostic } from './HostWindowsLaunchDiagnostic.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { Writable } from 'node:stream';
@@ -543,7 +544,7 @@ class RemotePending implements PreparedOwnedProcess {
     }
     let current: boolean;
     try {
-      current = this.current();
+      current = withCheckBracket(() => this.current()); // One bracket for the whole guard.
     } catch (error) {
       if (preparing) this.refuse('current-threw', null, checkSite);
       throw error;

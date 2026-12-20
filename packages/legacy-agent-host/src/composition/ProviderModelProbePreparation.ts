@@ -1,4 +1,5 @@
 import { bindPreparedReadinessOrigin, preparedReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import type {
   ProviderProbeProcessSelection,
   PreparedProviderProcessSelection,
@@ -648,10 +649,10 @@ export function prepareProviderNativeProbe(
   if (purpose) throw new ManagementCommandError('invalid');
   if (ports.captureProcessPreparation && !selection) throw new ManagementCommandError('held');
   selection?.assertCurrent();
+  // One check bracket: selection and operation guards share their draft and header checks.
   const current = () => {
     try {
-      selection?.assertCurrent();
-      return isCurrent();
+      return withCheckBracket(() => { selection?.assertCurrent(); return isCurrent(); });
     } catch {
       return false;
     }
