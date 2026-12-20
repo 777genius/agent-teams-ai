@@ -26,6 +26,11 @@ React inspection. If an installation was interrupted and the launcher reports
 an existing `tools/agent-debug/.install-lock`, first ensure no debug-tools
 installation is still running, then remove that lock file and retry.
 
+On Windows, if the launcher reports that it could not stop the desktop process
+tree, its fallback stops only the launcher; its child processes may still be
+running. Stop only the desktop processes you started. The owned-process debug
+smoke has been qualified on macOS and Linux, not Windows.
+
 The launcher starts on port 9222 and reports a different port if it is busy.
 The checked-in Claude Code `.mcp.json` automatically discovers the one active
 `dev:mcp` started from this checkout and verifies its live CDP browser identity.
