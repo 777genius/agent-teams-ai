@@ -147,6 +147,33 @@ describe('original OpenCode account discovery', () => {
     expect(modelCount).toBeLessThan(providerIds.length * 1000);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'starts native OpenCode with an allow-listed environment that never carries provider keys',
+    () => {
+      // Workspace provider definitions are admitted on the premise that no provider key reaches the
+      // native server through its environment. A new variable here needs that premise rechecked.
+      vi.stubEnv('OPENAI_API_KEY', 'TEST-secret-openai');
+      vi.stubEnv('LLAMA_CPP_API_KEY', 'TEST-secret-local');
+      const environment = openCodeHostEnvironment({
+        home: join(root, 'home'),
+        tmp: root,
+        path: '/usr/bin:/bin',
+        providerIds: [],
+        providers: {},
+        configHome: join(root, 'host-config'),
+        npmCache: join(root, 'host-npm'),
+      });
+      expect(Object.keys(environment).sort()).toEqual(
+        [
+          'HOME', 'TMPDIR', 'PATH', 'SHELL', 'NO_COLOR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+          'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'npm_config_cache', 'OPENCODE_DISABLE_PROJECT_CONFIG',
+          'OPENCODE_DISABLE_AUTOUPDATE', 'OPENCODE_DISABLE_SHARE', 'OPENCODE_CONFIG_CONTENT',
+        ].sort()
+      );
+      expect(JSON.stringify(environment)).not.toContain('TEST-secret');
+    }
+  );
+
   it('retains cached public routes when the remote catalog is unavailable', async () => {
     write(join(root, 'managed', 'opencode', 'auth.json'), {
       kimi: { type: 'api', key: 'TEST-kimi' },

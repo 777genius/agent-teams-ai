@@ -141,9 +141,16 @@ test('config substitutions are refused in every admitted string, also percent-en
   const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
   assert.deepEqual(Object.keys(merged.provider as object), ['clean']);
   assert.equal(
-    ((merged.provider as Record<string, { options: { baseURL: string } }>).clean).options.baseURL,
+    (merged.provider as Record<string, { options: { baseURL: string } }>).clean?.options.baseURL,
     'http://127.0.0.1:1/v1'
   );
+});
+
+test('a custom id with an environment credential is refused rather than given that key', (t) => {
+  const { project, env } = workspace(t);
+  env.MY_LOCAL_API_KEY = 'TEST-secret-env-key';
+  writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: { 'my.local': localProvider } }));
+  assert.deepEqual(withProjectOpenCodeProviders({}, { cwd: project, environment: env }), {});
 });
 
 test('a linked project configuration is refused instead of followed outside the workspace', (t) => {

@@ -25,8 +25,8 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
  * Ids a project may never define: the Host-owned free provider and the OpenCode catalog (models.dev)
  * providers that carry their own credential routes. The Host has no complete catalog snapshot, so this
  * list is explicit; the decisive guard against credential reuse is that an id with a stored credential
- * is refused as well (see credentialProviderIds) and that the Host starts OpenCode with a minimal
- * environment (HOME, TMPDIR, PATH, SHELL, XDG and OPENCODE_* flags only, no provider keys).
+ * or an environment variable for that id is refused as well, and the Host starts OpenCode with an
+ * allow-listed environment without provider keys.
  */
 export const RESERVED_PROVIDER_IDS: ReadonlySet<string> = new Set([
   'opencode', 'opencode-go', 'anthropic', 'openai', 'azure', 'azure-cognitive-services', 'google',
@@ -162,6 +162,16 @@ function credentialProviderIds(environment: Readonly<Record<string, string>>): S
   return new Set(Object.keys(value));
 }
 
+/**
+ * Native providers read keys such as LLAMA_CPP_API_KEY from the environment by provider id. The Host
+ * starts OpenCode with an allow-listed environment (pinned by a Desktop test); this second check keeps
+ * a project from claiming any id that still has such a variable in the captured launch environment.
+ */
+function hasEnvironmentCredential(environment: Readonly<Record<string, string>>, id: string): boolean {
+  const prefix = id.toUpperCase().replace(/[^A-Z0-9]/gu, '_') + '_';
+  return Object.keys(environment).some((key) => key.toUpperCase().startsWith(prefix));
+}
+
 /** Public provider definitions of the captured workspace, keyed by provider id. */
 export function readProjectOpenCodeProviders(input: {
   cwd: string;
@@ -192,7 +202,8 @@ export function readProjectOpenCodeProviders(input: {
     if (
       RESERVED_PROVIDER_IDS.has(id) ||
       input.defined.has(id) ||
-      credentials.has(id)
+      credentials.has(id) ||
+      hasEnvironmentCredential(input.environment, id)
     )
       continue;
     const admitted = definition(raw);
