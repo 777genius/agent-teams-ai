@@ -9,6 +9,7 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { drainMcpStderr } from './mcp-stderr.mts';
 import { signalOwnedSupervisorChild, stopOwnedSupervisor } from './supervisor-client.mts';
 
 if (process.platform === 'win32')
@@ -171,6 +172,7 @@ async function connect(
     env: { ...env, AGENT_TEAMS_DEBUG_PORT: port },
     stderr: 'pipe',
   });
+  drainMcpStderr(transport);
   clients.push({ client, transport });
   await client.connect(transport);
   return client;
