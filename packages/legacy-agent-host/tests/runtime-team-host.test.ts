@@ -179,7 +179,9 @@ test('human member native replies survive original and restored cold conversatio
       nativeOptions: _options, ...common } = member;
     selected.runtime!.members[0] = { ...common, provider: 'codex', protocolRevision: '0.162.0',
       environment: { ...common.environment, CODEX_HOME: common.cwd },
-      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
+      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' },
+      // The restored member's launch clock starts at Restore; the 1s fixture default expires on a loaded runner.
+      limits: { ...common.limits, timeoutMs: 300_000 } };
   } });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
   const proofResults: (boolean | null)[] = [], observedOwners: TeamOwner[] = [];
@@ -4034,12 +4036,18 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+/**
+ * Waits on real file and child-process work, so the bound is wall time rather than event-loop
+ * turns: on a loaded runner a fixed turn count expires before the same I/O has completed.
+ * `hrtime` is not faked by the Date-only mock timers some tests enable.
+ */
+const EVENTUALLY_TIMEOUT_NS = 60_000_000_000n;
 async function eventually(check: () => boolean, message: string): Promise<void> {
-  for (let count = 0; count < 200; count++) {
-    if (check()) return;
+  const started = process.hrtime.bigint();
+  while (!check()) {
+    if (process.hrtime.bigint() - started > EVENTUALLY_TIMEOUT_NS) assert.fail(message);
     await tick();
   }
-  assert.fail(message);
 }
 
 /** Controlled native boundary only: Team, Runtime, HTTP MCP and NDJSON are real. */
