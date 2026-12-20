@@ -1,6 +1,7 @@
 import { captureRuntimeAccountTemplateView, selectedRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { realpathSync, statSync } from 'node:fs';
 import { digest, effectId } from '../team/identity.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 
 import { teamRosterRevision } from '../team/rosterSchema.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
@@ -331,7 +332,9 @@ export function captureCreateTeamDraftOriginal(
     lost = false;
   let assertPreparationCurrent: (() => void) | undefined,
     started = false;
-  const stable = () => {
+  // Each guard call is one verification pass: identical nested checks of the same originals
+  // (Header, account view, sources) observe once per call and nothing is shared across calls.
+  const stable = () => withVerificationPass(() => {
     if (lost) return held();
     try {
       assertCurrent();
@@ -369,13 +372,13 @@ export function captureCreateTeamDraftOriginal(
       lost = true;
       throw error;
     }
-  };
-  const preparing = () => {
+  });
+  const preparing = () => withVerificationPass(() => {
     assertPreparationCurrent?.();
     stable();
     for (const row of selected) row.original?.assertCurrent();
     assertPreparationCurrent?.();
-  };
+  });
   let qualifiedProfiles:
     | { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[]
     | undefined;
@@ -547,10 +550,10 @@ export function captureCreateTeamDraftOriginal(
       )
     )
       held();
-    const materialCurrent = () => {
+    const materialCurrent = () => withVerificationPass(() => {
       seed.assertCurrent();
       if (!managementValuesEqual(material, readMaterial(seed.fingerprint))) held();
-    };
+    });
     const proofs: { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [];
     for (const recipe of material.recipes) {
       const proof = await PreparedRuntimeProfileIdentity.prepare({
@@ -588,7 +591,7 @@ export function captureCreateTeamDraftOriginal(
       prepared
     );
     const originalSource = structuredClone(captured);
-    const current = (): void => {
+    const current = (): void => withVerificationPass(() => {
       if (lost) return held();
       try {
         materialCurrent();
@@ -612,7 +615,7 @@ export function captureCreateTeamDraftOriginal(
         lost = true;
         throw error;
       }
-    };
+    });
     const preparedProfiles: { recipe: RuntimeMemberProfile; profile: ProviderManagementProfile }[] =
       [];
     const selections = [];
