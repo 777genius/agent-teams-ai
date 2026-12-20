@@ -732,6 +732,36 @@ describe('saved custom Team project navigation', () => {
     expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(originalPath);
   });
 
+  it('registers a verified history project that differs from the saved project', async () => {
+    const store = savedNavigationStore();
+    store.setState({
+      teamByName: {
+        builders: {
+          ...store.getState().teamByName.builders,
+          projectPath: '/TEST/saved-project',
+          projectHistoryContexts: [
+            { executionTeamName: 'builders-b', projectPath: '/TEST/new-project' },
+          ],
+        },
+      },
+    });
+    apiMock.getRepositoryGroups.mockResolvedValue([
+      repositoryGroup('new-project', '/TEST/new-project'),
+    ]);
+    store.getState().openTeamTab('builders', '/TEST/new-project');
+    await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('new-project-worktree'));
+    expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(
+      '/TEST/new-project'
+    );
+  });
+
+  it('does not register a project the team has no history in', () => {
+    const store = savedNavigationStore();
+    store.getState().openTeamTab('builders', '/TEST/unrelated');
+    expect(apiMock.config.addCustomProjectPath).not.toHaveBeenCalled();
+    expect(store.getState().getAllPaneTabs()).toHaveLength(0);
+  });
+
   it('reads a cold catalog first and registers once only after its published miss', async () => {
     const store = savedNavigationStore();
     store.setState({ repositoryGroupsInitialized: false });

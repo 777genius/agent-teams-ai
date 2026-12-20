@@ -11,6 +11,7 @@ import {
 import { getSessionResetState, getWorktreeNavigationState } from '../utils/stateResetHelpers';
 
 import type { AppState } from '../types';
+import type { TeamSummary } from '@shared/types';
 import type { StoreApi } from 'zustand';
 
 interface ProjectMatch {
@@ -91,6 +92,26 @@ function openOrdinaryTeamTab(state: AppState, teamName: string): void {
   }
 }
 
+/**
+ * The team's own saved or verified history paths. Only these may be added to the project
+ * catalog: a team can run in a project that has no Claude session folder (for example a
+ * Codex-only run), so the catalog may not list it yet.
+ */
+function teamKnownProjectPath(
+  team: Pick<TeamSummary, 'projectPath' | 'projectHistoryContexts' | 'projectPathHistory'>,
+  path: string
+): string | undefined {
+  const candidates = [
+    team.projectPath,
+    ...(team.projectHistoryContexts ?? []).map((context) => context.projectPath),
+    ...(team.projectPathHistory ?? []),
+  ];
+  return candidates.find(
+    (candidate): candidate is string =>
+      typeof candidate === 'string' && normalizePath(candidate) === path
+  );
+}
+
 /** Initialize a cold project catalog only for an explicit logical Team navigation. */
 export function createOpenTeamTabAction(
   set: StoreApi<AppState>['setState'],
@@ -151,14 +172,13 @@ export function createOpenTeamTabAction(
       openOrdinaryTeamTab(state, teamName);
       return;
     }
-    const savedPath = target.projectPath;
+    const savedPath = teamKnownProjectPath(target, path);
     const canRegister =
       state.activeContextId === 'local' &&
       target.deletedAt === undefined &&
       !state.teamsError &&
       !isTeamReadUnavailable(state.teamsUnavailable, target) &&
-      typeof savedPath === 'string' &&
-      normalizePath(savedPath) === path;
+      savedPath !== undefined;
     const focus = focusedNavigation(state);
     if (
       !focus ||
@@ -194,7 +214,8 @@ export function createOpenTeamTabAction(
         currentTarget.ownerResourceRef === ownerResourceRef &&
         currentTarget.deletedAt === deletedAt &&
         (!canRegister ||
-          (currentTarget.projectPath === savedPath &&
+          (savedPath !== undefined &&
+            teamKnownProjectPath(currentTarget, path) === savedPath &&
             !current.teamsError &&
             !isTeamReadUnavailable(current.teamsUnavailable, currentTarget))) &&
         sameValues(focus, focusedNavigation(current)) &&

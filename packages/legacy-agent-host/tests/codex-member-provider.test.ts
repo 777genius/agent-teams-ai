@@ -607,6 +607,23 @@ test('Codex observation ends when the app-server process exits without a native 
   }
 });
 
+test('Codex observation ends when the process exits but its stdout pipe stays open', { timeout: 5000 }, async () => {
+  const f = fixture();
+  const { driver } = await f.provider.factory.open(f.context.request);
+  const observing = (async () => {
+    for await (const _event of driver.observe()) void _event;
+  })();
+  try {
+    assert.ok((await driver.checkReadiness()).ok);
+    // kill -9 with another process still holding the pipe: exit arrives, EOF does not.
+    f.child.emit('exit', null, 'SIGKILL');
+    await observing;
+    assert.equal((await driver.checkReadiness()).ok, false);
+  } finally {
+    await driver.close();
+  }
+});
+
 for (const scenario of ['missingTools', 'failInitialize', 'checkpoint'] as const) {
   test(
     `Codex ${scenario} setup failure cleans captured handles before throwing`,

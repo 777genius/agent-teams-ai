@@ -1,14 +1,27 @@
 import type { ObservableNativeProcess } from '../../owned-process/processFacade.js';
 import type { CodexAppServerTransport } from '@agent-teams/provider-implementations/codex';
 
+const EXIT_OUTPUT_GRACE_MS = 1_000;
+
 /** Byte IO only; do not parse, correlate, inspect or dispatch native frames here. */
 export function codexByteTransport(
-  child: Pick<ObservableNativeProcess, 'stdin' | 'stdout'>,
-  /** Called when stdout ends on its own (process exit), not when the reader aborts it. */
+  child: Pick<ObservableNativeProcess, 'stdin' | 'stdout' | 'once'>,
+  /** Called once when the process is gone: stdout ended on its own, or the process exited. */
   onEnded?: () => void
 ): CodexAppServerTransport {
   // Writes report errors through their callback; a late pipe error must not crash the Host.
   child.stdin.on('error', () => {});
+  let ended = false;
+  const end = (): void => {
+    if (ended) return;
+    ended = true;
+    onEnded?.();
+  };
+  // A killed process may leave stdout open (an inherited pipe held by another process),
+  // so EOF alone is not a reliable signal. Give buffered output a moment, then end.
+  child.once('exit', () => {
+    setTimeout(end, EXIT_OUTPUT_GRACE_MS).unref();
+  });
   return {
     async *read(signal) {
       const abort = () => {
@@ -22,7 +35,7 @@ export function codexByteTransport(
           signal.throwIfAborted();
           yield Buffer.from(chunk as Uint8Array);
         }
-        if (!signal.aborted) onEnded?.();
+        if (!signal.aborted) end();
       } finally {
         signal.removeEventListener('abort', abort);
       }
