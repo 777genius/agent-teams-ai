@@ -2745,7 +2745,7 @@ test(`Stop during an unfinished turn relaunches only after confirmed cleanup: ${
   if (cleanup === 'unknown') {
     assert.equal(stopped.custody, 'unknown');
     assert.deepEqual(await capture('TEST-capture-relaunch', 'TEST-source-roster'),
-      { ok: false, code: 'hold', outcome: 'unknown' },
+      { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' },
       'a process that may still write keeps its member held');
     assert.equal(f.opens(), 1);
     return;
