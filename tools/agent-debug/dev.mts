@@ -3,31 +3,57 @@
 import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publishConnection } from './connection.mts';
 import { stopOwnedSupervisor } from './supervisor-client.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const noReact = process.argv[2] === '--no-react';
 const child = spawn(
   process.execPath,
   [
     resolve(
       root,
       process.platform === 'win32'
-        ? 'scripts/dev-with-runtime.mjs'
+        ? 'tools/agent-debug/bootstrap.mts'
         : 'tools/agent-debug/group-supervisor.mts'
     ),
     ...(process.platform === 'win32' ? [] : ['dev']),
     '--remoteDebuggingPort',
     '9222',
-    ...process.argv.slice(2),
+    ...process.argv.slice(noReact ? 3 : 2),
   ],
   {
     cwd: root,
-    stdio: process.platform === 'win32' ? 'inherit' : ['inherit', 'inherit', 'inherit', 'ipc'],
+    stdio:
+      process.platform === 'win32'
+        ? ['inherit', 'pipe', 'pipe']
+        : ['inherit', 'pipe', 'pipe', 'ipc'],
     // The live supervisor is the sole process that signals its own group.
     detached: process.platform !== 'win32',
-    env: { ...process.env, VITE_AGENT_TEAMS_REACT_DEBUG: '1' },
+    env: { ...process.env, VITE_AGENT_TEAMS_REACT_DEBUG: noReact ? '0' : '1' },
   }
 );
+let connection: Promise<(() => Promise<void>) | undefined> | undefined;
+for (const [stream, destination] of [
+  [child.stdout, process.stdout],
+  [child.stderr, process.stderr],
+] as const) {
+  if (!stream) continue;
+  stream.pipe(destination, { end: false });
+  let tail = '';
+  stream.on('data', (chunk: Buffer) => {
+    if (connection) return;
+    tail = (tail + chunk.toString()).slice(-4096);
+    const endpoint = tail.match(
+      /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\da-f-]{36})/i
+    )?.[1];
+    if (!endpoint) return;
+    connection = publishConnection(root, endpoint).catch((error: unknown) => {
+      console.error(`Could not register the dev:mcp endpoint: ${String(error)}`);
+      return undefined;
+    });
+  });
+}
 let stopping = false;
 async function stop(signal: 'SIGHUP' | 'SIGINT' | 'SIGTERM'): Promise<void> {
   if (stopping) return;
@@ -76,4 +102,13 @@ child.on('error', (error) => {
 });
 child.on('exit', (code, signal) => {
   if (!stopping) process.exitCode = code ?? (signal ? 1 : 0);
+});
+// Wait for both output pipes to drain before removing their published endpoint.
+child.on('close', () => {
+  void connection
+    ?.then((cleanup) => cleanup?.())
+    .catch((error: unknown) => {
+      console.error(`Could not remove the dev:mcp endpoint: ${String(error)}`);
+      process.exitCode = 1;
+    });
 });

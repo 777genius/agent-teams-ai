@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { discoverConnection } from './connection.mts';
 import { requireDebugNode } from './runtime.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -15,7 +16,24 @@ try {
   process.exit(2);
 }
 const kind = process.argv[2];
-const rawPort = process.env.AGENT_TEAMS_DEBUG_PORT;
+let rawPort = process.env.AGENT_TEAMS_DEBUG_PORT;
+if (rawPort === undefined) {
+  try {
+    // Registration follows the Electron startup message asynchronously.
+    for (let attempt = 0; attempt < 30; attempt++) {
+      try {
+        rawPort = await discoverConnection(root);
+        break;
+      } catch (error) {
+        if (attempt === 29 || !String(error).includes('No active dev:mcp window')) throw error;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    }
+  } catch (error) {
+    console.error(String(error));
+    process.exit(2);
+  }
+}
 const port = Number(rawPort);
 if (!rawPort || !/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65535) {
   console.error(

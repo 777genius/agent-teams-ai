@@ -18,12 +18,12 @@ if (role !== 'dev' && role !== 'smoke' && role !== 'smoke-direct' && role !== 'f
   throw new Error('Unknown supervisor role');
 if (role === 'fixture' && process.env.AGENT_TEAMS_SUPERVISOR_TEST !== '1')
   throw new Error('Supervisor fixture is test-only');
-if (role === 'smoke' && !['dev:mcp', 'dev:mcp:react'].includes(args[0] ?? ''))
+if (role === 'smoke' && !['dev:mcp', 'dev:mcp:plain'].includes(args[0] ?? ''))
   throw new Error('Unknown desktop command');
 const command = role === 'smoke' ? 'pnpm' : process.execPath;
 const commandArgs =
   role === 'dev'
-    ? [resolve(root, 'scripts/dev-with-runtime.mjs'), ...args]
+    ? [resolve(root, 'tools/agent-debug/bootstrap.mts'), ...args]
     : role === 'smoke-direct'
       ? [resolve(root, 'tools/agent-debug/dev.mts'), ...args]
       : role === 'fixture'

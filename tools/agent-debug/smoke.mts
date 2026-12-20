@@ -80,7 +80,7 @@ const app = spawn(
   [
     path.join(root, 'tools/agent-debug/group-supervisor.mts'),
     launcherSignal ? 'smoke-direct' : 'smoke',
-    ...(launcherSignal ? [] : [reactEnabled ? 'dev:mcp:react' : 'dev:mcp']),
+    ...(launcherSignal ? [] : [reactEnabled ? 'dev:mcp' : 'dev:mcp:plain']),
     ...(noSandbox ? ['--noSandbox'] : []),
   ],
   {
@@ -161,15 +161,12 @@ async function waitForPort() {
   }
   throw new Error('Timed out waiting for the owned desktop CDP port');
 }
-async function connect(
-  kind: 'playwright' | 'chrome' | 'stagewright',
-  port: string
-): Promise<Client> {
+async function connect(kind: 'playwright' | 'chrome' | 'stagewright'): Promise<Client> {
   const client = new Client({ name: 'agent-teams-debug-smoke', version: '1.0.0' });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [path.join(root, 'tools/agent-debug/mcp.mts'), kind],
-    env: { ...env, AGENT_TEAMS_DEBUG_PORT: port },
+    env,
     stderr: 'pipe',
   });
   drainMcpStderr(transport);
@@ -232,7 +229,7 @@ async function verifyLauncherInterrupt(port: string, signal: 'SIGTERM' | 'SIGHUP
 }
 try {
   const port = await waitForPort();
-  const playwright = await connect('playwright', port);
+  const playwright = await connect('playwright');
   let state;
   for (let i = 0; i < 60; i++) {
     try {
@@ -277,7 +274,7 @@ try {
   await call(playwright, 'browser_click', { target: button[2], element: button[1] });
   const afterTab = content(await call(playwright, 'browser_evaluate', activeTab));
   assert.notEqual(afterTab, beforeTab, 'New-tab click did not change the active tab');
-  const chrome = await connect('chrome', port);
+  const chrome = await connect('chrome');
   const pages = await call(chrome, 'list_pages');
   const pageText = content(pages);
   const pageId = Number(
@@ -320,7 +317,7 @@ try {
       'React bridge unexpectedly active'
     );
   }
-  const stage = await connect('stagewright', port);
+  const stage = await connect('stagewright');
   const attached = await call(stage, 'electron_attach', { port: Number(port) });
   assert.equal(attached.structuredContent?.ok, true, 'Stagewright attach failed');
   const stageSnapshot = await call(stage, 'electron_snapshot', { format: 'text', maxEntries: 100 });
@@ -359,3 +356,12 @@ try {
   await cleanup();
 }
 assertNoProductMcpServer();
+const sessionRoot = path.join(isolated.HOME, '.agent-teams', 'debug-sessions');
+const sessionDirectories = await readdir(sessionRoot).catch((error: NodeJS.ErrnoException) => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+});
+for (const directory of sessionDirectories) {
+  const remaining = await readdir(path.join(sessionRoot, directory));
+  assert(!remaining.some((name) => name.endsWith('.json')), 'Owned CDP session was not removed');
+}

@@ -26,7 +26,7 @@ Default local run target:
 
 - Use the desktop Electron app: `pnpm dev`
 - For automated interactive or visual UI verification, use `pnpm dev:mcp` instead of `pnpm dev`. It exposes the Electron renderer over local CDP, starting at port `9222` and choosing a free port if needed; attach to the actual port reported by the owned process.
-- For agent-friendly Playwright, React inspection and Stagewright setup, see [tools/agent-debug/README.md](tools/agent-debug/README.md). `pnpm dev:mcp:react` enables the experimental React bridge for the development renderer; use the actual port reported by the owned process.
+- For agent-friendly Playwright, React inspection and Stagewright setup, see [tools/agent-debug/README.md](tools/agent-debug/README.md). `pnpm dev:mcp` installs the pinned optional tools on first use and enables the experimental React bridge for the development renderer; use the actual port reported by the owned process.
 - Do not use Computer Use or open the native folder picker during automated dev UI checks. Stage only sandbox/test state through app test APIs or fixtures, then drive and inspect the Electron renderer exclusively through the `dev:mcp` CDP endpoint.
 - Do not start the browser/web dev mode for normal development or smoke checks. The browser path is limited and lacks the full desktop runtime, IPC, terminal, provider auth, and team lifecycle behavior.
 - When documenting or recommending startup commands, point contributors to the desktop app unless a task explicitly asks for browser-mode internals.

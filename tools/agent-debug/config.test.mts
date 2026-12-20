@@ -64,6 +64,14 @@ test('Codex output includes valid server sections with the selected port', () =>
   }
   assert.equal((result.stdout.match(/AGENT_TEAMS_DEBUG_PORT = "9321"/g) ?? []).length, 3);
 });
+test('automatic Codex configuration omits a fixed port', () => {
+  const result = spawnSync(process.execPath, [config, '--auto', '--codex'], { encoding: 'utf8' });
+  assert.equal(result.status, 0);
+  for (const kind of ['playwright', 'chrome', 'stagewright']) {
+    assert.match(result.stdout, new RegExp(`\\[mcp_servers\\.agent_teams_${kind}\\]`));
+  }
+  assert.doesNotMatch(result.stdout, /AGENT_TEAMS_DEBUG_PORT/);
+});
 test('checked-in Claude configuration points to the local launcher', () => {
   const projectConfig = JSON.parse(
     readFileSync(new URL('../../.mcp.json', import.meta.url), 'utf8')

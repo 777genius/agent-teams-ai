@@ -561,7 +561,7 @@ local packaging.
 | Command                       | Description                                                                  |
 | ----------------------------- | ---------------------------------------------------------------------------- |
 | `pnpm dev`                    | Desktop app development with hot reload                                      |
-| `pnpm dev:mcp`                | Desktop app development with hot reload and local CDP debugging on port 9222 |
+| `pnpm dev:mcp`                | Desktop app with local CDP, React inspection and automatic agent debug tools setup |
 | `pnpm build`                  | Production build                                                             |
 | `pnpm typecheck`              | TypeScript type checking                                                     |
 | `pnpm lint`                   | Lint (no auto-fix)                                                           |

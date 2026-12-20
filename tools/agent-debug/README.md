@@ -10,49 +10,54 @@ never open a real project for those actions.
 
 The app supports Node 24 and Node 26, but these optional tools require Node
 26.15.1 or newer in the 26.x line. They have an independent lockfile so their
-runtime requirements do not alter the app's Node 24 support. From this directory:
+runtime requirements do not alter the app's Node 24 support. After the app's
+usual `pnpm install`, start the desktop from the repository root:
 
 ```sh
-npm ci
+pnpm dev:mcp
 ```
 
-Start the desktop from the repository root. To enable experimental React
-inspection for this development process only:
-
-```sh
-pnpm dev:mcp:react
-```
+On first use, the launcher installs the pinned debug tools automatically. It
+reinstalls them when their lockfile, Node version, platform or architecture
+changes, or when an expected tool is missing. No separate install command is
+needed. The experimental React bridge is enabled for this development process.
+`pnpm dev:mcp:react` remains an alias; use `pnpm dev:mcp:plain` to start without
+React inspection. If an installation was interrupted and the launcher reports
+an existing `tools/agent-debug/.install-lock`, first ensure no debug-tools
+installation is still running, then remove that lock file and retry.
 
 The launcher starts on port 9222 and reports a different port if it is busy.
-Read the actual `DevTools listening` URL and verify it belongs to the instance
-you started. Never guess which of several windows or profiles a port controls.
-The checked-in Claude Code `.mcp.json` inherits `AGENT_TEAMS_DEBUG_PORT` from
-the agent process. Set it to the verified port before starting the agent; an
-unset port fails closed. For clients that cannot pass an environment variable,
-or for other clients, run
-the following using the actual port and copy the generated `mcpServers` entries
-into the agent client's project-local MCP configuration:
+The checked-in Claude Code `.mcp.json` automatically discovers the one active
+`dev:mcp` started from this checkout and verifies its live CDP browser identity.
+Start the desktop before starting the agent. If more than one desktop is active,
+set `AGENT_TEAMS_DEBUG_PORT` to the intended, verified port before starting the
+agent. Never guess which window a port controls. The port is printed in the
+`DevTools listening` URL and is also needed by Stagewright's `electron_attach`.
+
+For another MCP client, generate project-local configuration with discovery:
 
 ```sh
-node tools/agent-debug/config.mts 9222
+node tools/agent-debug/config.mts --auto
 ```
 
-For a shell-launched agent, set `AGENT_TEAMS_DEBUG_PORT` in its environment to
-the actual port first (for example, `export AGENT_TEAMS_DEBUG_PORT=9223`).
+To select a particular window, use the actual port instead of `--auto`, or set
+`AGENT_TEAMS_DEBUG_PORT` in the agent's environment (for example, `9223`).
 
 For Codex, generate TOML instead and add the relevant sections to the client's
 project-local `.codex/config.toml`:
 
 ```sh
-node tools/agent-debug/config.mts 9222 --codex
+node tools/agent-debug/config.mts --auto --codex
 ```
 
 The generated entries use the current absolute Node executable and checkout
-path. Regenerate after moving the checkout or changing Node. A client must have
-access to that executable, the local port and the tools installation; host-only
-configuration does not grant access to isolated or remote agents. Restart the
-client after changing its MCP configuration. Configure only the servers needed
-for the task to avoid unnecessary tool context.
+path. Regenerate after moving the checkout or changing Node. Automatic discovery
+requires the agent and launcher to use the same home directory and checkout; a
+remote or isolated agent may instead need the verified explicit port. A client
+must have access to that executable, the local port and the tools installation;
+host-only configuration does not grant access to isolated or remote agents.
+Restart the client after changing its MCP configuration. Configure only the
+servers needed for the task to avoid unnecessary tool context.
 
 ## Workflow
 
@@ -64,7 +69,7 @@ for the task to avoid unnecessary tool context.
   DOM and performance tools. With the React flag, call
   `list_3p_developer_tools` and `execute_3p_developer_tool` to inspect the
   React tree, props, hooks and profiling. The React bridge is experimental and
-  is not loaded for production builds or normal dev launches.
+  is not loaded for production builds or ordinary `pnpm dev` launches.
 - Stagewright: call `electron_attach` with the **same verified port**, then
   `electron_snapshot`; detach when done. Its CDP attach is renderer-only: main
   eval and the IPC plugin need a different supported transport and explicit
@@ -86,7 +91,8 @@ an attached client should disconnect, not stop an app it did not launch.
 checks all three MCP transports and the optional React bridge. It does not
 start agent teams or use a native file picker. The app's separate internal MCP
 HTTP server is disabled in this disposable smoke and is not tested here. It requires the app and debug
-tool dependencies already installed. Run `node tools/agent-debug/smoke.mts --no-react`
+tool dependencies already installed (run `pnpm debug:tools:install` before the
+smoke when starting from a fresh checkout). Run `node tools/agent-debug/smoke.mts --no-react`
 separately to check the ordinary dev launcher without the bridge.
 Run `node tools/agent-debug/smoke.mts --interrupt-launcher` to verify that a
 signal sent only to the React launcher closes its owned desktop and CDP port.
