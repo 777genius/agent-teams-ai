@@ -37,6 +37,7 @@ import {
 import type { MemberEntry } from './MemberEntry.js';
 import type { RuntimeMemberProfile, RuntimeProfile } from './runtimeProfile.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import type { RuntimeTeamCoordinator } from './RuntimeTeamCoordinator.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
@@ -271,7 +272,7 @@ function captureTeamModelProbeRaw(options: {
   const assertSelection = () => {
     if (lost) throw new TeamLaunchError('conflict', 'probe-selection');
     try {
-      checkSelection();
+      withCheckBracket(checkSelection); // One check bracket for the whole selection check.
     } catch (error) {
       lost = true;
       throw error;

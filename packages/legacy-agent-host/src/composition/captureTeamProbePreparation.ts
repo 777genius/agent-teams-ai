@@ -29,6 +29,7 @@ import type { TeamModelProbeSelection } from './teamLaunchModelProbe.js';
 import { captureRecipeLauncherSourceSelection } from './captureRuntimeProcessOrigin.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 import { savedModelProjectPath } from './savedTeamModelProject.js';
+import { bracketedCheck, withCheckBracket } from '../adapters/fs/verificationPass.js';
 
 export {
   V1_NATIVE_MODEL_PROBE_PREFIX,
@@ -162,7 +163,9 @@ export async function prepareSavedTeamModelSource(
   let header: CapturedHostFingerprintIdentity | undefined = undefined;
   let templates: PreparedRuntimeRecipeTemplates | undefined;
   let lost = false;
-  const material = () => {
+  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+  const material = () => bracketedCheck(material, checkMaterial), stable = () => bracketedCheck(stable, checkStable);
+  const checkMaterial = () => {
     if (lost) held();
     try {
       (options.assertOriginal ?? options.assertCurrent)();
@@ -196,7 +199,7 @@ export async function prepareSavedTeamModelSource(
       throw error;
     }
   };
-  const stable = () => {
+  const checkStable = () => {
     if (lost) held();
     try {
       if (!managementValuesEqual(observeSavedSelection(options, precedingAuthority), observed))
@@ -207,13 +210,15 @@ export async function prepareSavedTeamModelSource(
       throw error;
     }
   };
-  const preparing = () => {
-    options.assertCurrent();
-    options.assertPreparationCurrent?.();
-    stable();
-    for (const row of selected) row.original?.assertCurrent();
-    stable();
-  };
+  // One check bracket for the whole preparation guard.
+  const preparing = () =>
+    withCheckBracket(() => {
+      options.assertCurrent();
+      options.assertPreparationCurrent?.();
+      stable();
+      for (const row of selected) row.original?.assertCurrent();
+      stable();
+    });
   let qualified: (() => void) | undefined = undefined;
   for (const row of selected)
     row.launcherSource = captureRecipeLauncherSourceSelection({
@@ -369,8 +374,9 @@ export async function prepareSavedTeamModelSource(
     try {
       fresh = capture(bracketedSources);
     } finally {
-      // Also after a refused member: a changed material is still recorded as a sticky loss.
-      material();
+      // Also after a refused member: a changed material is still recorded as a sticky loss, so
+      // this closing check is always in full, even inside a check bracket.
+      checkMaterial();
     }
     if (
       !managementValuesEqual(fresh.source, captured) ||

@@ -7,6 +7,7 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 import type { JsonValue } from '../contracts.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 
 type Purpose =
   | 'team-model-profile-v2'
@@ -101,10 +102,12 @@ export class PreparedTeamModelIdentity {
         throw error;
       }
     };
-    const preparationCurrent = () => {
-      current();
-      assertPreparationCurrent?.();
-    };
+    // One check bracket for the identity and the caller's preparation guards.
+    const preparationCurrent = () =>
+      withCheckBracket(() => {
+        current();
+        assertPreparationCurrent?.();
+      });
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/' + purpose,

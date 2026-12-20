@@ -1,4 +1,5 @@
 import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import {
   assertReadinessOriginAdmission,
   preparedReadinessOrigin,
@@ -353,9 +354,10 @@ export class ModelProbeOwner {
     )
       throw new ManagementCommandError('conflict');
     const privateScope = scope ? modelReadinessProbeScopeSchema.parse(scope) : undefined;
+    // One check bracket per currentness check; a refusal, also one its closing check sees, is false.
     const isCurrent = () => {
       try {
-        return (
+        return withCheckBracket(() =>
           guard() &&
           (!prepared?.origin || Date.now() < prepared.anchor.expiresAt) &&
           (!privateScope || Date.now() < privateScope.cutoff)
