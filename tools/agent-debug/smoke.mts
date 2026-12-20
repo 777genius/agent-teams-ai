@@ -9,17 +9,23 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { findOwnedDesktopProcess } from './process-list.mts';
+import { findOwnedDesktopProcess, processGroupHasLiveMembers } from './process-list.mts';
 
 if (process.platform === 'win32')
   throw new Error('This owned-process smoke currently requires macOS or Linux.');
 if (
   process.argv.length > 3 ||
-  (process.argv[2] && !['--no-react', '--interrupt-launcher'].includes(process.argv[2]))
+  (process.argv[2] &&
+    !['--no-react', '--interrupt-launcher', '--hangup-launcher'].includes(process.argv[2]))
 )
-  throw new Error('Only --no-react or --interrupt-launcher is supported.');
+  throw new Error('Only --no-react, --interrupt-launcher or --hangup-launcher is supported.');
 const reactEnabled = process.argv[2] !== '--no-react';
-const interruptLauncher = process.argv[2] === '--interrupt-launcher';
+const launcherSignal =
+  process.argv[2] === '--interrupt-launcher'
+    ? 'SIGTERM'
+    : process.argv[2] === '--hangup-launcher'
+      ? 'SIGHUP'
+      : undefined;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const sandbox = await mkdtemp(path.join(os.tmpdir(), 'agent-debug-TEST-'));
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,22 +97,29 @@ function cleanup(): Promise<void> {
   return (cleanupPromise ??= (async () => {
     try {
       if (app.pid) {
-        const group = -app.pid;
-        const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
+        const groupId = app.pid;
+        const group = -groupId;
+        const signalGroup = (signal: NodeJS.Signals): boolean => {
           try {
             process.kill(group, signal);
             return true;
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+            if (
+              (error as NodeJS.ErrnoException).code === 'EPERM' &&
+              !processGroupHasLiveMembers(groupId)
+            )
+              return false;
             throw error;
           }
         };
-        if (signalGroup('SIGTERM')) {
-          for (let i = 0; i < 50 && signalGroup(0); i++) await delay(100);
-          if (signalGroup(0)) {
+        if (processGroupHasLiveMembers(groupId) && signalGroup('SIGTERM')) {
+          for (let i = 0; i < 50 && processGroupHasLiveMembers(groupId); i++) await delay(100);
+          if (processGroupHasLiveMembers(groupId)) {
             signalGroup('SIGKILL');
-            for (let i = 0; i < 50 && signalGroup(0); i++) await delay(100);
-            if (signalGroup(0)) throw new Error('Owned desktop process group did not exit');
+            for (let i = 0; i < 50 && processGroupHasLiveMembers(groupId); i++) await delay(100);
+            if (processGroupHasLiveMembers(groupId))
+              throw new Error('Owned desktop process group did not exit');
           }
         }
       }
@@ -122,10 +135,10 @@ function cleanup(): Promise<void> {
     }
   })());
 }
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     void cleanup().then(
-      () => process.exit(signal === 'SIGINT' ? 130 : 143),
+      () => process.exit(signal === 'SIGHUP' ? 129 : signal === 'SIGINT' ? 130 : 143),
       (error: unknown) => {
         console.error(error);
         process.exit(1);
@@ -185,21 +198,14 @@ function firstText(result: ToolResult): string {
   assert(typeof text === 'string', 'Expected an MCP text result');
   return text;
 }
-async function verifyLauncherInterrupt(port: string): Promise<void> {
+async function verifyLauncherInterrupt(port: string, signal: 'SIGTERM' | 'SIGHUP'): Promise<void> {
   const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,command='], { encoding: 'utf8' });
   assert.equal(ps.status, 0, 'Could not inspect the owned launcher');
   assert(app.pid, 'The owned smoke process group is unavailable');
   const { launcherPid, wrapperPid } = findOwnedDesktopProcess(ps.stdout, app.pid);
-  const groupExists = (): boolean => {
-    const listing = spawnSync('ps', ['-axo', 'pgid=,stat='], { encoding: 'utf8' });
-    assert.equal(listing.status, 0, 'Could not inspect the owned desktop process group');
-    return listing.stdout.split('\n').some((line) => {
-      const match = line.match(/^\s*(\d+)\s+(\S+)/);
-      return match && Number(match[1]) === wrapperPid && !match[2].startsWith('Z');
-    });
-  };
+  const groupExists = (): boolean => processGroupHasLiveMembers(wrapperPid);
   try {
-    process.kill(launcherPid, 'SIGTERM');
+    process.kill(launcherPid, signal);
     for (let i = 0; i < 100 && groupExists(); i++) await delay(100);
     assert(!groupExists(), 'The desktop survived a signal sent only to the launcher');
     const launcherAlive = (): boolean => {
@@ -352,9 +358,9 @@ try {
   }
   assert.notEqual(afterSidebar, beforeSidebar, 'Stagewright click did not change sidebar state');
   await call(stage, 'electron_detach');
-  if (interruptLauncher) await verifyLauncherInterrupt(port);
+  if (launcherSignal) await verifyLauncherInterrupt(port, launcherSignal);
   console.log(
-    `PASS: Playwright click and Zustand, React bridge ${reactEnabled ? 'tree and hooks' : 'disabled'}, Stagewright click${interruptLauncher ? ', launcher shutdown' : ''} (port ${port}).`
+    `PASS: Playwright click and Zustand, React bridge ${reactEnabled ? 'tree and hooks' : 'disabled'}, Stagewright click${launcherSignal ? `, launcher shutdown (${launcherSignal})` : ''} (port ${port}).`
   );
 } finally {
   await cleanup();

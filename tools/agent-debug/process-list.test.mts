@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findOwnedDesktopProcess } from './process-list.mts';
+import { findOwnedDesktopProcess, hasLiveGroupMembers } from './process-list.mts';
+
+test('only live members of the selected process group count', () => {
+  const listing = `
+    100 Z
+    100 Z+
+    101 S
+  `;
+  assert.equal(hasLiveGroupMembers(listing, 100), false);
+  assert.equal(hasLiveGroupMembers(listing, 101), true);
+  assert.equal(hasLiveGroupMembers(`${listing}\n100 S+`, 100), true);
+});
 
 test('finds the desktop beneath both Linux shell and Node launcher', () => {
   const listing = `

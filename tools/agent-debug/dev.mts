@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The dev launcher is a supervised interactive process, not a finite command.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { processGroupHasLiveMembers } from './process-list.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const child = spawn(
@@ -23,15 +24,16 @@ const child = spawn(
   }
 );
 let stopping = false;
-async function stop(signal: 'SIGINT' | 'SIGTERM'): Promise<void> {
+async function stop(signal: 'SIGHUP' | 'SIGINT' | 'SIGTERM'): Promise<void> {
   if (stopping) return;
   stopping = true;
-  process.exitCode = signal === 'SIGINT' ? 130 : 143;
+  process.exitCode = signal === 'SIGHUP' ? 129 : signal === 'SIGINT' ? 130 : 143;
   if (!child.pid) return;
+  const childPid = child.pid;
   if (process.platform === 'win32') {
     const taskkill = spawn(
       join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'),
-      ['/PID', String(child.pid), '/T', '/F'],
+      ['/PID', String(childPid), '/T', '/F'],
       { stdio: 'ignore', windowsHide: true }
     );
     await new Promise<void>((resolve) => {
@@ -52,37 +54,31 @@ async function stop(signal: 'SIGINT' | 'SIGTERM'): Promise<void> {
     });
     return;
   }
-  const group = -child.pid;
-  const send = (value: NodeJS.Signals | 0): boolean => {
+  const group = -childPid;
+  const send = (value: NodeJS.Signals): boolean => {
     try {
       process.kill(group, value);
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-      // macOS can report EPERM for a group containing only unreaped zombies.
-      // Verify with ps rather than mistaking an inaccessible live process for success.
-      if (value === 0 && (error as NodeJS.ErrnoException).code === 'EPERM') {
-        const ps = spawnSync('ps', ['-axo', 'pgid=,stat='], { encoding: 'utf8' });
-        if (ps.status === 0) {
-          const live = ps.stdout.split('\n').some((line) => {
-            const match = line.match(/^\s*(\d+)\s+(\S+)/);
-            return match && Number(match[1]) === child.pid && !match[2].startsWith('Z');
-          });
-          if (!live) return false;
-        }
-      }
+      if (
+        (error as NodeJS.ErrnoException).code === 'EPERM' &&
+        !processGroupHasLiveMembers(childPid)
+      )
+        return false;
       throw error;
     }
   };
   try {
-    if (!send(signal)) return;
-    for (let i = 0; i < 40 && send(0); i++)
+    if (!processGroupHasLiveMembers(childPid) || !send(signal)) return;
+    for (let i = 0; i < 40 && processGroupHasLiveMembers(childPid); i++)
       await new Promise((resolve) => setTimeout(resolve, 100));
-    if (send(0)) {
+    if (processGroupHasLiveMembers(childPid)) {
       send('SIGKILL');
-      for (let i = 0; i < 20 && send(0); i++)
+      for (let i = 0; i < 20 && processGroupHasLiveMembers(childPid); i++)
         await new Promise((resolve) => setTimeout(resolve, 100));
-      if (send(0)) throw new Error('Desktop process group did not exit');
+      if (processGroupHasLiveMembers(childPid))
+        throw new Error('Desktop process group did not exit');
     }
   } catch (error) {
     console.error(`Could not stop desktop process tree: ${String(error)}`);
@@ -90,6 +86,7 @@ async function stop(signal: 'SIGINT' | 'SIGTERM'): Promise<void> {
   }
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void stop(signal));
+if (process.platform !== 'win32') process.on('SIGHUP', () => void stop('SIGHUP'));
 child.on('error', (error) => {
   console.error(error.message);
   process.exitCode = 1;

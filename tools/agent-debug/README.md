@@ -89,10 +89,11 @@ tool dependencies already installed. Run `node tools/agent-debug/smoke.mts --no-
 separately to check the ordinary dev launcher without the bridge.
 Run `node tools/agent-debug/smoke.mts --interrupt-launcher` to verify that a
 signal sent only to the React launcher closes its owned desktop and CDP port.
+Use `node tools/agent-debug/smoke.mts --hangup-launcher` to check terminal hangup.
 See the script output for platform restrictions and retained test evidence.
 After `pnpm build`, run `node tools/agent-debug/check-production.mts` to check
 that the development React bridge is absent from production renderer assets.
 Run `pnpm debug:tools:typecheck` and `node --test tools/agent-debug/*.test.mts`
 to check the tooling itself.
-The targeted `Agent debug desktop E2E` workflow runs all three modes on Linux with
+The targeted `Agent debug desktop E2E` workflow runs all four modes on Linux with
 Xvfb after a pull request is ready for review; it can also be dispatched manually.
