@@ -115,7 +115,8 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
   await ui.scrollTo(leadSelector, 'original configured lead model toggle');
   await ui.click(leadSelector, 'collapse original configured lead model');
   await ui.waitRead(
-    `!document.querySelector('[data-testid="create-team-page"] #lead-effort')`,
+    // The editor stays mounted after first use; its collapsed parent is hidden.
+    `(()=>{const effort=document.querySelector('[data-testid="create-team-page"] #lead-effort');return !effort || effort.getClientRects().length===0})()`,
     'original lead model accordion closed'
   );
   assert.equal(await cdp.evaluate(leadIdentity), true, 'collapsed original lead binding retained');
