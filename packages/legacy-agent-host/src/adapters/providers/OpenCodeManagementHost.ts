@@ -13,6 +13,7 @@ import { createOpenCodeMetadataDiagnostic, projectOpenCodeNativeFailure } from '
 import type { OpenCodeNativeFailure, OpenCodeNativeFailurePhase } from './createClaudeCloseDiagnostic.js';
 import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import { buildOpenCodeManagementEnvironment } from './nativeLaunchEnvironment.js';
+import { withProjectOpenCodeProviders } from './projectOpenCodeProviders.js';
 import { runOpenCodeModelProbe } from './runOpenCodeModelProbe.js';
 import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
 import { assertCoordinationDeadline, openV1CoordinationSession, runNativeCoordination, readNativeCoordination } from './OpenCodeCoordinationProbe.js';
@@ -135,6 +136,12 @@ export class OpenCodeManagementHost {
       throw new OpenCodeManagementError('invalid-profile');
     }
     if (this.coordination) config = structuredClone(this.coordination.config);
+    else
+      try {
+        config = withProjectOpenCodeProviders(config, this.profile);
+      } catch {
+        throw new OpenCodeManagementError('invalid-profile');
+      }
     // Keep the original invalid-profile boundary before the pure environment assembly.
     if (config.agent !== undefined) object(config.agent);
     this.profile.environment = buildOpenCodeManagementEnvironment(this.profile.environment, config, {

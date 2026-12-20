@@ -23,6 +23,7 @@ import {
   buildOpenCodeMemberEnvironment,
 } from './nativeLaunchEnvironment.js';
 import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
+import { withProjectOpenCodeProviders } from './projectOpenCodeProviders.js';
 import { requiredOpenCodeToolsAllowed } from './openCodeAgentPolicy.js';
 import { reserveLoopbackPort } from './reserveLoopbackPort.js';
 import {
@@ -76,7 +77,8 @@ export function createOpenCodeMemberProvider(
   const profileCurrent = () => capturedMcpSourceCurrent(profile) &&
     capturedRuntimeTransportCurrent(profile, context.runtimeTransport);
   const extraArgs = captureOpenCodeExtraArgs(profile.extraArgs);
-  const config = readOpenCodeLaunchConfig(profile.environment);
+  // The workspace's public provider definitions follow the same single admission as the probe.
+  const config = withProjectOpenCodeProviders(readOpenCodeLaunchConfig(profile.environment), profile);
   const agentName = profile.nativeOptions.agent;
   const prompt = openCodeMemberPrompt(profile, config, context.instructions);
   const capturedPolicy = profile.capturedMcpServers !== undefined;
