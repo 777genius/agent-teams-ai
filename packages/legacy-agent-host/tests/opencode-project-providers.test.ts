@@ -110,17 +110,21 @@ test('only the exact allow-listed SDK package and an admitted endpoint qualify',
     'private-10-https': { ...localProvider, options: { baseURL: 'https://10.0.0.5/v1' } },
     'metadata-https': { ...localProvider, options: { baseURL: 'https://169.254.169.254/v1' } },
     'mdns-https': { ...localProvider, options: { baseURL: 'https://printer.local/v1' } },
-    'cgnat-https': { ...localProvider, options: { baseURL: 'https://100.64.0.1/v1' } },
-    'intranet-https': { ...localProvider, options: { baseURL: 'https://intranet/v1' } },
+    'mdns-dot-https': { ...localProvider, options: { baseURL: 'https://printer.local./v1' } },
+    'localhost-dot-https': { ...localProvider, options: { baseURL: 'https://localhost./v1' } },
+    'sub-localhost-http': { ...localProvider, options: { baseURL: 'http://foo.localhost/v1' } },
+    'mapped-ipv4-https': { ...localProvider, options: { baseURL: 'https://[::ffff:10.0.0.1]/v1' } },
+    'nat64-https': { ...localProvider, options: { baseURL: 'https://[64:ff9b::a00:1]/v1' } },
+    'public-https': { ...localProvider, options: { baseURL: 'https://api.example.com/v1' } },
     'loopback-https': { ...localProvider, options: { baseURL: 'https://127.0.0.1:8080/v1' } },
     'localhost-port-http': { ...localProvider, options: { baseURL: 'http://localhost:11434/v1' } },
-    'public-https': { ...localProvider, options: { baseURL: 'https://api.example.com/v1' } },
+    'ipv6-port-http': { ...localProvider, options: { baseURL: 'http://[::1]:8000/v1' } },
   };
   writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: variants }));
   const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
-  // Loopback (any scheme) or public https only; a project never bypasses private-network approval.
+  // Loopback literals only, any scheme; every DNS name and other address is left to the global config.
   assert.deepEqual(Object.keys(merged.provider as object).sort(), [
-    'ipv6-loopback-http', 'localhost-http', 'localhost-port-http', 'loopback-https', 'public-https',
+    'ipv6-loopback-http', 'ipv6-port-http', 'localhost-http', 'localhost-port-http', 'loopback-https',
   ]);
 });
 

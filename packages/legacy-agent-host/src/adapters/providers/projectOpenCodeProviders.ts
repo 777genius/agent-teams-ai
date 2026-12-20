@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 
 import { parse as parseJsonc } from 'jsonc-parser';
 
-import { baseUrl as admittedBaseUrl, network, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
+import { baseUrl as admittedBaseUrl, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
 import { nonProjectOpenCodeProviderIds } from './OpenCodeConfigurationSource.js';
 
 import type { ParseError } from 'jsonc-parser';
@@ -116,31 +116,22 @@ function readContained(workspace: string, name: string): string | null {
 
 
 /**
- * A project definition reaches only loopback or a public host. Private, link-local (cloud metadata),
- * `.local`, shared-address and single-label intranet hosts need the readiness private-network approval,
- * which a project file must not bypass, even over https.
+ * A project definition reaches only a loopback literal. Any DNS name may resolve to a private or
+ * metadata address, so string classification cannot stop SSRF or rebinding; other servers are
+ * connected through the global config and its network approval. The hostname is the URL parser's
+ * normalized form (so `127.1` is already `127.0.0.1`); `localhost.` and `*.localhost` are refused.
  */
-function publicOrLoopback(hostname: string): boolean {
-  const host = network(hostname);
-  if (host.loopback) return true;
-  if (host.privateNetwork || host.unusable) return false;
-  const name = hostname.toLowerCase().replace(/^\[|\]$/gu, '');
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/u.exec(name);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    return a !== 0 && !(a === 100 && b >= 64 && b <= 127);
-  }
-  return name.includes(':') || name.includes('.');
-}
+const isLoopbackLiteral = (hostname: string): boolean =>
+  hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/u.test(hostname);
 function admittedDefinition(raw: unknown): ProjectOpenCodeProviderDefinition {
   // Only an exact allow-listed SDK with its own admitted endpoint qualifies; the provider is skipped
   // as a whole otherwise, so nothing of it reaches the native package loader.
   if (!isRecord(raw) || raw.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !isRecord(raw.options)) skip();
   const rawBaseURL = raw.options.baseURL;
   if (typeof rawBaseURL !== 'string' || !literal(rawBaseURL)) skip();
-  // The canonical form is written, never the raw text. Plain http only to loopback.
+  // The canonical form is written, never the raw text.
   const admitted = admittedBaseUrl(rawBaseURL, { loopbackHttpOnly: true });
-  if (!admitted || !publicOrLoopback(admitted.hostname)) skip();
+  if (!admitted || !isLoopbackLiteral(admitted.hostname)) skip();
   const baseURL = admitted.toString();
   if (!literal(baseURL)) skip();
   const name = text(raw.name, 256);
