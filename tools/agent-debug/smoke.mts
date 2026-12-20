@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Owns a disposable desktop and its MCP clients. It never starts an agent team.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { findOwnedDesktopProcess, processGroupHasLiveMembers } from './process-list.mts';
+import { signalOwnedSupervisorChild, stopOwnedSupervisor } from './supervisor-client.mts';
 
 if (process.platform === 'win32')
   throw new Error('This owned-process smoke currently requires macOS or Linux.');
@@ -73,21 +73,29 @@ const env: Record<string, string> = {
 // is unavailable. Regular developer launches keep their normal sandbox settings.
 const noSandbox = process.platform === 'linux' && (process.env.CI || process.getuid?.() === 0);
 const app = spawn(
-  'pnpm',
-  [reactEnabled ? 'dev:mcp:react' : 'dev:mcp', ...(noSandbox ? ['--noSandbox'] : [])],
+  process.execPath,
+  [
+    path.join(root, 'tools/agent-debug/group-supervisor.mts'),
+    launcherSignal ? 'smoke-direct' : 'smoke',
+    ...(launcherSignal ? [] : [reactEnabled ? 'dev:mcp:react' : 'dev:mcp']),
+    ...(noSandbox ? ['--noSandbox'] : []),
+  ],
   {
     cwd: root,
     env,
     detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   }
 );
+assert(app.stdout && app.stderr, 'Owned desktop output pipes are unavailable');
+const appStdout = app.stdout;
+const appStderr = app.stderr;
 let output = '';
 let launchError: Error | undefined;
 app.on('error', (error) => {
   launchError = error;
 });
-for (const stream of [app.stdout, app.stderr])
+for (const stream of [appStdout, appStderr])
   stream.on('data', (chunk) => {
     output = (output + chunk).slice(-2_000_000);
   });
@@ -96,40 +104,19 @@ let cleanupPromise: Promise<void> | undefined;
 function cleanup(): Promise<void> {
   return (cleanupPromise ??= (async () => {
     try {
-      if (app.pid) {
-        const groupId = app.pid;
-        const group = -groupId;
-        const signalGroup = (signal: NodeJS.Signals): boolean => {
-          try {
-            process.kill(group, signal);
-            return true;
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-            if (
-              (error as NodeJS.ErrnoException).code === 'EPERM' &&
-              !processGroupHasLiveMembers(groupId)
-            )
-              return false;
-            throw error;
-          }
-        };
-        if (processGroupHasLiveMembers(groupId) && signalGroup('SIGTERM')) {
-          for (let i = 0; i < 50 && processGroupHasLiveMembers(groupId); i++) await delay(100);
-          if (processGroupHasLiveMembers(groupId)) {
-            signalGroup('SIGKILL');
-            for (let i = 0; i < 50 && processGroupHasLiveMembers(groupId); i++) await delay(100);
-            if (processGroupHasLiveMembers(groupId))
-              throw new Error('Owned desktop process group did not exit');
-          }
-        }
-      }
+      await stopOwnedSupervisor(app, 'SIGTERM', 45000);
+    } catch (error) {
+      // Closing the private channel also asks a still-live supervisor to stop.
+      if (app.connected) app.disconnect();
+      app.unref();
+      throw error;
+    } finally {
       for (const { client, transport } of clients.reverse()) {
         await client.close().catch(() => {});
         (transport.stderr as Readable | null)?.destroy();
       }
-    } finally {
-      app.stdout.destroy();
-      app.stderr.destroy();
+      appStdout.destroy();
+      appStderr.destroy();
       await writeFile(path.join(sandbox, 'desktop.log'), output);
       console.log(`Disposable smoke artifacts: ${sandbox}`);
     }
@@ -199,44 +186,27 @@ function firstText(result: ToolResult): string {
   return text;
 }
 async function verifyLauncherInterrupt(port: string, signal: 'SIGTERM' | 'SIGHUP'): Promise<void> {
-  const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,command='], { encoding: 'utf8' });
-  assert.equal(ps.status, 0, 'Could not inspect the owned launcher');
-  assert(app.pid, 'The owned smoke process group is unavailable');
-  const { launcherPid, wrapperPid } = findOwnedDesktopProcess(ps.stdout, app.pid);
-  const groupExists = (): boolean => processGroupHasLiveMembers(wrapperPid);
+  await signalOwnedSupervisorChild(app, signal);
+  for (let i = 0; i < 400 && app.exitCode === null && app.signalCode === null; i++)
+    await delay(100);
+  assert.equal(app.signalCode, null, 'The smoke supervisor terminated unexpectedly');
+  assert.equal(
+    app.exitCode,
+    signal === 'SIGHUP' ? 129 : 143,
+    'The React launcher did not finish stopping'
+  );
+  await delay(100); // Drain the launcher's final stderr before checking for errors.
+  let endpointOpen = true;
   try {
-    process.kill(launcherPid, signal);
-    for (let i = 0; i < 100 && groupExists(); i++) await delay(100);
-    assert(!groupExists(), 'The desktop survived a signal sent only to the launcher');
-    const launcherAlive = (): boolean => {
-      const status = spawnSync('ps', ['-p', String(launcherPid), '-o', 'stat='], {
-        encoding: 'utf8',
-      });
-      return status.status === 0 && !!status.stdout.trim() && !status.stdout.trim().startsWith('Z');
-    };
-    for (let i = 0; i < 100 && launcherAlive(); i++) await delay(100);
-    assert(!launcherAlive(), 'The React launcher did not finish stopping');
-    await delay(100); // Drain the launcher's final stderr before checking for errors.
-    let endpointOpen = true;
-    try {
-      await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
-    } catch {
-      endpointOpen = false;
-    }
-    assert(!endpointOpen, 'The owned CDP endpoint stayed open after launcher shutdown');
-    assert(
-      !output.includes('Could not stop desktop process tree'),
-      'Launcher reported a cleanup error'
-    );
-  } finally {
-    if (groupExists()) {
-      try {
-        process.kill(-wrapperPid, 'SIGKILL');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
-    }
+    await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
+  } catch {
+    endpointOpen = false;
   }
+  assert(!endpointOpen, 'The owned CDP endpoint stayed open after launcher shutdown');
+  assert(
+    !output.includes('Could not stop desktop process tree'),
+    'Launcher reported a cleanup error'
+  );
 }
 try {
   const port = await waitForPort();

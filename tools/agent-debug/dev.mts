@@ -3,22 +3,27 @@
 import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { processGroupHasLiveMembers } from './process-list.mts';
+import { stopOwnedSupervisor } from './supervisor-client.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const child = spawn(
   process.execPath,
   [
-    resolve(root, 'scripts/dev-with-runtime.mjs'),
+    resolve(
+      root,
+      process.platform === 'win32'
+        ? 'scripts/dev-with-runtime.mjs'
+        : 'tools/agent-debug/group-supervisor.mts'
+    ),
+    ...(process.platform === 'win32' ? [] : ['dev']),
     '--remoteDebuggingPort',
     '9222',
     ...process.argv.slice(2),
   ],
   {
     cwd: root,
-    stdio: 'inherit',
-    // A group lets us stop the wrapper and its Electron descendants even when
-    // only this launcher receives a signal.
+    stdio: process.platform === 'win32' ? 'inherit' : ['inherit', 'inherit', 'inherit', 'ipc'],
+    // The live supervisor is the sole process that signals its own group.
     detached: process.platform !== 'win32',
     env: { ...process.env, VITE_AGENT_TEAMS_REACT_DEBUG: '1' },
   }
@@ -54,35 +59,13 @@ async function stop(signal: 'SIGHUP' | 'SIGINT' | 'SIGTERM'): Promise<void> {
     });
     return;
   }
-  const group = -childPid;
-  const send = (value: NodeJS.Signals): boolean => {
-    try {
-      process.kill(group, value);
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-      if (
-        (error as NodeJS.ErrnoException).code === 'EPERM' &&
-        !processGroupHasLiveMembers(childPid)
-      )
-        return false;
-      throw error;
-    }
-  };
   try {
-    if (!processGroupHasLiveMembers(childPid) || !send(signal)) return;
-    for (let i = 0; i < 40 && processGroupHasLiveMembers(childPid); i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    if (processGroupHasLiveMembers(childPid)) {
-      send('SIGKILL');
-      for (let i = 0; i < 20 && processGroupHasLiveMembers(childPid); i++)
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      if (processGroupHasLiveMembers(childPid))
-        throw new Error('Desktop process group did not exit');
-    }
+    await stopOwnedSupervisor(child, signal);
   } catch (error) {
     console.error(`Could not stop desktop process tree: ${String(error)}`);
     process.exitCode = 1;
+    if (child.connected) child.disconnect();
+    child.unref();
   }
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void stop(signal));
