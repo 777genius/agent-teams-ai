@@ -53,6 +53,7 @@ import {
 import { retainedLiveCaptures } from './liveRuntimeCaptureSchema.js';
 import { runtimeRecipeRawSelection } from './runtimeRecipe.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
+import { holdTeamAuthority } from './holdTeamAuthority.js';
 
 const prefix = 'saved-model-';
 export const isSavedTeamModelSource = (sourceId: string) => sourceId.startsWith(prefix);
@@ -365,15 +366,18 @@ export function captureTeamModelProbeSelection(options: {
     throw new TeamLaunchError('conflict', 'probe-selection');
   const current = () => {
     options.assertCurrent();
-    assertCapturedRosterCurrent(team);
-    if (
-      !managementValuesEqual({ source: team.capture }, { source: originalSource }) ||
-      !managementValuesEqual(
-        launch.readModelProbeSelection(action === 'start' ? 'control' : 'read'),
-        selection
+    // Both Team reads (roster, then Launch selection) share one Team authority lock acquisition.
+    holdTeamAuthority(options.profile.owner.storageRoot, team, () => {
+      assertCapturedRosterCurrent(team);
+      if (
+        !managementValuesEqual({ source: team.capture }, { source: originalSource }) ||
+        !managementValuesEqual(
+          launch.readModelProbeSelection(action === 'start' ? 'control' : 'read'),
+          selection
+        )
       )
-    )
-      throw new TeamLaunchError('conflict', 'probe-selection');
+        throw new TeamLaunchError('conflict', 'probe-selection');
+    });
   };
   const preparing = () => {
     current();
