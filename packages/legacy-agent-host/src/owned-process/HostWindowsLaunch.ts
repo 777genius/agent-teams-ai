@@ -520,9 +520,7 @@ class RemotePending implements PreparedOwnedProcess {
       root: { ...this.root },
     };
   }
-  diagnostics(): ControlDiagnostics {
-    return { writeCompleted: false };
-  } // No synchronous Main wire proof is asserted.
+  diagnostics(): ControlDiagnostics { return { writeCompleted: false }; } // No synchronous Main wire proof is asserted.
   abandonControl(expectedOwner: ProcessOwner): void {
     if (!sameOwner(expectedOwner, this.owner)) unavailable();
     this.sealed = true;
@@ -544,7 +542,8 @@ class RemotePending implements PreparedOwnedProcess {
     }
     let current: boolean;
     try {
-      current = withCheckBracket(() => this.current()); // One bracket for the whole guard.
+      // One bracket for the whole guard, the prepared launcher's process origin check included.
+      current = withCheckBracket(() => { const ok = this.current(); if (ok) this.preparedLauncher.assertProcessOrigin(this.processOrigin); return ok; });
     } catch (error) {
       if (preparing) this.refuse('current-threw', null, checkSite);
       throw error;
@@ -553,7 +552,6 @@ class RemotePending implements PreparedOwnedProcess {
       if (preparing) this.refuse('current-false', null, checkSite);
       unavailable();
     }
-    this.preparedLauncher.assertProcessOrigin(this.processOrigin);
     if (preparing && performance.now() >= this.deadline) {
       this.refuse('launch-deadline', true, checkSite);
       unavailable();
