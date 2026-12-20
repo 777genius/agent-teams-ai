@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 
 import { parse as parseJsonc } from 'jsonc-parser';
 
-import { baseUrl as admittedBaseUrl, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
+import { baseUrl as admittedBaseUrl, network, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
 import { nonProjectOpenCodeProviderIds } from './OpenCodeConfigurationSource.js';
 
 import type { ParseError } from 'jsonc-parser';
@@ -115,16 +115,34 @@ function readContained(workspace: string, name: string): string | null {
 }
 
 
+/**
+ * A project definition reaches only loopback or a public host. Private, link-local (cloud metadata),
+ * `.local`, shared-address and single-label intranet hosts need the readiness private-network approval,
+ * which a project file must not bypass, even over https.
+ */
+function publicOrLoopback(hostname: string): boolean {
+  const host = network(hostname);
+  if (host.loopback) return true;
+  if (host.privateNetwork || host.unusable) return false;
+  const name = hostname.toLowerCase().replace(/^\[|\]$/gu, '');
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/u.exec(name);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    return a !== 0 && !(a === 100 && b >= 64 && b <= 127);
+  }
+  return name.includes(':') || name.includes('.');
+}
 function admittedDefinition(raw: unknown): ProjectOpenCodeProviderDefinition {
   // Only an exact allow-listed SDK with its own admitted endpoint qualifies; the provider is skipped
   // as a whole otherwise, so nothing of it reaches the native package loader.
   if (!isRecord(raw) || raw.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !isRecord(raw.options)) skip();
   const rawBaseURL = raw.options.baseURL;
   if (typeof rawBaseURL !== 'string' || !literal(rawBaseURL)) skip();
-  // The canonical form is written, never the raw text. Plain http only to loopback: a project
-  // definition never bypasses private-network approval.
-  const baseURL = admittedBaseUrl(rawBaseURL, { loopbackHttpOnly: true })?.toString();
-  if (!baseURL || !literal(baseURL)) skip();
+  // The canonical form is written, never the raw text. Plain http only to loopback.
+  const admitted = admittedBaseUrl(rawBaseURL, { loopbackHttpOnly: true });
+  if (!admitted || !publicOrLoopback(admitted.hostname)) skip();
+  const baseURL = admitted.toString();
+  if (!literal(baseURL)) skip();
   const name = text(raw.name, 256);
   if (!isRecord(raw.models)) skip();
   const entries = Object.entries(raw.models);

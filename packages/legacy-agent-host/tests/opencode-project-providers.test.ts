@@ -107,13 +107,20 @@ test('only the exact allow-listed SDK package and an admitted endpoint qualify',
     'localhost-http': { ...localProvider, options: { baseURL: 'http://localhost:1/v1' } },
     'ipv6-loopback-http': { ...localProvider, options: { baseURL: 'http://[::1]:1/v1' } },
     'private-https': { ...localProvider, options: { baseURL: 'https://192.168.1.2:11434/v1' } },
-    'public-https': { ...localProvider, options: { baseURL: 'https://example.com/v1' } },
+    'private-10-https': { ...localProvider, options: { baseURL: 'https://10.0.0.5/v1' } },
+    'metadata-https': { ...localProvider, options: { baseURL: 'https://169.254.169.254/v1' } },
+    'mdns-https': { ...localProvider, options: { baseURL: 'https://printer.local/v1' } },
+    'cgnat-https': { ...localProvider, options: { baseURL: 'https://100.64.0.1/v1' } },
+    'intranet-https': { ...localProvider, options: { baseURL: 'https://intranet/v1' } },
+    'loopback-https': { ...localProvider, options: { baseURL: 'https://127.0.0.1:8080/v1' } },
+    'localhost-port-http': { ...localProvider, options: { baseURL: 'http://localhost:11434/v1' } },
+    'public-https': { ...localProvider, options: { baseURL: 'https://api.example.com/v1' } },
   };
   writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: variants }));
   const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
-  // Plain http only reaches loopback; a project provider never bypasses private-network approval.
+  // Loopback (any scheme) or public https only; a project never bypasses private-network approval.
   assert.deepEqual(Object.keys(merged.provider as object).sort(), [
-    'ipv6-loopback-http', 'localhost-http', 'private-https', 'public-https',
+    'ipv6-loopback-http', 'localhost-http', 'localhost-port-http', 'loopback-https', 'public-https',
   ]);
 });
 
