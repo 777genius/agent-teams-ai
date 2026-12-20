@@ -1331,8 +1331,7 @@ test('original V2 default intent joins its selected saving row within the same r
           settings.onCommands?.(state);
           return state.commands === 1 ? [] : [receipt, publication];
         },
-        prepareDesktopV2ManagementSourceProofs: async (owner: unknown, rows: unknown[]) => {
-          assert.equal(owner, authority);
+        sourceProofsFor: async (rows: unknown[]) => {
           assert.equal(rows.length, 1);
           assert.equal(rows[0], publication);
         },
