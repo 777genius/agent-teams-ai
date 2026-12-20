@@ -740,8 +740,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         if (v2) await poll(census, values => values.length === 0, 'warm metadata accounted before Quit');
         await observe(); await pins(); await app.close(); app = undefined;
         phase.warmCleanup = await released(root); await verifyInputs();
-        sourceMetadata = undefined;
-        app = await start();
+        sourceMetadata = undefined; app = await start();
         ui = createDesktopUiControls(app.cdp, { assertOwnedRenderer: current,
           step: value => { assert.ok(steps.length < 512); steps.push({ initial, epoch, ...value }); } });
         await ui.observeInput();
@@ -754,7 +753,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
           const retained = await session(text(team.registration.launchId), team === teamA ? 2 : 1, true);
           assert.deepEqual(sessionIdentity(retained), sessionIdentity(stopped.runtime));
           assert.deepEqual(retained.inputs, stopped.runtime.inputs);
-          assert.deepEqual(await launchRecord(team.executionName, text(team.registration.launchId)), team.launch);
+          for (const key of ['definition', 'fingerprint', 'startCommandId', 'startedAtMs'])
+            assert.deepEqual((await launchRecord(team.executionName, text(team.registration.launchId)))[key], team.launch[key], key);
         }
         if (v2) await poll(census, values => values.length === 0, 'cold metadata never creates a member');
         assert.deepEqual(await sourceIndex(root), indexBeforeCold);

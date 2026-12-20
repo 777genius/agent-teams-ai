@@ -187,7 +187,9 @@ async function createOriginalTeam() {
   const originalHandle = await currentTeam();
   assert.ok(typeof originalHandle.handleId === 'string' && originalHandle.handleId.length > 0 && originalHandle.handleId.length <= 256 && !originalHandle.handleId.includes('\0'));
   const handle = Object.freeze({ handleId: originalHandle.handleId }); team = Object.freeze({ handle, key: 'host-team:' + encodeURIComponent(handle.handleId) });
-  launched = true; await selected();
+  launched = true;
+  await ui.waitRead(`window.__agentTeamsDevStore?.getState().selectedTeamName===${literal(team.key)}`, 'original Create selects the new Team');
+  await selected();
   const roster = await readHost('team.roster.read');
   assert.equal(roster.savedSettings.model, 'llama.cpp/group-e2e');
   assert.equal(roster.savedSettings.providerId, 'opencode'); assert.equal(roster.savedSettings.cwd, projectPath);
