@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
+import { createLogger } from '@shared/utils/logger';
 
 import { hostTeamSelectionKey } from '../../contracts';
 import { hostLaunchRunId } from '../../contracts/teamRunSelection';
@@ -37,6 +38,15 @@ export interface CapturedTeamCreationPort {
     commandId: string,
     input: CreateTeamLaunchPreparationInput
   ): Promise<CreateTeamLaunchSubmitResult>;
+}
+
+const preflightLog = createLogger('Preflight');
+
+/** One line per probe phase change: counts and elapsed time only, no ids, paths or model names. */
+function phaseSummary(probes: readonly { phase: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { phase } of probes) counts.set(phase, (counts.get(phase) ?? 0) + 1);
+  return [...counts].map(([phase, count]) => `${phase}:${count}`).join(',');
 }
 
 function preparation(
@@ -103,12 +113,19 @@ export async function prepareCreatedHostTeam(options: {
     return running === true;
   };
   let active = false;
+  let lastPhases = '';
+  const ms = () => Math.round(performance.now() - startedAt);
   try {
     current();
     active = true;
     let snapshot = await prepare();
     while (true) {
       current();
+      const phases = phaseSummary(snapshot.probes);
+      if (phases !== lastPhases) {
+        lastPhases = phases;
+        preflightLog.info(`[Preflight] phase=${phases} ready=${snapshot.ready} ms=${ms()}`);
+      }
       if (snapshot.preparationId !== input.preparationId)
         throw new BackendRoutingError('hold', 'unknown');
       if (snapshot.ready) {
@@ -137,17 +154,21 @@ export async function prepareCreatedHostTeam(options: {
             probe.phase === 'cancelled' ||
             (probe.phase === 'completed' && (!probe.ok || probe.expiresAt <= Date.now()))
         )
-      )
+      ) {
+        preflightLog.warn(`[Preflight] code=host-verification-incomplete phase=${phases} ms=${ms()}`);
         return {
           ready: false,
           message:
             'Captured Host model verification did not complete successfully. Refresh the unchanged form.',
         };
-      if (performance.now() >= groupDeadline || performance.now() - startedAt >= OVERALL_BUDGET_MS)
+      }
+      if (performance.now() >= groupDeadline || performance.now() - startedAt >= OVERALL_BUDGET_MS) {
+        preflightLog.warn(`[Preflight] code=host-verification-timed-out phase=${phases} ms=${ms()}`);
         return {
           ready: false,
           message: 'Captured Host model verification timed out. Refresh status before retrying.',
         };
+      }
       // While the last full read shows a running group, only its light status is polled on the same
       // interval. Its end, a failure, an unknown answer or the unchanged deadline returns to the full
       // verified read, which alone yields a phase, readiness, the draft digest or the timeout above.

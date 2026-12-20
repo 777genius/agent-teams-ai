@@ -13,6 +13,7 @@ import {
 import { sanitizeRuntimeDiagnosticText } from '@shared/utils/runtimeDiagnosticText';
 import { AlertTriangle, Check, CheckCircle2, Copy, Loader2, SlidersHorizontal } from 'lucide-react';
 
+import { getPreflightDomAttrs } from './preflightDomAttrs';
 import { localizeModelStatusWithReason } from './providerPrepareReasonCodes';
 import { getSupportDiagnosticsPayload } from './provisioningSupportDiagnostics';
 
@@ -1004,7 +1005,7 @@ export const ProvisioningProviderStatusList = ({
         const copiedDiagnostics = copiedDiagnosticsKey === supportDiagnosticsKey;
 
         return (
-          <div key={check.providerId}>
+          <div key={check.providerId} {...getPreflightDomAttrs(check)}>
             <div
               className={`flex items-center gap-1.5 text-[11px] ${getStatusColor(check.status)}`}
             >

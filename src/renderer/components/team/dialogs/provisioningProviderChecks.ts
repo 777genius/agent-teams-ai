@@ -21,6 +21,9 @@ export interface ProvisioningProviderCheck {
   supportDiagnostics?: TeamProvisioningSupportDiagnostic[];
   /** A ready result being re-verified, e.g. after its Host proof lapsed. Cleared by its outcome. */
   refreshing?: boolean;
+  /** Epoch ms of the last status change and how long the previous 'checking' phase lasted (debug DOM only). */
+  statusSince?: number;
+  lastCheckMs?: number;
 }
 
 export function updateProviderCheck(
@@ -31,6 +34,13 @@ export function updateProviderCheck(
   return checks.map((check) => {
     if (check.providerId !== providerId) return check;
     const nextCheck = { ...check, ...patch };
+    if (patch.status !== undefined && patch.status !== check.status) {
+      const now = Date.now();
+      if (check.status === 'checking' && check.statusSince !== undefined) {
+        nextCheck.lastCheckMs = now - check.statusSince;
+      }
+      nextCheck.statusSince = now;
+    }
     if (Object.hasOwn(patch, 'status') && !Object.hasOwn(patch, 'createdTeamReadiness')) {
       delete nextCheck.createdTeamReadiness;
       delete nextCheck.createdTeamDraftSignature;
