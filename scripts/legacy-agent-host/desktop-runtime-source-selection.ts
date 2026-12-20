@@ -532,10 +532,10 @@ export async function runDesktopRuntimeSourceSelection(input: {
         await ui.click('button[aria-label="More actions"]', 'open original Teams menu');
         await ui.click('button', 'open original Teams list', 'Teams');
         await ui.scrollTo(card, 'original captured Team card'); await ui.click(card, 'open original captured Team');
-        const back = 'button[aria-label="Back to chats"]', lead = 'button[aria-label^="lead,"]';
-        const has = (q: string) => `Boolean(document.querySelector(${literal(q)}))`;
+        const back = 'button[aria-label="Back to chats"]', lead = 'button[aria-label^="lead,"]', has = (q: string) => `Boolean(document.querySelector(${literal(q)}))`, on = (q: string) => app!.cdp.evaluate<boolean>(has(q));
         await ui.waitRead(`${has(lead)} || ${has(back)}`, 'lead chat list or open thread');
-        if (await app!.cdp.evaluate<boolean>(has(back))) await ui.click(back, 'return to original chat list');
+        if (!(await on(lead)) && await on(back)) await ui.click(back, 'return to original chat list').catch(async (e: unknown) => {
+          if (!String(e).includes('target read failed: return to original') || !(await on(lead))) throw e; });
         await ui.click(lead, 'open original lead thread');
       };
       const readData = (key: string) => poll(async () => {
