@@ -473,7 +473,7 @@ Electron 40, React 19, TypeScript 5, Tailwind CSS 3, Zustand 4. The desktop app 
 
 <br />
 
-**Prerequisites:** Node.js 26.12.1 Current (recommended for source builds) or Node.js 24.22.1 LTS, pnpm 11.22.0
+**Prerequisites:** Node.js 26.15.1 LTS (recommended for source builds) or Node.js 24.22.1 LTS, pnpm 11.22.0
 
 On macOS, official Node.js 24 prebuilt binaries require macOS 13.5+.
 Node.js 26 does not bundle Corepack; install the pinned pnpm version separately if `pnpm` is unavailable.
@@ -502,8 +502,9 @@ appear stuck at `bun run ./scripts/build.ts --dev`. Use it only when intentional
 generated development bundle.
 
 Use `pnpm dev:mcp` for automated interactive or visual UI verification. It exposes the current
-Electron renderer through the local Chrome DevTools Protocol endpoint on `127.0.0.1:9222`, avoiding
-window-selection ambiguity when packaged or other Electron apps are also open.
+Electron renderer through a local Chrome DevTools Protocol endpoint, starting at port 9222 and
+choosing another free port if necessary. Use the actual port from the launch output. For agent
+tool setup and optional React inspection, see [Agent desktop debugging](tools/agent-debug/README.md).
 
 The desktop app auto-discovers Claude Code projects from `~/.claude/`.
 

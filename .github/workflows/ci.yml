@@ -72,6 +72,7 @@ jobs:
           CI_LINUX_RUNNER: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
         run: |
           node --test test/scripts/ciOptionalWorkflows.test.mts
+          node --test tools/agent-debug/config.test.mts
           node scripts/ci/ci-feedback.mts plan
 
   feedback:
