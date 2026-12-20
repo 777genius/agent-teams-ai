@@ -647,7 +647,7 @@ export async function captureDesktopOpenCodeGlobalMetadata(cdp: Pick<DesktopCdpP
       const snapshot = readDesktopNativeHostProcesses(fixture, group);
       hostState = `hostPid=${snapshot.host.pid} childPids=[${snapshot.children.map(row => row.pid).join(',')}]`;
     } catch (probeError) { hostState = `host probe failed: ${probeError instanceof Error ? probeError.message : String(probeError)}`; }
-    throw new Error(`cold OpenCode catalog loadModels failed: startedAt=${new Date(startedAt).toISOString()} elapsedMs=${Date.now() - startedAt} ${hostState}; ` +
+    throw new Error(`cold OpenCode catalog loadModels failed: elapsedMs=${Date.now() - startedAt} ${hostState}; ` +
       `see app log Host:MainTiming for the last Main/Host timing line: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const response = object(raw);
